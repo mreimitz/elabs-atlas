@@ -30,6 +30,7 @@ export const POLICY_ACTIONS = Object.freeze([
   "document.read",
   "document.create",
   "document.write",
+  "table.rows.write",
   "document.delete",
   "document.deleted.read",
   "document.restore",
@@ -1774,6 +1775,64 @@ function write(ctx, resource, operation) {
   ownContent(ctx, () => traverse(ctx, doc.id, doc.headRevisionId));
   return value;
 }
+/**
+ * DG-584: `table.rows.write`, the RS-45 contract's section 5. The table's
+ * own `rows` setting comes in `operation.rows` (`{change, own, people}`, as
+ * the service read it from the head revision the same transaction decided
+ * to read). Folder owners and asset Co-owners (and a private table's author)
+ * always write; below that, `change` decides: `contributors` (default) for
+ * contributors, `readers` for everyone who reads the head, `chosen` for the
+ * listed people who also read it, `owners` for nobody else. With `own: true`
+ * those below owner level pass only with `operation.ownRows: true`, and the
+ * write then touches only rows they created (the guarded statement checks).
+ */
+const ROW_CHANGE = ["owners", "contributors", "readers", "chosen"];
+function rowsWrite(ctx, resource, operation) {
+  requireFact(resource?.kind === "document", "invalid-scope");
+  const doc = document(ctx, resource.id);
+  requireFact(doc.kind === "table", "invalid-scope");
+  const rows = operation.rows ?? {};
+  requireFact(
+    rows !== null &&
+      typeof rows === "object" &&
+      !Array.isArray(rows) &&
+      Object.keys(rows).every((k) => ["change", "own", "people"].includes(k)),
+    "invalid-scope",
+  );
+  const change = rows.change ?? "contributors";
+  requireFact(ROW_CHANGE.includes(change), "invalid-scope");
+  requireFact(
+    rows.own === undefined || typeof rows.own === "boolean",
+    "invalid-scope",
+  );
+  const people = rows.people ?? [];
+  requireFact(Array.isArray(people) && people.every(string), "invalid-scope");
+  requireFact(
+    operation.ownRows === undefined || typeof operation.ownRows === "boolean",
+    "invalid-scope",
+  );
+  // Rows are read on the head; whoever writes must read it.
+  const value = documentAccess(ctx, doc, "reader");
+  ownContent(ctx, () => traverse(ctx, doc.id, doc.headRevisionId));
+  if (doc.visibility === "private") {
+    requireFact(doc.authorId === ctx.actor.id, "forbidden");
+    return value;
+  }
+  if (value.folderRole === "folder-owner" || value.assetRole === "co-owner")
+    return value;
+  const rank = roles.indexOf(value.role);
+  const allowed =
+    change === "contributors"
+      ? rank >= roles.indexOf("contributor")
+      : change === "readers"
+        ? rank >= roles.indexOf("reader")
+        : change === "chosen"
+          ? people.includes(ctx.actor.id)
+          : false;
+  requireFact(allowed, "forbidden");
+  if (rows.own === true) requireFact(operation.ownRows === true, "forbidden");
+  return value;
+}
 function owners(ctx, ownerIds, grants) {
   requireFact(
     Array.isArray(ownerIds) &&
@@ -2730,6 +2789,9 @@ export function evaluatePolicy({
         return;
       case "document.write":
         write(ctx, resource, operation);
+        return;
+      case "table.rows.write":
+        rowsWrite(ctx, resource, operation);
         return;
       case "catalog.write":
         kind("document");

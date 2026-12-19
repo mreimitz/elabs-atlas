@@ -53861,6 +53861,204 @@ async function twoChartEditWalk(origin, { admin, adminName }) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 21t2b (DG-584): a table's copy asks "With rows" or "Empty"; cancelling copies nothing.
+// ---------------------------------------------------------------------------
+
+const TABLE_COPY_TEXT = (title) => `table: 1
+title: ${title}
+one: order
+columns:
+  - { key: no, label: Order, type: text }
+  - { key: days, label: Days, type: number }
+views:
+  - { id: all, name: All orders, kind: grid }
+`;
+
+async function tableCopyRowsWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: a table's copy`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const title = `E2E table copy ${randomUUID().slice(0, 8)}`;
+  const publicArea = await apiAgain(admin, "GET", "/api/v1/public?limit=50");
+  const folder = (publicArea.body?.children?.items ?? []).find(
+    (item) => item.slot === "public-documents",
+  );
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: folder?.id,
+    title,
+    kind: "table",
+    yaml: TABLE_COPY_TEXT(title),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const tableId = made.body?.id;
+  // A copy starts from a publication: a save in Public publishes its revision on commit.
+  const published = tableId
+    ? await publicationBySave(admin, tableId)
+    : { publicationId: null };
+  const added = tableId
+    ? await apiAgain(admin, "POST", `/api/v1/tables/${tableId}/rows`, {
+        rows: [1, 2, 3].map((n) => ({ cells: { no: `A-${n}`, days: n } })),
+      })
+    : { status: 0 };
+  const rowsOf = async (id) =>
+    (await apiAgain(admin, "GET", `/api/v1/tables/${id}/rows`)).body?.rows
+      ?.length;
+  check(
+    `Setup: ${adminName} publishes a table in Public / Documents and adds 3 rows`,
+    Boolean(folder) &&
+      made.status === 201 &&
+      published.publicationId !== null &&
+      added.status === 201 &&
+      (await rowsOf(tableId)) === 3,
+    [made, added].map((a) => `${a.status} ${a.body?.code ?? ""}`).join(", "),
+  );
+  if (!tableId) return;
+
+  const root = await personalRootId(admin);
+  const copiesOfIt = async () =>
+    (
+      await allItems(
+        admin,
+        `/api/v1/documents?view=mine&folderId=${encodeURIComponent(root)}`,
+      )
+    ).items.filter((d) => d.title.startsWith(`${title} (copy)`));
+  const posted = [];
+  const onRequest = (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/v1/copies"
+    )
+      posted.push(request.postDataJSON());
+  };
+  const made_ = [];
+  try {
+    admin.on("request", onRequest);
+    await admin.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    const dialog = admin.locator('[data-slot="copy-rows"]');
+    const ask = async () => {
+      // Outside Personal the menu entry says "Copy to Personal".
+      await fileMenu(admin, "Copy to Personal");
+      await expect(dialog).toBeVisible({ timeout: 30000 });
+    };
+    const before = (await copiesOfIt()).length;
+
+    await ask();
+    const words = (await dialog.innerText()).replace(/\s+/g, " ");
+    record(
+      `${who} asks in the dialog's own words`,
+      [
+        `Copy ${title}`,
+        "Choose what the copy starts with.",
+        "With rows",
+        "A copy of every row as it is now",
+        "Empty",
+        "Columns and views, ready for your rows",
+        "Make a copy",
+        "Cancel",
+      ].every((text) => words.includes(text)),
+      words,
+    );
+    record(
+      `${who} offers two choices, "With rows" chosen first`,
+      (await dialog.getByRole("radio").count()) === 2 &&
+        (await dialog
+          .getByRole("radio", { name: "With rows" })
+          .getAttribute("aria-checked")) === "true",
+    );
+    await shot(admin, "table-copy-rows-dialog");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toBeHidden({ timeout: 10000 });
+    await admin.waitForTimeout(500);
+    record(
+      `${who}: Cancel sends nothing and makes no copy`,
+      posted.length === 0 && (await copiesOfIt()).length === before,
+      `${posted.length} requests, ${(await copiesOfIt()).length} copies`,
+    );
+
+    await ask();
+    await admin.keyboard.press("Escape");
+    await expect(dialog).toBeHidden({ timeout: 10000 });
+    await admin.waitForTimeout(500);
+    record(
+      `${who}: Escape sends nothing and makes no copy`,
+      posted.length === 0 && (await copiesOfIt()).length === before,
+      `${posted.length} requests`,
+    );
+
+    for (const [label, rows, expected] of [
+      ["With rows", "with", 3],
+      ["Empty", "empty", 0],
+    ]) {
+      await admin.goto(`${origin}/#m/doc/${tableId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await ask();
+      await dialog.getByRole("radio", { name: label }).click();
+      const answer = await responseTo(
+        admin,
+        answers("POST", (path) => path === "/api/v1/copies"),
+        () => dialog.locator('[data-slot="copy-rows-submit"]').click(),
+      );
+      const copyId = (await answer.json()).documentId;
+      if (copyId) made_.push(copyId);
+      record(
+        `${who}: "${label}" sends rows "${rows}" and the copy is made (201)`,
+        answer.status() === 201 &&
+          posted.at(-1)?.rows === rows &&
+          Boolean(copyId),
+        `${answer.status()} ${JSON.stringify(posted.at(-1))}`,
+      );
+      await verify(`${who}: "${label}" opens the copy`, async () => {
+        await expect(admin).toHaveURL(new RegExp(`#m/doc/${copyId}`), {
+          timeout: 30000,
+        });
+      });
+      const count = copyId ? await rowsOf(copyId) : null;
+      record(
+        `${who}: the "${label}" copy reads back ${expected} rows by API`,
+        count === expected,
+        `rows ${count}`,
+      );
+    }
+    await shot(admin, "table-copy-rows-copied");
+  } finally {
+    admin.off("request", onRequest);
+    for (const id of [...made_, tableId]) {
+      const current = await apiAgain(admin, "GET", `/api/v1/documents/${id}`);
+      const removed = await apiAgain(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag },
+      );
+      record(
+        `Cleanup: ${adminName} moves "${current.body?.title}" to Trash (204)`,
+        removed.status === 204,
+        `${removed.status} ${removed.body?.code ?? ""}`,
+      );
+    }
+  }
+
+  const fresh = admin.errors.slice(errorsBefore);
+  check(
+    `${adminName}: no page error during the table copy walk`,
+    fresh.length === 0,
+    fresh.join(" | "),
+  );
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${adminName}: no server error (5xx) during the table copy walk`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Step 21w: layout grids, page breaks and task items (owner report 2026-10-18).
 // ---------------------------------------------------------------------------
 
@@ -104825,6 +105023,8 @@ function walkSteps(origin) {
     admin(customerStoryWalk, starter),
     // Step 21t2 (DG-176): Edit chart opens its dialog in a published document with two charts.
     admin(twoChartEditWalk),
+    // Step 21t2b (DG-584): a table's copy asks "With rows" or "Empty"; cancelling copies nothing.
+    admin(tableCopyRowsWalk),
     // Step 21t4 (DG-193): the block handle's menu and the Block panel, in both themes.
     admin(blockPanelWalk),
     // Step 21t5 (DG-194): the bubble, the slim top bar and the node toolbar, both themes, phone.

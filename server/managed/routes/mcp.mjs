@@ -621,6 +621,7 @@ export function mcpAdapter({
   homeFeatured,
   whiteboards,
   charts,
+  tableRows,
 } = {}) {
   const adapters = {
     reads,
@@ -702,6 +703,8 @@ export function mcpAdapter({
     (whiteboards !== undefined &&
       !hasMethods(whiteboards, ["resolve", "sources"])) ||
     (charts !== undefined && !hasMethods(charts, ["render"])) ||
+    (tableRows !== undefined &&
+      !hasMethods(tableRows, ["list", "query", "add", "change", "remove"])) ||
     (fileImports !== undefined &&
       !hasMethods(fileImports, ["start", "status"])) ||
     (skills !== undefined &&
@@ -806,6 +809,8 @@ export function mcpAdapter({
       whiteboards,
       // DG-560: the chart tool's pictures (verb render).
       charts,
+      // DG-584: the table tool's rows.
+      tableRows,
       fileImports,
       // DG-333 "Served skill": guide's skill package verbs.
       skills,

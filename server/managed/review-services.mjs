@@ -45,7 +45,9 @@ import {
 import {
   canonicalMetadata,
   createContentCompatibility,
+  tableKeyChanges,
 } from "./content-compatibility.mjs";
+import { loadTable } from "../../src/spec/table-source.mjs";
 import {
   assetKind,
   folderProposalPlaceable,
@@ -56,7 +58,7 @@ import {
   placementIndex,
   rewritePlacements,
 } from "./whiteboard-placement-index.mjs";
-import { declaredIds } from "./whiteboard-ids.mjs";
+import { declaredIds, whiteboardProblem } from "./whiteboard-ids.mjs";
 import { releaseNote } from "./project-release.mjs";
 import {
   freeProjectSlug,
@@ -4955,6 +4957,23 @@ export function createReviewServices(config) {
     return { ...result, ...against };
   }
   /**
+   * DG-584: refuses (`invalid-content`, 422 with each problem at its column) a table approval
+   * whose `text` changes a column key of `target`'s head (content-compatibility
+   * `tableKeyChanges`, the rule every save and restore of the table meets). Any other kind
+   * passes.
+   */
+  async function tableKeysKept(tx, target, text) {
+    if (assetKind(target.kind)?.format !== "table") return;
+    const head = Buffer.from(
+      (await tx.revisions.get(target.headRevisionId)).sourceBytes,
+    ).toString("utf8");
+    const changed = tableKeyChanges(head, loadTable(text).source);
+    if (changed.length)
+      throw Object.assign(new StoreError("invalid-content"), {
+        storyProblems: changed.map((d) => whiteboardProblem(d)),
+      });
+  }
+  /**
    * DG-315: before an approval's transaction, the merge it would make of a
    * stale proposal, saved as `actor` (the approver) through the content
    * services' prepared save: the merged text is inspected and its references
@@ -5675,6 +5694,9 @@ export function createReviewServices(config) {
           text,
           except: [target.id, p.submittedDocumentId],
         });
+        // DG-584: a table's approval keeps the column keys of the target's head, as a save of
+        // the target does (a merge is that save, checked there): the target's rows name them.
+        if (!merging) await tableKeysKept(tx, target, text);
         // DG-315: the parts the document pins as drafts are published with
         // it, so a product's defaults are checked as it will name them.
         const run = togetherRun({

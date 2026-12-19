@@ -23,7 +23,12 @@ import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
-import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
+import {
+  configInput,
+  groupId,
+  tenantId,
+} from "../tests/helpers/identity-harness.mjs";
+import { eligibilityVersion } from "../../server/managed/directory.mjs";
 import { corporate } from "../tests/helpers/presentation-brand.mjs";
 import { unsafeThenAuthenticate } from "../tests/helpers/unsafe-identity.mjs";
 
@@ -50,7 +55,7 @@ const opaque = () => randomBytes(32).toString("base64url");
 const sha = (value) => createHash("sha256").update(value).digest("hex");
 export const NAME = "house-brand";
 
-async function serve(t, dependencies) {
+async function serve(t, dependencies, logger = () => {}) {
   const dir = await mkdtemp(join(tmpdir(), "atlas-managed-template-versions-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, "dist"));
@@ -62,7 +67,7 @@ async function serve(t, dependencies) {
   const server = await createManagedServer({
     config: { ...loadManagedConfig({}), distDir: join(dir, "dist"), port: 0 },
     dependencies,
-    logger: () => {},
+    logger,
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => shutdownManagedServer(server, { graceMs: 100 }));
@@ -117,9 +122,14 @@ export function assertError(response, status, code) {
 
 /**
  * The world; every resource it creates is dropped with the database after the test. `seams`
- * adds composition seams (a suite that needs small folder publication batches).
+ * adds composition seams (a suite that needs small folder publication batches); `services`
+ * adds composition service settings (the rows API suite: hosted MCP, its API key pepper and
+ * the table limits).
  */
-export async function templateWorld(t, { seams = {} } = {}) {
+export async function templateWorld(
+  t,
+  { seams = {}, services = {}, logger } = {},
+) {
   const admin = new pg.Client({ connectionString });
   await admin.connect();
   const name = `atlas_template_versions_${randomUUID().replaceAll("-", "")}`;
@@ -143,8 +153,17 @@ export async function templateWorld(t, { seams = {} } = {}) {
   const now = Date.now();
   const actors = new Map();
   const evidence = new Map();
+  /** DG-584: session tokens the composed (real) identity checks, not the token map. */
+  const realTokens = new Set();
+  /** Their directory answers are checked when asked, as a live directory's are. */
+  const liveEvidence = new Set();
   const adminGroup = randomUUID();
-  async function employee(displayName, groupIds = []) {
+  /**
+   * A person with a session. `realSession` leaves the session to the real
+   * identity (its directory evidence is this world's `directory`), so a
+   * suite can prove the session check itself rather than the token map.
+   */
+  async function employee(displayName, groupIds = [], { realSession } = {}) {
     const subject = await store.transaction((tx) =>
       tx.subjects.upsert({ tenantId, objectId: randomUUID(), displayName }),
     );
@@ -171,7 +190,10 @@ export async function templateWorld(t, { seams = {} } = {}) {
       sessionId: session.id,
       sessionVersion: String(session.version),
     };
-    actors.set(token, actor);
+    if (realSession) {
+      realTokens.add(token);
+      liveEvidence.add(subject.objectId);
+    } else actors.set(token, actor);
     evidence.set(subject.objectId, {
       ...actor,
       sessionId: undefined,
@@ -228,7 +250,16 @@ export async function templateWorld(t, { seams = {} } = {}) {
     async inspect(objectId) {
       const found = evidence.get(objectId);
       if (!found) throw new IdentityError("authentication-required");
-      return found;
+      if (!liveEvidence.has(objectId)) return found;
+      const at = Date.now();
+      return {
+        ...found,
+        groupIds: [groupId],
+        identityVersion: eligibilityVersion(configInput, objectId, [groupId]),
+        verifiedAt: at,
+        expiresAt: at + configInput.evidenceMaxAgeMs,
+        writableUntil: at + configInput.evidenceMaxAgeMs,
+      };
     },
     async inspectGroup() {
       return undefined;
@@ -243,7 +274,7 @@ export async function templateWorld(t, { seams = {} } = {}) {
     catalogCompatibility: createCatalogCompatibility(),
   };
   const composed = composeManagedServices({
-    services: { store: null, identity: configInput, cursorKeys },
+    services: { store: null, identity: configInput, cursorKeys, ...services },
     seams: {
       store,
       oidcConfigurationFactory: async () => {
@@ -287,20 +318,30 @@ export async function templateWorld(t, { seams = {} } = {}) {
   };
   const content = createContentServices(settings);
   const review = createReviewServices(settings);
-  const port = await serve(t, {
-    ...composed.dependencies,
-    identity: {
-      ...composed.dependencies.identity,
-      authenticateUnsafe(input) {
-        return unsafeThenAuthenticate(this, input);
-      },
-      authenticate: async ({ sessionToken }) => {
-        const actor = actors.get(sessionToken);
-        if (!actor) throw new IdentityError("authentication-required");
-        return actor;
+  const realIdentity = composed.dependencies.identity;
+  const port = await serve(
+    t,
+    {
+      ...composed.dependencies,
+      identity: {
+        ...realIdentity,
+        authenticateUnsafe(input) {
+          if (realTokens.has(input?.sessionToken))
+            return realIdentity.authenticateUnsafe(input);
+          return unsafeThenAuthenticate(this, input);
+        },
+        authenticate: async (input) => {
+          const { sessionToken } = input ?? {};
+          if (realTokens.has(sessionToken))
+            return realIdentity.authenticate(input);
+          const actor = actors.get(sessionToken);
+          if (!actor) throw new IdentityError("authentication-required");
+          return actor;
+        },
       },
     },
-  });
+    logger,
+  );
 
   const headers = (who, extra = {}) => ({
     Cookie: `__Host-atlas_session=${who.token}`,

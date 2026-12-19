@@ -17,6 +17,7 @@ import { parseDocumentDesign } from "./document-design.mjs";
 import { parsePackage } from "./design-packages.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
+import { loadTable, parseTable } from "../../src/spec/table-source.mjs";
 import { illustrationIconSet } from "./organization.mjs";
 import {
   YAML_WRITE_LIMITS,
@@ -452,6 +453,114 @@ function inspectChart(yamlText) {
   }));
 }
 
+/**
+ * DG-584: the column types a stored table may have in this release (the item's scope: the
+ * plain columns). Links, lookups, rollups and formulas are named by the format already
+ * (docs/table-format.md) and arrive with their own items (DG-586, DG-583); until then a stored
+ * table naming one is refused, so no stored definition depends on rules not built yet.
+ */
+export const SERVED_TABLE_COLUMN_TYPES = Object.freeze([
+  "text",
+  "number",
+  "date",
+  "check",
+  "choice",
+  "person",
+]);
+/** DG-584: the column types of the format that later items serve (DG-583 and its siblings). */
+const LATER_TABLE_COLUMN_TYPES = Object.freeze([
+  "link",
+  "lookup",
+  "rollup",
+  "formula",
+]);
+
+/**
+ * DG-584 (item rule "Keys never change. Renaming a column changes its label only."): the
+ * diagnostics of a table save that changed a column's key, checked against the definition it
+ * replaces (`previousText`, the head's source: of the document saved or restored, or of the target an
+ * approval publishes into; none for a create). A key the head
+ * had that is gone while a new key carries its label (compared without regard to case) is
+ * that column with a changed key: the stored cells name the old key, so the save is refused
+ * with `key-changed` at the new key. Dropping a column alone is no key change: the definition
+ * is saved and the rows keep their cells (the row store drops them only after the owner
+ * confirmed, contract §4.4).
+ */
+export function tableKeyChanges(previousText, source) {
+  if (typeof previousText !== "string" || !source) return [];
+  const { value } = parseTable(previousText);
+  const before = Array.isArray(value?.columns) ? value.columns : [];
+  const keys = new Set(source.columns.map((c) => c.key));
+  const gone = new Map();
+  for (const c of before)
+    if (
+      typeof c?.key === "string" &&
+      typeof c?.label === "string" &&
+      !keys.has(c.key)
+    )
+      gone.set(c.label.toLowerCase(), c.key);
+  const kept = new Set(before.map((c) => c?.key));
+  const out = [];
+  source.columns.forEach((c, i) => {
+    const old = gone.get(c.label.toLowerCase());
+    if (kept.has(c.key) || old === undefined) return;
+    out.push({
+      code: "key-changed",
+      path: `columns[${i}].key`,
+      message: `The column ${c.label} had the key ${old}; a key never changes. Keep the key ${old} and change only the label.`,
+    });
+  });
+  return out;
+}
+
+/**
+ * DG-584: a table's diagnostics (src/spec/table-source.mjs `loadTable`: the parse and
+ * `validateTable`), every one an error at the dialect stage with its own code, path and
+ * message. Besides the format's own: the source is a table (a workbook or a form is another
+ * kind), it carries no `examples` (only a template does; a stored table never does and a new
+ * one starts empty, decision 19), its columns are of the types served today
+ * (`SERVED_TABLE_COLUMN_TYPES`), and no column's key changed since `previousText`.
+ */
+function inspectTable(yamlText, previousText) {
+  const { source, kind, diagnostics } = loadTable(yamlText);
+  const found = diagnostics.map((d) => ({
+    code: d.code,
+    path: d.path ?? "",
+    message: d.message,
+  }));
+  if (kind !== null && kind !== "table")
+    found.push({
+      code: "wrong-kind",
+      path: "",
+      message: `This source is a ${kind}; a table starts with table: 1.`,
+    });
+  // A column of a later item's type is named as such even when the format refuses it for
+  // another reason too (a formula column without its formula), so the reason is plain.
+  const columns = kind === "table" ? parseTable(yamlText).value?.columns : null;
+  (Array.isArray(columns) ? columns : []).forEach((c, i) => {
+    if (
+      typeof c?.type === "string" &&
+      LATER_TABLE_COLUMN_TYPES.includes(c.type)
+    )
+      found.push({
+        code: "column-type-later",
+        path: `columns[${i}].type`,
+        message: `The column ${typeof c.label === "string" ? c.label : (c.key ?? i + 1)} is of type ${c.type}, which Atlas does not store yet. Use ${SERVED_TABLE_COLUMN_TYPES.join(", ")}.`,
+      });
+  });
+  if (source && kind === "table") {
+    if (source.examples !== undefined)
+      found.push({
+        code: "examples-not-stored",
+        path: "examples",
+        message:
+          "A stored table has no examples: a new table starts empty. Leave examples out; rows are added to the table itself.",
+      });
+    found.push(...tableKeyChanges(previousText, source));
+  }
+  return found.map((d) => ({ stage: "dialect", severity: "error", ...d }));
+}
+
 function inspectDesign(format, yamlText) {
   const { diagnostics } =
     format === "theme"
@@ -721,7 +830,8 @@ export function createContentCompatibility({
    * pieces its `::decoration` lines are checked against (`currentDesignSlugs`); without it, the
    * release's. `designNames` (DG-323, a Markdown document only): the tenant's published
    * document design names a front matter's `design` is checked against; without it, the
-   * release's.
+   * release's. `previousText` (DG-584, a table only): the source of the head a save replaces,
+   * whose column keys the save or restore keeps (`tableKeyChanges`); absent for a create.
    */
   async function inspectContent({
     kind = "diagram",
@@ -731,6 +841,7 @@ export function createContentCompatibility({
     designSlugs,
     designNames,
     retiredIds = [],
+    previousText,
   }) {
     // The registry's inspection formats this function knows; anything else
     // is refused before any work, as an unknown kind always was.
@@ -774,6 +885,11 @@ export function createContentCompatibility({
     if (format === "chart") {
       noDependencies(yamlText, dependencies);
       return inspected(kind, yamlText, inspectChart(yamlText));
+    }
+    // DG-584: a table, checked against the definition it replaces when it has one.
+    if (format === "table") {
+      noDependencies(yamlText, dependencies);
+      return inspected(kind, yamlText, inspectTable(yamlText, previousText));
     }
     if (format === "story") {
       noDependencies(yamlText, dependencies);

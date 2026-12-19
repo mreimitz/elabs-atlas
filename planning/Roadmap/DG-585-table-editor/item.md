@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table editor"
 description: "The page where people work in a table: edit in place like a spreadsheet, views, filter, sort, group, board, the opened row, undo of one's own changes, phone layout, all in the Atlas theme on the elabs grid."
 tags: ["roadmap", "DG-585"]
-timestamp: "2026-12-18T11:00:00Z"
+timestamp: "2026-12-18T18:07:58Z"
 status: "planned"
 depends_on: ["DG-584", "DG-583"]
 mcp: "in-item"
@@ -79,6 +79,7 @@ The prototype's editor checks pass against the hosted build, adapted to its sele
 - A reader through a single-asset grant sees no editing affordance and every write attempt is refused by the server.
 - Light, dark and a second brand theme are captured and checked against the theme (no hard-coded colour, as the RS-44 rule requires).
 - At 100,000 rows the grid scrolls at 60 frames a second on the reference machine with rows fetched in pages.
+- A column removed in one save and added again in a later save gets a new key, never the removed column's key, so cells kept for the removed column never reappear under it (left open by DG-584, see its log).
 
 ## MCP slice
 

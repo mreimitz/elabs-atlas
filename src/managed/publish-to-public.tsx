@@ -60,6 +60,7 @@ export const PUBLISH_LABELS = {
     whiteboard: "whiteboard",
     chart: "chart",
     "design-package": "theme package",
+    table: "table",
   } satisfies Record<DocumentKind, string>,
 } as const;
 
@@ -182,6 +183,8 @@ export const PUBLIC_SLOTS: Record<DocumentKind, readonly FolderSlot[]> = {
   // DG-548: a new theme package goes to Design › Themes, which lists packages; a change to a
   // published one is proposed from its draft.
   "design-package": ["design-themes"],
+  // DG-584: a table goes where a chart goes (the server's `proposalSlots`).
+  table: ANY_KIND,
 };
 
 /**

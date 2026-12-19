@@ -23,6 +23,7 @@
 !scripts/admin-managed.mjs
 !scripts/backup-managed.mjs
 !scripts/backup-nightly.mjs
+!scripts/backup-table-rows.mjs
 !scripts/convert-charts-managed.mjs
 !scripts/convert-chart-formulas.mjs
 !scripts/db-roles-managed.mjs
@@ -32,6 +33,7 @@
 !scripts/migrate-managed.mjs
 !scripts/restore-job.mjs
 !scripts/restore-managed.mjs
+!scripts/restore-table-rows.mjs
 !scripts/restore-test.mjs
 # The atlas command of the builder target (contract A3, DG-390) and the modules it imports.
 !scripts/atlas.mjs

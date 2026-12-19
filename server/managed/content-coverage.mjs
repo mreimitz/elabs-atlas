@@ -38,6 +38,11 @@ export const KIND_COVERAGE = Object.freeze({
   product: { restore: "restored" },
   whiteboard: { restore: "restored" },
   chart: { restore: "restored" },
+  table: {
+    restore: "open",
+    reason:
+      "a table's definition comes back only together with its rows, which the nightly row dump restores (runbook 8c); the operator restore does not join the two yet (DG-594)",
+  },
 });
 
 /** The kinds the operator restore writes back. */
@@ -359,6 +364,15 @@ export const TABLE_COVERAGE = Object.freeze({
     restore: "restored",
     omits: { [WHO]: ["uploaded_by", "request_id"], [WHEN]: ["created_at"] },
   },
+  // DG-584: a table's rows live beside its definition, outside the
+  // revisions. The nightly git export keeps the definition; the nightly row
+  // dump outside git (scripts/backup-table-rows.mjs) carries these four
+  // tables whole, and scripts/restore-table-rows.mjs puts them back without
+  // overwriting anything (docs/managed-runbooks.md, 8c).
+  table_stores: { backup: "carried", restore: "restored" },
+  table_rows: { backup: "carried", restore: "restored" },
+  table_row_changes: { backup: "carried", restore: "restored" },
+  table_links: { backup: "carried", restore: "restored" },
   hosted_design_art: {
     backup: "carried",
     restore: "context",

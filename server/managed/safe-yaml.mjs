@@ -390,6 +390,8 @@ export const YAML_SOURCE_FORMATS = Object.freeze([
   "chart",
   // DG-547: a theme package's whole source is YAML.
   "design-package",
+  // DG-584: a table's definition is YAML; its rows live in the row store.
+  "table",
 ]);
 /**
  * DG-64: the contract diagnostics of YAML source `yaml` of kind `kind` past a bound of its

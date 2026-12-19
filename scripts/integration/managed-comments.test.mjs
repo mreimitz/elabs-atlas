@@ -12,6 +12,9 @@ import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { createAdminServices } from "../../server/managed/admin-services.mjs";
 import { createCommentServices } from "../../server/managed/comment-services.mjs";
+import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
+import { createCommentSearch } from "../../server/managed/comment-search.mjs";
+import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { createEventServices } from "../../server/managed/event-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { validateImageUpload } from "../../server/managed/asset-validation.mjs";
@@ -1517,4 +1520,236 @@ test("comments core on PostgreSQL", async (t) => {
   ).threads.find((x) => x.id === alone.thread.id);
   assert.deepEqual(quiet.participantIds, [dave.id], "the author alone");
   assert.equal(quiet.participantCount, 1);
+
+  await t.test(
+    "DG-584 row anchor: only a row of this table's store, never a deleted row or a private answer, never by a reader who reads no rows",
+    async () => {
+      const tableRows = createTableRowServices({
+        ...settings,
+        administratorEvidence,
+      });
+      const tableYaml = (title) =>
+        [
+          "table: 1",
+          `title: ${title}`,
+          "one: item",
+          "columns:",
+          "  - { key: name, label: Name, type: text }",
+          "views:",
+          "  - { id: all, name: All, kind: grid }",
+          "",
+        ].join("\n");
+      const makeTable = async (title) =>
+        (
+          await content.create({
+            actor: pat,
+            input: {
+              folderId: desk.id,
+              title,
+              kind: "table",
+              yaml: tableYaml(title),
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value;
+      const addRow = async (documentId, name) =>
+        (
+          await tableRows.add({
+            actor: pat,
+            documentId,
+            rows: [{ cells: { name } }],
+          })
+        ).rows[0].id;
+      const stock = await makeTable("Stock");
+      const other = await makeTable("Other stock");
+      const kept = await addRow(stock.id, "Bolts");
+      const gone = await addRow(stock.id, "Nuts");
+      const foreign = await addRow(other.id, "Washers");
+      const removed = await tableRows.remove({
+        actor: pat,
+        documentId: stock.id,
+        rows: [{ rowId: gone }],
+      });
+      assert.equal(removed.deleted, 1);
+      // No form writes yet: a private answer is put in place as a form would leave it.
+      const storeId = (
+        await db.query("SELECT id FROM table_stores WHERE document_id=$1", [
+          stock.id,
+        ])
+      ).rows[0].id;
+      const secret = randomUUID();
+      await db.query(
+        `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
+         VALUES ($1, $2, 1000, '{"name":"SECRET-ANSWER"}'::jsonb, $3, $3, true)`,
+        [storeId, secret, pat.id],
+      );
+      // Bea reads the folder: they see the table's publication only.
+      await publish(stock.id);
+
+      const onRow = (rowId) => ({ kind: "row", rowId });
+      const createOn = (actor, documentId, anchor) =>
+        comments.createThread({
+          actor,
+          documentId,
+          requestId: randomUUID(),
+          anchor,
+          body: "Is this right?",
+        });
+      const refusedAs = (promise, code, why) =>
+        assert.rejects(
+          promise,
+          (error) => {
+            assert.equal(error.code, code, why);
+            return true;
+          },
+          why,
+        );
+      const stored = async () =>
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM comment_threads WHERE document_id = ANY($1)",
+            [[stock.id, other.id, doc.id]],
+          )
+        ).rows[0].n;
+
+      const made = await createOn(pat, stock.id, onRow(kept));
+      assert.deepEqual(made.thread.anchor, onRow(kept));
+      assert.equal(made.thread.publicationId, null, "on the draft");
+      const count = await stored();
+      // The answer of an anchor whose target does not exist, today's refusal.
+      await refusedAs(
+        createOn(pat, stock.id, onRow(randomUUID())),
+        "invalid-input",
+        "an unknown row",
+      );
+      await refusedAs(
+        createOn(pat, stock.id, onRow(foreign)),
+        "invalid-input",
+        "a row of another table",
+      );
+      await refusedAs(
+        createOn(pat, stock.id, onRow(gone)),
+        "invalid-input",
+        "a deleted row",
+      );
+      await refusedAs(
+        createOn(pat, stock.id, onRow(secret)),
+        "invalid-input",
+        "a private answer",
+      );
+      await refusedAs(
+        createOn(pat, doc.id, onRow(kept)),
+        "invalid-input",
+        "a row anchor on a diagram",
+      );
+      await refusedAs(
+        createOn(pat, stock.id, { kind: "row", rowId: kept.toUpperCase() }),
+        "invalid-input",
+        "an upper-case row ID",
+      );
+      await refusedAs(
+        createOn(pat, stock.id, { kind: "row", rowId: kept, label: "x" }),
+        "invalid-input",
+        "another key",
+      );
+      // Bea comments on the publication (an area of it), but reads no rows
+      // until DG-588: a row is refused as a row that does not exist.
+      const area = await createOn(bea, stock.id, {
+        kind: "rect",
+        x: 0,
+        y: 0,
+        w: 0.5,
+        h: 0.5,
+      });
+      assert.notEqual(area.thread.publicationId, null);
+      await refusedAs(
+        createOn(bea, stock.id, onRow(kept)),
+        "invalid-input",
+        "a reader of the publication",
+      );
+      // Out reads nothing: the answer of an unknown document.
+      await refusedAs(
+        createOn(out, stock.id, onRow(kept)),
+        "not-found",
+        "no access",
+      );
+      assert.equal(await stored(), count + 1, "only Bea's area is stored");
+      const beaSees = (
+        await comments.listThreads({
+          actor: bea,
+          documentId: stock.id,
+          status: "all",
+        })
+      ).threads.map((x) => x.id);
+      assert.ok(!beaSees.includes(made.thread.id), "a draft row thread");
+
+      // Moving a thread to another row follows the same rule.
+      const next = await addRow(stock.id, "Screws");
+      const moved = await comments.updateThread({
+        actor: pat,
+        threadId: made.thread.id,
+        requestId: randomUUID(),
+        anchor: onRow(next),
+      });
+      assert.deepEqual(moved.thread.anchor, onRow(next));
+      for (const [rowId, why] of [
+        [secret, "to a private answer"],
+        [foreign, "to a row of another table"],
+        [gone, "to a deleted row"],
+      ])
+        await refusedAs(
+          comments.updateThread({
+            actor: pat,
+            threadId: made.thread.id,
+            requestId: randomUUID(),
+            anchor: onRow(rowId),
+          }),
+          "invalid-input",
+          why,
+        );
+
+      // Comment search finds a row thread and names its row as the part
+      // (the hit the search page and `find` validate as CommentSearchHit).
+      // A stand-in engine: the snippet is the body, nothing marked.
+      const search = createCommentSearch({
+        ...settings,
+        administratorEvidence,
+        loadEngine: async () => ({
+          searchDisplayText: (text) => text,
+          searchRangesOf: () => [],
+          snippetOf: ({ text }, max) => ({
+            text: text.slice(0, max),
+            ranges: [],
+          }),
+        }),
+      });
+      const asked = await comments.createThread({
+        actor: pat,
+        documentId: stock.id,
+        requestId: randomUUID(),
+        anchor: onRow(kept),
+        body: "Restock the gearbox flanges",
+      });
+      const found = async (actor, words) =>
+        (await store.read((tx) => search.search(tx, actor, words))).items;
+      const rowHits = (await found(pat, "gearbox flanges")).filter(
+        (hit) => hit.threadId === asked.thread.id,
+      );
+      assert.equal(rowHits.length, 1, "the row thread is found");
+      assert.deepEqual(rowHits[0].part, { type: "row", id: kept, label: null });
+      assert.deepEqual(
+        validateManagedModel("CommentSearchHit", rowHits[0]).part,
+        { type: "row", id: kept, label: null },
+      );
+      // Bea reads no rows: a row thread is never her hit.
+      assert.ok(
+        !(await found(bea, "gearbox flanges")).some(
+          (hit) => hit.threadId === asked.thread.id,
+        ),
+        "a reader of the publication finds no row thread",
+      );
+    },
+  );
 });

@@ -11,6 +11,7 @@ import { managedPath } from "../state/managed-path";
 import { isManagedApiError, managedErrorMessage } from "./client";
 import type { ManagedDocument } from "./guards";
 import type { AtlasSession, ManagedSession } from "./session-api";
+import { askCopyRows, copyAsksRows, type CopyRows } from "./copy-rows";
 import { allDocuments } from "./library-collections";
 import { offered } from "./session";
 import { managedClient, managedNavActions } from "./store";
@@ -120,6 +121,13 @@ export async function makeCopy(
   const own = !opening.edit && !opening.suggest && ownCopy(document);
   const publicationId = document.publicationId;
   if (!own && publicationId === null) return false;
+  // DG-584: a table's copy asks first, and cancelling sends nothing. No other kind sends `rows`.
+  let rows: CopyRows | undefined;
+  if (!own && copyAsksRows(document.kind)) {
+    const chosen = await askCopyRows(document.title);
+    if (chosen === null) return false;
+    rows = chosen;
+  }
   try {
     const copy =
       own || publicationId === null
@@ -127,7 +135,10 @@ export async function makeCopy(
             .copyWhiteboard(String(document.id))
             .then((made) => ({ documentId: made.id, title: made.title }))
         : await managedClient()
-            .createCopy({ sourcePublicationId: publicationId })
+            .createCopy({
+              sourcePublicationId: publicationId,
+              ...(rows === undefined ? {} : { rows }),
+            })
             .then((made) => ({
               documentId: made.documentId,
               title: `${document.title} (copy)`,

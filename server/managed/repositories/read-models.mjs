@@ -16,6 +16,7 @@ import {
   withoutBatchColumns,
 } from "./catalog.mjs";
 import { DEPENDENCY_COLUMNS } from "./content.mjs";
+import { prepared } from "../statement-names.mjs";
 import { StoreError, withBudget } from "../store-errors.mjs";
 import { validateCatalogSourceDescriptor } from "../catalog-compatibility.mjs";
 import {
@@ -399,6 +400,19 @@ export function titlePosition(v) {
  */
 const NOT_A_PACKAGE_MEMBERS_OWN =
   "NOT (status='approved' AND EXISTS(SELECT 1 FROM design_package_proposal_members s WHERE s.submitted_document_id=proposals.submitted_document_id AND s.submitted_revision_id=proposals.submitted_revision_id AND ((s.member_document_id=proposals.target_document_id AND s.submitted_document_id<>s.member_document_id) OR (proposals.target_document_id IS NULL AND s.expected_publication_id IS NULL))))";
+// DG-584: the columns of `asset_objects` (unchanged since migration 001),
+// listed rather than `*` so that the named statements reading an image row
+// (`perRow.asset`, `CONTENT_SQL`) keep their result type when a later
+// add-only migration adds a column (statement-names.mjs, `prepared`).
+export const ASSET_COLUMNS = [
+  "id",
+  "object_key",
+  "content_hash",
+  "byte_length",
+  "content_type",
+  "status",
+  "created_at",
+];
 const perRow = {
   size: (table, id) => [
     `SELECT octet_length(canonical_catalog_json(${table === "proposals" ? "to_jsonb(t)-'comment'" : "to_jsonb(t)"}))::bigint AS bytes FROM ${table} t WHERE id=$1`,
@@ -508,7 +522,10 @@ const perRow = {
   folderExists: (id) => ["SELECT 1 FROM folders WHERE id=$1", [id]],
   // DG-337: an image object's row (`assets.get`) and its link to one
   // revision (`revisionLink`), so a set prefetch can answer both.
-  asset: (id) => ["SELECT * FROM asset_objects WHERE id=$1", [id]],
+  asset: (id) => [
+    `SELECT ${ASSET_COLUMNS.join()} FROM asset_objects WHERE id=$1`,
+    [id],
+  ],
   revisionLink: (revisionId, id) => [
     `SELECT l.revision_id,r.document_id,r.actor_id,d.owner_id,${IMAGE_LINK_MEASURE} AS bytes FROM revision_assets l JOIN revisions r ON r.id=l.revision_id JOIN documents d ON d.id=r.document_id WHERE l.revision_id=$1 AND l.asset_id=$2`,
     [revisionId, id],
@@ -825,6 +842,16 @@ const transactionGenerations = new WeakMap();
 // So is a SELECT taking or releasing an advisory lock (pg_advisory_lock,
 // pg_advisory_xact_lock, their try_ and _shared forms, and unlock): what the
 // lock serializes may have changed by the time it is granted.
+//
+// DG-584 invariant: a plain SELECT is a read here, so `tx.hasWritten` stays
+// false after it, and a write transaction that has not written takes its
+// epoch's cached folder tree (`accessTree`). A SELECT that calls a function
+// which writes a tree table (folders, folder_owners, folder_grants,
+// subjects) would write without being counted and break that argument: the
+// cached tree would no longer be the tree the transaction sees. No such
+// function may be called from a SELECT; scripts/tests/
+// managed-statement-names.test.mjs checks that no migration defines a
+// function that writes a tree table.
 const MAY_WRITE = /\b(insert|update|delete|merge|truncate)\b/i,
   LOCKING =
     /\bfor\s+(no\s+key\s+update|update|key\s+share|share)\b|\bpg_(try_)?advisory_(xact_)?(un)?lock(_shared|_all)?\s*\(/i;
@@ -1092,7 +1119,17 @@ const SET_DOCUMENT_KEYS = [
  * lookup per distinct document), never by a scan of `documents`: the
  * planner expects `$2` pairs and otherwise hashes the whole table.
  */
-export const setSql = (grants, overrideBases) => `WITH RECURSIVE c(doc,rev) AS (
+// DG-584: one text per shape, each a named prepared statement
+// (`prepared`): it is the hottest statement of a decision.
+const SET_SQL = new Map();
+export const setSql = (grants, overrideBases) => {
+  const key = `${Boolean(grants)}:${Boolean(overrideBases)}`;
+  let text = SET_SQL.get(key);
+  if (text === undefined)
+    SET_SQL.set(key, (text = prepared(setSqlText(grants, overrideBases))));
+  return text;
+};
+const setSqlText = (grants, overrideBases) => `WITH RECURSIVE c(doc,rev) AS (
   SELECT d.id,d.head_revision_id FROM documents d WHERE d.id=ANY($1::uuid[])
   UNION
   SELECT p.document_id,p.revision_id FROM c CROSS JOIN LATERAL (SELECT document_id,dependency_revision_id AS revision_id FROM revision_dependencies WHERE revision_id=c.rev UNION ALL SELECT document_id,source_revision_id FROM revision_catalog_sources WHERE revision_id=c.rev) p
@@ -1358,22 +1395,28 @@ const CONTENT_KINDS = [
 // two untyped NULLs resolve to text, which no later typed branch matches. So
 // the first branch returns no row and types every column: each kind's
 // columns from its own read, `LIMIT 0`.
-export const CONTENT_SQL = [
-  `SELECT NULL::text AS batch_kind,NULL::uuid AS batch_revision,NULL::bigint AS batch_n,${CONTENT_KINDS.map(
-    (k) => `k_${k.kind}.*`,
-  ).join()},(NULL::asset_objects).* FROM ${CONTENT_KINDS.map(
-    (k) =>
-      `(SELECT ${k.columns
-        .map((c, n) => `${c.expr} AS ${c.alias ?? `batch_${k.kind}_${n}`}`)
-        .join()} FROM ${k.from} LIMIT 0) k_${k.kind}`,
-  ).join(" CROSS JOIN ")}`,
-  ...CONTENT_KINDS.map(
-    (k) =>
-      `SELECT '${k.kind}',${k.revision},row_number() OVER (ORDER BY ${k.order}),${CONTENT_KINDS.flatMap(
-        (o) => o.columns.map((c) => (o === k ? c.expr : "NULL")),
-      ).join()},(${k.image ?? "NULL::asset_objects"}).* FROM ${k.from}`,
-  ),
-].join(" UNION ALL ");
+// DG-584: a named prepared statement (`prepared`). The image row's columns
+// are listed (`ASSET_COLUMNS`), never `(row).*`, so the result type stays
+// when a migration adds a column to `asset_objects`.
+const imageColumns = (row) => ASSET_COLUMNS.map((c) => `(${row}).${c}`).join();
+export const CONTENT_SQL = prepared(
+  [
+    `SELECT NULL::text AS batch_kind,NULL::uuid AS batch_revision,NULL::bigint AS batch_n,${CONTENT_KINDS.map(
+      (k) => `k_${k.kind}.*`,
+    ).join()},${imageColumns("NULL::asset_objects")} FROM ${CONTENT_KINDS.map(
+      (k) =>
+        `(SELECT ${k.columns
+          .map((c, n) => `${c.expr} AS ${c.alias ?? `batch_${k.kind}_${n}`}`)
+          .join()} FROM ${k.from} LIMIT 0) k_${k.kind}`,
+    ).join(" CROSS JOIN ")}`,
+    ...CONTENT_KINDS.map(
+      (k) =>
+        `SELECT '${k.kind}',${k.revision},row_number() OVER (ORDER BY ${k.order}),${CONTENT_KINDS.flatMap(
+          (o) => o.columns.map((c) => (o === k ? c.expr : "NULL")),
+        ).join()},${imageColumns(k.image ?? "NULL::asset_objects")} FROM ${k.from}`,
+    ),
+  ].join(" UNION ALL "),
+);
 // The columns of `CONTENT_SQL` a kind returns under an alias instead of
 // `batch_<kind>_<n>`: they are in every row, NULL outside their kind.
 const CONTENT_ALIASES = new Set(
@@ -1397,6 +1440,24 @@ const contentRow = (r, kind) =>
       r[c.alias ?? `batch_${kind}_${n}`],
     ]),
   );
+/**
+ * DG-584: the `perRow` reads that read a table's whole row with `*`
+ * (folders, folder grants, publications and both display metadata tables,
+ * each altered by later migrations). They stay unnamed: a migration that
+ * adds a column changes their result type, and a connection of an older
+ * process that had prepared one would fail it once (`0A000`) during a
+ * rolling deploy. Every other `perRow` text lists its columns.
+ */
+export const ROW_STAR_READS = new Set([
+  perRow.folder(null)[0],
+  perRow.folderMembers(null, 0)[0],
+  perRow.proposalMetadata(null)[0],
+  perRow.publication(null)[0],
+  perRow.publicationMetadata(null)[0],
+]);
+/** The text `ask` sends for the `perRow` text `sql`: named, unless it reads a row with `*`. */
+export const perRowText = (sql) =>
+  ROW_STAR_READS.has(sql) ? sql : prepared(sql);
 export function readModelRepositories(
   tx,
   metadataLimit = null,
@@ -1470,9 +1531,14 @@ export function readModelRepositories(
         (prefetched = { answers: new Map(), values: new Map(), content: 0n }),
       );
   }
+  // DG-584: every `perRow` read is one of a few fixed texts, so each is a
+  // named prepared statement (`prepared`), except those that read a
+  // table's whole row with `*` (`ROW_STAR_READS`).
   function ask([sql, values]) {
     const rows = prefetched?.answers.get(keyOf(sql, values));
-    return rows ? { rows: rows.map(copyRow) } : tx.query(sql, values);
+    return rows
+      ? { rows: rows.map(copyRow) }
+      : tx.query(perRowText(sql), values);
   }
   // `catalogs.manifest` and `dependencies.list` of a prefetched revision.
   async function prefetchedOr(method, id, read) {
@@ -3819,8 +3885,9 @@ export function readModelRepositories(
        * or, on a miss, from one set statement (folders, owners with
        * their subjects' object IDs, grants), all fixed-shape rows bounded
        * by their counts. Null past `maxFolders` folders or TREE_MEMBERS
-       * members, without an epoch, or in a write transaction (its tree may
-       * differ from its epoch's until it commits). It also
+       * members, without an epoch, or in a write transaction that has
+       * written (its tree may differ from its epoch's until it commits).
+       * It also
        * answers this transaction's ancestry and area walks (as
        * `prefetchTree` does).
        */
@@ -3842,11 +3909,27 @@ export function readModelRepositories(
           typeof tx.write !== "function"
         )
           return null;
-        // Only a read transaction: a write transaction may have written
-        // before any read model observed its queries (`observeWrites`), so
-        // the tree it reads need not be its epoch's committed tree, and the
-        // epoch's tree need not be what it sees.
-        if (canWrite(tx)) return null;
+        // A write transaction only while it has written nothing
+        // (`tx.hasWritten`, which the store counts for every statement it
+        // sends, before any read model observed its queries) and its later
+        // writes are observed (`observeWrites`: a write drops the tree from
+        // this transaction, `dropShared`). DG-584: until its first write a
+        // write transaction sees exactly its epoch's committed tree, as a
+        // read transaction does: it read `epoch` under the policy queue
+        // lock, which it holds until it ends, and the tree only changes in
+        // a policy write, which commits under that lock held exclusively
+        // and advances the epoch. So the tree cached for (tenant, epoch) is
+        // the tree it sees, a tree of an older epoch has another key and is
+        // never answered, and nothing it wrote is in the cache: a tree it
+        // reads or stores is read before its first write. One that has
+        // written walks as before (its tree may differ from its epoch's).
+        if (
+          canWrite(tx) &&
+          (typeof tx.hasWritten !== "function" ||
+            tx.hasWritten() ||
+            !observeWrites(tx))
+        )
+          return null;
         let snapshot = cache.tree(v.tenantId, epoch);
         if (snapshot === undefined) {
           snapshot = await readAccessTree(v.tenantId, v.maxFolders);

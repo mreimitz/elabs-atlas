@@ -134,7 +134,7 @@ const strings = (value) =>
       ? Object.values(value).flatMap(strings)
       : [];
 
-test("guide is a core facade with the fourteen topics, offered and in the contract", () => {
+test("guide is a core facade with the fifteen topics, offered and in the contract", () => {
   assert.deepEqual(facadeProblems(guide), []);
   assert.equal(guide.group, "core");
   // DG-333 "Served skill" (owner decision 2026-11-24, "Assistants too"): after the
@@ -153,6 +153,8 @@ test("guide is a core facade with the fourteen topics, offered and in the contra
     "render",
     "publish-or-propose",
     "references",
+    // DG-584: the tables topic, with the table facade.
+    "tables",
     // DG-335: the history topic, with the history facade.
     "history",
     // DG-335: the media-and-people topic, with the media and people facades.
@@ -191,6 +193,8 @@ test("guide is a core facade with the fourteen topics, offered and in the contra
     "whiteboard",
     // DG-554: the chart facade (group charts).
     "chart",
+    // DG-584: the table facade (group tables).
+    "table",
   ]);
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])

@@ -166,6 +166,8 @@ export function genericRetryFor(tool, args) {
 }
 
 const DOCUMENT_ARGUMENTS = ["documentId", "assetId"];
+const UUID_TEXT =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FOLDER_ARGUMENTS = [
   "folderId",
   "parentId",
@@ -175,7 +177,8 @@ const FOLDER_ARGUMENTS = [
 
 /**
  * The documents and folders a replay reads again as the person: those the
- * first answer names (`documentId`, `document.id`, `folderId`, `folder.id`)
+ * first answer names (`documentId`, `document.id`, `table.id`, `folderId`,
+ * `folder.id`)
  * and the ones its arguments name; none when the call removes its target (a
  * destructive tool or verb), whose replay is checked by the gate alone.
  */
@@ -193,6 +196,11 @@ export function replaySubjects(tool, args, answer) {
   for (const name of FOLDER_ARGUMENTS) add(folders, args[name]);
   add(documents, answer.documentId);
   add(documents, answer.document?.id);
+  // DG-584: the table facade names its document `table` (an ID or a title)
+  // and answers it as `table.id`.
+  add(documents, answer.table?.id);
+  if (typeof args.table === "string" && UUID_TEXT.test(args.table))
+    add(documents, args.table);
   add(folders, answer.folderId);
   add(folders, answer.folder?.id);
   return { documents: [...documents], folders: [...folders] };

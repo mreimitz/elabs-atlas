@@ -12,6 +12,11 @@ import {
   readPurgeSchema,
   runTrashPurge,
 } from "../../server/managed/trash-purge.mjs";
+import {
+  addRows,
+  createStore,
+  setRows,
+} from "../../server/managed/table-rows.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { groupId, tenantId } from "../tests/helpers/identity-harness.mjs";
 
@@ -860,6 +865,124 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
         });
       }
       assert.ok(await exists("revisions", keptHead));
+    },
+  );
+
+  await t.test(
+    "DG-584: a purged table takes its row store along (rows of the partitioned table by store, the change log, its links); a kept table's link into it keeps it",
+    async () => {
+      const COLUMNS = [{ key: "Name", type: "text" }];
+      const guard = async () => ({
+        actorId: owner.id,
+        epoch: Number(
+          (await db.query("SELECT epoch FROM policy_state WHERE singleton"))
+            .rows[0].epoch,
+        ),
+        credential: {
+          kind: "session",
+          id: owner.sessionId,
+          version: owner.sessionVersion,
+        },
+      });
+      async function table(title, rows) {
+        const d = await doc(team.id, title);
+        await fixture("UPDATE documents SET kind='table' WHERE id=$1", [d.id]);
+        const { storeId } = await createStore(db, { documentId: d.id });
+        const added = await addRows(db, {
+          storeId,
+          guard: await guard(),
+          columns: COLUMNS,
+          via: "browser",
+          rows: Array.from({ length: rows }, (_, i) => ({
+            cells: { Name: `${title} ${i + 1}` },
+          })),
+        });
+        return { id: d.id, storeId, rows: added.rows };
+      }
+      const gone = await table("Purged table", 4);
+      const keptTable = await table("Kept table", 3);
+      await setRows(db, {
+        storeId: gone.storeId,
+        guard: await guard(),
+        columns: COLUMNS,
+        via: "mcp",
+        rows: [{ id: gone.rows[0].id, version: 1, cells: { Name: "renamed" } }],
+      });
+      // A link inside the purged table, and one from the kept table into it.
+      await db.query(
+        "INSERT INTO table_links(store_id,row_id,column_key,target_store_id,target_row_id) VALUES($1,$2,'Next',$1,$3)",
+        [gone.storeId, gone.rows[0].id, gone.rows[1].id],
+      );
+      await db.query(
+        "INSERT INTO table_links(store_id,row_id,column_key,target_store_id,target_row_id) VALUES($1,$2,'Source',$3,$4)",
+        [
+          keptTable.storeId,
+          keptTable.rows[0].id,
+          gone.storeId,
+          gone.rows[2].id,
+        ],
+      );
+      const of = async (storeId) =>
+        (
+          await db.query(
+            "SELECT (SELECT count(*)::int FROM table_stores WHERE id=$1) AS stores, (SELECT count(*)::int FROM table_rows WHERE store_id=$1) AS rows, (SELECT count(*)::int FROM table_row_changes WHERE store_id=$1) AS changes, (SELECT count(*)::int FROM table_links WHERE store_id=$1) AS links",
+            [storeId],
+          )
+        ).rows[0];
+      assert.deepEqual(await of(gone.storeId), {
+        stores: 1,
+        rows: 4,
+        changes: 5,
+        links: 1,
+      });
+      const keptBefore = await of(keptTable.storeId);
+      const keptRows = (
+        await db.query(
+          "SELECT id, cells FROM table_rows WHERE store_id=$1 ORDER BY id",
+          [keptTable.storeId],
+        )
+      ).rows;
+      await deletedAt(gone.id, "2024-01-01 00:00:00+00");
+      const at = "2024-01-31 00:00:00+00";
+      const run = async () => {
+        const preview = await purge({ now: at });
+        return purge({ now: at, apply: true, expectPlan: preview.planDigest });
+      };
+      // The kept table's link into it blocks the purge; nothing is removed.
+      const blocked = await run();
+      assert.equal(byId(blocked, gone.id).result, "skipped");
+      assert.equal(
+        byId(blocked, gone.id).reason,
+        "referenced:table_links.table_links_target_store_id_fkey",
+      );
+      assert.equal((await of(gone.storeId)).rows, 4);
+      await db.query("DELETE FROM table_links WHERE store_id=$1", [
+        keptTable.storeId,
+      ]);
+      const applied = await run();
+      assert.equal(byId(applied, gone.id).result, "purged");
+      assert.equal(await exists("documents", gone.id), false);
+      assert.deepEqual(await of(gone.storeId), {
+        stores: 0,
+        rows: 0,
+        changes: 0,
+        links: 0,
+      });
+      // The kept table is whole: its store, rows (other partitions hold rows
+      // at the same ctid) and change log.
+      assert.deepEqual(await of(keptTable.storeId), {
+        ...keptBefore,
+        links: 0,
+      });
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT id, cells FROM table_rows WHERE store_id=$1 ORDER BY id",
+            [keptTable.storeId],
+          )
+        ).rows,
+        keptRows,
+      );
     },
   );
 });

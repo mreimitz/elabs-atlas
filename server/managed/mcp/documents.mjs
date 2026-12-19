@@ -298,6 +298,9 @@ export function createdPins({ value, etag: tag }) {
  * catalog entry (diagram_write's kinds) has none.
  */
 export const OTHER_TOOL_HINTS = Object.freeze({
+  // DG-584: a table's text is its definition; its rows are the table tool's.
+  table:
+    'A table (kind "table"): this text is its definition (columns, views); diagram_write saves it. Read and change its rows with the table tool (verbs describe, read, write); it is in the tables group: add it with tools_enable if your tool list does not show it.',
   [DOCUMENT_KIND]:
     'A Markdown document (kind "doc"): read it by section with document_read and change it with document_write, never diagram_write.',
   theme:

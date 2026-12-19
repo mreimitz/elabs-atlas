@@ -61,6 +61,8 @@ export const SEARCH_LABELS = {
     block: "Section",
     chart: "Chart",
     embed: "Figure",
+    row: "Row",
+    whiteboard: "Whiteboard",
   },
   states: { draft: "Draft", copy: "Your copy" },
   missing: "Missing:",

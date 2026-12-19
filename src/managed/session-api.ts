@@ -45,6 +45,8 @@ export const MANAGED_CAPABILITIES = [
   "document.owner.manage",
   "document.deleted.read",
   "document.restore",
+  // DG-584: listed (as unavailable) only in a read-only session's capabilities.
+  "table.rows.write",
 ] as const;
 
 export type ManagedCapabilityName = (typeof MANAGED_CAPABILITIES)[number];

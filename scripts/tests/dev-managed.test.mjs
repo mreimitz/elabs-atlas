@@ -26,6 +26,7 @@ import {
   createLifecycle,
   devViteServerOptions,
   ensureDatabase,
+  ephemeralImage,
   failureMessage,
   loadDatabaseSecrets,
   parseDevArgs,
@@ -198,6 +199,34 @@ const ensure = (fake, options, logs = []) =>
   });
 const hasPair = (args, flag, value) =>
   args.some((arg, i) => arg === flag && args[i + 1] === value);
+
+test("DG-584: a throwaway database takes ATLAS_EPHEMERAL_DB_IMAGE, a persistent one never", async () => {
+  assert.equal(ephemeralImage(undefined), "postgres:16");
+  assert.equal(ephemeralImage(""), "postgres:16");
+  assert.equal(ephemeralImage("postgres:16.16"), "postgres:16.16");
+  for (const bad of [
+    "postgres:17",
+    "mysql:8",
+    "postgres:16;rm",
+    "evil/postgres:16",
+  ])
+    assert.throws(() => ephemeralImage(bad), /postgres:16 tag/, bad);
+  const imageOf = async (options) => {
+    const fake = fakeDocker();
+    await ensureDatabase({
+      options: { ephemeral: false, dbPort: 54329, ...options },
+      secrets,
+      log: () => {},
+      lifecycle: createLifecycle(),
+      target,
+      run: fake.run,
+      env: { ATLAS_EPHEMERAL_DB_IMAGE: "postgres:16.16" },
+    }).catch(() => {});
+    return fake.argsOf("run")?.at(-1) ?? fake.argsOf("pull")?.at(-1);
+  };
+  assert.equal(await imageOf({ ephemeral: true, dbPort: 0 }), "postgres:16.16");
+  assert.notEqual(await imageOf({}), "postgres:16.16");
+});
 
 test("command line: defaults, ports, flags and refusals", () => {
   assert.deepEqual(parseDevArgs([]), {

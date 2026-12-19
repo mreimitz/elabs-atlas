@@ -67,6 +67,13 @@ export const PATH_MAX = 512;
 /** A search query as GET /api/v1/search takes it (routes/proposals.mjs). */
 const QUERY_MAX = 256;
 const QUERY_MAX_WORDS = 16;
+/**
+ * DG-584: a find with kind table and a query also finds rows (the row
+ * services' findRows): the text it takes, and the rows a page lists.
+ */
+export const FIND_ROWS_TEXT = Object.freeze({ min: 2, max: 200 });
+export const FIND_ROWS_LIMIT = 10;
+export const FIND_ROWS_MAX = 20;
 const CATALOG_REF = /^catalog(?:\/[a-z0-9][a-z0-9-]*){2,9}$/;
 const STEP_ID = /^st-[a-z0-9]{3,8}$/;
 const REVISION_HASH = /^[a-f0-9]{64}$/;
@@ -97,6 +104,8 @@ export const WANTS = Object.freeze([
   "whiteboard",
   // DG-554: charts, found with their link and their ::chart-asset line.
   "chart",
+  // DG-584: tables, found with their link (no directive places one yet).
+  "table",
   // DG-546: the designs (read and written with design), found by name; no
   // directive inserts one.
   ...DESIGN_WANTS,
@@ -131,6 +140,8 @@ export function documentKindsFor(want) {
       return ["whiteboard"];
     case "chart":
       return ["chart"];
+    case "table":
+      return ["table"];
     case "theme":
     case "story-template":
     case "document-design":
@@ -145,8 +156,9 @@ export function documentKindsFor(want) {
         PROJECT_KIND,
         PRODUCT_KIND,
         "whiteboard",
-        // DG-554: and charts.
+        // DG-554: and charts; DG-584: and tables.
         "chart",
+        "table",
       ];
   }
 }
@@ -155,7 +167,8 @@ export function documentKindsFor(want) {
 export function referenceKindsFor(want) {
   // DG-554: a chart is placed by ::chart-asset, so a reference search finds
   // it; DG-540: a whiteboard by ::whiteboard.
-  return documentKindsFor(want);
+  // DG-584: no directive places a table yet, so no reference finds one.
+  return documentKindsFor(want).filter((kind) => kind !== "table");
 }
 
 /** Text safe to return as a title or label: control characters become spaces, bounded (items.ts plainLabel). */
@@ -304,8 +317,9 @@ function itemDirective(kind, documentId, want, title) {
   // DG-540: a whiteboard is shown whole by ::whiteboard (DG-533: and found
   // with its link).
   if (kind === "whiteboard") return wsDirective("whiteboard", documentId);
-  // DG-546: nor a design (a document names its design by name).
-  if (DESIGN_WANTS.includes(kind)) return undefined;
+  // DG-546: nor a design (a document names its design by name); DG-584:
+  // nor a table yet (it is found with its link).
+  if (DESIGN_WANTS.includes(kind) || kind === "table") return undefined;
   if (want === "element") return undefined;
   if (want === "story") return wsDirective("story", documentId);
   return wsDirective("diagram", documentId);
@@ -885,6 +899,7 @@ function readTools({
   catalog,
   addresses,
   readBodyBytes,
+  tableRows,
 }) {
   /**
    * The text a reference to `documentId` pins for this person (DG-137: the
@@ -1540,10 +1555,29 @@ function readTools({
       reference: `ws/${id}`,
       ...(directive ? { directive } : {}),
       // DG-533: a board's link is where it opens (DG-540: beside its line).
-      ...((kind === "whiteboard" || kind === "chart") &&
+      ...((kind === "whiteboard" || kind === "chart" || kind === "table") &&
       addresses?.(id, kind)?.viewUrl
         ? { viewUrl: addresses(id, kind).viewUrl }
         : {}),
+    };
+  }
+
+  /**
+   * DG-584: a found row as a part: its table (documentId, title), a snippet
+   * of its cells (user data) and the table's link, as find gives a table's.
+   */
+  function rowPart(hit) {
+    const { rowId, documentId } = hit ?? {};
+    if (typeof rowId !== "string" || !UUID.test(rowId)) return null;
+    if (typeof documentId !== "string" || !UUID.test(documentId)) return null;
+    const link = addresses?.(documentId, "table")?.viewUrl;
+    return {
+      type: "row",
+      id: rowId,
+      documentId,
+      title: plainLabel(hit.title),
+      snippet: plainLabel(hit.snippet, "", 200),
+      ...(link ? { link } : {}),
     };
   }
 
@@ -1599,8 +1633,8 @@ function readTools({
       // An unknown folder or one the person may not read: not-found, as
       // folder_get answers it.
       await reads.getFolder({ actor, folderId });
-    if (query !== undefined)
-      return rankedPage(
+    if (query !== undefined) {
+      const page = await rankedPage(
         actor,
         args,
         want,
@@ -1609,6 +1643,39 @@ function readTools({
         Boolean(withCatalog),
         folderId,
       );
+      // DG-584: kind table also finds rows, on the first page only. The
+      // length counts code points, as the row search does.
+      const text = query.trim();
+      const length = Array.from(text).length;
+      if (
+        want !== "table" ||
+        args.cursor !== undefined ||
+        typeof tableRows?.findRows !== "function" ||
+        length < FIND_ROWS_TEXT.min ||
+        length > FIND_ROWS_TEXT.max
+      )
+        return page;
+      let found;
+      try {
+        found = await tableRows.findRows({
+          actor,
+          text,
+          limit: Math.min(args.limit ?? FIND_ROWS_LIMIT, FIND_ROWS_MAX),
+        });
+      } catch {
+        // The row search is extra: its failure leaves the documents found
+        // and marks the rows incomplete, as a timed-out search is `partial`.
+        return { ...page, rows: [], rowsTruncated: true };
+      }
+      const rows = (Array.isArray(found?.rows) ? found.rows : [])
+        .map((hit) => rowPart(hit))
+        .filter(Boolean);
+      return {
+        ...page,
+        rows,
+        ...(found?.truncated === true ? { rowsTruncated: true } : {}),
+      };
+    }
     // Without a query: the person's documents, the library, the catalog.
     const phases = [
       ...(kinds.length ? ["mine", "library"] : []),
@@ -1854,7 +1921,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (::whiteboard, with a link); chart: charts (::chart-asset); theme, story-template, document-design: designs (no directive).",
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (::whiteboard, with a link); chart: charts (::chart-asset); table: tables and rows (rows), with links; theme, story-template, document-design: designs (no directive).",
 };
 const FIND_LIMIT = {
   type: "integer",
@@ -1879,7 +1946,7 @@ function findFacade({ catalog, maxBodyBytes, search, parts }) {
     name: "find",
     whenNot: "listing one folder; use document_list.",
     result:
-      "`search`: `{verb, stage?, corrected?, capped?, partial?, items, comments?, hint?, nextCursor, timeline?, indexed?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
+      "`search`: `{verb, stage?, corrected?, capped?, partial?, items, comments?, hint?, nextCursor, timeline?, indexed?, rows?, rowsTruncated?}`; `parts`: `{verb, document, parts, truncated, notes?}`; `catalog`: `{verb, results}`",
     operation:
       "`search`: `searchDocuments`, `listDocuments`, `listLibrary`, `getFolder`, the catalog's `readAll`; `parts`: `getPublishedDocument`, `getDocument`, `getRevision`; `catalog`: the catalog search, over `GET /api/catalog/all?scope=mine`",
     title: "Find documents, parts and catalog entries",

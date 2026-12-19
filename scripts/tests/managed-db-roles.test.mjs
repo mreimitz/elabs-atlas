@@ -208,6 +208,16 @@ function invokerTriggerWrites() {
 // site changes the count and fails here until it is reviewed.
 const LOCK_SITES = {
   "postgres.mjs": ["policy_state"],
+  // DG-584: each guarded row write holds the policy row shared and locks the
+  // store, then its rows; a copy locks its new, empty store.
+  "table-rows.mjs": [
+    "policy_state",
+    "table_stores",
+    "table_rows",
+    "table_rows",
+    "table_rows",
+    "table_stores",
+  ],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
   // DG-397 B3: an open email invitation, locked by the sign-in that

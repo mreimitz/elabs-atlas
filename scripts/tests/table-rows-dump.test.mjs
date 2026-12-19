@@ -1,0 +1,706 @@
+// DG-584: the nightly row dump of user tables (server/managed/table-rows-dump.mjs and
+// scripts/backup-table-rows.mjs) against a fake snapshot, and the restore's argument and
+// configuration checks. The dump and restore against a real PostgreSQL are in
+// scripts/integration/managed-table-rows-dump.test.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
+import {
+  DUMP_FILE,
+  ROW_DUMP_PAGE,
+  dumpFileName,
+  readDumpLines,
+  writeTableRowsDump,
+} from "../../server/managed/table-rows-dump.mjs";
+import {
+  checkDumpDirectory,
+  parseDumpArgs,
+  pruneDumps,
+  runTableRowsDump,
+  verifyDumpFile,
+} from "../backup-table-rows.mjs";
+import {
+  applyTableRowsDump,
+  parseRestoreArgs,
+  runTableRowsRestore,
+} from "../restore-table-rows.mjs";
+
+const tenant = "33333333-3333-4333-8333-333333333333";
+const id = (n) =>
+  `${String(n).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** A fake snapshot over arrays, answering the dump's four keyset statements. */
+function fakeTx({ stores = [], rows = [], links = [], changes = [] } = {}) {
+  const page = (all, after, limit) => all.slice(after, after + limit);
+  const calls = [];
+  return {
+    calls,
+    async query(sql, values = []) {
+      calls.push(sql);
+      if (sql.includes("set_config")) return { rows: [] };
+      const limit = values.at(-1);
+      if (sql.includes("FROM table_stores WHERE"))
+        return {
+          rows: page(
+            stores,
+            values[1] === null
+              ? 0
+              : stores.findIndex((s) => s.id === values[1]) + 1,
+            limit,
+          ),
+        };
+      if (sql.includes("FROM table_rows r"))
+        return {
+          rows: page(
+            rows,
+            values[1] === null
+              ? 0
+              : rows.findIndex(
+                  (r) => r.store_id === values[1] && r.id === values[2],
+                ) + 1,
+            limit,
+          ),
+        };
+      if (sql.includes("FROM table_links l"))
+        return {
+          rows: page(
+            links,
+            values[1] === null
+              ? 0
+              : links.findIndex(
+                  (l) => l.store_id === values[1] && l.row_id === values[2],
+                ) + 1,
+            limit,
+          ),
+        };
+      if (sql.includes("FROM table_row_changes c"))
+        return {
+          rows: page(
+            changes,
+            values[1] === null
+              ? 0
+              : changes.findIndex(
+                  (c) =>
+                    c.store_id === values[1] && c.seq === String(values[2]),
+                ) + 1,
+            limit,
+          ),
+        };
+      throw new Error(`unexpected statement ${sql}`);
+    },
+  };
+}
+const aStore = (n) => ({
+  id: id(n),
+  document_id: id(1000 + n),
+  change_seq: "3",
+  row_count: "2",
+  bytes: "40",
+  tail: "2.5",
+  created_at: "2026-12-18 10:00:00.123456+00",
+});
+const aRow = (store, n) => ({
+  store_id: id(store),
+  id: id(5000 + n),
+  position: String(n),
+  cells: '{"Name": "Row ' + n + '"}',
+  version: 1,
+  created_by: id(9),
+  created_at: "2026-12-18 10:00:00.000001+00",
+  updated_by: id(9),
+  updated_at: "2026-12-18 10:00:00.000002+00",
+  via_form: null,
+  private_answer: false,
+});
+const aChange = (store, seq) => ({
+  store_id: id(store),
+  seq: String(seq),
+  row_id: id(5000 + seq),
+  actor: id(9),
+  via: "browser",
+  before: null,
+  after: '{"Name": "x"}',
+  at: "2026-12-18 10:00:00.5+00",
+});
+
+const dumpOf = async (tx) => {
+  const lines = [];
+  const written = await writeTableRowsDump(tx, {
+    tenantId: tenant,
+    takenAt: "2026-12-18T01:00:00Z",
+    emit: async (text) => lines.push(text),
+  });
+  return { lines, written };
+};
+const read = async (lines) => {
+  const taken = [];
+  const result = await readDumpLines(
+    (async function* () {
+      for (const l of lines) yield l.replace(/\n$/, "");
+    })(),
+    (o) => taken.push(o),
+  );
+  return { result, taken };
+};
+
+test("the dump carries stores, rows, links and the change log, in pages, with exact text values", async () => {
+  const n = ROW_DUMP_PAGE + 5;
+  const tx = fakeTx({
+    stores: [aStore(1), aStore(2)],
+    rows: Array.from({ length: n }, (_, i) => aRow(1, i)),
+    links: [
+      {
+        store_id: id(1),
+        row_id: id(5000),
+        column_key: "Deal",
+        target_store_id: id(2),
+        target_row_id: id(5001),
+      },
+    ],
+    changes: [aChange(1, 1), aChange(1, 2), aChange(2, 1)],
+  });
+  const { lines, written } = await dumpOf(tx);
+  assert.deepEqual(written.counts, {
+    stores: 2,
+    rows: n,
+    links: 1,
+    changes: 3,
+  });
+  // Timestamps are written in ISO, whatever the server's default, before any read.
+  assert.equal(tx.calls[0], "SELECT set_config('DateStyle', 'ISO, MDY', true)");
+  // Two row statements: the keyset paged past one full page.
+  assert.equal(tx.calls.filter((s) => s.includes("table_rows r")).length, 2);
+  const objects = lines.map((l) => JSON.parse(l));
+  assert.deepEqual(
+    [...new Set(objects.map((o) => o.t))],
+    ["header", "store", "row", "link", "change", "end"],
+  );
+  assert.equal(objects[0].tenantId, tenant);
+  assert.equal(objects[1].createdAt, "2026-12-18 10:00:00.123456+00");
+  assert.equal(objects[1].tail, "2.5");
+  assert.equal(objects[3].cells, '{"Name": "Row 0"}');
+  assert.equal(objects.at(-1).sha256, written.sha256);
+  const { result, taken } = await read(lines);
+  assert.deepEqual(result.counts, written.counts);
+  assert.equal(taken.length, objects.length - 1);
+});
+
+test("an empty database still writes a valid dump", async () => {
+  const { lines, written } = await dumpOf(fakeTx());
+  assert.deepEqual(written.counts, {
+    stores: 0,
+    rows: 0,
+    links: 0,
+    changes: 0,
+  });
+  assert.equal(lines.length, 2);
+  await read(lines);
+});
+
+test("a dump that was changed, cut or reordered is refused", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [aStore(1)],
+      rows: [aRow(1, 1)],
+      changes: [aChange(1, 1)],
+    }),
+  );
+  const refused = (mutated) =>
+    assert.rejects(read(mutated), (e) => e.code === "table-rows-dump-invalid");
+  await refused(lines.map((l) => l.replace("Row 1", "Row 2")));
+  await refused(lines.slice(0, -1));
+  await refused(lines.filter((_, i) => i !== 2));
+  await refused([lines[0], lines[2], lines[1], ...lines.slice(3)]);
+  await refused([lines[0], lines[0], ...lines.slice(1)]);
+  await refused([...lines, lines[0]]);
+  await refused(lines.slice(1));
+  await refused(["not json\n", ...lines.slice(1)]);
+  await refused(lines.map((l) => l.replace('"version":1,', '"version":2,')));
+});
+
+test("file names carry the day and only such files are pruned, after the keep days", async () => {
+  assert.equal(
+    dumpFileName("2026-12-18T23:59:00Z"),
+    "table-rows-2026-12-18.dump",
+  );
+  assert.ok(DUMP_FILE.test("table-rows-2026-12-18.dump"));
+  assert.ok(!DUMP_FILE.test("table-rows-2026-12-18.dump.partial"));
+  const dir = await mkdtemp(join(tmpdir(), "rows-prune-"));
+  try {
+    for (const name of [
+      "table-rows-2026-11-01.dump",
+      "table-rows-2026-11-13.dump",
+      "table-rows-2026-11-14.dump",
+      "table-rows-2026-12-18.dump",
+      "notes.txt",
+      "table-rows-2026-01-01.dump.partial",
+    ])
+      await writeFile(join(dir, name), "x");
+    const removed = await pruneDumps(dir, new Date("2026-12-18T01:00:00Z"), 35);
+    // 35 days before the 18th is the 13th of November: that day is still kept.
+    assert.deepEqual(removed, ["table-rows-2026-11-01.dump"]);
+    assert.deepEqual((await readdir(dir)).sort(), [
+      "notes.txt",
+      "table-rows-2026-01-01.dump.partial",
+      "table-rows-2026-11-13.dump",
+      "table-rows-2026-11-14.dump",
+      "table-rows-2026-12-18.dump",
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("arguments and the directory are checked before any database work", async () => {
+  assert.deepEqual(parseDumpArgs(["--out-dir", "x"]), {
+    outDir: "x",
+    keepDays: 35,
+  });
+  assert.equal(
+    parseDumpArgs(["--out-dir", "x", "--keep-days", "7"]).keepDays,
+    7,
+  );
+  for (const bad of [
+    [],
+    ["--out-dir"],
+    ["--out-dir", "x", "--out-dir", "y"],
+    ["--out-dir", "x", "--keep-days", "0"],
+    ["--out-dir", "x", "--keep-days", "9999"],
+    ["--out-dir", "x", "--extra"],
+  ])
+    assert.throws(
+      () => parseDumpArgs(bad),
+      (e) => e.code === "usage",
+      bad.join(" "),
+    );
+  assert.deepEqual(parseRestoreArgs(["--file", "f", "--apply"]), {
+    file: "f",
+    apply: true,
+  });
+  assert.throws(
+    () => parseRestoreArgs(["--apply"]),
+    (e) => e.code === "usage",
+  );
+  const dir = await mkdtemp(join(tmpdir(), "rows-dir-"));
+  try {
+    await assert.rejects(
+      checkDumpDirectory(join(dir, "missing"), "/"),
+      (e) => e.code === "out-dir-missing",
+    );
+    const open = join(dir, "open");
+    await mkdir(open);
+    await chmod(open, 0o777);
+    await assert.rejects(
+      checkDumpDirectory(open, "/"),
+      (e) => e.code === "out-dir-unsafe",
+    );
+    await writeFile(join(dir, "file"), "x");
+    await assert.rejects(
+      checkDumpDirectory(join(dir, "file"), "/"),
+      (e) => e.code === "out-dir-unsafe",
+    );
+    const good = join(dir, "good");
+    await mkdir(good, { mode: 0o700 });
+    assert.ok(await checkDumpDirectory(good, "/"));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+const ENV = {
+  ATLAS_BACKUP_DATABASE_URL: "postgresql://atlas_backup@127.0.0.1:5432/atlas",
+  ATLAS_BACKUP_DATABASE_TLS: "disable",
+  ATLAS_BACKUP_TENANT_ID: tenant,
+};
+
+test("the dump job writes one private verified file, replaces the day's file, and leaves nothing on failure", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "rows-run-"));
+  await chmod(dir, 0o700);
+  try {
+    const tx = fakeTx({
+      stores: [aStore(1)],
+      rows: [aRow(1, 1)],
+      changes: [aChange(1, 1)],
+    });
+    let closed = 0;
+    const deps = {
+      createStore: () => ({
+        snapshot: (fn) => fn(tx),
+        close: async () => closed++,
+      }),
+    };
+    const now = new Date("2026-12-18T01:00:00Z");
+    const report = await runTableRowsDump({
+      argv: ["--out-dir", dir],
+      env: ENV,
+      now,
+      deps,
+    });
+    assert.equal(report.tableRowsDump, "written");
+    assert.equal(report.file, "table-rows-2026-12-18.dump");
+    assert.deepEqual(
+      [report.stores, report.rows, report.links, report.changes],
+      [1, 1, 0, 1],
+    );
+    assert.deepEqual(await readdir(dir), ["table-rows-2026-12-18.dump"]);
+    const path = join(dir, report.file);
+    assert.equal((await stat(path)).mode & 0o777, 0o600);
+    assert.equal(
+      gunzipSync(await readFile(path))
+        .toString()
+        .split("\n").length,
+      6,
+    );
+    assert.equal((await verifyDumpFile(path)).header.tenantId, tenant);
+    assert.equal(closed, 1);
+    // The same day again replaces the file.
+    await runTableRowsDump({ argv: ["--out-dir", dir], env: ENV, now, deps });
+    assert.deepEqual(await readdir(dir), ["table-rows-2026-12-18.dump"]);
+
+    // A database that fails leaves the earlier file and no partial one.
+    const failing = {
+      createStore: () => ({
+        snapshot: async () => {
+          throw Object.assign(new Error("x"), { code: "store-unavailable" });
+        },
+        close: async () => closed++,
+      }),
+    };
+    await assert.rejects(
+      runTableRowsDump({
+        argv: ["--out-dir", dir],
+        env: ENV,
+        now: new Date("2026-12-19T01:00:00Z"),
+        deps: failing,
+      }),
+      (e) => e.code === "store-unavailable",
+    );
+    assert.deepEqual(await readdir(dir), ["table-rows-2026-12-18.dump"]);
+    assert.equal(closed, 3);
+
+    // A missing credential stops before the directory is touched.
+    await assert.rejects(
+      runTableRowsDump({ argv: ["--out-dir", dir], env: {}, now, deps }),
+      (e) => e.code === "database-config-required",
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("the restore refuses a bad configuration, a damaged dump and another installation before it connects", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "rows-restore-"));
+  try {
+    const { lines } = await dumpOf(fakeTx({ stores: [aStore(1)] }));
+    const good = join(dir, "table-rows-2026-12-18.dump");
+    await writeFile(good, gzipSync(lines.join("")));
+    const bad = join(dir, "table-rows-2026-12-17.dump");
+    await writeFile(bad, gzipSync(lines.join("").replace("3333", "4444")));
+    const notGzip = join(dir, "table-rows-2026-12-16.dump");
+    await writeFile(notGzip, "plain text");
+    let connected = 0;
+    const deps = {
+      createClient: () => ({
+        connect: async () => connected++,
+        query: async () => ({ rowCount: 0, rows: [] }),
+        end: async () => {},
+      }),
+    };
+    const env = {
+      ATLAS_RESTORE_DATABASE_URL: "postgresql://x@127.0.0.1/db",
+      ATLAS_RESTORE_DATABASE_TLS: "disable",
+      ATLAS_RESTORE_TENANT_ID: tenant,
+    };
+    const run = (file, e = env) =>
+      runTableRowsRestore({ argv: ["--file", file], env: e, deps });
+    await assert.rejects(
+      run(good, {}),
+      (e) => e.code === "restore-config-required",
+    );
+    await assert.rejects(run(bad), (e) => e.code === "table-rows-dump-invalid");
+    await assert.rejects(
+      run(notGzip),
+      (e) => e.code === "table-rows-dump-invalid",
+    );
+    await assert.rejects(
+      run(good, {
+        ...env,
+        ATLAS_RESTORE_TENANT_ID: "44444444-4444-4444-8444-444444444444",
+      }),
+      (e) => e.code === "table-rows-dump-tenant-mismatch",
+    );
+    assert.equal(connected, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+const other = "44444444-4444-4444-8444-444444444444";
+/**
+ * A fake restore transaction over a database of `documents` (live tables of a tenant, as
+ * "document|tenant") and `stores`. `fill` is the row count the conditional fill answers (0: the
+ * store was used between the check and the write); `wrong` makes the counter check find a store.
+ */
+function restoreTx({
+  documents = [],
+  stores = [],
+  fill = 1,
+  wrong = false,
+} = {}) {
+  const calls = [];
+  const isWrite = (sql) => /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql);
+  return {
+    calls,
+    writes: () => calls.filter((c) => isWrite(c.sql)),
+    async query(sql, values = []) {
+      calls.push({ sql, values });
+      if (sql.includes("set_config")) return { rowCount: 1, rows: [] };
+      if (sql.includes("FROM public.documents d")) {
+        const ok = documents.includes(`${values[0]}|${values[1]}`);
+        return { rowCount: ok ? 1 : 0, rows: ok ? [{}] : [] };
+      }
+      if (sql.includes("FROM public.table_stores WHERE document_id")) {
+        const found = stores.filter(
+          (s) => s.document_id === values[0] || s.id === values[1],
+        );
+        return { rowCount: found.length, rows: found };
+      }
+      if (sql.includes("FROM public.table_rows WHERE store_id"))
+        return { rowCount: 0, rows: [] };
+      if (sql.startsWith("UPDATE public.table_stores"))
+        return { rowCount: fill, rows: [] };
+      if (sql.includes("FROM public.table_stores WHERE id = $1")) {
+        // A target lookup without a tenant would find any tenant's store.
+        const ok = stores.some(
+          (s) =>
+            s.id === values[0] &&
+            (values.length < 2 || s.tenant_id === values[1]),
+        );
+        return { rowCount: ok ? 1 : 0, rows: [] };
+      }
+      if (sql.includes("s.id = ANY"))
+        return { rowCount: wrong ? 1 : 0, rows: wrong ? [{ id: id(1) }] : [] };
+      if (sql.startsWith("INSERT INTO public.table_"))
+        return { rowCount: 1, rows: [] };
+      throw new Error(`unexpected statement ${sql}`);
+    },
+  };
+}
+const linesOf = (lines) =>
+  (async function* () {
+    for (const l of lines) yield l.replace(/\n$/, "");
+  })();
+const aDump = () =>
+  dumpOf(
+    fakeTx({
+      stores: [aStore(1), aStore(2)],
+      rows: [aRow(1, 1), aRow(1, 2)],
+      links: [
+        {
+          store_id: id(1),
+          row_id: id(5001),
+          column_key: "Deal",
+          target_store_id: id(3),
+          target_row_id: id(5003),
+        },
+      ],
+      changes: [aChange(1, 1), aChange(1, 2)],
+    }),
+  );
+const ours = (n) => `${id(1000 + n)}|${tenant}`;
+const emptyStore = (n, over = {}) => ({
+  id: id(n),
+  tenant_id: tenant,
+  document_id: id(1000 + n),
+  row_count: "0",
+  change_seq: "0",
+  ...over,
+});
+const nothingRestored = { stores: 0, rows: 0, links: 0, changes: 0 };
+
+test("a restore sets ISO dates, writes a new store with its tail, and never inserts past a clash", async () => {
+  const { lines } = await aDump();
+  const tx = restoreTx({ documents: [ours(1), ours(2)] });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  assert.deepEqual(report, {
+    restored: { stores: 2, rows: 2, links: 0, changes: 2 },
+    skipped: [],
+  });
+  assert.equal(
+    tx.calls[0].sql,
+    "SELECT set_config('DateStyle', 'ISO, MDY', true)",
+  );
+  const store = tx.calls.find((c) =>
+    c.sql.startsWith("INSERT INTO public.table_stores"),
+  );
+  assert.deepEqual(store.values.slice(0, 7), [
+    id(1),
+    tenant,
+    id(1001),
+    "3",
+    "2",
+    "40",
+    "2.5",
+  ]);
+  // The document check asks for this tenant's document.
+  assert.deepEqual(
+    tx.calls.find((c) => c.sql.includes("FROM public.documents d")).values,
+    [id(1001), tenant],
+  );
+  assert.ok(tx.calls.every((c) => !/ON CONFLICT/i.test(c.sql)));
+  const lookups = tx.calls.filter((c) =>
+    c.sql.includes("FROM public.table_stores WHERE document_id"),
+  );
+  assert.equal(lookups.length, 2);
+  assert.ok(lookups.every((c) => /FOR UPDATE$/.test(c.sql)));
+});
+
+test("a store of another document or tenant, a document's other store and another tenant's document are never written", async () => {
+  const { lines } = await aDump();
+  const cases = [
+    // Store 1's id is held by another document of this tenant.
+    [emptyStore(1, { document_id: id(1999) })],
+    // Store 1's id and document, but another tenant's store.
+    [emptyStore(1, { tenant_id: other })],
+    // Document 1 has a store of another id.
+    [emptyStore(77, { document_id: id(1001) })],
+  ];
+  for (const stores of cases) {
+    const tx = restoreTx({ documents: [ours(1)], stores });
+    const report = await applyTableRowsDump(tx, {
+      lines: linesOf(lines),
+      tenantId: tenant,
+    });
+    assert.deepEqual(report.skipped, [
+      { storeId: id(1), reason: "store-differs" },
+      { storeId: id(2), reason: "document-missing" },
+    ]);
+    assert.deepEqual(report.restored, nothingRestored);
+    assert.deepEqual(tx.writes(), []);
+  }
+  // Document 2 belongs to another tenant: the check never sees it as ours.
+  const tx = restoreTx({ documents: [`${id(1002)}|${other}`] });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  assert.equal(report.skipped[1].reason, "document-missing");
+  assert.deepEqual(tx.writes(), []);
+});
+
+test("a store used between the restore's check and its write is skipped, and its rows are not written", async () => {
+  const { lines } = await aDump();
+  const tx = restoreTx({
+    documents: [ours(1)],
+    stores: [emptyStore(1)],
+    fill: 0,
+  });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  assert.deepEqual(report.skipped, [
+    { storeId: id(1), reason: "store-in-use" },
+    { storeId: id(2), reason: "document-missing" },
+  ]);
+  assert.deepEqual(report.restored, nothingRestored);
+  const writes = tx.writes().map((c) => c.sql);
+  assert.equal(writes.length, 1);
+  assert.match(
+    writes[0],
+    /WHERE id=\$1::uuid AND tenant_id=\$2::uuid AND document_id=\$3::uuid AND change_seq=0 AND row_count=0$/,
+  );
+});
+
+test("a link targets only a store of this tenant", async () => {
+  const { lines } = await aDump();
+  for (const [tenantOfTarget, links] of [
+    [other, 0],
+    [tenant, 1],
+  ]) {
+    const tx = restoreTx({
+      documents: [ours(1)],
+      stores: [emptyStore(3, { tenant_id: tenantOfTarget })],
+    });
+    const report = await applyTableRowsDump(tx, {
+      lines: linesOf(lines),
+      tenantId: tenant,
+    });
+    assert.equal(report.restored.links, links);
+    assert.equal(
+      tx.calls.some((c) => c.sql.startsWith("INSERT INTO public.table_links")),
+      links === 1,
+    );
+  }
+});
+
+test("a dump whose store line or counters do not hold up writes nothing it keeps", async () => {
+  const { lines } = await aDump();
+  await assert.rejects(
+    applyTableRowsDump(restoreTx({ documents: [ours(1)], wrong: true }), {
+      lines: linesOf(lines),
+      tenantId: tenant,
+    }),
+    (e) => e.code === "table-rows-dump-invalid",
+  );
+  // A store line with a tail that is no number; the digest rewritten, as an editor could.
+  const objects = lines.map((l) => JSON.parse(l));
+  objects[1].tail = "1; DROP";
+  const body = objects.slice(0, -1).map((o) => `${JSON.stringify(o)}\n`);
+  const hash = createHash("sha256");
+  for (const l of body) hash.update(l);
+  const end = { ...objects.at(-1), sha256: `sha256:${hash.digest("hex")}` };
+  const tx = restoreTx({ documents: [ours(1)] });
+  await assert.rejects(
+    applyTableRowsDump(tx, {
+      lines: linesOf([...body, `${JSON.stringify(end)}\n`]),
+      tenantId: tenant,
+    }),
+    (e) => e.code === "table-rows-dump-invalid",
+  );
+  assert.deepEqual(tx.writes(), []);
+});
+
+test("a dump that names one store twice writes nothing it keeps", async () => {
+  const { lines } = await aDump();
+  const objects = lines.map((l) => JSON.parse(l));
+  const store = objects.findIndex((o) => o.t === "store");
+  const twice = [
+    ...objects.slice(0, store + 1),
+    objects[store],
+    ...objects.slice(store + 1, -1),
+  ];
+  const body = twice.map((o) => `${JSON.stringify(o)}\n`);
+  const hash = createHash("sha256");
+  for (const l of body) hash.update(l);
+  // The end line counts the second store line too, as an editor could make it.
+  const last = objects.at(-1);
+  const end = {
+    ...last,
+    counts: { ...last.counts, stores: last.counts.stores + 1 },
+    sha256: `sha256:${hash.digest("hex")}`,
+  };
+  await assert.rejects(
+    applyTableRowsDump(restoreTx({ documents: [ours(1)] }), {
+      lines: linesOf([...body, `${JSON.stringify(end)}\n`]),
+      tenantId: tenant,
+    }),
+    (e) => e.code === "table-rows-dump-invalid",
+  );
+});

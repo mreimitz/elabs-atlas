@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { RESTORE_TEST_DAYS_MAX } from "./restore-test-status.mjs";
+import { TABLE_LIMIT_SETTINGS, tableLimits } from "./table-rows.mjs";
 
 const defaultDist = fileURLToPath(new URL("../../dist/", import.meta.url));
 
@@ -370,6 +371,10 @@ function servicesFrom(env) {
         poolMax: present(env.ATLAS_DATABASE_POOL_MAX)
           ? integer(env.ATLAS_DATABASE_POOL_MAX)
           : undefined,
+        // DG-584: `on` (unset) or `off`; validated by the composition.
+        ...(present(env.ATLAS_DATABASE_NAMED_STATEMENTS)
+          ? { namedStatements: env.ATLAS_DATABASE_NAMED_STATEMENTS }
+          : {}),
       }
     : null;
   let identity = null;
@@ -535,9 +540,13 @@ function servicesFrom(env) {
     ),
     secrets: Object.freeze(setupSecrets),
   });
+  // DG-584: the table limits of RS-45 contract section 4.5, each an operator
+  // setting (ATLAS_TABLE_*); none set leaves the row store's defaults.
+  const tables = tableLimitsFrom(env);
   return Object.freeze({
     ...(scheduler ? { scheduler } : {}),
     ...(restoreTestDays ? { restoreTestDays } : {}),
+    ...(tables ? { tableLimits: tables } : {}),
     ...(mail ? { mail } : {}),
     ...(storage ? { storage } : {}),
     store,
@@ -558,6 +567,33 @@ function servicesFrom(env) {
     renderService,
     convertService,
   });
+}
+
+// The table limits when any ATLAS_TABLE_* setting is present, else null; a
+// value that is not a positive whole number stops the start, naming it.
+function tableLimitsFrom(env) {
+  const names = Object.values(TABLE_LIMIT_SETTINGS);
+  if (!names.some((name) => present(env[name]))) return null;
+  try {
+    return tableLimits(
+      Object.fromEntries(
+        names.filter((name) => present(env[name])).map((n) => [n, env[n]]),
+      ),
+    );
+  } catch {
+    const setting = names.find(
+      (name) =>
+        present(env[name]) &&
+        !(
+          /^[1-9]\d{0,15}$/.test(env[name]) &&
+          Number.isSafeInteger(Number(env[name]))
+        ),
+    );
+    throw new ManagedConfigError(
+      `${setting} must be a positive whole number. Set it to the limit, or unset it for the default.`,
+      { setting },
+    );
+  }
 }
 
 // The restore test limit in days: null when there is none, undefined when the

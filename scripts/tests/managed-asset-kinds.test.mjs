@@ -76,8 +76,11 @@ const BEFORE_WHITEBOARD = [
 const BEFORE_CHART = [...BEFORE_WHITEBOARD, "whiteboard"];
 // DG-554: the chart kind (migration 132).
 const BEFORE_PACKAGE = [...BEFORE_CHART, "chart"];
-// DG-547: the theme package kind (migration 138), last in registry order.
-const KNOWN = [...BEFORE_PACKAGE, "design-package"];
+// DG-547: the theme package kind (migration 138).
+const BEFORE_TABLE = [...BEFORE_PACKAGE, "design-package"];
+// DG-584: the table kind, last in registry order. Its migration (the database's
+// kind checks) belongs to the row store's slice of the item.
+const KNOWN = [...BEFORE_TABLE, "table"];
 const UNKNOWN = [
   "document",
   "markdown",
@@ -108,6 +111,10 @@ const UNKNOWN = [
   // DG-554: only the exact chart kind id resolves.
   "Chart",
   "charts",
+  // DG-584: only the exact table kind id resolves; a workbook is no stored kind.
+  "Table",
+  "tables",
+  "workbook",
   "document-designs",
   "document_design",
   "design",
@@ -651,6 +658,7 @@ test("an unknown kind id, including prototype keys and non-strings, resolves to 
     whiteboard: "whiteboards",
     chart: "charts",
     "design-package": "design-packages",
+    table: "tables",
   });
 });
 
@@ -663,8 +671,18 @@ test("the proposal slots agree with the Public folders MCP offers each kind", ()
       .filter(([, kinds]) => kinds.includes(id))
       .map(([slot]) => slot)
       .sort();
-  for (const id of ASSET_KIND_IDS)
+  // DG-584: a table is published to Public (a copy is made from its publication), but
+  // proposal_submit learns the kind in the item's MCP slice; until then MCP offers it nowhere.
+  // This fails once MCP offers it: then the table joins the loop.
+  const mcpLater = new Set(["table"]);
+  for (const id of ASSET_KIND_IDS.filter((kind) => !mcpLater.has(kind)))
     assert.deepEqual([...assetKind(id).proposalSlots].sort(), offered(id), id);
+  assert.deepEqual(offered("table"), []);
+  assert.deepEqual([...assetKind("table").proposalSlots].sort(), [
+    "public-assets",
+    "public-examples",
+    "public-templates",
+  ]);
 });
 
 test("export roots and history paths are the former literals, and nothing sorts the Personal top", () => {
@@ -683,6 +701,7 @@ test("export roots and history paths are the former literals, and nothing sorts 
     whiteboard: "whiteboards",
     chart: "charts",
     "design-package": "design-packages",
+    table: "tables",
   });
   assert.ok(Object.isFrozen(KIND_ROOTS));
   // DG-297: an item created at the Personal top stays there; nothing sorts
@@ -728,6 +747,7 @@ test("export paths name each kind's root and extension; an unknown kind is refus
       ["project", "p/projects/Team/Same title.yaml"],
       ["story", "p/stories/Team/Same title.md"],
       ["story-template", "p/story-templates/Team/Same title.yaml"],
+      ["table", "p/tables/Team/Same title.yaml"],
       ["theme", "p/themes/Team/Same title.yaml"],
       ["whiteboard", "p/whiteboards/Team/Same title.yaml"],
     ],
@@ -1240,10 +1260,11 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
   // DG-145: the generic create never creates an Image asset; DG-533: it
   // creates a whiteboard, blank or from a starter.
   // DG-554: and a chart, from a starter or a given source; DG-574: in a folder
-  // or in the document, story or whiteboard it belongs to.
+  // or in the document, story or whiteboard it belongs to. DG-584: and a table,
+  // in a folder only (an owned table needs its parent's shape first).
   assert.deepEqual(
     create.sort(),
-    [...BEFORE_IMAGE, "whiteboard", "chart", "chart"].sort(),
+    [...BEFORE_IMAGE, "whiteboard", "chart", "chart", "table"].sort(),
   );
   const sql = readFileSync(
     new URL(
@@ -1659,16 +1680,52 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     ]),
   );
   assert.deepEqual(lists138, {
-    documents_kind_check: [...KNOWN].sort(),
-    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
-    publication_display_metadata_kind_check: [...KNOWN].sort(),
-    reference_edges_kind_check: KNOWN.filter(
+    documents_kind_check: [...BEFORE_TABLE].sort(),
+    proposal_display_metadata_submitted_kind_check: [...BEFORE_TABLE].sort(),
+    publication_display_metadata_kind_check: [...BEFORE_TABLE].sort(),
+    reference_edges_kind_check: BEFORE_TABLE.filter(
       (k) => k !== "component" && k !== "catalog",
     ).sort(),
   });
   assert.doesNotMatch(
     sql138,
     /_dependencies_kind_check|DROP COLUMN|UPDATE public/,
+  );
+  // DG-584: migration 150, the newest kind CHECK, widens the same four lists
+  // by `table` alone and adds no column (a table's rows live in the row
+  // store of migration 149). The set keeps the expectation right once the
+  // registry lists the table kind too.
+  const sql150 = readFileSync(
+    new URL(
+      "../../server/managed/migrations/150-table-kind.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql150, /^-- rollback: add-only\n/);
+  const lists150 = Object.fromEntries(
+    [
+      ...sql150.matchAll(/ADD CONSTRAINT (\w+) CHECK \(\w+ IN \(([^)]*)\)\)/g),
+    ].map((m) => [
+      m[1],
+      m[2]
+        .split(",")
+        .map((v) => v.trim().replace(/^'|'$/g, ""))
+        .sort(),
+    ]),
+  );
+  const withTable = [...new Set([...KNOWN, "table"])];
+  assert.deepEqual(lists150, {
+    documents_kind_check: [...withTable].sort(),
+    proposal_display_metadata_submitted_kind_check: [...withTable].sort(),
+    publication_display_metadata_kind_check: [...withTable].sort(),
+    reference_edges_kind_check: withTable
+      .filter((k) => k !== "component" && k !== "catalog")
+      .sort(),
+  });
+  assert.doesNotMatch(
+    sql150,
+    /_dependencies_kind_check|ADD COLUMN|PRIMARY KEY|DROP COLUMN|UPDATE public/,
   );
 });
 
@@ -1679,6 +1736,31 @@ test("a chart's byte limit is the chart format's", () => {
   assert.equal(assetKind("chart").format, "chart");
   assert.equal(assetKind("chart").compare, "chart");
   assert.equal(assetKind("chart").dependencies, false);
+});
+
+// DG-584: a table is a definition only (its rows live in the row store): YAML read with the
+// wide budget, no dependencies, never pinned, never catalog content, never created owned.
+test("a table is a stored definition with its own format and compare mode", () => {
+  const table = assetKind("table");
+  assert.equal(table.format, "table");
+  assert.equal(table.compare, "table");
+  assert.equal(table.mediaType, "application/yaml");
+  assert.equal(table.maxBytes, 1_000_000);
+  assert.equal(table.dependencies, false);
+  assert.equal(table.references, "none");
+  assert.equal(table.dependencySource, null);
+  assert.equal(table.catalog, false);
+  assert.equal(table.exportRoot, "tables");
+  assert.equal(table.exportExtension, ".yaml");
+  assert.equal(table.schemaVersion, "1");
+  const head = "table: 1\ntitle: Orders\none: order\ncolumns: []\n",
+    next = "table: 1\ntitle: Orders\none: order\ncolumns: []\nabout: Orders.\n";
+  const compared = compareExactTexts({
+    before: head,
+    after: next,
+    kind: "table",
+  });
+  assert.notEqual(compared.semanticStatus, "unavailable");
 });
 
 test("compareExactTexts reads the compare mode and limit from the registry", () => {

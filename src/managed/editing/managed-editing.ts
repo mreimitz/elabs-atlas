@@ -87,6 +87,8 @@ const MAX_BYTES: Readonly<Record<DocumentKind, number>> = Object.freeze({
   chart: 1_000_000,
   // DG-547: a theme package (server registry maxBytes).
   "design-package": 64_000,
+  // DG-584: a table's definition (server registry maxBytes).
+  table: 1_000_000,
 });
 
 export function maxSourceBytes(kind: DocumentKind): number {

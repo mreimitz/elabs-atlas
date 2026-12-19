@@ -1,0 +1,863 @@
+{
+ "note": "Raw output of 2026-12-18-table-storage-bench-1m.mjs --docker, two runs on 2026-12-18 (SQL level, through a node-postgres pool; not through the Atlas API). Summary: docs/findings/2026-12-18-table-store-1m-measurement.md.",
+ "runs": [
+  {
+   "label": "Docker default (12 CPUs, 37 GiB)",
+   "settings": {
+    "BIG": 1000000,
+    "MID": 100000,
+    "TOTAL": 10000000,
+    "FILLER_ROWS": 10000,
+    "CUSTOMERS": 10000,
+    "REGIONS": 50,
+    "RUNS": 5,
+    "EDIT_RATE": 1000,
+    "EDIT_SECONDS": 60,
+    "SHARING_PER_MINUTE": 20,
+    "POOL_MAX": 10
+   },
+   "startedAt": "2026-12-18T16:36:19.293Z",
+   "loadavg_start": [
+    9.43,
+    10.92,
+    11.01
+   ],
+   "load": {
+    "fillerTables": 889,
+    "stores": 893,
+    "load_s": 54.85,
+    "indexes_s": 38.97,
+    "vacuumAnalyze_s": 5.05
+   },
+   "machine": {
+    "postgres": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "settings": {
+     "checkpoint_timeout": "300 s",
+     "effective_cache_size": "524288 8kB",
+     "jit": "on",
+     "maintenance_work_mem": "65536 kB",
+     "max_parallel_workers_per_gather": "2",
+     "max_wal_size": "4096 MB",
+     "random_page_cost": "4",
+     "shared_buffers": "16384 8kB",
+     "synchronous_commit": "on",
+     "wal_level": "replica",
+     "work_mem": "4096 kB"
+    },
+    "rows_total": 10000050,
+    "links_total": 1110000,
+    "bytes": {
+     "table_rows_total": 4199079936,
+     "table_rows_heap_and_toast": 3111370752,
+     "table_rows_indexes": 1087709184,
+     "table_links_total": 224968704,
+     "database": 4433550359,
+     "big_table_cells": 224980060,
+     "big_table_partition": {
+      "name": "table_rows_p3",
+      "rows": 1300000,
+      "total": 604798976
+     }
+    }
+   },
+   "loadavg_reads": [
+    9.6,
+    10.43,
+    10.8
+   ],
+   "reads": {
+    "roundTrip_SELECT_1": {
+     "median_ms": 0.42,
+     "min_ms": 0.36,
+     "max_ms": 0.5,
+     "runs": 20,
+     "last": 1
+    },
+    "100k": {
+     "page_first": {
+      "median_ms": 0.91,
+      "min_ms": 0.85,
+      "max_ms": 0.99,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_keyset": {
+      "median_ms": 0.89,
+      "min_ms": 0.79,
+      "max_ms": 1.08,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_offset": {
+      "median_ms": 6.39,
+      "min_ms": 5.59,
+      "max_ms": 6.69,
+      "runs": 5,
+      "last": 100
+     },
+     "page_two_links": {
+      "median_ms": 2.4,
+      "min_ms": 2.11,
+      "max_ms": 2.46,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "customers": 100,
+       "regions": 50
+      }
+     },
+     "filter_sort": {
+      "median_ms": 20.47,
+      "min_ms": 19.78,
+      "max_ms": 21.45,
+      "runs": 5,
+      "last": 100
+     },
+     "filter_sort_with_count": {
+      "median_ms": 26.12,
+      "min_ms": 24.96,
+      "max_ms": 26.9,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "matching": 12498
+      }
+     },
+     "sum_typed": {
+      "median_ms": 27.98,
+      "min_ms": 27.13,
+      "max_ms": 31.27,
+      "runs": 5,
+      "last": {
+       "total": "499928945.67",
+       "marked": 1,
+       "n": 100000
+      }
+     },
+     "group_sum_typed": {
+      "median_ms": 65.63,
+      "min_ms": 62.8,
+      "max_ms": 67.93,
+      "runs": 5,
+      "last": {
+       "groups": 40
+      }
+     },
+     "lookup_sort_general": {
+      "median_ms": 91.97,
+      "min_ms": 89.87,
+      "max_ms": 96.61,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_general_middle_page": {
+      "median_ms": 132.92,
+      "min_ms": 129.46,
+      "max_ms": 152.61,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_link_index": {
+      "median_ms": 21.69,
+      "min_ms": 20.94,
+      "max_ms": 24.67,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_from_target_first_page": {
+      "median_ms": 255.17,
+      "min_ms": 248.32,
+      "max_ms": 270.34,
+      "runs": 5,
+      "last": 100
+     }
+    },
+    "1m": {
+     "page_first": {
+      "median_ms": 0.81,
+      "min_ms": 0.74,
+      "max_ms": 1.85,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_keyset": {
+      "median_ms": 0.7,
+      "min_ms": 0.66,
+      "max_ms": 0.98,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_offset": {
+      "median_ms": 60.63,
+      "min_ms": 59.9,
+      "max_ms": 61.02,
+      "runs": 5,
+      "last": 100
+     },
+     "page_two_links": {
+      "median_ms": 1.93,
+      "min_ms": 1.8,
+      "max_ms": 2.41,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "customers": 100,
+       "regions": 50
+      }
+     },
+     "filter_sort": {
+      "median_ms": 80.13,
+      "min_ms": 78.65,
+      "max_ms": 82.3,
+      "runs": 5,
+      "last": 100
+     },
+     "filter_sort_with_count": {
+      "median_ms": 128.37,
+      "min_ms": 125.65,
+      "max_ms": 131.43,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "matching": 124999
+      }
+     },
+     "sum_typed": {
+      "median_ms": 145.57,
+      "min_ms": 145.12,
+      "max_ms": 146.4,
+      "runs": 5,
+      "last": {
+       "total": "4999944456.70",
+       "marked": 10,
+       "n": 1000000
+      }
+     },
+     "group_sum_typed": {
+      "median_ms": 462.36,
+      "min_ms": 455.34,
+      "max_ms": 538.35,
+      "runs": 5,
+      "last": {
+       "groups": 40
+      }
+     },
+     "lookup_sort_general": {
+      "median_ms": 784.55,
+      "min_ms": 779.46,
+      "max_ms": 794.09,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_general_middle_page": {
+      "median_ms": 1290.22,
+      "min_ms": 1285.79,
+      "max_ms": 1332.75,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_link_index": {
+      "median_ms": 216.75,
+      "min_ms": 214.01,
+      "max_ms": 221.67,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_from_target_first_page": {
+      "median_ms": 131.98,
+      "min_ms": 129.59,
+      "max_ms": 136.8,
+      "runs": 5,
+      "last": 100
+     }
+    },
+    "plans_1m": {
+     "page_deep_keyset": [
+      "Limit  (cost=0.43..33.54 rows=100 width=236) (actual time=0.015..0.037 rows=100 loops=1)",
+      "  Buffers: shared hit=3 read=6",
+      "  ->  Index Scan using table_rows_p3_store_id_position_id_idx on table_rows_p3 table_rows  (cost=0.43..127120.62 rows=383916 width=236) (actual time=0.014..0.033 rows=100 loops=1)",
+      "        Index Cond: ((store_id = '00000000-0000-4000-a000-000000000001'::uuid) AND (ROW(\"position\", id) > ROW('500000'::numeric, '2f61785e-2e9b-02ee-8621-abf712562b5e'::uuid)))",
+      "        Buffers: shared hit=3 read=6",
+      "Planning Time: 0.052 ms",
+      "Execution Time: 0.046 ms"
+     ],
+     "filter_sort": [
+      "Limit  (cost=76560.04..76571.71 rows=100 width=262) (actual time=80.118..83.435 rows=100 loops=1)",
+      "  Buffers: shared hit=15677 read=40976",
+      "  ->  Gather Merge  (cost=76560.04..76721.99 rows=1388 width=262) (actual time=80.117..83.426 rows=100 loops=1)",
+      "        Workers Planned: 2",
+      "        Workers Launched: 2",
+      "        Buffers: shared hit=15677 read=40976",
+      "        ->  Sort  (cost=75560.02..75561.76 rows=694 width=262) (actual time=74.283..74.288 rows=79 loops=3)",
+      "              Sort Key: (CASE WHEN (jsonb_typeof((r.cells -> 'amount'::text)) = 'number'::text) THEN ((r.cells ->> 'amount'::text))::numeric ELSE NULL::numeric END) DESC, r.id",
+      "              Sort Method: top-N heapsort  Memory: 111kB",
+      "              Buffers: shared hit=15677 read=40976",
+      "              Worker 0:  Sort Method: top-N heapsort  Memory: 111kB",
+      "              Worker 1:  Sort Method: top-N heapsort  Memory: 110kB",
+      "              ->  Parallel Seq Scan on table_rows_p3 r  (cost=0.00..75530.03 rows=694 width=262) (actual time=0.026..70.150 rows=41666 loops=3)",
+      "                    Filter: ((store_id = '00000000-0000-4000-a000-000000000001'::uuid) AND ((cells ->> 'status'::text) = 'Open'::text) AND (CASE WHEN (jsonb_typeof((cells -> 'amount'::text)) = 'number'::text) THEN ((cells ->> 'amount'::text))::numeric ELSE NULL::numeric END > '5000'::numeric))",
+      "                    Rows Removed by Filter: 391667",
+      "                    Buffers: shared hit=15591 read=40976",
+      "Planning Time: 0.044 ms",
+      "Execution Time: 83.469 ms"
+     ],
+     "sum_typed": [
+      "Finalize Aggregate  (cost=77866.62..77866.63 rows=1 width=48) (actual time=159.356..162.925 rows=1 loops=1)",
+      "  Buffers: shared hit=15581 read=40986",
+      "  ->  Gather  (cost=77866.39..77866.60 rows=2 width=48) (actual time=159.289..162.917 rows=3 loops=1)",
+      "        Workers Planned: 2",
+      "        Workers Launched: 2",
+      "        Buffers: shared hit=15581 read=40986",
+      "        ->  Partial Aggregate  (cost=76866.39..76866.40 rows=1 width=48) (actual time=153.220..153.223 rows=1 loops=3)",
+      "              Buffers: shared hit=15581 read=40986",
+      "              ->  Parallel Seq Scan on table_rows_p3 r  (cost=0.00..63335.79 rows=416326 width=210) (actual time=0.015..42.440 rows=333333 loops=3)",
+      "                    Filter: (store_id = '00000000-0000-4000-a000-000000000001'::uuid)",
+      "                    Rows Removed by Filter: 100000",
+      "                    Buffers: shared hit=15581 read=40986",
+      "Planning Time: 0.065 ms",
+      "Execution Time: 162.945 ms"
+     ],
+     "lookup_sort_general": [
+      "Limit  (cost=3544098.34..3544098.59 rows=100 width=262) (actual time=1052.508..1052.519 rows=100 loops=1)",
+      "  Buffers: shared hit=15998 read=40903, temp read=66299 written=66375",
+      "  CTE t",
+      "    ->  Bitmap Heap Scan on table_rows_p12 table_rows  (cost=321.49..8943.10 rows=9944 width=48) (actual time=0.238..1.071 rows=10000 loops=1)",
+      "          Recheck Cond: (store_id = '00000000-0000-4000-a000-000000000003'::uuid)",
+      "          Heap Blocks: exact=271",
+      "          Buffers: shared hit=334",
+      "          ->  Bitmap Index Scan on table_rows_p12_pkey  (cost=0.00..319.00 rows=9944 width=0) (actual time=0.219..0.220 rows=10000 loops=1)",
+      "                Index Cond: (store_id = '00000000-0000-4000-a000-000000000003'::uuid)",
+      "                Buffers: shared hit=63",
+      "  ->  Sort  (cost=3535155.24..3659353.56 rows=49679329 width=262) (actual time=1052.507..1052.509 rows=100 loops=1)",
+      "        Sort Key: t.v, r.id",
+      "        Sort Method: top-N heapsort  Memory: 75kB",
+      "        Buffers: shared hit=15998 read=40903, temp read=66299 written=66375",
+      "        ->  Merge Right Join  (cost=391816.67..1636447.01 rows=49679329 width=262) (actual time=679.980..935.322 rows=1000000 loops=1)",
+      "              Merge Cond: (t.id = ((((r.cells -> 'customer'::text) ->> 0))::uuid))",
+      "              Buffers: shared hit=15998 read=40903, temp read=66299 written=66375",
+      "              ->  Sort  (cost=859.14..884.00 rows=9944 width=48) (actual time=3.170..3.926 rows=10000 loops=1)",
+      "                    Sort Key: t.id",
+      "                    Sort Method: quicksort  Memory: 931kB",
+      "                    Buffers: shared hit=334",
+      "                    ->  CTE Scan on t  (cost=0.00..198.88 rows=9944 width=48) (actual time=0.238..2.133 rows=10000 loops=1)",
+      "                          Buffers: shared hit=334",
+      "              ->  Materialize  (cost=390957.52..395953.43 rows=999182 width=230) (actual time=676.804..858.356 rows=1000000 loops=1)",
+      "                    Buffers: shared hit=15664 read=40903, temp read=66299 written=66375",
+      "                    ->  Sort  (cost=390957.52..393455.48 rows=999182 width=230) (actual time=676.801..760.470 rows=1000000 loops=1)",
+      "                          Sort Key: ((((r.cells -> 'customer'::text) ->> 0))::uuid)",
+      "                          Sort Method: external merge  Disk: 265216kB",
+      "                          Buffers: shared hit=15664 read=40903, temp read=66299 written=66375",
+      "                          ->  Result  (cost=0.00..72812.10 rows=999182 width=230) (actual time=0.013..382.832 rows=1000000 loops=1)",
+      "                                Buffers: shared hit=15664 read=40903",
+      "                                ->  Seq Scan on table_rows_p3 r  (cost=0.00..72812.10 rows=999182 width=230) (actual time=0.010..118.026 rows=1000000 loops=1)",
+      "                                      Filter: (store_id = '00000000-0000-4000-a000-000000000001'::uuid)",
+      "                                      Rows Removed by Filter: 300000",
+      "                                      Buffers: shared hit=15664 read=40903",
+      "Planning Time: 0.108 ms",
+      "Execution Time: 1060.421 ms"
+     ]
+    }
+   },
+   "loadavg_writes": [
+    8.73,
+    10.16,
+    10.69
+   ],
+   "writes": {
+    "guard_checks": {
+     "applied": 1,
+     "version": 2,
+     "seq": 1,
+     "stale_version": {
+      "found": 1,
+      "applied": 0,
+      "currentNote": "edit 0"
+     },
+     "revoked_session": {
+      "admitted": 0,
+      "found": 0,
+      "applied": 0,
+      "version": null,
+      "seq": null,
+      "current": null
+     }
+    },
+    "single_edit_ms": {
+     "p50": 0.7,
+     "p95": 1.07
+    },
+    "closed_loop_10_writers_per_s": 3891.4,
+    "paced": {
+     "target_per_s": 1000,
+     "seconds": 60,
+     "issued": 60000,
+     "succeeded": 60000,
+     "not_applied": 0,
+     "failed": 0,
+     "firstErrors": [],
+     "wall_s": 60,
+     "achieved_per_s": 999.97,
+     "slowest_full_second": 998,
+     "fastest_full_second": 1003,
+     "latency_from_schedule_ms": {
+      "p50": 0.41,
+      "p95": 1.64,
+      "p99": 8.22,
+      "max": 77.36
+     },
+     "guard_refused_then_retried": 35
+    },
+    "sharing": {
+     "planned": 20,
+     "succeeded": 20,
+     "ms": {
+      "p50": 1.81,
+      "max": 11.63
+     },
+     "maxAttempts": 1,
+     "failures": []
+    },
+    "change_log": {
+     "change_seq": 99115,
+     "rows": 99115,
+     "max_seq": 99115,
+     "gapless": true
+    }
+   },
+   "finishedAt": "2026-12-18T16:39:39.423Z"
+  },
+  {
+   "label": "--cpus=2 --memory=4g",
+   "settings": {
+    "IMAGE": "postgres:16.16",
+    "DOCKER_ARGS": [
+     "--cpus=2",
+     "--memory=4g"
+    ],
+    "PG_SETTINGS": [
+     "max_wal_size=4GB"
+    ],
+    "BIG": 1000000,
+    "MID": 100000,
+    "TOTAL": 10000000,
+    "FILLER_ROWS": 10000,
+    "CUSTOMERS": 10000,
+    "REGIONS": 50,
+    "RUNS": 5,
+    "EDIT_RATE": 1000,
+    "EDIT_SECONDS": 60,
+    "SHARING_PER_MINUTE": 20,
+    "POOL_MAX": 10
+   },
+   "startedAt": "2026-12-18T16:41:44.756Z",
+   "loadavg_start": [
+    9.61,
+    10.84,
+    10.91
+   ],
+   "load": {
+    "fillerTables": 889,
+    "stores": 893,
+    "load_s": 54.84,
+    "indexes_s": 36.81,
+    "vacuumAnalyze_s": 5.04
+   },
+   "machine": {
+    "postgres": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "settings": {
+     "checkpoint_timeout": "300 s",
+     "effective_cache_size": "524288 8kB",
+     "jit": "on",
+     "maintenance_work_mem": "65536 kB",
+     "max_parallel_workers_per_gather": "2",
+     "max_wal_size": "4096 MB",
+     "random_page_cost": "4",
+     "shared_buffers": "16384 8kB",
+     "synchronous_commit": "on",
+     "wal_level": "replica",
+     "work_mem": "4096 kB"
+    },
+    "rows_total": 10000050,
+    "links_total": 1110000,
+    "bytes": {
+     "table_rows_total": 4199079936,
+     "table_rows_heap_and_toast": 3111370752,
+     "table_rows_indexes": 1087709184,
+     "table_links_total": 224968704,
+     "database": 4433550359,
+     "big_table_cells": 224980060,
+     "big_table_partition": {
+      "name": "table_rows_p3",
+      "rows": 1300000,
+      "total": 604798976
+     }
+    }
+   },
+   "loadavg_reads": [
+    6.28,
+    9.41,
+    10.34
+   ],
+   "reads": {
+    "roundTrip_SELECT_1": {
+     "median_ms": 0.38,
+     "min_ms": 0.31,
+     "max_ms": 0.49,
+     "runs": 20,
+     "last": 1
+    },
+    "100k": {
+     "page_first": {
+      "median_ms": 0.9,
+      "min_ms": 0.8,
+      "max_ms": 1,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_keyset": {
+      "median_ms": 0.88,
+      "min_ms": 0.77,
+      "max_ms": 0.93,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_offset": {
+      "median_ms": 5.28,
+      "min_ms": 4.77,
+      "max_ms": 6.31,
+      "runs": 5,
+      "last": 100
+     },
+     "page_two_links": {
+      "median_ms": 2.24,
+      "min_ms": 2.16,
+      "max_ms": 2.61,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "customers": 100,
+       "regions": 50
+      }
+     },
+     "filter_sort": {
+      "median_ms": 21.85,
+      "min_ms": 20.57,
+      "max_ms": 47.35,
+      "runs": 5,
+      "last": 100
+     },
+     "filter_sort_with_count": {
+      "median_ms": 28.71,
+      "min_ms": 24.67,
+      "max_ms": 44.49,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "matching": 12498
+      }
+     },
+     "sum_typed": {
+      "median_ms": 32.09,
+      "min_ms": 29.38,
+      "max_ms": 62.16,
+      "runs": 5,
+      "last": {
+       "total": "499928945.67",
+       "marked": 1,
+       "n": 100000
+      }
+     },
+     "group_sum_typed": {
+      "median_ms": 65.38,
+      "min_ms": 64.41,
+      "max_ms": 94.39,
+      "runs": 5,
+      "last": {
+       "groups": 40
+      }
+     },
+     "lookup_sort_general": {
+      "median_ms": 93.58,
+      "min_ms": 91.23,
+      "max_ms": 97.04,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_general_middle_page": {
+      "median_ms": 139.19,
+      "min_ms": 134.64,
+      "max_ms": 140.55,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_link_index": {
+      "median_ms": 26.41,
+      "min_ms": 22.07,
+      "max_ms": 27.01,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_from_target_first_page": {
+      "median_ms": 378.54,
+      "min_ms": 286.47,
+      "max_ms": 440.98,
+      "runs": 5,
+      "last": 100
+     }
+    },
+    "1m": {
+     "page_first": {
+      "median_ms": 0.75,
+      "min_ms": 0.66,
+      "max_ms": 0.89,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_keyset": {
+      "median_ms": 0.64,
+      "min_ms": 0.6,
+      "max_ms": 0.68,
+      "runs": 5,
+      "last": 100
+     },
+     "page_deep_offset": {
+      "median_ms": 67.36,
+      "min_ms": 65.76,
+      "max_ms": 67.85,
+      "runs": 5,
+      "last": 100
+     },
+     "page_two_links": {
+      "median_ms": 2.26,
+      "min_ms": 2.01,
+      "max_ms": 2.27,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "customers": 100,
+       "regions": 50
+      }
+     },
+     "filter_sort": {
+      "median_ms": 121.98,
+      "min_ms": 121.29,
+      "max_ms": 153.04,
+      "runs": 5,
+      "last": 100
+     },
+     "filter_sort_with_count": {
+      "median_ms": 177.7,
+      "min_ms": 160.39,
+      "max_ms": 184.51,
+      "runs": 5,
+      "last": {
+       "rows": 100,
+       "matching": 124999
+      }
+     },
+     "sum_typed": {
+      "median_ms": 250.32,
+      "min_ms": 219.93,
+      "max_ms": 292.49,
+      "runs": 5,
+      "last": {
+       "total": "4999944456.70",
+       "marked": 10,
+       "n": 1000000
+      }
+     },
+     "group_sum_typed": {
+      "median_ms": 609.86,
+      "min_ms": 603.9,
+      "max_ms": 899.96,
+      "runs": 5,
+      "last": {
+       "groups": 40
+      }
+     },
+     "lookup_sort_general": {
+      "median_ms": 847.32,
+      "min_ms": 836.07,
+      "max_ms": 894.64,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_general_middle_page": {
+      "median_ms": 1325.98,
+      "min_ms": 1314.26,
+      "max_ms": 1444.51,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_link_index": {
+      "median_ms": 219.58,
+      "min_ms": 215.34,
+      "max_ms": 228.17,
+      "runs": 5,
+      "last": 100
+     },
+     "lookup_sort_from_target_first_page": {
+      "median_ms": 142.7,
+      "min_ms": 141.02,
+      "max_ms": 159.98,
+      "runs": 5,
+      "last": 100
+     }
+    },
+    "plans_1m": {
+     "page_deep_keyset": [
+      "Limit  (cost=0.43..33.31 rows=100 width=236) (actual time=0.024..0.053 rows=100 loops=1)",
+      "  Buffers: shared hit=3 read=6",
+      "  ->  Index Scan using table_rows_p3_store_id_position_id_idx on table_rows_p3 table_rows  (cost=0.43..127361.22 rows=387296 width=236) (actual time=0.023..0.049 rows=100 loops=1)",
+      "        Index Cond: ((store_id = '00000000-0000-4000-a000-000000000001'::uuid) AND (ROW(\"position\", id) > ROW('500000'::numeric, '2f61785e-2e9b-02ee-8621-abf712562b5e'::uuid)))",
+      "        Buffers: shared hit=3 read=6",
+      "Planning Time: 0.054 ms",
+      "Execution Time: 0.062 ms"
+     ],
+     "filter_sort": [
+      "Limit  (cost=76563.50..76575.17 rows=100 width=262) (actual time=83.353..85.818 rows=100 loops=1)",
+      "  Buffers: shared hit=15692 read=40961",
+      "  ->  Gather Merge  (cost=76563.50..76724.98 rows=1384 width=262) (actual time=83.352..85.813 rows=100 loops=1)",
+      "        Workers Planned: 2",
+      "        Workers Launched: 2",
+      "        Buffers: shared hit=15692 read=40961",
+      "        ->  Sort  (cost=75563.48..75565.21 rows=692 width=262) (actual time=77.284..77.289 rows=79 loops=3)",
+      "              Sort Key: (CASE WHEN (jsonb_typeof((r.cells -> 'amount'::text)) = 'number'::text) THEN ((r.cells ->> 'amount'::text))::numeric ELSE NULL::numeric END) DESC, r.id",
+      "              Sort Method: top-N heapsort  Memory: 111kB",
+      "              Buffers: shared hit=15692 read=40961",
+      "              Worker 0:  Sort Method: top-N heapsort  Memory: 111kB",
+      "              Worker 1:  Sort Method: top-N heapsort  Memory: 110kB",
+      "              ->  Parallel Seq Scan on table_rows_p3 r  (cost=0.00..75533.57 rows=692 width=262) (actual time=0.177..73.260 rows=41666 loops=3)",
+      "                    Filter: ((store_id = '00000000-0000-4000-a000-000000000001'::uuid) AND ((cells ->> 'status'::text) = 'Open'::text) AND (CASE WHEN (jsonb_typeof((cells -> 'amount'::text)) = 'number'::text) THEN ((cells ->> 'amount'::text))::numeric ELSE NULL::numeric END > '5000'::numeric))",
+      "                    Rows Removed by Filter: 391667",
+      "                    Buffers: shared hit=15606 read=40961",
+      "Planning Time: 0.060 ms",
+      "Execution Time: 85.836 ms"
+     ],
+     "sum_typed": [
+      "Finalize Aggregate  (cost=77842.87..77842.88 rows=1 width=48) (actual time=257.839..260.322 rows=1 loops=1)",
+      "  Buffers: shared hit=15597 read=40970",
+      "  ->  Gather  (cost=77842.64..77842.85 rows=2 width=48) (actual time=257.784..260.315 rows=3 loops=1)",
+      "        Workers Planned: 2",
+      "        Workers Launched: 2",
+      "        Buffers: shared hit=15597 read=40970",
+      "        ->  Partial Aggregate  (cost=76842.64..76842.65 rows=1 width=48) (actual time=251.095..251.096 rows=1 loops=3)",
+      "              Buffers: shared hit=15597 read=40970",
+      "              ->  Parallel Seq Scan on table_rows_p3 r  (cost=0.00..63337.07 rows=415556 width=210) (actual time=0.009..88.170 rows=333333 loops=3)",
+      "                    Filter: (store_id = '00000000-0000-4000-a000-000000000001'::uuid)",
+      "                    Rows Removed by Filter: 100000",
+      "                    Buffers: shared hit=15597 read=40970",
+      "Planning Time: 0.077 ms",
+      "Execution Time: 260.342 ms"
+     ],
+     "lookup_sort_general": [
+      "Limit  (cost=3614016.64..3614016.89 rows=100 width=262) (actual time=1017.938..1017.950 rows=100 loops=1)",
+      "  Buffers: shared hit=15998 read=40903, temp read=66299 written=66375",
+      "  CTE t",
+      "    ->  Bitmap Heap Scan on table_rows_p12 table_rows  (cost=327.36..8957.46 rows=10186 width=48) (actual time=0.234..1.062 rows=10000 loops=1)",
+      "          Recheck Cond: (store_id = '00000000-0000-4000-a000-000000000003'::uuid)",
+      "          Heap Blocks: exact=271",
+      "          Buffers: shared hit=334",
+      "          ->  Bitmap Index Scan on table_rows_p12_pkey  (cost=0.00..324.81 rows=10186 width=0) (actual time=0.216..0.216 rows=10000 loops=1)",
+      "                Index Cond: (store_id = '00000000-0000-4000-a000-000000000003'::uuid)",
+      "                Buffers: shared hit=63",
+      "  ->  Sort  (cost=3605059.18..3732044.73 rows=50794221 width=262) (actual time=1017.937..1017.941 rows=100 loops=1)",
+      "        Sort Key: t.v, r.id",
+      "        Sort Method: top-N heapsort  Memory: 75kB",
+      "        Buffers: shared hit=15998 read=40903, temp read=66299 written=66375",
+      "        ->  Merge Right Join  (cost=391238.93..1663740.58 rows=50794221 width=262) (actual time=721.603..950.122 rows=1000000 loops=1)",
+      "              Merge Cond: (t.id = ((((r.cells -> 'customer'::text) ->> 0))::uuid))",
+      "              Buffers: shared hit=15998 read=40903, temp read=66299 written=66375",
+      "              ->  Sort  (cost=881.82..907.28 rows=10186 width=48) (actual time=3.089..3.637 rows=10000 loops=1)",
+      "                    Sort Key: t.id",
+      "                    Sort Method: quicksort  Memory: 931kB",
+      "                    Buffers: shared hit=334",
+      "                    ->  CTE Scan on t  (cost=0.00..203.72 rows=10186 width=48) (actual time=0.235..2.086 rows=10000 loops=1)",
+      "                          Buffers: shared hit=334",
+      "              ->  Materialize  (cost=390357.11..395343.78 rows=997334 width=230) (actual time=718.509..874.294 rows=1000000 loops=1)",
+      "                    Buffers: shared hit=15664 read=40903, temp read=66299 written=66375",
+      "                    ->  Sort  (cost=390357.11..392850.45 rows=997334 width=230) (actual time=718.506..807.608 rows=1000000 loops=1)",
+      "                          Sort Key: ((((r.cells -> 'customer'::text) ->> 0))::uuid)",
+      "                          Sort Method: external merge  Disk: 265216kB",
+      "                          Buffers: shared hit=15664 read=40903, temp read=66299 written=66375",
+      "                          ->  Result  (cost=0.00..72815.16 rows=997334 width=230) (actual time=0.067..406.396 rows=1000000 loops=1)",
+      "                                Buffers: shared hit=15664 read=40903",
+      "                                ->  Seq Scan on table_rows_p3 r  (cost=0.00..72815.16 rows=997334 width=230) (actual time=0.065..130.923 rows=1000000 loops=1)",
+      "                                      Filter: (store_id = '00000000-0000-4000-a000-000000000001'::uuid)",
+      "                                      Rows Removed by Filter: 300000",
+      "                                      Buffers: shared hit=15664 read=40903",
+      "Planning Time: 0.098 ms",
+      "Execution Time: 1026.549 ms"
+     ]
+    }
+   },
+   "loadavg_writes": [
+    7.15,
+    9.29,
+    10.26
+   ],
+   "writes": {
+    "guard_checks": {
+     "applied": 1,
+     "version": 2,
+     "seq": 1,
+     "stale_version": {
+      "found": 1,
+      "applied": 0,
+      "currentNote": "edit 0"
+     },
+     "revoked_session": {
+      "admitted": 0,
+      "found": 0,
+      "applied": 0,
+      "version": null,
+      "seq": null,
+      "current": null
+     }
+    },
+    "single_edit_ms": {
+     "p50": 0.52,
+     "p95": 0.69
+    },
+    "closed_loop_10_writers_per_s": 4021.1,
+    "paced": {
+     "target_per_s": 1000,
+     "seconds": 60,
+     "issued": 60000,
+     "succeeded": 60000,
+     "not_applied": 0,
+     "failed": 0,
+     "firstErrors": [],
+     "wall_s": 60,
+     "achieved_per_s": 999.98,
+     "slowest_full_second": 998,
+     "fastest_full_second": 1003,
+     "latency_from_schedule_ms": {
+      "p50": 0.56,
+      "p95": 1.81,
+      "p99": 2.58,
+      "max": 46.21
+     },
+     "guard_refused_then_retried": 35
+    },
+    "sharing": {
+     "planned": 20,
+     "succeeded": 20,
+     "ms": {
+      "p50": 1.79,
+      "max": 5.37
+     },
+     "maxAttempts": 1,
+     "failures": []
+    },
+    "change_log": {
+     "change_seq": 100412,
+     "rows": 100412,
+     "max_seq": 100412,
+     "gapless": true
+    }
+   },
+   "finishedAt": "2026-12-18T16:45:08.139Z"
+  }
+ ]
+}

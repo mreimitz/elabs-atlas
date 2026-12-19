@@ -295,6 +295,8 @@ export const READ_ONLY_REFUSED_CAPABILITIES = Object.freeze([
   "resource.move",
   "document.create",
   "document.write",
+  // DG-584: adding, changing and deleting a table's rows (table-row-services.mjs).
+  "table.rows.write",
   "document.delete",
   "document.restore",
   "document.owner.manage",

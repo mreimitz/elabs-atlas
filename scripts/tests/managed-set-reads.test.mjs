@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+  ASSET_COLUMNS,
   CONTENT_SQL,
   mayWrite,
   readModelRepositories,
@@ -866,11 +867,18 @@ test("DG-337: the content prefetch measures each linked image once and expands a
     b.startsWith("SELECT 'i',"),
   );
   assert.ok(images, "the image branch");
-  // `(expr).*` evaluates `expr` once per column of asset_objects: only a
-  // column of a subquery PostgreSQL does not inline (OFFSET 0) may stand
-  // there.
-  const expanded = images.match(/\(([^()]*)\)\.\*/);
-  assert.equal(expanded?.[1], "im.batch_image");
+  // `(expr).column` evaluates `expr` once per column of asset_objects: only
+  // a column of a subquery PostgreSQL does not inline (OFFSET 0) may stand
+  // there. DG-584: the columns are listed (`ASSET_COLUMNS`), never `.*`.
+  const fields = [...images.matchAll(/\(([^()]*)\)\.(\*|\w+)/g)];
+  assert.deepEqual(
+    fields.map((m) => m[2]),
+    ASSET_COLUMNS,
+  );
+  assert.deepEqual(
+    new Set(fields.map((m) => m[1])),
+    new Set(["im.batch_image"]),
+  );
   assert.match(images, /THEN a END AS batch_image OFFSET 0\) im /);
   assert.equal(
     images.match(/canonical_catalog_json\(to_jsonb\(a\)\)/g)?.length,

@@ -1,0 +1,1299 @@
+import { prepared } from "./statement-names.mjs";
+import { randomUUID } from "node:crypto";
+
+/**
+ * DG-584: the row store of user tables (migration 149; draft contract of
+ * RS-45, section 4.2). A table's rows live in `table_rows`, beside its
+ * definition in revisions; every change is appended to `table_row_changes`
+ * under the store's gapless `change_seq`.
+ *
+ * Every function takes `db`, anything with `query(text, values)` answering
+ * `{ rows }`: a store transaction (`tx`) or a pg client or pool.
+ *
+ * Writes (`addRows`, `setRows`, `deleteRows`, `removeColumnCells`) are each
+ * ONE guarded statement: in one round trip it takes the policy queue lock
+ * shared and the policy row FOR SHARE (as every store transaction has since
+ * DG-582, `policyLockStatement` in postgres.mjs), rechecks the policy epoch
+ * the caller decided at, the caller's session or API key, the person and the
+ * table's document (not in the Trash), locks the store and then the rows,
+ * compares row versions, checks the limits of the contract, section 4.5, and
+ * writes the rows and their changes. Lock order is always policy row, store,
+ * rows (by id), so two writers never wait for each other in a cycle. Run on a
+ * pool it is its own transaction; run inside a store transaction it rechecks
+ * what that transaction already holds.
+ *
+ * Reads never fail on a value that does not fit its column: sums and filters
+ * skip it and count it (`marked`). Whole-table reads (a filter, a sort, a
+ * sum) switch off nested-loop joins and JIT (contract, section 4.2). Those
+ * are planner settings, so they must be in force before the statement is
+ * planned: given a pool, the read takes a connection and runs in a read-only
+ * transaction of its own; given a transaction, it sets them for the rest of
+ * that transaction. A whole-table read on a bare connection outside a
+ * transaction (where the settings would end with their own statement) is
+ * refused with `invalid-input`, never run with the settings off.
+ *
+ * Errors are `TableRowsError` with a `code`: `cell-changed` (409; `details`
+ * names each row's current value and its author), `capacity-exceeded` (429;
+ * `details.limit` names the limit), `policy-changed` (decide again with the
+ * current epoch and retry; `details.epoch` is a hint only, see `refused`),
+ * `credential-revoked`, `table-gone`, `unknown-column`, `invalid-input`,
+ * `position-exhausted` (no position fits between two neighbours any more;
+ * renumber the table's positions), `transaction-retry-required` (a lock
+ * wait or statement timed out, or a serialization failure; `cause` holds
+ * the database error; retry the whole call).
+ *
+ * The workspace row limit (`rowsPerWorkspace`) is approximate: each write
+ * sums the workspace's stores without locking them, so two writers adding
+ * to different tables at the same moment can pass it together by up to one
+ * call's rows each. The per-table limits are exact (the store row is
+ * locked).
+ */
+
+/** The limits of the contract, section 4.5, as operator settings. */
+export const TABLE_LIMIT_DEFAULTS = Object.freeze({
+  rowsPerTable: 1_000_000,
+  bytesPerTable: 1_000_000_000,
+  bytesPerRow: 32 * 1024,
+  charactersPerCell: 10_000,
+  rowsPerWorkspace: 10_000_000,
+});
+/** The environment variable that overrides each limit. */
+export const TABLE_LIMIT_SETTINGS = Object.freeze({
+  rowsPerTable: "ATLAS_TABLE_ROWS_PER_TABLE",
+  bytesPerTable: "ATLAS_TABLE_BYTES_PER_TABLE",
+  bytesPerRow: "ATLAS_TABLE_BYTES_PER_ROW",
+  charactersPerCell: "ATLAS_TABLE_CHARACTERS_PER_CELL",
+  rowsPerWorkspace: "ATLAS_TABLE_ROWS_PER_WORKSPACE",
+});
+/**
+ * Characters of a text that decide its sort order (readPage), and the
+ * longest sort value a keyset cursor holds: a cut text, or a number or date
+ * as text. Bounds a sealed cursor under its 4,096 characters at any text.
+ */
+export const SORT_TEXT_CHARS = 256;
+const SORT_VALUE_CHARS = 512;
+/** Rows one write call takes (contract, section 6.2). */
+export const ROWS_PER_CALL = 500;
+/** Rows one page holds at most, and by default. */
+export const PAGE_MAX = 200;
+export const PAGE_DEFAULT = 100;
+/** The column types whose cells the row store keeps as typed. */
+export const PLAIN_COLUMN_TYPES = Object.freeze([
+  "text",
+  "number",
+  "date",
+  "check",
+  "choice",
+  "person",
+]);
+export const VIA = Object.freeze(["browser", "mcp", "form", "import"]);
+/** The key under which a change records a row's position. */
+export const POSITION_KEY = "@position";
+
+export class TableRowsError extends Error {
+  constructor(code, details = {}) {
+    super(code);
+    this.name = "TableRowsError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const invalid = (reason) => new TableRowsError("invalid-input", { reason });
+/** PostgreSQL errors a caller retries: serialization, deadlock, lock and statement timeouts. */
+const RETRY_CODES = ["40001", "40P01", "55P03", "57014"];
+
+/**
+ * Runs one statement; a retryable database error becomes
+ * `transaction-retry-required` with the database error as `cause` (the
+ * shape postgres.mjs gives its own, `storeError`), so a caller on a pool
+ * never sees a raw SQLSTATE.
+ */
+export async function runStatement(db, text, values) {
+  try {
+    return await db.query(text, values);
+  } catch (error) {
+    if (RETRY_CODES.includes(error?.code)) {
+      const mapped = new TableRowsError("transaction-retry-required", {
+        sqlstate: error.code,
+      });
+      mapped.cause = error;
+      throw mapped;
+    }
+    throw error;
+  }
+}
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const DECIMAL = /^-?\d{1,500}(?:\.\d{1,500})?$/;
+/** The most fraction digits a position has (DECIMAL above). */
+const POSITION_SCALE_MAX = 500;
+const NUMBER_TEXT = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * The limits from the environment (`TABLE_LIMIT_SETTINGS`), each a positive
+ * whole number, else the default. A malformed setting throws, so a typo never
+ * lifts a limit.
+ */
+export function tableLimits(env = {}) {
+  const limits = { ...TABLE_LIMIT_DEFAULTS };
+  for (const [name, variable] of Object.entries(TABLE_LIMIT_SETTINGS)) {
+    const raw = env[variable];
+    if (raw === undefined || raw === "") continue;
+    if (!/^[1-9]\d{0,15}$/.test(raw) || !Number.isSafeInteger(Number(raw)))
+      throw new TypeError(`${variable} is a positive whole number.`);
+    limits[name] = Number(raw);
+  }
+  return Object.freeze(limits);
+}
+
+function checkLimits(limits) {
+  for (const name of Object.keys(TABLE_LIMIT_DEFAULTS))
+    if (!Number.isSafeInteger(limits?.[name]) || limits[name] < 1)
+      throw invalid(`limit ${name}`);
+  return limits;
+}
+
+const uuid = (value, what) => {
+  if (typeof value !== "string" || !UUID.test(value)) throw invalid(what);
+  return value.toLowerCase();
+};
+const key = (value) => {
+  if (typeof value !== "string" || !KEY.test(value)) throw invalid("key");
+  return value;
+};
+/** A validated column key as an SQL literal (it holds no quote). */
+const lit = (k) => `'${key(k)}'`;
+
+function columnMap(columns) {
+  if (!Array.isArray(columns)) throw invalid("columns");
+  const map = new Map();
+  for (const column of columns) {
+    key(column?.key);
+    if (!PLAIN_COLUMN_TYPES.includes(column.type)) throw invalid("type");
+    if (map.has(column.key)) throw invalid("duplicate column");
+    map.set(column.key, column);
+  }
+  return map;
+}
+
+function validDate(text) {
+  const m = DATE.exec(text);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return (
+    y >= 1 &&
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === mo - 1 &&
+    date.getUTCDate() === d
+  );
+}
+
+/**
+ * The value a cell stores for `value` in `column`: `undefined` for an empty
+ * cell (the key leaves `cells`), the typed value when it fits, else
+ * `{ v: <as typed>, bad: true }` (kept, never refused, counted as marked). A
+ * cell longer than `charactersPerCell` is refused with `capacity-exceeded`.
+ */
+export function fitCell(column, value, limits = TABLE_LIMIT_DEFAULTS) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    if (value.bad !== true || !("v" in value)) throw invalid("cell value");
+    value = value.v;
+  }
+  if (value === null || value === undefined || value === "") return undefined;
+  if (!["string", "number", "boolean"].includes(typeof value))
+    throw invalid("cell value");
+  if (typeof value === "number" && !Number.isFinite(value))
+    throw invalid("cell value");
+  if (String(value).length > limits.charactersPerCell)
+    throw new TableRowsError("capacity-exceeded", {
+      limit: "charactersPerCell",
+      max: limits.charactersPerCell,
+    });
+  const bad = { v: value, bad: true };
+  switch (column.type) {
+    case "text":
+      return String(value);
+    case "number":
+      if (typeof value === "number") return value;
+      if (typeof value === "string" && NUMBER_TEXT.test(value.trim())) {
+        const n = Number(value.trim());
+        if (Number.isFinite(n)) return n;
+      }
+      return bad;
+    case "date":
+      return typeof value === "string" && validDate(value) ? value : bad;
+    case "check":
+      return typeof value === "boolean" ? value : bad;
+    case "choice":
+      return typeof value === "string" &&
+        Array.isArray(column.options) &&
+        column.options.includes(value)
+        ? value
+        : bad;
+    case "person":
+      return typeof value === "string" && UUID.test(value)
+        ? value.toLowerCase()
+        : bad;
+    default:
+      throw invalid("type");
+  }
+}
+
+/**
+ * `cells` (key to value as given) checked against `columns`: `set` holds the
+ * stored values, `clear` the keys made empty, `marked` how many values were
+ * kept as typed because they do not fit.
+ */
+export function prepareCells(columns, cells, limits = TABLE_LIMIT_DEFAULTS) {
+  if (!cells || typeof cells !== "object" || Array.isArray(cells))
+    throw invalid("cells");
+  const map = columns instanceof Map ? columns : columnMap(columns);
+  const set = {};
+  const clear = [];
+  let marked = 0;
+  for (const [k, value] of Object.entries(cells)) {
+    const column = map.get(k);
+    if (!column) throw new TableRowsError("unknown-column", { key: k });
+    const stored = fitCell(column, value, limits);
+    if (stored === undefined) clear.push(k);
+    else {
+      set[k] = stored;
+      if (stored && typeof stored === "object") marked++;
+    }
+  }
+  return { set, clear, marked };
+}
+
+// --- positions --------------------------------------------------------------
+
+function parseDecimal(text) {
+  if (typeof text !== "string" || !DECIMAL.test(text))
+    throw invalid("position");
+  const negative = text.startsWith("-");
+  const [whole, fraction = ""] = text.replace("-", "").split(".");
+  const value = BigInt(whole + fraction) * (negative ? -1n : 1n);
+  return { value, scale: fraction.length };
+}
+const scaled = ({ value, scale }, to) => value * 10n ** BigInt(to - scale);
+function formatDecimal(value, scale) {
+  const negative = value < 0n;
+  let digits = (negative ? -value : value).toString().padStart(scale + 1, "0");
+  let whole = digits.slice(0, digits.length - scale);
+  let fraction = digits.slice(digits.length - scale).replace(/0+$/, "");
+  const text = fraction ? `${whole}.${fraction}` : whole;
+  return negative && text !== "0" ? `-${text}` : text;
+}
+
+/**
+ * A position strictly between `before` and `after` (decimal strings, either
+ * null for an end), exact: a row moves with one write of its position.
+ */
+export function positionBetween(before, after) {
+  if (before == null && after == null) return "1";
+  if (before == null) {
+    const b = parseDecimal(after);
+    return formatDecimal(b.value - 10n ** BigInt(b.scale), b.scale);
+  }
+  const a = parseDecimal(before);
+  if (after == null)
+    return formatDecimal(a.value + 10n ** BigInt(a.scale), a.scale);
+  const b = parseDecimal(after);
+  const scale = Math.max(a.scale, b.scale);
+  const low = scaled(a, scale),
+    high = scaled(b, scale);
+  if (low >= high) throw invalid("position order");
+  const sum = low + high;
+  if (sum % 2n === 0n) return formatDecimal(sum / 2n, scale);
+  // Each insert into one gap adds at most one digit; after about 500 in the
+  // same gap no position is left between the two neighbours.
+  if (scale + 1 > POSITION_SCALE_MAX)
+    throw new TableRowsError("position-exhausted");
+  return formatDecimal(sum * 5n, scale + 1);
+}
+
+// --- SQL pieces -----------------------------------------------------------------
+
+function binder() {
+  const values = [];
+  const bind = (value) => {
+    values.push(value);
+    return `$${values.length}`;
+  };
+  return { values, bind };
+}
+
+/**
+ * How a cell of `type` reads in SQL, given the cell expression `c`: `fit`
+ * (the value has the column's type), `value` (the typed value, null when it
+ * does not fit or is empty), `notFit` (present and not of the type), `cast`
+ * and `floor` (the type's lowest value, for keyset comparisons).
+ */
+export function typedCell(c, type) {
+  let fit, value, cast, floor;
+  switch (type) {
+    case "number":
+      fit = `jsonb_typeof(${c})='number'`;
+      value = `(${c}#>>'{}')::numeric`;
+      cast = "numeric";
+      floor = "'-Infinity'::numeric";
+      break;
+    case "date":
+      fit = `(jsonb_typeof(${c})='string' AND (${c}#>>'{}') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(${c}#>>'{}','date'))`;
+      value = `(${c}#>>'{}')::date`;
+      cast = "date";
+      floor = "'-infinity'::date";
+      break;
+    case "check":
+      fit = `jsonb_typeof(${c})='boolean'`;
+      value = `(${c}='true'::jsonb)`;
+      cast = "boolean";
+      floor = "false";
+      break;
+    case "text":
+    case "choice":
+    case "person":
+      fit = `jsonb_typeof(${c})='string'`;
+      value = `(${c}#>>'{}')`;
+      cast = "text";
+      floor = "''";
+      break;
+    default:
+      throw invalid("type");
+  }
+  return {
+    fit,
+    value: `(CASE WHEN ${fit} THEN ${value} END)`,
+    notFit: `(${c} IS NOT NULL AND NOT ${fit})`,
+    cast,
+    floor,
+  };
+}
+
+const FILTER_OPS = {
+  text: ["is", "is-not", "contains", "empty", "not-empty"],
+  choice: ["is", "is-not", "empty", "not-empty"],
+  person: ["is", "is-not", "empty", "not-empty"],
+  check: ["is", "empty", "not-empty"],
+  number: ["is", "is-not", "lt", "lte", "gt", "gte", "empty", "not-empty"],
+  date: ["is", "is-not", "lt", "lte", "gt", "gte", "empty", "not-empty"],
+};
+const COMPARE = { lt: "<", lte: "<=", gt: ">", gte: ">=" };
+
+/**
+ * The WHERE conditions of `filter` ([{ key, op, value }], all must hold) and
+ * the condition "a filtered cell does not fit" (null without filter). A cell
+ * that does not fit matches no comparison: it is skipped, and counted
+ * through `notFit`.
+ */
+function filterSql(filter, columns, bind) {
+  if (filter == null) return { where: [], notFit: null };
+  if (!Array.isArray(filter) || filter.length > 20) throw invalid("filter");
+  const where = [];
+  const notFits = [];
+  for (const item of filter) {
+    const column = columns.get(item?.key);
+    if (!column) throw new TableRowsError("unknown-column", { key: item?.key });
+    if (!FILTER_OPS[column.type].includes(item.op)) throw invalid("filter op");
+    const c = `r.cells->${lit(column.key)}`;
+    const t = typedCell(c, column.type);
+    if (item.op === "empty") {
+      where.push(`${c} IS NULL`);
+      continue;
+    }
+    if (item.op === "not-empty") {
+      where.push(`${c} IS NOT NULL`);
+      continue;
+    }
+    notFits.push(t.notFit);
+    const stored = fitCell(column, item.value);
+    if (stored === undefined || typeof stored === "object")
+      throw invalid("filter value");
+    const v = `${bind(String(stored))}::${t.cast}`;
+    if (item.op === "is") where.push(`${t.value} = ${v}`);
+    else if (item.op === "is-not")
+      where.push(`(${t.value} IS DISTINCT FROM ${v} AND NOT ${t.notFit})`);
+    else if (item.op === "contains")
+      where.push(`strpos(lower(${t.value}), lower(${v})) > 0`);
+    else where.push(`${t.value} ${COMPARE[item.op]} ${v}`);
+  }
+  return {
+    where,
+    notFit: notFits.length ? `(${notFits.join(" OR ")})` : null,
+  };
+}
+
+const WHOLE_TABLE_SETTINGS =
+  "SELECT set_config('enable_nestloop','off',true), set_config('jit','off',true)";
+/** The head column a whole-table read checks: were its settings in force? */
+const SETTINGS_IN_FORCE =
+  "(current_setting('enable_nestloop')='off' AND current_setting('jit')='off')";
+
+/** Whether `db` is a pg pool (each query may run on another connection). */
+const isPool = (db) =>
+  typeof db?.connect === "function" && typeof db?.totalCount === "number";
+
+/**
+ * Runs the whole-table read `text` with nested-loop joins and JIT off
+ * (contract, section 4.2), set before the statement is planned: on a pool in
+ * a read-only transaction of its own, else in the caller's transaction (for
+ * its remaining statements). The statement must answer the column
+ * `settings_on`; a read that ran without the settings (a bare connection
+ * outside a transaction) is refused.
+ */
+export async function wholeTableRead(db, text, values) {
+  let result;
+  if (isPool(db)) {
+    const client = await db.connect();
+    let failed = false;
+    try {
+      await runStatement(client, "BEGIN READ ONLY");
+      await runStatement(client, WHOLE_TABLE_SETTINGS);
+      result = await runStatement(client, text, values);
+      await runStatement(client, "COMMIT");
+    } catch (error) {
+      failed = true;
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      client.release(failed || undefined);
+    }
+  } else {
+    await runStatement(db, WHOLE_TABLE_SETTINGS);
+    result = await runStatement(db, text, values);
+  }
+  if (result.rows.length && result.rows[0].settings_on !== true)
+    throw invalid("whole-table read outside a transaction");
+  return result;
+}
+
+// --- reads --------------------------------------------------------------------------
+
+function cursorOf(after, sorted) {
+  if (after == null) return null;
+  if (typeof after !== "object") throw invalid("cursor");
+  const position = parseDecimal(after.p) && after.p;
+  const id = uuid(after.i, "cursor");
+  if (!sorted) return { position, id };
+  if (
+    !Array.isArray(after.s) ||
+    after.s.length !== 2 ||
+    typeof after.s[0] !== "boolean" ||
+    typeof after.s[1] !== "string" ||
+    after.s[1].length > SORT_VALUE_CHARS
+  )
+    throw invalid("cursor");
+  return { position, id, s: after.s };
+}
+
+/**
+ * One page of a table's rows: at most `limit` (1 to 200), ordered by position
+ * or by `sort` ({ key, dir: "asc"|"desc", via? }), after the keyset cursor
+ * `after` (never an offset), filtered by `filter`. `sort.via` ({ storeId,
+ * key, type }) sorts by a linked value: `sort.key` is the link column, the
+ * value is the linked row's cell `via.key` (the smallest, with several
+ * links), read through `table_links`. A sort value that does not fit sorts
+ * last, as an empty one; equal values keep their order by position, in
+ * either direction. `omitKeys` leaves cells out (hidden columns);
+ * private answers are left out unless `includePrivate`.
+ *
+ * Answers `{ rows, next, changeSeq, marked }`: `next` is the cursor of the
+ * next page or null, `marked` how many rows of the table (all pages) hold a
+ * value that does not fit in a filtered column (the filter kept them out) or
+ * in the sort column (sorted last). A link sort counts none: the linked
+ * table's unfit values are that table's. Each returned cell that does not
+ * fit carries its own `bad: true`.
+ *
+ * Authorization is the caller's: it decides document.read on this table
+ * and, for a link sort, on the document of `sort.via.storeId` too, before
+ * calling; this function reads whatever store ids it is given.
+ */
+export async function readPage(
+  db,
+  {
+    storeId,
+    columns,
+    filter = null,
+    sort = null,
+    after = null,
+    limit = PAGE_DEFAULT,
+    omitKeys = [],
+    includePrivate = false,
+  },
+) {
+  const store = uuid(storeId, "store");
+  const map = columnMap(columns);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
+    throw invalid("limit");
+  if (!Array.isArray(omitKeys)) throw invalid("omitKeys");
+  omitKeys.forEach(key);
+  const { values, bind } = binder();
+  const s = `${bind(store)}::uuid`;
+  const scope = [`r.store_id=${s}`];
+  if (!includePrivate) scope.push("NOT r.private_answer");
+  const f = filterSql(filter, map, bind);
+  const where = [...scope, ...f.where];
+  const ctes = [];
+  let join = "";
+  let order;
+  let keys;
+  let sortNotFit = null;
+  const dir = sort?.dir === "desc" ? "DESC" : "ASC";
+  if (sort != null && !["asc", "desc", undefined].includes(sort.dir))
+    throw invalid("sort dir");
+  if (sort) {
+    let t;
+    let sv;
+    if (sort.via) {
+      key(sort.key);
+      const target = `${bind(uuid(sort.via.storeId, "via store"))}::uuid`;
+      if (
+        !["text", "number", "date", "choice", "person"].includes(sort.via.type)
+      )
+        throw invalid("via type");
+      t = typedCell(`x.cells->${lit(sort.via.key)}`, sort.via.type);
+      ctes.push(
+        `lt AS MATERIALIZED (SELECT x.id, ${t.value} AS v FROM table_rows x WHERE x.store_id=${target})`,
+        `lv AS (SELECT l.row_id, min(lt.v) AS v FROM table_links l JOIN lt ON lt.id=l.target_row_id WHERE l.store_id=${s} AND l.column_key=${lit(sort.key)} AND l.target_store_id=${target} GROUP BY l.row_id)`,
+      );
+      join = "LEFT JOIN lv ON lv.row_id=r.id";
+      sv = "lv.v";
+    } else {
+      const column = map.get(sort.key);
+      if (!column)
+        throw new TableRowsError("unknown-column", { key: sort.key });
+      t = typedCell(`r.cells->${lit(column.key)}`, column.type);
+      sv = t.value;
+      sortNotFit = t.notFit;
+    }
+    // A text sorts by its first SORT_TEXT_CHARS characters (rows equal there
+    // keep their order by position): the keyset cursor carries the sort
+    // value, and a cut value keeps every cursor inside its size bound while
+    // the order stays exact for the value the cursor holds.
+    if (t.cast === "text") sv = `left(${sv}, ${SORT_TEXT_CHARS})`;
+    keys = [
+      { expr: `(${sv} IS NULL)`, dir: "ASC", cast: "boolean" },
+      { expr: `COALESCE(${sv}, ${t.floor})`, dir, cast: t.cast },
+      { expr: "r.position", dir: "ASC", cast: "numeric" },
+      { expr: "r.id", dir: "ASC", cast: "uuid" },
+    ];
+    order = ["k0 ASC", `k1 ${dir}`, "position ASC", "id ASC"];
+  } else {
+    order = ["position ASC", "id ASC"];
+  }
+  const cursor = cursorOf(after, Boolean(sort));
+  if (cursor && !sort)
+    where.push(
+      `(r.position, r.id) > (${bind(cursor.position)}::numeric, ${bind(cursor.id)}::uuid)`,
+    );
+  if (cursor && sort) {
+    const given = [
+      String(cursor.s[0]),
+      cursor.s[1],
+      cursor.position,
+      cursor.id,
+    ];
+    const params = keys.map((k, i) => `${bind(given[i])}::${k.cast}`);
+    const ors = keys.map((k, i) => {
+      const eq = keys.slice(0, i).map((e, j) => `${e.expr} = ${params[j]}`);
+      const op = k.dir === "DESC" ? "<" : ">";
+      return `(${[...eq, `${k.expr} ${op} ${params[i]}`].join(" AND ")})`;
+    });
+    where.push(`(${ors.join(" OR ")})`);
+  }
+  const inner = keys
+    ? `${keys[0].expr} AS k0, ${keys[1].expr} AS k1, (${keys[1].expr})::text AS k1t,`
+    : "";
+  const innerOrder = keys
+    ? keys.map((k) => `${k.expr} ${k.dir}`).join(", ")
+    : "r.position, r.id";
+  const omit = `${bind(omitKeys)}::text[]`;
+  const notFit = [f.notFit, sortNotFit].filter(Boolean);
+  const markedSql = notFit.length
+    ? `(SELECT count(*) FROM table_rows r WHERE ${scope.join(" AND ")} AND (${notFit.join(" OR ")}))::int`
+    : "0";
+  const whole = Boolean(filter?.length || sort);
+  const sql = `WITH ${[
+    ...ctes,
+    `p AS (SELECT ${inner} r.id, r.position, r.version, r.cells - ${omit} AS cells, r.updated_by, r.updated_at FROM table_rows r ${join} WHERE ${where.join(" AND ")} ORDER BY ${innerOrder} LIMIT ${bind(limit + 1)})`,
+  ].join(", ")}
+SELECT x.change_seq, x.marked, ${SETTINGS_IN_FORCE} AS settings_on, p.* FROM (SELECT (SELECT change_seq FROM table_stores WHERE id=${s}) AS change_seq, ${markedSql} AS marked) x LEFT JOIN LATERAL (SELECT * FROM p) p ON true ORDER BY ${order.map((o) => `p.${o}`).join(", ")}`;
+  const result = whole
+    ? await wholeTableRead(db, sql, values)
+    : await runStatement(db, sql, values);
+  const head = result.rows[0];
+  if (!head || head.change_seq == null) throw new TableRowsError("table-gone");
+  const found = result.rows.filter((row) => row.id != null);
+  const page = found.slice(0, limit);
+  const last = page.at(-1);
+  const next =
+    found.length > limit
+      ? {
+          p: String(last.position),
+          i: last.id,
+          ...(keys ? { s: [last.k0, last.k1t] } : {}),
+        }
+      : null;
+  return {
+    changeSeq: Number(head.change_seq),
+    marked: Number(head.marked),
+    next,
+    rows: page.map((row) => ({
+      id: row.id,
+      position: String(row.position),
+      version: row.version,
+      cells: row.cells,
+      updatedBy: row.updated_by,
+      updatedAt: row.updated_at,
+    })),
+  };
+}
+
+/**
+ * The sum of a number column over the rows `filter` keeps, type-checked: a
+ * cell that does not fit is skipped and counted in `marked` (as is a row a
+ * filtered cell that does not fit kept out); it never fails the query.
+ * `groupBy` (a column key) answers one entry a value. Answers `{ total, n,
+ * marked }` (`n`: the values added), or `{ groups: [{ value, total, n,
+ * marked }] }`.
+ */
+export async function sumColumn(
+  db,
+  {
+    storeId,
+    columns,
+    column,
+    filter = null,
+    groupBy = null,
+    includePrivate = false,
+  },
+) {
+  const store = uuid(storeId, "store");
+  const map = columnMap(columns);
+  const target = map.get(column);
+  if (!target) throw new TableRowsError("unknown-column", { key: column });
+  if (target.type !== "number")
+    throw invalid("sum of a column that is no number");
+  const { values, bind } = binder();
+  const where = [`r.store_id=${bind(store)}::uuid`];
+  if (!includePrivate) where.push("NOT r.private_answer");
+  const f = filterSql(filter, map, bind);
+  const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
+  const t = typedCell(`r.cells->${lit(target.key)}`, "number");
+  const skipped = `((${match} AND ${t.notFit})${f.notFit ? ` OR ${f.notFit}` : ""})`;
+  let group = "";
+  let groupSelect = "";
+  if (groupBy != null) {
+    const g = map.get(groupBy);
+    if (!g) throw new TableRowsError("unknown-column", { key: groupBy });
+    groupSelect = `${typedCell(`r.cells->${lit(g.key)}`, g.type).value}::text AS value, `;
+    group = " GROUP BY 1 ORDER BY 1 NULLS LAST";
+  }
+  const sql = `SELECT ${groupSelect}sum(${t.value}) FILTER (WHERE ${match}) AS total, count(*) FILTER (WHERE ${match} AND ${t.fit})::int AS n, count(*) FILTER (WHERE ${skipped})::int AS marked, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r WHERE ${where.join(" AND ")}${group}`;
+  const { rows } = await wholeTableRead(db, sql, values);
+  const shape = (row) => ({
+    total: row.total == null ? 0 : Number(row.total),
+    n: row.n,
+    marked: row.marked,
+  });
+  if (groupBy != null)
+    return {
+      groups: rows
+        .filter((row) => row.n > 0 || row.marked > 0)
+        .map((row) => ({ value: row.value, ...shape(row) })),
+    };
+  return shape(rows[0]);
+}
+
+/**
+ * DG-584: the lowest and highest value of every number and date column of
+ * `columns`, over the rows `filter` keeps, computed in the database (no row
+ * reaches Node). Only values that fit their column count: a marked value
+ * (one that does not fit) and an empty cell are left out. A column with no
+ * such value is left out of the answer. Answers `{ [key]: { min, max } }`,
+ * a number as a number and a date as `YYYY-MM-DD`.
+ */
+export async function columnRanges(
+  db,
+  { storeId, columns, filter = null, includePrivate = false },
+) {
+  const store = uuid(storeId, "store");
+  const map = columnMap(columns);
+  const ranged = [...map.values()].filter((column) =>
+    ["number", "date"].includes(column.type),
+  );
+  if (!ranged.length) return {};
+  const { values, bind } = binder();
+  const where = [`r.store_id=${bind(store)}::uuid`];
+  if (!includePrivate) where.push("NOT r.private_answer");
+  const f = filterSql(filter, map, bind);
+  const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
+  const text = (column, fn) => {
+    const t = typedCell(`r.cells->${lit(column.key)}`, column.type);
+    return column.type === "date"
+      ? `to_char(${fn}(${t.value}) FILTER (WHERE ${match}),'YYYY-MM-DD')`
+      : `${fn}(${t.value}) FILTER (WHERE ${match})::text`;
+  };
+  const selects = ranged.flatMap((column, i) => [
+    `${text(column, "min")} AS min_${i}`,
+    `${text(column, "max")} AS max_${i}`,
+  ]);
+  const sql = `SELECT ${selects.join(", ")}, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r WHERE ${where.join(" AND ")}`;
+  const { rows } = await wholeTableRead(db, sql, values);
+  const out = {};
+  ranged.forEach((column, i) => {
+    const min = rows[0]?.[`min_${i}`];
+    const max = rows[0]?.[`max_${i}`];
+    if (min == null || max == null) return;
+    out[column.key] =
+      column.type === "number"
+        ? { min: Number(min), max: Number(max) }
+        : { min, max };
+  });
+  return out;
+}
+
+/**
+ * DG-584: the rows of one store whose cell text in one of `keys` contains
+ * `text`, case-insensitively (ILIKE with `%`, `_` and `\` escaped), in
+ * position order: `[{ rowId, key, text }]`, at most `limit`, each with its
+ * first matching column in `keys` order. A marked value matches on the text
+ * it was typed as. Private form answers never match. One statement; the
+ * caller bounds its time.
+ */
+export async function findInRows(db, { storeId, keys, text, limit }) {
+  const store = uuid(storeId, "store");
+  if (!Array.isArray(keys) || !keys.length) return [];
+  for (const k of keys) key(k);
+  if (typeof text !== "string" || !text.length) throw invalid("text");
+  if (!Number.isSafeInteger(limit) || limit < 1) throw invalid("limit");
+  const pattern = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const { rows } = await runStatement(
+    db,
+    `SELECT r.id AS row_id, m.key, m.txt
+       FROM table_rows r
+       CROSS JOIN LATERAL (
+         SELECT u.k AS key,
+                CASE WHEN jsonb_typeof(r.cells->u.k)='object' THEN r.cells->u.k->>'v'
+                     ELSE r.cells->>u.k END AS txt
+           FROM unnest($2::text[]) WITH ORDINALITY AS u(k, o)
+          WHERE (CASE WHEN jsonb_typeof(r.cells->u.k)='object' THEN r.cells->u.k->>'v'
+                      ELSE r.cells->>u.k END) ILIKE $3 ESCAPE '\\'
+          ORDER BY u.o
+          LIMIT 1
+       ) m
+      WHERE r.store_id=$1::uuid AND NOT r.private_answer
+      ORDER BY r.position, r.id
+      LIMIT $4`,
+    [store, keys, pattern, limit],
+  );
+  return rows.map((row) => ({
+    rowId: row.row_id,
+    key: row.key,
+    text: row.txt,
+  }));
+}
+
+/**
+ * How many rows `filter` keeps, counted in the database: `{ n, marked }`,
+ * `marked` the rows a filtered cell that does not fit kept out (skipped and
+ * counted, never a failure).
+ */
+export async function countRows(
+  db,
+  { storeId, columns, filter = null, includePrivate = false },
+) {
+  const store = uuid(storeId, "store");
+  const map = columnMap(columns);
+  const { values, bind } = binder();
+  const where = [`r.store_id=${bind(store)}::uuid`];
+  if (!includePrivate) where.push("NOT r.private_answer");
+  const f = filterSql(filter, map, bind);
+  const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
+  const sql = `SELECT count(*) FILTER (WHERE ${match})::int AS n, count(*) FILTER (WHERE ${f.notFit ?? "false"})::int AS marked, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r WHERE ${where.join(" AND ")}`;
+  const { rows } = await wholeTableRead(db, sql, values);
+  return { n: rows[0].n, marked: rows[0].marked };
+}
+
+/**
+ * Who wrote the current value of each of `keys` in one row: the last change
+ * of the row naming the key, else the row's last writer. Answers
+ * `{ [key]: { actor, at } }`.
+ */
+export async function cellAuthors(db, { storeId, rowId, keys }) {
+  const row = uuid(rowId, "row");
+  return (await authorsOf(db, storeId, [{ id: row, keys }])).get(row) ?? {};
+}
+
+/**
+ * `cellAuthors` for several rows in one query over (row, key) pairs:
+ * `wanted` [{ id, keys }]. Answers a Map of row id to `{ [key]: { actor, at } }`.
+ */
+async function authorsOf(db, storeId, wanted) {
+  const store = uuid(storeId, "store");
+  const pairs = [];
+  for (const { id, keys } of wanted) {
+    const row = uuid(id, "row");
+    if (!Array.isArray(keys)) throw invalid("keys");
+    for (const k of keys) pairs.push({ row_id: row, k: key(k) });
+  }
+  const authors = new Map(wanted.map(({ id }) => [id.toLowerCase(), {}]));
+  if (!pairs.length) return authors;
+  const { rows } = await runStatement(
+    db,
+    "SELECT x.row_id, x.k, c.actor, c.at, r.updated_by, r.updated_at FROM jsonb_to_recordset($2::jsonb) AS x(row_id uuid, k text) JOIN table_rows r ON r.store_id=$1::uuid AND r.id=x.row_id LEFT JOIN LATERAL (SELECT c.actor, c.at FROM table_row_changes c WHERE c.store_id=$1::uuid AND c.row_id=x.row_id AND c.after ? x.k ORDER BY c.seq DESC LIMIT 1) c ON true",
+    [store, JSON.stringify(pairs)],
+  );
+  for (const r of rows)
+    authors.get(r.row_id)[r.k] = r.actor
+      ? { actor: r.actor, at: r.at }
+      : { actor: r.updated_by, at: r.updated_at };
+  return authors;
+}
+
+// --- writes -------------------------------------------------------------------
+
+/**
+ * `guard`: what the caller's decision was made on, rechecked by every write:
+ * `{ actorId, epoch, credential: { kind: "session"|"api-key", id, version } }`.
+ */
+function guardOf(guard) {
+  const credential = guard?.credential;
+  if (!["session", "api-key"].includes(credential?.kind))
+    throw invalid("credential");
+  const epoch = guard.epoch;
+  if (!(Number.isSafeInteger(epoch) || /^\d{1,18}$/.test(String(epoch))))
+    throw invalid("epoch");
+  if (!Number.isSafeInteger(Number(credential.version)))
+    throw invalid("credential version");
+  return {
+    actor: uuid(guard.actorId, "actor"),
+    epoch: String(epoch),
+    kind: credential.kind,
+    id: uuid(credential.id, "credential"),
+    version: String(credential.version),
+  };
+}
+
+/**
+ * DG-584: the guarded statements of `addRows`, `setRows` and `deleteRows`
+ * are named prepared statements (`prepared`): every value is bound, so
+ * their text takes only a few shapes (`foreignRows`, the options a write
+ * names), never a value. `removeColumnCells`
+ * embeds the column key and is sent unnamed.
+ *
+ * The CTEs every write starts with: `g` (the rechecked decision, with the
+ * policy queue lock shared and the policy row FOR SHARE, in the one statement
+ * that reads the epoch) and `s` (the store, locked after `g`), plus the
+ * scalar checks the answer reports when `g` is empty.
+ */
+function guardSql(bind, store, guard) {
+  const s = `${bind(store)}::uuid`;
+  const actor = `${bind(guard.actor)}::uuid`;
+  const kind = `${bind(guard.kind)}::text`;
+  const cred = `${bind(guard.id)}::uuid`;
+  const version = `${bind(guard.version)}::bigint`;
+  // A recorded loss of eligibility at or after the credential's last
+  // eligibility check ends it, as repositories/subject-eligibility.mjs reads
+  // it. The comparison is per credential: the one this write names, against
+  // its own eligibility_checked_at. That is stricter than the request path's
+  // rule (the latest check over a person's sessions) and fails closed; it
+  // matches repositories/api-keys.mjs, which reads one key's own check. Do not
+  // "align" it to the max-over-sessions rule: a newer check on another
+  // session must not revive this one.
+  const eligible = (c) =>
+    `NOT EXISTS(SELECT 1 FROM subjects ue WHERE ue.id=${actor} AND ue.eligibility_revoked_at IS NOT NULL AND (${c}.eligibility_checked_at IS NULL OR ue.eligibility_revoked_at>=${c}.eligibility_checked_at))`;
+  const credential = `CASE ${kind} WHEN 'session' THEN EXISTS(SELECT 1 FROM sessions se WHERE se.id=${cred} AND se.subject_id=${actor} AND se.version=${version} AND se.revoked_at IS NULL AND se.absolute_expires_at>now() AND se.idle_expires_at>now() AND ${eligible("se")}) WHEN 'api-key' THEN EXISTS(SELECT 1 FROM api_keys ak WHERE ak.id=${cred} AND ak.subject_id=${actor} AND ak.version=${version} AND ak.revoked_at IS NULL AND (ak.expires_at IS NULL OR ak.expires_at>now()) AND ${eligible("ak")}) ELSE false END`;
+  const person = `EXISTS(SELECT 1 FROM subjects u JOIN table_stores ts ON ts.id=${s} WHERE u.id=${actor} AND u.tenant_id=ts.tenant_id AND u.suspended_at IS NULL)`;
+  const table = `EXISTS(SELECT 1 FROM table_stores ts JOIN documents d ON d.id=ts.document_id WHERE ts.id=${s} AND d.deleted_at IS NULL)`;
+  return {
+    s,
+    actor,
+    ctes: [
+      `g AS (SELECT ps.epoch FROM policy_state ps WHERE ps.singleton AND pg_advisory_xact_lock_shared(hashtextextended('atlas.policy-queue',0)) IS NOT NULL AND ps.epoch=${bind(guard.epoch)}::bigint AND ${credential} AND ${person} AND ${table} FOR SHARE OF ps)`,
+      `s AS (SELECT st.id, st.tenant_id, st.change_seq, st.row_count, st.bytes, st.tail FROM table_stores st WHERE st.id=${s} AND EXISTS (SELECT 1 FROM g) FOR NO KEY UPDATE OF st)`,
+    ],
+    checks: `(SELECT count(*) FROM g)::int AS admitted, (${credential}) AS credential_ok, (${person}) AS person_ok, (${table}) AS table_ok, (SELECT epoch FROM policy_state WHERE singleton) AS epoch`,
+  };
+}
+
+/**
+ * Throws the error a write's answer row names, if any. `policy-changed`
+ * carries `details.epoch`, the epoch the statement's snapshot saw: a hint
+ * only. When the change committed while the write waited for the policy
+ * lock, it can be the old epoch; the caller always decides again on the
+ * epoch it reads itself.
+ */
+function refused(row) {
+  if (row.admitted) return;
+  if (!row.table_ok) throw new TableRowsError("table-gone");
+  if (!row.credential_ok || !row.person_ok)
+    throw new TableRowsError("credential-revoked");
+  throw new TableRowsError("policy-changed", { epoch: Number(row.epoch) });
+}
+
+function capacity(row, limits, added) {
+  const c = row.chk;
+  if (!c) return;
+  const over = (limit, max) => {
+    throw new TableRowsError("capacity-exceeded", { limit, max });
+  };
+  if (Number(c.widest) > limits.bytesPerRow)
+    over("bytesPerRow", limits.bytesPerRow);
+  if (Number(c.row_count) + added > limits.rowsPerTable)
+    over("rowsPerTable", limits.rowsPerTable);
+  if (Number(c.bytes_after) > limits.bytesPerTable)
+    over("bytesPerTable", limits.bytesPerTable);
+  if (added > 0 && Number(c.workspace_rows) + added > limits.rowsPerWorkspace)
+    over("rowsPerWorkspace", limits.rowsPerWorkspace);
+}
+
+function viaOf(via) {
+  if (!VIA.includes(via)) throw invalid("via");
+  return via;
+}
+
+function batch(rows) {
+  if (!Array.isArray(rows) || rows.length < 1) throw invalid("rows");
+  if (rows.length > ROWS_PER_CALL)
+    throw new TableRowsError("invalid-input", {
+      reason: "rows",
+      max: ROWS_PER_CALL,
+    });
+  return rows;
+}
+
+/**
+ * With `ownOnly` (the table's `rows.own`, for a person below owner level),
+ * the count of locked rows this actor did not create; the write applies
+ * nothing unless it is 0. Without it, always 0.
+ */
+function foreignRows(bind, G, ownOnly) {
+  if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
+  return ownOnly
+    ? `(SELECT count(*) FROM l WHERE l.created_by IS DISTINCT FROM ${G.actor})::int`
+    : "0";
+}
+
+/** A write that touched a row the person may not change: `not-own-row`. */
+function notOwn(chk) {
+  if (chk && Number(chk.foreign_rows) > 0)
+    throw new TableRowsError("not-own-row", {
+      rows: Number(chk.foreign_rows),
+    });
+}
+
+/**
+ * Creates the empty store of a table document. The store's workspace is
+ * read from the database (the tenant of the document's owner), never taken
+ * from the caller: `tenantId`, when given, must be that tenant. Refused with
+ * `invalid-input` (reason `document`) when the document does not exist, is
+ * in the Trash, is no table, or belongs to another tenant.
+ */
+export async function createStore(
+  db,
+  { storeId = randomUUID(), tenantId, documentId },
+) {
+  const id = uuid(storeId, "store");
+  const tenant = tenantId === undefined ? null : uuid(tenantId, "tenant");
+  const document = uuid(documentId, "document");
+  // Two first rows can race to make the store: the loser's insert does
+  // nothing (ON CONFLICT on the unique document_id) and both callers answer
+  // the one store. The read after it runs on the same tenant and table rules.
+  const { rows } = await runStatement(
+    db,
+    "INSERT INTO table_stores(id, tenant_id, document_id) SELECT $1::uuid, u.tenant_id, d.id FROM documents d JOIN subjects u ON u.id=d.owner_id WHERE d.id=$3::uuid AND d.kind='table' AND d.deleted_at IS NULL AND ($2::uuid IS NULL OR u.tenant_id=$2::uuid) ON CONFLICT (document_id) DO NOTHING RETURNING id",
+    [id, tenant, document],
+  );
+  if (rows.length) return { storeId: id };
+  const existing = await runStatement(
+    db,
+    "SELECT ts.id FROM table_stores ts JOIN documents d ON d.id=ts.document_id JOIN subjects u ON u.id=d.owner_id WHERE ts.document_id=$2::uuid AND d.kind='table' AND d.deleted_at IS NULL AND ts.tenant_id=u.tenant_id AND ($1::uuid IS NULL OR u.tenant_id=$1::uuid)",
+    [tenant, document],
+  );
+  if (!existing.rows.length) throw invalid("document");
+  return { storeId: existing.rows[0].id };
+}
+
+/**
+ * Adds `rows` ([{ id?, position?, cells }], at most 500) in one guarded
+ * statement. A row without a position goes after the last one. Answers
+ * `{ seq, rows: [{ id, version, position }], marked }`.
+ */
+export async function addRows(
+  db,
+  { storeId, guard, columns, rows, via, limits = TABLE_LIMIT_DEFAULTS },
+) {
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  checkLimits(limits);
+  const map = columnMap(columns);
+  let marked = 0;
+  const input = batch(rows).map((row) => {
+    const { set, marked: m } = prepareCells(map, row?.cells ?? {}, limits);
+    marked += m;
+    return {
+      id: row.id === undefined ? randomUUID() : uuid(row.id, "row"),
+      position:
+        row.position == null
+          ? null
+          : (parseDecimal(row.position), row.position),
+      cells: set,
+    };
+  });
+  if (new Set(input.map((r) => r.id)).size !== input.length)
+    throw invalid("duplicate row");
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const n = input.length;
+  const sql = `WITH ${[
+    ...G.ctes,
+    `inp AS (SELECT x.id, x.position, x.cells, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb)) WITH ORDINALITY AS x(id, position, cells, ord))`,
+    `nw AS (SELECT inp.id, COALESCE(inp.position, floor(s.tail) + inp.ord) AS position, inp.cells, inp.ord FROM inp, s)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
+    `go AS (SELECT * FROM chk WHERE widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
+    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT ${G.s}, nw.id, nw.position, nw.cells, ${G.actor}, ${G.actor} FROM nw, go RETURNING id, version, position)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, NULL, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) FROM nw, go RETURNING seq)`,
+    `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written`;
+  const row = (await runStatement(db, prepared(sql), values)).rows[0];
+  refused(row);
+  if (!row.applied) {
+    capacity(row, limits, n);
+    throw new TableRowsError("table-gone");
+  }
+  const order = new Map(input.map((r, i) => [r.id, i]));
+  return {
+    seq: Number(row.seq),
+    marked,
+    rows: row.written.sort((a, b) => order.get(a.id) - order.get(b.id)),
+  };
+}
+
+/**
+ * Changes cells and positions: `rows` [{ id, version, cells?, position? }]
+ * (at most 500), all or none. A row whose version is not `version` (or that
+ * is gone) applies nothing: `cell-changed`, naming for each such row its
+ * current version, the current values of the cells the caller sent, and the
+ * author of each. A private form answer is absent here, as in readPage: it
+ * answers as a row id that does not exist, never its cells. Answers
+ * `{ seq, rows: [{ id, version }], marked }`.
+ */
+export async function setRows(
+  db,
+  {
+    storeId,
+    guard,
+    columns,
+    rows,
+    via,
+    limits = TABLE_LIMIT_DEFAULTS,
+    ownOnly = false,
+  },
+) {
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  checkLimits(limits);
+  const map = columnMap(columns);
+  let marked = 0;
+  const input = batch(rows).map((row) => {
+    if (!Number.isSafeInteger(row?.version) || row.version < 1)
+      throw invalid("version");
+    const {
+      set,
+      clear,
+      marked: m,
+    } = prepareCells(map, row.cells ?? {}, limits);
+    marked += m;
+    return {
+      id: uuid(row.id, "row"),
+      version: row.version,
+      position:
+        row.position == null
+          ? null
+          : (parseDecimal(row.position), row.position),
+      cells: set,
+      clear,
+    };
+  });
+  if (new Set(input.map((r) => r.id)).size !== input.length)
+    throw invalid("duplicate row");
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const foreign = foreignRows(bind, G, ownOnly);
+  const changed = (side) =>
+    `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END`;
+  const sql = `WITH ${[
+    ...G.ctes,
+    `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer, position numeric, cells jsonb, clear jsonb)) WITH ORDINALITY AS x(id, version, position, cells, clear, ord))`,
+    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND NOT r.private_answer AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `bad AS (SELECT inp.id FROM inp LEFT JOIN l ON l.id=inp.id WHERE l.id IS NULL OR l.version<>inp.version)`,
+    `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after FROM s)`,
+    `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0 AND widest <= ${bind(limits.bytesPerRow)} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
+    `w AS (UPDATE table_rows SET cells=nw.cells, position=nw.position, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id, table_rows.version)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, ${changed("old")}, ${changed("cells")} FROM nw, go RETURNING seq)`,
+    `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version)) FROM w) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes`;
+  const row = (await runStatement(db, prepared(sql), values)).rows[0];
+  refused(row);
+  notOwn(row.chk);
+  if (row.clashes?.length) {
+    const sent = new Map(
+      input.map((r) => [r.id, [...Object.keys(r.cells), ...r.clear]]),
+    );
+    const authors = await authorsOf(
+      db,
+      store,
+      row.clashes
+        .filter((clash) => clash.found)
+        .map((clash) => ({ id: clash.id, keys: sent.get(clash.id) })),
+    );
+    const clashes = row.clashes.map((clash) => ({
+      id: clash.id,
+      found: clash.found,
+      version: clash.version,
+      cells: Object.fromEntries(
+        sent.get(clash.id).map((k) => [k, clash.cells?.[k] ?? null]),
+      ),
+      authors: authors.get(clash.id) ?? {},
+    }));
+    throw new TableRowsError("cell-changed", { rows: clashes });
+  }
+  if (!row.applied) {
+    capacity(row, limits, 0);
+    throw new TableRowsError("table-gone");
+  }
+  return { seq: Number(row.seq), marked, rows: row.written };
+}
+
+/**
+ * Deletes `rows` [{ id, version? }] (at most 500), all or none: a row whose
+ * version is given and differs applies nothing (`cell-changed`); a row
+ * already gone is skipped. The change keeps the whole row in `before`; the
+ * row's own link entries go with it. A private form answer is absent here,
+ * as in readPage: skipped as gone. Answers `{ seq, deleted }`.
+ */
+export async function deleteRows(
+  db,
+  { storeId, guard, rows, via, ownOnly = false },
+) {
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  const input = batch(rows).map((row) => ({
+    id: uuid(row?.id, "row"),
+    version: row.version == null ? null : row.version,
+  }));
+  for (const row of input)
+    if (
+      row.version !== null &&
+      (!Number.isSafeInteger(row.version) || row.version < 1)
+    )
+      throw invalid("version");
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const foreign = foreignRows(bind, G, ownOnly);
+  const sql = `WITH ${[
+    ...G.ctes,
+    `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer)) WITH ORDINALITY AS x(id, version, ord))`,
+    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND NOT r.private_answer AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `bad AS (SELECT inp.id FROM inp JOIN l ON l.id=inp.id WHERE inp.version IS NOT NULL AND l.version<>inp.version)`,
+    `nw AS (SELECT l.id, l.cells, l.position, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows FROM s)`,
+    `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0)`,
+    `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
+    `lk AS (DELETE FROM table_links k USING nw, go WHERE k.store_id=${G.s} AND k.row_id=nw.id)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text), NULL FROM nw, go RETURNING seq)`,
+    `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), row_count=go.row_count - (SELECT count(*) FROM nw), bytes=go.bytes - (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS deleted, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', true, 'version', l.version, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b JOIN l ON l.id=b.id) AS clashes`;
+  const row = (await runStatement(db, prepared(sql), values)).rows[0];
+  refused(row);
+  notOwn(row.chk);
+  if (row.clashes?.length)
+    throw new TableRowsError("cell-changed", {
+      rows: row.clashes.map((c) => ({ ...c, cells: {}, authors: {} })),
+    });
+  if (!row.applied) throw new TableRowsError("table-gone");
+  return {
+    seq: row.seq == null ? null : Number(row.seq),
+    deleted: row.deleted,
+  };
+}
+
+/**
+ * The step after the owner confirmed a column's removal: every cell of
+ * `key` leaves `cells`, each kept in its row's change (`before`) for the 90
+ * days changes are kept. One guarded statement. Answers `{ seq, rows }`.
+ */
+export async function removeColumnCells(
+  db,
+  { storeId, guard, key: column, via },
+) {
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  const k = lit(column);
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const sql = `WITH ${[
+    ...G.ctes,
+    `l AS (SELECT r.id, r.cells, r.position FROM table_rows r WHERE r.store_id=${G.s} AND r.cells ? ${k} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `nw AS (SELECT l.id, l.cells->${k} AS value, octet_length(l.cells::text) - octet_length((l.cells - ${k})::text) AS freed, row_number() OVER (ORDER BY l.position, l.id) AS ord FROM l)`,
+    `w AS (UPDATE table_rows SET cells=table_rows.cells - ${k}, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, s WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, s.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.value), jsonb_build_object(${k}, NULL) FROM nw, s RETURNING seq)`,
+    `n AS (UPDATE table_stores SET change_seq=s.change_seq + (SELECT count(*) FROM nw), bytes=s.bytes - (SELECT COALESCE(sum(freed), 0) FROM nw) FROM s WHERE table_stores.id=s.id RETURNING table_stores.change_seq)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS rows`;
+  const row = (await runStatement(db, sql, values)).rows[0];
+  refused(row);
+  return { seq: row.seq == null ? null : Number(row.seq), rows: row.rows };
+}
+
+/**
+ * "Copy with rows": every row of `fromStoreId` into the new, empty store
+ * `toStoreId`, with new row ids, in one statement, one change a row (seq 1
+ * to n). Link entries come along; a link to a row of the copied table points
+ * to that row's copy. Runs inside the copy's own store transaction (which
+ * holds the policy lock), so it carries no guard. Refused with
+ * `capacity-exceeded` when the workspace would hold too many rows. Answers
+ * `{ rows }`.
+ */
+export async function copyRows(
+  db,
+  { fromStoreId, toStoreId, actorId, via, limits = TABLE_LIMIT_DEFAULTS },
+) {
+  const from = uuid(fromStoreId, "store");
+  const to = uuid(toStoreId, "store");
+  if (from === to) throw invalid("same store");
+  const actor = uuid(actorId, "actor");
+  checkLimits(limits);
+  const sql = `WITH t AS (SELECT st.id, st.tenant_id FROM table_stores st WHERE st.id=$2::uuid AND st.change_seq=0 AND st.row_count=0 FOR NO KEY UPDATE OF st),
+src AS (SELECT r.id AS old, gen_random_uuid() AS id, r.position, r.cells, row_number() OVER (ORDER BY r.position, r.id) AS ord FROM table_rows r WHERE r.store_id=$1::uuid AND EXISTS (SELECT 1 FROM t)),
+chk AS (SELECT t.id, (SELECT count(*) FROM src) AS n, (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM src) AS bytes, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=t.tenant_id) AS workspace_rows FROM t),
+go AS (SELECT * FROM chk WHERE workspace_rows + n <= $5),
+w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT $2::uuid, src.id, src.position, src.cells, $3::uuid, $3::uuid FROM src, go RETURNING id),
+lk AS (INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) SELECT $2::uuid, src.id, k.column_key, CASE WHEN k.target_store_id=$1::uuid THEN $2::uuid ELSE k.target_store_id END, COALESCE(tr.id, k.target_row_id) FROM table_links k JOIN src ON src.old=k.row_id LEFT JOIN src tr ON k.target_store_id=$1::uuid AND tr.old=k.target_row_id CROSS JOIN go WHERE k.store_id=$1::uuid AND (k.target_store_id<>$1::uuid OR tr.id IS NOT NULL)),
+c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT $2::uuid, src.ord, src.id, $3::uuid, $4, NULL, src.cells || jsonb_build_object('${POSITION_KEY}', src.position::text) FROM src, go RETURNING seq),
+n AS (UPDATE table_stores SET change_seq=go.n, row_count=go.n, bytes=go.bytes, tail=GREATEST(table_stores.tail, (SELECT COALESCE(max(position), 0) FROM src)) FROM go WHERE table_stores.id=go.id RETURNING table_stores.id)
+SELECT (SELECT count(*) FROM t)::int AS empty_target, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT count(*) FROM w)::int AS rows`;
+  const row = (
+    await runStatement(db, sql, [
+      from,
+      to,
+      actor,
+      viaOf(via),
+      limits.rowsPerWorkspace,
+    ])
+  ).rows[0];
+  if (!row.empty_target) throw invalid("the copy's store is not new");
+  if (!row.applied)
+    throw new TableRowsError("capacity-exceeded", {
+      limit: "rowsPerWorkspace",
+      max: limits.rowsPerWorkspace,
+    });
+  return { rows: row.rows };
+}

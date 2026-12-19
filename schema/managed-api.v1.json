@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.102.0",
+    "version": "1.103.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -12,6 +12,526 @@
     }
   ],
   "paths": {
+    "/api/v1/tables/{tableId}/rows": {
+      "get": {
+        "operationId": "listTableRows",
+        "summary": "listTableRows",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-584",
+        "description": "One page of a table's rows, in position order or sorted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. Query: view (a view id: its filters and sort), filter (a URL-encoded JSON array of {key, op, value}, at most 4 KiB), sort (key or -key), after (the previous page's nextCursor: an AEAD cursor bound to the table, the person and session, view, filter, sort and limit; tampered, foreign or mismatched is 400 invalid-cursor), limit 1 to 200 (default 100). marked counts the table's rows a filtered or sorted cell that does not fit kept out or sorted last. changeSeq is the store's change sequence.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^-?[A-Za-z][A-Za-z0-9_]{0,63}$"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addTableRows",
+        "summary": "addTableRows",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.rows.write",
+        "x-work-item": "DG-584",
+        "description": "Adds rows (201; dryRun 200). Decided table.rows.write on the head (contract, section 5): folder owners and asset co-owners always; below that the table's rows.change (contributors by default, readers, chosen people, owners). With rows.own, someone below owner level changes and deletes only rows they added (403 forbidden otherwise; nothing applied). A reader without row rights is 403 forbidden. One guarded statement rechecks the policy epoch, the session or key and the person, and appends the change: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). dryRun true answers what the write would do and writes nothing (200). Limits are operator settings; going past one is 429 capacity-exceeded naming limit and max. Commands need the exact Origin and X-CSRF-Token with a session. At most 500 rows a call. An optional Idempotency-Key (a UUID): a repeat with the same key and content answers the first result; the same key with other content is 409 idempotency-conflict. A table's row store is made at its first row. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableRowsAdd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "dryRun: what would be added.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowsWritten"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Added.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowsWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "changeTableRows",
+        "summary": "changeTableRows",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.rows.write",
+        "x-work-item": "DG-584",
+        "description": "Changes cells of rows, all or none. Each row names the version it was read at; a row changed since is 409 cell-changed with its current version, the current values of the cells sent and who wrote each. Decided table.rows.write on the head (contract, section 5): folder owners and asset co-owners always; below that the table's rows.change (contributors by default, readers, chosen people, owners). With rows.own, someone below owner level changes and deletes only rows they added (403 forbidden otherwise; nothing applied). A reader without row rights is 403 forbidden. One guarded statement rechecks the policy epoch, the session or key and the person, and appends the change: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). dryRun true answers what the write would do and writes nothing (200). Limits are operator settings; going past one is 429 capacity-exceeded naming limit and max. Commands need the exact Origin and X-CSRF-Token with a session. At most 500 rows a call. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableRowsChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Changed (or dryRun).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowsWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTableRows",
+        "summary": "deleteTableRows",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.rows.write",
+        "x-work-item": "DG-584",
+        "description": "Deletes rows, all or none; a row already gone is skipped; a row whose given version differs is 409 cell-changed. The change keeps each whole row. Decided table.rows.write on the head (contract, section 5): folder owners and asset co-owners always; below that the table's rows.change (contributors by default, readers, chosen people, owners). With rows.own, someone below owner level changes and deletes only rows they added (403 forbidden otherwise; nothing applied). A reader without row rights is 403 forbidden. One guarded statement rechecks the policy epoch, the session or key and the person, and appends the change: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). dryRun true answers what the write would do and writes nothing (200). Limits are operator settings; going past one is 429 capacity-exceeded naming limit and max. Commands need the exact Origin and X-CSRF-Token with a session. At most 500 rows a call. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableRowsDelete"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted (or dryRun).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowsWritten"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/rows/query": {
+      "post": {
+        "operationId": "queryTableRows",
+        "summary": "queryTableRows",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-584",
+        "description": "Count, sum and marked over a table's rows, calculated in the database: {view?, filter?, sum? (a number column), groupBy? (with sum), ranges? (DG-584: true adds the lowest and highest fitting value of each number and date column; never with sum or groupBy, 400)}. A value that does not fit is skipped and counted in marked, never an error. A POST: with a session it carries the Origin and X-CSRF-Token checks. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableRowsQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The count and sums.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableRowsQueryResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/documents/{documentId}/theme-artwork": {
       "post": {
         "operationId": "uploadThemeArtwork",
@@ -24382,7 +24902,8 @@
                 "theme",
                 "document-design",
                 "whiteboard",
-                "chart"
+                "chart",
+                "table"
               ],
               "maxLength": 32
             }
@@ -27667,6 +28188,395 @@
       }
     },
     "schemas": {
+      "TableRowFilter": {
+        "type": "array",
+        "maxItems": 20,
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "is",
+                "is-not",
+                "contains",
+                "lt",
+                "lte",
+                "gt",
+                "gte",
+                "empty",
+                "not-empty"
+              ]
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "required": ["key", "op"],
+          "additionalProperties": false
+        }
+      },
+      "TableRowsPage": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "marked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hiddenColumns": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Columns whose values this person may not read (left out of every row). Empty until lookups and links (DG-586)."
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "position": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "cells": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {}
+                },
+                "updatedBy": {
+                  "type": ["string", "null"]
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "position",
+                "version",
+                "cells",
+                "updatedBy",
+                "updatedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": ["string", "null"],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "documentId",
+          "changeSeq",
+          "marked",
+          "hiddenColumns",
+          "rows",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "TableRowsQuery": {
+        "type": "object",
+        "properties": {
+          "view": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/TableRowFilter"
+          },
+          "sum": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "groupBy": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "ranges": {
+            "type": "boolean",
+            "description": "DG-584: true adds ranges, the lowest and highest value of each number and date column the caller reads, over the rows the view and filter keep. Never with sum or groupBy (400)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TableRowsQueryResult": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "marked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sum": {
+            "type": "object",
+            "properties": {
+              "column": {
+                "type": "string"
+              },
+              "total": {
+                "type": "number"
+              },
+              "n": {
+                "type": "integer"
+              },
+              "marked": {
+                "type": "integer"
+              },
+              "groups": {
+                "type": "array",
+                "maxItems": 1000000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": ["string", "null"]
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "n": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "marked": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["value", "total", "n", "marked"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["column"],
+            "additionalProperties": false
+          },
+          "ranges": {
+            "type": "object",
+            "description": "DG-584, with ranges: true: by column key, the lowest and highest value that fits its column (marked and empty cells are left out), computed in the database; a number column's as numbers, a date column's as YYYY-MM-DD. A column without such a value is absent.",
+            "maxProperties": 200,
+            "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "min": {
+                  "anyOf": [
+                    { "type": "number" },
+                    { "type": "string", "format": "date" }
+                  ]
+                },
+                "max": {
+                  "anyOf": [
+                    { "type": "number" },
+                    { "type": "string", "format": "date" }
+                  ]
+                }
+              },
+              "required": ["min", "max"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["documentId", "count", "marked"],
+        "additionalProperties": false
+      },
+      "TableRowsAdd": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "cells": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {},
+                  "description": "Cell values by column key; null clears a cell. A value that does not fit its column is kept and marked."
+                },
+                "position": {
+                  "type": "string",
+                  "maxLength": 64
+                }
+              },
+              "required": ["cells"],
+              "additionalProperties": false
+            }
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": ["rows"],
+        "additionalProperties": false
+      },
+      "TableRowsChange": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "rowId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "cells": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {},
+                  "description": "Cell values by column key; null clears a cell. A value that does not fit its column is kept and marked."
+                }
+              },
+              "required": ["rowId", "version", "cells"],
+              "additionalProperties": false
+            }
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": ["rows"],
+        "additionalProperties": false
+      },
+      "TableRowsDelete": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "rowId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": ["rowId"],
+              "additionalProperties": false
+            }
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": ["rows"],
+        "additionalProperties": false
+      },
+      "TableRowsWritten": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "changeSeq": {
+            "type": ["integer", "null"]
+          },
+          "marked": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dryRun": {
+            "type": "boolean",
+            "const": true
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "position": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "version"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["documentId", "changeSeq"],
+        "additionalProperties": false
+      },
       "ThemeArtworkUpload": {
         "type": "object",
         "description": "DG-328: a picture for a theme's artwork, as a base64 data URL of an SVG, PNG, JPEG or WebP. The body holds about 512 KiB of picture; a larger one is sent as ThemeArtworkForm.",
@@ -28730,7 +29640,7 @@
         }
       },
       "CommentAnchor": {
-        "description": "Where a thread sits. DG-218 adds the entry anchor (one entry of a catalog file); DG-208 adds the document anchors text, block, chart and embed; DG-541 adds the whiteboard anchor.",
+        "description": "Where a thread sits. DG-218 adds the entry anchor (one entry of a catalog file); DG-208 adds the document anchors text, block, chart and embed; DG-541 adds the whiteboard anchor; DG-584 adds the row anchor.",
         "oneOf": [
           {
             "type": "object",
@@ -28948,6 +29858,21 @@
               { "properties": { "frame": true }, "required": ["frame"] },
               { "properties": { "rect": true }, "required": ["rect"] }
             ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "rowId"],
+            "description": "DG-584: one row of a table (documents of kind table only), by the row's ID in the table's row store. Only a caller with draft access comments on a row, on the head: a row of another table, a deleted row, a private form answer, a row of a table the caller reads only as a publication (rows of a publication are DG-588's) and any other kind of document are refused as an anchor whose target does not exist (400 invalid-request). A row thread never re-anchors and its reader copy never follows a row.",
+            "properties": {
+              "kind": { "const": "row" },
+              "rowId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "description": "The row's ID (lower-case UUID), as the rows API answers it."
+              }
+            }
           }
         ]
       },
@@ -32170,6 +33095,70 @@
       "Error": {
         "type": "object",
         "properties": {
+          "rows": {
+            "type": "array",
+            "maxItems": 500,
+            "description": "DG-584: 409 cell-changed only: each stale row's id, whether it still exists, its current version, the current values of the cells sent and who wrote each ({actor, at}).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "found": {
+                  "type": "boolean"
+                },
+                "version": {
+                  "type": ["integer", "null"]
+                },
+                "cells": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {}
+                },
+                "authors": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {}
+                },
+                "updatedBy": {
+                  "type": ["string", "null"]
+                },
+                "updatedAt": {
+                  "type": ["string", "null"]
+                }
+              },
+              "required": ["id", "found", "version", "cells", "authors"],
+              "additionalProperties": false
+            }
+          },
+          "limit": {
+            "type": "string",
+            "enum": [
+              "rowsPerTable",
+              "bytesPerTable",
+              "bytesPerRow",
+              "charactersPerCell",
+              "rowsPerWorkspace"
+            ],
+            "description": "DG-584: 429 capacity-exceeded of a table write only: the operator limit the write would pass."
+          },
+          "max": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "DG-584: with limit, that limit's value."
+          },
+          "key": {
+            "type": ["string", "null"],
+            "description": "DG-584: 422 unknown-column only: the column key the table does not have."
+          },
           "error": {
             "type": "string",
             "minLength": 1,
@@ -32178,7 +33167,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in.",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key.",
             "maxLength": 4096
           },
           "requestId": {
@@ -34350,7 +35339,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -34726,6 +35716,53 @@
           },
           {
             "type": "object",
+            "description": "A table (DG-584): `yaml` carries the exact UTF-8 table definition (`table: 1`, docs/table-format.md, schema/table.v1.json): its columns, views and colour rules, never its rows. It is checked by the table format on every create and save; an invalid definition is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. A stored table carries no `examples` (a new table starts empty, examples-not-stored), its columns are of the types text, number, date, check, choice and person (column-type-later), and a save never changes a column's key (key-changed: change the label instead). A save of the definition never touches the rows. A table carries no pins, so dependencySelections must be empty.",
+            "properties": {
+              "folderId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              "kind": {
+                "const": "table"
+              },
+              "yaml": {
+                "type": "string",
+                "maxLength": 1000000
+              },
+              "schemaVersion": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "dependencySelections": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DependencySelection"
+                },
+                "maxItems": 0,
+                "minItems": 0
+              }
+            },
+            "required": [
+              "folderId",
+              "title",
+              "kind",
+              "yaml",
+              "schemaVersion",
+              "dependencySelections"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
             "description": "A chart made in a document, story or whiteboard (DG-574): as a chart above, with `parentDocumentId` naming that parent in place of `folderId`. The chart belongs to the parent: it has the parent's folder, owner, visibility and sharing, is in no list or search, and is published, moved and trashed with it. Creating it does not place it; the parent's next save does, with the ordinary reference to it.",
             "properties": {
               "parentDocumentId": {
@@ -34999,7 +36036,30 @@
               "template-literal",
               "template-reference",
               "template-schema",
-              "template-yaml"
+              "template-yaml",
+              "bad-formula",
+              "bad-value",
+              "board-needs-choice",
+              "circle",
+              "colour-unknown-column",
+              "column-type-later",
+              "duplicate-key",
+              "duplicate-label",
+              "duplicate-view-id",
+              "examples-not-stored",
+              "key-changed",
+              "lookup-needs-link",
+              "many-only-on-link",
+              "names-not-asked",
+              "order-function",
+              "required-not-asked",
+              "syntax",
+              "too-many-formulas",
+              "total-needs-number",
+              "unknown-column",
+              "unknown-function",
+              "view-unknown-column",
+              "wrong-kind"
             ]
           },
           "range": {
@@ -35606,6 +36666,11 @@
             "format": "uuid",
             "maxLength": 4096,
             "description": "Optional folder of the caller's own Personal tree that the caller owns. Omission uses the caller's Personal root. A destination outside the caller's own area is 404 not-found."
+          },
+          "rows": {
+            "type": "string",
+            "enum": ["with", "empty"],
+            "description": "DG-584: what a table's copy holds besides its definition: with, the table's rows as they are when the copy is made; empty, no rows. Required when the publication is a table's, and refused (400 invalid-request) for every other kind. with is refused (409 rows-not-at-publication, nothing written) when the publication's definition text is not the table's current definition text: the rows are the current ones, not that version's; empty copies any publication."
           }
         },
         "required": ["sourcePublicationId"],
@@ -39506,7 +40571,8 @@
                     "document-design",
                     "whiteboard",
                     "chart",
-                    "design-package"
+                    "design-package",
+                    "table"
                   ],
                   "maxLength": 4096
                 },
@@ -39935,6 +41001,9 @@
       "Capabilities": {
         "type": "object",
         "properties": {
+          "table.rows.write": {
+            "$ref": "#/components/schemas/Capability"
+          },
           "session.read": {
             "$ref": "#/components/schemas/Capability"
           },
@@ -40089,7 +41158,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -40184,7 +41254,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -40274,7 +41345,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -40530,7 +41602,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -40618,7 +41691,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -40701,7 +41775,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -40815,7 +41890,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -40917,7 +41993,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -41016,7 +42093,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -41312,7 +42390,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -41501,7 +42580,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -41682,7 +42762,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ],
                 "maxLength": 4096
               },
@@ -42920,7 +44001,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -43088,7 +44170,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -43496,7 +44579,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ]
           },
           "folderId": {
@@ -43530,7 +44614,7 @@
             }
           },
           "part": {
-            "description": "DG-486: the part the thread is anchored to, as the caller sees it: the anchor kind, its id inside the document (an element, a catalog entry or a block; null for an area or a story step) and the anchor label. Null without an anchor.",
+            "description": "DG-486: the part the thread is anchored to, as the caller sees it: the anchor kind, its id inside the document (an element, a catalog entry, a block or, DG-584, a table row; null for an area, a story step or a place on a whiteboard) and the anchor label. Null without an anchor.",
             "anyOf": [
               {
                 "type": "object",
@@ -43545,7 +44629,9 @@
                       "text",
                       "block",
                       "chart",
-                      "embed"
+                      "embed",
+                      "row",
+                      "whiteboard"
                     ]
                   },
                   "id": {
@@ -46413,7 +47499,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ]
               },
               "summary": {
@@ -46450,7 +47537,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ]
               },
               "summary": {
@@ -46490,7 +47578,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ]
               },
               "createdAt": {
@@ -48454,7 +49543,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 4096
           },
@@ -48531,7 +49621,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ]
               },
               {
@@ -48619,7 +49710,8 @@
                   "document-design",
                   "whiteboard",
                   "chart",
-                  "design-package"
+                  "design-package",
+                  "table"
                 ]
               },
               {
@@ -52057,7 +53149,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "table"
             ],
             "maxLength": 32
           },
@@ -52144,7 +53237,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ],
             "maxLength": 32
           },
@@ -52626,7 +53720,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "design-package"
+              "design-package",
+              "table"
             ]
           },
           "title": {
@@ -54371,6 +55466,18 @@
     }
   },
   "x-authorization-actions": {
+    "table.rows.write": {
+      "roles": [
+        "folder-owner",
+        "co-owner",
+        "private-author",
+        "contributor",
+        "reader",
+        "chosen"
+      ],
+      "condition": "Read access to the table's head plus its rows setting (RS-45 contract, section 5): folder owners and asset co-owners always; contributors when rows.change is contributors (default) or readers; readers when readers; listed people when chosen; with rows.own only rows they added.",
+      "workItem": "DG-584"
+    },
     "admin.design-defaults.manage": {
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; the named design of the kind has a current publication inside the Design area (a story design also elsewhere until DG-323); appends a design_defaults row (never changes one); audited.",
@@ -55422,7 +56529,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.4.0"
+      "version": "5.5.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -55519,7 +56626,7 @@
         "group": "core",
         "operations": ["createDocument"],
         "actions": ["mcp.connect", "document.create"],
-        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. Stored per person and the content create operation, shared with document_create and the story create."
+        "authorization": "Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. Stored per person and the content create operation, shared with document_create and the story create. DG-584: kind table takes the table format (schemaVersion 1), saved as sent, checked by the same createDocument."
       },
       {
         "name": "diagram_write",
@@ -56126,7 +57233,7 @@
           "folder.read",
           "history.read"
         ],
-        "authorization": "DG-331, a facade (verbs search, parts, catalog) replacing reference_search and catalog_search in contract 2.0.0. search: searchDocuments (the same visibility as GET /api/v1/search; DG-481: one ranked search, ranked:true with the arguments mode, partTypes (objective reference), dateField, from, to, area and tags as given, withoutComments and folderPaths; its stage, corrected spelling, capped and partial flags and, when asked, its timeline) and the catalog's readAll in its mine scope (DG-129); folder narrows the documents to that folder and the folders below it in the same query after getFolder confirms the person may read it (an unknown or unreadable folder is not-found); folderPath names only the folders the person may read. Without a query lists listDocuments, then listLibrary, then the catalog. DG-546 (4.43.0): kind theme, story-template or document-design searches exactly that design kind (hidden otherwise), with no directive. parts: the version a reference pins, the current publication the person may read (getPublishedDocument), else the head they may author (getDocument, getRevision); an unknown and an unreadable document give the same not-found. catalog: the catalog services' readAll in the mine scope, as GET /api/catalog/all?scope=mine. Authenticates and rechecks the actor in its own read transaction; returns titles, ids, folder paths and directives and, from a search, each document's state, dates, owner display name, tags, match and at most two evidence parts (a snippet of at most 160 characters each, inside the owner's budget of 2026-12-01). Writes nothing."
+        "authorization": "DG-331, a facade (verbs search, parts, catalog) replacing reference_search and catalog_search in contract 2.0.0. search: searchDocuments (the same visibility as GET /api/v1/search; DG-481: one ranked search, ranked:true with the arguments mode, partTypes (objective reference), dateField, from, to, area and tags as given, withoutComments and folderPaths; its stage, corrected spelling, capped and partial flags and, when asked, its timeline) and the catalog's readAll in its mine scope (DG-129); folder narrows the documents to that folder and the folders below it in the same query after getFolder confirms the person may read it (an unknown or unreadable folder is not-found); folderPath names only the folders the person may read. Without a query lists listDocuments, then listLibrary, then the catalog. DG-546 (4.43.0): kind theme, story-template or document-design searches exactly that design kind (hidden otherwise), with no directive. DG-584: kind table with a query of 2 to 200 characters also asks the table row services (findRows, which decides what the person may read) on the first page; each row is a part {type: \"row\", id, documentId, title, snippet, link} under rows, rowsTruncated when more matched. parts: the version a reference pins, the current publication the person may read (getPublishedDocument), else the head they may author (getDocument, getRevision); an unknown and an unreadable document give the same not-found. catalog: the catalog services' readAll in the mine scope, as GET /api/catalog/all?scope=mine. Authenticates and rechecks the actor in its own read transaction; returns titles, ids, folder paths and directives and, from a search, each document's state, dates, owner display name, tags, match and at most two evidence parts (a snippet of at most 160 characters each, inside the owner's budget of 2026-12-01). Writes nothing."
       },
       {
         "name": "document_read_flattened",
@@ -56281,6 +57388,27 @@
         "authorization": "DG-554 facade (contract 4.36.0; 4.37.0 adds contract parts schema and starter and the key-figure card starters in create), opt-in group charts. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read; part format (default) the format's facts and a guide per starter, part schema the chart format's JSON Schema, part starter one starter's text. read: getDocument and getRevision for a person who reads the chart, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable chart are not-found. as csv (DG-560) answers the data of the same version as CSV text, under the same reads. Writes nothing. render (DG-560): the same reads as verb read first, so a chart it refuses is refused the same way and nothing is drawn; then one PNG job of the private render service on the page of exactly the revision (or, for a person who reads only the publication, the publication) that read answered, under a one-job render grant that opens only that version, read-only, rechecking the caller's API key on every read. Answers imageUrl, a link to the picture sealed for the person and valid 5 minutes (getChartRenderImage, with the person's browser session or API key), never the picture itself. A stored text that is no readable chart is validation-failed with its diagnostics. Without a usable render service it is render-unavailable with retryable false, an unreachable or busy one retryable true. Writes nothing and records no export. create: createDocument (kind chart) under document.create in folderId (default the caller's Personal top), from the caller's text or a starter (the drawn starters and the two starters of each key-figure card form), with the Public guard (DG-315); an invalid chart is refused with validation-failed and its diagnostics; the optional idempotencyKey is the content create's. validate: static, the chart format's own check of the given text; reads and saves nothing. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; the whole text replaces the chart, an invalid one is refused with validation-failed and its diagnostics; dryRun checks and saves nothing; reviewBasePublicationId names the publication the revision is based on, as saveRevision takes it, and the same text on another base is a new revision; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. list: the charts the person may read, as listDocuments narrowed to kind chart by the same visibility rule, in pages; Writes nothing. DG-556 (4.56.0): write's operations addMark, setMark, removeMark, setEmphasis and setWindow change the text as the other operations do, under the same checks; no new read or right. DG-574 (4.54.0): create with parentDocumentId is createDocument in that document, story or whiteboard (document.write on it, otherwise not-found), never together with folderId. local-copy: makeLocalCopy (reading the revision and document.write on the parent, otherwise not-found); without revisionId the revision verb read answers; revision kind mcp. move-to-library: moveToLibrary under the caller's etag (If-Match). In a Public document these three and a write of its chart need editLive: true: such a chart has no Personal copy of its own. A refusal of the chart's own rules is conflict with a sentence that says what to do."
       },
       {
+        "name": "table",
+        "group": "tables",
+        "operations": [
+          "getDocument",
+          "getRevision",
+          "searchDocuments",
+          "listTableRows",
+          "queryTableRows",
+          "addTableRows",
+          "changeTableRows",
+          "deleteTableRows"
+        ],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "history.read",
+          "table.rows.write"
+        ],
+        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden."
+      },
+      {
         "name": "asset_stats",
         "group": "documents",
         "operations": ["getDocumentViews"],
@@ -56334,7 +57462,7 @@
         "group": "comments",
         "operations": ["createCommentThread"],
         "actions": ["mcp.connect", "document.read"],
-        "authorization": "DG-211. Same service as createCommentThread; stores via mcp. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-211. Same service as createCommentThread; stores via mcp. DG-584: on a table the anchor {kind: \"row\", rowId} names a row; the service checks it, the tool only its shape. The asset or thread must be readable as the key's person (otherwise not-found, as diagram_read); changing a thread needs the comment policy's rights (otherwise forbidden). The service decides on every call. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment_reply",
@@ -56827,7 +57955,7 @@
           "copy.create",
           "document.read"
         ],
-        "authorization": "DG-315. getPublishedDocument finds the current publication this person may read (not-found otherwise), createPrivateCopy copies it exactly as POST /api/v1/copies (copy.create on the source and document.create on the optional own Personal destination folder; the copy is private, linked to its source, its review base the publication), and getDocument returns the copy and its etag. Not idempotent. The same copy also backs every write tool's editLive: false path for a document in Public (a Personal copy instead of a live change); editLive: true needs document.write on the Public document itself, so a reader is refused 403 forbidden before any write. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-315. getPublishedDocument finds the current publication this person may read (not-found otherwise), createPrivateCopy copies it exactly as POST /api/v1/copies (copy.create on the source and document.create on the optional own Personal destination folder; the copy is private, linked to its source, its review base the publication), and getDocument returns the copy and its etag. Not idempotent. The same copy also backs every write tool's editLive: false path for a document in Public (a Personal copy instead of a live change); editLive: true needs document.write on the Public document itself, so a reader is refused 403 forbidden before any write. Retry: optional idempotencyKey (DG-343, 4.10.0, the generic MCP key); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-584: rows (with or empty) is required when the publication is a table's and refused for any other kind, both invalid-request after the publication read (a person who may not read it stays not-found); with on a publication whose definition is not the table's current one is rows-not-at-publication and nothing is written."
       },
       {
         "name": "authoring_capabilities",
@@ -56869,7 +57997,8 @@
         "admin",
         "stories",
         "whiteboards",
-        "charts"
+        "charts",
+        "tables"
       ],
       "default": ["core"],
       "all": "all",
@@ -56908,7 +58037,8 @@
         "project",
         "product",
         "whiteboard",
-        "chart"
+        "chart",
+        "table"
       ]
     },
     "deprecation": {

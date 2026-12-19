@@ -96,6 +96,8 @@ const ADAPTERS = [
   "blocks",
   "fileImports",
   "skills",
+  // DG-584: the table tool's row services.
+  "tableRows",
 ];
 
 function inert() {

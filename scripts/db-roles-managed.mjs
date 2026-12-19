@@ -645,6 +645,8 @@ export async function applyGrants(
           );
         // The backup role: reads what 30-backup-role.sql grants, records its
         // own runs, owns nothing, creates nothing, and may change no row.
+        // A partitioned table (relkind 'p', DG-584's table_rows) is read
+        // through its parent, where the grant sits, so it counts as readable.
         const backup = (
           await step("verify", () =>
             app.query(
@@ -653,7 +655,7 @@ export async function applyGrants(
                 (SELECT count(*) FROM pg_class WHERE relowner = $1::regrole)::int + (SELECT count(*) FROM pg_proc WHERE proowner = $1::regrole)::int AS owned,
                 (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p') AND (has_any_column_privilege($1, oid, 'UPDATE') OR has_table_privilege($1, oid, 'DELETE') OR has_table_privilege($1, oid, 'TRUNCATE')))::int AS writable,
                 (SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND has_function_privilege($1, oid, 'EXECUTE'))::int AS executable,
-                (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_any_column_privilege($1, oid, 'SELECT'))::int AS readable`,
+                (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p') AND has_any_column_privilege($1, oid, 'SELECT'))::int AS readable`,
               [ROLES.backup],
             ),
           )

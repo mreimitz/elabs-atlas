@@ -10,6 +10,7 @@ import {
   parsePurgePeriod,
   PURGE_OFF_NOTICE,
   PURGE_PERIOD_ENV,
+  readPurgeSchema,
 } from "../../server/managed/trash-purge.mjs";
 
 // DG-125: built and switched off (owner decision 2026-12-01). Without a
@@ -102,4 +103,61 @@ test("the report prints codes and identifiers only, and the apply line", () => {
   });
   assert.match(text, /Purge preview \(nothing removed\)/);
   assert.ok(text.includes(`--apply --expect-plan ${digest}`));
+});
+
+// DG-584: the row store's partitioned rows are removed by key, never by row,
+// so nothing may refer to them. A key into them refuses the purge.
+test("a key into a partitioned child of the purge refuses the run", async () => {
+  const key = (name, child, parent, column) => ({
+    name,
+    child,
+    parent,
+    child_columns: [column],
+    parent_columns: ["id"],
+  });
+  const schemaWith = (extra) =>
+    readPurgeSchema({
+      async query(text) {
+        if (/pg_constraint c JOIN pg_class ch/.test(text))
+          return {
+            rows: [
+              key(
+                "table_stores_document_id_fkey",
+                "table_stores",
+                "documents",
+                "document_id",
+              ),
+              key(
+                "table_rows_store_id_fkey",
+                "table_rows",
+                "table_stores",
+                "store_id",
+              ),
+              ...extra,
+            ],
+          };
+        if (/information_schema\.columns/.test(text)) return { rows: [] };
+        throw new Error(`unexpected query: ${text}`);
+      },
+    });
+  const base = await schemaWith([]);
+  assert.ok(base.purgeable.includes("table_rows"));
+  assert.ok(
+    !base.unclassified.some((name) => name.startsWith("form_answers.")),
+  );
+  // A new table naming a row: not in the map, so the run is refused.
+  const unknown = await schemaWith([
+    key("form_answers_row_id_fkey", "form_answers", "table_rows", "row_id"),
+  ]);
+  assert.ok(
+    unknown.unclassified.includes("form_answers.form_answers_row_id_fkey"),
+  );
+  // A key the map does name still refuses when it points into the rows: the
+  // purge never holds them by row, so it could neither follow nor check it.
+  const named = await schemaWith([
+    key("table_links_store_id_fkey", "table_links", "table_rows", "store_id"),
+  ]);
+  assert.ok(
+    named.unclassified.includes("table_links.table_links_store_id_fkey"),
+  );
 });

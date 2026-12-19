@@ -235,6 +235,7 @@ test("backup-only modules exist, are never staged and no runtime module reaches 
     "server/managed/backup-review-history.mjs",
     "server/managed/backup-rows.mjs",
     "server/managed/backup-store.mjs",
+    "server/managed/table-rows-dump.mjs",
   ]);
   // The smoke of the runtime image refuses every file of this name, so a
   // module the runtime image does carry is called something else.

@@ -243,6 +243,12 @@ const VALID_INPUT = Object.freeze({
       "",
     ].join("\r\n"),
   },
+  // DG-584: every rows write carries at least one row.
+  "POST table-rows-add": { body: { rows: [{ cells: {} }] } },
+  "PATCH table-rows-change": {
+    body: { rows: [{ rowId: SOME_ID, version: 1, cells: {} }] },
+  },
+  "DELETE table-rows-delete": { body: { rows: [{ rowId: SOME_ID }] } },
   "POST admin-announcements-send": { headers: ONE_TIME },
   "POST admin-announcements-home": { headers: ONE_TIME },
 });

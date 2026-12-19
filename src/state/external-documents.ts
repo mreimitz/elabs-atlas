@@ -28,7 +28,9 @@ export interface ExternalDocument {
     | "document-design"
     | "whiteboard"
     | "chart"
-    | "design-package";
+    | "design-package"
+    // DG-584: a table (its editor is DG-585).
+    | "table";
   /**
    * DG-284 (RS-24 §3): the folder it sits in, as the server last said, so the phone tab
    * switcher can tell two open documents with the same title apart by location.

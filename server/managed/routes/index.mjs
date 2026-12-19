@@ -39,6 +39,7 @@ import { storyConsumerRoutes } from "./story-consumers.mjs";
 import { storyExportRoutes } from "./story-exports.mjs";
 import { storyRoutes } from "./stories.mjs";
 import { lockRoutes } from "./locks.mjs";
+import { tableRowRoutes } from "./table-rows.mjs";
 import { projectRoutes } from "./projects.mjs";
 import { productRoutes } from "./products.mjs";
 import { statsRoutes } from "./stats.mjs";
@@ -113,6 +114,7 @@ const coreRoutes = defineRoutes([
  * `readerMarkRoutes` (DG-143) record a reader's visit and return the parts changed since the last one.
  * `commentRoutes` (DG-203) list, create, read, reply to, resolve and re-attach comment threads (browser session).
  * `lockRoutes` (DG-204) read, acquire, heartbeat, release, request, answer and take over a document's draft lock (browser session).
+ * `tableRowRoutes` (DG-584) read pages, query, add, change and delete a table's rows (browser session or personal API key).
  * `exportRecordRoutes` (DG-141) record a document export before the browser hands the file over.
  * `imageAssetRoutes` (DG-145) promote an image a Markdown document uses to an Image asset document.
  * `mediaRoutes` (DG-157) list and change a Markdown document's Media folder; 503 until the
@@ -222,6 +224,7 @@ export const managedRouteFragments = Object.freeze([
   storyExportRoutes,
   storyRoutes,
   lockRoutes,
+  tableRowRoutes,
   projectRoutes,
   productRoutes,
   statsRoutes,

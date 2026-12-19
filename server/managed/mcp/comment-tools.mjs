@@ -47,7 +47,7 @@ const ANCHOR = {
   properties: { kind: { type: "string", pattern: "^[a-z][a-z-]{0,31}$" } },
   additionalProperties: true,
   description:
-    'Where the thread sits: {kind:"element", elementId} (a node, zone or flow id of the diagram, e.g. "api" or "api->db"), {kind:"rect", x, y, w, h} (fractions 0 to 1 of the drawing or picture), {kind:"story", stepIndex}; on a catalog file, {kind:"entry", key} (the slug of one of its entries); on a document, {kind:"text", blockId, quote} (a passage of the section under the heading {#blockId}; blockId "_opening" is the text before the first heading), {kind:"block", blockId}, {kind:"chart", blockId, chartId?, chartIndex?, series?, category?} (a chart, or a part of it by its CSV names; chartId is the id attribute of the chart, chartIndex its place among the charts of the section, from 1, for a chart without one) or {kind:"embed", blockId, ref, series?, category?} (the placement of an embedded figure, ref its ws/ reference; series and category only on a placed chart, ::chart-asset, by the names the chart shows); on a whiteboard, kind "whiteboard" with one of object (an object id), frame (a frame id) or rect:{x, y, w, h} (an area in board units); its box is written by the server. The target must exist in the revision the person sees.',
+    'Where the thread sits: {kind:"element", elementId} (a node, zone or flow id of the diagram, e.g. "api" or "api->db"), {kind:"rect", x, y, w, h} (fractions 0 to 1 of the drawing or picture), {kind:"story", stepIndex}; on a catalog file, {kind:"entry", key} (the slug of one of its entries); on a document, {kind:"text", blockId, quote} (a passage of the section under the heading {#blockId}; blockId "_opening" is the text before the first heading), {kind:"block", blockId}, {kind:"chart", blockId, chartId?, chartIndex?, series?, category?} (a chart, or a part of it by its CSV names; chartId is the id attribute of the chart, chartIndex its place among the charts of the section, from 1, for a chart without one) or {kind:"embed", blockId, ref, series?, category?} (the placement of an embedded figure, ref its ws/ reference; series and category only on a placed chart, ::chart-asset, by the names the chart shows); on a whiteboard, kind "whiteboard" with one of object (an object id), frame (a frame id) or rect:{x, y, w, h} (an area in board units); its box is written by the server; on a table, {kind:"row", rowId} (a row id from table read). The target must exist in the revision the person sees.',
 };
 const ANCHOR_LABEL = {
   type: "string",
@@ -96,7 +96,7 @@ export function commentTools({ tool, envelope, comments }) {
           type: "string",
           pattern: "^[a-z][a-z-]{0,31}$",
           description:
-            'Only threads whose anchor has this kind ("element", "rect", "story", "entry", "text", "block", "chart", "embed", "whiteboard").',
+            'Only threads whose anchor has this kind ("element", "rect", "story", "entry", "text", "block", "chart", "embed", "whiteboard", "row").',
         },
       },
       required: ["assetId"],
@@ -143,7 +143,7 @@ export function commentTools({ tool, envelope, comments }) {
       },
       title: "Start a comment thread",
       description:
-        'Start a comment thread on an element, region, story step, catalog entry or whiteboard place of an asset the person may read; the person is its author (a Reader may comment). mode "comment" (default) or "question". A person with draft access comments on the draft, anyone else on the current publication. Returns the new thread with its first entry.',
+        'Start a comment thread on an element, region, story step, catalog entry, whiteboard place or table row of an asset the person may read; the person is its author (a Reader may comment). mode "comment" (default) or "question". A person with draft access comments on the draft, anyone else on the current publication. Returns the new thread with its first entry.',
       properties: {
         assetId: uuid("The asset's document ID."),
         anchor: ANCHOR,

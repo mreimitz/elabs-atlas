@@ -30,7 +30,9 @@ export type DocumentKind =
   // DG-554: the chart (RS-42): created from the Create dialog, edited on its page (DG-555).
   | "chart"
   // DG-547: the theme package (RS-41): made by the server, changed through a draft of it.
-  | "design-package";
+  | "design-package"
+  // DG-584: the table (RS-45): its definition stored here, its rows in the row store.
+  | "table";
 export type Visibility = "shared" | "private";
 
 /**
@@ -470,6 +472,8 @@ export const DOCUMENT_KINDS = [
   "chart",
   // DG-547: the contract lists it; a theme package is read and drafted here, never created.
   "design-package",
+  // DG-584: the contract lists it; without it no list holding a table could be read here.
+  "table",
 ] as const;
 export const VISIBILITIES = ["shared", "private"] as const;
 export const ACCESS_MODES = ["inherited", "restricted"] as const;
@@ -605,6 +609,31 @@ export const DIAGNOSTIC_CODES = [
   "template-reference",
   "template-schema",
   "template-yaml",
+  // DG-584: the table format's own codes (src/spec/table-source.mjs) and the stored table's
+  // (server/managed/content-compatibility.mjs `inspectTable`).
+  "bad-formula",
+  "bad-value",
+  "board-needs-choice",
+  "circle",
+  "colour-unknown-column",
+  "column-type-later",
+  "duplicate-key",
+  "duplicate-label",
+  "duplicate-view-id",
+  "examples-not-stored",
+  "key-changed",
+  "lookup-needs-link",
+  "many-only-on-link",
+  "names-not-asked",
+  "order-function",
+  "required-not-asked",
+  "syntax",
+  "too-many-formulas",
+  "total-needs-number",
+  "unknown-column",
+  "unknown-function",
+  "view-unknown-column",
+  "wrong-kind",
 ] as const;
 export const CHANGE_KINDS = ["node", "edge", "property", "metadata"] as const;
 export const CHANGE_TYPES = ["added", "removed", "changed"] as const;
@@ -3521,8 +3550,10 @@ function parseSnapshotCompare(value: unknown, where: string): SnapshotCompare {
   };
 }
 
-/** `components.schemas.Capabilities` property names (exact). */
+/** `components.schemas.Capabilities` property names (exact, in the contract's order). */
 export const CAPABILITY_NAMES = [
+  // DG-584: first, where the contract lists it.
+  "table.rows.write",
   "session.read",
   "folder.list",
   "folder.read",
@@ -5021,6 +5052,9 @@ const COMMENT_PART_TYPES = [
   "block",
   "chart",
   "embed",
+  // DG-584: a table row; a whiteboard object, frame or area (no id).
+  "row",
+  "whiteboard",
 ] as const;
 const COMMENT_LINK = /^#m\/doc\/[0-9a-f-]{36}&comment=[0-9a-f-]{36}$/;
 

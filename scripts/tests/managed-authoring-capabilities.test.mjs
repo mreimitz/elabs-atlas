@@ -58,18 +58,22 @@ const full = () =>
         "stories",
         "tags",
         "blocks",
+        // DG-584: the table tool (it needs the row services' five methods).
+        "tableRows",
       ].map((key) => [
         key,
-        key === "flow"
-          ? {
-              placeholders() {},
-              fillPlaceholder() {},
-              outline() {},
-              blankDocument() {},
-            }
-          : key === "stories"
-            ? { contract() {}, manifest() {}, createStory() {} }
-            : {},
+        key === "tableRows"
+          ? { list() {}, query() {}, add() {}, change() {}, remove() {} }
+          : key === "flow"
+            ? {
+                placeholders() {},
+                fillPlaceholder() {},
+                outline() {},
+                blankDocument() {},
+              }
+            : key === "stories"
+              ? { contract() {}, manifest() {}, createStory() {} }
+              : {},
       ]),
     ),
   );

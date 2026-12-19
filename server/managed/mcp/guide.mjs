@@ -24,6 +24,7 @@ import { FORMULA_GUIDE } from "./formula-guide.mjs";
 import { PROJECT_GUIDE } from "./project-guide.mjs";
 import { PRODUCT_GUIDE } from "./product-guide.mjs";
 import { STORY_GUIDE, STORY_GUIDE_OPERATIONS_EXAMPLE } from "./story-guide.mjs";
+import { TABLE_GUIDE } from "./table-guide.mjs";
 import { WHITEBOARD_GUIDE } from "./whiteboard-guide.mjs";
 
 /**
@@ -50,6 +51,8 @@ export const GUIDE_TOPICS = Object.freeze([
   "render",
   "publish-or-propose",
   "references",
+  // DG-584: tables, their rows and the table tool.
+  "tables",
   "history",
   "media-and-people",
   "design",
@@ -614,8 +617,8 @@ const RETRY = [
 ];
 
 // DG-343: the tools' codes, plus the endpoint limiter's (HTTP 429, before any
-// tool runs; no tool answers it).
-const ERROR_CODES = [...TOOL_ERROR_CODES, "capacity-exceeded"];
+// tool runs); DG-584: table write answers it too, for a table's own limit.
+const ERROR_CODES = [...new Set([...TOOL_ERROR_CODES, "capacity-exceeded"])];
 
 /** What write says in place of the session rules start serves (DG-343). */
 const AUTHORING_RULES_POINTER =
@@ -711,7 +714,7 @@ const RULES_OUTPUT = (extra = {}) => ({
 const TOPIC_SPECS = {
   start: {
     summary:
-      "Where to begin: the session rules (intake, reuse order, live view, reconciliation), the kinds with sketches, the steps, and a worked example of real calls.",
+      "Where to begin: session rules (intake, reuse order, live view, reconciliation), kinds with sketches, steps and a worked example of real calls.",
     example: {},
     output: {
       type: "object",
@@ -729,7 +732,7 @@ const TOPIC_SPECS = {
   },
   find: {
     summary:
-      "How to find what exists for the kind, in the reuse order, and how to report an incomplete search.",
+      "Finding what exists for the kind, in reuse order, and reporting an incomplete search.",
     example: { kind: "architecture" },
   },
   read: {
@@ -739,7 +742,7 @@ const TOPIC_SPECS = {
   },
   write: {
     summary:
-      "The kind's keys, rules and one valid example (architecture and marketecture also the Layout section), and where the authoring rules are.",
+      "The kind's keys, rules and a valid example (architecture and marketecture: also Layout), and where the authoring rules are.",
     example: { kind: "sequence" },
     output: {
       type: "object",
@@ -748,43 +751,45 @@ const TOPIC_SPECS = {
     },
   },
   validate: {
-    summary:
-      "How to check the kind before saving and what its diagnostics mean.",
+    summary: "Checking the kind before saving; its diagnostics.",
     example: { kind: "architecture" },
   },
   render: {
-    summary:
-      "How to look at the result, or report the visual check as pending when you cannot.",
+    summary: "Looking at the result, or reporting the visual check as pending.",
     example: { kind: "illustration" },
   },
   "publish-or-propose": {
     summary:
-      "Public is production: editLive, the Personal copy, and how to propose a revision for a person to approve.",
+      "Public is production: editLive, the Personal copy, proposing a revision for approval.",
     example: { kind: "architecture" },
   },
   references: {
     summary:
-      "Exact references and pins (components, products, catalog entries, directives) for the kind.",
+      "Exact references and pins (components, products, catalog entries, directives).",
     example: { kind: "architecture" },
+  },
+  tables: {
+    summary: "Tables: format, rows, rights, limits.",
+    example: {},
   },
   history: {
     summary:
-      "A document's history: the timeline, comparing two revisions, summary edits, reading and restoring an old revision.",
+      "History: the timeline, comparing revisions, summary edits, reading and restoring an old revision.",
     example: { kind: "architecture" },
   },
   "media-and-people": {
     summary:
-      "A document's Media (folders and pictures: list, upload, rename, move, delete) and people lookup for mentions and sharing.",
+      "A document's Media (folders, pictures) and people lookup for mentions and sharing.",
     example: {},
   },
   design: {
     summary:
-      "The Design area (themes, story and document designs, theme packages): reading it, starting a draft, proposing and reviewing it with its impact report, and a theme's artwork pieces.",
+      "The Design area (themes, story and document designs, packages): drafts, proposals, reviews with impact reports, artwork.",
     example: {},
   },
   collaboration: {
     summary:
-      "Comments (edit, delete, pictures, your threads), proposal snapshots, merge and reconcile, a publication's record, folder access previews, a shared document's owner, notification choices, activity and visits, folders in the Trash.",
+      "Comments (edit, delete, pictures, yours), proposal snapshots, merge, reconcile, publication records, access previews, document owners, notifications, activity, visits, Trash folders.",
     example: {},
   },
   formulas: {
@@ -796,7 +801,7 @@ const TOPIC_SPECS = {
   },
   errors: {
     summary:
-      "What each error code means and what to do next, and the diagnostics of the kind.",
+      "Each error code's meaning and next step, and the kind's diagnostics.",
     example: { kind: "architecture" },
   },
 };
@@ -870,6 +875,8 @@ export function guideTool({
     render: (chosen) => ({ rules: pick(RENDER, chosen) }),
     "publish-or-propose": (chosen) => ({ rules: pick(PUBLISH, chosen) }),
     references: (chosen) => ({ rules: pick(REFERENCES, chosen) }),
+    // DG-584: the same for every kind.
+    tables: () => ({ rules: TABLE_GUIDE.rules }),
     history: (chosen) => ({ rules: pick(HISTORY, chosen) }),
     "media-and-people": (chosen) => ({ rules: pick(MEDIA_AND_PEOPLE, chosen) }),
     design: (chosen) => ({ rules: pick(DESIGN, chosen) }),

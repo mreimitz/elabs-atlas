@@ -17,7 +17,11 @@ import {
   validateRequest,
   commandAudit,
 } from "./service-context.mjs";
-import { designDraftDecision } from "./policy.mjs";
+import {
+  designDraftDecision,
+  draftAccess,
+  effectiveDocumentAccess,
+} from "./policy.mjs";
 import {
   DESIGN_RECORD_KINDS,
   MAX_DESIGN_BATCH,
@@ -301,7 +305,16 @@ export function createContentServices(config) {
     sources = createSourceSelection({ ...config, context: c }),
     resolution = createDocumentResolution({ ...config, context: c, sources }),
     images = createDocumentImages(c),
-    prepared = new WeakMap();
+    prepared = new WeakMap(),
+    // DG-584: the seam a table copy hands its rows choice to, inside the copy's own write
+    // transaction: `copyTableRows({ tx, actor, fromDocumentId, toDocumentId, rows })`, `rows`
+    // "with" or "empty", once for every copied table after its document row exists. The row
+    // store (wp/DG-584-store) is wired here by the composition; without it a table copy keeps
+    // its definition and gets no rows, which is what "empty" asks.
+    copyTableRows =
+      typeof config.copyTableRows === "function"
+        ? config.copyTableRows
+        : async () => {};
   // DG-258: whether the release draws icon `name` (a catalog entry without
   // a file key); without the engine (unit wiring) only the files count.
   let icons;
@@ -484,7 +497,8 @@ export function createContentServices(config) {
     // DG-533: a whiteboard's refusal names each problem in the dialect's own words (a capacity
     // diagnostic names its limit), the place it is at first.
     // DG-554: a chart's refusal too, each problem at its field (`marks[2].value: …`).
-    if (["whiteboard", "chart"].includes(assetKind(kind)?.format)) {
+    // DG-584: a table's too, each problem at its field (`columns[2].key: …`).
+    if (["whiteboard", "chart", "table"].includes(assetKind(kind)?.format)) {
       const problems = (data.inspection?.issues ?? [])
         .filter((issue) => issue.severity === "error")
         .map((issue) => whiteboardProblem(issue));
@@ -573,10 +587,13 @@ export function createContentServices(config) {
     if (!story && storyKind) throw new StoreError("story-create-elsewhere");
     if (story !== storyKind) throw new StoreError("invalid-input");
     // DG-533: a whiteboard carries no pins yet is created here, from a blank or starter board.
-    // DG-554: a chart too, from a starter or a given source.
+    // DG-554: a chart too, from a starter or a given source. DG-584: a table too, from its
+    // given definition; it starts without rows (decision 19).
     if (
       (assetKind(request?.kind)?.references === "none" &&
-        !["whiteboard", "chart"].includes(assetKind(request?.kind)?.format)) ||
+        !["whiteboard", "chart", "table"].includes(
+          assetKind(request?.kind)?.format,
+        )) ||
       assetKind(request?.kind)?.format === "profile-descriptor"
     )
       throw new StoreError("invalid-input");
@@ -1237,6 +1254,11 @@ export function createContentServices(config) {
         assetDocumentIds,
         retiredIds: retiredIds.filter((id) => !returnedIds.includes(id)),
         returnedIds,
+        // DG-584: a restore too: the rows name the head's keys, so a restored revision whose
+        // column carries a head column's label under another key is the same key change.
+        ...(assetKind(h.d.kind)?.format === "table"
+          ? { previousText: h.r.yaml }
+          : {}),
       };
     });
     const source = await sources.inspect(initial.captured, {
@@ -1244,6 +1266,10 @@ export function createContentServices(config) {
         yamlText: input.yaml,
         schemaVersion: input.schemaVersion,
         retiredIds: initial.retiredIds,
+        // DG-584: a table save or restore keeps the column keys of the head it replaces.
+        ...(initial.previousText !== undefined
+          ? { previousText: initial.previousText }
+          : {}),
       }),
       inspection = sources.get(source);
     // DG-533: a whiteboard past a capacity limit, or reusing a retired ID, is refused whatever
@@ -1251,12 +1277,13 @@ export function createContentServices(config) {
     // reader is sized for nor one breaking the never-reused ID rule, invariant 2).
     // DG-554: a chart is refused whenever it is invalid, a private one included: no reader
     // draws a source `validateChart` refuses, so an invalid chart is never stored.
+    // DG-584: so is a table: the row store and its readers rely on a valid definition.
     // DG-536: so is a whiteboard naming a picture it does not own, with one sentence whether
     // or not that picture exists elsewhere.
     if (
       (initial.h.d.visibility === "shared" ||
         initial.imagesRefused ||
-        assetKind(initial.h.d.kind)?.format === "chart" ||
+        ["chart", "table"].includes(assetKind(initial.h.d.kind)?.format) ||
         inspection.inspection?.issues?.some((issue) =>
           ["capacity-exceeded", "reused-id"].includes(issue.code),
         )) &&
@@ -2236,6 +2263,8 @@ export function createContentServices(config) {
       input,
       requestId,
       destination: args.destinationFolderId,
+      // DG-584: the copy asks "with rows" or "empty" for a table, and only for a table.
+      tableRows: { rows: input.rows },
     });
   }
   /**
@@ -3216,6 +3245,55 @@ export function createContentServices(config) {
     });
   }
   /**
+   * DG-584 (owner decision 2026-12-19): a copy "with" rows copies the table's current rows,
+   * which only someone with draft access reads (table-row-services.mjs `readable`: the rows
+   * API's own rule). Anyone else, a reader of the publication only among them, is refused
+   * `not-found`, as the rows routes answer them, before anything is written; "empty" stays
+   * theirs. Decided before `rowsAtPublication`, so such a reader learns nothing of the head.
+   */
+  async function rowsReadable(tx, actor, state, tableRows, documentId) {
+    if (tableRows?.rows !== "with") return;
+    const resource = { kind: "document", id: documentId };
+    const f = await c.load(tx, actor, state, "document.read", resource);
+    const d = f.documents?.[documentId];
+    if (!d) throw new StoreError("not-found");
+    c.decide(f, actor, state.now, "document.read", {
+      ...resource,
+      revisionId: d.headRevisionId,
+    });
+    const access = effectiveDocumentAccess({
+      facts: f,
+      actor,
+      now: state.now,
+      documentId,
+    });
+    if (draftAccess(access, d, actor.id) === null)
+      throw new StoreError("not-found");
+  }
+  /**
+   * DG-584 (RS-45 contract §4.3: a publication shows the state it was made of): a table's copy
+   * "with" rows copies the rows as they are now, which are the publication's own only while the
+   * publication's definition text is the table's head text. The revision ids may differ (an
+   * approved suggestion publishes the copy's revision, and a head may hold a save that left the
+   * definition as it was), so the stored texts are compared. A copy "with" rows of any other
+   * publication is refused (`rows-not-at-publication`) and writes nothing; "empty" copies it as
+   * it always may.
+   */
+  async function rowsAtPublication(tx, tableRows, publication, document) {
+    if (tableRows?.rows !== "with") return;
+    if (publication.revisionId === document.headRevisionId) return;
+    const texts = await tx.designRecords.revisionTexts([
+      publication.revisionId,
+      document.headRevisionId,
+    ]);
+    const published = texts.get(publication.revisionId);
+    if (
+      published === undefined ||
+      published !== texts.get(document.headRevisionId)
+    )
+      throw new StoreError("rows-not-at-publication");
+  }
+  /**
    * The reads of `copyPublication` (who may, the source, the Personal root), answering
    * `commit(tx, state)`, which makes the copy in a write transaction whose `state` its caller
    * authenticated there. DG-551: a bundle import commits several copies in one transaction;
@@ -3228,6 +3306,7 @@ export function createContentServices(config) {
     destination,
     design = false,
     packaged = null,
+    tableRows = null,
   }) {
     commandAudit(actor, "copy.create", requestId);
     const named =
@@ -3265,6 +3344,17 @@ export function createContentServices(config) {
         if (!DESIGN_RECORD_KINDS.includes(d.kind))
           throw new StoreError("not-found");
       }
+      // DG-584: a table's copy names its rows ("with" or "empty"); any other kind's names
+      // none. Decided after the read, so a source the caller may not read stays not-found. A
+      // path that cannot ask (a design or package draft: `tableRows` null) never copies a
+      // table, so no table is copied without its owner choosing what happens to its rows.
+      if (
+        (assetKind(d.kind)?.format === "table") !==
+        (tableRows?.rows !== undefined)
+      )
+        throw new StoreError("invalid-input");
+      await rowsReadable(tx, actor, state, tableRows, d.id);
+      await rowsAtPublication(tx, tableRows, p, d);
       return { p, d, r, locks: Object.keys(f.documents).sort() };
     });
     exactSource(initial.r.yaml);
@@ -3299,6 +3389,10 @@ export function createContentServices(config) {
         Object.keys(f.documents).some((id) => !initial.locks.includes(id))
       )
         throw new StoreError("precondition-failed");
+      // DG-584: rechecked under the lock: the caller's access and the table's head may have
+      // changed since the read.
+      await rowsReadable(tx, actor, state, tableRows, target.id);
+      await rowsAtPublication(tx, tableRows, p, target);
       // DG-136: a copy is not placed below a fixed folder refusing its kind;
       // DG-343: the refusal names its rule (the top of Public/Projects),
       // whose slot is read only for a destination that may lie in Public.
@@ -3391,6 +3485,16 @@ export function createContentServices(config) {
         });
       }
       await packaged?.record?.(tx, d.id);
+      // DG-584: the table's rows, as the copy asked, in this transaction: a refusal of the row
+      // store rolls the whole copy back.
+      if (tableRows?.rows !== undefined)
+        await copyTableRows({
+          tx,
+          actor,
+          fromDocumentId: p.documentId,
+          toDocumentId: d.id,
+          rows: tableRows.rows,
+        });
       await prove(tx, actor, state, d);
       return {
         value: validateManagedModel(design ? "DesignDraft" : "Copy", {

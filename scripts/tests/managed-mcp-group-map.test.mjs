@@ -28,6 +28,8 @@ test("every contract tool has a group in the name map", () => {
 test("the E3 facades sit in their own groups", () => {
   assert.equal(groupOf("project"), "projects");
   assert.equal(groupOf("product"), "products");
+  // DG-584: the opt-in table facade.
+  assert.equal(groupOf("table"), "tables");
 });
 
 // DG-533: TOOL_GROUPS gained whiteboards while the api_keys.tool_groups check

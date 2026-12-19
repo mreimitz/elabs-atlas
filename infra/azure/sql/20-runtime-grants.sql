@@ -321,6 +321,19 @@ GRANT SELECT, INSERT ON public.theme_artwork TO atlas_runtime;
 -- the nightly backup writes each font once as theme-fonts/<hash>.<ext>.
 GRANT SELECT, INSERT ON public.theme_fonts TO atlas_runtime;
 
+-- Table rows (schema 149, DG-584; server/managed/table-rows.mjs): a table's
+-- store row (its change counter, row count and size, updated by every
+-- write), its rows (inserted, updated and deleted by the guarded writes;
+-- granting on the partitioned parent covers its partitions, which are only
+-- reached through it), the append-only change log (its trigger refuses
+-- UPDATE) and the link entries (a row's own go with it). The backup role
+-- has no access yet: the nightly row dump is its own DG-584 deliverable
+-- (content-coverage.mjs, backup "open").
+GRANT SELECT, INSERT, UPDATE ON public.table_stores TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.table_rows TO atlas_runtime;
+GRANT SELECT, INSERT ON public.table_row_changes TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON public.table_links TO atlas_runtime;
+
 -- Layout folds (schema 95, DG-328 F): one row per tenant and document design
 -- once the starter run carried its frozen DG-178 layout into the stored
 -- document design (or found nothing to carry); its triggers refuse UPDATE,

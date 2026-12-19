@@ -31,8 +31,8 @@ export const partWord = (type: SearchPart["type"]): string =>
 
 /**
  * DG-486: the icon of the part a found comment thread is anchored to, from the same set: an
- * element or an area of a drawing, a story step, a catalog entry, and a document's text, block,
- * chart or figure, which all sit in a section.
+ * element or an area of a drawing, a story step, a catalog entry, a document's text, block,
+ * chart or figure, which all sit in a section, a table row and a place on a whiteboard.
  */
 const COMMENT_ICONS: Record<CommentSearchPart["type"], LucideIcon> = {
   element: Square,
@@ -43,6 +43,8 @@ const COMMENT_ICONS: Record<CommentSearchPart["type"], LucideIcon> = {
   block: Hash,
   chart: Hash,
   embed: Hash,
+  row: ListOrdered,
+  whiteboard: LayoutGrid,
 };
 
 export const commentPartIcon = (type: CommentSearchPart["type"]): LucideIcon =>

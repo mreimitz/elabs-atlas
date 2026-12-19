@@ -745,6 +745,8 @@ export interface CreatePersonalFolderInput {
 export interface CreateCopyInput {
   sourcePublicationId: string;
   title?: string;
+  /** DG-584: a table's copy names its rows; any other kind's never does. */
+  rows?: "with" | "empty";
 }
 
 /**
@@ -3038,6 +3040,7 @@ export function createManagedClient(
           body: {
             sourcePublicationId: id(input.sourcePublicationId),
             ...(input.title === undefined ? {} : { title: input.title }),
+            ...(input.rows === undefined ? {} : { rows: input.rows }),
           },
         }),
         parseCopy,

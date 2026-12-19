@@ -7,6 +7,7 @@ import { validateImageUpload } from "./asset-validation.mjs";
 import { newObjectKey } from "./byte-store.mjs";
 import {
   anchorExists,
+  anchorFound,
   placeAnchor,
   readSource,
   validateAnchor,
@@ -544,7 +545,15 @@ export function createCommentServices(config) {
           (await tx.comments.revisionSource(documentId, revisionId)) ??
           Buffer.alloc(0);
         const source = await readSource(d.kind, bytes);
-        if (!anchorExists(source, anchor))
+        // DG-584: a row is looked up in the table's row store (anchorFound).
+        if (
+          !(await anchorFound(
+            tx,
+            { document: d, draft: a.draft, revisionId },
+            source,
+            anchor,
+          ))
+        )
           throw new StoreError("invalid-input");
         // A suggestion only on a document's plain words (owner decision
         // 2026-10-27): a quote across markup is refused.
@@ -732,7 +741,12 @@ export function createCommentServices(config) {
                   )) ?? Buffer.alloc(0),
                 ),
               );
-            return anchorExists(sources.get(revisionId), anchor);
+            return anchorFound(
+              tx,
+              { document: a.document, draft: a.draft, revisionId },
+              sources.get(revisionId),
+              anchor,
+            );
           };
           const placedIn = (revisionId) =>
             placeAnchor(sources.get(revisionId), anchor);

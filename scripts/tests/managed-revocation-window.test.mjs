@@ -1422,6 +1422,11 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-319 tag set on a document and on a folder (each gates directly with
     // c.authenticate(tx)).
     "tag-services.mjs": 2,
+    // DG-584 table rows: one write site (`write`) for add, change and delete,
+    // gating through enter(tx, actor) as its first call, which runs
+    // c.authenticate(tx, given, { deferred: true }) before the table read,
+    // the idempotency lock and the store create.
+    "table-row-services.mjs": 1,
     // DG-228 D3 setReviewStories (gates directly with c.authenticate(tx)).
     "template-review-services.mjs": 1,
     // DG-328 theme artwork upload (gates directly with c.authenticate(tx)).

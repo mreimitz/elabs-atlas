@@ -1,0 +1,675 @@
+import { randomUUID } from "node:crypto";
+import { defineRoutes, MAX_ROUTE_BODY_BYTES } from "./table.mjs";
+import { json, logSafely } from "../http.mjs";
+import {
+  TransportError,
+  clearedSessionCookies,
+  managedCookies,
+  publicError,
+  singleHeader,
+} from "./transport.mjs";
+import {
+  UUID,
+  domainError,
+  idempotencyError,
+  invalid,
+  optionalKey,
+  parseQuery,
+  writeError,
+} from "./domain.mjs";
+import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
+import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
+import { StoreError } from "../store-errors.mjs";
+import { TableRowsError, PAGE_MAX, ROWS_PER_CALL } from "../table-rows.mjs";
+
+/**
+ * DG-584: the rows API of a table (RS-45 contract, section 6.2) over
+ * server/managed/table-row-services.mjs.
+ *
+ * - `GET /api/v1/tables/{tableId}/rows`: a page. Query `view` (a view id),
+ *   `filter` (a JSON array of `{key, op, value?}`, at most 4 KiB), `sort`
+ *   (`key` or `-key`), `after` (the previous page's `nextCursor`), `limit`
+ *   (1 to 200, default 100).
+ * - `POST /api/v1/tables/{tableId}/rows/query`: `{view?, filter?, sum?,
+ *   groupBy?, ranges?}`; count, sum and `marked`, all calculated in the
+ *   database; `ranges: true` (never with `sum` or `groupBy`) adds the lowest
+ *   and highest value of each number and date column.
+ * - `POST /api/v1/tables/{tableId}/rows`: `{rows: [{cells, position?}],
+ *   dryRun?}`, at most 500 rows; an optional `Idempotency-Key` (a UUID).
+ * - `PATCH /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version,
+ *   cells}], dryRun?}`.
+ * - `DELETE /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version?}],
+ *   dryRun?}`.
+ *
+ * Each accepts exactly one credential: the browser session (commands need
+ * the exact Origin and the session's `X-CSRF-Token`) or one personal API key
+ * (`Authorization: Bearer`, acting as its person, checked and rate limited
+ * as `/mcp` checks it; a key request with an Origin is 403 `csrf-invalid`;
+ * both credentials together are 400). Without hosted MCP no key is accepted.
+ *
+ * Failures: no read access 404 `not-found`; read but no row rights 403
+ * `forbidden` (also a row someone else added under `rows.own`); a stale row
+ * 409 `cell-changed` with `rows` (each row's current version, the current
+ * values of the cells sent and who wrote each); a limit 429
+ * `capacity-exceeded` naming `limit` and `max`; an unknown column 422
+ * `unknown-column` naming `key`; a revoked session or key 401; another
+ * request under the same key 409 `idempotency-conflict`; a tampered or
+ * foreign cursor 400 `invalid-cursor`; then `writeError`.
+ */
+// `findRows` has no route: the MCP slice reaches it through the adapter.
+const ADAPTER_METHODS = Object.freeze([
+  "list",
+  "query",
+  "findRows",
+  "add",
+  "change",
+  "remove",
+]);
+export const ROWS_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
+export const QUERY_BODY_BYTES = 64 * 1024;
+const FILTER_QUERY_CHARS = 4096;
+const MAX_FILTERS = 20;
+const KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/** - `tableRows`: `createTableRowServices(catalogConfig)`. */
+export function tableRowsAdapter({ tableRows } = {}) {
+  if (ADAPTER_METHODS.some((name) => typeof tableRows?.[name] !== "function"))
+    throw new Error("Table row routes require the table row services.");
+  return Object.freeze(
+    Object.fromEntries(
+      ADAPTER_METHODS.map((name) => [name, (input) => tableRows[name](input)]),
+    ),
+  );
+}
+
+const unavailable = () =>
+  new TransportError(
+    503,
+    "service-unavailable",
+    "Managed services are unavailable.",
+  );
+const anonymous = () =>
+  new TransportError(
+    401,
+    "authentication-required",
+    "Authentication is required.",
+  );
+const KEY_CHALLENGE = 'Bearer realm="atlas"';
+const combinedCredentials = () =>
+  new TransportError(
+    400,
+    "invalid-request",
+    "Send either a session or one API key, not both.",
+  );
+const keyOriginRefused = () =>
+  new TransportError(403, "csrf-invalid", "Request verification failed.");
+const keyLimited = (res, refusal) => {
+  res.setHeader("Retry-After", String(refusal.retryAfterSeconds));
+  return new TransportError(
+    429,
+    "capacity-exceeded",
+    "Request limit was exceeded.",
+  );
+};
+const keysUsable = (keys) =>
+  typeof keys?.authenticate === "function" &&
+  typeof keys.actorShaped === "function" &&
+  typeof keys.originAllowed === "function" &&
+  typeof keys.limiter?.check === "function";
+
+/** An error whose answer carries more than `problems`: written here. */
+class DetailedError extends TransportError {
+  constructor(status, code, message, details) {
+    super(status, code, message);
+    this.details = details;
+  }
+}
+
+/** The rows failure mapping (see the module comment). */
+export function tableRowsError(error) {
+  if (error instanceof TableRowsError)
+    switch (error.code) {
+      case "cell-changed":
+        return new DetailedError(
+          409,
+          "cell-changed",
+          "A row changed since it was read. Nothing was saved.",
+          { rows: error.details.rows ?? [] },
+        );
+      case "capacity-exceeded":
+        return new DetailedError(
+          429,
+          "capacity-exceeded",
+          "The table is past one of its limits. Nothing was saved.",
+          { limit: error.details.limit, max: error.details.max },
+        );
+      case "unknown-column":
+        return new DetailedError(
+          422,
+          "unknown-column",
+          "The table has no such column.",
+          {
+            key:
+              typeof error.details.key === "string" ? error.details.key : null,
+          },
+        );
+      case "not-own-row":
+        return new TransportError(
+          403,
+          "forbidden",
+          "You may change only rows you added.",
+        );
+      case "credential-revoked":
+        return anonymous();
+      case "table-gone":
+        return domainError(new StoreError("not-found"));
+      case "position-exhausted":
+        return new TransportError(
+          409,
+          "conflict",
+          "Rows here are too close together. Move one and try again.",
+        );
+      case "table-unreadable":
+        return new TransportError(
+          409,
+          "conflict",
+          "The table's definition does not load. Fix it and try again.",
+        );
+      case "idempotency-conflict":
+        return idempotencyError({
+          name: "StoreError",
+          code: "idempotency-conflict",
+        });
+      case "policy-changed":
+      case "transaction-retry-required":
+        return writeError(new StoreError("transaction-retry-required"));
+      default:
+        return invalid();
+    }
+  if (error?.name === "StoreError" && error.code === "forbidden")
+    return new TransportError(
+      403,
+      "forbidden",
+      "You may not change rows of this table.",
+    );
+  return writeError(error);
+}
+
+/**
+ * The person behind a request's one credential (the render-image routes'
+ * rule, routes/story-exports.mjs). `held` collects every limiter slot a key
+ * request took; the caller releases them once the response is written.
+ */
+async function rowsActor({ req, res, dependencies, requestId, held, unsafe }) {
+  const cookies = managedCookies(req);
+  const identity = dependencies?.identity;
+  if (req.headersDistinct?.authorization === undefined) {
+    if (!cookies.session) throw anonymous();
+    if (
+      typeof identity?.authenticate !== "function" ||
+      typeof identity?.authenticateUnsafe !== "function"
+    )
+      throw unavailable();
+    try {
+      return unsafe
+        ? await identity.authenticateUnsafe({
+            origin: singleHeader(req, "origin"),
+            sessionToken: cookies.session,
+            csrfToken: singleHeader(req, "x-csrf-token"),
+          })
+        : await identity.authenticate({ sessionToken: cookies.session });
+    } catch (error) {
+      const mapped = tableRowsError(error);
+      if (publicError(mapped).status === 401)
+        res.setHeader("Set-Cookie", clearedSessionCookies());
+      throw mapped;
+    }
+  }
+  if (
+    cookies.session !== undefined ||
+    cookies.csrf !== undefined ||
+    cookies.login !== undefined
+  )
+    throw combinedCredentials();
+  const challenge = () => {
+    res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+    return anonymous();
+  };
+  const secret = bearerSecret(req);
+  const keys = dependencies?.tableRowKeys;
+  if (secret === null || !keysUsable(keys)) throw challenge();
+  if (!keys.originAllowed(req)) throw keyOriginRefused();
+  const limiter = keys.limiter;
+  const key = credentialKey(secret);
+  const before = limiter.check(key);
+  if (!before.allowed) throw keyLimited(res, before);
+  if (before.release) held.push(before.release);
+  const authenticating = before.known ? null : limiter.authentication();
+  if (!before.known && !authenticating) {
+    res.setHeader("Retry-After", String(SLOT_RETRY_SECONDS));
+    throw unavailable();
+  }
+  let actor;
+  try {
+    actor = await keys.authenticate(secret, { requestId });
+  } catch (error) {
+    if (publicError(error).status === 401) throw challenge();
+    throw unavailable();
+  } finally {
+    authenticating?.();
+  }
+  if (!keys.actorShaped(actor)) throw unavailable();
+  if (!before.known) {
+    const after = limiter.admit(key);
+    if (!after.allowed) throw keyLimited(res, after);
+    held.push(after.release);
+  }
+  for (const take of [
+    () => limiter.person(actor.id),
+    () => limiter.process(),
+  ]) {
+    const slot = take();
+    if (!slot.allowed) throw keyLimited(res, slot);
+    held.push(slot.release);
+  }
+  return actor;
+}
+
+/**
+ * DG-584: a browser session request's check, deferred into the service's
+ * own transaction (identity `deferSession`), or null when the request takes
+ * the full check first (`rowsActor`): an API key, no `deferSession`, or
+ * anything the full check refuses without reading (a malformed or duplicate
+ * cookie or header, a wrong Origin, no CSRF header).
+ */
+function deferredSession({ req, dependencies, unsafe }) {
+  const identity = dependencies?.identity;
+  if (
+    req.headersDistinct?.authorization !== undefined ||
+    typeof identity?.deferSession !== "function" ||
+    typeof identity.authenticate !== "function" ||
+    typeof identity.authenticateUnsafe !== "function"
+  )
+    return null;
+  try {
+    const sessionToken = managedCookies(req).session;
+    if (!sessionToken) return null;
+    return (
+      identity.deferSession({
+        sessionToken,
+        unsafe: unsafe
+          ? {
+              origin: singleHeader(req, "origin"),
+              csrfToken: singleHeader(req, "x-csrf-token"),
+            }
+          : null,
+      }) ?? null
+    );
+  } catch {
+    return null;
+  }
+}
+
+const plain = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+function closed(value, allowed, required = []) {
+  if (!plain(value)) throw invalid();
+  for (const key of Object.keys(value))
+    if (!allowed.includes(key)) throw invalid();
+  for (const key of required) if (!Object.hasOwn(value, key)) throw invalid();
+  return value;
+}
+const columnKey = (value) => {
+  if (typeof value !== "string" || !KEY.test(value)) throw invalid();
+  return value;
+};
+const optionalBoolean = (value) => {
+  if (value !== undefined && typeof value !== "boolean") throw invalid();
+  return value === true;
+};
+const version = (value) => {
+  if (!Number.isSafeInteger(value) || value < 1) throw invalid();
+  return value;
+};
+const rowId = (value) => {
+  if (typeof value !== "string" || !UUID.test(value)) throw invalid();
+  return value;
+};
+
+/** `[{key, op, value?}]`, at most 20; the row store checks ops and values. */
+export function filterOf(value) {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || value.length > MAX_FILTERS) throw invalid();
+  return value.map((item) => {
+    closed(item, ["key", "op", "value"], ["key", "op"]);
+    if (typeof item.op !== "string") throw invalid();
+    const v = item.value;
+    if (v !== undefined && !["string", "number", "boolean"].includes(typeof v))
+      throw invalid();
+    return v === undefined
+      ? { key: columnKey(item.key), op: item.op }
+      : { key: columnKey(item.key), op: item.op, value: v };
+  });
+}
+
+/** The page query (see the module comment). */
+export function pageQuery(target) {
+  const q = parseQuery(target, {
+    view: (value) => {
+      if (!KEY.test(value)) throw invalid();
+      return value;
+    },
+    filter: (value) => {
+      if (value.length > FILTER_QUERY_CHARS) throw invalid();
+      let parsed;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        throw invalid();
+      }
+      return filterOf(parsed);
+    },
+    sort: (value) => {
+      const desc = value.startsWith("-");
+      return {
+        key: columnKey(desc ? value.slice(1) : value),
+        dir: desc ? "desc" : "asc",
+      };
+    },
+    after: (value) => {
+      if (!value || value.length > 4096) throw invalid();
+      return value;
+    },
+    limit: (value) => {
+      if (!/^[1-9][0-9]{0,2}$/.test(value)) throw invalid();
+      const n = Number(value);
+      if (n > PAGE_MAX) throw invalid();
+      return n;
+    },
+  });
+  return q;
+}
+
+function cellsOf(value) {
+  if (!plain(value)) throw invalid();
+  for (const key of Object.keys(value)) columnKey(key);
+  return value;
+}
+function rowsOf(value, shape) {
+  if (!Array.isArray(value) || value.length < 1) throw invalid();
+  if (value.length > ROWS_PER_CALL)
+    throw new TableRowsError("invalid-input", { reason: "rows" });
+  return value.map(shape);
+}
+
+/** Request bodies (see the module comment). */
+export const BODIES = Object.freeze({
+  query(body) {
+    closed(body, ["view", "filter", "sum", "groupBy", "ranges"]);
+    // DG-584: `ranges` alone, never with a sum or its groups.
+    if (
+      optionalBoolean(body.ranges) === true &&
+      (body.sum !== undefined || body.groupBy !== undefined)
+    )
+      throw invalid();
+    if (
+      body.view !== undefined &&
+      (typeof body.view !== "string" || !KEY.test(body.view))
+    )
+      throw invalid();
+    if (body.groupBy !== undefined && body.sum === undefined) throw invalid();
+    return {
+      view: body.view ?? null,
+      filter: filterOf(body.filter),
+      sum: body.sum === undefined ? null : columnKey(body.sum),
+      groupBy: body.groupBy === undefined ? null : columnKey(body.groupBy),
+      ...(body.ranges === true ? { ranges: true } : {}),
+    };
+  },
+  add(body) {
+    closed(body, ["rows", "dryRun"], ["rows"]);
+    return {
+      dryRun: optionalBoolean(body.dryRun),
+      rows: rowsOf(body.rows, (row) => {
+        closed(row, ["cells", "position"], ["cells"]);
+        if (
+          row.position !== undefined &&
+          (typeof row.position !== "string" || row.position.length > 64)
+        )
+          throw invalid();
+        return row.position === undefined
+          ? { cells: cellsOf(row.cells) }
+          : { cells: cellsOf(row.cells), position: row.position };
+      }),
+    };
+  },
+  change(body) {
+    closed(body, ["rows", "dryRun"], ["rows"]);
+    const rows = rowsOf(body.rows, (row) => {
+      closed(row, ["rowId", "version", "cells"], ["rowId", "version", "cells"]);
+      return {
+        rowId: rowId(row.rowId),
+        version: version(row.version),
+        cells: cellsOf(row.cells),
+      };
+    });
+    if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw invalid();
+    return { dryRun: optionalBoolean(body.dryRun), rows };
+  },
+  remove(body) {
+    closed(body, ["rows", "dryRun"], ["rows"]);
+    const rows = rowsOf(body.rows, (row) => {
+      closed(row, ["rowId", "version"], ["rowId"]);
+      return {
+        rowId: rowId(row.rowId),
+        ...(row.version === undefined ? {} : { version: version(row.version) }),
+      };
+    });
+    if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw invalid();
+    return { dryRun: optionalBoolean(body.dryRun), rows };
+  },
+});
+
+/**
+ * One rows route. `run({ actor, tableId, body, query, key, tableRows })`
+ * returns `{ status, body }`.
+ */
+function rowsRoute({ unsafe, body, keyed = false }, run) {
+  return async ({
+    req,
+    res,
+    params = {},
+    dependencies,
+    bodyLimit,
+    requestId,
+    logger,
+  }) => {
+    const held = [];
+    const release = () => {
+      for (const done of held.splice(0)) {
+        try {
+          done();
+        } catch {
+          // A slot's release never fails a response.
+        }
+      }
+    };
+    res.once?.("close", release);
+    try {
+      const tableRows = dependencies?.tableRows;
+      if (
+        ADAPTER_METHODS.some(
+          (name) => typeof tableRows?.[name] !== "function",
+        ) ||
+        (body && !Number.isSafeInteger(bodyLimit))
+      )
+        throw unavailable();
+      const fullCheck = () =>
+        rowsActor({ req, res, dependencies, requestId, held, unsafe });
+      // DG-584: a browser session is checked in the service's transaction;
+      // the full check in a transaction of its own runs first otherwise.
+      const deferred = deferredSession({ req, dependencies, unsafe });
+      let actor = deferred ? deferred.credential : await fullCheck();
+      let result;
+      try {
+        let parsed = null;
+        try {
+          const tableId = params.tableId;
+          if (!UUID.test(tableId ?? "")) throw invalid();
+          const query = unsafe
+            ? (parseQuery(req.url, {}), null)
+            : pageQuery(req.url);
+          const key = optionalKey(req, keyed ? "optional" : "forbidden");
+          if (singleHeader(req, "if-match") !== undefined) throw invalid();
+          let input;
+          if (body) {
+            requireJsonContentType(req);
+            input = BODIES[body](await readJsonBody(req, bodyLimit));
+          }
+          parsed = { tableId, body: input, query, key };
+          result = await run({ actor, ...parsed, tableRows });
+        } catch (error) {
+          // A deferred session the service did not accept: the full check
+          // answers first, so the request gets the answer it got before
+          // (its refusal, else this error). Stale evidence or a due idle
+          // extension (`full-check`) answered nothing: the service runs
+          // again for the fully checked person.
+          if (!deferred || deferred.outcome() === "authenticated") throw error;
+          actor = await fullCheck();
+          if (parsed === null || deferred.outcome() !== "full-check")
+            throw error;
+          result = await run({ actor, ...parsed, tableRows });
+        }
+        const input = parsed.body;
+        if (unsafe && logger && input?.dryRun !== true)
+          logSafely(logger, {
+            event: "command-audited",
+            requestId,
+            auditRequestId: randomUUID(),
+          });
+      } catch (error) {
+        const mapped =
+          error instanceof TransportError ? error : tableRowsError(error);
+        if (
+          publicError(mapped).status === 401 &&
+          actor.credential !== "api-key"
+        )
+          res.setHeader("Set-Cookie", clearedSessionCookies());
+        if (mapped.status === 401 && actor.credential === "api-key")
+          res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+        throw mapped;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      json(req, res, result.status, result.body);
+    } catch (error) {
+      if (error instanceof DetailedError) {
+        res.setHeader("Cache-Control", "no-store");
+        json(req, res, error.status, {
+          error: error.message,
+          code: error.code,
+          requestId,
+          ...error.details,
+        });
+        return;
+      }
+      throw error;
+    } finally {
+      if (res.writableEnded) release();
+    }
+  };
+}
+
+const ROWS = "/api/v1/tables/{tableId}/rows";
+
+/** DG-584 fragment; mounted through `routes/index.mjs`. */
+export const tableRowRoutes = defineRoutes([
+  {
+    name: "table-rows-list",
+    method: "GET",
+    path: ROWS,
+    handler: rowsRoute({}, async ({ actor, tableId, query, tableRows }) => ({
+      status: 200,
+      body: await tableRows.list({
+        actor,
+        documentId: tableId,
+        view: query.view ?? null,
+        filter: query.filter ?? null,
+        sort: query.sort ?? null,
+        after: query.after ?? null,
+        limit: query.limit,
+      }),
+    })),
+  },
+  {
+    name: "table-rows-query",
+    method: "POST",
+    path: `${ROWS}/query`,
+    maxBodyBytes: QUERY_BODY_BYTES,
+    // A read: no state changes, but a POST body, so it carries the
+    // command's Origin and CSRF checks as every POST does.
+    handler: rowsRoute(
+      { unsafe: true, body: "query" },
+      async ({ actor, tableId, body, tableRows }) => ({
+        status: 200,
+        body: await tableRows.query({ actor, documentId: tableId, ...body }),
+      }),
+    ),
+  },
+  {
+    name: "table-rows-add",
+    method: "POST",
+    path: ROWS,
+    maxBodyBytes: ROWS_BODY_BYTES,
+    handler: rowsRoute(
+      { unsafe: true, body: "add", keyed: true },
+      async ({ actor, tableId, body, key, tableRows }) => ({
+        status: body.dryRun ? 200 : 201,
+        body: await tableRows.add({
+          actor,
+          documentId: tableId,
+          rows: body.rows,
+          dryRun: body.dryRun,
+          idempotencyKey: key ?? null,
+        }),
+      }),
+    ),
+  },
+  {
+    name: "table-rows-change",
+    method: "PATCH",
+    path: ROWS,
+    maxBodyBytes: ROWS_BODY_BYTES,
+    handler: rowsRoute(
+      { unsafe: true, body: "change" },
+      async ({ actor, tableId, body, tableRows }) => ({
+        status: 200,
+        body: await tableRows.change({
+          actor,
+          documentId: tableId,
+          rows: body.rows,
+          dryRun: body.dryRun,
+        }),
+      }),
+    ),
+  },
+  {
+    name: "table-rows-delete",
+    method: "DELETE",
+    path: ROWS,
+    maxBodyBytes: QUERY_BODY_BYTES,
+    deleteBody: true,
+    handler: rowsRoute(
+      { unsafe: true, body: "remove" },
+      async ({ actor, tableId, body, tableRows }) => ({
+        status: 200,
+        body: await tableRows.remove({
+          actor,
+          documentId: tableId,
+          rows: body.rows,
+          dryRun: body.dryRun,
+        }),
+      }),
+    ),
+  },
+]);

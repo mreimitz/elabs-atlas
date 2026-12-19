@@ -29,6 +29,11 @@
  *   limits, its IDs never reused across the board's revisions);
  *   `chart` (DG-554) is a chart's YAML source, checked on every save by
  *   src/spec/chart-source.mjs `loadChart` (its capacity limits included);
+ *   `table` (DG-584) is a table's definition, YAML (`table: 1`), checked on
+ *   every save by src/spec/table-source.mjs `loadTable` and, against the
+ *   head it replaces, by content-compatibility.mjs `tableKeyChanges` (a
+ *   column's key never changes); its rows live in the row store, never in a
+ *   revision;
  *   `design-package` (DG-547) is a theme package's small YAML (its name,
  *   label, version, theme and member designs), checked by
  *   server/managed/design-packages.mjs `validatePackage`.
@@ -51,8 +56,8 @@
  *   only the server's own create links the object (a brand template,
  *   `story-template`, is the other `none` kind). The generic create
  *   refuses every `none` kind but a whiteboard (DG-533: a board carries no
- *   pins and is created by the generic create) and a chart (DG-554, the
- *   same), and the story kind by its format (it
+ *   pins and is created by the generic create), a chart (DG-554, the
+ *   same) and a table (DG-584, the same), and the story kind by its format (it
  *   follows its references, DG-288): a story is created only by
  *   content-services `createStory` (DG-227: POST /api/v1/stories and the
  *   MCP `story` (verb create)), a brand template by DG-222's create.
@@ -69,7 +74,8 @@
  *   DG-533: as `yaml`, read with the whiteboard read budget
  *   (safe-yaml.mjs `WHITEBOARD_READ_BUDGET`), so a board at its object
  *   limit still compares structurally; `chart`, DG-554: the same for a
- *   chart at its row limit).
+ *   chart at its row limit; `table`, DG-584: the same for a definition at
+ *   its column and option limits).
  * - `exportRoot` and `exportExtension`: the top-level directory and the file
  *   extension of an exported file of the kind (operator export and backup).
  * - `proposalSlots`: the area slots offered to a proposal of a new
@@ -519,6 +525,35 @@ const ENTRIES = [
     proposalSlots: ["design-themes"],
     refusedSlots: DESIGN_HOME("design-themes"),
     refusedOwnSlots: [...DESIGN_ROOT_ONLY, ...PROJECTS_TOP],
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-584 (RS-45 contract §2, §3.1): a table's definition, one YAML source
+    // of its columns, views and colour rules (src/spec/table-source.mjs,
+    // docs/table-format.md). Its rows are not in it: they live in the row
+    // store, and a save of the definition never touches them. It carries no
+    // pins and cannot be pinned yet (a chart or document naming a table is a
+    // later item). `maxBytes`: a definition at its limits (200 columns, 50
+    // views, 200 options a choice) stays well below it. It goes where a chart
+    // goes: anywhere but the Catalog area. Owned tables (a parent document or
+    // a workbook) need the parent migration of the contract, §4.1, and are
+    // not admitted yet.
+    id: "table",
+    mediaType: "application/yaml",
+    maxBytes: 1000000,
+    format: "table",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "table",
+    exportRoot: "tables",
+    exportExtension: ".yaml",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: CATALOG_ONLY,
+    refusedOwnSlots: PROJECTS_TOP,
     fragments: null,
     flatten: null,
   },

@@ -556,7 +556,8 @@ export function createFactsLoader(config) {
       // DG-337: the tree's access shape of this policy epoch, cached across
       // requests (`role-map-cache.mjs`), answers this transaction's
       // ancestry and area walks; a tenant past the cache's `maxFolders`, or a
-      // write transaction, walks as before.
+      // write transaction that has written (DG-584: one that has not uses
+      // the cache, `accessTree`), walks as before.
       if (
         settings.treeCache &&
         settings.sharedReads &&

@@ -1,7 +1,10 @@
 import {
   recheckInvitation,
   recheckSession,
+  rememberedValidSession,
+  resolveCredential,
   sessionAccess,
+  takeCheckedSession,
 } from "./identity.mjs";
 import { IdentityError } from "./identity-errors.mjs";
 import { rememberSubjectRow } from "./repositories/identity.mjs";
@@ -281,6 +284,53 @@ export function recheckCredential(tx, actor, now) {
  * gate. The subject read is charged to the read budget; the session or key
  * row read is not.
  */
+// DG-584: the budgeted read models a deferred session check opened in this
+// transaction (combinedSessionRead), taken once by its recheck, so the
+// person's row it read is charged to the one budget the recheck returns.
+const openedReads = new WeakMap();
+function budgetedReads(tx, settings) {
+  const opened = openedReads.get(tx);
+  if (opened) {
+    openedReads.delete(tx);
+    return opened;
+  }
+  return tx.readModels.withMetadataBudget({
+    maxBytes: settings.readBudget.metadataBytes,
+  });
+}
+/**
+ * DG-584: a deferred session check's second read (resolveCredential's
+ * `withSession`): the session row again, the person's subject row as the
+ * policy facts read it and as `subjects.get` reads it, in one statement
+ * (read models getWithSession, DG-337), the subject row remembered for
+ * `tx.subjects.get` while the transaction has not written. Null when the
+ * read models cannot answer it (the check then reads the person itself).
+ */
+async function combinedSessionRead(tx, settings, session, now) {
+  const reads = budgetedReads(tx, settings);
+  openedReads.set(tx, reads);
+  if (typeof reads.subjects?.getWithSession !== "function") return null;
+  const found = await reads.subjects.getWithSession({
+    tenantId: settings.tenantId,
+    id: session.subjectId,
+    sessionId: session.id,
+    version: String(session.version),
+    now,
+  });
+  if (!found) return null;
+  const at = found.generation;
+  if (
+    found.identitySubject?.id === session.subjectId &&
+    at !== undefined &&
+    writeGeneration(tx) === at
+  )
+    rememberSubjectRow(
+      tx,
+      found.identitySubject,
+      () => writeGeneration(tx) === at,
+    );
+  return found;
+}
 export async function recheckServiceSession(tx, actor, settings, now, effect) {
   if (actor?.tenantId !== settings.tenantId)
     throw new StoreError("authentication-required");
@@ -296,21 +346,34 @@ export async function recheckServiceSession(tx, actor, settings, now, effect) {
       },
     };
   }
-  const reads = tx.readModels.withMetadataBudget({
-    maxBytes: settings.readBudget.metadataBytes,
-  });
+  const reads = budgetedReads(tx, settings);
   // DG-337: a browser session's row and its subject are read in one
   // statement (`subjects.getWithSession`); identity.recheckSession checks
   // both exactly as before, in the same order, and the subject is decided
   // and charged only when it asks for it.
   let combined = null,
     folded = null;
-  const sessions =
-    actor?.credential === undefined &&
-    typeof tx.sessions?.getValid === "function" &&
-    typeof reads.subjects?.getWithSession === "function" &&
-    typeof actor?.id === "string" &&
-    UUID.test(actor.id)
+  // DG-584: the session and subject rows the request's own session check
+  // read in this transaction (identity.mjs resolveCredential), taken once;
+  // recheckSession checks them again here, at this recheck's time.
+  const checked = takeCheckedSession(tx, actor);
+  if (checked?.found?.session) combined = folded = checked.found;
+  const sessions = checked
+    ? {
+        ...tx.sessions,
+        async getValid(args) {
+          const known = rememberedValidSession(checked.session, args);
+          if (known) return known;
+          combined = null;
+          folded = null;
+          return tx.sessions.getValid(args);
+        },
+      }
+    : actor?.credential === undefined &&
+        typeof tx.sessions?.getValid === "function" &&
+        typeof reads.subjects?.getWithSession === "function" &&
+        typeof actor?.id === "string" &&
+        UUID.test(actor.id)
       ? {
           ...tx.sessions,
           async getValid(args) {
@@ -380,6 +443,11 @@ export async function recheckServiceSession(tx, actor, settings, now, effect) {
         subjects: {
           ...tx.subjects,
           get: (id) => {
+            if (checked?.subject && !checked.found && id === actor.id) {
+              const known = checked.subject;
+              checked.subject = null;
+              return known;
+            }
             const found = combined;
             combined = null;
             if (found?.session && id === actor.id) return found.subject();
@@ -562,11 +630,22 @@ export function createServiceContext({
     administratorGroupConfigured: administrators.groupConfigured,
     // Every service authenticates through here; a write transaction (or an
     // explicit { effect: "mutation" }) is refused during outage grace.
-    async authenticate(tx, actor, { effect } = {}) {
+    // DG-584: `deferred: true` (the table rows services) first checks a
+    // browser request's deferred session in this transaction
+    // (identity.mjs resolveCredential) and answers its actor as `actor`;
+    // without it such a credential is refused like any unknown one.
+    async authenticate(tx, actor, { effect, deferred = false } = {}) {
+      const checked = deferred
+        ? await resolveCredential(tx, actor, {
+            withSession: (session, at) =>
+              combinedSessionRead(tx, settings, session, at),
+          })
+        : actor;
       const now = clock();
       return {
         now,
-        ...(await recheckServiceSession(tx, actor, settings, now, effect)),
+        ...(await recheckServiceSession(tx, checked, settings, now, effect)),
+        ...(deferred ? { actor: checked } : {}),
       };
     },
     async refresh(tx, actor, state, { effect } = {}) {
@@ -641,7 +720,7 @@ export function createServiceContext({
      * epoch and the actor's evidence. `facts` is a facts load of this
      * request for `actor` (its subject and any administrator evidence). A
      * folder missing from the map, or null for the whole tree (a tenant
-     * past the cache's folders, a transaction that has written), is
+     * past the cache's folders, a write transaction that has written), is
      * decided by its own load as before.
      */
     async roleMap(tx, actor, now, facts) {

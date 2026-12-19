@@ -1,0 +1,273 @@
+// DG-584: the pure parts of the row store (server/managed/table-rows.mjs): the type check of a
+// cell, fractional positions and the operator's limits. The SQL runs in
+// scripts/integration/managed-table-rows.test.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+// One namespace, read at call time: a reverted module that lacks a function
+// fails the test that calls it instead of failing the whole file's import.
+import * as tableRows from "../../server/managed/table-rows.mjs";
+import {
+  loadManagedConfig,
+  ManagedConfigError,
+} from "../../server/managed/config.mjs";
+
+const bad = (v) => ({ v, bad: true });
+
+test("a cell that fits its column is stored typed; one that does not is kept and marked", () => {
+  const number = { key: "n", type: "number" };
+  assert.equal(tableRows.fitCell(number, 12), 12);
+  assert.equal(tableRows.fitCell(number, " 12.5 "), 12.5);
+  assert.deepEqual(tableRows.fitCell(number, "about 12"), bad("about 12"));
+  assert.deepEqual(tableRows.fitCell(number, true), bad(true));
+  const date = { key: "d", type: "date" };
+  assert.equal(tableRows.fitCell(date, "2024-02-29"), "2024-02-29");
+  assert.deepEqual(tableRows.fitCell(date, "2023-02-29"), bad("2023-02-29"));
+  assert.deepEqual(tableRows.fitCell(date, "next week"), bad("next week"));
+  assert.equal(tableRows.fitCell({ type: "check" }, false), false);
+  assert.deepEqual(tableRows.fitCell({ type: "check" }, "yes"), bad("yes"));
+  const choice = { type: "choice", options: ["Open", "Won"] };
+  assert.equal(tableRows.fitCell(choice, "Won"), "Won");
+  assert.deepEqual(tableRows.fitCell(choice, "Lost"), bad("Lost"));
+  assert.deepEqual(tableRows.fitCell({ type: "person" }, "Ann"), bad("Ann"));
+  assert.equal(tableRows.fitCell({ type: "text" }, 7), "7");
+  // Empty leaves the cell; a marked value sent back is checked again.
+  assert.equal(tableRows.fitCell(number, ""), undefined);
+  assert.equal(tableRows.fitCell(number, null), undefined);
+  assert.equal(tableRows.fitCell(number, bad("3")), 3);
+  assert.throws(() => tableRows.fitCell(number, { v: 1 }), {
+    code: "invalid-input",
+  });
+  assert.throws(() => tableRows.fitCell(number, Number.NaN), {
+    code: "invalid-input",
+  });
+  assert.throws(
+    () =>
+      tableRows.fitCell(
+        { type: "text" },
+        "x".repeat(tableRows.TABLE_LIMIT_DEFAULTS.charactersPerCell + 1),
+      ),
+    (error) =>
+      error instanceof tableRows.TableRowsError &&
+      error.code === "capacity-exceeded" &&
+      error.details.limit === "charactersPerCell",
+  );
+});
+
+test("cells are checked against the columns; an unknown key is refused", () => {
+  const columns = [
+    { key: "Name", type: "text" },
+    { key: "Amount", type: "number" },
+  ];
+  assert.deepEqual(
+    tableRows.prepareCells(columns, { Name: "a", Amount: "about 12" }),
+    {
+      set: { Name: "a", Amount: bad("about 12") },
+      clear: [],
+      marked: 1,
+    },
+  );
+  assert.deepEqual(tableRows.prepareCells(columns, { Name: "" }), {
+    set: {},
+    clear: ["Name"],
+    marked: 0,
+  });
+  assert.throws(() => tableRows.prepareCells(columns, { Other: 1 }), {
+    code: "unknown-column",
+  });
+  assert.throws(
+    () => tableRows.prepareCells([{ key: "1bad", type: "text" }], {}),
+    {
+      code: "invalid-input",
+    },
+  );
+});
+
+test("a position between two others is exact, so a row moves with one write", () => {
+  assert.equal(tableRows.positionBetween(null, null), "1");
+  assert.equal(tableRows.positionBetween("1", "2"), "1.5");
+  assert.equal(tableRows.positionBetween("1", "1.1"), "1.05");
+  assert.equal(tableRows.positionBetween(null, "0.5"), "-0.5");
+  assert.equal(tableRows.positionBetween("3", null), "4");
+  let low = "1";
+  const high = "2";
+  for (let i = 0; i < 200; i++) {
+    const mid = tableRows.positionBetween(low, high);
+    assert.ok(mid.length < 220);
+    assert.notEqual(mid, low);
+    low = mid;
+  }
+  assert.throws(() => tableRows.positionBetween("2", "1"), {
+    code: "invalid-input",
+  });
+  assert.throws(() => tableRows.positionBetween("1e3", null), {
+    code: "invalid-input",
+  });
+});
+
+test("the limits are operator settings; a malformed one never lifts a limit", () => {
+  assert.deepEqual(tableRows.tableLimits({}), tableRows.TABLE_LIMIT_DEFAULTS);
+  assert.deepEqual(
+    tableRows.tableLimits({ ATLAS_TABLE_ROWS_PER_TABLE: "500" }),
+    {
+      ...tableRows.TABLE_LIMIT_DEFAULTS,
+      rowsPerTable: 500,
+    },
+  );
+  assert.equal(tableRows.TABLE_LIMIT_DEFAULTS.rowsPerTable, 1_000_000);
+  assert.equal(tableRows.TABLE_LIMIT_DEFAULTS.bytesPerTable, 1_000_000_000);
+  assert.equal(tableRows.TABLE_LIMIT_DEFAULTS.bytesPerRow, 32 * 1024);
+  assert.equal(tableRows.TABLE_LIMIT_DEFAULTS.rowsPerWorkspace, 10_000_000);
+  for (const value of ["0", "-1", "1e9", "lots"])
+    assert.throws(() =>
+      tableRows.tableLimits({ ATLAS_TABLE_BYTES_PER_ROW: value }),
+    );
+});
+
+// The server's start reads the same settings (config.mjs, tableLimitsFrom):
+// none set leaves the row store's defaults, each is accepted on its own, and
+// a value that is not a positive whole number stops the start, naming it.
+test("ATLAS_TABLE_*: the start takes each limit and refuses a malformed one with ManagedConfigError", () => {
+  const limitsOf = (env) => loadManagedConfig(env).services.tableLimits;
+  assert.equal(limitsOf({}), undefined);
+  assert.equal(limitsOf({ ATLAS_TABLE_ROWS_PER_TABLE: "" }), undefined);
+  const settings = Object.entries(tableRows.TABLE_LIMIT_SETTINGS);
+  assert.equal(settings.length, 5);
+  for (const [name, variable] of settings) {
+    assert.deepEqual(limitsOf({ [variable]: "7" }), {
+      ...tableRows.TABLE_LIMIT_DEFAULTS,
+      [name]: 7,
+    });
+    assert.ok(Object.isFrozen(limitsOf({ [variable]: "7" })));
+    for (const value of [
+      "lots",
+      "0",
+      "-1",
+      "1.5",
+      "1e9",
+      " 7",
+      "07",
+      // Above the largest whole number a limit can hold.
+      "9007199254740993",
+      "99999999999999999",
+    ])
+      assert.throws(
+        () => limitsOf({ ATLAS_TABLE_ROWS_PER_TABLE: "9", [variable]: value }),
+        (error) =>
+          error instanceof ManagedConfigError &&
+          error.setting === variable &&
+          error.message.startsWith(`${variable} must be a positive whole`),
+        `${variable}=${value}`,
+      );
+  }
+});
+
+test("about 500 inserts into one gap exhaust it: position-exhausted, never a malformed position", () => {
+  let low = "1";
+  let n = 0;
+  let caught = null;
+  try {
+    for (; n < 2000; n++) low = tableRows.positionBetween(low, "2");
+  } catch (error) {
+    caught = error;
+  }
+  assert.ok(caught instanceof tableRows.TableRowsError);
+  assert.equal(caught.code, "position-exhausted");
+  assert.ok(n >= 400 && n <= 600, String(n));
+  // The last position given still reads as a position.
+  assert.equal(typeof tableRows.positionBetween(null, low), "string");
+});
+
+test("a lock wait, a statement timeout, a deadlock or a serialization failure asks the caller to retry", async () => {
+  for (const sqlstate of ["55P03", "57014", "40P01", "40001"]) {
+    const cause = Object.assign(new Error("db"), { code: sqlstate });
+    const db = { query: async () => Promise.reject(cause) };
+    await assert.rejects(tableRows.runStatement(db, "SELECT 1"), (error) => {
+      assert.ok(error instanceof tableRows.TableRowsError);
+      assert.equal(error.code, "transaction-retry-required");
+      assert.equal(error.details.sqlstate, sqlstate);
+      assert.equal(error.cause, cause);
+      return true;
+    });
+  }
+  // Any other database error is the caller's to see as it is.
+  const other = Object.assign(new Error("db"), { code: "23505" });
+  await assert.rejects(
+    tableRows.runStatement(
+      { query: async () => Promise.reject(other) },
+      "SELECT 1",
+    ),
+    (error) => error === other,
+  );
+  // A read maps it too, as every write does.
+  const timeout = Object.assign(new Error("db"), { code: "55P03" });
+  await assert.rejects(
+    tableRows.readPage(
+      { query: async () => Promise.reject(timeout) },
+      {
+        storeId: "00000000-0000-4000-8000-000000000001",
+        columns: [{ key: "Name", type: "text" }],
+      },
+    ),
+    (error) => error.code === "transaction-retry-required",
+  );
+});
+
+test("a write whose statement hits a serialization failure asks the caller to retry", async () => {
+  const cause = Object.assign(new Error("db"), { code: "40001" });
+  let sent = 0;
+  const db = {
+    query: async () => {
+      sent++;
+      throw cause;
+    },
+  };
+  await assert.rejects(
+    tableRows.addRows(db, {
+      storeId: "00000000-0000-4000-8000-000000000001",
+      guard: {
+        actorId: "00000000-0000-4000-8000-000000000002",
+        epoch: 1,
+        credential: {
+          kind: "session",
+          id: "00000000-0000-4000-8000-000000000003",
+          version: 1,
+        },
+      },
+      columns: [{ key: "Name", type: "text" }],
+      via: "browser",
+      rows: [{ cells: { Name: "x" } }],
+    }),
+    (error) => {
+      assert.ok(error instanceof tableRows.TableRowsError);
+      assert.equal(error.code, "transaction-retry-required");
+      assert.equal(error.details.sqlstate, "40001");
+      assert.equal(error.cause, cause);
+      return true;
+    },
+  );
+  // One statement, sent once: the retry is the caller's.
+  assert.equal(sent, 1);
+});
+
+test("a whole-table read whose settings did not hold (a bare connection outside a transaction) is refused", async () => {
+  const seen = [];
+  const bare = {
+    query: async (text) => {
+      seen.push(text);
+      return /set_config/.test(text)
+        ? { rows: [{}] }
+        : {
+            rows: [{ change_seq: 1, marked: 0, settings_on: false, id: null }],
+          };
+    },
+  };
+  await assert.rejects(
+    tableRows.readPage(bare, {
+      storeId: "00000000-0000-4000-8000-000000000001",
+      columns: [{ key: "Name", type: "text" }],
+      sort: { key: "Name" },
+    }),
+    (error) => error.code === "invalid-input",
+  );
+  assert.match(seen[0], /set_config\('enable_nestloop','off',true\)/);
+});

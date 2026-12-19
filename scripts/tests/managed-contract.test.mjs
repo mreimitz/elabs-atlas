@@ -109,6 +109,7 @@ import {
 import { DOCUMENT_ANCHOR_LIMITS } from "../../server/managed/comment-anchors-document.mjs";
 import { anchorKinds } from "../../server/managed/comment-anchors.mjs";
 import "../../server/managed/comment-anchors-whiteboard.mjs";
+import "../../server/managed/comment-anchors-table.mjs";
 
 const contract = JSON.parse(
   await readFile(
@@ -269,12 +270,21 @@ test("managed OpenAPI references, operation IDs and path identities are complete
  * (DG-542, owner decision 2026-12-05), and a design draft's preview pictures (DG-552 V4,
  * owner decision 2026-12-18). No pattern or prefix.
  */
+const TABLE_ROW_OPERATIONS = Object.freeze([
+  "listTableRows",
+  "queryTableRows",
+  "addTableRows",
+  "changeTableRows",
+  "deleteTableRows",
+]);
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   "getStoryRenderImage",
   "getChartRenderImage",
   "getWhiteboardExport",
   "getDesignDraftPicture",
   "getDesignDraftPdf",
+  // DG-584: the rows API of a table (contract section 6.2).
+  ...TABLE_ROW_OPERATIONS,
 ]);
 
 /**
@@ -618,6 +628,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !SUGGESTION_ROUTES[route] &&
       !HISTORY_ROUTES[route] &&
       !LOCK_ROUTES[route] &&
+      !TABLE_ROW_ROUTES[route] &&
       !PROJECT_ROUTES[route] &&
       !PRODUCT_ROUTES[route] &&
       !SHARED_ARRANGEMENT_ROUTES[route] &&
@@ -2489,6 +2500,73 @@ test("DG-260/261/262 project operations: mounted, closed shapes and precondition
   );
 });
 
+// DG-584: the rows API of a table (RS-45 contract, section 6.2).
+const TABLE_ROW_ROUTES = {
+  "GET /api/v1/tables/{tableId}/rows": "table-rows-list",
+  "POST /api/v1/tables/{tableId}/rows/query": "table-rows-query",
+  "POST /api/v1/tables/{tableId}/rows": "table-rows-add",
+  "PATCH /api/v1/tables/{tableId}/rows": "table-rows-change",
+  "DELETE /api/v1/tables/{tableId}/rows": "table-rows-delete",
+};
+
+test("DG-584 rows API: mounted, session or one API key, decided actions, the rows refusals", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const rowOps = operations.filter((op) =>
+    op.path.startsWith("/api/v1/tables/"),
+  );
+  assert.deepEqual(
+    rowOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(TABLE_ROW_ROUTES).sort(),
+  );
+  for (const op of rowOps) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, TABLE_ROW_ROUTES[key], key);
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-584", key);
+    assert.deepEqual(
+      op.security,
+      [{ managedSession: [] }, { personalApiKey: [] }],
+      key,
+    );
+    assert.equal(
+      op["x-authorization-action"],
+      op.method === "get" || op.operationId === "queryTableRows"
+        ? "document.read"
+        : "table.rows.write",
+      key,
+    );
+    for (const code of [400, 401, 403, 404, 429, 500, 503])
+      assert.ok(op.responses[code], `${key}: ${code}`);
+    const refs = (op.parameters ?? []).map((p) => p.$ref).filter(Boolean);
+    if (op.method !== "get")
+      for (const name of ["Csrf", "Origin"])
+        assert.ok(refs.includes(`#/components/parameters/${name}`), key);
+  }
+  assert.ok(POLICY_ACTIONS.includes("table.rows.write"));
+  assert.ok(actions["table.rows.write"]);
+  assert.ok(schemas.Capabilities.properties["table.rows.write"]);
+  for (const name of ["rows", "limit", "max", "key"])
+    assert.ok(schemas.Error.properties[name], name);
+  for (const code of ["cell-changed", "unknown-column"])
+    assert.ok(schemas.Error.properties.code.description.includes(code), code);
+  // DG-584 (MCP slice): the table facade carries every rows operation; no
+  // planned exclusion is left for them.
+  const mcp = contract["x-managed-mcp"];
+  assert.equal(
+    mcp.exclusions.planned.some((entry) => entry.family === "table-rows"),
+    false,
+  );
+  const tableTool = mcp.tools.find((tool) => tool.name === "table");
+  assert.equal(tableTool.group, "tables");
+  assert.ok(mcp.facades.offered.includes("table"));
+  for (const op of rowOps)
+    assert.ok(tableTool.operations.includes(op.operationId), op.operationId);
+});
+
 const LOCK_ROUTES = {
   "GET /api/v1/documents/{documentId}/lock": "document-lock-read",
   "POST /api/v1/documents/{documentId}/lock": "document-lock-acquire",
@@ -3129,7 +3207,10 @@ test("personal API keys: the contract is exactly the mounted routes, models and 
   );
   for (const operationId of PERSONAL_API_KEY_OPERATIONS) {
     const op = operations.find((item) => item.operationId === operationId);
-    assert.equal(op.method, "get", operationId);
+    // DG-584: the rows API's commands also take a key (acting as its
+    // person); every other key operation is a read.
+    if (!TABLE_ROW_OPERATIONS.includes(operationId))
+      assert.equal(op.method, "get", operationId);
     assert.ok(op.responses[401], operationId);
     assert.ok(op.responses[429], operationId);
   }
@@ -3245,6 +3326,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     stories: { contract() {}, manifest() {}, createStory() {} },
     // DG-319: the tag tools need the tag adapter.
     tags: stub,
+    // DG-584: the table tool needs the row services.
+    tableRows: { list() {}, query() {}, add() {}, change() {}, remove() {} },
     // DG-165: the document_block_* tools need the block adapter.
     blocks: stub,
     // DG-388 milestone 5: file_import and file_import_status need the import jobs.
@@ -3409,6 +3492,8 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     "whiteboard",
     // DG-554: the chart facade (group charts).
     "chart",
+    // DG-584: the table facade (group tables).
+    "table",
   ]);
   // DG-227 folded the six story tools into the story facade: the major bump to 4.
   // DG-596 refuses chart formulas in the old chart language: the major bump to 5.
@@ -4386,6 +4471,8 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
     "chart",
     // DG-547: the theme package, which the generic create never makes.
     "design-package",
+    // DG-584: the table, which the generic create makes (its own branch, in a folder).
+    "table",
   ];
   assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"image"'));
   assert.ok(
@@ -4487,8 +4574,17 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
   // then (DG-533) the whiteboard: exact YAML, schema version 1, no dependency selections,
   // then (DG-554) the chart: the same, at most the chart format's 1,000,000 bytes.
   const branches = schemas.CreateDocument.oneOf;
-  // Last (DG-574) the chart made in a document, story or whiteboard.
-  assert.equal(branches.length, 6);
+  // Then (DG-574) the chart made in a document, story or whiteboard; (DG-584) the table, in a
+  // folder only, exact YAML at most 1,000,000 bytes, schema version 1, no dependency selections.
+  assert.equal(branches.length, 7);
+  const table = branches.find(
+    (branch) => branch.properties.kind.const === "table",
+  );
+  assert.ok(table);
+  assert.equal(table.properties.yaml.maxLength, 1_000_000);
+  assert.ok(table.required.includes("folderId"));
+  assert.equal(table.additionalProperties, false);
+  assert.equal(schemas.CreateCopy.properties.rows.enum.join(), "with,empty");
   const chart = branches[4];
   assert.equal(chart.properties.kind.const, "chart");
   assert.equal(chart.properties.yaml.maxLength, 1000000);
@@ -6588,6 +6684,7 @@ test("DG-504: the optional Idempotency-Key is declared on exactly the emails, th
     .map((op) => op.operationId)
     .sort();
   assert.deepEqual(optional, [
+    "addTableRows",
     "createCommentThread",
     "createDocument",
     "createFolder",

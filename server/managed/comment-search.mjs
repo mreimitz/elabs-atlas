@@ -191,9 +191,9 @@ export function commentWords(query) {
   ].slice(0, MAX_WORDS);
 }
 
-/** The anchor's id inside its document: an element, an entry or a block. */
+/** The anchor's id inside its document: an element, an entry, a block or a table row (DG-584). */
 const anchorId = (anchor) => {
-  const id = anchor.elementId ?? anchor.key ?? anchor.blockId;
+  const id = anchor.elementId ?? anchor.key ?? anchor.blockId ?? anchor.rowId;
   return typeof id === "string" && id.length > 0 && id.length <= 512
     ? id
     : null;
@@ -202,9 +202,9 @@ const anchorId = (anchor) => {
 /**
  * DG-486: the part a thread is anchored to, as the caller sees it (the
  * reader copy for a reader of the publication): its anchor kind, its id
- * inside the document (an element, a catalog entry or a block; null for an
- * area or a story step) and its label (null when the thread stored none or
- * an empty one). `null` without an anchor.
+ * inside the document (an element, a catalog entry, a block or a table row;
+ * null for an area, a story step or a place on a whiteboard) and its label
+ * (null when the thread stored none or an empty one). `null` without an anchor.
  */
 export function commentPart(anchor, label) {
   if (!anchor || typeof anchor.kind !== "string") return null;

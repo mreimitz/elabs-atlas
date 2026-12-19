@@ -10,6 +10,11 @@ import { roleMapsFor } from "./service-context.mjs";
 import { createHistoryServices } from "./history-services.mjs";
 import { createFolderServices } from "./folder-services.mjs";
 import { createContentServices } from "./content-services.mjs";
+import {
+  copyRows,
+  createStore as createTableStore,
+  TableRowsError,
+} from "./table-rows.mjs";
 import { createDeletionServices } from "./deletion-services.mjs";
 import { createReviewServices } from "./review-services.mjs";
 import { createMoveServices } from "./move-services.mjs";
@@ -96,6 +101,8 @@ import { recordDatabaseTelemetry } from "./db-telemetry.mjs";
 import { recordRestoreTestStatus } from "./restore-test-status.mjs";
 import { announceRelease as announceReleaseOnce } from "./release-announcement.mjs";
 import { locksAdapter } from "./routes/locks.mjs";
+import { tableRowsAdapter } from "./routes/table-rows.mjs";
+import { createTableRowServices } from "./table-row-services.mjs";
 // Also registers the DG-204 `editing.lock` revision hook.
 import { createLockServices } from "./lock-services.mjs";
 import { exportRecordsAdapter } from "./routes/export-records.mjs";
@@ -337,6 +344,11 @@ export function identityAdapter(identity, config) {
     // Exact Origin + session-bound CSRF for every mounted unsafe route,
     // checked inside the authentication transaction (DG-342).
     authenticateUnsafe: (input) => identity.authenticateUnsafe(input),
+    // DG-584: the session check a service runs in its own transaction
+    // (routes/table-rows.mjs); absent where the identity has none.
+    ...(typeof identity.deferSession === "function"
+      ? { deferSession: (input) => identity.deferSession(input) }
+      : {}),
     // The same check alone, in its own transaction (operations gateway).
     assertUnsafe: (input) => identity.assertUnsafe(input),
     logout: (input) => identity.logout(input),
@@ -715,11 +727,15 @@ function storeFrom(input, createStore) {
   if (!input) return { status: "unconfigured", store: null };
   try {
     if (!["verify", "disable"].includes(input.tls)) throw new Error();
+    // DG-584: named prepared statements, on unless set to `off`.
+    if (![undefined, "on", "off"].includes(input.namedStatements))
+      throw new Error();
     const store = createStore({
       connectionString: input.connectionString,
       // Disabled TLS is accepted only for loopback hosts by createPostgresStore.
       ssl: input.tls === "disable" ? false : { rejectUnauthorized: true },
       poolMax: input.poolMax,
+      ...(input.namedStatements === "off" ? { namedStatements: false } : {}),
     });
     return { status: "configured", store };
   } catch {
@@ -812,6 +828,52 @@ function storeFrom(input, createStore) {
  * `invalid`, `configured` (or `store-required`), never a value, and `mcp`
  * as `enabled` exactly when the MCP endpoint was composed, else `disabled`.
  */
+/**
+ * DG-584: the rows a table's copy gets, run by the content services inside the copy's own
+ * write transaction (`tx`, which holds the policy lock) once the copy's document row exists.
+ * `rows` "with" copies the source table's rows as they are now; "empty" copies none.
+ *
+ * A table's row store is made at its first row, never by a create, a save or an empty copy:
+ * the definition and the rows stay separate (a save of the definition never touches rows), a
+ * table that never held a row has nothing in the row store, and the Trash purge, which keeps a
+ * table with a row store, still removes it. So "empty", and "with" from a table without a row,
+ * write nothing in the row store; "with" from a table with rows makes the copy's store and
+ * copies them, and a refusal of the row store (a workspace past its row limit) rolls the whole
+ * copy back.
+ */
+export async function copyTableRows({
+  tx,
+  actor,
+  fromDocumentId,
+  toDocumentId,
+  rows,
+  tenantId,
+}) {
+  if (rows !== "with") return;
+  const { rows: found } = await tx.query(
+    "SELECT id FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid AND row_count > 0",
+    [fromDocumentId, tenantId],
+  );
+  if (found.length === 0) return;
+  const { storeId } = await createTableStore(tx, {
+    tenantId,
+    documentId: toDocumentId,
+  });
+  try {
+    await copyRows(tx, {
+      fromStoreId: found[0].id,
+      toStoreId: storeId,
+      actorId: actor.id,
+      via: actor.credential === "api-key" ? "mcp" : "browser",
+    });
+  } catch (error) {
+    // The contract's 429 for a workspace past its row limit; anything else stays a failure.
+    if (error instanceof TableRowsError && error.code === "capacity-exceeded")
+      throw new StoreError("capacity-exceeded", { cause: error });
+    throw error;
+  }
+}
+
 export function composeManagedServices({
   services,
   clock = Date.now,
@@ -1379,6 +1441,8 @@ function composeWith({
           typeof dependencies.catalog?.readEntries === "function"
             ? dependencies.catalog.readEntries({ actor, scope: "mine" })
             : null,
+        // DG-584: a table copy's rows, in the copy's own transaction.
+        copyTableRows: (args) => copyTableRows({ ...args, tenantId }),
       });
       const historyServices = (
         seams.createHistoryServices ?? createHistoryServices
@@ -1985,6 +2049,19 @@ function composeWith({
           notifier,
         }),
       });
+      // DG-584 rows API: pages, query, add, change, delete of a table's
+      // rows, each decided on the table's head and written in the row
+      // store's one guarded statement. The limits are the operator's
+      // (`services.tableLimits`, else the defaults).
+      dependencies.tableRows = tableRowsAdapter({
+        tableRows: (seams.createTableRowServices ?? createTableRowServices)({
+          ...serviceConfig,
+          cursorCodec: cursors.codec,
+          ...(services?.tableLimits
+            ? { tableLimits: services.tableLimits }
+            : {}),
+        }),
+      });
       // DG-141 export records: one record per document export, written
       // before the browser hands the file over, resolved as the references
       // routes resolve the document.
@@ -2459,6 +2536,8 @@ function composeWith({
           }),
           // DG-319: tags_get, tags_set and tags_suggest over the tag adapter.
           tags: dependencies.tags,
+          // DG-584: the table tool's rows (the rows API's own services).
+          tableRows: dependencies.tableRows,
           // DG-334: the tool groups remembered on the request's API key
           // (tools/list reads them, tools_enable writes them).
           toolGroups: createApiKeyToolGroups(serviceConfig),
@@ -2595,6 +2674,15 @@ function composeWith({
         });
     }
   }
+  // DG-584: the rows API also opens with a personal API key, checked and
+  // limited exactly as /mcp checks it. Without hosted MCP no key.
+  if (dependencies.tableRows && dependencies.mcp)
+    dependencies.tableRowKeys = Object.freeze({
+      authenticate: dependencies.mcp.authenticate,
+      actorShaped: dependencies.mcp.actorShaped,
+      originAllowed: dependencies.mcp.originAllowed,
+      limiter: dependencies.mcp.limiter,
+    });
   // DG-382: the render service's state, for the render routes' refusal and the
   // administrators' read (GET /api/v1/admin/render-service); never a URL or token.
   // Only beside the signed-in routes that read it (none without identity).

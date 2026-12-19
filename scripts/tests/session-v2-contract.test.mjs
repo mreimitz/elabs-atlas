@@ -187,7 +187,8 @@ test("a directory-outage grace session built by the real server shows editing pa
   const refused = Object.keys(session.capabilities).filter(
     (name) => name !== "session.read",
   );
-  assert.equal(refused.length, 19);
+  // DG-584 added table.rows.write.
+  assert.equal(refused.length, 20);
   for (const name of refused)
     assert.deepEqual(session.capabilities[name], {
       allowed: false,
@@ -197,5 +198,5 @@ test("a directory-outage grace session built by the real server shows editing pa
   const html = renderToStaticMarkup(createElement(AccessSection, { session }));
   assert.match(html, /data-slot="session-read-only"/);
   assert.match(html, /Editing is paused/);
-  assert.equal(html.match(/Temporarily unavailable/g).length, 19);
+  assert.equal(html.match(/Temporarily unavailable/g).length, 20);
 });

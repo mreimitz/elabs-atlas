@@ -562,6 +562,15 @@ export function writeError(error) {
             OWNED_CHART_REFUSALS[error.refusal],
           )
         : conflict();
+    case "rows-not-at-publication":
+      // DG-584: a table's copy "with" rows of a publication that is not of the table's current
+      // definition (content-services `rowsAtPublication`); only a reader of the publication
+      // gets this far, and it names nothing they cannot already read.
+      return new TransportError(
+        409,
+        "rows-not-at-publication",
+        "This version is not the table's current definition, so its rows do not belong to it. Copy the table itself with its rows, or copy this version empty.",
+      );
     case "merge-conflict":
       // DG-315: approval of a stale suggestion whose changes clash with the
       // current publication (or merge into content that is not valid).

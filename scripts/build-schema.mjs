@@ -9,6 +9,7 @@ import theme from "../server/managed/theme-schema.mjs";
 import documentDesign from "../server/managed/document-design-schema.mjs";
 import whiteboard from "../src/spec/whiteboard-schema.mjs";
 import chart from "../src/spec/chart-json-schema.mjs";
+import table from "../src/spec/table-json-schema.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const runner = { root, configFile: false, logLevel: "error" };
@@ -38,6 +39,8 @@ for (const [file, schema] of [
   ["whiteboard.v1.json", whiteboard],
   // DG-554: the chart source; its source is the shared spec module.
   ["chart.v1.json", chart],
+  // DG-584: the table, workbook and form source; its source is the shared spec module.
+  ["table.v1.json", table],
 ]) {
   writeFileSync(
     new URL(`../schema/${file}`, import.meta.url),

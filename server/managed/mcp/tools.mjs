@@ -1,6 +1,7 @@
 import { storyTools } from "./story-tools.mjs";
 import { whiteboardTools } from "./whiteboard-tools.mjs";
 import { chartTools } from "./chart-tools.mjs";
+import { tableTools } from "./table-tools.mjs";
 import { withRetryKey } from "./retry-keys.mjs";
 import { createIllustrationBuildServices } from "../illustration-build-services.mjs";
 import { illustrationTools } from "./illustration-tools.mjs";
@@ -809,6 +810,8 @@ export function createManagedTools({
   blocks,
   whiteboards,
   charts,
+  // DG-584: the table row services (table-row-services.mjs).
+  tableRows,
   // DG-542: the whiteboard's verbs render and export.
   whiteboardExports,
   fileImports,
@@ -838,7 +841,7 @@ export function createManagedTools({
     : "";
   const dryRunProperty = {
     type: "boolean",
-    description: `true: run the whole save (validation, catalog pin resolution, permissions and the store's checks), then discard it: no document, revision or history entry is written. Returns {dryRun: true, valid, diagnosticCount, diagnostics, meanings} for the content it would have saved (at most ${SPEC_DIAGNOSTICS} diagnostics), or exactly the error the save would return. Default false.`,
+    description: `true: run the whole save (validation, catalog pin resolution, permissions and the store's checks), then discard it: nothing is written. Returns {dryRun: true, valid, diagnosticCount, diagnostics, meanings} for the content it would have saved (at most ${SPEC_DIAGNOSTICS} diagnostics), or exactly the error the save would return. Default false.`,
   };
   /** A dry run's answer: the content it would have saved, positioned in the text it would store (the text with any story step ids added). */
   const dryRunResult = (result, yaml, converted, stepIds) => ({
@@ -1738,12 +1741,12 @@ export function createManagedTools({
         schemaVersion: "1",
       },
       title: "Create diagram",
-      description: `Create a new shared diagram in a folder the person may edit: any folder of their Personal area or a team folder. folderId omitted means the top of the Personal area; give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind: the YAML of the starter diagram this Atlas ships).${validateFirst} schemaVersion is the dialect version the YAML declares in its diagram: key ("1" or "2" today; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part catalog/<vendor>/<part> is {kind:"catalog", reference, sources: []}). Returns the document, its etag and revisionId (diagram_write's etag and expectedRevisionId; no read needed).${addressesReturned}${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "doc" (Markdown) is refused.`,
+      description: `Create a diagram in a folder the person may edit (their Personal area or a team folder; folderId omitted: Personal's top); give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind: the YAML of the starter diagram this Atlas ships).${validateFirst} schemaVersion: "1" or "2" (its diagram: key; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part catalog/<vendor>/<part> is {kind:"catalog", reference, sources: []}). Returns the document, its etag and revisionId (diagram_write's etag and expectedRevisionId; no read needed).${addressesReturned}${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "${DOCUMENT_KIND}": use document_create.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       properties: {
         folderId: uuid(
-          "Folder to create it in; omitted, the top of your Personal area (DG-297: Personal has no fixed folders).",
+          "Folder to create it in; omitted, the top of your Personal area.",
         ),
         title: contractField("CreateDocument", "title", {
           branch: 1,
@@ -1751,8 +1754,14 @@ export function createManagedTools({
         }),
         kind: {
           type: "string",
-          enum: ["diagram", "component", "catalog-entry", DOCUMENT_KIND],
-          description: `Default "diagram". "catalog-entry" also needs catalogSource. "${DOCUMENT_KIND}" (a Markdown document) is refused: use document_create.`,
+          enum: [
+            "diagram",
+            "component",
+            "catalog-entry",
+            "table",
+            DOCUMENT_KIND,
+          ],
+          description: `Default "diagram". "catalog-entry" also needs catalogSource; "table": table format, schemaVersion "1".`,
         },
         yaml: contractField("CreateDocument", "yaml", {
           branch: 1,
@@ -1875,9 +1884,12 @@ export function createManagedTools({
           }
         }
         const kind = args.kind ?? "diagram";
-        // Diagram and component YAML only; a catalog entry is not a diagram.
+        // Diagram and component YAML only; a catalog entry and a table
+        // (DG-584) are not diagrams.
         const stored =
-          kind === "catalog-entry" ? { yaml } : await flowOnSave(flow, yaml);
+          kind === "catalog-entry" || kind === "table"
+            ? { yaml }
+            : await flowOnSave(flow, yaml);
         const input = {
           folderId: args.folderId ?? (await personalRootId(actor)),
           title: args.title,
@@ -2021,21 +2033,24 @@ export function createManagedTools({
         // A catalog entry is never given story step ids (DG-137 D6a). The
         // revision this save replaces is read only when a step needs an id, so
         // a new id is never one it had; a stale one fails the save anyway.
+        // DG-584: a table's text is no diagram; it is saved as sent.
         const stored =
-          kind === "catalog-entry"
-            ? await convertFlow(flow, args.yaml)
-            : await flowOnSave(
-                flow,
-                args.yaml,
-                async () =>
-                  (
-                    await reads.getRevision({
-                      actor,
-                      documentId: args.documentId,
-                      revisionId: args.expectedRevisionId,
-                    })
-                  )?.yaml,
-              );
+          kind === "table"
+            ? { yaml: args.yaml }
+            : kind === "catalog-entry"
+              ? await convertFlow(flow, args.yaml)
+              : await flowOnSave(
+                  flow,
+                  args.yaml,
+                  async () =>
+                    (
+                      await reads.getRevision({
+                        actor,
+                        documentId: args.documentId,
+                        revisionId: args.expectedRevisionId,
+                      })
+                    )?.yaml,
+                );
         let saved;
         try {
           saved = await writes.saveRevision({
@@ -2136,7 +2151,7 @@ export function createManagedTools({
       },
       title: "Rename diagram",
       description:
-        'Rename a diagram, component, template, chart, whiteboard or Markdown document (kind "doc") under its etag, as the Rename… menu does. Only the name Atlas shows changes: the title inside its YAML or Markdown and its history stay as they are. Needs the right to save the document (anyone else: not-found). Returns the document and its new etag.',
+        'Rename a diagram, component, template, chart, whiteboard, table or Markdown document (kind "doc") under its etag, as the Rename… menu does. Only the name Atlas shows changes: the title inside its YAML or Markdown and its history stay as they are. Needs the right to save the document (anyone else: not-found). Returns the document and its new etag.',
       kind: "write",
       maxBodyBytes: withEnvelope(DOCUMENT_RENAME_BODY_BYTES),
       properties: {
@@ -2182,7 +2197,7 @@ export function createManagedTools({
       },
       title: "Move document or folder",
       description:
-        'Move a document or folder into another folder in two steps. step "preview" (default) returns a preview: broadensAccess says more people would gain access, blockedRestrictedHistory that the move is refused, and locksOutDiagramUsers that some people who use it in their diagrams or documents will no longer be able to open them. step "commit" moves it with previewId, sourceEtag and destinationEtag from that preview; when broadensAccess is true set acknowledgeExposure: true, and when locksOutDiagramUsers is true set acknowledgeLockout: true, each only after the person agreed. Previews expire; preview again when a commit is refused. Charts, whiteboards and Markdown documents (kind "doc") move like any other document.',
+        'Move a document or folder into another folder in two steps. step "preview" (default) returns a preview: broadensAccess says more people would gain access, blockedRestrictedHistory that the move is refused, and locksOutDiagramUsers that some people who use it in their diagrams or documents will no longer be able to open them. step "commit" moves it with previewId, sourceEtag and destinationEtag from that preview; when broadensAccess is true set acknowledgeExposure: true, and when locksOutDiagramUsers is true set acknowledgeLockout: true, each only after the person agreed. Previews expire; preview again when a commit is refused. Charts, whiteboards, tables and Markdown documents (kind "doc") move like any other document.',
       kind: "destructive",
       maxBodyBytes: withEnvelope(MOVE_BODY_BYTES),
       properties: {
@@ -2298,7 +2313,7 @@ export function createManagedTools({
       },
       title: "Delete diagram",
       description:
-        'Move a document to the deleted documents (recoverable with deleted_restore; nothing is purged). Needs its etag; returns the deleted document\'s etag for deleted_restore. Takes charts, whiteboards and Markdown documents (kind "doc") too.',
+        'Move a document to the deleted documents (recoverable with deleted_restore; nothing is purged). Needs its etag; returns the deleted document\'s etag for deleted_restore. Takes charts, whiteboards, tables and Markdown documents (kind "doc") too.',
       kind: "destructive",
       properties: { documentId: ids.document, etag: documentEtag },
       required: ["documentId", "etag"],
@@ -2548,7 +2563,7 @@ export function createManagedTools({
       example: { documentId: "00000000-0000-4000-8000-000000000001" },
       title: "Item access",
       description:
-        'Who has access to one diagram, chart, whiteboard or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, the etag asset_access_set needs, inherited (the grants of its folder and those above, as folder_access_get) and generalAccess ("everyone" when its grants hold Everyone signed in, else "parent"). Roles: "reader" opens and comments, "contributor" also edits and saves versions, "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
+        'Who has access to one diagram, chart, whiteboard, table or document on its own (DG-301): its own grants, which add to what its folder gives and stay with it when it moves, the etag asset_access_set needs, inherited (the grants of its folder and those above, as folder_access_get) and generalAccess ("everyone" when its grants hold Everyone signed in, else "parent"). Roles: "reader" opens and comments, "contributor" also edits and saves versions (on a table: reader reads rows, contributor adds and changes rows as its rows setting allows), "folder-owner" means Co-owner of this one item (also renames, restores and shares it on). Who may: an owner of its folder (in a Personal folder, its owner) or a Co-owner of the item; anyone else gets not-found. A private copy carries no grants, and neither does an item in Public or the Catalog: they cannot be shared on its own (conflict, with the reason).',
       mapError: writeError,
       properties: { documentId: ids.document },
       required: ["documentId"],
@@ -2588,7 +2603,7 @@ export function createManagedTools({
       },
       title: "Share one item",
       description:
-        'Replace the own complete grant list of one diagram, chart, whiteboard or document (at most 100) under its etag from asset_access_get: people and groups by directory objectId and tenantId, as "reader", "contributor" or "folder-owner" (Co-owner of this item only), and Everyone signed in (objectId equals tenantId) as "reader" only. The colleague gets this item and nothing else in its folder. An omitted grant removes that access: confirm with the person first. Who may: as asset_access_get. Before sharing a diagram, asset_parts_unreadable lists parts the colleague cannot see; without them those parts show as "Not available to you".',
+        'Replace the own complete grant list of one diagram, chart, whiteboard, table or document (at most 100) under its etag from asset_access_get: people and groups by directory objectId and tenantId, as "reader", "contributor" or "folder-owner" (Co-owner of this item only), and Everyone signed in (objectId equals tenantId) as "reader" only. The colleague gets this item and nothing else in its folder. An omitted grant removes that access: confirm with the person first. Who may: as asset_access_get. Before sharing a diagram, asset_parts_unreadable lists parts the colleague cannot see; without them those parts show as "Not available to you".',
       kind: "destructive",
       maxBodyBytes: withEnvelope(FOLDER_BODY_BYTES),
       properties: {
@@ -2836,7 +2851,7 @@ export function createManagedTools({
       },
       title: "Restore revision",
       description:
-        'Make an old revision the new head by appending it as a new revision (later revisions stay in history; nothing is published). Needs the document etag and the current head revision id. Takes charts, whiteboards and Markdown documents (kind "doc") too.',
+        'Make an old revision the new head by appending it as a new revision (later revisions stay in history; nothing is published). Needs the document etag and the current head revision id. Takes charts, whiteboards, tables and Markdown documents (kind "doc") too.',
       kind: "write",
       maxBodyBytes: withEnvelope(HISTORY_RESTORE_BODY_BYTES),
       properties: {
@@ -2945,7 +2960,7 @@ export function createManagedTools({
       },
       title: "Restore deleted document",
       description:
-        'Restore a deleted document, with the same identity, history and folder, under its etag (from diagram_trash or deleted_get). Takes charts, whiteboards and Markdown documents (kind "doc") too.',
+        'Restore a deleted document, with the same identity, history and folder, under its etag (from diagram_trash or deleted_get). Takes charts, whiteboards, tables and Markdown documents (kind "doc") too.',
       kind: "write",
       maxBodyBytes: withEnvelope(DELETED_RESTORE_BODY_BYTES),
       properties: {
@@ -4504,6 +4519,8 @@ export function createManagedTools({
         addresses,
         personalRootId,
         readBodyBytes: READ_BODY_BYTES,
+        // DG-584: find kind table also finds rows.
+        tableRows,
       }),
     );
   // DG-227: the story facade (contract, read, create, from-document, write, validate, render).
@@ -4530,6 +4547,8 @@ export function createManagedTools({
   tools.push(
     ...chartTools({ reads, writes, proposals, charts, personalRootId }),
   );
+  // DG-584: the table facade (describe, read, write) over the row services.
+  tools.push(...tableTools({ reads, proposals, tableRows, addresses }));
   // DG-205: asset view counts; DG-379: changed since the last visit.
   if (views)
     tools.push(

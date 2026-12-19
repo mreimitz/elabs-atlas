@@ -466,6 +466,21 @@ async function requireDocker(signal, run = docker) {
   return version;
 }
 
+/**
+ * DG-584: the PostgreSQL image of a throwaway (`--ephemeral`) database. Without
+ * ATLAS_EPHEMERAL_DB_IMAGE it is the dev default; with it, a PostgreSQL 16 tag such as
+ * `postgres:16.16`, so a measurement can run a native build where the local `postgres:16`
+ * tag is another architecture. A persistent database never takes it.
+ */
+export function ephemeralImage(value) {
+  if (value === undefined || value === "") return DEV_DEFAULTS.image;
+  if (!/^postgres:16(\.\d{1,3})?(-[a-z0-9]+)?$/.test(value))
+    throw new Error(
+      `ATLAS_EPHEMERAL_DB_IMAGE must be a postgres:16 tag (postgres:16 or postgres:16.<n>), not ${JSON.stringify(value)}`,
+    );
+  return value;
+}
+
 async function ensureImage(image, log, signal, run = docker) {
   if (await inspect("image", image, run)) return;
   log(`Downloading the ${image} image (first run only)...`);
@@ -525,8 +540,11 @@ export async function ensureDatabase({
   lifecycle,
   target = DEV_DEFAULTS,
   run = docker,
+  env = process.env,
 }) {
-  const image = DEV_DEFAULTS.image;
+  const image = options.ephemeral
+    ? ephemeralImage(env.ATLAS_EPHEMERAL_DB_IMAGE)
+    : DEV_DEFAULTS.image;
   if (!options.ephemeral) refusePersistentTargetUnderTest(target);
   if (options.ephemeral) {
     const name = `atlas-dev-check-${process.pid}-${randomBytes(4).toString("hex")}`;

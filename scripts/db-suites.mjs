@@ -226,6 +226,14 @@ export const DB_SUITES = [
   "scripts/integration/managed-trash-purge.test.mjs",
   // DG-582: its own database; sharing changes under a stream of saves.
   "scripts/integration/managed-sharing-under-load.test.mjs",
+  // DG-584: its own database; the guarded row writes of tables.
+  "scripts/integration/managed-table-rows.test.mjs",
+  // DG-584: its own databases; the nightly row dump and its restore.
+  "scripts/integration/managed-table-rows-dump.test.mjs",
+  // DG-584: its own database; the rows API over HTTP and its rights.
+  "scripts/integration/managed-table-rows-api.test.mjs",
+  // DG-584: its own database; the table kind through the document routes.
+  "scripts/integration/managed-table.test.mjs",
 ];
 
 /**

@@ -24,6 +24,7 @@ import {
   validOpaqueToken as validToken,
 } from "./session-issue.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { lru } from "./lru.mjs";
 export { IdentityError } from "./identity-errors.mjs";
 
 // Background re-check of session evidence (owner decision 2026-10-22): a
@@ -37,6 +38,12 @@ export const BACKGROUND_RECHECK = Object.freeze({
 // The idle expiry is extended only when it would move by more than this
 // (bounded to 1% of the idle timeout), so most requests write nothing.
 export const IDLE_TOUCH_SLACK_MS = 60000;
+/**
+ * DG-584: how many sessions one process remembers as checked in full (their
+ * CSRF hash, by token hash), the only sessions whose check a service may run
+ * in its own transaction (deferSession).
+ */
+export const DEFERRABLE_SESSIONS = 10000;
 
 const hasControl = (value) =>
   [...value].some(
@@ -903,9 +910,23 @@ export function assembleIdentity({
   // evidence leaves it with nothing written and asks the directory first
   // (liveCheck), as before. `unsafe` (`{ csrfToken }`, the header value) is
   // given for every unsafe request and null for a safe one.
+  // DG-584: the sessions this process checked in full, by token hash: the
+  // session row's CSRF hash. A refusal forgets the session.
+  const checkedTokens = lru(DEFERRABLE_SESSIONS);
   const authenticateSession = async (sessionToken, unsafe) => {
     if (!validToken(sessionToken))
       throw new IdentityError("authentication-required");
+    const tokenHash = hash(sessionToken);
+    try {
+      const actor = await checkSession(sessionToken, unsafe);
+      checkedTokens.set(tokenHash, actor.csrfHash);
+      return actor.actor;
+    } catch (error) {
+      checkedTokens.delete(tokenHash);
+      throw error;
+    }
+  };
+  const checkSession = async (sessionToken, unsafe) => {
     const read = await store.transaction(async (tx) => {
       const now = clock();
       const session = await tx.sessions.findValid({
@@ -950,6 +971,63 @@ export function assembleIdentity({
       recheckInBackground(subject, session);
     // Directory reads later in this request act as this person.
     setActingPerson(actor.objectId);
+    return { actor, csrfHash: session.csrfHash };
+  };
+
+  // DG-584: the same check as authenticateSession, run in the caller's own
+  // transaction (the service's, after its BEGIN and policy lock) instead of
+  // a transaction of its own. It answers only what that transaction can
+  // answer without writing: fresh evidence and no idle extension due.
+  // Otherwise the request takes the full path (`full-check`). The session
+  // and subject rows it read are kept for this transaction's service
+  // recheck (takeCheckedSession), which checks them again at its own time.
+  const resolveSession = async (tx, sessionToken, unsafe, state, options) => {
+    state.outcome = "failed";
+    const tokenHash = hash(sessionToken);
+    try {
+      return await resolveChecked(tx, sessionToken, unsafe, state, options);
+    } catch (error) {
+      if (state.outcome === "failed") checkedTokens.delete(tokenHash);
+      throw error;
+    }
+  };
+  const resolveChecked = async (tx, sessionToken, unsafe, state, options) => {
+    const now = clock();
+    let session = await tx.sessions.findValid({
+      tokenHash: hash(sessionToken),
+      now: new Date(now),
+    });
+    if (!session) throw new IdentityError("authentication-required");
+    // The service's combined read (`withSession`): the same session row
+    // again with the person's rows, in one statement the service recheck
+    // and the policy facts then answer from (read models getWithSession).
+    const found =
+      typeof options?.withSession === "function"
+        ? await options.withSession(session, new Date(now))
+        : null;
+    if (found) {
+      if (!found.session) throw new IdentityError("authentication-required");
+      session = found.session;
+    }
+    const subject = await tx.subjects.get(session.subjectId);
+    if (subject.tenantId !== config.tenantId || subject.suspendedAt != null)
+      throw new IdentityError("authentication-required");
+    if (unsafe && !sameHash(unsafe.csrfToken, session.csrfHash))
+      throw new IdentityError("csrf-invalid");
+    const evidence = freshEvidence(subject, session, now);
+    if (evidence === null || touchDue(session, now)) {
+      state.outcome = "full-check";
+      throw new IdentityError("authentication-required");
+    }
+    const actor = actorFrom(subject, session, evidence);
+    assertSessionActor(actor, now);
+    assertSessionRows(actor, session, subject);
+    await recheckInvitation(tx, actor);
+    checkedSessions.set(tx, { actor, session, subject, found });
+    state.outcome = "authenticated";
+    if (clock() - actor.verifiedAt >= reuseFreshForMs - backgroundLeadMs)
+      recheckInBackground(subject, session);
+    setActingPerson(actor.objectId);
     return actor;
   };
 
@@ -971,6 +1049,53 @@ export function assembleIdentity({
         assertOrigin(origin);
         return authenticateSession(sessionToken, { csrfToken });
       });
+    },
+    /**
+     * DG-584: a session check the service runs in its own transaction
+     * (resolveCredential). `unsafe` is `{ origin, csrfToken }` (the header
+     * value) for an unsafe request, null for a safe one. Answers null when
+     * the request needs the full check first (a session this process has not
+     * checked in full lately, a malformed token, a wrong Origin, a CSRF
+     * header that is not that session's): the caller then calls
+     * authenticate or authenticateUnsafe, which answer exactly as before
+     * and remember the session once it passes. Otherwise
+     * `{ credential, outcome }`: `credential` stands for the actor until a
+     * service resolves it (every other service refuses it, as an unknown
+     * credential), and `outcome()` says what its check came to:
+     * `authenticated`, `full-check` (stale evidence or an idle extension
+     * due: nothing was answered, run the full check and the service again),
+     * `failed` (refused or not completed) or `pending` (never run). Any
+     * outcome but `authenticated` means the caller runs the full check
+     * before it answers, so a request the full check refuses gets the full
+     * check's answer, as before.
+     */
+    deferSession({ sessionToken, unsafe = null } = {}) {
+      if (!validToken(sessionToken)) return null;
+      // Only a session this process checked in full, and for an unsafe
+      // request only with the exact Origin and that session's CSRF token:
+      // every other request is refused by the full check before any
+      // service runs, as before.
+      const csrfHash = checkedTokens.get(hash(sessionToken));
+      if (csrfHash === undefined) return null;
+      if (
+        unsafe !== null &&
+        (unsafe?.origin !== config.origin ||
+          typeof unsafe.csrfToken !== "string" ||
+          !sameHash(unsafe.csrfToken, csrfHash))
+      )
+        return null;
+      const state = { outcome: "pending" };
+      const credential = Object.freeze({ credential: DEFERRED_SESSION });
+      deferredSessions.set(credential, (tx, options) =>
+        resolveSession(
+          tx,
+          sessionToken,
+          unsafe && { csrfToken: unsafe.csrfToken },
+          state,
+          options,
+        ),
+      );
+      return Object.freeze({ credential, outcome: () => state.outcome });
     },
     async csrf(input) {
       return guarded(async () => {
@@ -1031,6 +1156,57 @@ export function assembleIdentity({
     // The adapter's readiness: whether it can prove and inspect right now.
     ready: parts.readiness.ready,
   };
+}
+
+// DG-584: a deferred session credential (deferSession) by its resolver, and
+// the session check each transaction ran (resolveSession), by transaction.
+const DEFERRED_SESSION = "deferred-session";
+const deferredSessions = new WeakMap();
+const checkedSessions = new WeakMap();
+/**
+ * DG-584: the actor behind `value` for a service transaction `tx`. A
+ * deferred session credential (deferSession) is checked here, inside `tx`,
+ * once per transaction; any other value is returned unchanged.
+ * `options.withSession(session, now)` may read the session again with its
+ * person's rows in one statement (`{session, identitySubject, ...}` of read
+ * models getWithSession, with the subject row remembered for
+ * `tx.subjects.get`), or answer null to read the person separately.
+ */
+export function resolveCredential(tx, value, options = {}) {
+  const resolve =
+    value !== null && typeof value === "object"
+      ? deferredSessions.get(value)
+      : undefined;
+  return resolve ? resolve(tx, options) : Promise.resolve(value);
+}
+/**
+ * DG-584: the session and subject rows the session check of `actor` read in
+ * this transaction, taken once by its service recheck, else null.
+ */
+export function takeCheckedSession(tx, actor) {
+  const known = tx && typeof tx === "object" ? checkedSessions.get(tx) : null;
+  if (!known || known.actor !== actor) return null;
+  checkedSessions.delete(tx);
+  return { session: known.session, subject: known.subject, found: known.found };
+}
+/**
+ * DG-584: the `sessions.getValid` answer for `args` from a session row read
+ * earlier in the same transaction, or null: same id and version, unrevoked,
+ * and unexpired (absolute and idle) at `args.now`, as the query asks.
+ */
+export function rememberedValidSession(row, args) {
+  const at = args?.now instanceof Date ? args.now.getTime() : NaN;
+  if (
+    !row ||
+    !Number.isFinite(at) ||
+    row.id !== args.id ||
+    String(row.version) !== args.version ||
+    row.revokedAt != null ||
+    !(Date.parse(row.absoluteExpiresAt) > at) ||
+    !(Date.parse(row.idleExpiresAt) > at)
+  )
+    return null;
+  return { ...row };
 }
 
 export async function recheckSession(tx, actor, now = Date.now()) {

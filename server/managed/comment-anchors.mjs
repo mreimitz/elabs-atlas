@@ -14,7 +14,7 @@ import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
  * `kind` names its strategy. A strategy is
  *
  *   { kind, validate(anchor) -> normalized anchor, exists(source, anchor) -> boolean,
- *     place?(source, anchor) -> anchor }
+ *     place?(source, anchor) -> anchor, found?(tx, target, anchor) -> Promise<boolean> }
  *
  * `validate` is pure and refuses (`invalid-input`) anything but the exact
  * shape; `exists` answers whether the anchor's target is in a revision's
@@ -24,8 +24,11 @@ import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
  * `story`; DG-218 adds `entry` (one entry of a catalog file); DG-208 adds
  * `text`, `block`, `chart` and `embed` (comment-anchors-document.mjs) with
  * `registerAnchorStrategy`; DG-541 adds `whiteboard`
- * (comment-anchors-whiteboard.mjs). A kind the migration allows but no strategy
- * handles is refused.
+ * (comment-anchors-whiteboard.mjs). DG-584 adds `row` (comment-anchors-table.mjs),
+ * the one kind whose target lives outside the revision: its `found` answers
+ * from the store, inside the comment transaction (`anchorFound`), and its
+ * `exists` is false for every source. A kind the migration allows but no
+ * strategy handles is refused.
  *
  * The anchor and its label are user data: stored and returned, never
  * interpreted as instructions.
@@ -61,13 +64,14 @@ const fraction = (value) =>
   value <= 1;
 
 export function registerAnchorStrategy(strategy) {
-  const { kind, validate, exists, place } = strategy ?? {};
+  const { kind, validate, exists, place, found } = strategy ?? {};
   if (
     typeof kind !== "string" ||
     !/^[a-z][a-z-]{0,31}$/.test(kind) ||
     typeof validate !== "function" ||
     typeof exists !== "function" ||
-    (place !== undefined && typeof place !== "function")
+    (place !== undefined && typeof place !== "function") ||
+    (found !== undefined && typeof found !== "function")
   )
     throw new TypeError("Invalid anchor strategy.");
   const existing = strategies.get(kind);
@@ -75,12 +79,13 @@ export function registerAnchorStrategy(strategy) {
     if (
       existing.validate === validate &&
       existing.exists === exists &&
-      existing.place === place
+      existing.place === place &&
+      existing.found === found
     )
       return;
     throw new Error(`Anchor strategy ${kind} is already registered.`);
   }
-  strategies.set(kind, Object.freeze({ kind, validate, exists, place }));
+  strategies.set(kind, Object.freeze({ kind, validate, exists, place, found }));
 }
 
 export const anchorKinds = () => [...strategies.keys()];
@@ -100,6 +105,22 @@ export function validateAnchor(anchor) {
 /** Whether the anchor's target is in this source (see `readSource`). */
 export function anchorExists(source, anchor) {
   return strategies.get(anchor.kind)?.exists(source, anchor) === true;
+}
+
+/**
+ * DG-584: whether the anchor's target is there for this comment, inside the
+ * comment transaction `tx`. `target` is `{ document, draft, revisionId }`:
+ * the document as the caller's comment access loaded it, whether the caller
+ * has draft access, and the revision the thread is on. A strategy with
+ * `found` (a row, whose target is in the row store, not in the revision)
+ * answers from the store; every other kind answers `anchorExists` on
+ * `source`, exactly as before.
+ */
+export async function anchorFound(tx, target, source, anchor) {
+  const strategy = strategies.get(anchor.kind);
+  if (strategy?.found)
+    return (await strategy.found(tx, target, anchor)) === true;
+  return anchorExists(source, anchor);
 }
 
 /** DG-541: the anchor as this source places it; itself for a kind without a place of its own. */

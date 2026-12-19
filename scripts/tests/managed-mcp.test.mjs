@@ -692,6 +692,21 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
         tags: [{ label: "geo", uses: 2 }],
       }),
     },
+    // DG-584: the table tool's row services (the rows API's own).
+    tableRows: {
+      list: method("listTableRows", {
+        rows: [],
+        nextCursor: null,
+        changeSeq: 1,
+        marked: 0,
+        hiddenColumns: [],
+      }),
+      query: method("queryTableRows", { count: 0, marked: 0 }),
+      add: method("addTableRows", { changeSeq: 2, rows: [] }),
+      change: method("changeTableRows", { changeSeq: 2, rows: [] }),
+      remove: method("deleteTableRows", { changeSeq: 2, deleted: [] }),
+      findRows: method("findTableRows", { rows: [], truncated: false }),
+    },
     // DG-334: the tool groups stored on the API key (a key created after
     // the release starts with core).
     toolGroups: fakeToolGroups(),
@@ -758,12 +773,23 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
                           visibility: "private",
                           headRevisionId: ID(68),
                         })
-                      : documentOf(ID(2), ID(1), "Plan"),
+                      : // DG-584: a table, head ID(85) (the table tool).
+                        documentId === ID(84)
+                        ? documentOf(ID(84), ID(1), "Suppliers", {
+                            kind: "table",
+                            headRevisionId: ID(85),
+                          })
+                        : documentOf(ID(2), ID(1), "Plan"),
         etag: ETAG,
       })),
       listRevisions: method("listRevisions", page([revisionOf(ID(3))])),
       getRevision: method("getRevision", ({ revisionId }) =>
-        revisionOf(revisionId),
+        revisionId === ID(85)
+          ? revisionOf(ID(85), {
+              documentId: ID(84),
+              yaml: "table: 1\ntitle: Suppliers\none: supplier\ncolumns:\n  - { key: name, label: Name, type: text }\nviews:\n  - { id: all, name: All, kind: grid }\n",
+            })
+          : revisionOf(revisionId),
       ),
     },
     writes: {
@@ -1497,6 +1523,8 @@ const VALID = {
     title: "Board",
     text: "title: Board\nwhiteboard: 1\nobjects: []\n",
   },
+  // DG-584: describe reads the table, then its rows.
+  table: { verb: "describe", table: ID(84) },
   // DG-554: create reaches the content service (contract is static).
   chart: {
     verb: "create",
@@ -2404,6 +2432,8 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "whiteboard" &&
       // DG-554: so has the chart facade.
       entry.name !== "chart" &&
+      // DG-584: so has the table facade (its write verb).
+      entry.name !== "table" &&
       // DG-494: reads without publicationIds, replaces the list with them.
       entry.name !== "admin_home_featured" &&
       // DG-388 milestone 5: file_import creates a draft (in its job).
@@ -3403,7 +3433,7 @@ test("DG-343: invalid arguments name the allowed values and, where safe, the val
   // An enum: the value sent and every allowed value.
   assert.match(
     await issuesOf({ kind: "dok" }),
-    /^\/kind: "dok" is not one of the allowed values: "diagram", "component", "catalog-entry", "doc"$/m,
+    /^\/kind: "dok" is not one of the allowed values: "diagram", "component", "catalog-entry", "table", "doc"$/m,
   );
   // A long string is never shown back; the allowed values still are.
   const long = "x".repeat(65);
@@ -9067,7 +9097,8 @@ test("tool descriptions and the guidance say documents are read-only", async (t)
     assert.match(byName.get(name).description, /kind "doc"/, name);
   assert.deepEqual(
     byName.get("diagram_create").inputSchema.properties.kind.enum,
-    ["diagram", "component", "catalog-entry", "doc"],
+    // DG-584: a table is created here too.
+    ["diagram", "component", "catalog-entry", "table", "doc"],
   );
   assert.match(
     instructionsFor(["spec_validate"]),

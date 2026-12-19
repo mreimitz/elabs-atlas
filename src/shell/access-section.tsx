@@ -85,6 +85,7 @@ const MANAGED_CAPABILITY_LABELS: Record<ManagedCapabilityName, string> = {
   "document.owner.manage": "Change document owners",
   "document.deleted.read": "See deleted documents",
   "document.restore": "Restore deleted documents",
+  "table.rows.write": "Change table rows",
 };
 
 /**
@@ -114,6 +115,7 @@ export const MANAGED_WRITE_ACTIONS: ReadonlySet<ManagedCapabilityName> =
     "catalog.write",
     "document.owner.manage",
     "document.restore",
+    "table.rows.write",
   ]);
 
 function managedStatus(capability: ManagedCapability) {

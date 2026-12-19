@@ -8,6 +8,8 @@ import { LAST_CHECK, NOT_INELIGIBLE } from "./subject-eligibility.mjs";
 import "../comment-anchors.mjs";
 import { DOCUMENT_ANCHOR_KINDS } from "../comment-anchors-document.mjs";
 import "../comment-anchors-whiteboard.mjs";
+// DG-584: comments on a row of a table.
+import "../comment-anchors-table.mjs";
 
 /**
  * DG-203 comments (threads, entries, participants, pictures). Every statement

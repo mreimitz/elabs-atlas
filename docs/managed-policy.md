@@ -463,3 +463,29 @@ Owner decision of 2026-11-06: the renderer runs as a private service with no ide
 - **Without a render service (DG-382).** Every render feature answers 503 `render-unavailable`, not retryable (no `Retry-After`; `story` verb `render` `retryable: false`), with "This deployment has no render service" when none is configured; invalid settings and missing keys name no value. A busy or unreachable service stays retryable. Administrators read the state with `GET /api/v1/admin/render-service`, action `admin.render-service.read` (untargeted, `platform-administrator` only, not audited, never a URL or token).
 
 Evidence: `node --test scripts/tests/managed-render-grant.test.mjs` (mint and verify, expiry, tampering, foreign seals, origin and host, methods and targets, cookie and credential refusals, suspended, deleted and signed-out people, CSRF-free session answer, log capture, placed assets and the references of their story, the read limit with the largest grant), `node --test scripts/tests/managed-story-placed-assets.test.mjs` (which placed assets join, by the person's access and the story's view) and `node --test scripts/tests/managed-render-service-client.test.mjs` (configuration, status mapping including the page failures `render-no-pages`, `render-too-large` and `render-too-many-pages` (422, not retryable), 404 and 405 as an unavailable service (not retryable), malformed answers including a PNG answer past 30 pages, one resend after a socket reset, deadline, abort, redirects, the 8192-character grant limit).
+
+## Table rows (DG-584)
+
+A table is a document of kind `table`; its rows are kept in a row store, not in revisions ([managed-storage.md](managed-storage.md#table-row-store-schemas-149-and-150)). Reading and changing rows are decided by the policy like everything else; the browser and assistants never see a row the policy refuses. The routes are in [managed-platform-contract.md](managed-platform-contract.md#tables-and-their-rows-dg-584).
+
+### Rules
+
+- **Reads are `document.read`.** The rows are read on the table's head revision. Someone who may not read the head gets 404 `not-found`, and so does a folder reader who may read only the table's publication: rows of a publication come with publishing tables (DG-588). Reading goes through folder roles, single-asset grants and the parent as for every document.
+- **`table.rows.write`** is a new action, in `POLICY_ACTIONS` and in the schema's `x-authorization-actions`. It needs a `document` resource of kind `table` (else `invalid-scope`), decides `document.read` of the head first, and takes the table's own `rows` setting from the head revision in `operation.rows` (`{change, own, people}`), read in the same transaction that decides. An unknown `change` value, an unknown key in `rows`, or a malformed `people` list is `invalid-scope`.
+- **Owners always write.** A folder owner and an asset Co-owner may change rows whatever the setting says. On a private table only its author may.
+- **`rows.change`** says who else may, among people who read the head:
+
+  | Value                    | Who may change rows                                                      |
+  | ------------------------ | ------------------------------------------------------------------------ |
+  | `owners`                 | Nobody beyond the owners above.                                          |
+  | `contributors` (default) | Folder contributors and asset Contributors, and above.                   |
+  | `readers`                | Everyone who reads the head, readers included.                           |
+  | `chosen`                 | Only the people listed in `people` (subject ids) who also read the head. |
+
+- **`rows.own: true`** limits everyone below owner level to the rows they added. The policy passes them only when the service says the write is for their own rows (`operation.ownRows`); the guarded write then refuses any row added by someone else with 403 `forbidden`, and applies nothing, not even the other rows of the call.
+- **Single-asset grants** give Reader and Contributor their meaning for rows, with no new role. An asset Reader reads rows and writes them only where the table says `readers`; an asset Contributor writes where it says `contributors` or `readers`; an asset Co-owner always writes. A grant counts only on a shared table outside Public, as for every document ([Share a single asset](#share-a-single-asset-dg-301)).
+- **A write is rechecked in the statement.** The service decides at one policy epoch, and the guarded statement rechecks that epoch, the session or API key, the person and the table's place (not in the Trash) before it writes. A revoked session's or key's next write is refused (401); a policy change in between applies nothing and is retried.
+- **A view's hidden columns** are display only, not a rights rule. Columns a person may not read through links or lookups come with DG-586; the page answer already carries `hiddenColumns`, empty until then.
+- **Assistants** act with their person's rights, and their changes are recorded as made by `mcp`.
+
+Evidence: `node scripts/test-managed-db.mjs --suite managed-table-rows-api` (the rights rules, each proven by removing its server check) and `node --test scripts/tests/managed-policy.test.mjs` (the action's rules).

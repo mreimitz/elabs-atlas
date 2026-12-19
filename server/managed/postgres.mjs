@@ -4,7 +4,13 @@ import { attachRepositories } from "./repositories/index.mjs";
 import {
   dropSharedReads,
   markPolicyWrite,
+  mayWrite,
 } from "./repositories/read-models.mjs";
+import {
+  changesPlannerSettings,
+  prepared,
+  statementName,
+} from "./statement-names.mjs";
 import { STORE_SCHEMA } from "./repositories/common.mjs";
 import { measureStatement } from "./request-cost.mjs";
 import { currentCallScope, outsideCallScope } from "./call-scope.mjs";
@@ -71,8 +77,22 @@ const policyLockTimeout = (error) =>
  * database; it ends at commit or rollback with the row lock. The key is
  * derived from a name, as the store's other advisory locks derive theirs.
  */
+const POLICY_LOCK_STATEMENTS = [false, true].map((exclusive) =>
+  prepared(
+    `SELECT epoch FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`,
+  ),
+);
 const policyLockStatement = (exclusive) =>
-  `SELECT epoch FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`;
+  POLICY_LOCK_STATEMENTS[exclusive ? 1 : 0];
+/**
+ * DG-584: a named statement whose prepared form this connection can no
+ * longer run: its result columns changed under it (an add-only migration
+ * added a column to a table it reads with `*`: "cached plan must not change
+ * result type"), or the statement is gone (a pooler handed another server
+ * connection). The connection is discarded instead of going back to the
+ * pool, so the next transaction prepares the statement again.
+ */
+const PREPARED_STATEMENT_LOST = ["0A000", "26000"];
 /**
  * DG-332: the read transaction a hosted MCP read call shares
  * (call-scope.mjs) lives at most as long as the call (which its 11-second
@@ -117,6 +137,19 @@ function boundMs(value) {
 }
 export function createPostgresStore(options = {}) {
   const poolOptions = postgresPoolOptions(options);
+  // DG-584: whether the constant statements code marks (`prepared`) are
+  // sent with their name, so each connection parses them once and
+  // PostgreSQL caches their plans. Off for a transaction-mode pooler that
+  // does not keep prepared statements (ATLAS_DATABASE_NAMED_STATEMENTS).
+  const namedStatements = options.namedStatements ?? true;
+  if (typeof namedStatements !== "boolean")
+    throw new StoreError("invalid-store-config");
+  const named = (text, values) => {
+    const name = namedStatements ? statementName(text) : undefined;
+    return name
+      ? { name, text, values, queryMode: "extended" }
+      : { text, values, queryMode: "extended" };
+  };
   const pool = poolOptions
     ? new pg.Pool({ ...poolOptions, application_name: "atlas-managed" })
     : null;
@@ -233,6 +266,16 @@ export function createPostgresStore(options = {}) {
     let pending = 0;
     let discard = false;
     let statementFailed = false;
+    // DG-584: whether this transaction sent a statement that may change a
+    // row (`mayWrite`, read-models.mjs) through `tx.query`, set before it is
+    // sent and never cleared (not by a rolled-back `tx.attempt` either).
+    let wrote = false;
+    // DG-584: whether this transaction changed a setting that shapes a plan
+    // (`changesPlannerSettings`, a whole-table read's nested loops and JIT
+    // off) through `tx.query`; from then on it sends every statement
+    // unnamed, as a `bounded` step does, so no generic plan built under
+    // those settings stays with the connection. Never cleared.
+    let plannerChanged = false;
     // DG-480: whether a `tx.bounded` step is running (one at a time).
     let bounding = false;
     // DG-574: whether a `tx.attempt` step is running (one at a time).
@@ -261,6 +304,11 @@ export function createPostgresStore(options = {}) {
         ? Promise.reject(new StoreError("transaction-closed"))
         : measureStatement(() => client.query(...statement)).catch((error) => {
             statementFailed = true;
+            if (
+              statement[0]?.name &&
+              PREPARED_STATEMENT_LOST.includes(error?.code)
+            )
+              discard = true;
             throw error;
           });
     // DG-332: a connection held by an idle shared read of a call is the
@@ -287,7 +335,8 @@ export function createPostgresStore(options = {}) {
         );
       }
       stage = "policy-lock";
-      const policy = (await send(policyLockStatement(exclusiveLock))).rows[0];
+      const policy = (await send(named(policyLockStatement(exclusiveLock), [])))
+        .rows[0];
       if (!policy) throw new StoreError("store-unavailable");
       const guard = () => {
         if (!active || terminal) throw new StoreError("transaction-closed");
@@ -324,6 +373,16 @@ export function createPostgresStore(options = {}) {
         canWrite() {
           guard();
           return !readOnly;
+        },
+        /**
+         * DG-584: whether this transaction has sent a statement through
+         * `query` that may change a row (`mayWrite`), counted before it is
+         * sent; false in a read transaction. A closed transaction throws
+         * `transaction-closed`.
+         */
+        hasWritten() {
+          guard();
+          return wrote;
         },
         policyWrite() {
           this.write();
@@ -530,16 +589,22 @@ export function createPostgresStore(options = {}) {
             throw new StoreError("invalid-input");
           // Internal raw SQL is still subject to mode. Read callbacks cannot commit DML.
           let result;
+          if (!readOnly && mayWrite(sql)) wrote = true;
+          if (changesPlannerSettings(sql)) plannerChanged = true;
           pending++;
           try {
             // Extended protocol makes PostgreSQL parse exactly one statement even
             // with no values. Comments or trailing transaction control cannot
-            // escape this checked-out client's transaction boundary.
-            result = await send({
-              text: sql,
-              values,
-              queryMode: "extended",
-            });
+            // escape this checked-out client's transaction boundary. DG-584:
+            // a text marked `prepared` goes with its name (`named`), except
+            // in a `bounded` step (its plan, made without sequential scans,
+            // would be kept for the connection's later statements) and once
+            // the transaction changed a planner setting (`plannerChanged`).
+            result = await send(
+              bounding || plannerChanged
+                ? { text: sql, values, queryMode: "extended" }
+                : named(sql, values),
+            );
           } finally {
             pending--;
           }

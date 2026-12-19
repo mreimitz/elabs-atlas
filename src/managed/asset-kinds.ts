@@ -47,6 +47,7 @@ import {
   Palette,
   Presentation,
   Shapes,
+  Table,
   type LucideIcon,
 } from "lucide-react";
 import type { DocumentKind } from "./guards";
@@ -232,6 +233,19 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     plural: "Theme packages",
     icon: Palette,
     listIcon: Palette,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+    ownedMedia: false,
+  }),
+  // DG-584: a table, one YAML definition of its columns and views, its rows in the row store
+  // (RS-45). The server stores and checks it; its editor is DG-585, so nothing creates one here.
+  table: Object.freeze({
+    id: "table",
+    label: "Table",
+    plural: "Tables",
+    icon: Table,
+    listIcon: Table,
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,

@@ -1,6 +1,7 @@
 import { TransportError } from "../routes/transport.mjs";
 import { copyError, COPY_BODY_BYTES } from "../routes/copies.mjs";
 import { StoreError } from "../store-errors.mjs";
+import { ToolArgumentError } from "./errors.mjs";
 import { contractField, uuid } from "./schemas.mjs";
 import { addToDescription } from "./tool-reference.mjs";
 
@@ -764,6 +765,7 @@ export function publicEditing({
           "validation-failed",
           "conflict",
           "session-read-only",
+          "rows-not-at-publication",
         ],
         result:
           "`{document, etag, copiedFrom: {documentId, title, publicationId, revisionId}, next: {tool, targetDocumentId, submittedDocumentId, expectedPublicationId}, viewUrl?, canvasUrl?}`",
@@ -784,6 +786,12 @@ export function publicEditing({
           title: contractField("CreateCopy", "title", {
             description: 'The copy\'s title (default "<title> (copy)").',
           }),
+          // DG-584: a table's copy holds its rows or none.
+          rows: {
+            enum: ["with", "empty"],
+            description:
+              "A table's copy only, then required: with its rows, or empty.",
+          },
         },
         required: ["documentId"],
         run: async ({ actor, args, requestId }) => {
@@ -792,10 +800,21 @@ export function publicEditing({
               actor,
               documentId: args.documentId,
             });
+          // DG-584: after the read, so a person who may not read it gets
+          // not-found whatever rows says.
+          if (source?.kind === "table" && args.rows === undefined)
+            throw new ToolArgumentError([
+              'rows: required for a table: "with" copies its rows, "empty" none.',
+            ]);
+          if (source?.kind !== "table" && args.rows !== undefined)
+            throw new ToolArgumentError([
+              "rows: only a table's copy takes it.",
+            ]);
           const { value } = await copies.createCopy({
             actor,
             input: {
               sourcePublicationId: publication.id,
+              ...(args.rows !== undefined ? { rows: args.rows } : {}),
               ...(args.title !== undefined ? { title: args.title } : {}),
               ...(args.folderId !== undefined
                 ? { destinationFolderId: args.folderId }

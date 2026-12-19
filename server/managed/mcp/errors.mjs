@@ -321,6 +321,13 @@ export const ERROR_HINTS = Object.freeze({
   "authentication-required":
     "The API key is no longer valid. The person must create a new key in Atlas.",
   forbidden: "This person is not permitted to do this.",
+  // DG-584: the table facade's refusals (routes/table-rows.mjs).
+  "cell-changed":
+    "A row changed since your read; nothing was saved. The answer's rows hold each row's current version, values and authors: merge, then send set again with that version.",
+  "unknown-column":
+    "The table has no column of that key (key). Read describe for the column keys.",
+  "rows-not-at-publication":
+    "That publication's columns are no longer the table's: copy with rows empty, or copy the current publication.",
   "directory-sign-in-required":
     "Looking people up needs this person's Microsoft sign-in. They must sign in to Atlas in a browser once more; then retry.",
 });
@@ -444,7 +451,10 @@ export function toolFailure(error, mapError = domainError) {
   }
   // DG-343: a named refusal rule rides along, whatever the tool's mapper.
   const failure = publicError(withRule(mapped, error));
+  // DG-584: a table's own limit (rows, columns, row and cell size) is stored
+  // state: limit-reached, with its limit and max (errorExtra).
   if (failure.code !== "capacity-exceeded") return failure;
+  if (error?.name === "TableRowsError") return { ...LIMIT_REACHED };
   return limitReason(error) ? { ...LIMIT_REACHED } : { ...READ_BUDGET };
 }
 

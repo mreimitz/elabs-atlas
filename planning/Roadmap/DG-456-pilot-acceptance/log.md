@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-19
+
+* **Added from DG-584 (table row store and table kind)**: three steps: the nightly row dump as a scheduled Azure job with one restore drill (G-OPS; the deployment has no job or storage for it yet), the table targets through the API on production-sized hardware (Production readings; the reference run is this Mac with the database held to 2 CPUs and 4 GB), and a fresh assistant session over the hosted MCP for the table tools (Other).
+
 ## 2026-12-18
 
 * **Added from DG-596 (formula language)**: two steps in "Owner review and judgement" (saving the conformance workbook in Excel; reading the conversion report from a production copy), one in "G-OPS" (the conversion on a production copy, then live), two in "Other" (a fresh assistant session over MCP; dark mode, phone width, paged view and PDF in a browser).

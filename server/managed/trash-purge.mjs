@@ -84,6 +84,13 @@ export function parsePurgePeriod(value) {
  * - `asset`: the child uses an uploaded image; the image goes only when no
  *   row uses it any more.
  * - `asset-bytes`: the stored bytes of an image, removed with it.
+ * - `partition-owner`: like `owner`, for a partitioned child table (DG-584,
+ *   `table_rows`). Row ids (`ctid`) repeat across partitions, so such rows
+ *   are never collected by `ctid`: they are removed by key, every child row
+ *   whose key names a parent row of the set, in the set's one removal
+ *   statement. Nothing may refer to such a child (it is no parent here):
+ *   a key into it refuses the run, even one this map names.
+ *   A partition's copy of the key (`conparentid` set) is not listed.
  *
  * A key into such a table that this map does not name refuses the whole run
  * (`purge-schema-unclassified`), so a new table can never be purged, or left
@@ -101,6 +108,14 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "documents.document_head_fk": "owner",
   "documents.document_publication_fk": "owner",
   "documents.documents_published_as_fkey": "reference",
+  // DG-584: a table's row store goes with its document: its rows (a
+  // partitioned table, removed by store), its change log and its own link
+  // entries. A link of a kept table into a purged one blocks the purge.
+  "table_stores.table_stores_document_id_fkey": "owner",
+  "table_rows.table_rows_store_id_fkey": "partition-owner",
+  "table_row_changes.table_row_changes_store_id_fkey": "owner",
+  "table_links.table_links_store_id_fkey": "owner",
+  "table_links.table_links_target_store_id_fkey": "reference",
   // DG-557: the conversion's record of a chart goes with the chart or with
   // the document it was written in, whichever is purged first.
   "chart_conversions.chart_conversions_chart_fk": "cascade",
@@ -420,7 +435,7 @@ export async function readPurgeSchema(client) {
           JOIN pg_attribute a ON a.attrelid=c.confrelid AND a.attnum=k.n ORDER BY k.i) AS parent_columns
        FROM pg_constraint c JOIN pg_class ch ON ch.oid=c.conrelid
        JOIN pg_class pa ON pa.oid=c.confrelid JOIN pg_namespace n ON n.oid=ch.relnamespace
-       WHERE c.contype='f' AND n.nspname='public' ORDER BY ch.relname, c.conname`,
+       WHERE c.contype='f' AND n.nspname='public' AND c.conparentid=0 ORDER BY ch.relname, c.conname`,
     )
   ).rows.map((row) => ({
     name: `${row.child}.${row.name}`,
@@ -430,15 +445,17 @@ export async function readPurgeSchema(client) {
     parentColumns: row.parent_columns,
   }));
   // The tables the purge can remove rows from: the entry's documents and
-  // folders, everything reachable from them by owner or cascade keys, and
-  // uploaded images with their bytes.
+  // folders, everything reachable from them by owner, cascade or
+  // partition-owner keys, and uploaded images with their bytes. A
+  // partition-owner child is purgeable too, so a new key into it is reported
+  // below and refuses the run.
   const purgeable = new Set(["documents", "folders"]);
   for (let grew = true; grew;) {
     grew = false;
     for (const key of keys) {
       const use = PURGE_FOREIGN_KEYS[key.name];
       if (
-        (use === "owner" || use === "cascade") &&
+        (use === "owner" || use === "cascade" || use === "partition-owner") &&
         purgeable.has(key.parent) &&
         !purgeable.has(key.child)
       ) {
@@ -451,8 +468,19 @@ export async function readPurgeSchema(client) {
   purgeable.add("asset_bytes");
   const unclassified = [];
   const known = new Set(keys.map((key) => key.name));
+  // A partition-owner child is never collected by row, so the purge cannot
+  // follow or check a key into it: such a key refuses the run even when the
+  // map names it.
+  const partitionChildren = new Set(
+    keys
+      .filter((key) => PURGE_FOREIGN_KEYS[key.name] === "partition-owner")
+      .map((key) => key.child),
+  );
   for (const key of keys)
-    if (purgeable.has(key.parent) && !PURGE_FOREIGN_KEYS[key.name])
+    if (
+      purgeable.has(key.parent) &&
+      (!PURGE_FOREIGN_KEYS[key.name] || partitionChildren.has(key.parent))
+    )
       unclassified.push(key.name);
   for (const name of Object.keys(PURGE_FOREIGN_KEYS))
     if (!known.has(name)) unclassified.push(name);
@@ -509,6 +537,7 @@ export async function readPurgeSchema(client) {
       (edge) => edge.use === "reference",
     ),
     assets: edges.filter((edge) => edge.use === "asset"),
+    partitioned: edges.filter((edge) => edge.use === "partition-owner"),
   };
 }
 
@@ -583,8 +612,12 @@ async function blocker(client, schema, entry) {
   return null;
 }
 
-/** Remove the collected set in one statement; rows removed by table. */
-async function removeSet(client) {
+/**
+ * Remove the collected set in one statement, with the rows of partitioned
+ * children (`partition-owner`) whose parent row is in the set; rows removed
+ * by table.
+ */
+async function removeSet(client, schema) {
   const tables = (
     await client.query(`SELECT DISTINCT tbl FROM ${SET} ORDER BY tbl`)
   ).rows.map((row) => row.tbl);
@@ -593,13 +626,28 @@ async function removeSet(client) {
     (name, i) =>
       `d${i} AS (DELETE FROM ${table(name)} WHERE ctid IN (SELECT tid FROM ${SET} WHERE tbl=${`$${i + 1}`}) RETURNING 1)`,
   );
-  const counts = tables
+  const names = [...tables];
+  for (const edge of schema.partitioned) {
+    if (!tables.includes(edge.parent)) continue;
+    const parent = tables.indexOf(edge.parent) + 1;
+    const childKey = edge.childColumns.map(quote).join(",");
+    const parentKey = edge.parentColumns.map((c) => `p.${quote(c)}`).join(",");
+    ctes.push(
+      `d${names.length} AS (DELETE FROM ${table(edge.child)} WHERE (${childKey}) IN (SELECT ${parentKey} FROM ${table(edge.parent)} p WHERE p.ctid IN (SELECT tid FROM ${SET} WHERE tbl=$${parent})) RETURNING 1)`,
+    );
+    names.push(edge.child);
+  }
+  const counts = names
     .map((_, i) => `(SELECT count(*) FROM d${i})::int AS c${i}`)
     .join(",");
   const row = (
     await client.query(`WITH ${ctes.join(",")} SELECT ${counts}`, tables)
   ).rows[0];
-  return Object.fromEntries(tables.map((name, i) => [name, row[`c${i}`]]));
+  const removed = {};
+  names.forEach((name, i) => {
+    removed[name] = (removed[name] ?? 0) + row[`c${i}`];
+  });
+  return removed;
 }
 
 /** Images the set used; after removal, those nothing else uses go too. */
@@ -903,7 +951,7 @@ export async function runTrashPurge({
       await client.query("SELECT set_config('atlas.purge_run',$1,true)", [
         purgeId,
       ]);
-      const rows = await removeSet(client);
+      const rows = await removeSet(client, schema);
       const removedAssets = await removeUnusedAssets(client, schema, assets);
       await audit(client, {
         actorId,

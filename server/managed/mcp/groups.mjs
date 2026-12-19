@@ -29,6 +29,7 @@ export const TOOL_GROUPS = Object.freeze([
   "stories",
   "whiteboards",
   "charts",
+  "tables",
 ]);
 
 /** The groups `tools/list` offers without the header. */
@@ -63,6 +64,8 @@ export const GROUP_PURPOSES = Object.freeze({
     "Whiteboards: the board format, read (an overview, then objects in pages), link, create, validate, write and restore (whiteboard).",
   charts:
     "Charts: the chart format, read, create, validate, write and list (chart).",
+  tables:
+    "Tables: what a table holds (its columns, units and weaknesses), read its rows in pages and add, change or delete rows (table).",
 });
 
 /**
@@ -251,6 +254,8 @@ const MEMBERS = {
   whiteboards: ["whiteboard"],
   // DG-554: the opt-in chart facade.
   charts: ["chart"],
+  // DG-584: the opt-in table facade.
+  tables: ["table"],
 };
 
 const GROUP_OF = new Map(

@@ -153,6 +153,7 @@ const actionRequests = {
     { contentValidated: true },
   ],
   "document.write": [d(), "bob"],
+  "table.rows.write": [d(), "bob", { rows: { change: "contributors" } }],
   "document.delete": [d(), "carol"],
   "document.deleted.read": [d(), "carol"],
   "document.restore": [d(), "carol"],
@@ -215,6 +216,9 @@ for (const action of POLICY_ACTIONS)
     f.facts.deletionReferences = {
       shared: { complete: true, hasRetainedForeignPublication: false },
     };
+    // DG-584: the rows action is decided on a table document only.
+    if (action === "table.rows.write")
+      f.facts.documents.shared = { ...f.facts.documents.shared, kind: "table" };
     let [resource, actor = "alice", operation = {}] = actionRequests[action];
     operation = { ...operation };
     if (operation.grants === "owners")
@@ -2005,4 +2009,54 @@ test("copy.create of a whiteboard: the head its copier reads, into their own Per
   allowed(run(pinned, "copy.create", head, "alice", into()));
   pinned.facts.documents.component.folderId = "restricted";
   denied(run(pinned, "copy.create", head, "alice", into()));
+});
+
+// DG-584: table.rows.write decides by the table's own `rows.change`. On the
+// team folder dana is the folder owner, bob a contributor, alice a reader;
+// the table's head is its published revision, so a reader reads it.
+test("table.rows.write: each rows.change value allows exactly its roles", () => {
+  const table = () => {
+    const f = fixture();
+    f.facts.documents.shared = {
+      ...f.facts.documents.shared,
+      kind: "table",
+      headRevisionId: "r8",
+    };
+    return f;
+  };
+  const decide = (actor, rows, ownRows) =>
+    run(table(), "table.rows.write", d(), actor, {
+      rows,
+      ...(ownRows === undefined ? {} : { ownRows }),
+    }).allowed;
+  const expect = {
+    owners: { dana: true, bob: false, alice: false },
+    contributors: { dana: true, bob: true, alice: false },
+    readers: { dana: true, bob: true, alice: true },
+    chosen: { dana: true, bob: false, alice: true },
+  };
+  for (const [change, roles] of Object.entries(expect))
+    for (const [actor, allow] of Object.entries(roles))
+      assert.equal(
+        decide(actor, { change, people: ["alice"] }),
+        allow,
+        `${change}: ${actor}`,
+      );
+  // Unset is contributors.
+  assert.equal(decide("bob", {}), true);
+  assert.equal(decide("alice", {}), false);
+  // own: true holds those below owner level to their own rows; the folder
+  // owner writes every row.
+  const own = { change: "contributors", own: true };
+  assert.equal(decide("bob", own, false), false);
+  assert.equal(decide("bob", own), false);
+  assert.equal(decide("bob", own, true), true);
+  assert.equal(decide("alice", own, true), false);
+  assert.equal(decide("dana", own, false), true);
+  denied(
+    run(table(), "table.rows.write", d(), "bob", {
+      rows: { change: "everyone" },
+    }),
+    "invalid-scope",
+  );
 });

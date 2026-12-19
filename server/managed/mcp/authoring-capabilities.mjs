@@ -81,7 +81,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.0.0: DG-596 (breaking: chart addColumn and setColumn refuse an old chart formula, old-formula-syntax with the converted formula in suggestion; the chart contract's formulaFunctions lists the formula language's names; guide verb formulas; :calc warnings in document, story and whiteboard answers; whiteboard insert's name).
 // 5.2.0: DG-566 (border layers ship; contract lists filled-map as buildable with its starter).
 // 5.4.0: DG-326 (a package proposal's packageMembers and design impact's members carry title, each design document's title).
-export const MCP_CONTRACT_VERSION = "5.4.0";
+// 5.5.0: DG-584 (tables: kind table in diagram_create and the document tools, document_copy rows, the table tool describe/read/write, find rows, comment_create part row, guide topic tables).
+export const MCP_CONTRACT_VERSION = "5.5.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

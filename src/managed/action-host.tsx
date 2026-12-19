@@ -33,6 +33,7 @@ import { managedPath } from "../state/managed-path";
 import { AccessDialog, type AccessTarget } from "./access-dialog";
 import { managedErrorMessage } from "./client";
 import { makeCopy, type CopySource } from "./copy-document";
+import { CopyRowsDialog } from "./copy-rows-dialog";
 import { DeleteDocumentDialog, type DeleteTarget } from "./delete-document";
 import {
   maybePackagedDraft,
@@ -854,8 +855,12 @@ function ProposeDocumentAction({
  */
 export function ManagedActionHost() {
   const { request, open, serial } = useActionState();
-  if (!request) return null;
-  const dialog = actionDialog(request, open);
+  const dialog = request ? actionDialog(request, open) : null;
   // Keyed by request: each request mounts a fresh dialog, and the one fading out keeps its own.
-  return dialog ? <Fragment key={serial}>{dialog}</Fragment> : null;
+  return (
+    <>
+      {dialog ? <Fragment key={serial}>{dialog}</Fragment> : null}
+      <CopyRowsDialog />
+    </>
+  );
 }

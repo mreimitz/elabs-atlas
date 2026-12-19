@@ -393,6 +393,12 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-554: the chart format's JSON Schema the MCP chart facade's verb contract answers (part
   // schema; SHARED_SPEC_RUNTIME; imports the two constant modules above only).
   "src/spec/chart-json-schema.mjs",
+  // DG-584: the table format server/managed/content-compatibility.mjs checks every table
+  // save with, its constants (the source imports them and the runtime dependency yaml only),
+  // and its JSON Schema, which imports the constants only (SHARED_SPEC_RUNTIME).
+  "src/spec/table-source.mjs",
+  "src/spec/table-schema.mjs",
+  "src/spec/table-json-schema.mjs",
   // DG-562: the chart editor's pure edits server/managed/chart-operations.mjs applies for the MCP
   // chart facade's verb write (SHARED_SPEC_RUNTIME; they import each other, the chart modules
   // above and yaml only). Of src/chart/, only these and the DG-561 checks below ship.
@@ -826,6 +832,7 @@ export const BACKUP_ONLY_MODULES = Object.freeze([
   "server/managed/backup-review-history.mjs",
   "server/managed/backup-rows.mjs",
   "server/managed/backup-store.mjs",
+  "server/managed/table-rows-dump.mjs",
 ]);
 const EXCLUDED_MODULES = new Set([
   ...DEVELOPMENT_ONLY_MODULES,
@@ -1343,6 +1350,12 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-554: the chart format's JSON Schema the MCP chart facade's verb contract answers
   // (imports the chart and card constants only).
   "src/spec/chart-json-schema.mjs",
+  // DG-584: the table format every table save is checked with and its constants (the source
+  // imports them and the runtime dependency yaml only), and its JSON Schema (the constants
+  // only).
+  "src/spec/table-source.mjs",
+  "src/spec/table-schema.mjs",
+  "src/spec/table-json-schema.mjs",
   // DG-562: the chart editor's pure edits the MCP chart facade's operations apply, and the
   // resolved values they read (each other, the chart modules above and yaml only).
   "src/spec/chart-language.mjs",
@@ -1643,6 +1656,8 @@ export const OPS_SCRIPTS = Object.freeze([
   "scripts/admin-managed.mjs",
   "scripts/backup-managed.mjs",
   "scripts/backup-nightly.mjs",
+  // DG-584: the nightly row dump of user tables outside git, and its restore.
+  "scripts/backup-table-rows.mjs",
   // DG-557: started by hand; no job runs it yet.
   "scripts/convert-charts-managed.mjs",
   // DG-596 M4: the chart formula conversion (dry run on a copy of production, then --apply).
@@ -1655,6 +1670,7 @@ export const OPS_SCRIPTS = Object.freeze([
   // DG-80: the restore job's command and the restore it runs.
   "scripts/restore-job.mjs",
   "scripts/restore-managed.mjs",
+  "scripts/restore-table-rows.mjs",
   "scripts/restore-test.mjs",
 ]);
 
@@ -1779,6 +1795,10 @@ export function opsImportAllowed(file) {
       // DG-542: what a whiteboard export draws (server/managed/whiteboard-exports.mjs); imports
       // the steps module only.
       "src/spec/whiteboard-export.mjs",
+      // DG-584: the table format server/managed/content-compatibility.mjs checks every table
+      // save with, and the constants it imports (and the runtime dependency yaml only).
+      "src/spec/table-source.mjs",
+      "src/spec/table-schema.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every
       // chart save with, and the constants it imports (and the runtime dependency yaml only),
       // with the key-figure card reader and constants it reaches in turn (DG-562).

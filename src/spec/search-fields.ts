@@ -265,6 +265,38 @@ export function chartSearchFields(root: Record<string, unknown>): string[] {
   return fields;
 }
 
+/** DG-584: the stored kind of a table (server/managed/asset-kinds.mjs). */
+export const TABLE_KIND = "table";
+
+/**
+ * DG-584: the searchable fields of a table definition (src/spec/table-source.mjs) besides its
+ * title: what one row is, the table's sentence, each column's label and sentence, then each
+ * view's name. Never a column key, a cell value or a row (rows live in the row store, never in
+ * the source), and never the words of an `internal` column, which some readers do not see.
+ */
+export function tableSearchFields(root: Record<string, unknown>): string[] {
+  const fields: string[] = [];
+  for (const key of ["one", "about"]) {
+    const words = asString(root[key]);
+    if (words !== undefined) fields.push(words);
+  }
+  const columns = root.columns;
+  for (const column of Array.isArray(columns) ? columns : []) {
+    const entry = asMap(column);
+    if (!entry || entry.internal === true) continue;
+    for (const key of ["label", "about"]) {
+      const words = asString(entry[key]);
+      if (words !== undefined) fields.push(words);
+    }
+  }
+  const views = root.views;
+  for (const view of Array.isArray(views) ? views : []) {
+    const name = asString(asMap(view)?.name);
+    if (name !== undefined) fields.push(name);
+  }
+  return fields;
+}
+
 /** DG-533: the stored kind of a whiteboard (server/managed/asset-kinds.mjs). */
 export const WHITEBOARD_KIND = "whiteboard";
 
@@ -364,6 +396,7 @@ const PROFILE_SEARCH_FIELDS: Record<
   product: productSearchFields,
   image: imageSearchFields,
   chart: chartSearchFields,
+  table: tableSearchFields,
 };
 
 /**

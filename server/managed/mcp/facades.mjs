@@ -56,8 +56,9 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // DG-343: the codes the write mapper answers that the list missed: a
   // save without its etag, a suggestion that clashes, the Design defaults
   // and the document blocks (routes/domain.mjs writeError, routes/blocks.mjs).
-  // `capacity-exceeded` is not here: only the endpoint's limiter answers it,
-  // as HTTP 429 before any tool runs (a tool answers read-budget instead).
+  // `capacity-exceeded` was not here before DG-584: the endpoint's limiter
+  // answers it as HTTP 429 before any tool runs (a tool answers read-budget
+  // instead); only a table's own limit (table write) answers it in a tool.
   "precondition-required",
   "merge-conflict",
   "design-not-published",
@@ -95,6 +96,11 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // DG-494: admin_home_featured, an ID that is not the current publication
   // of a document in Public (routes/home-featured.mjs homeFeaturedError).
   "featured-not-public",
+  // DG-584: the table facade (routes/table-rows.mjs tableRowsError) and
+  // document_copy of a table's rows from an older publication.
+  "cell-changed",
+  "unknown-column",
+  "rows-not-at-publication",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

@@ -2462,7 +2462,7 @@ export function createSourceSelection(config) {
   }
   async function inspect(
     captured,
-    { kind, yamlText, schemaVersion, retiredIds = [] },
+    { kind, yamlText, schemaVersion, retiredIds = [], previousText },
   ) {
     exactSource(yamlText);
     const p = structuredClone(captured);
@@ -2673,6 +2673,8 @@ export function createSourceSelection(config) {
           ...(p.designSlugs ? { designSlugs: p.designSlugs } : {}),
           ...(p.designNames ? { designNames: p.designNames } : {}),
           ...(retiredIds.length ? { retiredIds } : {}),
+          // DG-584: a table save's head source, whose column keys it keeps.
+          ...(typeof previousText === "string" ? { previousText } : {}),
         });
         // The recheck compares the publication, never the manifest again.
         if (p.presentationTemplate) {

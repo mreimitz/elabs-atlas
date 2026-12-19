@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-18T19:20:00Z"
+timestamp: "2026-12-19T02:00:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -128,6 +128,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A timed restore of the live database into a test copy meets the one-hour and four-hour targets (from DG-80)
 - [ ] An operator other than the runbook's author follows the restore runbook (from DG-80)
 - [ ] A live backup run is observed (from DG-80)
+- [ ] The nightly table row dump (`scripts/backup-table-rows.mjs`, operations image) runs as a scheduled job on Azure into storage that outlives the job and is not the backup repository, readable only by the job and the operator; one dump is restored into a copy with `scripts/restore-table-rows.mjs` (preview, then `--apply`) and two tables read back (from DG-584)
 - [ ] The owner adds a second, read-only deploy key to the backup repository, stores its private key as the Key Vault secret `atlas-backup-git-read-key`, deploys with `restoreJob=true`, and one restore preview runs through `scripts/deploy/start-restore.sh` with the operator signed out of Atlas afterwards (from DG-80; runbook 8a precondition)
 - [ ] A backup run and a restore on both edition targets: compose (`deploy/compose/backup.sh` from the cron line or the systemd timer) and Azure (the scheduled `atlas-backup` job), following `docs/managed-runbooks.md` section 8 (from DG-402)
 - [ ] Restore evidence for pictures on the live Azure database is recorded (from DG-74)
@@ -147,6 +148,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 
 ### Production readings (measurements on the live server)
 
+- [ ] The table targets measured through the API on production-sized hardware (`pnpm bench:tables`): at 1,000,000 rows a page under 50 ms, a filter and sort under 1 s, a sum under 1 s; 1,000 single-cell edits a second for 60 s beside 20 sharing changes a minute; this Mac with the database held to 2 CPUs and 4 GB is the reference run (from DG-584)
 - [ ] One day's production p95 of statements and dbMs per route is read with the documented query (from DG-336)
 - [ ] Production p95 of the navigation areas, document list, document read and project page is under 150 ms over one day (from DG-337)
 - [ ] Production p95 of document save is under 250 ms over one day (from DG-342)
@@ -171,6 +173,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] On a real phone, a whiteboard walkthrough in the board reader and in a Story: swipe to change steps, pinch and pan into Explore, "Back to step", and the caption's "More" (from DG-539; the walk used an emulated 390 px touch screen)
 - [ ] A fresh assistant session with only the hosted MCP and the served skill writes a chart's share-of-month column with `ALLROWS`, a document with `:value` and `:calc`, a whiteboard sum over named stickies, and fixes a misspelt name from the warnings (from DG-596)
 - [ ] In a browser, the formula editor, the document calculation card and the whiteboard calculation card in dark mode and at phone width, and the paged view and PDF of a document with calculations; the walks proved light mode at desktop width, the paged view and PDF by unit tests of the shared renderer (from DG-596)
+- [ ] A fresh assistant session with only the hosted MCP and the served skill creates a table, adds and changes rows (one paste of many rows), reads a filtered page, comments on a row, copies the table with rows and empty, and shares it as Reader; the MCP suites prove each tool (from DG-584)
 
 ## Linked research
 

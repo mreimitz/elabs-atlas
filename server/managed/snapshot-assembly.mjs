@@ -344,8 +344,9 @@ export function compareExactTexts({ before, after, kind }) {
   if (kind !== undefined && !entry) factFailure();
   const mode = entry?.compare ?? "yaml",
     limit = entry?.maxBytes ?? MAX_ASSET_SOURCE_BYTES;
-  // DG-554: `chart` reads as `whiteboard` does, with the wide read budget.
-  const wide = mode === "whiteboard" || mode === "chart";
+  // DG-554: `chart` reads as `whiteboard` does, with the wide read budget;
+  // DG-584: `table` too.
+  const wide = mode === "whiteboard" || mode === "chart" || mode === "table";
   if (mode !== "yaml" && mode !== "text" && !wide) factFailure();
   const absentBase = before === null;
   before ??= "";

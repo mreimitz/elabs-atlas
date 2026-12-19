@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table history, restore and erasure"
 description: "Every row change is kept 90 days with person, time and old value; a cell, a row or a whole table can be brought back to a moment; answers and rows can be erased for good with a receipt, once retention is decided."
 tags: ["roadmap", "DG-594"]
-timestamp: "2026-12-18T11:00:00Z"
+timestamp: "2026-12-18T18:14:48Z"
 status: "planned"
 depends_on: ["DG-584"]
 mcp: "in-item"
@@ -26,6 +26,7 @@ A shared list without history loses trust the first time someone overwrites a co
 - [ ] Deleted tables and workbooks wait in the Trash; restore brings back links where the other tables still exist, otherwise names as text
 - [ ] Changes older than 90 days are pruned daily in batches; the limit is an operator setting
 - [ ] Erasure (blocked until G-RETENTION is decided; if it is not decided when the rest is done, this milestone moves to a follow-up item): erase an answer or row for good, with its changes, link entries and entries in shown states, writing a receipt without content; "My answers" lets a person export and erase their own; an administrator can erase one person's answers seeing counts only; erased data in backups is re-erased after a restore from the receipts
+- [ ] The operator restore (`scripts/restore-managed.mjs`) brings a table's definition back together with its rows from the nightly row dump (DG-584, `docs/managed-runbooks.md` step 8c); until then `table` is an open kind in `server/managed/content-coverage.mjs`
 - [ ] MCP `table` `history` (a row's changes) and `restore` with `dryRun`
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill restores a table to an hour ago after a `dryRun` and reads one row's changes, recorded in the item's log

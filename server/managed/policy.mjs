@@ -1256,10 +1256,14 @@ function folderSystemMember(ctx, target, doc) {
  *
  * DG-611 (owner decision 2026-12-19, RS-50 asset and scope, line 31): a design system in a folder
  * publishes its versions without review. When the package and every member it changes lie in
- * Personal or team folders (none in the Design area or the Public area), its owner of record and
- * whoever may edit each of those folders (contributor or folder owner) approve, their own proposal
- * too. An official package, and any package with a member in the Design or Public area, keeps
- * the rule above exactly.
+ * Personal or team folders (none in the Design area or the Public area), whoever may edit each
+ * of those folders (contributor or folder owner) approves the package, their own proposal too;
+ * for the package's own folder its owner of record is enough. That is the package alone: each
+ * member the version changes is then approved under `folderSystemMember`, which needs edit
+ * rights on the member's folder even when it is the package's folder (lead decision 2026-12-20,
+ * review round 2). So an owner of record who may only read the folder publishes only a version
+ * that changes no member. An official package, and any package with a member in the Design or
+ * Public area, keeps the rule above exactly.
  */
 function reviewer(ctx, target, p) {
   const value = access(ctx, target.folderId);
@@ -2446,6 +2450,13 @@ export function provePublicationAudience({
  * DG-611: `packageInPlace: true` is the review core's alone, for a member of a design system in
  * a folder that the package publishes in place (`folderSystemMember` instead of `reviewer`); the
  * package itself is approved without it. Any other value keeps the ordinary rule.
+ *
+ * The in-place path is not reached only by the folder publish (`publishFolderSystem`): the
+ * ordinary approval, `approveProposal` (and MCP `proposal_approve`), runs the same approval step
+ * (`approveIn`, then `publishPackageProposal`), which passes `packageInPlace` for every member of
+ * a package proposed to itself in a Personal or team folder. For such a member this is the
+ * approval's authority itself, not only a stored-success re-check, so a change here changes who
+ * may publish a folder design system by either route.
  */
 export function authorizePublicationApprover({
   actor,

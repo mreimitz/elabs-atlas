@@ -613,8 +613,9 @@ const combineWhiteboardProposal = (context) => {
  * expectedPublicationId, summary}` for a design system in a Personal or team folder, with a
  * required Idempotency-Key and no If-Match (nothing was submitted yet, so there is no proposal
  * ETag to name). The review service submits the package draft to itself and approves it in one
- * transaction; who may is the policy's reviewer rule (its owner, or whoever may edit its folder
- * and every changed member's folder). 201 PublicPublication with the approved proposal's ETag;
+ * transaction; who may is the policy's reviewer rule (whoever may edit every changed member's
+ * folder, and its folder unless they are its owner of record; a changed member always needs edit
+ * rights on its folder). 201 PublicPublication with the approved proposal's ETag;
  * an official or Public package is 400. An adapter without `publishFolderSystem` is 503.
  */
 const publishFolderDesignSystem = (context) => {

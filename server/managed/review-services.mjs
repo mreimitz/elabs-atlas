@@ -6101,9 +6101,12 @@ export function createReviewServices(config) {
    *
    * Only a package in a Personal or team folder (`folderSystemPlace`) publishes this way; an
    * official package (Design area) or one in Public is `invalid-input` and keeps its review.
-   * Who may is the policy's reviewer rule (policy.mjs `folderDesignSystemFolder`): its owner of
-   * record, or whoever may edit the package folder and every changed member's folder; anyone
-   * else is refused by `authorizePublicationApprover` and the transaction writes nothing.
+   * Who may is the policy's reviewer rule (policy.mjs `folderDesignSystemFolder`): whoever may
+   * edit every changed member's folder, and the package folder unless they are its owner of
+   * record. Each changed member is approved only for someone who may edit its folder
+   * (`folderSystemMember`, lead decision 2026-12-20), so an owner of record who may only read the
+   * folder publishes only a version that changes no member. Anyone else is refused by
+   * `authorizePublicationApprover` and the transaction writes nothing.
    *
    * `idempotencyKey` is required: a retry with the same key and request answers the same
    * publication (the submit's record finds the proposal, the approval's record its publication);

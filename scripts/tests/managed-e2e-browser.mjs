@@ -47168,6 +47168,33 @@ async function readerArchetypesWalk(origin, { admin, adminName }) {
       },
     );
 
+  /**
+   * The page's embed placeholders, logged when a directory is missing: the night walk of
+   * 2026-12-19 once saw the include's draft placeholder at "hub, dark, 1392" after a resize,
+   * and no later run repeated it. The data-state and the status say whether it waited for the
+   * viewport (it draws once scrolled to) or stayed a placeholder.
+   */
+  const embedsSeen = async (label) =>
+    console.log(
+      `EMBEDS ${label} ${JSON.stringify(
+        await preview.evaluate((root) => ({
+          dirs: root.querySelectorAll('[data-slot="atlas-directory"]').length,
+          scroll: root.scrollTop,
+          height: root.scrollHeight,
+          embeds: [
+            ...root.querySelectorAll('[data-slot="document-embed"]'),
+          ].map((e) => ({
+            attrs: Object.fromEntries(
+              [...e.attributes]
+                .filter((a) => a.name !== "class")
+                .map((a) => [a.name, a.value.slice(0, 60)]),
+            ),
+            top: Math.round(e.getBoundingClientRect().top),
+            status: e.querySelector('[data-slot="embed-status"]')?.textContent,
+          })),
+        })),
+      )}`,
+    );
   for (const theme of [LIGHT, DARK]) {
     // The hub.
     await open(hub.body?.id, theme, hubReady(theme));
@@ -47176,6 +47203,12 @@ async function readerArchetypesWalk(origin, { admin, adminName }) {
       await sizeTo(width);
       const at = `hub, ${theme}, container ${width}px`;
       const seen = await facts();
+      if (seen.directories.length !== 4) {
+        await embedsSeen(`${at}: as measured`);
+        await preview.evaluate((root) => root.scrollTo(0, root.scrollHeight));
+        await admin.waitForTimeout(4000);
+        await embedsSeen(`${at}: scrolled to the end, 4 s later`);
+      }
       tokensSeen[theme] = seen.tokens;
       console.log(
         `ARCHETYPE ${JSON.stringify({ at, container: seen.container, directories: seen.directories, columns: [...new Set(seen.rows.map((row) => row.columns))], cards: seen.cards, restricted: seen.restricted, dropped: seen.dropped, icons: seen.icons.length, tokens: seen.tokens })}`,

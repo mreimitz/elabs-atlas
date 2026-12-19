@@ -109,7 +109,8 @@ export async function runOwnedChartWalk(
       visual.locator(
         '[data-slot="atlas-directive-leaf"][data-directive="chart-asset"]',
       ),
-      "Block",
+      // DG-557 names a saved chart's block "Chart", as one written in the text.
+      "Chart",
     );
 
   await openVisual();

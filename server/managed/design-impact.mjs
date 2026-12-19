@@ -474,6 +474,9 @@ export async function packageImpactReport(
         chosen,
       }),
     );
+  const titles = await tx.designRecords.documentFacts(
+    indexes.next.map((next) => next.documentId),
+  );
   const targets = indexes.next.map(({ kind, name, version }) => ({
     kind,
     name,
@@ -541,7 +544,11 @@ export async function packageImpactReport(
         .slice(0, MAX_LISTED)
         .map((reason) => reason.message),
     },
-    members: members.map(({ contrastDrops: _drops, ...member }) => member),
+    // DG-326: a design is named by its document's title, as the Design area names it.
+    members: members.map(({ contrastDrops: _drops, ...member }, at) => ({
+      ...member,
+      title: titles.get(indexes.next[at].documentId)?.title ?? null,
+    })),
   };
 }
 

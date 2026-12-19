@@ -910,7 +910,7 @@ export function designFacade({
       impact: {
         hint: "read",
         summary:
-          "The impact report of a proposal to a design or a theme package (proposalId from proposal_list or proposal_submit): its kind, name, current and proposed version and step, and what changes for the documents, stories and designs that follow it, as the review page shows it. For a theme package, package holds the release it needs and why, and members one report per changed design. For whoever may read the proposal; a proposal of another kind, or of a new design or package (nothing follows it yet), is not-found. A submitted text with no manifest is validation-failed.",
+          "The impact report of a proposal to a design or a theme package (proposalId from proposal_list or proposal_submit): its kind, name, current and proposed version and step, and what changes for the documents, stories and designs that follow it, as the review page shows it. For a theme package, package holds the release it needs and why, and members one report per changed design, each with its design's title. For whoever may read the proposal; a proposal of another kind, or of a new design or package (nothing follows it yet), is not-found. A submitted text with no manifest is validation-failed.",
         properties: { proposalId: PROPOSAL },
         required: ["proposalId"],
         example: { proposalId: SAMPLE_PROPOSAL },

@@ -147,7 +147,8 @@ export async function withPackageMembers(tx, dto) {
 }
 /**
  * The `PackageProposalMember`s of package proposal `proposalId` with package text `text`. Read
- * from the snapshot alone, so a decided proposal answers what it answered when it was open.
+ * from the snapshot alone, so a decided proposal answers what it answered when it was open; only
+ * a member's `title` is its document's current one (DG-326).
  */
 async function proposedMembers(tx, { proposalId, text }) {
   const { rows, isChanged } = await proposalSnapshot(tx, proposalId);
@@ -165,6 +166,10 @@ async function proposedMembers(tx, { proposalId, text }) {
       ]),
     ),
   ]);
+  // DG-326: a design is named by its document's title, as the Design area names it.
+  const titles = await tx.designRecords.documentFacts(
+    rows.map((row) => row.memberDocumentId),
+  );
   const { manifest } = parsePackage(text);
   const order = new Map(
     (manifest ? packageMembers(manifest) : []).map((m, at) => [
@@ -197,6 +202,7 @@ async function proposedMembers(tx, { proposalId, text }) {
           documentId: row.memberDocumentId,
           kind,
           name,
+          title: titles.get(row.memberDocumentId)?.title ?? null,
           change,
           currentVersion:
             change === "added" ? null : (current?.version ?? null),

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Approved design drafts leave the Personal list"
 description: "Once its proposal is approved, a design draft is archived out of its author's Personal list (or can be moved to Trash), instead of piling up as several 'X (draft)' entries that cannot be deleted."
 tags: ["roadmap", "DG-570"]
-timestamp: "2026-12-18T10:57:43Z"
+timestamp: "2026-12-19T09:57:10Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -27,7 +27,7 @@ Partner edition, rc.4 production (2026-12-06): approved drafts accumulate in Per
 
 - When a design draft's proposal is approved, the draft is archived: it leaves its author's Personal list and `find`, and stays readable from its proposal and the design's history.
 - A draft whose proposal is rejected or withdrawn, or that was never proposed, can be moved to Trash. The refusal 409 stays for a draft whose proposal is still open, and names the reason.
-- Coordinate with [DG-326](/Roadmap/DG-326-design-review-impact/item.md), which reworks drafts for packages; this item fixes today's single designs first.
+- Coordinate with [DG-326](/Roadmap/completed/DG-326-design-review-impact/item.md), which reworks drafts for packages; this item fixes today's single designs first.
 
 ## Acceptance (pass/fail)
 

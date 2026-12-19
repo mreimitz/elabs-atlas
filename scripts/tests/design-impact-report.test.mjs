@@ -220,6 +220,7 @@ test("DG-547: a package's report has one part per changed design, under that des
   const part = (kind, name, stories) => ({
     kind,
     name,
+    title: null,
     currentVersion: "1.0.0",
     proposedVersion: "1.1.0",
     step: "minor",
@@ -231,7 +232,12 @@ test("DG-547: a package's report has one part per changed design, under that des
     kind: "design-package",
     name: "north-star",
     followers: followers(2),
-    members: [part("theme", "north", 2), part("document-design", "report", 0)],
+    // DG-326: a part names its design by its document's title, as the Design area does; it words
+    // the design's name only when the document is gone.
+    members: [
+      { ...part("theme", "north", 2), title: "House look" },
+      part("document-design", "report", 0),
+    ],
   });
   const view = new JSDOM(
     renderToStaticMarkup(
@@ -248,10 +254,20 @@ test("DG-547: a package's report has one part per changed design, under that des
       section.querySelector("h3").textContent,
     ]),
     [
-      ["theme:north", "North"],
+      ["theme:north", "House look"],
       ["document-design:report", "Report"],
     ],
   );
+  for (const title of ["", 1, "x".repeat(513)])
+    assert.throws(
+      () =>
+        guards.parseDesignImpact({
+          ...packaged,
+          members: [{ ...packaged.members[1], title }],
+        }),
+      guards.ManagedResponseError,
+      JSON.stringify(title),
+    );
   assert.match(parts[0].textContent, /Theme · 1\.0 to 1\.1/);
   assert.ok(
     parts[0].querySelector('[data-slot="design-impact-group-stories"]'),

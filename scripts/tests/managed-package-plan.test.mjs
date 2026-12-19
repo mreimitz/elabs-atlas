@@ -85,6 +85,8 @@ function world() {
   const publications = [];
   const releases = [];
   const texts = new Map();
+  /** Document titles by id; null for a document that is gone, unset for "Design". */
+  const titles = new Map();
   const records = new Map();
   const memberships = new Map();
   const candidates = [];
@@ -182,12 +184,20 @@ function world() {
       followerCandidates: async ({ kind, limit }) =>
         candidates.filter((c) => c.kind === kind).slice(0, limit + 1),
       documentFacts: async (ids) =>
-        new Map(ids.map((id) => [id, { title: "Design", ownerId: null }])),
+        new Map(
+          ids
+            .filter((id) => titles.get(id) !== null)
+            .map((id) => [
+              id,
+              { title: titles.get(id) ?? "Design", ownerId: null },
+            ]),
+        ),
     },
   };
   return {
     tx,
     texts,
+    titles,
     drafts,
     snapshots,
     memberships,
@@ -711,6 +721,8 @@ test("a package major brings its theme major to an unchanged design; approved co
   w.draft(themePub, themeAt("2.0.0", brand("#008A3F")));
   const plan = await w.plan(pack, at("2.0.0"));
   assert.deepEqual(plan.problems, []);
+  // DG-326: a member is named by its document's title, as the Design area names it.
+  w.titles.set(plan.members[0].memberDocumentId, "House look");
 
   const report = await packageImpactReport(w.tx, {
     documentId: pack.documentId,
@@ -743,8 +755,8 @@ test("a package major brings its theme major to an unchanged design; approved co
   );
   assert.equal(report.package.required, plan.check.required);
   assert.deepEqual(
-    report.members.map((m) => [m.kind, m.name, m.proposedVersion]),
-    [["theme", "corporate", "2.0.0"]],
+    report.members.map((m) => [m.kind, m.name, m.title, m.proposedVersion]),
+    [["theme", "corporate", "House look", "2.0.0"]],
   );
 
   const themeOf = async (row, view) =>
@@ -813,6 +825,11 @@ test("a package proposal names its changed, added and removed designs, open or d
     "story-template",
     deckAt("1.0.0", (d) => d, "second"),
   );
+  // DG-326: a member is named by its document's title, as the Design area names it.
+  w.titles.set(deck.documentId, "House look");
+  w.titles.set(paper.documentId, "Whitepaper");
+  // A document that is gone has no title: the screen words its name.
+  w.titles.set(second.documentId, null);
   const proposalId = randomUUID();
   const asIs = (pub) => ({
     memberDocumentId: pub.documentId,
@@ -841,11 +858,17 @@ test("a package proposal names its changed, added and removed designs, open or d
     });
   const open = (await read()).packageMembers;
   assert.deepEqual(
-    open.map((m) => [m.change, m.name, m.currentVersion, m.proposedVersion]),
+    open.map((m) => [
+      m.change,
+      m.name,
+      m.title,
+      m.currentVersion,
+      m.proposedVersion,
+    ]),
     [
-      ["changed", "house", "2.1.0", "2.1.1"],
-      ["added", "second", null, "1.0.0"],
-      ["removed", "whitepaper", "1.2.0", null],
+      ["changed", "house", "House look", "2.1.0", "2.1.1"],
+      ["added", "second", null, null, "1.0.0"],
+      ["removed", "whitepaper", "Whitepaper", "1.2.0", null],
     ],
   );
   const validate = managedValidator("PackageProposalMember");

@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Drafts, review and impact report for themes and designs"
 description: "Themes, story designs and document designs go through draft, proposal, review and publication, with an impact report per kind, self-approval after the report, and named design owners per section."
 tags: ["roadmap", "DG-326"]
-timestamp: "2026-12-06T12:00:00Z"
-status: "active"
+timestamp: "2026-12-19T09:57:10Z"
+status: "done"
 depends_on: ["DG-321", "DG-325", "DG-322", "DG-228"]
 effort: "M (3 days)"
-priority: "P1"
 mcp: "follow-up DG-335"
+priority: "P1"
 ---
 
 # Drafts, review and impact report for themes and designs
@@ -23,10 +23,10 @@ H2, H6 and H7: every design change is reviewed and versioned, and nobody approve
 
 ## Milestones
 
-- [ ] New package draft from latest or an earlier version; submit the package; named owners per section edit the members in their section (reworded for the theme package, owner 2026-12-06)
-- [ ] One impact report per package, by member kind, light and dark samples, contrast drops (reworded for the theme package, owner 2026-12-06)
-- [ ] Approve enabled only after the report; self-approval allowed
-- [ ] Screenshot set, design-critic PASS, reuse and accessibility checks; designReviewWalk
+- [x] New package draft from latest or an earlier version; submit the package; named owners per section edit the members in their section (reworded for the theme package, owner 2026-12-06)
+- [x] One impact report per package, by member kind, light and dark samples, contrast drops (reworded for the theme package, owner 2026-12-06)
+- [x] Approve enabled only after the report; self-approval allowed
+- [x] Screenshot set, design-critic findings fixed (two rounds; a third waived by the lead once the walk passed, 2026-12-19), reuse and accessibility checks; designReviewWalk
 
 ## Linked research
 
@@ -34,7 +34,7 @@ H2, H6 and H7: every design change is reviewed and versioned, and nobody approve
 
 ## Concept
 
-[RS-27 design home concept](../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
+[RS-27 design home concept](../../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
 
 ## Scope
 

@@ -243,6 +243,7 @@
 * [Migrate the template, artwork and document designs onto the corporate theme](DG-323-migrate-to-themes/) - Browse migrate the template, artwork and document designs onto the corporate theme.
 * [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
 * [Design area: navigation, overview and read screens](DG-325-design-area-screens/) - Browse design area: navigation, overview and read screens.
+* [Drafts, review and impact report for themes and designs](DG-326-design-review-impact/) - Browse drafts, review and impact report for themes and designs.
 * [Visual editor I: theme editor and story design master and layouts](DG-327-theme-story-design-editor/) - Browse visual editor i: theme editor and story design master and layouts.
 * [Visual editor II: document design settings and artwork](DG-328-document-design-artwork-editor/) - Browse visual editor ii: document design settings and artwork.
 * [Design and theme picker, defaults, Properties › Design](DG-329-design-picker-defaults/) - Browse design and theme picker, defaults, properties › design.

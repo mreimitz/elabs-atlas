@@ -3162,7 +3162,7 @@ export function createManagedTools({
       example: { proposalId: "00000000-0000-4000-8000-000000000006" },
       title: "Get proposal",
       description:
-        "One proposal with its etag (needed for proposal_decide and proposal_approve). A theme package's proposal lists its changed designs in packageMembers.",
+        "One proposal with its etag (needed for proposal_decide and proposal_approve). A theme package's proposal lists its changed designs, with their titles, in packageMembers.",
       properties: { proposalId: ids.proposal },
       required: ["proposalId"],
       run: async ({ actor, args }) => {

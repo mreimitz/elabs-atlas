@@ -2405,6 +2405,8 @@ export interface PackageProposalMember {
   documentId: string;
   kind: DesignRecordKind;
   name: string;
+  /** DG-326: the design document's current title; null only when the document is gone. */
+  title: string | null;
   change: "changed" | "added" | "removed";
   currentVersion: string | null;
   proposedVersion: string | null;
@@ -2421,6 +2423,7 @@ function parsePackageProposalMember(
     "documentId",
     "kind",
     "name",
+    "title",
     "change",
     "currentVersion",
     "proposedVersion",
@@ -2431,6 +2434,9 @@ function parsePackageProposalMember(
     documentId: shortUuid(v.documentId, `${where}.documentId`),
     kind: oneOf(v.kind, `${where}.kind`, DESIGN_RECORD_KINDS),
     name: templateName(v.name, `${where}.name`),
+    title: nullable(v.title, `${where}.title`, (x, w) =>
+      string(x, w, { min: 1, max: 512, pattern: PLAIN_TEXT }),
+    ),
     change: oneOf(v.change, `${where}.change`, [
       "changed",
       "added",
@@ -6047,6 +6053,8 @@ export interface DesignStayingItem {
 export interface DesignImpactMember {
   kind: DesignRecordKind;
   name: string;
+  /** DG-326: the design document's current title; null only when the document is gone. */
+  title: string | null;
   currentVersion: string | null;
   proposedVersion: string;
   step: TemplateStep | null;
@@ -6066,7 +6074,10 @@ export interface DesignImpactMember {
  * `DesignImpact`: what a proposal to a design would change, for this person. DG-547: of a theme
  * package, every document counted once, with one entry in `members` per changed design.
  */
-export interface DesignImpact extends Omit<DesignImpactMember, "kind"> {
+export interface DesignImpact extends Omit<
+  DesignImpactMember,
+  "kind" | "title"
+> {
   proposalId: string;
   kind: DesignProposalKind;
   /** A display hint only; the server decides the approval again. */
@@ -6142,7 +6153,7 @@ const manifestRecord = (value: unknown, where: string) =>
 function parseImpactReach(
   v: Record<string, unknown>,
   where: string,
-): Omit<DesignImpactMember, "kind"> {
+): Omit<DesignImpactMember, "kind" | "title"> {
   const followers = shape(
     v.followers,
     `${where}.followers`,
@@ -6312,10 +6323,13 @@ export function parseDesignImpact(
       };
     }),
     members: array(v.members, `${where}.members`, 200, (item, w) => {
-      const member = shape(item, w, [...IMPACT_REACH]);
+      const member = shape(item, w, [...IMPACT_REACH, "title"]);
       return {
         ...parseImpactReach(member, w),
         kind: oneOf(member.kind, `${w}.kind`, DESIGN_RECORD_KINDS),
+        title: nullable(member.title, `${w}.title`, (x, at) =>
+          string(x, at, { min: 1, max: 512, pattern: PLAIN_TEXT }),
+        ),
       };
     }),
   };

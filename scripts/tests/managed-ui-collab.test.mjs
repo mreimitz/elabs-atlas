@@ -152,6 +152,7 @@ test("DG-547: a package proposal names its designs and the Design area its packa
     documentId: uuid(),
     kind: "story-template",
     name: "house",
+    title: "House look",
     change: "changed",
     currentVersion: "2.1.0",
     proposedVersion: "2.1.1",
@@ -159,7 +160,12 @@ test("DG-547: a package proposal names its designs and the Design area its packa
     expectedPublicationId: uuid(),
   };
   const added = { ...changed, change: "added", currentVersion: null };
-  const removed = { ...changed, change: "removed", proposedVersion: null };
+  const removed = {
+    ...changed,
+    title: null,
+    change: "removed",
+    proposedVersion: null,
+  };
   const proposal = reviewProposal({
     kind: "design-package",
     packageMembers: [changed, added, removed],
@@ -168,7 +174,14 @@ test("DG-547: a package proposal names its designs and the Design area its packa
     valid("ReviewProposal", proposal, guards.parseReviewProposal),
     proposal,
   );
-  for (const bad of [{ change: "moved" }, { kind: "doc" }, { extra: 1 }])
+  for (const bad of [
+    { change: "moved" },
+    { kind: "doc" },
+    { extra: 1 },
+    { title: "" },
+    { title: 1 },
+    { title: "x".repeat(513) },
+  ])
     refused(
       "ReviewProposal",
       { ...proposal, packageMembers: [{ ...changed, ...bad }] },

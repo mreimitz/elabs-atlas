@@ -106241,11 +106241,83 @@ async function designReviewWalk(
             modal.locator(`[data-impact-member="${entry.member}"]`),
           ).toHaveCount(1);
       });
+      // DG-326: the report names each design as the What changed tab does, by its title.
+      const headed = await Promise.all(
+        world.designs.map((entry) =>
+          reviewsModal(admin)
+            .locator(`[data-impact-member="${entry.member}"] h3`)
+            .textContent(),
+        ),
+      );
+      check(
+        `${who}: the impact report names each design by its title, as the What changed tab does`,
+        headed.every((text, at) => text === world.designs[at].title),
+        JSON.stringify(headed),
+      );
       await shot(admin, "design-review-package-report-light");
       const keptTheme = await keepTheme(admin);
       try {
         await preferTheme(admin, DARK);
         await openFromList(admin, proposalId);
+        // DG-326 milestone 4: the package's entry in dark and on a phone, and by keyboard.
+        const listed = reviewsModal(admin).locator(
+          '[data-slot="reviews-package-members"]',
+        );
+        await expect(listed.locator("[data-package-member]")).toHaveCount(5, {
+          timeout: 30_000,
+        });
+        await shot(admin, "design-review-package-entry-dark");
+        const opens = listed.getByRole("link", { name: /^Open / });
+        const ringed = () =>
+          admin.evaluate(() => {
+            const at = document.activeElement;
+            if (!at) return null;
+            const style = getComputedStyle(at);
+            return {
+              name: at.getAttribute("aria-label"),
+              ring: style.outlineStyle !== "none" || style.boxShadow !== "none",
+            };
+          });
+        const names = await opens.evaluateAll((links) =>
+          links.map((link) => link.getAttribute("aria-label")),
+        );
+        await opens.first().focus();
+        const walked = [await ringed()];
+        for (let at = 1; at < names.length; at += 1) {
+          await admin.keyboard.press("Tab");
+          walked.push(await ringed());
+        }
+        check(
+          `${who}: by keyboard, Tab walks the package's five designs' Open in order, each with its ring`,
+          names.length === 5 &&
+            walked.every(
+              (seen, at) => seen?.name === names[at] && (at === 0 || seen.ring),
+            ),
+          JSON.stringify({ names, walked }),
+        );
+        // DG-326: a row names its design by its document's title, as the Design area does.
+        const titled = await Promise.all(
+          world.designs.map((entry) =>
+            listed
+              .locator(`[data-package-member="${entry.member}"] a`)
+              .getAttribute("aria-label"),
+          ),
+        );
+        check(
+          `${who}: each design of the package is named by its title, as the Design area names it`,
+          titled.every(
+            (label, at) => label === `Open ${world.designs[at].title}`,
+          ),
+          JSON.stringify(titled),
+        );
+        const wide = admin.viewportSize();
+        await admin.setViewportSize(PHONE);
+        try {
+          await listed.scrollIntoViewIfNeeded();
+          await shot(admin, "design-review-package-entry-phone-dark");
+        } finally {
+          await admin.setViewportSize(wide);
+        }
         await reviewsModal(admin)
           .locator('[data-slot="design-impact-tab"]')
           .click();
@@ -106264,6 +106336,22 @@ async function designReviewWalk(
         await restoreTheme(admin, keptTheme);
       }
       await openFromList(admin, proposalId);
+      {
+        const wide = admin.viewportSize();
+        await admin.setViewportSize(PHONE);
+        try {
+          const listed = reviewsModal(admin).locator(
+            '[data-slot="reviews-package-members"]',
+          );
+          await expect(listed.locator("[data-package-member]")).toHaveCount(5, {
+            timeout: 30_000,
+          });
+          await listed.scrollIntoViewIfNeeded();
+          await shot(admin, "design-review-package-entry-phone-light");
+        } finally {
+          await admin.setViewportSize(wide);
+        }
+      }
       await passGate(admin, "theme package, back in light");
       await approveNow(admin, adminName, packageDraftId);
       const after = await world.pack();

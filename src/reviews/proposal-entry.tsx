@@ -346,6 +346,8 @@ function DocumentRow({
 /**
  * DG-547: the designs a theme package proposal changes, one row each. A design that was never
  * published (DG-548) is still its author's private draft, so only its author may open it.
+ * DG-326: a row names its design by its document's title, as the Design area does; a changed
+ * design's versions already say it changed, so only an added or removed one carries a badge.
  */
 export function PackageMembers({
   members,
@@ -366,7 +368,10 @@ export function PackageMembers({
       </h3>
       <ul className="flex flex-col divide-y divide-border">
         {members.map((member) => {
-          const title = packageLabel({ name: member.name, label: null });
+          const title = packageLabel({
+            name: member.name,
+            label: member.title,
+          });
           const versions = memberVersions(
             member.currentVersion,
             member.proposedVersion,
@@ -387,9 +392,11 @@ export function PackageMembers({
                   ].join(" · ")}
                 </Text>
               </span>
-              <Badge variant="secondary" className="shrink-0">
-                {MEMBER_WORDS.change[member.change]}
-              </Badge>
+              {member.change === "changed" ? null : (
+                <Badge variant="secondary" className="shrink-0">
+                  {MEMBER_WORDS.change[member.change]}
+                </Badge>
+              )}
               {isAuthor || member.expectedPublicationId !== null ? (
                 <Button asChild size="sm" variant="ghost" className="shrink-0">
                   <a

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T09:50:52Z"
+timestamp: "2026-12-19T09:57:10Z"
 status: "current"
 ---
 
@@ -1943,6 +1943,22 @@ Completed 2026-11-11. Roadmap item: [DG-321](/Roadmap/completed/DG-321-theme-res
 
 - `server/managed/`
 - `src/design/`
+
+### DG-326 — Drafts, review and impact report for themes and designs
+
+Completed 2026-12-19. Roadmap item: [DG-326](/Roadmap/completed/DG-326-design-review-impact/item.md).
+
+**Shipped:** Themes, story designs, document designs and theme packages go through draft, proposal, review and publication with one impact report per proposal (followers per kind, light and dark samples, contrast drops, what stays on an old major); Approve waits for the report and owners may approve their own; a package proposal and its report name each design by its document's title (API 1.102.0, MCP 5.4.0). Evidence: designReviewWalk 114/114 and managed-design-packages 21/21 on dff84aad1.
+
+**Planned vs delivered:** Reworded for the theme package by the owner on 2026-12-06; the package proposal entry counts as covered by the owner's look approval of 2026-11-09 (lead, 2026-12-19).; Design critic gave FIX twice; both rounds' findings were fixed in this item (design titles on rows and in the report, Changed shown once) and the lead waived a third round once the walk passed (2026-12-19).; No pnpm gate before READY (lead rule); the focused unit, contract, DB and walk checks ran, and the full proof runs nightly on merged main.
+
+**Known gaps:** No walk step draws a document after a package major; the unit test document-package-design covers the browser's choice of the approved major (lead, 2026-12-19).; Critic polish not taken: the count repeated in the package heading, no words on a row without Open, mixed version formats, and the app-wide ghost Open button.
+
+**Where the code lives:**
+
+- `server/managed/package-plan.mjs`
+- `server/managed/design-impact.mjs`
+- `src/reviews/`
 
 ### DG-336 — Hosted read cost counters and statement budgets
 

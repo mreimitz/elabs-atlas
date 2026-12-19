@@ -16,6 +16,7 @@ import {
   paperText,
   publishStored,
   stored,
+  THEME,
   themeText,
 } from "./design-packages-fixture.mjs";
 import { NAME } from "./template-versions-fixture.mjs";
@@ -152,6 +153,13 @@ test("P1, P4: five designs, one proposal, one impact report, one approval", asyn
   assert.deepEqual(steps(proposal.packageMembers), expectedSteps);
   for (const m of proposal.packageMembers) {
     assert.equal(m.change, "changed");
+    // DG-326: a member is named by its document's title, as the Design area names it.
+    assert.ok(m.title, `${m.name}: a title`);
+    assert.equal(
+      m.title,
+      (await w.record(m.documentId)).title,
+      `${m.name}: its document's title`,
+    );
     assert.equal(
       YAML.parse(await d.revisionText(m.submittedRevisionId)).version,
       m.proposedVersion,
@@ -172,6 +180,11 @@ test("P1, P4: five designs, one proposal, one impact report, one approval", asyn
   );
   assert.deepEqual(steps(report.members), expectedSteps);
   assert.equal(report.members[0].kind, "theme");
+  // DG-326: the report names each design as the proposal's rows do, by its document's title.
+  assert.deepEqual(
+    Object.fromEntries(report.members.map((m) => [m.name, m.title])),
+    Object.fromEntries(proposal.packageMembers.map((m) => [m.name, m.title])),
+  );
   const { stories, documents } = report.followers;
   assert.deepEqual([stories.count, stories.stays, stories.pinned], [3, 0, 1]);
   assert.deepEqual(
@@ -382,6 +395,11 @@ test("P2: one changed document design needs a package version, and its report li
   assert.deepEqual(
     report.members.map((m) => [m.name, m.currentVersion, m.proposedVersion]),
     [["whitepaper", "1.2.0", "1.2.1"]],
+  );
+  assert.deepEqual(
+    report.contrastDrops,
+    [],
+    "a document design drops no contrast",
   );
   assert.equal(report.followers.documents.count, 1);
   assert.deepEqual(
@@ -987,6 +1005,150 @@ test("drafts and refusals: one package draft, no member alone, a new snapshot pe
     (await d.draftOf(paula, { packageId })).documentId,
     draft.draftId,
   );
+});
+
+test("DG-326: a package draft from an earlier version is reviewed against the current one and must pass it", async (t) => {
+  const d = await packageWorld(t);
+  const { w, paula } = d;
+  await d.backfill();
+  const { id: packageId, publicationId: first } = await d.packageRecord();
+  d.published(
+    await w.approve(
+      paula,
+      (await d.propose(paula, { house: d.houseText("2.1.0", worded) }, "1.1.0"))
+        .p,
+    ),
+  );
+  const current = await w.record(packageId);
+  assert.notEqual(current.publicationId, first);
+  assert.deepEqual(await d.packageVersions(), ["1.0.0", "1.1.0"]);
+  const [earlier, latest] = (await d.packageTexts()).map((text) =>
+    YAML.parse(text),
+  );
+  const house = await d.currentVersion(d.ids.house);
+  assert.equal(latest["story-designs"][NAME], house);
+  assert.notEqual(earlier["story-designs"][NAME], house);
+
+  const draft = await d.draftOf(paula, { sourcePublicationId: first });
+  assert.equal(draft.sourceVersion, "1.0.0");
+  assert.equal(draft.currentVersion, "1.1.0");
+  assert.equal(draft.basePublicationId, current.publicationId);
+  assert.equal(draft.lineage.sourcePublicationId, first);
+  const source = YAML.parse(
+    await d.revisionText((await w.record(draft.documentId)).headRevisionId),
+  );
+  assert.equal(source.version, "1.0.0");
+  assert.deepEqual(source["story-designs"], earlier["story-designs"]);
+
+  // Its designs are always the current ones, so as it was opened it adds nothing to 1.1.0.
+  const before = await d.written();
+  const same = refused(
+    await d.submit(paula, packageId, draft.documentId),
+    422,
+    "validation-failed",
+  );
+  assert.match(
+    same.json.error,
+    /Nothing in this theme package differs from version 1\.1\.0/,
+  );
+  assert.deepEqual(await d.written(), before);
+
+  // Changed but left on the earlier version, the submit is refused and writes nothing.
+  const described = (version) =>
+    YAML.stringify({ ...source, version, description: "Started from 1.0.0." });
+  await d.saveDraft(paula, draft.documentId, described("1.0.0"));
+  const saved = await d.written();
+  const behind = refused(
+    await d.submit(paula, packageId, draft.documentId),
+    422,
+    "validation-failed",
+  );
+  assert.match(behind.json.error, /must be greater than 1\.1\.0/);
+  assert.deepEqual(await d.written(), saved);
+
+  // Undo, design by design: a design's draft from its earlier publication joins this package
+  // draft with that version's text; every design left alone stays at its current publication.
+  const [houseFirst] = (
+    await w.db.query(
+      "SELECT id FROM publications WHERE document_id=$1 ORDER BY number",
+      [d.ids.house],
+    )
+  ).rows.map((row) => row.id);
+  const houseEarlier = await d.revisionText(
+    (
+      await w.db.query("SELECT revision_id FROM publications WHERE id=$1", [
+        houseFirst,
+      ])
+    ).rows[0].revision_id,
+  );
+  const member = await d.draftOf(paula, { sourcePublicationId: houseFirst });
+  assert.equal(member.packageDraftId, draft.documentId, "one package draft");
+  assert.equal(member.lineage.sourcePublicationId, houseFirst);
+  assert.equal(
+    await d.revisionText((await w.record(member.documentId)).headRevisionId),
+    houseEarlier,
+  );
+
+  // Above the current version, it is approved.
+  await d.saveDraft(paula, draft.documentId, described("1.2.0"));
+  const p = d.published(await d.submit(paula, packageId, draft.documentId));
+  assert.equal(p.expectedPublicationId, current.publicationId);
+  d.published(await w.approve(paula, p));
+  assert.deepEqual(await d.packageVersions(), ["1.0.0", "1.1.0", "1.2.0"]);
+  const published = YAML.parse((await d.packageTexts()).at(-1));
+  assert.equal(published.description, "Started from 1.0.0.");
+  const { version: _a, ...restored } = YAML.parse(houseEarlier);
+  const now = await d.currentVersion(d.ids.house);
+  assert.notEqual(now, house, "the restored design takes a new version");
+  assert.equal(published["story-designs"][NAME], now);
+  const { version: _b, ...houseNow } = YAML.parse(
+    await d.revisionText(
+      (
+        await w.db.query(
+          "SELECT p.revision_id FROM documents d JOIN publications p ON p.id=d.publication_id WHERE d.id=$1",
+          [d.ids.house],
+        )
+      ).rows[0].revision_id,
+    ),
+  );
+  assert.deepEqual(houseNow, restored, "the design is 1.0.0's again");
+  // The designs nobody touched are the current ones, not 1.0.0's.
+  assert.deepEqual(
+    { ...published["story-designs"], [NAME]: null },
+    { ...latest["story-designs"], [NAME]: null },
+  );
+  assert.deepEqual(published["document-designs"], latest["document-designs"]);
+  assert.equal(published["theme-version"], latest["theme-version"]);
+});
+
+test("DG-326: a package proposal lists the contrast pairs its theme takes below their threshold", async (t) => {
+  const d = await packageWorld(t);
+  const { paula } = d;
+  await d.backfill();
+  const { p } = await d.propose(
+    paula,
+    {
+      theme: YAML.stringify({
+        ...THEME,
+        version: "1.5.0",
+        artwork: {},
+        brand: { ...THEME.brand, ink: "#DDDDDD" },
+      }),
+    },
+    "1.1.0",
+  );
+  const report = await d.impact(paula, p);
+  assert.deepEqual(
+    report.members.map((m) => m.kind),
+    ["theme"],
+  );
+  const drop = report.contrastDrops.find(
+    (entry) => entry.role === "brand.ink" && entry.scheme === "light",
+  );
+  assert.ok(drop, JSON.stringify(report.contrastDrops));
+  assert.equal(drop.on, "brand.surface");
+  assert.ok(drop.currentRatio >= drop.threshold);
+  assert.ok(drop.proposedRatio < drop.threshold);
 });
 
 test("an edited draft of a design the package leaves out refuses the submit until it is deleted", async (t) => {

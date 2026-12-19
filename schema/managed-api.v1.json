@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.101.0",
+    "version": "1.102.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -36372,7 +36372,7 @@
       },
       "DesignImpactMember": {
         "type": "object",
-        "description": "DG-547: what one changed member of a theme package proposal does to the documents that follow it.",
+        "description": "DG-547: what one changed member of a theme package proposal does to the documents that follow it. DG-326: title is the design document's current title, as the Design area names it; null only when the document is gone.",
         "properties": {
           "kind": {
             "type": "string",
@@ -36384,6 +36384,17 @@
             "minLength": 1,
             "maxLength": 64,
             "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              { "type": "null" }
+            ]
           },
           "currentVersion": {
             "anyOf": [
@@ -36421,6 +36432,7 @@
         "required": [
           "kind",
           "name",
+          "title",
           "currentVersion",
           "proposedVersion",
           "step",
@@ -41049,7 +41061,7 @@
       },
       "PackageProposalMember": {
         "type": "object",
-        "description": "DG-547: one design a theme package proposal changes, adds or removes. submittedRevisionId is the exact revision an approval publishes (for an added or removed design its published one), expectedPublicationId the publication it was made from. DG-548: for a design published for the first time with the package, expectedPublicationId is null, change is added and submittedRevisionId is its draft's.",
+        "description": "DG-547: one design a theme package proposal changes, adds or removes. submittedRevisionId is the exact revision an approval publishes (for an added or removed design its published one), expectedPublicationId the publication it was made from. DG-548: for a design published for the first time with the package, expectedPublicationId is null, change is added and submittedRevisionId is its draft's. DG-326: title is the design document's current title, as the Design area names it; null only when the document is gone.",
         "properties": {
           "documentId": {
             "type": "string",
@@ -41066,6 +41078,17 @@
             "minLength": 1,
             "maxLength": 64,
             "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              { "type": "null" }
+            ]
           },
           "change": {
             "type": "string",
@@ -41114,6 +41137,7 @@
           "documentId",
           "kind",
           "name",
+          "title",
           "change",
           "currentVersion",
           "proposedVersion",
@@ -55398,7 +55422,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.3.0"
+      "version": "5.4.0"
     },
     "limits": {
       "bodyBytes": 4259840,

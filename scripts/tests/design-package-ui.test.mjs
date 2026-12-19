@@ -344,6 +344,7 @@ test("a package proposal lists each design with its change and its versions", ()
     documentId: uuid(n),
     kind,
     name,
+    title: null,
     change,
     currentVersion,
     proposedVersion,
@@ -351,7 +352,11 @@ test("a package proposal lists each design with its change and its versions", ()
     expectedPublicationId: uuid(40 + n),
   });
   const members = [
-    row(4, "theme", "north", "changed", "1.0.0", "1.1.0"),
+    // DG-326: a design is named by its document's title, as the Design area names it.
+    {
+      ...row(4, "theme", "north", "changed", "1.0.0", "1.1.0"),
+      title: "House look",
+    },
     row(5, "story-template", "pitch", "added", null, "2.0.0"),
     row(3, "story-template", "deck", "removed", "1.2.0", null),
     {
@@ -370,22 +375,26 @@ test("a package proposal lists each design with its change and its versions", ()
       item.dataset.packageMember,
       item.dataset.packageChange,
       item.querySelector("a")?.getAttribute("aria-label") ?? null,
+      item.querySelector('[data-slot="badge"]')?.textContent ?? null,
     ]);
   const view = viewFor(true);
+  // DG-326: a changed design's versions say it changed; only an added or removed one has a badge.
   const published = [
-    ["theme:north", "changed", "Open North"],
-    ["story-template:pitch", "added", "Open Pitch"],
-    ["story-template:deck", "removed", "Open Deck"],
+    ["theme:north", "changed", "Open House look", null],
+    ["story-template:pitch", "added", "Open Pitch", "Added"],
+    ["story-template:deck", "removed", "Open Deck", "Removed"],
   ];
   assert.deepEqual(rows(view), [
     ...published,
-    ["document-design:memo", "added", "Open Memo"],
+    ["document-design:memo", "added", "Open Memo", "Added"],
   ]);
   // DG-548: a design that was never published is its author's private draft: no one else opens it.
   assert.deepEqual(rows(viewFor(false)), [
     ...published,
-    ["document-design:memo", "added", null],
+    ["document-design:memo", "added", null, "Added"],
   ]);
+  assert.match(view.body.textContent, /House look/);
+  assert.doesNotMatch(view.body.textContent, /North/);
   assert.match(view.body.textContent, /Designs in this proposal · 4/);
   assert.match(view.body.textContent, /Theme · 1\.0 to 1\.1/);
   assert.equal(

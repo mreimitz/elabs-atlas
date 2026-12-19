@@ -591,7 +591,11 @@ function SampleGroups({
   );
 }
 
-/** DG-547: a theme package's samples, one part per changed design under that design's versions. */
+/**
+ * DG-547: a theme package's samples, one part per changed design under that design's versions.
+ * DG-326: a part names its design by its document's title, as the Design area and the What changed
+ * tab do.
+ */
 function MemberSamples({ impact }: { impact: DesignImpact }) {
   return (
     <>
@@ -605,7 +609,7 @@ function MemberSamples({ impact }: { impact: DesignImpact }) {
           >
             <div className="flex min-w-0 flex-col">
               <h3 className="min-w-0 break-words font-medium">
-                {packageLabel({ name: member.name, label: null })}
+                {packageLabel({ name: member.name, label: member.title })}
               </h3>
               <Text variant="meta" tone="muted">
                 {[

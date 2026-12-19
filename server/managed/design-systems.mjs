@@ -640,10 +640,11 @@ export async function loadDesignSystems(
               effective,
               placed: uses.piecesOf(entry.documentId),
               complete: uses.complete,
-              designs: documentDesignsOf(entry, designs),
+              designs: documentDesignsOf(listed.get(entry), designs),
             }),
-            // DG-606: the members' stored manifests, for the Slides and Documents parts.
-            manifests: memberManifests(entry, designs),
+            // DG-606: the members' stored manifests, for the Slides and Documents parts; DG-611
+            // review (DG-603 carry-over 3): only the members the reader may read.
+            manifests: memberManifests(listed.get(entry), designs),
             // DG-623: the uses of each story design's layouts and each document design.
             designUses: uses.designsOf(entry),
           }),
@@ -857,10 +858,13 @@ export async function countUses({
   };
 }
 
-/** DG-606: a package `entry`'s story and document designs' stored manifests, by document ID. */
-function memberManifests(entry, designs) {
+/**
+ * DG-606: the stored manifests of a package's story and document designs `members` (the ones
+ * the reader may read, `readableMembers`), by document ID.
+ */
+function memberManifests(members, designs) {
   const out = new Map();
-  for (const m of entry.members) {
+  for (const m of members) {
     if (m.kind !== "story-template" && m.kind !== "document-design") continue;
     const manifest = designs.entries.find(
       (e) => e.publicationId === m.publicationId,
@@ -871,9 +875,12 @@ function memberManifests(entry, designs) {
   return out;
 }
 
-/** The document designs of a package `entry`, as `{ documentId, label, manifest }`. */
-function documentDesignsOf(entry, designs) {
-  return entry.members
+/**
+ * The document designs among a package's `members` (the ones the reader may read,
+ * `readableMembers`), as `{ documentId, label, manifest }`.
+ */
+function documentDesignsOf(members, designs) {
+  return members
     .filter((m) => m.kind === "document-design")
     .map((m) => {
       const design = designs.entries.find(

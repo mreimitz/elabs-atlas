@@ -1094,3 +1094,71 @@ test("DG-611: the design-system overview counts content that follows a folder de
   assert.equal(listed.usage.total, 1, "the folder's diagram, not the other one");
   assert.deepEqual(listed.usage.byKind, [{ kind: "diagram", count: 1 }]);
 });
+
+test("DG-611 review (DG-603 carry-over 3): a one-system read draws no member design the reader may not read", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  const corporate = w.publish("theme", themeAt("1.0.0"));
+  const paper = w.publish("document-design", whitepaperAt("1.0.0"));
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId: randomUUID(),
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: YAML.stringify({
+      package: "house-pack",
+      version: "1.0.0",
+      theme: "corporate",
+      "theme-version": "1.0.0",
+      "document-designs": { whitepaper: "1.0.0" },
+    }),
+    members: [
+      {
+        kind: "theme",
+        name: "corporate",
+        version: "1.0.0",
+        memberPublicationId: corporate.publicationId,
+        memberDocumentId: corporate.documentId,
+      },
+      {
+        kind: "document-design",
+        name: "whitepaper",
+        version: "1.0.0",
+        memberPublicationId: paper.publicationId,
+        memberDocumentId: paper.documentId,
+      },
+    ],
+  };
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  const read = (mayRead) =>
+    loadDesignSystems(w.tx, {
+      tenantId: TENANT,
+      only: pack.documentId,
+      mayRead,
+      defaultThemeId: null,
+      place: async () => ({
+        official: false,
+        lives: null,
+        owners: [],
+        lastPublished: null,
+      }),
+      readsContent: everyone,
+    });
+  // A reader of every member gets the document design's stored manifest.
+  const [all] = await read(everyone);
+  assert.deepEqual(
+    all.system.members.map((m) => m.kind),
+    ["theme", "document-design"],
+  );
+  assert.equal(all.manifests.has(paper.documentId), true);
+  // A reader who may not read it: neither listed nor drawn into the parts' manifests.
+  const [some] = await read(async (id) => id !== paper.publicationId);
+  assert.deepEqual(
+    some.system.members.map((m) => m.kind),
+    ["theme"],
+  );
+  assert.equal(some.manifests.has(paper.documentId), false);
+  assert.deepEqual([...some.manifests.keys()], []);
+});

@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Stories rework plan: decisions, the Slides.com animation model mapped to Atlas, and work packages"
 description: "The review of the story feature in the code and the running app, the product decisions that follow, a feature-by-feature map of the Slides.com slide and animation model against what Atlas has today, and nine work packages in order with acceptance criteria."
 tags: ["research", "output", "RS-32"]
-timestamp: "2026-12-19T13:51:19Z"
+timestamp: "2026-12-19T15:21:53Z"
 status: "review"
 ---
 
@@ -253,7 +253,7 @@ navigation mode.
   guide (animations), Prezi support pages (structure, zoom), read 2026-11-21.
 - Related items: [DG-361](../../../Roadmap/completed/DG-361-story-page-route-map/item.md),
   [DG-225](../../../Roadmap/completed/DG-225-editors-source-split-and/item.md),
-  [DG-293](../../../Roadmap/DG-293-story-studio/item.md),
+  [DG-293](../../../Roadmap/completed/DG-293-story-studio/item.md),
   [DG-291](../../../Roadmap/completed/DG-291-present-mode/item.md),
   [RS-18](../../RS-18-presentation-asset-governed-slide/topic.md),
   [RS-26](../../RS-26-story-platform-investigations/topic.md).

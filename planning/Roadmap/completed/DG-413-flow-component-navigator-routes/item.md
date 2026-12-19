@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Flow component: compact navigator, any route on the canvas, the Flow tab"
 description: "The existing flow canvas (StudioMap) is the one map of a story everywhere: with compact nodes it is the navigator in the reader and the presenter, in edit it builds any route with detours and links on the canvas, and it is the third tab of the story page."
 tags: ["roadmap", "DG-413"]
-timestamp: "2026-12-02T04:57:56Z"
+timestamp: "2026-12-19T15:21:53Z"
 status: "done"
 depends_on: ["DG-412"]
 mcp: "n/a: a presentation of the existing story operations; no new hosted capability"
@@ -41,4 +41,4 @@ Owner ruling of 2026-11-22: the flow view is the main place to build complex rou
 - The first five milestones need no new picture. The last two are built against the Flow tab picture the owner agreed on 2026-11-24: `scripts/spikes/rs32/design/v2/flow-tab.html` and `target-13` to `target-17`.
 - Rule: `.claude/rules/ui-controls.md`.
 - Keeps everything the canvas does today: pan and zoom, the author's layout, the three kinds of connection with labels, sections, add, move, undo. Owner decision 2026-11-24: the Flow route chooser's "Whole story" value shows that free map; a route shows the agreed line.
-- Takes over the Map entry of [DG-293](../../DG-293-story-studio/item.md) and the route list of the Story panel.
+- Takes over the Map entry of [DG-293](../DG-293-story-studio/item.md) and the route list of the Story panel.

@@ -4,6 +4,8 @@
 
 * **Added from DG-293**: whether the owner wants a per-scene conflict choice in the story studio; the studio ships the whole-story conflict state every hosted editor has (lead ruling 2026-12-19).
 
+* **Added from DG-293 (retirement)**: creator usability sessions with the story studio, the item's observed evidence, which needs real creators.
+
 * **Added from DG-343**: the old keys that list every tool group (production data, owner decision), the text-versus-structured-result measurement in live clients, and the owner decision on opening a diagram picture link with the personal API key (built switched off).
 
 * **Added from DG-473**: the object-figure skill's evaluation per client kind (coding-capable, MCP-only) with a reviewer who sees only the figures, from the kit in DG-473's log; it needs real external clients and a person.

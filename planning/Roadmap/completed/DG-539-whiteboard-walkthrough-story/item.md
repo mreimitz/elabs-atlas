@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard walkthrough and Story scene"
 description: "Authors define one ordered walkthrough per board (steps from an object, frame, layout or drawn area, with title and narration), and a Whiteboard Story scene inherits it: the player traverses every step before the next scene, supports direct step navigation, Explore and return, a zero-step overview, and permission-aware thumbnails and Story PDF."
 tags: ["roadmap", "DG-539"]
-timestamp: "2026-12-19T12:07:25Z"
+timestamp: "2026-12-19T15:21:53Z"
 status: "done"
 depends_on: ["DG-537", "DG-538"]
 mcp: "in-item"
@@ -39,7 +39,7 @@ The walkthrough is how a board is presented and reused. Sharing one step model b
 - [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md): steps and thumbnails must show placements and their placeholders.
 - [DG-538](/Roadmap/completed/DG-538-whiteboard-layouts/item.md): a step may target a layout or cell; focus uses the shared cell geometry.
 - Removed 2026-12-05: [DG-291](/Roadmap/completed/DG-291-present-mode/item.md). See Scope and the log.
-- Not a dependency but a neighbour: [DG-293](/Roadmap/DG-293-story-studio/item.md) (Story studio, blocked) owns map editing; if it lands first, the scene type is added to its chooser too.
+- Not a dependency but a neighbour: [DG-293](/Roadmap/completed/DG-293-story-studio/item.md) (Story studio, blocked) owns map editing; if it lands first, the scene type is added to its chooser too.
 
 ## Affected interfaces
 
@@ -65,7 +65,7 @@ experience-engineer for authoring and player; platform-engineer for render, acce
 - Whiteboard is a first-class governed asset. Desktop and tablet get full editing; phones read, explore and present (owner 2026-12-05).
 - Simultaneous editing stays in [DG-530](/Roadmap/DG-530-real-time-asset-collaboration/item.md); this item works for one author at a time with revision preconditions. Workshop facilitation is a separate question.
 - One ordered walkthrough per board; a native Story scene inherits its steps and traverses them before the next scene, with direct step navigation, Explore and return, a zero-step overview, and permission-aware thumbnails and exports (owner 2026-12-05).
-- Story studio map editing is [DG-293](/Roadmap/DG-293-story-studio/item.md)'s; this item adds the scene kind to the Story authoring that exists when it starts.
+- Story studio map editing is [DG-293](/Roadmap/completed/DG-293-story-studio/item.md)'s; this item adds the scene kind to the Story authoring that exists when it starts.
 
 ## Proposed defaults
 

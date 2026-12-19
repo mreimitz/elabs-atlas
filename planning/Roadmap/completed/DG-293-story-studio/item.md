@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas"
 description: "Author a story visually: a map built from the brand-ui flow components with scene cards, expandable sections, contextual insertion of slides and assets, connection editing with meanings, a route editor for named routes with essential and optional stops, an outline for keyboard-only authoring, drag that moves position without changing navigation unless dropped on a route, focused scene editing that returns to the map, and Undo with source-preserving saves."
 tags: ["roadmap", "DG-293"]
-timestamp: "2026-12-19T15:11:24Z"
-status: "active"
+timestamp: "2026-12-19T15:21:53Z"
+status: "done"
 depends_on: ["DG-287", "DG-225", "DG-292"]
 effort: "L (7–8 days)"
-priority: "P1"
 mcp: "in-item"
+priority: "P1"
 ---
 
 # Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas
@@ -23,10 +23,10 @@ Owner decisions S6, S7, S10 and S21: visual editing on the existing flow surface
 
 ## Milestones
 
-- [ ] Map and outline over the compiled story structure; positions stored separately from topology; the ten studio review gates pass in the real app (browser test).
-- [ ] Scene editing: a slide scene opens the DG-225 editor in place; native scenes edit entry state and explanation; the source changes only in the intended lines (byte-diff test).
-- [ ] Connections and routes: Continue/Explore/Go-to editing, route editor with essential/optional stops and route-only transitions; the default route is the main path.
-- [x] Recovery: invalid drop, unavailable asset, rejected save (Try again and a download of what is on screen) and a conflicting save (the whole-story conflict every hosted editor has: Compare, Keep mine, Use theirs; edits kept) each have a visible state and a way back (browser test).
+- [x] Map and outline over the compiled story structure; positions stored separately from topology (gate 5: a drag writes a layout move only); the ten studio review gates pass in browser tests on the studio harness and the hosted walk steps `storyStudioWalk`, `storyStudioMapWalk`, `storyStudioWireWalk` and `storyStudioGroupsWalk`. Gate 4 follows the owner's change of 2026-11-07 (the order changes on drop, with Undo, instead of preview then confirm); gate 7's preview is the story's own reading view (one story tab, workflow correction 2026-11-13), whose enter and return DG-292 proves; gate 8's reuse is proven by DG-294, the studio's extension points here (see the log, retirement audit).
+- [x] Scene editing: a slide scene opens the DG-225 editor in place and returns to the same card, selection and camera (`storyStudioWalk`); native scenes edit entry state and explanation (`story-studio-chooser-browser.mjs`); the source changes only in the intended lines (byte-diff tests: those two and the scene operation fixtures).
+- [x] Connections and routes: Continue/Explore/Go-to editing (`story-studio-map-browser.mjs`, the connection panel tests, `storyStudioMapWalk`); routes are built on the story page's Flow canvas, where DG-413 milestone 7 moved the route editor, with stop, optional and off per route (`storyRouteMapEditWalk`) and route-only steps; the route plans change only their own lines (criterion 11 byte-diff tests); the default route is the main path, shown as Main.
+- [x] Recovery: invalid drop, unavailable asset, rejected save (Try again) and a conflicting save (the whole-story conflict every hosted editor has: Compare, Keep mine, Use theirs; edits kept) each have a visible state and a way back (browser test).
 
 ## Linked research
 
@@ -39,7 +39,7 @@ Approved roadmap commitment: the owner approved the storytelling delivery plan (
 
 ## Story workflow correction (owner 2026-11-13)
 
-The owner approved the [workflow review](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-11-13-story-workflow-ux-review.md) for implementation. These requirements supersede any ambiguous default-entry or presentation-return wording below:
+The owner approved the [workflow review](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-11-13-story-workflow-ux-review.md) for implementation. These requirements supersede any ambiguous default-entry or presentation-return wording below:
 
 - A fresh open of an existing story shows **Storyline in viewing mode**: an ordered overview of all permitted scenes and routes with previews. Opening never writes content or implicitly enables editing. Explicit scene links keep their scene.
 - Storyline, reading a scene and authoring share one correctly titled story asset tab. Storyline is directly reachable, including from scene reading and authoring. Edit story deliberately enters authoring; creation remains an explicit authoring flow. Activating an existing authoring tab preserves its unsaved context.

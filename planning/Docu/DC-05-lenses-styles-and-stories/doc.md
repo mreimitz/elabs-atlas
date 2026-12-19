@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T13:51:19Z"
+timestamp: "2026-12-19T15:21:53Z"
 status: "current"
 ---
 
@@ -394,6 +394,20 @@ Completed 2026-11-24. Roadmap item: [DG-292](/Roadmap/completed/DG-292-explore-m
 **Where the code lives:**
 
 - `src/story/`
+
+### DG-293 — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas
+
+Completed 2026-12-19. Roadmap item: [DG-293](/Roadmap/completed/DG-293-story-studio/item.md).
+
+**Shipped:** Story studio: a map on the brand-ui flow canvas and an outline over the compiled story, with insertion through one chooser, sections (groups), connections with meanings, scene editing (slides in the DG-225 editor with return to the same card, selection and camera; native scenes' entry state and explanation), source-preserving saves with Undo, read-only and phone modes, recovery states including the shared hosted conflict and rejected-save states; a card select redraws only the cards whose selection changed. Evidence: storyStudioWalk, storyStudioMapWalk, storyStudioWireWalk, storyStudioGroupsWalk, storyStudioConflictWalk, storyRouteMapEditWalk, the story-studio harness browser tests, managed-story-write-parity and managed-story-create (main d015e98167).
+
+**Planned vs delivered:** Gate 4 follows the owner's change of 2026-11-07: a reorder drop changes the order at once with an Undo message, no preview then confirm.; Gate 7's audience preview is the story's own reading view in the same tab (workflow correction 2026-11-13), proven by DG-292's exploreWalk; the studio proves the labelled Explore connection.; The route editor moved to the story page's Flow canvas (DG-413 milestone 7); the studio's list editor is gone.; Conflicting save uses the whole-story conflict every hosted editor has (Compare, Keep mine, Use theirs), not a per-scene choice; a rejected save offers Try again and a download, not an explicit Discard (lead ruling 2026-12-19). The parked per-scene merge is gone with its blocking finding open; DG-456 asks the owner whether a per-scene choice is wanted.; Timing budgets re-derived on 2026-12-19 with RS-26 study 8's own rule from post-fix numbers (map 90 / 115 ms, phone 50, select 60, script 15); the timing script and the render check run by hand only.
+
+**Known gaps:** Gate 8's reuse of a live section is proven by DG-294; this item ships its extension points.; The owner's design review (criterion 16) and creator usability sessions are on DG-456.; The video entry of the chooser stays hidden (RS-26 study 7).
+
+**Where the code lives:**
+
+- `src/story-studio/`
 
 ### DG-296 — Follow-up from a session: the scenes covered, as live references in a reviewed document
 

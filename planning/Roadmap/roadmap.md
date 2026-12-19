@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T15:22:30Z"
+timestamp: "2026-12-19T15:29:27Z"
 status: "active"
 ---
 
@@ -46,7 +46,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
-* [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `active`
 * [DG-294-reusable-sections](DG-294-reusable-sections/item.md) — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance · `active`
 * [DG-295-story-readiness-and-recovery](DG-295-story-readiness-and-recovery/item.md) — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
@@ -303,6 +302,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-290-native-scene-adapters](completed/DG-290-native-scene-adapters/item.md) — Native scene adapters: diagram, illustration, document excerpt, image, demo and video · `done`
 * [DG-291-present-mode](completed/DG-291-present-mode/item.md) — Present mode: presenter view, audience window, interruptions, detail and return · `done`
 * [DG-292-explore-mode](completed/DG-292-explore-mode/item.md) — Explore mode: independent exploration with orientation, explanations and endings · `done`
+* [DG-293-story-studio](completed/DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `done`
 * [DG-296-story-follow-up](completed/DG-296-story-follow-up/item.md) — Follow-up from a session: the scenes covered, as live references in a reviewed document · `done`
 * [DG-297-free-form-personal](completed/DG-297-free-form-personal/item.md) — Free-form Personal and kind-free placement · `done`
 * [DG-298-public-five-sections](completed/DG-298-public-five-sections/item.md) — Public's five sections: Products, Assets, Projects, Templates, Examples · `done`

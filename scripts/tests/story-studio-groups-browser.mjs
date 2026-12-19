@@ -4559,7 +4559,7 @@ await check(
 // strength over a half-faded card. All of them read one clock now, and that clock stays within one
 // base rung of the wall. As painted: what the frame shows after every animation frame callback ran.
 // Under load this can fail on its end bound without any change to the code, base included: head 5 of
-// 10 runs, base 3 of 10. The numbers are in `planning/Roadmap/DG-293-story-studio/log.md`, round 15.
+// 10 runs, base 3 of 10. The numbers are in `planning/Roadmap/completed/DG-293-story-studio/log.md`, round 15.
 await check(
   "4x slower CPU: expand keeps line, pill and card in step, the stack keeps its outgoing line, and it ends within a rung of its token",
   async () => {

@@ -39,6 +39,7 @@ import { parseVersion } from "../../src/spec/semver.mjs";
 import { parseDesignYaml } from "./theme.mjs";
 import { packageMemberList, versionStep } from "./design-versions.mjs";
 import { StoreError } from "./store-errors.mjs";
+import { followNameRefusal } from "./design-names.mjs";
 import { MAX_DESIGN_BATCH } from "./repositories/design-records.mjs";
 
 /** The member kinds of a package. */
@@ -92,6 +93,9 @@ export function validatePackage(value) {
       "/package",
       "The package name is lower-case letters, digits and hyphens, starting with a letter, at most 64 characters.",
     );
+  // DG-611: `follow` is the front-matter word for the folder's design system.
+  else if (followNameRefusal(value.package, "theme package"))
+    bad("/package", followNameRefusal(value.package, "theme package"));
   if (!isVersion(value.version))
     bad("/version", "The package version is a version like 1.0.0.");
   for (const key of ["label", "description"])
@@ -103,6 +107,8 @@ export function validatePackage(value) {
   if (value.theme !== undefined || value["theme-version"] !== undefined) {
     if (typeof value.theme !== "string" || !NAME.test(value.theme))
       bad("/theme", "The theme is the name of a theme.");
+    else if (followNameRefusal(value.theme, "theme"))
+      bad("/theme", followNameRefusal(value.theme, "theme"));
     if (!isVersion(value["theme-version"]))
       bad("/theme-version", "The theme version is a version like 1.0.0.");
   }
@@ -117,6 +123,8 @@ export function validatePackage(value) {
       count += 1;
       if (!NAME.test(name))
         bad(`/${key}/${name}`, `${name} is not a design name.`);
+      else if (followNameRefusal(name, "design"))
+        bad(`/${key}/${name}`, followNameRefusal(name, "design"));
       if (!isVersion(version))
         bad(
           `/${key}/${name}`,

@@ -50,6 +50,7 @@ import {
   newThemeText,
   RESERVED_THEME_NAMES,
 } from "./theme.mjs";
+import { followNameRefusal } from "./design-names.mjs";
 import {
   declaredDocumentDesignName,
   newDocumentDesignText,
@@ -2681,7 +2682,9 @@ export function createContentServices(config) {
       (await tx.designRecords.designNameTexts(kind, name)).some(
         (text) => declaredName(text) === name,
       );
-    let sentence = null;
+    // DG-611: `follow` is the front-matter word for the folder's design system.
+    let sentence = followNameRefusal(name, noun);
+    if (sentence) throw Object.assign(new StoreError(code), { sentence });
     if (kind === "theme")
       sentence = Object.hasOwn(RESERVED_THEME_NAMES, name)
         ? RESERVED_THEME_NAMES[name]

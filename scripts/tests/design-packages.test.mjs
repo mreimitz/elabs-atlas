@@ -519,3 +519,36 @@ test("backfill: designs on base or naming no theme wait for a default theme", ()
   assert.equal(corporate["document-designs"], undefined);
   assert.equal(plan.counts.unplaced, 2);
 });
+
+test("DG-611: follow, the front-matter word for the folder's design system, is no package or design name", async () => {
+  const { FOLLOW } = await import("../../src/spec/theme-resolution.mjs");
+  const { FOLLOW_KEYWORD, followNameRefusal } =
+    await import("../../server/managed/design-names.mjs");
+  assert.equal(FOLLOW_KEYWORD, FOLLOW);
+  assert.equal(followNameRefusal("corporate", "theme"), null);
+  assert.match(followNameRefusal("follow", "theme package"), /reserved word/);
+  for (const [value, path] of [
+    [{ ...valid, package: "follow" }, "/package"],
+    [{ ...valid, theme: "follow" }, "/theme"],
+    [
+      { ...valid, "story-designs": { follow: "1.0.0" } },
+      "/story-designs/follow",
+    ],
+    [
+      { ...valid, "document-designs": { follow: "1.0.0" } },
+      "/document-designs/follow",
+    ],
+  ]) {
+    const found = validatePackage(value);
+    assert.deepEqual(
+      found.map((d) => d.path),
+      [path],
+    );
+    assert.equal(found[0].code, "package-invalid");
+    assert.match(found[0].message, /follow is a reserved word/);
+  }
+  assert.equal(
+    parsePackage(packageText({ ...valid, package: "follow" })).manifest,
+    null,
+  );
+});

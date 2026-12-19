@@ -98,6 +98,11 @@ export function registerContextAction(action: ContextAction): () => void {
   };
 }
 
+/** DG-164 S4: the registered action with this id, if any (for the tests). */
+export function registeredContextAction(id: string): ContextAction | undefined {
+  return registered.find((action) => action.id === id);
+}
+
 /** The registered actions that apply to `target`, grouped for drawing. */
 export function contextActionsFor(target: ContextTarget): ContextActionGroup[] {
   return groupContextActions(registered, target);

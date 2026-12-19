@@ -30,7 +30,7 @@ Delivery order 8 of 8 in the visual editor track (RS-12 concept §5). Depends on
 ## Milestones
 
 - [x] Tool set defined with the owner against the on-canvas editing decision of 2026-10-10 and the right-side panel question (owner approved the RS-12 proposal on 2026-12-19)
-- [ ] Tools built over the canvas state with the same registry, fixed and floating presentations; keyboard operable
+- [x] Tools built over the canvas state with the same registry, fixed and floating presentations; keyboard operable
 - [ ] Gates: pnpm check, hosted browser walk steps for the diagram toolbar in both themes
 
 ## Linked research

@@ -155,12 +155,7 @@ export const EDIT_TABS: readonly EditTab[] = [
 
 /** Every visible string of the modal, in one place (`conventions/i18n-strings`). */
 export const ELEMENT_EDIT_LABELS = {
-  menu: {
-    edit: "Edit…",
-    delete: "Delete…",
-    editDiagram: "Edit diagram…",
-    addNode: "Add node here…",
-  },
+  // DG-164 S4: the right-click entries are named by the diagram tool table (`shell/diagram-tools.ts`).
   addNodeTitle: "Add a node",
   blankNode: "Blank node",
   blankNodeDetail: "A custom node you name and draw yourself",

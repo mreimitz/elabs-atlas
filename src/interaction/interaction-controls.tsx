@@ -1,16 +1,19 @@
 import { useEffect, useRef } from "react";
 import { TreeBranchControls } from "./tree-branch-controls";
 import {
+  Button,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  IconButton,
+  DropdownMenuShortcut,
 } from "@elabs-ai/components-ui";
 import { useToolbarTreeBranches } from "./tree-toolbar-store";
-import { ChevronsDownUp, ChevronsUpDown, Presentation } from "lucide-react";
+import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { CommentsMenuItem, CommentsToggle } from "../comments/comments-toggle";
 import { isZoneNode } from "../nodes/zone-data";
 import { WORKSPACE_ID } from "../shell/diagram-shell";
 import { useLens } from "../shell/lens-store";
+import { DIAGRAM_TOOLS, toolAriaKeys, toolKeys } from "../shell/diagram-tools"; // DG-164 S4
+import { WithTooltip } from "../shell/with-tooltip";
 import { useDiagram } from "../state/diagram-store";
 import { interactionActions } from "./interaction-store";
 import {
@@ -24,11 +27,13 @@ import {
 const CONTROL_LABELS = {
   collapseAll: "Collapse all zones",
   expandAll: "Expand all zones",
-  present: "Present (P)",
   rehearse: "Rehearse",
   // DG-371: the story plays by itself (`&autoplay`).
   autoplay: "Play automatically",
 } as const;
+
+/** DG-164 S4: Present, as the bar and the compact bar's menu both draw it. */
+const PRESENT = DIAGRAM_TOOLS.present;
 
 /**
  * Present needs a drawn diagram with something on it; the zone folds need a zone in it.
@@ -92,19 +97,23 @@ export function InteractionControls({
     <>
       {/* DG-207: the quiet Comments toggle; nothing unless a hosted diagram binds comments. */}
       <CommentsToggle />
-      <IconButton
-        ref={presentRef}
-        label={CONTROL_LABELS.present}
-        icon={<Presentation />}
-        variant="ghost"
-        size="icon-sm"
-        aria-keyshortcuts="P"
-        data-story-action={storyId ? "present" : undefined}
-        disabled={storyId === null && !hasGraph}
-        onClick={
-          storyId === null ? enterPresentation : () => presentStory(storyId)
-        }
-      />
+      {/* DG-164 S4: the name in the tooltip with its key, from the diagram's tool table. */}
+      <WithTooltip label={PRESENT.label} shortcut={toolKeys("present")}>
+        <Button
+          ref={presentRef}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-keyshortcuts={toolAriaKeys("present")}
+          data-story-action={storyId ? "present" : undefined}
+          disabled={storyId === null && !hasGraph}
+          onClick={
+            storyId === null ? enterPresentation : () => presentStory(storyId)
+          }
+        >
+          <PRESENT.icon aria-hidden="true" />
+        </Button>
+      </WithTooltip>
     </>
   );
 }
@@ -185,8 +194,9 @@ export function InteractionMenuItems({
           storyId === null ? enterPresentation : () => presentStory(storyId)
         }
       >
-        <Presentation aria-hidden="true" />
-        {CONTROL_LABELS.present}
+        <PRESENT.icon aria-hidden="true" />
+        {PRESENT.label}
+        <DropdownMenuShortcut>{toolKeys("present")}</DropdownMenuShortcut>
       </DropdownMenuItem>
       {storyId !== null ? <StoryRehearseItem storyId={storyId} /> : null}
       {storyId !== null ? <StoryAutoplayItem storyId={storyId} /> : null}

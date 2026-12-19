@@ -170,6 +170,7 @@ import { clientToSheet } from "./area-marquee";
 import { compositePreview } from "./composite-state";
 import { LinksField } from "./element-links-field";
 import { registerContextAction } from "./context-actions";
+import { contextEntry } from "../shell/diagram-tools"; // DG-164 S4
 import type { ContextTarget } from "./context-targets";
 import { authoredIdOf } from "./element-lookup";
 import { focusCanvasElement } from "./focus-canvas";
@@ -289,9 +290,8 @@ const editableTarget = (target: ContextTarget) => {
 };
 
 registerContextAction({
-  id: "edit-element",
+  ...contextEntry("edit-element"),
   group: "edit",
-  label: L.menu.edit,
   when: (target) => {
     if (!onCanvasElement(target) || !editableHere()) return false;
     const id = authoredIdOf(target.id!);
@@ -307,17 +307,15 @@ registerContextAction({
   },
 });
 registerContextAction({
-  id: "edit-diagram",
+  ...contextEntry("edit-diagram"),
   group: "edit",
-  label: L.menu.editDiagram,
   when: (target) =>
     target.surface === undefined && target.kind === "sheet" && editableHere(),
   run: () => openElementEdit({ kind: "diagram" }),
 });
 registerContextAction({
-  id: "delete-element",
+  ...contextEntry("delete-element"),
   group: "edit",
-  label: L.menu.delete,
   when: (target) =>
     onCanvasElement(target) && editableHere() && editableTarget(target),
   run: (target) => {
@@ -327,9 +325,8 @@ registerContextAction({
 });
 // DG-286 M5: last in the group, after Edit diagram… on the sheet and Delete… on a zone.
 registerContextAction({
-  id: "add-node",
+  ...contextEntry("add-node"),
   group: "edit",
-  label: L.menu.addNode,
   when: (target) =>
     target.surface === undefined &&
     (target.kind === "sheet" || target.kind === "zone") &&

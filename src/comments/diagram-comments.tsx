@@ -48,6 +48,7 @@ import { PICTURE_SELECTOR, WHOLE_PICTURE } from "./image-anchor";
 import { rectAnchorOf, type CommentAnchor, type SheetBox } from "./model";
 import { comments, drawnThreads, type CommentsHost } from "./store";
 import { useComments } from "./use-comments";
+import { contextEntry } from "../shell/diagram-tools"; // DG-164 S4
 
 /**
  * The drawing's extent in sheet (flow) coordinates: the union of every drawn node's box, the
@@ -268,12 +269,12 @@ function bindCommentMode(): () => void {
   };
 }
 
-function registerCommentActions(): () => void {
+/** Registers the diagram's comment entries; returns their removal. Exported for the tests. */
+export function registerCommentActions(): () => void {
   const removals = [
     registerContextAction({
-      id: "add-comment",
+      ...contextEntry("add-comment"),
       group: "comment",
-      label: COMMENT_ACTION_LABELS.add,
       // An area wholly outside the drawing has no place on its sheet: no entry, not a no-op.
       when: (target) => canComment() && anchorOfTarget(target) !== null,
       run: (target) => {
@@ -281,9 +282,8 @@ function registerCommentActions(): () => void {
       },
     }),
     registerContextAction({
-      id: "comment-step",
+      ...contextEntry("comment-step"),
       group: "comment",
-      label: COMMENT_ACTION_LABELS.step,
       when: () =>
         comments.store.get().host !== null &&
         comments.store.get().reattaching === null &&
@@ -298,9 +298,8 @@ function registerCommentActions(): () => void {
       },
     }),
     registerContextAction({
-      id: "reattach-comment",
+      ...contextEntry("reattach-comment"),
       group: "comment",
-      label: COMMENT_ACTION_LABELS.reattach,
       when: (target) =>
         comments.store.get().reattaching !== null && target.id !== undefined,
       run: (target) => {

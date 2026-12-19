@@ -3116,7 +3116,7 @@ async function editWalk(browser, origin, page) {
     async () => {
       await expect(edit).toHaveAccessibleName("Edit");
       await expect(
-        bar.getByRole("button", { name: "Present (P)" }),
+        bar.getByRole("button", { name: "Present", exact: true }),
       ).toBeVisible();
       await expect(bar.getByRole("button", { name: /Export/ })).toBeVisible();
       // DG-284 (owner decision M1, 2026-10-31): the title shows once, on the tab; the bar still
@@ -21621,7 +21621,7 @@ async function storyStepWalk(origin, { admin, adminName }) {
       ).toHaveCount(0);
     },
   );
-  await admin.getByRole("button", { name: "Present (P)" }).click();
+  await admin.getByRole("button", { name: "Present", exact: true }).click();
   const presentation = admin.locator('[data-slot="presentation-controls"]');
   await verify(`${who}: the top bar's Present opens presentation mode`, () =>
     expect(presentation).toBeVisible({ timeout: 30000 }),
@@ -44060,7 +44060,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
   const workspaceCamera = await cameraOf();
   await motion(
     "enter presentation",
-    () => toolbar.getByRole("button", { name: "Present (P)" }).click(),
+    () => toolbar.getByRole("button", { name: "Present", exact: true }).click(),
     () => expect(presentationControls).toBeVisible({ timeout: 30000 }),
   );
   const presentedCamera = await cameraOf();
@@ -44120,7 +44120,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
   await contrastCheck(admin, "the selected node in dark", selectedOutline);
   await shotSet("canvas-selection", "dark");
   await admin.keyboard.press("Escape");
-  await toolbar.getByRole("button", { name: "Present (P)" }).click();
+  await toolbar.getByRole("button", { name: "Present", exact: true }).click();
   await expect(presentationControls).toBeVisible({ timeout: 30000 });
   await shotSet("presentation", "dark");
   await presentationControls
@@ -44160,7 +44160,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
     };
     tick();
   });
-  await toolbar.getByRole("button", { name: "Present (P)" }).click();
+  await toolbar.getByRole("button", { name: "Present", exact: true }).click();
   await expect(presentationControls).toBeVisible({ timeout: 30000 });
   await admin.waitForTimeout(800);
   const travel = await admin.evaluate(() => {
@@ -64799,7 +64799,7 @@ async function storyEditorWalk(origin, { admin }) {
     async () => {
       await expect(storyPlay).toBeEnabled({ timeout: 60000 });
       await expect(
-        admin.getByRole("button", { name: "Present (P)" }),
+        admin.getByRole("button", { name: "Present", exact: true }),
       ).toHaveCount(0);
       await expect(
         admin.locator(
@@ -71901,14 +71901,14 @@ async function diagramCommentMarksWalk(browser, origin, { ownerName }) {
   await preferTheme(owner, LIGHT);
   await owner.setViewportSize({ width: 390, height: 844 });
   await open();
-  // The compact bar has no toggle: Show comments sits in the options menu, and a chip opens
-  // the panel on its thread.
+  // The compact bar has no toggle: Comments (DG-164 S4: the bar's name) sits in the options
+  // menu, and a chip opens the panel on its thread.
   await owner.getByRole("button", { name: "Diagram options" }).click();
   await verify(
-    "Owner: at phone width Show comments is in the options menu, checked",
+    "Owner: at phone width Comments is in the options menu, checked",
     () =>
       expect(
-        owner.getByRole("menuitemcheckbox", { name: "Show comments" }),
+        owner.getByRole("menuitemcheckbox", { name: "Comments", exact: true }),
       ).toHaveAttribute("aria-checked", "true", { timeout: 15000 }),
   );
   await owner.keyboard.press("Escape");
@@ -71935,19 +71935,34 @@ async function diagramCommentMarksWalk(browser, origin, { ownerName }) {
   // K. In comment mode a drag on the sheet opens the composer on that area.
   await open();
   await showPanel();
-  const corner = await owner.evaluate(() => {
-    const zone = document.querySelector(
-      '[data-lens-pane="technical"] .react-flow__node[data-id="site"]',
-    );
-    if (!zone) return null;
-    const r = zone.getBoundingClientRect();
-    const from = { x: r.left - 30, y: r.top - 30 };
-    const empty = document
-      .elementFromPoint(from.x, from.y)
-      ?.classList.contains("react-flow__pane");
-    return empty ? { from, to: { x: r.left + 70, y: r.top + 60 } } : null;
-  });
-  check("Owner: the sheet has an empty spot beside the zone", corner !== null);
+  // The canvas settles a moment after the phone width ends; until then the spot beside the
+  // zone may still hold something else, so wait for it. The detail names what was there.
+  const findCorner = () =>
+    owner.evaluate(() => {
+      const zone = document.querySelector(
+        '[data-lens-pane="technical"] .react-flow__node[data-id="site"]',
+      );
+      if (!zone) return { corner: null, seen: "no zone" };
+      const r = zone.getBoundingClientRect();
+      const from = { x: r.left - 30, y: r.top - 30 };
+      const hit = document.elementFromPoint(from.x, from.y);
+      const empty = hit?.classList.contains("react-flow__pane");
+      return {
+        corner: empty ? { from, to: { x: r.left + 70, y: r.top + 60 } } : null,
+        seen: `${hit?.tagName ?? "nothing"}.${String(hit?.className ?? "").slice(0, 60)} at ${Math.round(from.x)},${Math.round(from.y)}`,
+      };
+    });
+  let found = await findCorner();
+  for (let tries = 0; !found.corner && tries < 20; tries += 1) {
+    await owner.waitForTimeout(500);
+    found = await findCorner();
+  }
+  const corner = found.corner;
+  check(
+    "Owner: the sheet has an empty spot beside the zone",
+    corner !== null,
+    found.seen,
+  );
   await node("store").focus();
   await owner.keyboard.press("c");
   await expect
@@ -72796,7 +72811,7 @@ async function collaborationProofWalk(browser, origin, { ownerName }) {
       .body?.threads ?? [];
   // Off, or on with the panel closed: one click opens the panel either way. A page just
   // loaded may still be restoring an open panel: a click then would close it, so wait first.
-  // The compact (phone) bar has no toggle: Show comments sits in its options menu, reached
+  // The compact (phone) bar has no toggle: Comments sits in its options menu, reached
   // here from the keyboard. Checked with the panel closed, it is turned off and on again,
   // since turning it on is what opens the panel.
   const compactBar = (page) => (page.viewportSize()?.width ?? 1440) < 768;
@@ -72805,7 +72820,10 @@ async function collaborationProofWalk(browser, origin, { ownerName }) {
     await expect(options).toBeVisible({ timeout: 30000 });
     await options.focus();
     await page.keyboard.press("Enter");
-    const item = page.getByRole("menuitemcheckbox", { name: "Show comments" });
+    const item = page.getByRole("menuitemcheckbox", {
+      name: "Comments",
+      exact: true,
+    });
     await expect(item).toBeVisible({ timeout: 10000 });
     const was = await item.getAttribute("aria-checked");
     await item.focus();
@@ -73255,6 +73273,16 @@ async function collaborationProofWalk(browser, origin, { ownerName }) {
       ),
     )
     .toBe(true);
+  // DG-164 S4: the entry draws the diagram tool table's icon and names its key, as the bar does.
+  await verify(
+    "Dana (phone): Add comment in the menu shows its icon and its key, Shift C",
+    async () => {
+      const entry = menu(dana).locator('[data-menu-entry="add-comment"]');
+      await expect(entry).toHaveCount(1);
+      await expect(entry.locator("svg")).toHaveCount(1);
+      await expect(entry).toContainText(/⇧C|Shift\+C/);
+    },
+  );
   const onAdd = () =>
     dana.evaluate(
       () =>
@@ -73338,7 +73366,7 @@ async function collaborationProofWalk(browser, origin, { ownerName }) {
     await appliedTheme(owner),
   );
   check(
-    "Owner (phone): the compact bar has no Comments toggle; Show comments is in its options menu",
+    "Owner (phone): the compact bar has no Comments toggle; Comments is in its options menu",
     (await toggle(owner).count()) === 0,
     String(await toggle(owner).count()),
   );

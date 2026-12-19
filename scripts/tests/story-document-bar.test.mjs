@@ -476,14 +476,14 @@ test("the bar's Undo and Redo show on the Story view only (reviewer finding 6)",
 
 test("a diagram's bar draws the story bar's buttons: Edit, Present, Export and More as bare icons, Done the accent (DG-454)", () => {
   const view = bar("diagram", "view");
-  assert.deepEqual(actions(view), ["Edit", "Present (P)", "Export", "More"]);
+  assert.deepEqual(actions(view), ["Edit", "Present", "Export", "More"]);
   const right = region(view, "diagram-toolbar-actions");
   assert.doesNotMatch(right, KEY_CHIP, "no key chip");
   assert.doesNotMatch(right, />Edit<|>Export</, "no labelled button");
   const editTag = tagOf(view, 'data-slot="managed-document-edit"');
   assert.match(editTag, /aria-keyshortcuts="E"/, "the key is named");
   assert.match(editTag, /aria-label="Edit"/);
-  for (const name of ["Edit", "Present (P)", "Export", "More"])
+  for (const name of ["Edit", "Present", "Export", "More"])
     assert.doesNotMatch(
       tagOf(right, `aria-label="${name}"`),
       new RegExp(`${BORDER.source}|bg-primary(?![-/\\w])`),
@@ -498,7 +498,7 @@ test("a diagram's bar draws the story bar's buttons: Edit, Present, Export and M
   const edit = bar("diagram", "edit");
   assert.ok(edit.includes('aria-label="Undo"'));
   assert.ok(edit.includes('aria-label="Redo"'));
-  assert.ok(actions(edit).includes("Present (P)"));
+  assert.ok(actions(edit).includes("Present"));
   assert.ok(actions(edit).includes("Export"));
   const done = region(edit, "managed-document-edit", "document-file-menu");
   assert.doesNotMatch(done, KEY_CHIP, "Done has no key chip");

@@ -245,7 +245,7 @@ const SHARED_ORDER = [
   "Edit",
   "Edit story",
   "Comments",
-  "Present (P)",
+  "Present",
   "Export",
   "More",
 ];
@@ -256,12 +256,12 @@ const SHARED_ORDER = [
  * Layout menu, Source into the lens switch, and Undo and Redo came to sit before Done.
  */
 const CASES = [
-  ["diagram", "view", {}, ["Edit", "Present (P)", "Export", "More"]],
+  ["diagram", "view", {}, ["Edit", "Present", "Export", "More"]],
   [
     "diagram",
     "edit",
     {},
-    ["Inspector", "Undo", "Redo", "Done", "Present (P)", "Export", "More"],
+    ["Inspector", "Undo", "Redo", "Done", "Present", "Export", "More"],
   ],
   ["doc", "view", {}, ["Edit", "Export", "More"]],
   ["doc", "edit", {}, ["Done", "Export", "More"]],
@@ -604,10 +604,36 @@ test("DG-534: a whiteboard that is still loading shows a whiteboard's bar, not a
     const board = loading("whiteboard");
     assert.match(board, /data-slot="asset-bar-slot-views"/);
     assert.match(board, /data-slot="asset-bar-slot-actions"/);
-    assert.ok(!actions(board).includes("Present (P)"), "no diagram control");
+    assert.ok(!actions(board).includes("Present"), "no diagram control");
     // Another kind's loading bar stays as it was.
     assert.doesNotMatch(loading("diagram"), /data-slot="asset-bar-slot-/);
   } finally {
     ui.managedNavStore.set(nav);
   }
+});
+
+/** The `aria-keyshortcuts` of the bar's control named `name` (its `aria-label`). */
+function keysOf(markup, name) {
+  const tag = [...markup.matchAll(/<(button|a)\b([^>]*)>/g)]
+    .map((match) => match[2])
+    .find((attributes) => attributes.includes(`aria-label="${name}"`));
+  assert.ok(tag, `a control named ${name}`);
+  return /aria-keyshortcuts="([^"]*)"/.exec(tag)?.[1];
+}
+
+test("DG-164 S4: the diagram bar's tools take their names and keys from the diagram tool table", () => {
+  const tools = ui.DIAGRAM_TOOLS;
+  const view = barOf(render("diagram", "view"));
+  // Present's name is a name: its key is in the tooltip and in aria-keyshortcuts, never in it.
+  assert.ok(actions(view).includes(tools.present.label));
+  assert.equal(keysOf(view, tools.present.label), ui.toolAriaKeys("present"));
+  assert.equal(keysOf(view, tools.edit.label), ui.toolAriaKeys("edit"));
+  assert.ok(
+    !actions(view).some((name) => name.endsWith(")")),
+    "no key in a name",
+  );
+  const edit = barOf(render("diagram", "edit"));
+  for (const id of ["undo", "redo", "present"])
+    assert.equal(keysOf(edit, tools[id].label), ui.toolAriaKeys(id), id);
+  assert.equal(keysOf(edit, "Done"), ui.toolAriaKeys("edit"));
 });

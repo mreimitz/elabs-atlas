@@ -41,9 +41,7 @@ import {
   MessageSquareShare,
   PencilLine,
   Scissors,
-  Settings2,
   SquareDashed,
-  SquarePen,
   Text,
   Trash2,
   type LucideIcon,
@@ -67,19 +65,16 @@ import {
   type ContextActionGroup,
 } from "./context-actions";
 import type { ContextTarget } from "./context-targets";
+import { DIAGRAM_CONTEXT_ICONS } from "../shell/diagram-tools"; // DG-164 S4
 
 /** The icon an action shows; the comment items add theirs with their actions. */
 export const CONTEXT_ACTION_ICONS: Record<string, LucideIcon> = {
-  // DG-286: the diagram element edit modal (`element-edit-modal.tsx`).
-  "edit-element": SquarePen,
-  "edit-diagram": Settings2,
-  "delete-element": Trash2,
+  // DG-164 S4: the diagram's entries take theirs from its tool table, as its bar does.
+  ...DIAGRAM_CONTEXT_ICONS,
   "cut-selection": Scissors,
   "copy-selection": Copy,
   "paste-selection": ClipboardPaste,
-  "copy-link": Link,
   "copy-block-link": Link,
-  "mark-area": SquareDashed,
   "mark-section": Text,
   // DG-208: a document's comment entries (the toolbar's Comment uses the same icon).
   "add-document-comment": MessageSquarePlus,

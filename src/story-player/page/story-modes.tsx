@@ -507,7 +507,7 @@ function HostedExplore(props: StorySurfaceProps) {
               ? document.querySelector<HTMLElement>(restore.focusSelector)
               : null) ??
             document.querySelector<HTMLElement>(
-              '[data-story-action="play"], [data-story-action="present"], button[aria-label="Present (P)"]',
+              '[data-story-action="play"], [data-story-action="present"], button[aria-label="Present"][aria-keyshortcuts="P"]',
             );
           target?.focus({ preventScroll: true });
           const opening = document.querySelector<HTMLElement>(

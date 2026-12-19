@@ -19,7 +19,7 @@
  * holds them, and is the More menu there (`registerFileMenuTrigger`).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, EllipsisVertical, Link, Redo2, Undo2 } from "lucide-react";
+import { Download, EllipsisVertical, Link } from "lucide-react";
 import type { ReactNode } from "react";
 import {
   Button,
@@ -29,7 +29,6 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  IconButton,
   toast,
 } from "@elabs-ai/components-ui";
 import { compileText } from "../state/compile-text";
@@ -45,6 +44,7 @@ import {
 } from "../state/history";
 import { exportYaml } from "./files";
 import { WithTooltip } from "../shell/with-tooltip";
+import { DIAGRAM_TOOLS, toolAriaKeys, toolKeys } from "../shell/diagram-tools"; // DG-164 S4
 import {
   decodeDoc,
   docParam,
@@ -55,8 +55,6 @@ import {
 
 /** The controls' strings, in one place (`conventions/i18n-strings`). */
 const DOCUMENT_LABELS = {
-  undo: "Undo",
-  redo: "Redo",
   save: "Export YAML",
   share: "Copy share link",
   /** The toolbar's More menu: the File items (DG-284, owner decision M1). */
@@ -210,35 +208,35 @@ export function keepMovedFocus(event: Event): void {
  * the hidden technical text. `TopBar` computes it once (`lensTarget !== "technical"`), so the
  * button and the document-level ⌘Z shortcut (`history.ts`'s `canUseHistory`) never disagree.
  *
- * P4: library gap — IconButton has no shortcut hint (a Kbd in its tooltip); the shortcut is
- * announced through aria-keyshortcuts. docs/findings/DG-16-undo-share-files.md. `aria-disabled`,
- * not `disabled`: the last undo would disable the button that holds focus and drop it to
- * <body>. An empty history makes the action a no-op.
+ * DG-164 S4: their names, icons and keys come from the diagram's tool table, and the tooltip
+ * shows the key (`WithTooltip`), as the story's pair does. `aria-disabled`, not `disabled`: the
+ * last undo would disable the button that holds focus and drop it to <body>. An empty history
+ * makes the action a no-op.
  */
 export function DiagramHistoryButtons({ disabled }: { disabled: boolean }) {
   const { undo, redo } = useHistoryCounts();
+  const control = (which: "undo" | "redo", off: boolean) => {
+    const { label, icon: Icon } = DIAGRAM_TOOLS[which];
+    return (
+      <WithTooltip label={label} shortcut={toolKeys(which)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-disabled={off}
+          aria-keyshortcuts={toolAriaKeys(which)}
+          className="aria-disabled:opacity-50"
+          onClick={() => canUseHistory() && historyActions[which]()}
+        >
+          <Icon aria-hidden="true" />
+        </Button>
+      </WithTooltip>
+    );
+  };
   return (
     <>
-      <IconButton
-        label={DOCUMENT_LABELS.undo}
-        icon={<Undo2 />}
-        variant="ghost"
-        size="icon-sm"
-        aria-disabled={undo === 0 || disabled}
-        className="aria-disabled:opacity-50"
-        aria-keyshortcuts="Control+Z Meta+Z"
-        onClick={() => canUseHistory() && historyActions.undo()}
-      />
-      <IconButton
-        label={DOCUMENT_LABELS.redo}
-        icon={<Redo2 />}
-        variant="ghost"
-        size="icon-sm"
-        aria-disabled={redo === 0 || disabled}
-        className="aria-disabled:opacity-50"
-        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
-        onClick={() => canUseHistory() && historyActions.redo()}
-      />
+      {control("undo", undo === 0 || disabled)}
+      {control("redo", redo === 0 || disabled)}
     </>
   );
 }

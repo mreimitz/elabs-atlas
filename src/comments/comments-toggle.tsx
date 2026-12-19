@@ -6,13 +6,15 @@
  * person (`store.ts`). Shown only while a hosted diagram binds the comments host.
  */
 import { DropdownMenuCheckboxItem, IconButton } from "@elabs-ai/components-ui";
-import { MessageSquare } from "lucide-react";
+import { DIAGRAM_TOOLS } from "../shell/diagram-tools"; // DG-164 S4
 import { comments, openCount } from "./store";
 import { useComments } from "./use-comments";
 
+/** DG-164 S4: one name for the toggle and its menu entry, from the diagram's tool table. */
+const COMMENTS = DIAGRAM_TOOLS.comments;
+
 export const TOGGLE_LABELS = {
-  show: "Comments",
-  menu: "Show comments",
+  show: COMMENTS.label,
   count: (n: number) => (n === 1 ? "1 open comment" : `${n} open comments`),
 } as const;
 
@@ -25,7 +27,7 @@ export function CommentsToggle() {
   return (
     <IconButton
       label={TOGGLE_LABELS.show}
-      icon={<MessageSquare />}
+      icon={<COMMENTS.icon />}
       variant="ghost"
       size="icon-sm"
       data-slot="comments-toggle"
@@ -51,7 +53,7 @@ export function CommentsMenuItem() {
       checked={visible}
       onCheckedChange={(next) => comments.setVisible(next === true)}
     >
-      {TOGGLE_LABELS.menu}
+      {TOGGLE_LABELS.show}
     </DropdownMenuCheckboxItem>
   );
 }

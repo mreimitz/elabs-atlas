@@ -250,6 +250,7 @@ import {
 } from "../interaction/interaction-controls"; // DG-18
 import { CommentsMenuItem, CommentsToggle } from "../comments/comments-toggle"; // DG-218
 import { SceneCommentsButton } from "../comments/story-read-comments"; // DG-229
+import { DIAGRAM_TOOLS, toolAriaKeys } from "./diagram-tools"; // DG-164 S4
 
 /** The top bar's strings, in one place (`conventions/i18n-strings`). */
 const TOP_BAR_LABELS = {
@@ -323,7 +324,8 @@ const TOP_BAR_LABELS = {
   canvas: "Canvas",
   canvasTip: "Canvas: the drawing at its natural size (L)",
   lensViewOnly: "Changes the view only; the file is not edited.",
-  inspector: "Inspector",
+  /** DG-164 S4: the diagram's tool names come from its tool table, as the menus' do. */
+  inspector: DIAGRAM_TOOLS.inspector.label,
   /** DG-284 (owner decision 2026-11-01, Q6): direction and node style behind one menu. */
   viewOptions: "View options",
   /** DG-164 S1: what the dot on the View options icon means, said to a screen reader. */
@@ -334,7 +336,7 @@ const TOP_BAR_LABELS = {
    * DG-284 (owner decision 2026-11-01, Q6): edit mode's Source. DG-164 S2 (owner decision
    * 2026-12-19): the lens switch's third choice; a kind without a lens switch keeps the toggle.
    */
-  source: "Source",
+  source: DIAGRAM_TOOLS.source.label,
   sourceTip: "Source beside the technical view",
   /** DG-164 S2 (owner decision 2026-12-19): edit mode's Layout menu. */
   layoutMenu: "Layout",
@@ -342,11 +344,12 @@ const TOP_BAR_LABELS = {
   documentOptions: "Document options",
   preview: "Preview", // DG-552: a design draft on real work
   theme: "Theme",
-  edit: "Edit",
+  edit: DIAGRAM_TOOLS.edit.label,
   done: "Done",
   /** DG-411: a story's Edit, a pencil whose name and key are in its tooltip. */
   editStory: "Edit story",
-  editKey: "E",
+  /** DG-164 S4: Edit's and Done's one key, from the diagram's tool table. */
+  editKey: DIAGRAM_TOOLS.edit.shortcut,
   /** DG-411: the version a `#story/…&view=` page reads, shown once, in the bar. */
   publishedVersion: "Published version",
   savedVersion: "Current saved version",
@@ -1642,7 +1645,7 @@ function EditToggle({
             variant="ghost"
             size="icon-sm"
             data-slot={slot}
-            aria-keyshortcuts="E"
+            aria-keyshortcuts={toolAriaKeys("edit")}
             aria-describedby={describedBy}
             title={editsCopy ? lock?.reason : undefined}
             onClick={modeActions.toggleMode}
@@ -1676,7 +1679,7 @@ function EditToggle({
             data-slot={slot}
             data-problems={sign ? sign.label.toLowerCase() : undefined}
             aria-label={label}
-            aria-keyshortcuts="E"
+            aria-keyshortcuts={toolAriaKeys("edit")}
             aria-busy={saving || finishing || undefined}
             aria-disabled={held || undefined}
             aria-describedby={describedBy}

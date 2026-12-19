@@ -28,6 +28,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { copyLink } from "../io/document-controls";
 import { toHash } from "../routes/use-hash";
+import { contextEntry } from "../shell/diagram-tools"; // DG-164 S4
 import { diagramStore } from "../state/diagram-store";
 import {
   AreaMarquee,
@@ -52,28 +53,25 @@ import { ElementEditHost } from "./element-edit-modal";
 import { lookupElement } from "./element-lookup";
 import { useFocusOnOpen } from "./use-focus-on-open";
 
+/** DG-164 S4: the entries' own names are in the diagram's tool table (`diagram-tools.ts`). */
 export const CONTEXT_LABELS = {
-  copyLink: "Copy link to here",
   copied: "Link copied",
   copiedDetail: "It opens this diagram with the element selected.",
   copyFailed: "Could not copy the link",
   copyFailedDetail: "Your browser did not allow access to the clipboard.",
-  markArea: "Mark an area…",
 } as const;
 
 // The canvas's two actions; a document's are in `document-context-menu.tsx` (a document target
 // carries its editor's `surface`). The comment items register theirs the same way.
 registerContextAction({
-  id: "mark-area",
+  ...contextEntry("mark-area"),
   group: "comment",
-  label: CONTEXT_LABELS.markArea,
   when: (target) => target.surface === undefined,
   run: () => areaMarqueeActions.arm(),
 });
 registerContextAction({
-  id: "copy-link",
+  ...contextEntry("copy-link"),
   group: "link",
-  label: CONTEXT_LABELS.copyLink,
   when: (target) => target.surface === undefined && target.id !== undefined,
   run: (target) => void copyLinkTo(target),
 });

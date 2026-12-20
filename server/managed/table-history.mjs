@@ -60,10 +60,22 @@ import {
  *   it records `@position`, because a deleted row's privacy lives nowhere
  *   else.
  *
+ * Deleted rows (DG-585). The rows of a table that do not exist now and
+ * whose last change is a delete within the 90 days, newest delete first, in
+ * pages by the delete's change number, each with the plain cells it had
+ * (`visibleKeys`). Rights as a history (`document.read`); a private form
+ * answer is never listed (a mark on any of its changes). Only deletes a row
+ * restore can still reach are listed: the last `changesPerRestore` changes,
+ * a range of the log's primary key `(store_id, seq)`, never a scan of the
+ * store's whole log. A row restore to the delete's change number minus 1
+ * brings the row back (`restore`, scope row, below).
+ *
  * Rights: restore decides `table.rows.write` (as the rows API's writes do);
  * a reader who may not change rows gets `forbidden`. With `rows.own`, someone
  * below owner level restores only cells and rows they added (`not-own-row`,
  * 403) and never a whole table (403): a table restore touches anyone's rows.
+ * A deleted row brought back by a row restore counts as theirs only when its
+ * add in the log is theirs.
  *
  * Limits, each an operator setting (`config.tableLimits`, table-rows.mjs
  * `TABLE_LIMIT_SETTINGS`): a restore reads at most `changesPerRestore`
@@ -86,6 +98,9 @@ export const RESTORE_LIMIT_NAMES = Object.freeze([
 ]);
 /** The key under which a private answer's change says it is one (table-rows.mjs). */
 export { PRIVATE_KEY };
+
+/** A change side marked a private answer, as jsonb containment matches it. */
+const PRIVATE_MARK = JSON.stringify({ [PRIVATE_KEY]: true });
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 const notFound = () => new StoreError("not-found");
@@ -559,6 +574,82 @@ export function createTableHistoryServices(config) {
     },
 
     /**
+     * DG-585: the table's deleted rows: `{ actor, documentId, before?, limit?
+     * }`, `before` the `nextBefore` of the previous page. Answers `{
+     * documentId, rows: [{ rowId, seq, at, actor, via, cells }], nextBefore
+     * }`, newest delete first: `seq` is the delete's change number (a row
+     * restore to `seq - 1` brings the row back), `cells` its plain cells
+     * then. Listed: a row absent now whose last change is a delete within
+     * the 90 days and within the last `changesPerRestore` changes (the
+     * reach of a restore), never a private answer.
+     */
+    async deletedRows(input) {
+      const documentId = requireUuid(input.documentId);
+      const limit = input.limit ?? HISTORY_PAGE_DEFAULT;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > HISTORY_PAGE_MAX)
+        throw new TableRowsError("invalid-input", { reason: "limit" });
+      const before = input.before ?? null;
+      if (before !== null && (!Number.isSafeInteger(before) || before < 1))
+        throw new TableRowsError("invalid-input", { reason: "before" });
+      try {
+        return await c.store.read(async (tx) => {
+          const { actor, state } = await enter(tx, input.actor);
+          const { columns } = await readable(tx, actor, state, documentId);
+          const empty = { documentId, rows: [], nextBefore: null };
+          const { rows: stores } = await tx.query(
+            "SELECT id, change_seq FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
+            [documentId, tenantId],
+          );
+          if (!stores.length) return empty;
+          const store = stores[0].id;
+          const changeSeq = Number(stores[0].change_seq);
+          // A restore reaches change numbers changeSeq - changesPerRestore
+          // and later (`restore`: changeSeq - seq <= changesPerRestore, seq
+          // the delete's number minus 1): a range of the primary key, read
+          // backwards from `before`. Each candidate is checked on the
+          // indexes (store_id, row_id, seq) and table_rows (store_id, id).
+          const from = Math.max(changeSeq - limits.changesPerRestore + 1, 1);
+          const { rows } = await tx.query(
+            `SELECT d.seq, d.row_id, d.actor, d.via, d.before, d.at FROM table_row_changes d
+              WHERE d.store_id=$1::uuid AND d.seq >= $2::bigint
+                AND ($3::bigint IS NULL OR d.seq < $3::bigint)
+                AND d.after IS NULL AND d.before IS NOT NULL
+                AND d.at >= now() - make_interval(days => $4)
+                AND NOT EXISTS (SELECT 1 FROM table_rows r
+                  WHERE r.store_id=d.store_id AND r.id=d.row_id)
+                AND NOT EXISTS (SELECT 1 FROM table_row_changes l
+                  WHERE l.store_id=d.store_id AND l.row_id=d.row_id AND l.seq > d.seq)
+                AND NOT EXISTS (SELECT 1 FROM table_row_changes p
+                  WHERE p.store_id=d.store_id AND p.row_id=d.row_id
+                    AND (p.before @> $5::jsonb OR p.after @> $5::jsonb))
+              ORDER BY d.seq DESC LIMIT $6`,
+            [store, from, before, HISTORY_DAYS, PRIVATE_MARK, limit + 1],
+          );
+          const page = rows.slice(0, limit);
+          const keys = visibleKeys(columns);
+          return {
+            documentId,
+            rows: page
+              // The query's mark check, again on what it read.
+              .filter((r) => r.before?.[PRIVATE_KEY] !== true)
+              .map((r) => ({
+                rowId: r.row_id,
+                seq: Number(r.seq),
+                at: new Date(r.at).toISOString(),
+                actor: r.actor,
+                via: r.via,
+                cells: only(r.before, keys),
+              })),
+            nextBefore:
+              rows.length > limit ? Number(page[page.length - 1].seq) : null,
+          };
+        });
+      } catch (error) {
+        throw historyCause(error);
+      }
+    },
+
+    /**
      * Restore: `{ actor, documentId, scope: "cell"|"row"|"table", rowId?,
      * key?, seq?|at?, basedOn?, dryRun? }`. Answers `{ documentId, scope,
      * toSeq, basedOn, changeSeq, rows: [{ rowId, action, cells: { key: {
@@ -655,10 +746,28 @@ export function createTableHistoryServices(config) {
               max: limits.changesPerRestore,
             });
           let current;
+          let absent = false;
           if (rowId) {
             current = await rowsNow(tx, store, [rowId]);
             const row = current.get(rowId);
-            if (!row || row.private) throw notFound();
+            if (row?.private) throw notFound();
+            // DG-585: a row restore may bring back a deleted row; a cell
+            // restore needs the row now.
+            if (!row && scope === "cell") throw notFound();
+            if (!row) {
+              // Decided before anything else reads the row's changes, so a
+              // private answer and a row never seen answer alike: a row with
+              // no change since `seq`, or any change marked a private answer,
+              // is not-found.
+              const { rows: seen } = await tx.query(
+                `SELECT count(*) FILTER (WHERE seq > $3::bigint)::int AS since,
+                        COALESCE(bool_or(before @> $4::jsonb OR after @> $4::jsonb), false) AS private
+                   FROM table_row_changes WHERE store_id=$1::uuid AND row_id=$2::uuid`,
+                [store, rowId, seq, PRIVATE_MARK],
+              );
+              if (!seen[0].since || seen[0].private) throw notFound();
+              absent = true;
+            }
           }
           // The bytes a restore reads, summed in the database before any is
           // read here: the changes since (both sides) and the current cells
@@ -691,7 +800,17 @@ export function createTableHistoryServices(config) {
           const ids = [...new Set(log.map((r) => r.row_id))];
           if (!rowId) current = await rowsNow(tx, store, ids);
           const then = rowsThen(log, current);
-          if (rowId && !(then.get(rowId)?.exists ?? true))
+          if (absent) {
+            // A row absent now and then (added since and deleted again) is
+            // as unknown as a row never seen.
+            const was = then.get(rowId);
+            if (
+              !was?.exists ||
+              was.cells?.[PRIVATE_KEY] === true ||
+              privateRows(log).has(rowId)
+            )
+              throw notFound();
+          } else if (rowId && !(then.get(rowId)?.exists ?? true))
             throw new TableRowsError("row-absent-then");
           const plan = restorePlan({
             ids: rowId ? [rowId] : ids,
@@ -717,6 +836,17 @@ export function createTableHistoryServices(config) {
               [store, plan.add.map((r) => r.id), seq],
             );
             for (const r of rows) creators.set(r.row_id, r.actor);
+            // DG-585: someone limited to their own rows brings back only a
+            // row they first added (its add in the log); the add path writes
+            // no other check, and without one the row would come back as
+            // theirs. Refused before any write, its dryRun too.
+            if (ownOnly) {
+              const foreign = plan.add.filter(
+                (r) => creators.get(r.id) !== actor.id,
+              ).length;
+              if (foreign)
+                throw new TableRowsError("not-own-row", { rows: foreign });
+            }
           }
           if (beforeWrite) await beforeWrite(tx, { actor, documentId });
           const guard = guardOf(tx, actor);

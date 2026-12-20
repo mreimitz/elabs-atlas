@@ -148,6 +148,13 @@ function tableWorld({
         nextBefore: null,
       };
     },
+    // DG-585: the deleted rows, read as a history is.
+    deletedRows: async (input) => {
+      calls.push(["deletedRows", input]);
+      if (historyOverrides.deletedRows)
+        return historyOverrides.deletedRows(input);
+      return { documentId: input.documentId, rows: [], nextBefore: null };
+    },
     restore: async (input) => {
       calls.push(["restore", input]);
       if (input.actor?.id !== author.id) throw new StoreError("forbidden");
@@ -875,6 +882,72 @@ test("history passes the key's person and the row through and answers the page",
   );
 });
 
+// DG-585: the verb deleted lists a table's deleted rows through the history
+// services' deletedRows, as the key's person, paged as history is.
+test("deleted passes the key's person and the page through and answers the deleted rows", async () => {
+  const gone = {
+    rowId: ROW,
+    seq: 7,
+    at: "2027-01-20T09:00:00.000Z",
+    actor: ID(100),
+    via: "browser",
+    cells: { amount: 3 },
+  };
+  const w = tableWorld({
+    history: {
+      deletedRows: (input) => ({
+        documentId: input.documentId,
+        rows: [gone],
+        nextBefore: 7,
+      }),
+    },
+  });
+  for (const [who, table] of [
+    [w.author, "Suppliers"],
+    [w.reader, TABLE],
+  ]) {
+    const answer = await w.call(
+      "table",
+      { verb: "deleted", table, before: 9, limit: 1 },
+      who,
+    );
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    assert.equal(answer.value.verb, "deleted");
+    assert.equal(answer.value.table.id, TABLE);
+    assert.deepEqual(answer.value.rows, [gone]);
+    assert.equal(answer.value.nextBefore, 7);
+    assert.deepEqual(answer.value.leftOut, [
+      "older deleted rows: follow nextBefore",
+    ]);
+    assert.equal(typeof answer.value.asOf, "string");
+  }
+  const asked = w.rowCalls("deletedRows");
+  assert.equal(asked.length, 2);
+  assert.equal(asked[0].actor, w.author, "the key's person, unchanged");
+  assert.equal(asked[1].actor, w.reader);
+  assert.deepEqual(
+    { ...asked[0], actor: undefined },
+    { actor: undefined, documentId: TABLE, before: 9, limit: 1 },
+  );
+  // Not for a stranger: not-found, and no service call.
+  const hidden = await w.call(
+    "table",
+    { verb: "deleted", table: TABLE },
+    w.stranger,
+  );
+  assert.equal(hidden.ok, false);
+  assert.equal(hidden.value.code, "not-found");
+  assert.equal(w.rowCalls("deletedRows").length, 2);
+  // A rowId is not the verb's argument.
+  const wrong = await w.call("table", {
+    verb: "deleted",
+    table: TABLE,
+    rowId: ROW,
+  });
+  assert.equal(wrong.ok, false);
+  assert.equal(w.rowCalls("deletedRows").length, 2);
+});
+
 test("history and restore of a table the person may not read are not-found and reach no history service", async () => {
   const w = tableWorld();
   const history = await w.call(
@@ -1093,7 +1166,7 @@ test("restore arguments are checked before any call, each reason named", async (
   assert.deepEqual(w.rowCalls("changes"), []);
 });
 
-test("without the history services, history and restore are service-unavailable", async () => {
+test("without the history services, history, deleted and restore are service-unavailable", async () => {
   const w = tableWorld({
     history: {
       changes: () => {
@@ -1132,6 +1205,7 @@ test("without the history services, history and restore are service-unavailable"
   const protocol = createMcpProtocol({ tools });
   for (const args of [
     { verb: "history", table: TABLE, rowId: ROW },
+    { verb: "deleted", table: TABLE },
     { verb: "restore", table: TABLE, scope: "table", seq: 1, dryRun: true },
   ]) {
     const body = {

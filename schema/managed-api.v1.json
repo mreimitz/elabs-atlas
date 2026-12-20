@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.132.0",
+    "version": "1.999.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1109,6 +1109,60 @@
         }
       }
     },
+    "/api/v1/tables/{tableId}/rows/deleted": {
+      "get": {
+        "operationId": "listDeletedTableRows",
+        "summary": "listDeletedTableRows",
+        "security": [{ "managedSession": [] }, { "personalApiKey": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-585",
+        "description": "The table's deleted rows, newest delete first, paged by nextBefore (query before: the previous page's nextBefore; limit 1 to 100, default 50). A row is listed when it does not exist now, its last change is a delete within the 90 days changes are kept, and that delete is among the last changesPerRestore changes of the table (the operator setting ATLAS_TABLE_CHANGES_PER_RESTORE, default 50000: the reach of a restore). Each row: rowId, seq (the delete's change number; restoreTable with scope row, rowId and seq minus 1 brings it back), at, actor (who deleted it), via (browser, mcp, form, import) and cells (the row's cells then, only columns the reader may see; never its position). A private form answer is never listed. Read as a row's changes are read (document.read on the head): a table the person may not read is 404 not-found; a table without rows yet answers an empty list. A table whose definition does not load is 409 conflict. An Idempotency-Key or If-Match header is 400. MCP: table verb deleted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The table's deleted rows.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TableDeletedRows" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        }
+      }
+    },
     "/api/v1/tables/{tableId}/restore": {
       "post": {
         "operationId": "restoreTable",
@@ -1117,7 +1171,7 @@
         "x-status": "implemented",
         "x-authorization-action": "table.rows.write",
         "x-work-item": "DG-594",
-        "description": "Restores a cell (scope cell: rowId, key, seq), a row (scope row: rowId, seq) or the whole table (scope table: seq or at, an ISO time with its offset) to its state right after change seq, or at moment at, within the 90 days changes are kept, as new changes in one transaction (owner decision 42); old changes are never rewritten. Exactly one of seq and at; at only for scope table. dryRun true answers the list of what would change (rows, each {rowId, action change, add or delete, cells {key: {now, then}}, position {now, then}?}) and writes nothing (changeSeq null). basedOn (the list's basedOn) refuses the restore with 409 cell-changed when the table changed since. A table restore changes exactly the rows changed since: changed rows back, rows added since deleted, rows deleted since added back with their id and creator. Removed columns and private form answers are never restored or listed. Decided table.rows.write on the head as the rows API decides it: a reader without row rights is 403 forbidden (its dryRun too); with rows.own, someone below owner level restores only rows they added and never the whole table (403). A person who may not read the table is 404 not-found. Older than 90 days or a row that did not exist then: 409 conflict (a future moment or a change number past the table's last is 400). A column the head lacks: 422 unknown-column. Too much at once: 429 capacity-exceeded with limit changesPerRestore, bytesPerRestore or rowsPerRestore and max (operator settings ATLAS_TABLE_CHANGES_PER_RESTORE, ATLAS_TABLE_BYTES_PER_RESTORE and ATLAS_TABLE_ROWS_PER_RESTORE, defaults 50000, 100000000 and 5000). Each restored change enters the change log with its person and via (browser or mcp). Commands need the exact Origin and X-CSRF-Token with a session; an Idempotency-Key or If-Match header is 400. MCP: table verb restore. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "description": "Restores a cell (scope cell: rowId, key, seq), a row (scope row: rowId, seq) or the whole table (scope table: seq or at, an ISO time with its offset) to its state right after change seq, or at moment at, within the 90 days changes are kept, as new changes in one transaction (owner decision 42); old changes are never rewritten. Exactly one of seq and at; at only for scope table. dryRun true answers the list of what would change (rows, each {rowId, action change, add or delete, cells {key: {now, then}}, position {now, then}?}) and writes nothing (changeSeq null). basedOn (the list's basedOn) refuses the restore with 409 cell-changed when the table changed since. A table restore changes exactly the rows changed since: changed rows back, rows added since deleted, rows deleted since added back with their id and creator. A row restore brings back a row deleted since alone (DG-585: seq its delete's change number minus 1, from listDeletedTableRows), with its id, position and plain cells (dryRun lists it with action add); a row restore of a row that does not exist now and did not then, a private answer and an unknown row are all 404 not-found alike. Removed columns and private form answers are never restored or listed. Decided table.rows.write on the head as the rows API decides it: a reader without row rights is 403 forbidden (its dryRun too); with rows.own, someone below owner level restores only rows they added (a deleted row too: its add in the change log is theirs) and never the whole table (403). A person who may not read the table is 404 not-found. Older than 90 days or a row that did not exist then: 409 conflict (a future moment or a change number past the table's last is 400). A column the head lacks: 422 unknown-column. Too much at once: 429 capacity-exceeded with limit changesPerRestore, bytesPerRestore or rowsPerRestore and max (operator settings ATLAS_TABLE_CHANGES_PER_RESTORE, ATLAS_TABLE_BYTES_PER_RESTORE and ATLAS_TABLE_ROWS_PER_RESTORE, defaults 50000, 100000000 and 5000). Each restored change enters the change log with its person and via (browser or mcp). Commands need the exact Origin and X-CSRF-Token with a session; an Idempotency-Key or If-Match header is 400. MCP: table verb restore. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
         "parameters": [
           {
             "name": "tableId",
@@ -33746,6 +33800,41 @@
         "required": ["documentId", "erased"],
         "additionalProperties": false
       },
+      "TableDeletedRows": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["documentId", "rows", "nextBefore"],
+        "description": "DG-585: a page of a table's deleted rows, newest delete first.",
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid" },
+          "nextBefore": { "type": ["integer", "null"] },
+          "rows": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rowId", "seq", "at", "actor", "via", "cells"],
+              "properties": {
+                "rowId": { "type": "string", "format": "uuid" },
+                "seq": { "type": "integer", "minimum": 1 },
+                "at": { "type": "string", "format": "date-time" },
+                "actor": { "type": "string", "format": "uuid" },
+                "via": { "enum": ["browser", "mcp", "form", "import"] },
+                "cells": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {},
+                  "description": "The row's plain cells as its delete found them, by column key; never its place or a private mark."
+                }
+              }
+            }
+          }
+        }
+      },
       "TableRestore": {
         "type": "object",
         "additionalProperties": false,
@@ -65249,7 +65338,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.39.0"
+      "version": "5.999.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -66133,6 +66222,7 @@
           "changeTableRows",
           "deleteTableRows",
           "listTableRowChanges",
+          "listDeletedTableRows",
           "restoreTable",
           "eraseTableRows",
           "listMyAnswers",
@@ -66144,7 +66234,7 @@
           "history.read",
           "table.rows.write"
         ],
-        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp. DG-615 (slice S5, MCP 5.32.0): erase (eraseTableRows under table.rows.write, the same check as deleteTableRows: rows.own allows only one's own rows and one other row refuses the whole call) calls the same row services' erase as that route, as the key's person: rows for good with their changes, link entries and comments, a receipt without content per row and one audit event; dryRun answers the counts (rows, changes, links, threads, pictures) and writes nothing. Off unless the operator set ATLAS_TABLE_ERASURE=on: then it is erasure-off before the table is resolved, dryRun included. DG-615 (milestone 3, MCP 5.39.0): my_answers (listMyAnswers) pages the key's person's own form answers in the tables they may open, decided as listTableRows; erase_my_answers (eraseMyAnswers) erases named answers or all of them (2000 a call, remaining) under its own check (own answer in a table they may open; one other row refuses the whole call with not-own-answer), dryRun answering the counts; off it is erasure-off before anything is read."
+        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; DG-585: deleted (listDeletedTableRows under document.read: the table's deleted rows of 90 days, newest delete first, paged by before and limit up to 100, never a private answer) lists the rows a restore with scope row and the delete's seq minus 1 brings back alone, under rows.own only a row the person added (forbidden otherwise); too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp. DG-615 (slice S5, MCP 5.32.0): erase (eraseTableRows under table.rows.write, the same check as deleteTableRows: rows.own allows only one's own rows and one other row refuses the whole call) calls the same row services' erase as that route, as the key's person: rows for good with their changes, link entries and comments, a receipt without content per row and one audit event; dryRun answers the counts (rows, changes, links, threads, pictures) and writes nothing. Off unless the operator set ATLAS_TABLE_ERASURE=on: then it is erasure-off before the table is resolved, dryRun included. DG-615 (milestone 3, MCP 5.39.0): my_answers (listMyAnswers) pages the key's person's own form answers in the tables they may open, decided as listTableRows; erase_my_answers (eraseMyAnswers) erases named answers or all of them (2000 a call, remaining) under its own check (own answer in a table they may open; one other row refuses the whole call with not-own-answer), dryRun answering the counts; off it is erasure-off before anything is read."
       },
       {
         "name": "asset_stats",

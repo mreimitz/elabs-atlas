@@ -30,6 +30,7 @@ import {
   TableRowsError,
 } from "../../server/managed/table-rows.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { managedRoute } from "../../server/managed/routes/index.mjs";
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -321,12 +322,22 @@ test("tableHistoryError maps restore refusals to existing contract codes", () =>
   ]);
 });
 
-test("the adapter needs both services and the routes are the contract's", () => {
+test("the adapter needs every service and the routes are the contract's", () => {
   assert.throws(() => tableHistoryAdapter({ tableHistory: { changes() {} } }));
+  // DG-585: the deleted rows are a service of their own.
+  assert.throws(() =>
+    tableHistoryAdapter({
+      tableHistory: { changes: async (x) => x, restore: async (x) => x },
+    }),
+  );
   const adapter = tableHistoryAdapter({
-    tableHistory: { changes: async (x) => x, restore: async (x) => x },
+    tableHistory: {
+      changes: async (x) => x,
+      restore: async (x) => x,
+      deletedRows: async (x) => x,
+    },
   });
-  assert.deepEqual(Object.keys(adapter), ["changes", "restore"]);
+  assert.deepEqual(Object.keys(adapter), ["changes", "restore", "deletedRows"]);
   assert.deepEqual(
     tableHistoryRoutes.map((r) => [r.name, r.method, r.path]),
     [
@@ -335,8 +346,38 @@ test("the adapter needs both services and the routes are the contract's", () => 
         "GET",
         "/api/v1/tables/{tableId}/rows/{rowId}/changes",
       ],
+      ["table-deleted-rows", "GET", "/api/v1/tables/{tableId}/rows/deleted"],
       ["table-restore", "POST", "/api/v1/tables/{tableId}/restore"],
     ],
+  );
+});
+
+// DG-585: `GET /tables/{id}/rows/deleted` is its own route among all the
+// managed routes (no `{rowId}` template takes it), takes the changes route's
+// query and maps the service's refusals as a history does (a deleted row
+// someone else added, under rows.own, 403). The answer, rights and no-store
+// over HTTP: scripts/integration/managed-table-history.test.mjs.
+test("the deleted rows route is matched, parsed and mapped as the changes route", () => {
+  const table = "00000000-0000-4000-8000-0000000000f1";
+  const found = managedRoute(`/api/v1/tables/${table}/rows/deleted`, "GET");
+  assert.equal(found?.name, "table-deleted-rows");
+  assert.equal(
+    managedRoute(`/api/v1/tables/${table}/rows/deleted`, "POST"),
+    undefined,
+  );
+  // The query is the changes route's: before and limit, at most 100.
+  assert.deepEqual(changesQuery("/x?before=7&limit=2"), {
+    before: 7,
+    limit: 2,
+  });
+  assert.throws(() => changesQuery("/x?limit=101"), { status: 400 });
+  assert.deepEqual(pick(tableHistoryError(new StoreError("not-found"))), [
+    404,
+    "not-found",
+  ]);
+  assert.deepEqual(
+    pick(tableHistoryError(new TableRowsError("not-own-row", { rows: 1 }))),
+    [403, "forbidden"],
   );
 });
 

@@ -272,6 +272,9 @@ const VALID_INPUT = Object.freeze({
   "POST admin-users-answers-erase": { body: { dryRun: true } },
   // DG-594: a restore names its scope and the change to go back to.
   "POST table-restore": { body: { scope: "table", seq: 1, dryRun: true } },
+  // DG-585: the deleted rows need no input; one page of one row, the
+  // changes route's query, keeps the control's request minimal.
+  "GET table-deleted-rows": { query: "limit=1" },
   "POST admin-announcements-send": { headers: ONE_TIME },
   "POST admin-announcements-home": { headers: ONE_TIME },
 });

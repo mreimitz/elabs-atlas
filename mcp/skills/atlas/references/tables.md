@@ -85,9 +85,14 @@ overwrite someone else's change without saying so.
   change number; follow `nextBefore`) and `limit` (default 50, at most 100). Each change says who,
   when, `via` (`browser` or `mcp`) and the cells before and after; `hiddenColumns` names the columns
   you may not see.
+- `deleted` lists the table's deleted rows of the last 90 days, newest delete first: `before`
+  and `limit` as for `history`. Each row gives `rowId`, `seq` (the change number of its delete),
+  who deleted it, when, and the cells it had. A private form answer is never listed.
 - `restore` puts back a `scope`: `cell` (`rowId`, `key`), `row` (`rowId`) or `table` (the whole
   table at a moment). Give exactly one of `seq` (the state right after that change) or `at` (a
   moment; `table` only).
+- To bring back one deleted row alone, restore `scope: "row"` with its `rowId` and its `seq` minus
+  1: it comes back with its id, place and cells. Under `own: true` only a row you added.
 - Always restore in two steps. First `dryRun: true`: nothing is saved, and the answer lists the
   rows and cells that would change, and `basedOn` (its `changeSeq` is null). Show the person that
   list. Then send that `basedOn` back with the restore; `cell-changed` means the table changed in

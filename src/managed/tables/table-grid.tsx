@@ -26,6 +26,7 @@ import { Button, toast } from "@elabs-ai/components-ui";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -88,7 +89,12 @@ import {
   storedCell,
   type BatchKind,
 } from "./table-paste";
-import { totalledColumns, withTotal, type TotalValue } from "./table-totals";
+import {
+  totalledColumns,
+  totalsKindCss,
+  withTotal,
+  type TotalValue,
+} from "./table-totals";
 import {
   createUndoStack,
   entryOf,
@@ -1077,12 +1083,15 @@ export function TableGrid({
       hasMore,
     ],
   );
-  // The line at the bottom shows when a shown column carries a total.
-  const showTotals =
-    totalledColumns(
-      columns,
-      hidden.filter((k) => k !== group),
-    ).length > 0;
+  // The line at the bottom shows when a shown column carries a total; each total cell shows its
+  // kind before its value (table-totals.ts, totalsKindCss).
+  const totalsScope = useId();
+  const totalled = totalledColumns(
+    columns,
+    hidden.filter((k) => k !== group),
+  );
+  const showTotals = totalled.length > 0;
+  const kindCss = showTotals ? totalsKindCss(totalsScope, totalled) : "";
   const columnMenuItems = useMemo(
     () =>
       onToggleInternal || columnCard
@@ -1283,11 +1292,16 @@ export function TableGrid({
       // Grouped, the library indents the first cell of each row to line it up under its heading;
       // with ticks that first cell is the tick column, so the box was pushed onto the name. The
       // tick cell keeps no indent (its inline padding needs the important mark).
-      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0!"
+      // The library writes its word for the line at the bottom into the first cell, the narrow
+      // tick column, where it was cut off: a cell of that line without a total keeps the word for
+      // a screen reader only (no size), and each total cell names its kind instead (kindCss).
+      data-totals-scope={totalsScope}
+      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0! [&_[data-slot=data-table-totals]_td:not([data-column])]:text-[0px]"
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}
     >
+      {kindCss ? <style>{kindCss}</style> : null}
       {canEdit && editing.ticked.size > 0 ? (
         <TickedBar editing={editing} columns={columns} />
       ) : null}

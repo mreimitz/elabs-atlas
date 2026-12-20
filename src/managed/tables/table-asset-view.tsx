@@ -43,6 +43,7 @@ import {
   scheduleColumnTotals,
   serverSummable,
   serverTotal,
+  shownTotalsNote,
   totalledColumns,
   totalsNote,
   type ColumnSum,
@@ -624,8 +625,8 @@ function TableReady({
         moreFailed={moreFailed}
         onRetryMore={fetchMore}
         saving={saving}
-        // The phone's list has no line at the bottom: nothing to say about it.
-        totalsNote={narrow ? null : totalsLine}
+        // Only the grid has a line at the bottom: a phone's list and a board say nothing of it.
+        totalsNote={shownTotalsNote(totalsLine, { narrow, grid: gridView })}
       />
     </div>
   );

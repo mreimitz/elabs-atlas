@@ -9,6 +9,7 @@
  */
 import { tableFormulaKinds } from "../../spec/table-formula.mjs";
 import type { TableColumn, TableRow } from "./table-client";
+import { COLUMN_LABELS } from "./labels";
 
 export type TotalKind = "sum" | "average";
 
@@ -184,6 +185,18 @@ export function totalsNote(input: TotalsNoteInput): string | null {
 }
 
 /**
+ * The footer's totals line shows only under the grid, the one view with a line at the bottom: a
+ * phone's list of rows and a board show neither the totals nor their note (orchestrator,
+ * 2026-12-20).
+ */
+export function shownTotalsNote(
+  note: string | null,
+  view: { readonly narrow: boolean; readonly grid: boolean },
+): string | null {
+  return view.narrow || !view.grid ? null : note;
+}
+
+/**
  * A grid column with a total: the library's totals row shows the server's value when there is one
  * (`getAggregationValue`), else the loaded rows' sum or average; a group row shows its own, except
  * while more rows wait on the server.
@@ -217,4 +230,30 @@ export function withTotal<D extends { id?: string; meta?: object }>(
     },
     ...(server ? { getAggregationValue: () => ({ value: server.value }) } : {}),
   };
+}
+
+/** A CSS string: quoted, with its quotes, backslashes and line ends escaped. */
+const cssString = (text: string) =>
+  `"${text.replace(/[\\"]/g, "\\$&").replace(/[\n\r\f]/g, " ")}"`;
+
+/**
+ * The words of the line at the bottom (DG-585, reviewer finding C1). The library writes its word
+ * for the row into the first cell, which for an editor is the narrow tick column: the word was cut
+ * off. The grid hides that word from sight (it stays the row's name for a screen reader), and each
+ * total cell shows its kind, muted, before its value ("Sum 4,545", "Average 3.2"). The library
+ * marks a total cell only by its column (`td[data-column]`), so the kind comes from this rule set,
+ * scoped to one grid by `data-totals-scope`. Empty when no shown column has a total.
+ */
+export function totalsKindCss(
+  scope: string,
+  totalled: readonly Pick<TableColumn, "key" | "total">[],
+): string {
+  const at = `[data-totals-scope=${cssString(scope)}] [data-slot="data-table-totals"]`;
+  return totalled
+    .filter((c) => c.total === "sum" || c.total === "average")
+    .map(
+      (c) =>
+        `${at} td[data-column=${cssString(c.key)}]::before{content:${cssString(COLUMN_LABELS.totals[c.total as TotalKind])};margin-inline-end:0.375em;color:var(--muted-foreground);font-weight:400}`,
+    )
+    .join("\n");
 }

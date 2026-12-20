@@ -40888,7 +40888,7 @@
           },
           {
             "type": "object",
-            "description": "A table (DG-584): `yaml` carries the exact UTF-8 table definition (`table: 1`, docs/table-format.md, schema/table.v1.json): its columns, views and colour rules, never its rows. It is checked by the table format on every create and save; an invalid definition is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. A stored table carries no `examples` (a new table starts empty, examples-not-stored), its columns are of the types text, number, date, check, choice, person and, DG-583, formula (a formula with keys, checked by the formula language: bad-formula, unknown-function, not-available, unknown-column, order-function, circle, wrong-arguments; link, lookup and rollup are column-type-later), and a save never changes a column's key (key-changed: change the label instead). A save of the definition never touches the rows. A table carries no pins, so dependencySelections must be empty.",
+            "description": "A table (DG-584): `yaml` carries the exact UTF-8 table definition (`table: 1`, docs/table-format.md, schema/table.v1.json): its columns, views and colour rules, never its rows. It is checked by the table format on every create and save; an invalid definition is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. A stored table carries no `examples` (a new table starts empty, examples-not-stored), its columns are of the types text, number, date, check, choice, person and, DG-583, formula (a formula with keys, checked by the formula language: bad-formula, unknown-function, not-available, unknown-column, order-function, circle, wrong-arguments; link, lookup and rollup are column-type-later), and a save never changes a column's key (key-changed: change the label instead). DG-585: a revision other than a restore never adds a key an earlier revision of the table, or of the table it was copied from up to the copy, had as a column; the rows keep a removed column's cells (422 validation-failed, problem code key-removed). A save of the definition never touches the rows. A table carries no pins, so dependencySelections must be empty.",
             "properties": {
               "folderId": {
                 "type": "string",
@@ -64558,7 +64558,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.37.0"
+      "version": "5.38.0"
     },
     "limits": {
       "bodyBytes": 4259840,

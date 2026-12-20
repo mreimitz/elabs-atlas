@@ -36,8 +36,11 @@ views:
 
 - Create with `diagram_create`, `kind: "table"`, `schemaVersion: "1"`, `yaml` the definition;
   `dryRun: true` checks it first. A new table has no rows.
-- Change columns or views with `diagram_read`, then `diagram_write` (its `etag` and
-  `expectedRevisionId`).
+- Change columns and views with the `table` verb `define` (below); colour rules, or the whole
+  text at once, with `diagram_read`, then `diagram_write` (its `etag` and `expectedRevisionId`).
+- A column's key never changes and never comes back: a column removed in one save keeps its
+  cells in the rows, so a later column needs another key (`key-removed`, whichever tool saves).
+  Restoring an earlier revision brings the removed column back.
 - Rename, move, Trash and restore with `diagram_rename`, `diagram_move`, `diagram_trash` and
   `deleted_restore`; tags and sharing (`asset_access_get`, `asset_access_set`) as for any document.
 - `document_copy` of a table needs `rows: "with"` (its rows too) or `rows: "empty"`; another kind
@@ -55,7 +58,8 @@ named.
    the table's weaknesses (values that do not fit their column, dates after today); `leftOut`
    names what the answer did not cover.
 2. `read` answers a page of rows (default 100, at most 200) in a view's filters and order
-   (`view`) or your own (`filter`, `sort`). Each row has its `id`, `version`, `cells` and who
+   (`view`) or your own for this call (`filter`, `sort`, or `group` to order by a column's
+   values; `hidden` leaves columns out of the answer). Each row has its `id`, `version`, `cells` and who
    changed it last. `people` gives the display name of each person id in the page's person
    cells; an id it lacks is a person Atlas no longer knows. Follow `nextCursor` with the same
    arguments; `invalid-cursor` means the definition or someone's access changed: read again
@@ -156,7 +160,31 @@ options?, about?, formula?}}`) or changes one (`{op: "setColumn", key, set: {...
 - `define` saves a new revision exactly as `diagram_write` does: the same right, and
   `expectedRevisionId` and `etag` from `describe` (a table changed since is `conflict` or
   `precondition-failed`: read again). A table in Public needs `editLive: true`, only after the
-  person confirmed. Views, colours and removing a column stay with `diagram_write`.
+  person confirmed.
+- Columns: `{op: "removeColumn", key}` takes a column out (its cells stay kept; the key never
+  comes back); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`;
+  `set: {internal: true}` marks it "Only for us", left out of everything made for a customer
+  (`internal: false` clears it).
+- Removing a column, or changing its `type`, answers `stops`: each formula column that reads it,
+  each view that filters, sorts or groups by it, each colour rule on it. Show them to the person
+  before saving; to keep them working, hide the column instead. Removing drops it from views'
+  filters, sort and hidden lists, from a grid view's group, and drops the colour rules on it; a
+  formula or a board still using it is refused.
+- Views: `{op: "addView", view: {id, name, kind: "grid" | "board", filters?, sort?, group?,
+hidden?}}`, `{op: "setView", id, set: {...}}` (`null` clears filters, sort, group or hidden)
+  and `{op: "removeView", id}`. A board groups by a choice, person or link column; a table keeps
+  at least one view.
+- A new view is everyone's from the start: add one with filters, sort, group or hidden columns
+  only once the person agreed.
+- A saved view is everyone's: changing its filters, sort, group or hidden columns (and
+  `hideColumn`) needs `forEveryone: true`, sent only once the person agreed. For the person's
+  own look, give `filter`, `sort`, `group` or `hidden` to `read` (or `filter` and `groupBy` to
+  `query`) for the call. The person's own look stays kept in their browser; Atlas stores no
+  personal view for an assistant.
+- `dryRun` answers the new `definition` (columns and views), `changed`, `changedViews` and
+  `stops`; nothing is saved.
+- Not offered: colour rules (they come with conditional colours; use `diagram_write` meanwhile)
+  and the browser-only settings column width, row height (density) and scrolling.
 - `describe` shows each formula column's `formula` with labels and its `kind` (number, text,
   date, boolean or list). `read`'s first page (no `cursor`) names `unsortableColumns`; a later
   page leaves it out.

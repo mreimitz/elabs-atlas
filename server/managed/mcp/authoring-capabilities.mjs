@@ -112,7 +112,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.35.0: DG-583 (formula columns: the table verbs define, a column added or changed with a formula written with labels and a dryRun sample, and query, count, sum and groups; read and describe answer unsortableColumns and formulas; hidden-source and too-large-to-sort).
 // 5.36.0: DG-557 slice B0: document_block_put refuses kind chart, a new chart is a chart asset placed with ::chart-asset.
 // 5.37.0: DG-585 (table verbs read and query answer people, the names of the person ids in a page's person cells or a person groupBy's groups).
-export const MCP_CONTRACT_VERSION = "5.37.0";
+// 5.38.0: DG-585 (table define: add, change, remove and hide columns and views; a removed column's key is never used again; read answers a view's group and hidden).
+export const MCP_CONTRACT_VERSION = "5.38.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

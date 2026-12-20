@@ -61,3 +61,8 @@
 
 - Supersedes the last sentence of "Known gap closed (builder, D7)": the heading font, text font, primary logo, inverse logo and artwork rows now have rendered tests in `scripts/tests/design-row-checks.test.mjs`. Each draws the mark and a Confirm button whose click hands over that row's mark, draws the mark without the button when the person may not confirm, and draws nothing without a mark. Removing the row's mark line in the theme editor or the artwork card fails them (tried for both).
 - The walk step `designImportWalk` now also opens the imported system's theme draft while marks are open, checks that a row shows a mark, confirms that row, and checks that its mark is gone while the package keeps one mark fewer (and at least one). Written, not run: no browser or walk was started.
+
+## 2026-12-20 — Fix (builder, D9: artwork marks keyed by the theme's slug)
+
+- The PowerPoint reader keys an artwork mark by the picture's store slug (`master-hero`), but the theme names the piece by the slug its label gives (`hero`), so the mark never met its row. The mapper's checks loop (`design-import.mjs`) now rewrites an artwork mark's key to the slug the theme gave the stored piece, before the duplicate check, and drops a mark whose picture was left out (that skip is already reported). Other parts are unchanged (logo marks are keyed by ground).
+- Tested in `scripts/tests/managed-design-import.test.mjs` (the new case fails without the fix and passes with it). The walk imports its deck with a real contrail picture (`deck({ realContrail: true })`; the default deck and the unit tests' counts are unchanged) and expects a mark on the theme editor's Artwork card. Written, not run.

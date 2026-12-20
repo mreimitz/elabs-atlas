@@ -539,6 +539,41 @@ test("an import's pictures: a safe logo is kept and placed, the rest left out an
   assert.equal(preparedImportPictures(many).length, MAX_IMPORT_PICTURES);
 });
 
+test("an artwork mark is keyed by the theme's artwork slug, and a picture left out loses its mark", () => {
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"/>',
+  );
+  const [picture] = preparedImportPictures([
+    {
+      slug: "master-hero",
+      label: "Hero",
+      format: "svg",
+      mediaType: "image/svg+xml",
+      kind: "element",
+      bytes: svg,
+    },
+  ]);
+  const out = importedPackageTexts({
+    name: "harbour",
+    label: "Harbour",
+    imported: imported({
+      pictures: [picture],
+      checks: [
+        MARK("artwork", "master-hero", "slide master"),
+        MARK("artwork", "master-left-out", "slide master"),
+      ],
+    }),
+  });
+  const theme = parse(out.members.find((m) => m.kind === "theme").text);
+  const slugs = Object.keys(theme.artwork ?? {});
+  assert.equal(slugs.length, 1, "the picture is a piece of the theme");
+  assert.notEqual(slugs[0], "master-hero", "the piece's slug is its label's");
+  assert.deepEqual(packageChecks(out.text), [
+    MARK("artwork", slugs[0], "slide master"),
+  ]);
+  assert.equal(out.report.checks, 1);
+});
+
 test("a layout mark without a value row is accepted into the checks list", () => {
   const layout = MARK("layouts", "Quote", "slide master, layout 2");
   assert.deepEqual(checksProblems([layout]), []);

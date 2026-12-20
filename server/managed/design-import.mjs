@@ -432,6 +432,12 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
       key: clip(oneLine(entry?.key), MAX_CHECK_TEXT),
       from: clip(oneLine(entry?.from), MAX_CHECK_TEXT),
     };
+    // An artwork mark is keyed by the picture's slug; the theme's row is named by the slug the
+    // theme gave the piece. A picture left out has no row, and its skip is already reported.
+    if (check.part === "artwork") {
+      if (!stored.has(check.key)) continue;
+      check.key = stored.get(check.key);
+    }
     if (
       checksProblems([check]).length ||
       seen.has(checkId(check)) ||

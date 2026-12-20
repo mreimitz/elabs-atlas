@@ -115901,7 +115901,7 @@ async function designImportWalk(origin, { admin, adminName }) {
       name: "brand.pptx",
       mimeType:
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      buffer: Buffer.from(deck()),
+      buffer: Buffer.from(deck({ realContrail: true })),
     });
     await expect(start).toBeEnabled();
     await start.click();
@@ -115984,6 +115984,18 @@ async function designImportWalk(origin, { admin, adminName }) {
           .toEqual(marksBefore.slice(1));
         await expect.poll(markCount, { timeout: 30000 }).toBe(open - 1);
       },
+    );
+    // The contrail is a real picture here, so it is a piece of the theme with a mark on its card.
+    await admin
+      .locator('[data-design-draft="theme"]')
+      .getByRole("tab", { name: "Artwork", exact: true })
+      .click();
+    await verify(`${who}: an artwork card shows its Check this mark`, () =>
+      expect(
+        admin.locator(
+          '[data-design-draft="theme"] [data-artwork] [data-row-check^="artwork:"]',
+        ),
+      ).toHaveCount(1, { timeout: 30000 }),
     );
     check(
       `${who}: the other marks stay on the package`,

@@ -74,12 +74,20 @@ export function TableTabs({
   // gone (or the delete is over and it stayed), the focus goes to the selected tab, else the first.
   const deleting = useRef<{ id: string; over: boolean } | null>(null);
   const [, setDeleteOver] = useState(0);
-  // A menu's Rename opens the name field: the menu, closing, must not take the focus back from it.
-  const keepFocus = useRef(false);
+  // An open menu holds the focus inside itself, so what a menu's choice does with the focus waits
+  // until the menu has closed: Rename opens the name field then (and the menu must not take the
+  // focus back from it), and a Delete that is over before the menu closes moves the focus then.
+  const afterMenu = useRef<(() => void) | null>(null);
+  const menuClosed = useRef<(() => void) | null>(null);
   const closeAutoFocus = (event: Event) => {
-    if (!keepFocus.current) return;
-    keepFocus.current = false;
+    const closed = menuClosed.current;
+    menuClosed.current = null;
+    closed?.();
+    const then = afterMenu.current;
+    if (!then) return;
+    afterMenu.current = null;
     event.preventDefault();
+    then();
   };
   useLayoutEffect(() => {
     const box = list.current;
@@ -124,15 +132,21 @@ export function TableTabs({
     });
   };
   const renameFromMenu = (id: string) => {
-    keepFocus.current = true;
-    setRenaming(id);
+    afterMenu.current = () => setRenaming(id);
   };
   const removeFromMenu = (view: TableViewTab) => {
     if (!editing) return;
     // The menu gives the focus back to the tab while the delete saves; the layout effect moves it
     // on once the tab is gone.
     deleting.current = { id: view.id, over: false };
-    void Promise.resolve(editing.onDelete(view)).finally(() => {
+    const closed = new Promise<void>((resolve) => {
+      menuClosed.current = resolve;
+    });
+    const saved = Promise.resolve(editing.onDelete(view)).then(
+      () => {},
+      () => {},
+    );
+    void Promise.all([saved, closed]).then(() => {
       if (deleting.current?.id !== view.id) return;
       deleting.current = { id: view.id, over: true };
       setDeleteOver((n) => n + 1);

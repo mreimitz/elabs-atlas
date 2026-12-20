@@ -346,12 +346,13 @@ export function useTableEditing(options: TableEditingOptions) {
   }, []);
 
   /**
-   * DG-585 (gap G1): after a write batch, the rows whose formula cells it changed are read again,
-   * in one read (`GET …/rows?ids=`, at most 100 ids a read), so a formula cell follows the edit: a
-   * write answers only each row's new version. A formula over every row (ALLROWS) re-reads every
-   * loaded row the same way. Only the formula cells are laid in, and only from a row at least as
-   * new as the loaded one (`mergeReread`). Nothing is read when no formula reads what was written.
-   * A failed re-read says nothing: the cell keeps its old value until the next read.
+   * DG-585 (gap G1): after a write batch, the rows whose formula cells it changed are read again
+   * (`GET …/rows?ids=`, at most 100 ids a read, up to four reads at once), so a formula cell
+   * follows the edit: a write answers only each row's new version. A formula over every row
+   * (ALLROWS) re-reads every loaded row the same way. Only the formula cells are laid in, and
+   * only from a row at least as new as the loaded one (`mergeReread`). Nothing is read when no
+   * formula reads what was written. A failed re-read says nothing: the cell keeps its old value
+   * until the next read.
    */
   const reread = useCallback(
     (written: readonly WrittenCell[]) => {

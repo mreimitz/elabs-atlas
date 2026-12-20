@@ -120,6 +120,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.999.0: DG-609 (design verb import: a design system from DESIGN.md, PowerPoint or PDF; read without part answers a package's checks; confirming stays in the browser; placeholder, set at landing).
 // 5.999.0 (placeholder, renumbered at landing): DG-585 (table define: addColumn takes after, the column the new one goes right after).
 // 5.999.0 (placeholder; the lander sets the real number): DG-585 parity (table write add.position is the decimal string read answers, a plain number still taken).
+// 5.998.0: DG-585 (table write: set takes after, a row id or null for the top, and moves the row in the table's own order; cells optional when after is given). Placeholder: the real number is set at landing.
 export const MCP_CONTRACT_VERSION = "5.999.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];

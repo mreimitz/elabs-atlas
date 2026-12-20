@@ -28,7 +28,7 @@ import {
 } from "../../../src/spec/table-schema.mjs";
 import { ToolArgumentError } from "./errors.mjs";
 import { facade } from "./facades.mjs";
-import { uuid } from "./schemas.mjs";
+import { uuid, uuidOrNull } from "./schemas.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 
 /**
@@ -576,11 +576,12 @@ const operationsArgument = {
         description:
           'add: where the row goes, as a decimal string like a read\'s position ("1.5"); a plain number is taken too (default: last).',
       },
+      after: uuidOrNull("set: move the row right after this row; null: first."),
     },
     required: ["op"],
     additionalProperties: false,
   },
-  description: `Up to ${TABLE_WRITE_ROWS_MAX} rows, all with one op: add {cells, position?}, set {rowId, expectedVersion, cells}, delete {rowId, expectedVersion?}.`,
+  description: `Up to ${TABLE_WRITE_ROWS_MAX} rows, all with one op: add {cells, position?}, set {rowId, expectedVersion, cells?, after?}, delete {rowId, expectedVersion?}.`,
 };
 
 const limitArgument = {
@@ -723,7 +724,11 @@ function writeRows(args, columns) {
   const rows = args.operations.map((item, index) => {
     const at = `operations[${index}]`;
     if (op === "add") {
-      if (item.rowId !== undefined || item.expectedVersion !== undefined)
+      if (
+        item.rowId !== undefined ||
+        item.expectedVersion !== undefined ||
+        item.after !== undefined
+      )
         issues.push(`${at}: add takes cells and position only.`);
       return {
         cells: cellsOf(columns, item.cells, `${at}.cells`),
@@ -734,17 +739,31 @@ function writeRows(args, columns) {
     }
     if (item.rowId === undefined) issues.push(`${at}.rowId: required.`);
     if (item.position !== undefined)
-      issues.push(`${at}.position: only add takes it.`);
+      issues.push(
+        `${at}.position: only add takes it; set moves a row with after.`,
+      );
     if (op === "set") {
       if (item.expectedVersion === undefined)
         issues.push(`${at}.expectedVersion: required for set.`);
-      if (item.cells === undefined) issues.push(`${at}.cells: required.`);
+      // DG-585: set changes cells, moves the row (after), or both.
+      if (item.cells === undefined && item.after === undefined)
+        issues.push(`${at}: set needs cells, after or both.`);
+      if (
+        typeof item.after === "string" &&
+        item.after.toLowerCase() === String(item.rowId).toLowerCase()
+      )
+        issues.push(`${at}.after: a row cannot go after itself.`);
       return {
         rowId: item.rowId,
         version: item.expectedVersion,
-        cells: cellsOf(columns, item.cells, `${at}.cells`),
+        ...(item.cells === undefined
+          ? {}
+          : { cells: cellsOf(columns, item.cells, `${at}.cells`) }),
+        ...(item.after === undefined ? {} : { after: item.after }),
       };
     }
+    if (item.after !== undefined)
+      issues.push(`${at}.after: only set takes it.`);
     if (item.cells !== undefined)
       issues.push(`${at}.cells: delete takes rowId and expectedVersion only.`);
     return {

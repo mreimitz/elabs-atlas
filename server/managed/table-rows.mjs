@@ -1569,8 +1569,12 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * is gone) applies nothing: `cell-changed`, naming for each such row its
  * current version, the current values of the cells the caller sent, and the
  * author of each. A private form answer is absent here, as in readPage: it
- * answers as a row id that does not exist, never its cells. Answers
- * `{ seq, rows: [{ id, version }], marked }`.
+ * answers as a row id that does not exist, never its cells. A row with
+ * `stay: true` (DG-585: a move onto its own spot; no cells, no position)
+ * passes every check of the write, its version and own-row ones included,
+ * and then is not written: no new version, no change entry; it answers its
+ * current version, and a call of only such rows answers the store's current
+ * change number. Answers `{ seq, rows: [{ id, version }], marked }`.
  */
 export async function setRows(
   db,
@@ -1598,9 +1602,16 @@ export async function setRows(
       marked: m,
     } = prepareCells(map, row.cells ?? {}, limits);
     marked += m;
+    const stay = row.stay === true;
+    if (
+      stay &&
+      (Object.keys(set).length || clear.length || row.position != null)
+    )
+      throw invalid("stay");
     return {
       id: uuid(row.id, "row"),
       version: row.version,
+      stay,
       position:
         row.position == null
           ? null
@@ -1618,17 +1629,17 @@ export async function setRows(
     `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END`;
   const sql = `WITH ${[
     ...G.ctes,
-    `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer, position numeric, cells jsonb, clear jsonb)) WITH ORDINALITY AS x(id, version, position, cells, clear, ord))`,
+    `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer, stay boolean, position numeric, cells jsonb, clear jsonb)) WITH ORDINALITY AS x(id, version, stay, position, cells, clear, ord))`,
     `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND NOT r.private_answer AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp LEFT JOIN l ON l.id=inp.id WHERE l.id IS NULL OR l.version<>inp.version)`,
-    `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
+    `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord FROM l JOIN inp ON inp.id=l.id WHERE NOT inp.stay)`,
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0 AND widest <= ${bind(limits.bytesPerRow)} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
     `w AS (UPDATE table_rows SET cells=nw.cells, position=nw.position, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id, table_rows.version)`,
     `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, ${changed("old")}, ${changed("cells")} FROM nw, go RETURNING seq)`,
-    `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
+    `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id AND EXISTS (SELECT 1 FROM nw) RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version)) FROM w) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, COALESCE((SELECT max(seq) FROM c), (SELECT change_seq FROM go)) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version)) FROM (SELECT id, version FROM w UNION ALL SELECT l.id, l.version FROM l JOIN inp ON inp.id=l.id AND inp.stay WHERE EXISTS (SELECT 1 FROM go)) x) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
   notOwn(row.chk);
@@ -1659,6 +1670,109 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
     throw new TableRowsError("table-gone");
   }
   return { seq: Number(row.seq), marked, rows: row.written };
+}
+
+/** -1, 0 or 1 as decimal string `a` is below, equal to or above `b`. */
+function comparePositions(a, b) {
+  const x = parseDecimal(a),
+    y = parseDecimal(b);
+  const scale = Math.max(x.scale, y.scale);
+  const d = scaled(x, scale) - scaled(y, scale);
+  return d < 0n ? -1 : d > 0n ? 1 : 0;
+}
+
+/**
+ * DG-585 (row move): the position that puts each of `moves` [{ id, after }]
+ * (at most 500) right after its `after` row in the table's order (position,
+ * then id), or first when `after` is null; the moves apply in order, each
+ * seeing the ones before it. The new position lies strictly between the
+ * anchor's and the next higher position among the other rows (private form
+ * answers count as neighbours), through `positionBetween`; a row tied with
+ * the anchor stays before the moved row. The store is locked first (after
+ * the transaction's policy lock, the guarded statements' own order), so no
+ * other write lands between this read and the `setRows` that writes the
+ * answer. An `after` that is the row itself, not a row of this store, or a
+ * private form answer is `invalid-input` (reason `after`), a hidden row
+ * answered as a missing one. Answers a Map of row id to position; a full
+ * gap is `position-exhausted`. A row already right after its anchor (or
+ * already first for null), before any other move of the call, maps to null:
+ * it stays where it is, and the caller writes nothing for it. Run it inside
+ * a store transaction.
+ */
+export async function movePositions(db, { storeId, moves }) {
+  const store = uuid(storeId, "store");
+  const list = batch(moves).map((move) => {
+    const id = uuid(move?.id, "row");
+    const after = move.after == null ? null : uuid(move.after, "after");
+    if (after === id) throw invalid("after");
+    return { id, after };
+  });
+  await runStatement(
+    db,
+    "SELECT id FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
+    [store],
+  );
+  const anchors = [...new Set(list.map((m) => m.after).filter(Boolean))];
+  const known = new Map();
+  if (anchors.length)
+    for (const row of (
+      await runStatement(
+        db,
+        "SELECT id, position::text AS position FROM table_rows WHERE store_id=$1::uuid AND id = ANY($2::uuid[]) AND NOT private_answer",
+        [store, anchors],
+      )
+    ).rows)
+      known.set(row.id, row.position);
+  // The rows moved so far, at their new positions; their stored ones are
+  // passed over in the reads below.
+  const moved = new Map();
+  const stays = new Set();
+  for (const move of list) {
+    let low = null;
+    if (move.after !== null) {
+      low = moved.get(move.after) ?? known.get(move.after);
+      if (low === undefined) throw invalid("after");
+    }
+    // Onto its own spot: the row's predecessor in the table's order (every
+    // row counted, private answers too) is already the anchor. Checked only
+    // while no row of this call has moved, so stored positions are the order.
+    if (moved.size === 0) {
+      const here = (
+        await runStatement(
+          db,
+          "SELECT (SELECT p.id FROM table_rows p WHERE p.store_id=r.store_id AND p.id<>r.id AND (p.position, p.id) < (r.position, r.id) ORDER BY p.position DESC, p.id DESC LIMIT 1) AS before FROM table_rows r WHERE r.store_id=$1::uuid AND r.id=$2::uuid AND NOT r.private_answer",
+          [store, move.id],
+        )
+      ).rows[0];
+      if (here && (here.before ?? null) === move.after) {
+        stays.add(move.id);
+        continue;
+      }
+    }
+    const skip = [move.id, ...moved.keys()];
+    const next = (
+      await runStatement(
+        db,
+        low === null
+          ? "SELECT position::text AS position FROM table_rows WHERE store_id=$1::uuid AND NOT (id = ANY($2::uuid[])) ORDER BY position, id LIMIT 1"
+          : "SELECT position::text AS position FROM table_rows WHERE store_id=$1::uuid AND NOT (id = ANY($2::uuid[])) AND position > $3::numeric ORDER BY position, id LIMIT 1",
+        low === null ? [store, skip] : [store, skip, low],
+      )
+    ).rows[0];
+    let high = next ? next.position : null;
+    for (const [id, position] of moved)
+      if (
+        id !== move.id &&
+        (low === null || comparePositions(position, low) > 0) &&
+        (high === null || comparePositions(position, high) < 0)
+      )
+        high = position;
+    stays.delete(move.id);
+    moved.delete(move.id);
+    moved.set(move.id, positionBetween(low, high));
+  }
+  for (const id of stays) moved.set(id, null);
+  return moved;
 }
 
 /**

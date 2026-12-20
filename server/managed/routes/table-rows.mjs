@@ -46,7 +46,8 @@ import {
  * - `POST /api/v1/tables/{tableId}/rows`: `{rows: [{cells, position?}],
  *   dryRun?}`, at most 500 rows; an optional `Idempotency-Key` (a UUID).
  * - `PATCH /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version,
- *   cells}], dryRun?}`.
+ *   cells?, after?}], dryRun?}`, `cells` or `after` or both; `after` (a row
+ *   id, null for the top) moves the row in the table's own order (DG-585).
  * - `DELETE /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version?}],
  *   dryRun?}`.
  * - `GET /api/v1/tables/{tableId}/people?q=` (DG-585): the people a person
@@ -437,9 +438,12 @@ const version = (value) => {
   if (!Number.isSafeInteger(value) || value < 1) throw invalid();
   return value;
 };
+// A row or table id, lowercased as the other id routes do, so a check that
+// compares two ids (a row moved after itself, a row named twice) needs no
+// case folding of its own.
 const rowId = (value) => {
   if (typeof value !== "string" || !UUID.test(value)) throw invalid();
-  return value;
+  return value.toLowerCase();
 };
 
 /** `[{key, op, value?}]`, at most 20; the row store checks ops and values. */
@@ -560,12 +564,18 @@ export const BODIES = Object.freeze({
   change(body) {
     closed(body, ["rows", "dryRun"], ["rows"]);
     const rows = rowsOf(body.rows, (row) => {
-      closed(row, ["rowId", "version", "cells"], ["rowId", "version", "cells"]);
-      return {
-        rowId: rowId(row.rowId),
-        version: version(row.version),
-        cells: cellsOf(row.cells),
-      };
+      // DG-585 (row move): `after` (a row id, or null for the top) moves
+      // the row; at least one of `cells` and `after`, never after itself.
+      closed(row, ["rowId", "version", "cells", "after"], ["rowId", "version"]);
+      if (row.cells === undefined && row.after === undefined) throw invalid();
+      const id = rowId(row.rowId);
+      const out = { rowId: id, version: version(row.version) };
+      if (row.cells !== undefined) out.cells = cellsOf(row.cells);
+      if (row.after !== undefined) {
+        out.after = row.after === null ? null : rowId(row.after);
+        if (out.after === id) throw invalid();
+      }
+      return out;
     });
     if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw invalid();
     return { dryRun: optionalBoolean(body.dryRun), rows };

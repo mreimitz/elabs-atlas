@@ -510,6 +510,82 @@ test("mixed ops in one write are refused before any service call", async () => {
     assert.deepEqual(w.rowCalls(name), [], name);
 });
 
+// DG-585 (row move). Revert note: fails without the `after` handling in
+// writeRows (server/managed/mcp/table-tools.mjs): set without cells was
+// refused and `after` never reached the service.
+test("set with after reaches the row service as a move, with or without cells", async () => {
+  const OTHER = ID(801);
+  for (const [operation, expected] of [
+    [
+      { op: "set", rowId: ROW, expectedVersion: 2, after: OTHER },
+      { rowId: ROW, version: 2, after: OTHER },
+    ],
+    [
+      { op: "set", rowId: ROW, expectedVersion: 2, after: null },
+      { rowId: ROW, version: 2, after: null },
+    ],
+    [
+      {
+        op: "set",
+        rowId: ROW,
+        expectedVersion: 2,
+        cells: { name: "Cy" },
+        after: OTHER,
+      },
+      { rowId: ROW, version: 2, cells: { name: "Cy" }, after: OTHER },
+    ],
+  ]) {
+    const w = tableWorld();
+    const answer = await w.call("table", {
+      verb: "write",
+      table: TABLE,
+      operations: [operation],
+    });
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    assert.equal(w.rowCalls("change").length, 1);
+    assert.deepEqual(w.rowCalls("change")[0].rows, [expected]);
+  }
+});
+
+// DG-585 (row move). Revert note: fails without the set checks in writeRows
+// (table-tools.mjs): "set needs cells, after or both" and "cannot go after
+// itself" are the new words; add with after was let through.
+test("set with neither cells nor after, after itself, or add with after is refused in words before any call", async () => {
+  for (const [operation, words] of [
+    [
+      { op: "set", rowId: ROW, expectedVersion: 2 },
+      /set needs cells, after or both/,
+    ],
+    [
+      { op: "set", rowId: ROW, expectedVersion: 2, after: ROW },
+      /cannot go after itself/,
+    ],
+    [
+      { op: "add", cells: { name: "Bea" }, after: ROW },
+      /add takes cells and position only/,
+    ],
+    [
+      { op: "set", rowId: ROW, expectedVersion: 2, position: 3 },
+      /set moves a row with after/,
+    ],
+  ]) {
+    const w = tableWorld();
+    const answer = await w.call("table", {
+      verb: "write",
+      table: TABLE,
+      operations: [operation],
+    });
+    assert.equal(
+      answer.value.code,
+      "invalid-request",
+      JSON.stringify(operation),
+    );
+    assert.match(JSON.stringify(answer.value), words);
+    for (const name of ["add", "change", "remove"])
+      assert.deepEqual(w.rowCalls(name), [], name);
+  }
+});
+
 test("written and filter values are read as the column takes them", async () => {
   const column = (type, more = {}) => ({ key: "k", type, ...more });
   assert.equal(cellValue(column("number"), "4"), 4);

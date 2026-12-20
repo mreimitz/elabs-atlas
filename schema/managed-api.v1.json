@@ -877,7 +877,7 @@
         "x-status": "implemented",
         "x-authorization-action": "table.rows.write",
         "x-work-item": "DG-584",
-        "description": "Changes cells of rows, all or none. Each row names the version it was read at; a row changed since is 409 cell-changed with its current version, the current values of the cells sent and who wrote each. Decided table.rows.write on the head (contract, section 5): folder owners and asset co-owners always; below that the table's rows.change (contributors by default, readers, chosen people, owners). With rows.own, someone below owner level changes and deletes only rows they added (403 forbidden otherwise; nothing applied). A reader without row rights is 403 forbidden. One guarded statement rechecks the policy epoch, the session or key and the person, and appends the change: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). dryRun true answers what the write would do and writes nothing (200). Limits are operator settings; going past one is 429 capacity-exceeded naming limit and max. Commands need the exact Origin and X-CSRF-Token with a session. At most 500 rows a call. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum.",
+        "description": "Changes cells of rows, all or none, and (DG-585) moves rows: a row with after goes right after that row (null: first) in the table's own order, under the same rights, version check and change entry as a cell change. Each row names the version it was read at; a row changed since is 409 cell-changed with its current version, the current values of the cells sent and who wrote each. Decided table.rows.write on the head (contract, section 5): folder owners and asset co-owners always; below that the table's rows.change (contributors by default, readers, chosen people, owners). With rows.own, someone below owner level changes and deletes only rows they added (403 forbidden otherwise; nothing applied). A reader without row rights is 403 forbidden. One guarded statement rechecks the policy epoch, the session or key and the person, and appends the change: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). dryRun true answers what the write would do and writes nothing (200). Limits are operator settings; going past one is 429 capacity-exceeded naming limit and max. Commands need the exact Origin and X-CSRF-Token with a session. At most 500 rows a call. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum.",
         "parameters": [
           {
             "name": "tableId",
@@ -34355,9 +34355,22 @@
                   },
                   "additionalProperties": {},
                   "description": "Cell values by column key; null clears a cell. A value that does not fit its column is kept and marked."
+                },
+                "after": {
+                  "type": ["string", "null"],
+                  "format": "uuid",
+                  "description": "DG-585: moves the row right after this row in the table's own order (position, then id), for everyone; null puts it first. Not the row itself; a row that is not in this table, is deleted or is a form answer you cannot see is 400 invalid-request. Written with the row's cells in one change: one new version, the move recorded as @position."
                 }
               },
-              "required": ["rowId", "version", "cells"],
+              "required": ["rowId", "version"],
+              "anyOf": [
+                {
+                  "required": ["cells"]
+                },
+                {
+                  "required": ["after"]
+                }
+              ],
               "additionalProperties": false
             }
           },

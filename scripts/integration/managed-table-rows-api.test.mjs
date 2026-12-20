@@ -666,6 +666,160 @@ views:
     },
   );
 
+  // DG-585 (row move). Revert note: fails without movePositions
+  // (server/managed/table-rows.mjs) and its call in the row services' change
+  // (table-row-services.mjs): `after` would be refused by the body, or the
+  // row would keep its place.
+  await t.test(
+    "a row moves after another row or to the top, as a cell change: order, version, @position, 409, 400, reader, own rows",
+    async () => {
+      const moving = await table("Moving", { change: "contributors" });
+      await assetReader(moving, reader);
+      const [one, two, three] = created(
+        await add(owner, moving, [{ no: "M-1" }, { no: "M-2" }, { no: "M-3" }]),
+      );
+      const rowsOf = async (id = moving) => (await list(owner, id)).json.rows;
+      const order = async () => (await rowsOf()).map((row) => row.cells.no);
+      const versionOf = async (id, table = moving) =>
+        (await rowsOf(table)).find((row) => row.id === id).version;
+      const move = (who, rowId, version, after, table = moving) =>
+        send(who, "PATCH", path(table), { rows: [{ rowId, version, after }] });
+      const lastChange = async (rowId) =>
+        (
+          await w.db.query(
+            "SELECT c.actor, c.before, c.after FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id WHERE s.document_id=$1 AND c.row_id=$2 ORDER BY c.seq DESC LIMIT 1",
+            [moving, rowId],
+          )
+        ).rows[0];
+      assert.deepEqual(await order(), ["M-1", "M-2", "M-3"]);
+
+      // The third to the top.
+      const v3 = await versionOf(three);
+      const top = await move(owner, three, v3, null);
+      assert.equal(top.status, 200, top.body);
+      assert.deepEqual(top.json.rows, [{ id: three, version: v3 + 1 }]);
+      assert.deepEqual(await order(), ["M-3", "M-1", "M-2"]);
+      const moved = await lastChange(three);
+      assert.equal(moved.actor, owner.actor.id);
+      assert.ok(moved.after["@position"] != null, JSON.stringify(moved));
+      assert.notEqual(moved.before["@position"], moved.after["@position"]);
+      assert.equal(moved.after.no, undefined, "no cell changed");
+
+      // The first after the second, with a cell in the same write: one
+      // version, both recorded.
+      const v1 = await versionOf(one);
+      const below = await send(owner, "PATCH", path(moving), {
+        rows: [{ rowId: one, version: v1, cells: { days: 4 }, after: two }],
+      });
+      assert.equal(below.status, 200, below.body);
+      assert.deepEqual(below.json.rows, [{ id: one, version: v1 + 1 }]);
+      assert.deepEqual(await order(), ["M-3", "M-2", "M-1"]);
+      const both = await lastChange(one);
+      assert.equal(both.after.days, 4);
+      assert.ok(both.after["@position"] != null, JSON.stringify(both));
+
+      // Onto its own spot nothing is written: the second is already right
+      // after the third, the third already first. Each answers its current
+      // version, no change entry is added, and a stale version is still the
+      // 409. Revert note: fails without the in-place check in movePositions
+      // and the stay rows of setRows (server/managed/table-rows.mjs): the
+      // version would rise and a change entry be written.
+      const entries = async () =>
+        Number(
+          (
+            await w.db.query(
+              "SELECT count(*) AS n FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id WHERE s.document_id=$1",
+              [moving],
+            )
+          ).rows[0].n,
+        );
+      const entriesBefore = await entries();
+      const v2here = await versionOf(two);
+      const stays = await move(owner, two, v2here, three);
+      assert.equal(stays.status, 200, stays.body);
+      assert.deepEqual(stays.json.rows, [{ id: two, version: v2here }]);
+      const v3here = await versionOf(three);
+      const staysFirst = await move(owner, three, v3here, null);
+      assert.equal(staysFirst.status, 200, staysFirst.body);
+      assert.deepEqual(staysFirst.json.rows, [{ id: three, version: v3here }]);
+      assert.equal(await versionOf(two), v2here);
+      assert.equal(await versionOf(three), v3here);
+      assert.equal(await entries(), entriesBefore);
+      assert.deepEqual(await order(), ["M-3", "M-2", "M-1"]);
+      refused(await move(owner, two, v2here + 1, three), 409, "cell-changed");
+
+      // A stale version is the cell change's 409; nothing moves.
+      const stale = (await versionOf(two)) + 1;
+      refused(await move(owner, two, stale, null), 409, "cell-changed");
+      assert.deepEqual(await order(), ["M-3", "M-2", "M-1"]);
+
+      // An anchor from another table, or none at all, is 400; so is the
+      // row itself.
+      const [elsewhere] = created(await add(owner, plain, [{ no: "E-1" }]));
+      const v2 = await versionOf(two);
+      refused(await move(owner, two, v2, elsewhere), 400, "invalid-request");
+      refused(await move(owner, two, v2, randomUUID()), 400, "invalid-request");
+      refused(await move(owner, two, v2, two), 400, "invalid-request");
+      // Neither cells nor after.
+      refused(
+        await send(owner, "PATCH", path(moving), {
+          rows: [{ rowId: two, version: v2 }],
+        }),
+        400,
+        "invalid-request",
+      );
+
+      // dryRun answers and moves nothing.
+      const dry = await send(owner, "PATCH", path(moving), {
+        rows: [{ rowId: two, version: v2, after: null }],
+        dryRun: true,
+      });
+      assert.equal(dry.status, 200, dry.body);
+      assert.deepEqual(await order(), ["M-3", "M-2", "M-1"]);
+      assert.equal(await versionOf(two), v2);
+
+      // A reader is refused as for a cell change.
+      refused(await move(reader, two, v2, null), 403, "forbidden");
+      assert.deepEqual(await order(), ["M-3", "M-2", "M-1"]);
+
+      // rows.own: a contributor moves their own row, never another's.
+      const [theirs] = created(await add(owner, ownRows, [{ no: "O-M" }]));
+      const [mine] = created(await add(author, ownRows, [{ no: "A-M" }]));
+      const ownMine = await move(
+        author,
+        mine,
+        await versionOf(mine, ownRows),
+        null,
+        ownRows,
+      );
+      assert.equal(ownMine.status, 200, ownMine.body);
+      assert.equal((await rowsOf(ownRows))[0].id, mine);
+      // After another's row is fine: the anchor is only read.
+      const afterTheirs = await move(
+        author,
+        mine,
+        await versionOf(mine, ownRows),
+        theirs,
+        ownRows,
+      );
+      assert.equal(afterTheirs.status, 200, afterTheirs.body);
+      const ids = (await rowsOf(ownRows)).map((row) => row.id);
+      assert.equal(ids[ids.indexOf(theirs) + 1], mine);
+      refused(
+        await move(
+          author,
+          theirs,
+          await versionOf(theirs, ownRows),
+          null,
+          ownRows,
+        ),
+        403,
+        "forbidden",
+      );
+      assert.notEqual((await rowsOf(ownRows))[0].id, theirs);
+    },
+  );
+
   await t.test(
     "a session revoked between the decision and the write is refused by the guarded statement",
     async () => {

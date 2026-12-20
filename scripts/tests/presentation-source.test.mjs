@@ -247,6 +247,8 @@ const PAIRING = "../../src/spec/story-pairing.mjs";
 const FORMULAS = "../../src/spec/document-formulas.mjs";
 /** DG-475: the figure heroes and styles a story step and a slide embed name. */
 const FIGURE_DISPLAY = "../../src/illustration/figure/display.mjs";
+/** DG-611: the follow word a story's `template: follow` names. */
+const DESIGN_FOLLOW = "../../src/spec/design-follow.mjs";
 test("the presentation modules run in a browser bundle: no Node APIs, only yaml and siblings", async () => {
   for (const name of [
     "story-source.mjs",
@@ -271,7 +273,9 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
           // DG-596: a document card's :calc[] value is worked out by the shared formula language.
           specifier === FORMULAS ||
           // DG-475: the figure display lists, a module that imports nothing.
-          specifier === FIGURE_DISPLAY,
+          specifier === FIGURE_DISPLAY ||
+          // DG-611: the follow word, a module that imports nothing.
+          specifier === DESIGN_FOLLOW,
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(
@@ -308,6 +312,19 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
     pairing,
     /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
     "story-pairing.mjs",
+  );
+  // DG-611: the follow word's module imports nothing and reaches no Node API either.
+  const follow = await readFile(
+    fileURLToPath(
+      new URL(DESIGN_FOLLOW, new URL("../../server/managed/", import.meta.url)),
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(follow, /^\s*import\s/m, "design-follow.mjs imports");
+  assert.doesNotMatch(
+    follow,
+    /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
+    "design-follow.mjs",
   );
   // DG-441: the YAML bounds module imports only yaml and two modules that import nothing, and
   // none of the three reaches a Node API (safe-yaml.mjs counts bytes with TextEncoder).

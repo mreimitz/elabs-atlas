@@ -90,6 +90,7 @@ import {
   EXTENSION_DEFAULTS,
   ROLE_FOLLOWS,
 } from "../themes/extension-defaults.mjs";
+import { FOLLOW } from "./design-follow.mjs";
 import { compareVersions, parseVersion, versionMajor } from "./semver.mjs";
 import { typefaceName } from "./theme-typefaces.mjs";
 
@@ -347,11 +348,8 @@ const named = (value) => {
   return name === FOLLOW ? null : name;
 };
 
-/**
- * DG-611 (RS-50 output 2026-12-19 §3): the front-matter value that says "draw me with the nearest
- * folder's design system". It is the same as writing no key, so it is never a design's name.
- */
-export const FOLLOW = "follow";
+/** DG-611: the front-matter value that follows the nearest folder's design system. */
+export { FOLLOW };
 /** DG-611: the front-matter key that holds content's own design choice, by resolver kind. */
 export const CHOICE_KEY = Object.freeze({
   story: "template",

@@ -67,7 +67,7 @@ import {
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
 import { resolveFormulas } from "../../src/spec/document-formulas.mjs";
-import { FOLLOW } from "../../src/spec/theme-resolution.mjs";
+import { FOLLOW } from "../../src/spec/design-follow.mjs";
 import {
   FIGURE_HEROES,
   FIGURE_STYLES,

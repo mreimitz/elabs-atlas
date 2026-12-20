@@ -285,6 +285,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // active organization pack's data, written into base-theme-data.mjs by the staging.
   "src/themes/extension-defaults.mjs",
   "src/themes/base-theme-data.mjs",
+  // DG-611: the follow word story-compile.mjs and theme resolution share (imports nothing).
+  "src/spec/design-follow.mjs",
   // DG-321 D2: theme resolution and the content-root emitter (SHARED_SPEC_RUNTIME).
   "src/spec/theme-resolution.mjs",
   "src/spec/theme-css.mjs",
@@ -1273,7 +1275,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/themes/extension-defaults.mjs",
   "src/themes/base-theme-data.mjs",
   // DG-321 D2: theme resolution and the content-root emitter server/managed/design-resolution.mjs
-  // and the story design follow rule use; they import only the three files above.
+  // and the story design follow rule use; they import only the three files above and the follow
+  // word server/managed/story-compile.mjs reads too (imports nothing).
+  "src/spec/design-follow.mjs",
   "src/spec/theme-resolution.mjs",
   "src/spec/theme-css.mjs",
   // DG-326: the contrast measure the impact report and the Design area share (imports nothing).
@@ -1779,7 +1783,9 @@ export function opsImportAllowed(file) {
       // (the import CLI validates themes as the runtime does).
       "src/themes/extension-defaults.mjs",
       "src/themes/base-theme-data.mjs",
-      // DG-321 D2: theme resolution, which approvals in the import CLI reach.
+      // DG-321 D2: theme resolution, which approvals in the import CLI reach, and the follow
+      // word it and the story compiler share (imports nothing).
+      "src/spec/design-follow.mjs",
       "src/spec/theme-resolution.mjs",
       "src/spec/theme-css.mjs",
       // DG-551: the picture rules server/managed/theme-schema.mjs and the backup read (imports

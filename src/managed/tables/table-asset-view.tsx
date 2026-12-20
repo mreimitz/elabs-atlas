@@ -80,6 +80,7 @@ import {
   storeView,
   toApiFilter,
   type ViewAction,
+  type ViewFilter,
   type ViewSort,
   type ViewState,
 } from "./table-view-state";
@@ -206,6 +207,11 @@ function TableReady({
   // DG-585: the grid's header sorts the view, as the tools bar's Sort does.
   const setSort = useCallback(
     (sort: ViewSort | null) => dispatchLook({ type: "setSort", sort }),
+    [dispatchLook],
+  );
+  // DG-585: "Show only" in a cell's context menu narrows the view to that value.
+  const showOnly = useCallback(
+    (filter: ViewFilter) => dispatchLook({ type: "showOnly", filter }),
     [dispatchLook],
   );
   useEffect(() => {
@@ -721,6 +727,7 @@ function TableReady({
             sort={look.sort}
             onSort={setSort}
             unsortable={unsortable}
+            onShowOnly={showOnly}
           />
         )}
       </div>

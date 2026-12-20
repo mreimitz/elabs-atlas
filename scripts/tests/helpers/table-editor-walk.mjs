@@ -68,6 +68,14 @@
  *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
  *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
  *      footer counts every row and the line is gone
+ *  W120 a Status cell's right-click menu offers Show only “<value>”; choosing it adds the chip
+ *      "Status is <value>" and the footer equals the server's raw count; removed again
+ *  W121 Shift+Enter on a Name cell makes an empty row right below it (the server's order puts it
+ *      next after the source), the focus is on its Name cell and typing names it; undo removes it
+ *  W122 two ticked rows and Duplicate: the toast "2 rows duplicated", a copy of each right below
+ *      its source on the server, the ticks clear; the toast's Undo removes the copies
+ *  W123 a paste with a value past the last drawn column says "1 value had no column to go to"
+ *      (this table has no computed column, so only the past-the-last-column case is walked)
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -150,6 +158,11 @@ const WORDS = {
   renameView: "Rename",
   deleteView: "Delete",
   deletedView: (view) => `Deleted the view \u201c${view}\u201d`,
+  showOnly: (value) => `Show only \u201c${value}\u201d`,
+  duplicate: "Duplicate",
+  rowsDuplicated: (count) => `${count} ${count === 1 ? "row" : "rows"} duplicated`,
+  noColumn: (count) =>
+    `${count} ${count === 1 ? "value" : "values"} had no column to go to`,
 };
 const TOOLS = [
   WORDS.find,
@@ -950,6 +963,190 @@ export async function tableEditorWalk(
       expect(footerCount).toHaveText(countLabel(total0 + 3), {
         timeout: 30000,
       }),
+    );
+
+    // ----- W120: a cell's menu: Show only its value -----
+    // Every value here is short (under 24 characters), so the label is not cut.
+    const showValue = (await rawByName("walk-5")).cells.status;
+    const showQuery = filterQuery([
+      { key: "status", op: "is", value: showValue },
+    ]);
+    const showCount = (await readAll(admin, showQuery)).length;
+    await scrollGrid("top");
+    await cell("walk-5", "status").click({ button: "right" });
+    await verify(
+      `W120 ${who}: the cell's menu offers "${WORDS.showOnly(showValue)}"`,
+      () =>
+        expect(
+          page.getByRole("menuitem", {
+            name: WORDS.showOnly(showValue),
+            exact: true,
+          }),
+        ).toBeVisible(),
+    );
+    await page
+      .getByRole("menuitem", { name: WORDS.showOnly(showValue), exact: true })
+      .click();
+    await verify(
+      `W120 ${who}: chip "Status is ${showValue}", footer ${showCount} rows (the server's raw count)`,
+      async () => {
+        await expect(chip(`Status is ${showValue}`)).toBeVisible();
+        await expect(footerCount).toHaveText(countLabel(showCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W120 ${who}: Remove filter brings every row back`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+
+    // ----- W121: Shift+Enter makes a row right below -----
+    await scrollGrid("top");
+    const idsBefore = (await rawRows()).map((r) => r.id);
+    const sourceAt = idsBefore.indexOf((await rawByName("walk-5")).id);
+    const belowName = `below-${stamp}`;
+    await cell("walk-5", "name").click();
+    await page.keyboard.press("Shift+Enter");
+    await verify(
+      `W121 ${who}: Shift+Enter makes one row (${total0 + 4}) and the server puts it right after walk-5`,
+      async () => {
+        await expect(footerCount).toHaveText(countLabel(total0 + 4), {
+          timeout: 30000,
+        });
+        await expect
+          .poll(
+            async () => {
+              const ids = (await rawRows()).map((r) => r.id);
+              return (
+                ids.length === idsBefore.length + 1 &&
+                !idsBefore.includes(ids[sourceAt + 1]) &&
+                ids[sourceAt] === idsBefore[sourceAt]
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    const madeBelow = (await rawRows())[sourceAt + 1].id;
+    await verify(
+      `W121 ${who}: the focus is on the new row's Name cell`,
+      () =>
+        expect(
+          page.locator(
+            `[data-grid-row="${madeBelow}"][data-grid-col="name"]`,
+          ),
+        ).toBeFocused({ timeout: 10000 }),
+    );
+    await page.keyboard.type(belowName);
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W121 ${who}: typing names the new row on the server`,
+      async () => (await rawRow(madeBelow)).cells.name,
+      belowName,
+    );
+    await verify(
+      `W121 ${who}: the grid draws it right below walk-5`,
+      async () => {
+        const names = (await bodyOrder()).map((e) => e.name);
+        expect(names[names.indexOf("walk-5") + 1]).toBe(belowName);
+      },
+    );
+    // The typed name and the made row are two steps of the history.
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(`W121 ${who}: Undo takes the made row away again`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+    await expectRaw(
+      `W121 ${who}: raw, the made row is gone`,
+      async () => (await rawRows()).length,
+      total0 + 3,
+    );
+
+    // ----- W122: Duplicate in the ticked-rows bar -----
+    await scrollGrid("top");
+    const dupNames = ["walk-10", "walk-11"];
+    for (const name of dupNames)
+      await nameCell(name).getByRole("checkbox").click();
+    const dupBar = page.locator('[data-slot="table-ticked-bar"]');
+    await expect(dupBar.locator('[data-slot="table-ticked-count"]')).toHaveText(
+      "2 rows ticked",
+    );
+    await dupBar
+      .getByRole("button", { name: WORDS.duplicate, exact: true })
+      .click();
+    const dupToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.rowsDuplicated(2) });
+    await verify(`W122 ${who}: the toast says "${WORDS.rowsDuplicated(2)}"`, () =>
+      expect(dupToast.first()).toBeVisible({ timeout: 30000 }),
+    );
+    await expectRaw(
+      `W122 ${who}: a copy of each ticked row sits right below its source on the server`,
+      async () => {
+        const names = (await rawRows()).map((r) => r.cells.name);
+        const at = names.indexOf("walk-10");
+        return names.slice(at, at + 4);
+      },
+      ["walk-10", "walk-10", "walk-11", "walk-11"],
+    );
+    await verify(`W122 ${who}: the ticks clear`, () =>
+      expect(dupBar).toHaveCount(0, { timeout: 30000 }),
+    );
+    await dupToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await expectRaw(
+      `W122 ${who}: the toast's Undo removes the copies`,
+      async () => (await rawRows()).length,
+      total0 + 3,
+    );
+    await expectRaw(
+      `W122 ${who}: raw, one row of each name is left`,
+      async () =>
+        (await rawRows()).filter((r) => dupNames.includes(r.cells.name))
+          .length,
+      2,
+    );
+
+    // ----- W123: a paste past the last column says so (P8) -----
+    // This table has no computed column, so only the past-the-last-column case is walked.
+    // walk-13 has Paid unchecked; "x" checks it, "extra" has no column (Paid is the last one).
+    await scrollGrid("top");
+    const paidRow = (await rawByName("walk-13")).id;
+    await cell("walk-13", "paid").click();
+    await clipboard("x\textra");
+    await page.keyboard.press("ControlOrMeta+v");
+    await verify(
+      `W123 ${who}: the toast says "${WORDS.noColumn(1)}"`,
+      () =>
+        expect(
+          page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: WORDS.noColumn(1) })
+            .first(),
+        ).toBeVisible({ timeout: 30000 }),
+    );
+    await expectRaw(
+      `W123 ${who}: the value that had a column is stored (Paid true)`,
+      async () => (await rawRow(paidRow)).cells.paid,
+      true,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W123 ${who}: Undo puts Paid back to false`,
+      async () => (await rawRow(paidRow)).cells.paid,
+      false,
     );
 
     // ----- W10: Sort by Due, descending -----

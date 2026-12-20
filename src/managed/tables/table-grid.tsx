@@ -15,6 +15,11 @@
  * before the library would open its text editor. The pick goes through `onCellEdit`, the same
  * batch a typed value makes: one write, one entry in the person's own history, spread to ticked
  * rows. Paste, Delete and Ctrl+D on those cells stay the library's.
+ *
+ * Also caught here (DG-585): Shift+Enter on a row makes an empty row right below it; Duplicate in
+ * the ticked bar copies each ticked row right below it; a paste that has values for no column
+ * (past the last drawn one, or onto a computed column) says how many; and a cell's context menu
+ * offers "Show only" its value.
  */
 import {
   DataGrid,
@@ -39,10 +44,13 @@ import {
   conflictMessage,
   forbiddenMessage,
   groupHeading,
+  noColumnMessage,
   noGroupLabel,
   ownChangeMessage,
   rowConflictMessage,
   rowsAddedBeforeRefusal,
+  rowsDuplicated,
+  showOnlyLabel,
   tickedLabel,
 } from "./labels";
 import {
@@ -61,6 +69,7 @@ import {
   expandedRecord,
   groupValue,
   shownColumns,
+  type ViewFilter,
   type ViewSort,
 } from "./table-view-state";
 import {
@@ -83,11 +92,17 @@ import {
   cellFits,
   parseCellText,
   pasteOverflow,
+  pasteWithoutColumn,
   type PasteOverflow,
   storedCell,
   type BatchKind,
 } from "./table-paste";
 import { NO_HELD, placeCells, type HeldCells } from "./table-row-hold";
+import {
+  copiedCells,
+  filterToValue,
+  positionBelow,
+} from "./table-grid-actions";
 import {
   createUndoStack,
   entryOf,
@@ -124,6 +139,24 @@ export interface TableEditingOptions {
   readonly me?: string | null;
   readonly notify?: (message: string, undo?: () => void) => void;
 }
+
+/** Where a row made below another goes: its position, and the loaded row it is shown after. */
+interface RowPlace {
+  readonly position: string;
+  readonly after: string | null;
+}
+
+/** A made row as its undo entry keeps it: with its place, so a redo puts it back there. */
+const undoRow = (row: TableRow, place: RowPlace | undefined) => ({
+  rowId: row.id,
+  cells: row.cells,
+  ...(place
+    ? {
+        position: place.position,
+        ...(place.after ? { after: place.after } : {}),
+      }
+    : {}),
+});
 
 const defaultNotify = (message: string, undo?: () => void) =>
   toast(
@@ -442,12 +475,18 @@ export function useTableEditing(options: TableEditingOptions) {
           said,
         };
       }
-      const made = await makeRows(entry.rows.map((r) => r.cells));
+      const placed = entry.rows.map((r) =>
+        r.position ? { position: r.position, after: r.after ?? null } : undefined,
+      );
+      const made = await makeRows(
+        entry.rows.map((r) => r.cells),
+        placed,
+      );
       return {
         kept: made
           ? {
               kind: "rows",
-              rows: made.map((row) => ({ rowId: row.id, cells: row.cells })),
+              rows: made.map((row, i) => undoRow(row, placed[i])),
             }
           : null,
         held: false,
@@ -594,14 +633,24 @@ export function useTableEditing(options: TableEditingOptions) {
   /**
    * Called with the text of a paste before the grid takes it: lines that fall below the last
    * loaded row are kept to become rows. When the paste changes no loaded cell the grid hands over
-   * no batch, so the rows are made on the next tick.
+   * no batch, so the rows are made on the next tick. `shown` is the columns as the grid shows
+   * them, in its order (the paste runs over those): values no column takes are counted and said
+   * (prototype check P8), never dropped in silence.
    */
   const notePaste = useCallback(
-    (text: string) => {
+    (text: string, shown: readonly TableColumn[] = columnList) => {
+      const lost = pasteWithoutColumn(
+        text,
+        rowsRef.current,
+        shown,
+        anchor.current,
+        isEditableColumn,
+      );
+      if (lost > 0) setTimeout(() => notify(noColumnMessage(lost)), 0);
       const found = pasteOverflow(
         text,
         rowsRef.current,
-        columnList,
+        shown,
         anchor.current,
         isEditableColumn,
       );
@@ -661,9 +710,14 @@ export function useTableEditing(options: TableEditingOptions) {
     return () => window.removeEventListener("online", send);
   }, [canEdit]);
 
-  /** Creates rows from cells typed or pasted into the new-row line. */
+  /**
+   * Creates rows from cells typed or pasted into the new-row line, or made below a row. `places`
+   * (one per row, optional) gives a row its position and the loaded row it is shown right after;
+   * a row without one goes after the last row, and is shown at the end.
+   */
   async function makeRows(
     cellsList: readonly Record<string, unknown>[],
+    places: readonly (RowPlace | undefined)[] = [],
   ): Promise<readonly TableRow[] | null> {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       refuseOffline(null, (message) => notify(message));
@@ -671,15 +725,14 @@ export function useTableEditing(options: TableEditingOptions) {
     }
     try {
       // One request takes at most 500 rows; a longer paste goes in several, one after the other.
+      const asked = cellsList.map((cells, i) => {
+        const position = places[i]?.position;
+        return position ? { cells, position } : { cells };
+      });
       const { made, error } = await queue.current.run(() =>
         createInChunks(
-          cellsList,
-          (chunk) =>
-            createRows(
-              tableId,
-              chunk.map((cells) => ({ cells })),
-              transport,
-            ),
+          asked,
+          (chunk) => createRows(tableId, chunk, transport),
           MAX_ROWS_PER_REQUEST,
         ),
       );
@@ -687,6 +740,9 @@ export function useTableEditing(options: TableEditingOptions) {
       const rows: TableRow[] = made.map((row, i) => ({
         id: row.id,
         version: row.version,
+        ...((row.position ?? places[i]?.position)
+          ? { position: row.position ?? places[i]?.position }
+          : {}),
         cells: Object.fromEntries(
           Object.entries(cellsList[i] ?? {})
             .map(([key, value]) => {
@@ -698,7 +754,16 @@ export function useTableEditing(options: TableEditingOptions) {
       }));
       for (const row of rows) written.current.set(row.id, row.version);
       if (rows.length > 0) {
-        update([...rowsRef.current, ...rows]);
+        // A row with a place is shown right after its row; the rest at the end.
+        const next = [...rowsRef.current];
+        const tail: TableRow[] = [];
+        rows.forEach((row, i) => {
+          const after = places[i]?.after;
+          const at = after ? next.findIndex((r) => r.id === after) : -1;
+          if (at < 0) tail.push(row);
+          else next.splice(at + 1, 0, row);
+        });
+        update([...next, ...tail]);
         optionsRef.current.onRowCount?.(rows.length);
       }
       // A later chunk was refused: the rows made before it stay, are shown and can be undone.
@@ -746,10 +811,71 @@ export function useTableEditing(options: TableEditingOptions) {
     [columnList],
   );
 
+  /** Where a row made right below `source` goes; none when the server gave the rows no position. */
+  const placeBelow = (source: TableRow): RowPlace | undefined => {
+    const position = positionBelow(source, rowsRef.current);
+    return position === null ? undefined : { position, after: source.id };
+  };
+
+  /**
+   * DG-585: Shift+Enter on a row makes an empty row right below it, as one step of the person's
+   * history. Grouped, the new row takes the group's value so it stays under the same heading.
+   * Answers the new row's id (null when none was made).
+   */
+  const addRowBelow = useCallback(
+    async (rowId: string, group: string | null = null) => {
+      if (!canEdit) return null;
+      const source = rowsRef.current.find((r) => r.id === rowId);
+      if (!source) return null;
+      const column =
+        group === null ? undefined : columnList.find((c) => c.key === group);
+      const cells =
+        column && isEditableColumn(column)
+          ? copiedCells(source, [column])
+          : {};
+      const place = placeBelow(source);
+      const made = await makeRows([cells], [place]);
+      const row = made?.[0];
+      if (!row) return null;
+      stack.current.record({ kind: "rows", rows: [undoRow(row, place)] });
+      return row.id;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canEdit, columnList],
+  );
+
+  /**
+   * DG-585: Duplicate in the ticked-row bar: a copy of each ticked row (its editable cells) right
+   * below it, as one step of the person's history; the toast offers Undo and the ticks clear.
+   */
+  const duplicateTicked = useCallback(
+    async () => {
+      if (!canEdit) return;
+      const sources = rowsRef.current.filter((r) => ticked.has(r.id));
+      if (sources.length === 0) return;
+      const places = sources.map(placeBelow);
+      const made = await makeRows(
+        sources.map((r) => copiedCells(r, columnList)),
+        places,
+      );
+      if (!made || made.length === 0) return;
+      stack.current.record({
+        kind: "rows",
+        rows: made.map((row, i) => undoRow(row, places[i])),
+      });
+      setRowSelection({});
+      notify(rowsDuplicated(made.length), () => void undo());
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canEdit, columnList, ticked],
+  );
+
   return {
     onCellEdit,
     onCellSelectionChange,
     notePaste,
+    addRowBelow,
+    duplicateTicked,
     unsaved,
     undo,
     redo,
@@ -872,6 +998,11 @@ export interface TableGridProps {
    * heading until the person leaves it (`table-row-hold.ts`).
    */
   readonly held?: HeldCells;
+  /**
+   * DG-585: "Show only" in a cell's context menu narrows the view to that cell's value (the
+   * person's own look); left out, the grid offers no context menu.
+   */
+  readonly onShowOnly?: (filter: ViewFilter) => void;
 }
 
 /**
@@ -902,6 +1033,33 @@ export function rowToOpen(
   if (canEdit && columns.find((c) => c.key === key)?.type === "check")
     return null;
   return rowId;
+}
+
+/**
+ * DG-585: the row Shift+Enter makes a new row below: a body cell of a loaded row (never the
+ * tick-box column), with the column the focus goes back to in the new row.
+ */
+export function rowToAddBelow(
+  event: {
+    readonly key: string;
+    readonly target: EventTarget | null;
+    readonly ctrlKey: boolean;
+    readonly metaKey: boolean;
+    readonly altKey: boolean;
+    readonly shiftKey: boolean;
+  },
+  rows: readonly TableRow[],
+): { readonly rowId: string; readonly columnId: string } | null {
+  if (event.key !== "Enter" || !event.shiftKey) return null;
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (!(event.target instanceof Element)) return null;
+  const cell = event.target.closest("[data-grid-row][data-grid-col]");
+  if (!cell) return null;
+  const rowId = cell.getAttribute("data-grid-row") ?? "";
+  const columnId = cell.getAttribute("data-grid-col") ?? "";
+  if (columnId === "" || columnId === "select") return null;
+  if (!rows.some((r) => r.id === rowId)) return null;
+  return { rowId, columnId };
 }
 
 /** The cell a picker is open on. */
@@ -1005,6 +1163,7 @@ export function TableGrid({
   onSort,
   unsortable = NO_KEYS,
   held = NO_HELD,
+  onShowOnly,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -1028,13 +1187,19 @@ export function TableGrid({
           ),
     [columns, group, groupTotals, rows, personName, held],
   );
+  // The columns drawn, in the grid's order: a paste lands only in these.
+  const shownList = useMemo(
+    () =>
+      shownColumns(
+        columns,
+        hidden.filter((k) => k !== group),
+      ),
+    [columns, hidden, group],
+  );
   const defs = useMemo(
     () =>
       gridColumns(
-        shownColumns(
-          columns,
-          hidden.filter((k) => k !== group),
-        ),
+        shownList,
         canEdit,
         unsaved,
         () => (gesture.current === "paste" ? "pasted" : "typed"),
@@ -1237,6 +1402,22 @@ export function TableGrid({
       return;
     }
     if (!canEdit) return;
+    // Shift+Enter makes an empty row right below, and the focus goes to the same column in it.
+    const below = rowToAddBelow(event, rows);
+    if (below !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      void editing.addRowBelow(below.rowId, group).then((id) => {
+        if (id === null) return;
+        setTimeout(() => {
+          const selector = `[data-grid-row="${CSS.escape(id)}"][data-grid-col="${CSS.escape(below.columnId)}"]`;
+          wrapper.current
+            ?.querySelector<HTMLElement>(selector)
+            ?.focus({ preventScroll: false });
+        }, 0);
+      });
+      return;
+    }
     // Typing, Enter or F2 on a choice or person cell opens its picker, not the text editor.
     const seed = pickerSeed(event);
     if (seed !== null && openPicker(event.target, seed)) {
@@ -1261,7 +1442,7 @@ export function TableGrid({
   const onPasteCapture = (event: ClipboardEvent<HTMLDivElement>) => {
     if (canEdit && !event.defaultPrevented && !isTyping(event.target)) {
       gesture.current = "paste";
-      editing.notePaste(event.clipboardData.getData("text/plain"));
+      editing.notePaste(event.clipboardData.getData("text/plain"), shownList);
     }
   };
 
@@ -1308,7 +1489,29 @@ export function TableGrid({
         enableColumnMenu={columnMenuItems !== undefined}
         {...(columnMenuItems ? { columnMenuItems } : {})}
         enableColumnReorder={false}
-        enableContextMenu={false}
+        // A cell's context menu: "Show only" its value, readers too. The library adds its own
+        // Copy and Export entries; it has no option to leave them out.
+        enableContextMenu={onShowOnly !== undefined}
+        {...(onShowOnly
+          ? {
+              contextMenuItems: ({ row, column }) => {
+                if (row.getIsGrouped()) return [];
+                const col = columns.find((c) => c.key === column.id);
+                const filter = col
+                  ? filterToValue(col, row.original.cells[col.key])
+                  : null;
+                return filter
+                  ? [
+                      {
+                        id: "show-only",
+                        label: showOnlyLabel(filter.value),
+                        onSelect: () => onShowOnly(filter),
+                      },
+                    ]
+                  : [];
+              },
+            }
+          : {})}
         enableFind={false}
         // Selecting cells and reading their sum is not editing: a reader gets it too.
         showStatusBar
@@ -1367,7 +1570,10 @@ function PickerFor({
   );
 }
 
-/** The bar over ticked rows: how many, one change for all of them, and clearing the ticks. */
+/**
+ * The bar over ticked rows: how many, one change for all of them, a copy of each right below it,
+ * and clearing the ticks.
+ */
 export function TickedBar({
   editing,
   columns,
@@ -1416,6 +1622,13 @@ export function TickedBar({
         disabled={key === ""}
       >
         {TABLE_LABELS.setForTicked}
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void editing.duplicateTicked()}
+      >
+        {TABLE_LABELS.duplicateTicked}
       </Button>
       <Button size="sm" variant="secondary" onClick={editing.clearTicks}>
         {TABLE_LABELS.clearTicks}

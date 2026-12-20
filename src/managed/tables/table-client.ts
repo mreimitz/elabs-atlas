@@ -50,6 +50,11 @@ export interface TableRow {
   readonly id: string;
   readonly version: number;
   readonly cells: Readonly<Record<string, unknown>>;
+  /**
+   * DG-585: the row's place in the table (an exact decimal, as the server sends it). A row made
+   * below another goes between it and the next; absent on servers that do not send it.
+   */
+  readonly position?: string;
 }
 
 export interface TableRowsPage {
@@ -191,6 +196,7 @@ function readPage(body: unknown): TableRowsPage {
       id: r.id,
       version: typeof r.version === "number" ? r.version : 1,
       cells,
+      ...(typeof r.position === "string" ? { position: r.position } : {}),
     });
   }
   return {
@@ -524,22 +530,35 @@ export async function patchRows(
   return versions;
 }
 
-/** `POST`: the rows made, each with its id and first version. */
+/**
+ * `POST`: the rows made, each with its id, first version and (from servers that send it) its
+ * position. A row given a `position` goes there; without one it goes after the last row.
+ */
 export async function createRows(
   tableId: string,
-  rows: readonly { readonly cells: Readonly<Record<string, unknown>> }[],
+  rows: readonly {
+    readonly cells: Readonly<Record<string, unknown>>;
+    readonly position?: string;
+  }[],
   transport: TableTransport = tableTransport(),
-): Promise<readonly { readonly id: string; readonly version: number }[]> {
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly version: number;
+    readonly position?: string;
+  }[]
+> {
   const answer = record(
     await transport.command("POST", rowsAddress(tableId), { rows }),
   );
-  const made: { id: string; version: number }[] = [];
+  const made: { id: string; version: number; position?: string }[] = [];
   for (const entry of Array.isArray(answer?.rows) ? answer.rows : []) {
     const r = record(entry);
     if (r && typeof r.id === "string")
       made.push({
         id: r.id,
         version: typeof r.version === "number" ? r.version : 1,
+        ...(typeof r.position === "string" ? { position: r.position } : {}),
       });
   }
   return made;

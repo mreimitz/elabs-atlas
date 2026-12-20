@@ -213,13 +213,14 @@ test("folder paths walk the known parents", () => {
   assert.equal(model.folderPath(folders, "b"), "Customers / Acme");
 });
 
-test("Design home lists folder systems under In folders, with where they live", () => {
+test("Design home lists folder systems under In folders, with where they live and one Used by figure", () => {
   const folderSystem = {
     ...fixtures.FIXTURE_CORPORATE,
     id: "33333333-3333-4333-8333-333333333333",
     official: false,
     isDefault: false,
     lives: { area: "folder", folderId: F1, path: ["Customers", "Acme"] },
+    usage: { total: 7, chosen: 2 },
   };
   const sections = home.systemSections([
     fixtures.FIXTURE_CORPORATE,
@@ -230,6 +231,8 @@ test("Design home lists folder systems under In folders, with where they live", 
     sections.inFolders.map((r) => [r.id, r.livesIn]),
     [[folderSystem.id, "Customers / Acme"]],
   );
+  // DG-611: one figure per system, as the RS-50 prototype shows; assets that chose it are in it.
+  assert.equal(sections.inFolders[0].usage, "Used by 7 assets");
   assert.equal(sections.official.length, 2);
   assert.equal(sections.official.filter((r) => r.isDefault).length, 1);
 });

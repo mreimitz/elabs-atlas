@@ -45,6 +45,7 @@ import { NewThemeDialog } from "./new-theme-dialog";
 import type {
   DesignDefaults,
   DesignSystem,
+  DesignHealthItem,
   DesignSystemSummary,
 } from "../managed/guards";
 import {
@@ -159,6 +160,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
   const [systems, setSystems] = useState<{
     state: "loading" | "error" | "ready";
     list: readonly DesignSystemSummary[];
+    health?: readonly DesignHealthItem[];
   }>({ state: "loading", list: [] });
   const [systemsAttempt, setSystemsAttempt] = useState(0);
   useEffect(() => {
@@ -168,7 +170,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       .then(
         (next) => {
           if (!controller.signal.aborted)
-            setSystems({ state: "ready", list: next.systems });
+            setSystems({
+              state: "ready",
+              list: next.systems,
+              health: next.health,
+            });
         },
         () => {
           if (!controller.signal.aborted)
@@ -288,6 +294,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       ),
       systems: systems.list,
       systemsState: systems.state,
+      systemsHealth: systems.health,
       retrySystems: () => {
         setSystems({ state: "loading", list: [] });
         setSystemsAttempt((value) => value + 1);

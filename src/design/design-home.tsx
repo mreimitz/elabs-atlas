@@ -33,7 +33,9 @@ import {
   useDesignView,
 } from "./design-shared";
 import { downloadJson } from "./design-system-download";
+import { HealthIcon } from "./design-system-page";
 import {
+  homeHealth,
   systemCard,
   systemSections,
   unfiledSummary,
@@ -384,6 +386,7 @@ export function DesignHome() {
   const unfiled = unfiledSummary(data.entryIds, data.packages ?? []);
   const [view, setView] = useState<"cards" | "list">("cards");
   const sections = systemSections(data.systems ?? []);
+  const health = homeHealth(data.systemsHealth);
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-surface="overview">
       <DesignBar trail={[{ label: "Design" }]} />
@@ -448,6 +451,30 @@ export function DesignHome() {
             }
           />
         ) : (
+          <>
+            {health.length > 0 ? (
+              <ul className="flex flex-col gap-2" data-home-health="">
+                {health.map((item) => (
+                  <li
+                    key={item.id}
+                    data-health-item={item.id}
+                    data-status={item.status}
+                    className="flex items-start gap-2 text-body"
+                  >
+                    <HealthIcon status={item.status} />
+                    <span className="min-w-0 flex-1">{item.text}</span>
+                    {item.action ? (
+                      <a
+                        href={item.action.href}
+                        className="focus-ring shrink-0 rounded-sm text-caption underline"
+                      >
+                        {item.action.label}
+                      </a>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <div className="flex min-w-0 flex-col gap-4">
               {cards.length > 0 && view === "list" ? (
@@ -501,6 +528,7 @@ export function DesignHome() {
               <OwnersPanel />
             </div>
           </div>
+          </>
         )}
       </div>
     </div>

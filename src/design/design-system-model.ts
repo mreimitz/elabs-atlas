@@ -6,6 +6,7 @@
  */
 import type {
   DesignAreaPackage,
+  DesignHealthItem,
   DesignSystem,
   DesignSystemSummary,
 } from "../managed/guards";
@@ -394,6 +395,26 @@ export interface HealthRow {
   status: "ok" | "warning" | "error";
   text: string;
   action: { label: string; href: string } | null;
+}
+
+/**
+ * The Design home's workspace health (`DesignSystemList.health`): only what needs a look. An
+ * `ok` check is quiet there; its page is the system page. A `trash` action opens the Trash.
+ */
+export function homeHealth(
+  items: readonly DesignHealthItem[] | undefined,
+): HealthRow[] {
+  return (items ?? [])
+    .filter((item) => item.status !== "ok")
+    .map((item) => ({
+      id: item.id,
+      status: item.status,
+      text: item.text,
+      action:
+        item.action?.kind === "open" && item.action.page === "trash"
+          ? { label: "Open Trash", href: "#m/trash" }
+          : null,
+    }));
 }
 
 const ACTION_LABELS = {

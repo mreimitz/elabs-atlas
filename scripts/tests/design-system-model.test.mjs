@@ -278,3 +278,23 @@ test("the client guards accept the contract's shapes and refuse the rest", () =>
     dark: "#2F3742",
   });
 });
+
+test("DG-611-d: the home health lists only what needs a look and maps the Trash action", () => {
+  const rows = model.homeHealth([
+    { id: "other", status: "ok", text: "Fine", action: null },
+    {
+      id: "trashed-choice",
+      status: "warning",
+      text: "2 folders still choose a design system in the Trash.",
+      action: { kind: "open", page: "trash" },
+    },
+    { id: "bare", status: "warning", text: "Look", action: null },
+  ]);
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["trashed-choice", "bare"],
+  );
+  assert.deepEqual(rows[0].action, { label: "Open Trash", href: "#m/trash" });
+  assert.equal(rows[1].action, null);
+  assert.deepEqual(model.homeHealth(undefined), []);
+});

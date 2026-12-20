@@ -21863,6 +21863,495 @@ async function storyBarThemesWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * Step 21d3 (DG-164 gate): the diagram's tools in both themes, operated by keyboard, each acting
+ * on the canvas. workspaceCompositionWalk counts the bar and opens its menus; contextMenuWalk
+ * proves the right-click menu opens. This step uses the tools: in light and in dark, the fixed
+ * presentation (the bar) and the floating one (the right-click menu, by Shift+F10) act on one
+ * diagram. Reading: L switches the lens, View options by keyboard turns your own view top to
+ * bottom and back (the canvas follows), P presents and Escape returns, Comments opens its panel.
+ * Editing (E): Layout by keyboard writes the direction (the canvas and the YAML follow), the
+ * bar's Undo and Redo and their keys step it back and forth, Delete… from the floating menu
+ * takes a node off the canvas and the bar's Undo brings it back, the Inspector opens and Escape
+ * closes it, Source hides and shows the YAML, and E leaves with the diagram as it was stored.
+ */
+async function diagramToolbarWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: diagram tools (DG-164)`;
+  const stamp = randomUUID().slice(0, 6);
+  const yaml = [
+    'diagram: "1"',
+    `title: Diagram tools ${stamp}`,
+    "direction: LR",
+    "nodes:",
+    ...["a", "b", "c"].map(
+      (id) => `  - { id: ${id}, icon: lucide/server, title: Node ${id} }`,
+    ),
+    "flows:",
+    "  - a -> b",
+    "  - b -> c",
+    "",
+  ].join("\n");
+  const created = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: await personalRootId(admin),
+    title: `Diagram tools ${stamp}`,
+    kind: "diagram",
+    yaml,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  if (created.status !== 201)
+    check(
+      `${who}: the three-node diagram is saved`,
+      false,
+      `${created.status} ${JSON.stringify(created.body)}`,
+    );
+  const id = created.body.id;
+  const storedText = async () => {
+    const doc = await api(admin, "GET", `/api/v1/documents/${id}`);
+    const head = doc.body?.headRevisionId;
+    if (!head) return null;
+    const revision = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${id}/revisions/${head}`,
+    );
+    return typeof revision.body?.yaml === "string" ? revision.body.yaml : null;
+  };
+  const accent = /(?<![-:\w])bg-primary(?![-/\w])/;
+  const toolbar = admin.locator('[data-slot="diagram-toolbar"]');
+  const edit = admin.locator('[data-slot="managed-document-edit"]');
+  const viewOptions = toolbar.getByRole("button", {
+    name: "View options",
+    exact: true,
+  });
+  const layoutMenu = toolbar.getByRole("button", {
+    name: "Layout",
+    exact: true,
+  });
+  const present = admin.getByRole("button", { name: "Present", exact: true });
+  const undo = toolbar.getByRole("button", { name: "Undo", exact: true });
+  const redo = toolbar.getByRole("button", { name: "Redo", exact: true });
+  const commentsToggle = toolbar.locator('[data-slot="comments-toggle"]');
+  const commentsPanel = admin.getByRole("region", {
+    name: "Comments",
+    exact: true,
+  });
+  const inspectorToggle = admin.locator(
+    'button[aria-pressed][aria-label="Inspector"]',
+  );
+  const inspectorPanel = admin.locator(
+    '[data-slot="inspector-panel"]:not([inert])',
+  );
+  const sourceToggle = toolbar.locator('[data-slot="diagram-source-toggle"]');
+  const technicalChoice = toolbar.getByRole("radio", {
+    name: "Technical view (L)",
+    exact: true,
+  });
+  const visualChoice = toolbar.getByRole("radio", {
+    name: "Visual view (L)",
+    exact: true,
+  });
+  const yamlPane = admin.locator('[data-slot="document-authoring-toolbar"]');
+  const menu = admin.getByRole("menu");
+  const floating = admin.locator('[data-slot="canvas-context-menu"]');
+  const technical = admin.locator('[data-lens-pane="technical"]');
+  const node = (nodeId) =>
+    technical.locator(`.react-flow__node[data-id="${nodeId}"]`);
+  /** Node b sits right of a (left to right) or below it (top to bottom), as drawn. */
+  const drawnDirection = async () => {
+    const [a, b] = await Promise.all([
+      node("a").boundingBox(),
+      node("b").boundingBox(),
+    ]);
+    if (!a || !b) return "missing";
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (dx > a.width / 2 && Math.abs(dy) < a.height / 2) return "LR";
+    if (dy > a.height / 2 && Math.abs(dx) < a.width / 2) return "TB";
+    return `neither (dx ${Math.round(dx)}, dy ${Math.round(dy)})`;
+  };
+  const drawn = (where, direction, label) =>
+    verify(`${where}: ${label}: the canvas draws ${direction}`, () =>
+      expect.poll(drawnDirection, { timeout: 30000 }).toBe(direction),
+    );
+  /** A letter shortcut reaches the shell only from outside a text field. */
+  const pressOutsideText = async (key) => {
+    await admin.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) active.blur();
+    });
+    await admin.keyboard.press(key);
+  };
+  /** Opens a bar menu from the keyboard: focus, Enter, and the menu holds the focus. */
+  const openByKeyboard = async (where, trigger, name) => {
+    await trigger.focus();
+    await admin.keyboard.press("Enter");
+    await verify(
+      `${where}: Enter on ${name} opens its menu, focus inside`,
+      async () => {
+        await expect(menu).toBeVisible({ timeout: 10000 });
+        await expect(admin.locator('[role="menu"]:focus-within')).toHaveCount(
+          1,
+          {
+            timeout: 5000,
+          },
+        );
+      },
+    );
+  };
+  /** Chooses a menu entry from the keyboard; the menu closes and gives focus back. */
+  const chooseByKeyboard = async (where, trigger, role, name) => {
+    await menu.getByRole(role, { name, exact: true }).focus();
+    await admin.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0, { timeout: 10000 });
+    await verify(
+      `${where}: after ${name}, focus is back on the menu's button`,
+      () => expect(trigger).toBeFocused({ timeout: 5000 }),
+    );
+  };
+  const open = async (theme) => {
+    await preferTheme(admin, theme);
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    // The preference applies when the page loads; a hash change alone does not reload it.
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect
+      .poll(() => appliedTheme(admin), { timeout: 15000 })
+      .toBe(theme);
+    await expect(node("c")).toBeVisible({ timeout: 120000 });
+    await expect(edit).toBeVisible({ timeout: 60000 });
+    await expect(toolbar).toHaveAttribute("aria-busy", "false", {
+      timeout: 30000,
+    });
+  };
+  // The width workspaceCompositionWalk counts the bar at: every tool is in the bar, none folded.
+  const wide = { width: 1718, height: 900 };
+  const kept = await keepTheme(admin);
+  // The Comments choice is kept per person in this browser (src/comments/store.ts, VISIBLE_KEY);
+  // the step turns it on and off, so it puts back what it found. The Inspector's open state is
+  // held in memory only and starts closed on every load: nothing to put back.
+  const commentsKey = "atlas:comments-visible";
+  const keptComments = await admin.evaluate(
+    (key) => localStorage.getItem(key),
+    commentsKey,
+  );
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await admin.setViewportSize(wide);
+      await open(theme);
+
+      // ── Reading ──────────────────────────────────────────────────────────────────────────
+      let where = `${who} (read, ${theme})`;
+      await verify(
+        `${where}: Edit and Present announce their keys, E and P`,
+        async () => {
+          await expect(edit).toHaveAttribute("aria-keyshortcuts", "E");
+          await expect(present).toHaveAttribute("aria-keyshortcuts", "P");
+        },
+      );
+      await drawn(where, "LR", "as opened");
+      await pressOutsideText("l");
+      await verify(`${where}: L shows the visual view`, () =>
+        expect(visualChoice).toHaveAttribute("aria-checked", "true", {
+          timeout: 15000,
+        }),
+      );
+      await pressOutsideText("l");
+      await verify(`${where}: L again shows the technical view`, () =>
+        expect(technicalChoice).toHaveAttribute("aria-checked", "true", {
+          timeout: 15000,
+        }),
+      );
+      await drawn(where, "LR", "back on the technical view");
+
+      await openByKeyboard(where, viewOptions, "View options");
+      await shot(admin, `dg164-tools-view-options-${theme}`);
+      await chooseByKeyboard(
+        where,
+        viewOptions,
+        "menuitemradio",
+        "TB, top to bottom",
+      );
+      await drawn(where, "TB", "your own view, top to bottom");
+      await openByKeyboard(where, viewOptions, "View options");
+      await chooseByKeyboard(
+        where,
+        viewOptions,
+        "menuitem",
+        "Reset to the diagram’s own setting",
+      );
+      await drawn(where, "LR", "reset to the diagram's own setting");
+
+      await pressOutsideText("p");
+      await verify(`${where}: P presents the diagram`, async () => {
+        await expect(admin).toHaveURL(new RegExp(`#m/doc/${id}.*present`), {
+          timeout: 15000,
+        });
+        await expect(
+          admin.getByRole("main", { name: "Diagram presentation" }),
+        ).toBeFocused({ timeout: 30000 });
+      });
+      await shot(admin, `dg164-tools-present-${theme}`);
+      await admin.keyboard.press("Escape");
+      await verify(`${where}: Escape returns from presenting`, async () => {
+        await expect(admin).toHaveURL(new RegExp(`#m/doc/${id}$`), {
+          timeout: 15000,
+        });
+        await expect(edit).toBeVisible({ timeout: 30000 });
+      });
+
+      // The panel never opens on a page load by itself (src/comments/store.ts: panelOpen is not
+      // stored, only whether the marks show), so after the load it is closed: wait for the
+      // toggle to be bound and the panel to be closed, then press.
+      await verify(
+        `${where}: Comments is in the bar, its panel closed after the load`,
+        async () => {
+          await expect(commentsToggle).toBeVisible({ timeout: 30000 });
+          await expect(commentsToggle).toHaveAttribute(
+            "aria-pressed",
+            /^(true|false)$/,
+          );
+          await expect(commentsPanel).toBeHidden({ timeout: 10000 });
+        },
+      );
+      await commentsToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Comments, by Enter, opens its panel`,
+        async () => {
+          await expect(commentsToggle).toHaveAttribute("aria-pressed", "true", {
+            timeout: 10000,
+          });
+          await expect(commentsPanel).toBeVisible({ timeout: 10000 });
+        },
+      );
+      await shot(admin, `dg164-tools-comments-${theme}`);
+      await commentsToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(`${where}: Comments again closes it`, async () => {
+        await expect(commentsToggle).toHaveAttribute("aria-pressed", "false", {
+          timeout: 10000,
+        });
+        await expect(commentsPanel).toBeHidden({ timeout: 10000 });
+      });
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-read-${theme}`);
+
+      // ── Editing ──────────────────────────────────────────────────────────────────────────
+      where = `${who} (edit, ${theme})`;
+      await pressOutsideText("e");
+      await verify(
+        `${where}: E opens editing; Done is the accent`,
+        async () => {
+          await expect(edit).toHaveAccessibleName("Done", { timeout: 30000 });
+          await expect(edit).toHaveClass(accent);
+          await expect(yamlPane).toBeVisible({ timeout: 30000 });
+        },
+      );
+      await verify(`${where}: Undo and Redo announce their keys`, async () => {
+        await expect(undo).toHaveAttribute(
+          "aria-keyshortcuts",
+          "Control+Z Meta+Z",
+        );
+        await expect(redo).toHaveAttribute(
+          "aria-keyshortcuts",
+          "Control+Shift+Z Meta+Shift+Z Control+Y",
+        );
+      });
+      await drawn(where, "LR", "as opened for editing");
+      const opened = await editorText(admin);
+
+      await openByKeyboard(where, layoutMenu, "Layout");
+      await shot(admin, `dg164-tools-layout-${theme}`);
+      await chooseByKeyboard(
+        where,
+        layoutMenu,
+        "menuitemradio",
+        "TB, top to bottom",
+      );
+      await drawn(where, "TB", "Layout, top to bottom");
+      await verify(`${where}: Layout wrote the direction into the YAML`, () =>
+        expect
+          .poll(() => editorText(admin), { timeout: 30000 })
+          .toContain("direction: TB"),
+      );
+      await undo.focus();
+      await admin.keyboard.press("Enter");
+      await drawn(where, "LR", "the bar's Undo, by Enter");
+      await verify(`${where}: Undo restores the YAML as opened`, () =>
+        expect.poll(() => editorText(admin), { timeout: 30000 }).toBe(opened),
+      );
+      await pressOutsideText("ControlOrMeta+Shift+z");
+      await drawn(where, "TB", "Redo's key");
+      await pressOutsideText("ControlOrMeta+z");
+      await drawn(where, "LR", "Undo's key");
+      await verify(`${where}: Undo's key restores the YAML as opened`, () =>
+        expect.poll(() => editorText(admin), { timeout: 30000 }).toBe(opened),
+      );
+
+      // The floating presentation: the right-click menu at the focused node, by Shift+F10.
+      await node("b").focus();
+      await admin.keyboard.press("Shift+F10");
+      await verify(
+        `${where}: Shift+F10 on a focused node opens the floating tools at it, focus inside`,
+        async () => {
+          await expect(floating).toBeVisible({ timeout: 10000 });
+          await expect(
+            admin.locator('[data-slot="canvas-context-menu"]:focus-within'),
+          ).toHaveCount(1, { timeout: 5000 });
+        },
+      );
+      await verify(
+        `${where}: the floating tools name Edit…, Delete… and Add comment as the tool table does`,
+        async () => {
+          await expect(
+            floating.locator('[data-menu-entry="edit-element"]'),
+          ).toContainText("Edit…");
+          await expect(
+            floating.locator('[data-menu-entry="delete-element"]'),
+          ).toContainText("Delete…");
+          await expect(
+            floating.locator('[data-menu-entry="add-comment"]'),
+          ).toContainText("Add comment");
+        },
+      );
+      check(
+        `${where}: the theme is applied as the floating tools are captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-floating-${theme}`);
+      await floating.locator('[data-menu-entry="delete-element"]').focus();
+      await admin.keyboard.press("Enter");
+      const confirm = admin.locator('[data-slot="element-delete"]');
+      await verify(`${where}: Delete… asks first, naming the node`, () =>
+        expect(confirm).toContainText("Delete Node b?", { timeout: 10000 }),
+      );
+      await confirm.locator('[data-slot="element-delete-confirm"]').focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Delete… takes the node off the canvas`,
+        async () => {
+          await expect(confirm).toHaveCount(0, { timeout: 10000 });
+          await expect(node("b")).toHaveCount(0, { timeout: 30000 });
+          await expect(node("a")).toBeVisible();
+        },
+      );
+      await undo.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: the bar's Undo brings back what the floating tools deleted`,
+        async () => {
+          await expect(node("b")).toBeVisible({ timeout: 30000 });
+          await expect
+            .poll(() => editorText(admin), { timeout: 30000 })
+            .toBe(opened);
+        },
+      );
+
+      await node("a").click();
+      await expect(node("a")).toHaveClass(/selected/, { timeout: 30000 });
+      if ((await inspectorToggle.getAttribute("aria-pressed")) === "true") {
+        await inspectorToggle.click();
+        await expect(inspectorToggle).toHaveAttribute("aria-pressed", "false");
+      }
+      await inspectorToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Inspector, by Enter, opens its panel`,
+        async () => {
+          await expect(inspectorToggle).toHaveAttribute(
+            "aria-pressed",
+            "true",
+            {
+              timeout: 10000,
+            },
+          );
+          await expect(inspectorPanel).toHaveCount(1, { timeout: 10000 });
+        },
+      );
+      await shot(admin, `dg164-tools-inspector-${theme}`);
+      await admin.keyboard.press("Escape");
+      await verify(
+        `${where}: Escape closes the Inspector and stays in Edit`,
+        async () => {
+          await expect(inspectorPanel).toHaveCount(0, { timeout: 10000 });
+          await expect(inspectorToggle).toHaveAttribute(
+            "aria-pressed",
+            "false",
+          );
+          await expect(edit).toHaveAccessibleName("Done");
+        },
+      );
+
+      await technicalChoice.focus();
+      await admin.keyboard.press("Space");
+      await verify(
+        `${where}: Technical, by Space, hides the YAML`,
+        async () => {
+          await expect(sourceToggle).toHaveAttribute("aria-checked", "false", {
+            timeout: 10000,
+          });
+          await expect(
+            admin.locator('[data-panel-id="editor"]'),
+          ).toHaveAttribute("inert", "", { timeout: 10000 });
+        },
+      );
+      await sourceToggle.focus();
+      await admin.keyboard.press("Space");
+      await verify(`${where}: Source, by Space, shows it again`, async () => {
+        await expect(sourceToggle).toHaveAttribute("aria-checked", "true", {
+          timeout: 10000,
+        });
+        await expect(yamlPane).toBeVisible({ timeout: 10000 });
+      });
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-edit-${theme}`);
+
+      await pressOutsideText("e");
+      await verify(`${where}: E leaves editing`, () =>
+        expect(edit).not.toHaveAccessibleName("Done", { timeout: 30000 }),
+      );
+      await verify(
+        `${where}: the stored diagram is as it was opened, every step undone`,
+        () => expect.poll(storedText, { timeout: 30000 }).toBe(yaml),
+      );
+    }
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+    await restoreTheme(admin, kept);
+    // The test diagram goes to Trash, so later steps and shards never list it.
+    try {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      await api(admin, "DELETE", `/api/v1/documents/${id}`, undefined, {
+        "If-Match": current.etag,
+      });
+    } catch {
+      // Cleanup only; a failure here must not hide the step's own result.
+    }
+    await admin
+      .evaluate(
+        ([key, value]) =>
+          value === null
+            ? localStorage.removeItem(key)
+            : localStorage.setItem(key, value),
+        [commentsKey, keptComments],
+      )
+      .catch(() => {
+        // Cleanup only, as above.
+      });
+  }
+}
+
+/**
  * Step 21e (bug report 2026-10-11): a document another client moves shows in one place. With
  * two Personal folders listed in the sidebar (the source open, the destination read once and
  * closed), the document moves through the API, not through this page. Opening it by address
@@ -108801,6 +109290,9 @@ function walkSteps(origin) {
     admin(storyStepWalk),
     // Step 21d2 (DG-164 gate): the story bar read and edited, light and dark, and at 390 px.
     admin(storyBarThemesWalk),
+    // Step 21d3 (DG-164 gate): the diagram's tools used by keyboard, light and dark: the bar and the
+    // right-click menu act on the canvas.
+    admin(diagramToolbarWalk),
     // Step 21e (bug report 2026-10-11): a document another client moves shows in one place.
     admin(remoteMoveWalk),
     // DG-338 (C2): a colleague's save shows within two seconds; an idle page reads nothing.

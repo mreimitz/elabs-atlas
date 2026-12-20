@@ -39,6 +39,7 @@ import {
   figureStepDiagnostic,
   figureStepProblem,
 } from "./story-figure-check.mjs";
+import { storyLinkKinds } from "./story-link-kinds.mjs";
 import { IMAGE_DATA_MAX_BYTES, IMAGE_DATA_MAX_CHARS } from "./image-tools.mjs";
 import { EDIT_LIVE, PUBLIC_DESCRIBED } from "./public-edit.mjs";
 import { UUID_PATTERN, contractField, etag, uuid } from "./schemas.mjs";
@@ -383,6 +384,9 @@ function storyTools({
   // DG-475: a figure step a write adds or changes is checked against its illustration's figure
   // model as this person reads it (story-figure-check.mjs); nothing is saved when one does not fit.
   const figureSteps = figureStepCheck({ reads, proposals });
+  // DG-626: an inserted link of another story says whether it is a scene or a route, so the
+  // operation's preview names it (story-link-kinds.mjs).
+  const linkKinds = storyLinkKinds({ reads, proposals });
   const figureMisfit = figureStepProblem({ reads, proposals });
 
   /**
@@ -1098,7 +1102,11 @@ function storyTools({
           // Operations need the text they apply to: a revision this person cannot read is
           // not-found, as the read would be.
           if (head === undefined) throw new StoreError("not-found");
-          const changed = await applied(head, args.operations, state);
+          const operations = await linkKinds({
+            actor,
+            operations: args.operations,
+          });
+          const changed = await applied(head, operations, state);
           await figureSteps({ actor, head, text: changed.text, state });
           const saved = await saveStory({
             actor,

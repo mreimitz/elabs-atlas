@@ -389,7 +389,11 @@ export function insertSectionOperations(
       link: entry.link,
       after: at.after,
       ...(at.route ? { route: at.route } : {}),
-      source: sourceInterfaceOf(entry),
+      // DG-626: a scene or a route of another story says so, so the preview names it.
+      source:
+        entry.part === "scene" || entry.part === "route"
+          ? { ...sourceInterfaceOf(entry), kind: entry.part }
+          : sourceInterfaceOf(entry),
       ...(Object.keys(mapped).length ? { exits: mapped } : {}),
     },
   ];

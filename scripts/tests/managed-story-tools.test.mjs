@@ -12,6 +12,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import corporate from "../../tests/fixtures/presentation-contract/corporate.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { ManagedReadError } from "../../server/managed/read-services.mjs";
 import {
   contractFromManifest,
   parseTemplate,
@@ -1670,7 +1671,9 @@ function figureWorld({ publication = null } = {}) {
           },
           etag: ETAG,
         };
-      throw new StoreError("not-found");
+      // What the real read service throws for a document the person may not read, or one
+      // that does not exist (read-services requireAllowed and authoringExists).
+      throw new ManagedReadError("not-found");
     },
     getRevision: ({ documentId, revisionId }) => {
       if (documentId === ILLUSTRATION && revisionId === ILLUSTRATION_HEAD)
@@ -2289,5 +2292,140 @@ test("DG-227 story template verbs map refusals as their routes do", async () => 
   await assert.rejects(
     run(bare, "story", { verb: "template-panel", documentId: STORY }),
     (error) => error.name === "StoreError" && error.code === "unavailable",
+  );
+});
+
+// DG-626: verb write fills source.kind of an insertSectionInstance whose link names a scene or
+// a route of another story, from that story as this person reads it, so the preview names it.
+test("story verb write tells an insert of another story's scene or route which one it is, from the story the person may read", async () => {
+  const LIBRARY = ID(613);
+  const PUBLISHED = ID(614);
+  const HIDDEN = ID(615);
+  const LIBRARY_TEXT = readFileSync(
+    new URL(
+      "../../tests/fixtures/stories/reuse-governance-library.md",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const storyDocument = (id) => ({
+    id,
+    folderId: TEAM,
+    title: "Library",
+    kind: "story",
+    visibility: "shared",
+    headRevisionId: ID(616),
+    publicationId: null,
+    deletedAt: null,
+  });
+  const { calls, ...adapters } = world({
+    saveRevision: stored,
+    getDocument: ({ documentId }) => {
+      if (documentId === STORY || documentId === LIBRARY)
+        return { value: storyDocument(documentId), etag: ETAG };
+      // What the real read service throws for a story the person may not read, or one that
+      // does not exist (read-services requireAllowed and authoringExists).
+      throw new ManagedReadError("not-found");
+    },
+    getRevision: ({ documentId, revisionId }) => ({
+      id: revisionId,
+      yaml: documentId === LIBRARY ? LIBRARY_TEXT : VALID,
+    }),
+  });
+  const proposals = {
+    getPublishedDocument: async (input) => {
+      calls.push(["getPublishedDocument", input]);
+      if (input.documentId !== PUBLISHED) throw new StoreError("not-found");
+      return {
+        document: storyDocument(PUBLISHED),
+        publication: { id: ID(617), revisionId: ID(618) },
+        snapshot: { root: { yaml: LIBRARY_TEXT } },
+      };
+    },
+  };
+  const tools = toolsOf({
+    ...adapters,
+    proposals,
+    flow: answering(calls, `${VALID}\n`),
+  });
+  const source = { title: "Part", exits: ["done"] };
+  const insert = (id, link, more = {}) => ({
+    op: "insertSectionInstance",
+    id,
+    link,
+    after: "s-a",
+    source: { ...source, ...more },
+  });
+  const operations = [
+    insert("in-route", `ws/${LIBRARY}#rt-lib`),
+    insert("in-scene", `ws/${LIBRARY}#s-why`),
+    insert("in-pub", `ws/${PUBLISHED}#rt-lib`),
+    // An owned section, an id the story lacks, a story the person cannot read, a library
+    // section and a kind the caller gave stay as given.
+    insert("in-owned", `ws/${LIBRARY}#se-gov`),
+    insert("in-none", `ws/${LIBRARY}#s-missing`),
+    insert("in-hidden", `ws/${HIDDEN}#rt-x`),
+    insert("in-lib", "govlib#se-gov"),
+    insert("in-given", `ws/${LIBRARY}#rt-lib`, { kind: "section" }),
+  ];
+  const result = await run(tools, "story", {
+    verb: "write",
+    ...WRITE,
+    operations,
+  });
+  assert.deepEqual(result.previews, ["p"]);
+  const [[, sent]] = named(calls, "storyOperations");
+  assert.deepEqual(
+    sent.operations.map((op) => [op.id, op.source.kind ?? null]),
+    [
+      ["in-route", "route"],
+      ["in-scene", "scene"],
+      ["in-pub", "route"],
+      ["in-owned", null],
+      ["in-none", null],
+      ["in-hidden", null],
+      ["in-lib", null],
+      ["in-given", "section"],
+    ],
+  );
+  // Only the kind is added: the link, the source's title and exits are the caller's.
+  assert.deepEqual(sent.operations[0], {
+    ...operations[0],
+    source: { ...source, kind: "route" },
+  });
+  // The caller's array is not changed, and each source story is read once, as the person.
+  assert.equal(operations[0].source.kind, undefined);
+  const libraryReads = calls.filter(
+    ([name, input]) =>
+      ["getDocument", "getRevision"].includes(name) &&
+      input.documentId === LIBRARY,
+  );
+  assert.deepEqual(
+    libraryReads.map(([name, input]) => [name, input.actor]),
+    [
+      ["getDocument", actor],
+      ["getRevision", actor],
+    ],
+  );
+  assert.equal(named(calls, "saveRevision").length, 1);
+});
+
+test("story verb write without a linked insert reads no other story", async () => {
+  const { calls, ...adapters } = world({ saveRevision: stored });
+  const tools = toolsOf({ ...adapters, flow: answering(calls, `${VALID}\n`) });
+  await run(tools, "story", {
+    verb: "write",
+    ...WRITE,
+    operations: [{ op: "add", line: "x" }],
+  });
+  const read = calls
+    .filter(([name]) =>
+      ["getDocument", "getRevision", "getPublishedDocument"].includes(name),
+    )
+    .map(([, input]) => input.documentId);
+  assert.ok(read.length > 0);
+  assert.deepEqual(
+    read.filter((id) => id !== STORY),
+    [],
   );
 });

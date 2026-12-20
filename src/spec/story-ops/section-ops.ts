@@ -112,7 +112,20 @@ export interface SectionSourceInterface {
   title: string;
   exits: readonly string[];
   inputs?: readonly SectionInputDeclaration[];
+  /**
+   * DG-626: what the link's id names, as the caller read it: an owned section (`section`, the
+   * default when absent), or one scene or a whole route of another story (DG-613). It changes
+   * only the words of insertSectionInstance's preview; the link is written the same way.
+   */
+  kind?: "section" | "scene" | "route";
 }
+
+/** DG-626: the words a preview uses for what an inserted link names. */
+const LINKED_NOUN = {
+  section: "the shared section",
+  scene: "the scene",
+  route: "the route",
+} as const;
 
 export interface InsertSectionInstanceArgs {
   id: string;
@@ -779,6 +792,14 @@ export function insertSectionInstance(
       "invalid-value",
       "Pass the section's title and exits as its source publication declares them.",
     );
+  if (
+    source.kind !== undefined &&
+    !Object.prototype.hasOwnProperty.call(LINKED_NOUN, source.kind)
+  )
+    return refuse(
+      "invalid-value",
+      "The source's kind is section, scene or route.",
+    );
   if (args.title !== undefined && !oneLine(args.title))
     return refuse("invalid-value", "The local title is one line of text.");
   const route =
@@ -868,7 +889,11 @@ export function insertSectionInstance(
       : `after ${nameOf(ctx.story, args.after)}`;
   return {
     ...spanOf(text, after),
-    preview: `Inserts the shared section “${args.title ?? source.title}” ${where}. ${
+    preview: `Inserts ${LINKED_NOUN[source.kind ?? "section"]} “${args.title ?? source.title}”${
+      source.kind === "scene" || source.kind === "route"
+        ? " of another story"
+        : ""
+    } ${where}. ${
       successor === null
         ? "When it ends, so does the story."
         : `When it ends, the story continues to ${nameOf(ctx.story, successor)}.`

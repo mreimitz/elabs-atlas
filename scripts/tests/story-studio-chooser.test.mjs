@@ -874,6 +874,8 @@ test("DG-613 chooser: Other story lists a story's routes and scenes and inserts 
   assert.equal(insert.after, "sc-arch");
   assert.deepEqual(insert.source.exits, ["done"]);
   assert.equal(insert.exits, undefined, "a route has nothing else to map");
+  // DG-626: the operation says it is a route of another story, so its preview names it.
+  assert.equal(insert.source.kind, "route");
   assert.match(calls.announce[0], /Added Main/);
   await view.unmount();
 });
@@ -911,6 +913,8 @@ test("DG-613 chooser: a scene inserts as Insert stop; a library without stories 
   await click(inDialog("chooser-add"));
   const [insert] = calls.apply[0].operations;
   assert.equal(insert.link, `ws/${OTHER_ID}#s-setup`);
+  // DG-626: the operation says it is a scene of another story.
+  assert.equal(insert.source.kind, "scene");
   await view.unmount();
 
   const plain = storyLibrary({ parts: false });

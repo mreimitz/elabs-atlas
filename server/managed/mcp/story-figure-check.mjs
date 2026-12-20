@@ -51,8 +51,12 @@ const isPlain = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const clip = (text) =>
   text.length > MESSAGE_MAX ? `${text.slice(0, MESSAGE_MAX - 1)}…` : text;
+// The read services throw ManagedReadError, a StoreError under its own name: an illustration
+// the person may not read answers not-found from either, and so does one that does not exist.
 const storeCode = (error) =>
-  error?.name === "StoreError" ? error.code : undefined;
+  error?.name === "StoreError" || error?.name === "ManagedReadError"
+    ? error.code
+    : undefined;
 
 /**
  * The figure steps of a story text: `[{ sceneId, type, ref, beatId, beat, value, key }]`, one

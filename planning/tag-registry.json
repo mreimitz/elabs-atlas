@@ -553,7 +553,8 @@
     "DG-622",
     "DG-623",
     "DG-624",
-    "DG-625"
+    "DG-625",
+    "DG-626"
   ],
   "allocated_rs": [
     "RS-01",
@@ -608,7 +609,7 @@
     "RS-50"
   ],
   "next_dc": 11,
-  "next_rm": 626,
+  "next_rm": 627,
   "next_rs": 51,
   "range_dc": [
     1,

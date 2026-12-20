@@ -196,6 +196,50 @@ test("inserting at the end of a route says the story ends with it", async () => 
   );
 });
 
+test("DG-626: a linked scene or route of another story is named as such in the preview; an unknown kind is refused", async () => {
+  const before = await read(`${EDITS}section-host.md`);
+  const scene = insertSectionInstance(before, {
+    id: "in-scene",
+    link: "govlib#se-gov",
+    after: "s-open",
+    source: { ...gov, kind: "scene" },
+  });
+  assert.equal(
+    scene.preview,
+    "Inserts the scene “Governance” of another story after “Opening”. When it ends, the story continues to “Between the sections”.",
+  );
+  const route = insertSectionInstance(before, {
+    id: "in-route",
+    link: "govlib#se-gov",
+    after: "s-close",
+    source: { ...gov, kind: "route" },
+  });
+  assert.equal(
+    route.preview,
+    "Inserts the route “Governance” of another story after “Close”. When it ends, so does the story.",
+  );
+  // The kind changes only the words: the written YAML is the same as for a shared section.
+  const section = insertSectionInstance(before, {
+    id: "in-scene",
+    link: "govlib#se-gov",
+    after: "s-open",
+    source: { ...gov, kind: "section" },
+  });
+  assert.equal(
+    section.preview,
+    "Inserts the shared section “Governance” after “Opening”. When it ends, the story continues to “Between the sections”.",
+  );
+  assert.equal(scene.text, section.text);
+  const unknown = insertSectionInstance(before, {
+    id: "in-x",
+    link: "govlib#se-gov",
+    after: "s-open",
+    source: { ...gov, kind: "chapter" },
+  });
+  assert.equal(unknown.ok, false);
+  assert.equal(unknown.reason, "invalid-value");
+});
+
 test("insert refuses a slides-only story, a taken id, an unknown exit, and an input the source does not declare", async () => {
   const slidesOnly = await read("tests/fixtures/stories/slides-only.md");
   const host = await read(`${EDITS}section-host.md`);

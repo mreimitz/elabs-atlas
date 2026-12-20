@@ -308,7 +308,7 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
   createReusableSection:
     "id, title, members, details?, exits?, crossing? ({connection id: include|leave|{exit: name}}), purpose?, inputs? ([{name, type: text|asset, label?, required?}]), estimate?, audience?.",
   insertSectionInstance:
-    "id (the instance id), link ('<source>#<section id>', or the link find verb parts gives a scene or a route of another story), after, route?, source: {title, exits, inputs?} (the section's interface as you read it; a scene or a route: its title and exits [\"done\"]), title?, exits? ({exit name: scene id}), inputs? ({name: value}).",
+    "id (the instance id), link ('<source>#<section id>', or the link find verb parts gives a scene or a route of another story), after, route?, source: {title, exits, inputs?, kind?} (the section's interface as you read it; a scene or a route: its title and exits [\"done\"]; kind (section, scene or route) only changes the preview's words, and verb write fills it from a link of another story you may read), title?, exits? ({exit name: scene id}), inputs? ({name: value}).",
   mapSectionExit:
     "instance, exit, to (a scene id, or null to unmap), source? (the interface).",
   setSectionInput:

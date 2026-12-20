@@ -44,6 +44,8 @@ export interface StoryTypeLook {
   weight: number;
   colour?: string;
   align?: "right";
+  /** Set by the design canvas from a region's `valign`; `regionLook` never returns it. */
+  valign?: "middle" | "bottom";
   list?: "decimal" | "disc";
   listRule?: string;
 }

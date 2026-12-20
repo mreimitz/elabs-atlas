@@ -115,7 +115,7 @@ function Board({ card }: { card: SystemCard }) {
 function SystemCardView({ card }: { card: SystemCard }) {
   return (
     <Card
-      className="relative gap-0 overflow-hidden py-0"
+      className="relative h-full gap-0 overflow-hidden py-0"
       data-design-system={card.id}
     >
       <Board card={card} />

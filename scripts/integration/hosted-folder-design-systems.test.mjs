@@ -1145,6 +1145,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       }
     },
   );
+
   // DG-611-c helpers for the cases below: a folder made by the Owner, a document in it by
   // `who`, a published design system in a folder, and the Trash over HTTP.
   const folderUnder = (parentId, name) =>
@@ -1249,6 +1250,53 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.deepEqual((await getCounts(w.owner, governs.id)).counts, {
         follow: 2,
         own: 0,
+        complete: true,
+      });
+    },
+  );
+
+  // DG-611-c (b) and (a): usage.chosen and the folder's counts take only what the caller may
+  // read, decided by the SQL candidates and the permission filter together (a unit double
+  // cannot show this). Mira reads Brand: the published chooser, never the Author's drafts.
+  await t.test(
+    "DG-611-c: usage.chosen and folder counts leave out an asset the reader may not read",
+    async () => {
+      const mira = await w.employee("Mira");
+      await w.grant(w.brand, mira, "reader");
+      const chosenFor = async (who) => {
+        const listed = await w.get(who, "/api/v1/design-systems");
+        assert.equal(listed.status, 200, listed.body);
+        const system = listed.json.systems.find((x) => x.id === packageId);
+        assert.ok(system, "the reader lists the official system");
+        return system.usage.chosen;
+      };
+      const before = {
+        author: await chosenFor(w.author),
+        mira: await chosenFor(mira),
+      };
+      const mixed = await folderUnder(w.brand.id, "Mixed");
+      const shared = await docIn(
+        w.author,
+        mixed.id,
+        "Shared chooser",
+        "design: whitepaper\n",
+      );
+      d.published(
+        await w.approve(w.owner, await w.propose(w.author, shared.id)),
+      );
+      await docIn(w.author, mixed.id, "Private chooser", "design: whitepaper\n");
+      await docIn(w.author, mixed.id, "Private follower");
+      // The Author reads all three; Mira only the published one.
+      assert.equal((await chosenFor(w.author)) - before.author, 2);
+      assert.equal((await chosenFor(mira)) - before.mira, 1);
+      assert.deepEqual((await getCounts(w.author, mixed.id)).counts, {
+        follow: 1,
+        own: 2,
+        complete: true,
+      });
+      assert.deepEqual((await getCounts(mira, mixed.id)).counts, {
+        follow: 0,
+        own: 1,
         complete: true,
       });
     },

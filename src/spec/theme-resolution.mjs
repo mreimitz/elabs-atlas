@@ -68,7 +68,11 @@
  * - `createDesignIndex({ themes, storyDesigns, documentDesigns, packages })` the loaded
  *   publications (DG-547: `packages`, theme package versions; none, and resolving is exactly
  *   as before packages).
- * - `contentLinks(kind, data)` the links a front matter or a manifest names.
+ * - `contentLinks(kind, data)` the links a front matter or a manifest names (DG-611: `follow`
+ *   names none).
+ * - `FOLLOW`, `CHOICE_KEY`, `followsFolder(kind, data)`, `folderChoice(kind, system)` and
+ *   `folderStep(kind, data, system)` (DG-611): the nearest folder's design system, the step
+ *   between content's own choice and the workspace default.
  * - `resolveTheme(subject, index, options)` the chain, the effective theme and the problems.
  * - `mergeThemeLayers(layers, base)` the effective theme of explicit layers, nearest first.
  * - `designLayer(kind, manifest)` the theme-shaped layer a design contributes.
@@ -337,6 +341,94 @@ export function createDesignIndex({
 
 const text = (value) =>
   typeof value === "string" && value.trim() ? value.trim() : null;
+/** DG-611: a link's name, where `follow` (the folder step's word) names nothing. */
+const named = (value) => {
+  const name = text(value);
+  return name === FOLLOW ? null : name;
+};
+
+/**
+ * DG-611 (RS-50 output 2026-12-19 §3): the front-matter value that says "draw me with the nearest
+ * folder's design system". It is the same as writing no key, so it is never a design's name.
+ */
+export const FOLLOW = "follow";
+/** DG-611: the front-matter key that holds content's own design choice, by resolver kind. */
+export const CHOICE_KEY = Object.freeze({
+  story: "template",
+  document: "design",
+  diagram: "theme",
+  illustration: "theme",
+});
+/** DG-611: the package member kind the folder step takes for content of each resolver kind. */
+const FOLDER_MEMBER_KIND = Object.freeze({
+  story: "story-template",
+  document: "document-design",
+  diagram: "theme",
+  illustration: "theme",
+});
+
+/**
+ * DG-611: whether content of resolver kind `kind` with front matter `data` follows the nearest
+ * folder's design system: it names no design of its own (no choice key, a blank one or
+ * `follow`). A design, a theme and any other kind never follow.
+ */
+export function followsFolder(kind, data) {
+  const key = CHOICE_KEY[kind];
+  if (!key) return false;
+  return named(isObject(data) ? data[key] : undefined) === null;
+}
+
+/**
+ * DG-611-c: the design content of resolver kind `kind` (front matter `data`) names itself:
+ * `{ kind, name }`, the package member kind such a name stands for and the name, or null when
+ * it names none (it follows, or the kind takes no choice).
+ */
+export function ownChoice(kind, data) {
+  const key = CHOICE_KEY[kind];
+  const memberKind = FOLDER_MEMBER_KIND[kind];
+  if (!key || !memberKind || !isObject(data)) return null;
+  const name = named(data[key]);
+  return name === null ? null : { kind: memberKind, name };
+}
+
+/**
+ * DG-611: what a folder's design system `system` supplies to content of resolver kind `kind`:
+ * `{ key, kind, name }` (the front-matter key it stands for, the member kind and the member's
+ * name), or null when the system holds no member of that kind. `system` is `{ name, members:
+ * [{ kind, name }] }`, the package's current publication. Of several members of the kind, the
+ * one named like the package wins, else the first by name, so the choice never depends on the
+ * order the members were loaded in.
+ */
+export function folderChoice(kind, system) {
+  const memberKind = FOLDER_MEMBER_KIND[kind];
+  if (!memberKind || !isObject(system) || !Array.isArray(system.members))
+    return null;
+  const names = system.members
+    .filter((m) => m?.kind === memberKind && text(m.name) && m.name !== FOLLOW)
+    .map((m) => m.name)
+    .sort();
+  if (!names.length) return null;
+  const name = names.includes(system.name) ? system.name : names[0];
+  return { key: CHOICE_KEY[kind], kind: memberKind, name };
+}
+
+/**
+ * DG-611: the resolution step content of resolver kind `kind` takes (`data` its front matter):
+ * `{ step, data }`. `step` is `own` (it names a design), `folder` (it follows and the nearest
+ * folder's design system `system` supplies one: `data` then names that member, as if written)
+ * or `default` (it follows and no folder supplies one: the workspace default applies, `data`
+ * unchanged but for a `follow` value, which is dropped). Resolution order (owner 2026-12-19):
+ * the asset's own choice, the nearest folder's design system, the workspace default.
+ */
+export function folderStep(kind, data, system = null) {
+  const own = isObject(data) ? data : {};
+  const key = CHOICE_KEY[kind];
+  if (!key || !followsFolder(kind, own)) return { step: "own", data: own };
+  const { [key]: _follow, ...rest } = own;
+  const choice = system ? folderChoice(kind, system) : null;
+  if (!choice) return { step: "default", data: rest };
+  return { step: "folder", data: { ...rest, [key]: choice.name } };
+}
 const versionText = (value) =>
   value === undefined || value === null ? null : String(value);
 
@@ -362,10 +454,10 @@ export function contentLinks(kind, data) {
   switch (kind) {
     case "story":
       return {
-        design: text(d.template)
+        design: named(d.template)
           ? {
               kind: "story-template",
-              name: text(d.template),
+              name: named(d.template),
               pin: versionText(d["template-version"]),
               ...packagePin(d),
             }
@@ -374,10 +466,10 @@ export function contentLinks(kind, data) {
       };
     case "document":
       return {
-        design: text(d.design)
+        design: named(d.design)
           ? {
               kind: "document-design",
-              name: text(d.design),
+              name: named(d.design),
               pin: versionText(d["design-version"]),
               ...packagePin(d),
             }
@@ -386,7 +478,7 @@ export function contentLinks(kind, data) {
       };
     case "diagram":
     case "illustration":
-      return { design: null, theme: theme(text(d.theme)) };
+      return { design: null, theme: theme(named(d.theme)) };
     case "story-template":
     case "document-design":
       return {
@@ -897,6 +989,9 @@ function heldVersion(later, { kind, name, version }) {
  * matter (content) or its manifest (a design or a theme, which is then its own nearest layer:
  * a draft resolves as it would publish); `approved` the subject's as-approved record (`{ design,
  * theme }` versions, `{ extends }` for a theme); `overrides` a theme-shaped content layer.
+ * DG-611: option `folder` (`{ folderId, name }`, the folder whose design system the caller's
+ * `folderStep` took, and that package's name) adds `folderId` to `package` when the design
+ * resolved through that package.
  * Options: `defaultTheme` (the tenant default theme's name), `host` (the host's resolution,
  * for an `embedded` diagram or illustration, H12), `view` (`live` or `as-approved`), `base` and
  * `used` (a Set that takes the publication ids the answer rests on, see the module comment).
@@ -917,6 +1012,7 @@ export function resolveTheme(subject, index, options = {}) {
     view = "live",
     base = SHIPPED_BASE,
     used = null,
+    folder = null,
   } = options;
   /** The publication `publicationId` of a design or theme the package version names, if loaded. */
   const frozen = (kind, name, publicationId) => {
@@ -1032,6 +1128,10 @@ export function resolveTheme(subject, index, options = {}) {
         publicationId: step.publicationId,
         rule: step.rule,
         heldBack: step.heldBack,
+        // DG-611: the folder whose design system supplied the design names itself here.
+        ...(isObject(folder) && folder.name === step.name
+          ? { folderId: folder.folderId ?? null }
+          : {}),
       };
     }
     if (found.publication) {

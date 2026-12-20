@@ -728,6 +728,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "DELETE /api/v1/documents/{documentId}/media/folders/{folderId}",
     "DELETE /api/v1/documents/{documentId}/media/items/{itemId}",
     "DELETE /api/v1/folders/{folderId}",
+    // DG-611: a folder's design system.
+    "DELETE /api/v1/folders/{folderId}/design-system",
     "DELETE /api/v1/me/api-keys/{keyId}",
     "GET /api/auth/callback",
     "GET /api/auth/csrf",
@@ -791,6 +793,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/folder-publications/{folderPublicationId}/items/{documentId}",
     "GET /api/v1/folders",
     "GET /api/v1/folders/{folderId}",
+    "GET /api/v1/folders/{folderId}/design-system",
     "GET /api/v1/folders/{folderId}/grants",
     "GET /api/v1/folders/{folderId}/principals",
     "GET /api/v1/home/announcement",
@@ -860,6 +863,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/admin/users/{subjectId}/suspension",
     "POST /api/v1/copies",
     "POST /api/v1/design-drafts",
+    "POST /api/v1/design-systems/{systemId}/publish",
     "POST /api/v1/documents",
     "POST /api/v1/documents/{documentId}/access/email",
     "POST /api/v1/documents/{documentId}/access/unreadable-parts",
@@ -925,6 +929,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "PUT /api/v1/documents/{documentId}/access",
     "PUT /api/v1/documents/{documentId}/owner",
     "PUT /api/v1/documents/{documentId}/watch",
+    "PUT /api/v1/folders/{folderId}/design-system",
     "PUT /api/v1/folders/{folderId}/grants",
     "PUT /api/v1/me/notification-settings",
     "PUT /api/v1/me/pins",
@@ -4196,6 +4201,11 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-611: verbs publish, folder-get, folder-set and folder-clear.
+        "publishFolderDesignSystem",
+        "getFolderDesignSystem",
+        "setFolderDesignSystem",
+        "clearFolderDesignSystem",
       ],
     ],
     [
@@ -4220,6 +4230,11 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-611: verbs publish, folder-get, folder-set and folder-clear.
+        "publishFolderDesignSystem",
+        "getFolderDesignSystem",
+        "setFolderDesignSystem",
+        "clearFolderDesignSystem",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.

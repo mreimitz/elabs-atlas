@@ -423,6 +423,10 @@ test("only a listed rule on its own status rides along", async () => {
     "design-package-member": 409,
     // DG-567: reconciling a whiteboard proposal (combined in the browser instead).
     "whiteboard-combine": 400,
+    // DG-611: a design system started in a Public folder (DG-610 decides about Public).
+    "folder-design-system-public": 400,
+    // DG-611: a private draft of a design system in a folder (changed in place instead).
+    "folder-design-system-in-place": 400,
   });
   assert.deepEqual(
     Object.values(assetKinds.OWN_SLOT_RULES).filter(

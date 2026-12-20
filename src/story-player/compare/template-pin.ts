@@ -217,3 +217,19 @@ export function setDiagramTheme(text: string, name: string): string {
   lines.splice(first + 1, 0, `theme: ${scalar(name)}${lineEnd(lines)}`);
   return lines.join("\n");
 }
+
+/**
+ * DG-611: a diagram's or illustration's own design choice. A name sets `theme:`; null removes the
+ * line so the asset follows its folder (the nearest folder's design system, else the default).
+ */
+export function setDiagramThemeChoice(
+  text: string,
+  name: string | null,
+): string {
+  if (name !== null) return setDiagramTheme(text, name);
+  const lines = text.split("\n");
+  const at = lines.findIndex((line) => TOP_KEY("theme").test(line));
+  if (at < 0) return text;
+  lines.splice(at, 1);
+  return lines.join("\n");
+}

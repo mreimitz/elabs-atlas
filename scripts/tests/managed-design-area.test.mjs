@@ -544,3 +544,57 @@ test("DG-326: nothing outside the Design area is drafted", () => {
   const f = draftFixture("public-team");
   denied(draftBy(f, "carol"));
 });
+
+/**
+ * DG-611 (owner decision 2026-12-19, RS-50): a theme package `shared` in `folderId`, owned of
+ * record by `ownerId`; the `self` proposal, authored by `authorId`, changes members in
+ * `memberFolderIds`.
+ */
+function packageProposal(folderId, ownerId, authorId, memberFolderIds) {
+  const f = designProposal(folderId, ownerId);
+  f.facts.documents.shared.kind = "design-package";
+  f.facts.proposals.self.authorId = authorId;
+  f.facts.revisions[f.facts.proposals.self.submittedRevisionId].actorId =
+    authorId;
+  f.facts.proposals.self.memberFolderIds = memberFolderIds;
+  return f;
+}
+
+test("DG-611: an editor of a folder design system publishes their own version without review", () => {
+  // bob is a contributor of the team folder; the package and its member lie there.
+  const f = packageProposal("team", "dana", "bob", ["team"]);
+  allowed(run(f, "publication.approve", APPROVE, "bob"));
+  // The folder's owner too, and the owner of record of a package with no member change.
+  allowed(run(f, "publication.approve", APPROVE, "dana"));
+  const label = packageProposal("team", "dana", "dana", []);
+  allowed(run(label, "publication.approve", APPROVE, "dana"));
+  allowed(run(label, "publication.approve", APPROVE, "bob"));
+});
+
+test("DG-611: a reader of a folder design system cannot approve its version", () => {
+  const f = packageProposal("team", "dana", "alice", ["team"]);
+  denied(run(f, "publication.approve", APPROVE, "alice"));
+  denied(run(f, "publication.approve", APPROVE, "carol"));
+});
+
+test("DG-611: an official package keeps review; an editor there is refused self-approval", () => {
+  // A contributor grant on a Design section counts for no more than reading.
+  const f = packageProposal("design-themes", "dana", "alice", [
+    "design-themes",
+  ]);
+  f.facts.grants["design-themes"].push(f.grant("alice", "contributor"));
+  denied(run(f, "publication.approve", APPROVE, "alice"));
+  // The design owners review it exactly as before.
+  allowed(run(f, "publication.approve", APPROVE, "carol"));
+  allowed(run(f, "publication.approve", APPROVE, "bob"));
+  // A team folder's editor whose package has a member in the Design area is refused.
+  const mixed = packageProposal("team", "dana", "bob", [
+    "team",
+    "design-themes",
+  ]);
+  denied(run(mixed, "publication.approve", APPROVE, "bob"));
+  denied(run(mixed, "publication.approve", APPROVE, "dana"));
+  // A package or member in the Public area keeps review.
+  const pub = packageProposal("public-team", "dana", "bob", ["public-team"]);
+  denied(run(pub, "publication.approve", APPROVE, "bob"));
+});

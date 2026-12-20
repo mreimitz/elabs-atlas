@@ -110542,6 +110542,11 @@ function walkSteps(origin) {
         await giveBack();
       }
     }),
+    // DG-611: a folder's design system, the banner, the Properties choice and the header badge.
+    step(folderDesignWalk, async (w) => {
+      await w.ensureStarterContent();
+      return folderDesignWalk(origin, await w.admin());
+    }),
     step(designAreaWalk, async (w) => {
       await w.ensureStarterContent();
       const people = await w.admin();
@@ -112426,10 +112431,13 @@ async function designReviewWalk(
   }
 }
 
+/** Text as a regular expression matches it literally. */
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * designPickerWalk (DG-329): the design and theme choice, in hosted Atlas. Create writes the chosen
  * design's name: a story from a starter (`template:`) and a document (`design:`), the tenant's
- * default preselected. Properties shows one line and no theme pin, Pin and Switch change one line,
+ * default preselected. Properties shows one line (version, theme, pin mode; the design's name is on its card) and no theme pin, Pin and Switch change one line,
  * one undo takes it back. A story and a document naming none show the default and "Uses the default
  * design"; a diagram offers its Theme and writes its root line; outside Edit nothing writes; a
  * project still offers no Properties. On a phone the window does not scroll sideways. Calls its
@@ -112492,6 +112500,35 @@ async function designPickerWalk(origin, { admin, adminName }) {
     await admin.locator(".monaco-editor textarea").first().focus();
     await admin.keyboard.press("ControlOrMeta+z");
   };
+  // DG-611: Properties chooses a design through the design cards (the old Switch list is hidden).
+  // The card of a system writes the member of it that the folder step would use: the one named
+  // like the system, else the first by name (`folderChoice`). So the target is a system whose
+  // document-design member is that name, and the check says what the text must then hold.
+  const switchTarget = async (current) => {
+    const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
+    const found = [];
+    for (const system of list.body?.systems ?? []) {
+      if (system.id === "base") continue;
+      const full = await apiRaw(
+        admin,
+        "GET",
+        `/api/v1/design-systems/${system.id}`,
+      );
+      const names = (full.body?.members ?? [])
+        .filter((member) => member.kind === "document-design")
+        .map((member) => member.name)
+        .sort();
+      const name = names.includes(system.name) ? system.name : names[0];
+      if (name && name !== current) found.push({ system, name });
+    }
+    return found.find((entry) => entry.name === "plain") ?? found[0];
+  };
+  const chooseSystem = async ({ system }) => {
+    const panel = properties.locator('[data-slot="design-choice-panel"]');
+    await expect(panel).toBeVisible({ timeout: 30000 });
+    if (!system.official) await panel.getByRole("searchbox").fill(system.label);
+    await panel.getByRole("radio", { name: system.label, exact: true }).click();
+  };
 
   // Pin writes the version of the design's theme package.
   await starterPackages(admin, who);
@@ -112546,15 +112583,20 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await verify(
     `${who}: Properties shows one line with the design, the theme and following latest, and no theme pin`,
     async () => {
-      await expect(properties).toContainText("Design", { timeout: 30000 });
-      await expect(line).toContainText(/Corporate \d+\.\d+/, {
+      // The cards name the design once; the line says only its version, theme and pin mode.
+      await expect(line).toContainText(/^Version \d+\.\d+ · Theme/, {
         timeout: 30000,
       });
+      await expect(line).not.toContainText(/Corporate \d/);
       await expect(line).toContainText(/Theme\s*corporate \d+\.\d+/i);
       await expect(line).toContainText("following latest");
-      await expect(properties.getByRole("radio")).toHaveCount(2);
+      // The version controls (DG-611: the design cards above carry their own radios).
+      const pinControls = properties.locator(
+        '[data-slot="story-template-source"]',
+      );
+      await expect(pinControls.getByRole("radio")).toHaveCount(2);
       await expect(
-        properties.getByRole("radio", { name: "Follow latest" }),
+        pinControls.getByRole("radio", { name: "Follow latest" }),
       ).toBeVisible();
     },
   );
@@ -112651,16 +112693,12 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await chooseSourceEditor(admin);
   await openProperties();
   // A blank document leaves no field open; its order is checked on the fields' document below.
-  await properties
-    .locator('[data-slot="design-switch"] [role="combobox"]')
-    .click();
-  await admin.getByRole("option", { name: /^Plain/ }).click();
-  // The picked list fades out still holding focus, and its Radix layer still takes an Escape
-  // (measured: 10 ms after the click, `data-state="closed"`, key used; gone by 300 ms). The window's
-  // Escape waits until it is gone, as `fileMenu` does for a closing menu.
-  await expect(admin.locator('[role="listbox"]')).toHaveCount(0, {
-    timeout: 10000,
-  });
+  const target = await switchTarget("whitepaper");
+  check(
+    `${who}: a design system offers another document design to switch to`,
+    Boolean(target),
+  );
+  await chooseSystem(target);
   await closeProperties();
   const switched = await savedAfter(documentId, documentText);
   check(
@@ -112669,7 +112707,7 @@ async function designPickerWalk(origin, { admin, adminName }) {
       frontMatterOf(switched) ===
         frontMatterOf(documentText).replace(
           /^design: whitepaper$/m,
-          "design: plain",
+          `design: ${target.name}`,
         ) &&
       oneLineApart(
         withoutHeadingIds(documentText),
@@ -112690,20 +112728,16 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await closeProperties();
   const pinnedDocument = await savedAfter(documentId, switchedBack);
   await openProperties();
-  await properties
-    .locator('[data-slot="design-switch"] [role="combobox"]')
-    .click();
-  await admin.getByRole("option", { name: /^Plain/ }).click();
-  await expect(admin.locator('[role="listbox"]')).toHaveCount(0, {
-    timeout: 10000,
-  });
+  await chooseSystem(target);
   await closeProperties();
   const switchedPinned = await savedAfter(documentId, pinnedDocument);
   check(
     `${who}: a switch of a pinned document names the new design and drops the pin`,
     /^package-version: /m.test(pinnedDocument) &&
       !/^design-version: /m.test(pinnedDocument) &&
-      /^design: plain$/m.test(switchedPinned) &&
+      new RegExp(`^design: ${escapeRegExp(target.name)}$`, "m").test(
+        switchedPinned,
+      ) &&
       !/^(design|package)-version: /m.test(switchedPinned),
     JSON.stringify(switchedPinned.slice(0, 200)),
   );
@@ -112762,11 +112796,19 @@ async function designPickerWalk(origin, { admin, adminName }) {
     await openDocumentEditor(admin);
     await openProperties();
     await verify(
-      `${who}: a ${label} naming no design shows its default with "Uses the default design"`,
+      `${who}: a ${label} naming no design follows the folder and says the workspace default draws it`,
       async () => {
+        // DG-611: the design cards say it; the old note is hidden beside them.
+        const cards = properties.locator('[data-slot="design-choice-panel"]');
         await expect(
-          properties.locator('[data-slot="design-default-note"]'),
-        ).toContainText("Uses the default design", { timeout: 30000 });
+          cards.getByRole("radio", { name: "Follow the folder" }),
+        ).toBeChecked({ timeout: 30000 });
+        await expect(
+          cards.getByText(
+            "No folder design system; the workspace default draws it",
+            { exact: true },
+          ),
+        ).toBeVisible({ timeout: 30000 });
         await expect(line).toBeVisible();
       },
     );
@@ -116840,6 +116882,212 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
  * reader the restricted state, since its editors are read-only for everyone until DG-327 and
  * DG-328.
  */
+// ---------------------------------------------------------------------------
+// DG-611: a folder's design system, through the UI, checked against the API read.
+// ---------------------------------------------------------------------------
+
+/**
+ * Step folderDesignWalk (DG-611): an administrator names a design system for a new Personal
+ * subfolder, sees the folder banner, opens a document's Properties, picks an own design and sees
+ * the header badge, switches back to follow and clears the folder setting. Every value is read
+ * from the API (`getFolderDesignSystem`, the design systems list), never a fixed label.
+ */
+async function folderDesignWalk(origin, { admin }) {
+  const who = "folderDesignWalk";
+  const root = await personalRootId(admin);
+  const stamp = Date.now();
+  const folder = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: root,
+    name: `Folder design ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(`${who}: the folder is made`, folder.status === 201, folder.status);
+  const folderId = folder.body.id;
+  // DG-611-d: a subfolder with no choice of its own; it inherits the folder's system.
+  const inheriting = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: folderId,
+    name: `Inheriting ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(
+    `${who}: the inheriting subfolder is made`,
+    inheriting.status === 201,
+    inheriting.status,
+  );
+  const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
+  const systems = (list.body?.systems ?? []).filter(
+    (system) => system.id !== "base" && system.publicationId,
+  );
+  check(`${who}: a published design system exists`, systems.length > 0);
+  const picked = systems.find((system) => system.official) ?? systems[0];
+  const state = async () =>
+    (await apiRaw(admin, "GET", `/api/v1/folders/${folderId}/design-system`))
+      .body;
+  const document = await apiRaw(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Design walk ${stamp}`,
+    kind: "doc",
+    yaml: "# Design walk\n",
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `${who}: the document is made`,
+    document.status === 201,
+    document.status,
+  );
+  // The saved text of the document, read through the API (autosave may lag: poll for a match).
+  const savedText = async (accept) => {
+    let text = "";
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const head = await apiRaw(
+        admin,
+        "GET",
+        `/api/v1/documents/${document.body.id}`,
+      );
+      const revision = head.body?.headRevisionId;
+      const read = revision
+        ? await apiRaw(
+            admin,
+            "GET",
+            `/api/v1/documents/${document.body.id}/revisions/${revision}`,
+          )
+        : null;
+      text = read?.body?.yaml ?? "";
+      if (accept(text)) return text;
+      await admin.waitForTimeout(500);
+    }
+    return text;
+  };
+  // The radio's exact accessible name: an official system says so after its label.
+  // A system with no first version yet adds " · Not published yet" to its label.
+  const radioName = (system) =>
+    new RegExp(
+      `^${escapeRegExp(
+        system.official ? `${system.label} · Official` : system.label,
+      )}( · Not published yet)?$`,
+    );
+  // 1. set the folder's design system through the UI. Personal is opened deterministically from
+  // the sidebar: the shortcut alone reopens whatever folder an earlier step left the explorer on.
+  await admin.goto(`${origin}/#home`);
+  await expandSidebar(admin);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+  const item = explorerItem(admin, folderId);
+  await item.waitFor({ timeout: 15_000 });
+  await item.dblclick();
+  const banner = admin.locator('[data-slot="folder-design-banner"]');
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Change design system" }).click();
+  const dialog = admin.getByRole("dialog", {
+    name: "Use this design system for the folder",
+  });
+  await dialog
+    .getByRole("radio", { name: radioName(picked), exact: true })
+    .click();
+  await dialog.locator('[data-slot="folder-design-choose-confirm"]').click();
+  // 2. the banner shows what the API read says
+  await admin
+    .locator(
+      `[data-slot="folder-design-banner"][data-design-system="${picked.id}"]`,
+    )
+    .waitFor({ timeout: 15_000 });
+  const set = await state();
+  check(
+    `${who}: the API read names the system the banner shows`,
+    set.own?.packageId === picked.id && set.nearest?.inherited === false,
+    JSON.stringify(set.nearest),
+  );
+  check(
+    `${who}: the banner carries the system's name`,
+    (await banner.innerText()).includes(picked.label),
+  );
+  // DG-611-d: the count sentence is the API's own counts, not a number written here.
+  const counted = await apiRaw(
+    admin,
+    "GET",
+    `/api/v1/folders/${folderId}/design-system?include=counts`,
+  );
+  const counts = counted.body?.counts;
+  const sentence = counts
+    ? `${counts.complete ? `${counts.follow} of ${counts.follow + counts.own}` : `At least ${counts.follow}`} assets follow it`
+    : "";
+  check(
+    `${who}: the banner's count sentence matches the counts read`,
+    !!counts &&
+      (await banner.innerText()).toLowerCase().includes(sentence.toLowerCase()),
+    `${sentence} | ${await banner.innerText()}`,
+  );
+  // DG-611-d: in list view the inheriting subfolder's row carries the design chip.
+  await chooseLayout(admin, "List view");
+  const inheritingChip = explorerItem(admin, inheriting.body.id).locator(
+    "[data-design-chip]",
+  );
+  await inheritingChip.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the list row of a subfolder that inherits shows "<name> · from parent"`,
+    (await inheritingChip.innerText()).trim() ===
+      `${picked.label} · from parent`,
+    await inheritingChip.innerText(),
+  );
+  await chooseLayout(admin, "Grid view");
+  // 3. Properties > Design: an own choice
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#m/document/${document.body.id}`);
+  await admin.getByRole("button", { name: "File", exact: true }).click();
+  await admin.getByRole("menuitem", { name: /Properties/ }).click();
+  const choice = admin.locator('[data-slot="design-choice-panel"]');
+  await choice.waitFor({ timeout: 15_000 });
+  const own = systems.find((system) => system.id !== picked.id) ?? picked;
+  if (!own.official) await choice.getByRole("searchbox").fill(own.label);
+  await choice.getByRole("radio", { name: own.label, exact: true }).click();
+  // 4. the header badge shows an own choice only
+  const badge = admin.locator('[data-slot="design-chosen-badge"]');
+  await badge.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the header badge says the choice was made`,
+    (await badge.innerText()).endsWith("· chosen"),
+  );
+  const ownText = await savedText((text) => /^design:\s*\S+/m.test(text));
+  check(
+    `${who}: the document's saved text names its own design`,
+    /^design:\s*(?!follow\b)\S+/m.test(ownText),
+    ownText.slice(0, 200),
+  );
+  // 5. back to follow: the badge goes
+  await choice.getByRole("radio", { name: "Follow the folder" }).click();
+  await badge.waitFor({ state: "detached", timeout: 15_000 });
+  const followText = await savedText((text) => !/^design:/m.test(text));
+  check(
+    `${who}: following saves the text with no design key`,
+    !/^design:/m.test(followText),
+    followText.slice(0, 200),
+  );
+  // 6. clear the folder setting through the banner's own button
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#home`);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+  await explorerItem(admin, folderId).dblclick();
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Clear design system" }).click();
+  await admin
+    .locator('[data-slot="folder-design-banner"][data-design-system]')
+    .waitFor({ state: "detached", timeout: 15_000 });
+  check(
+    `${who}: the read has no own setting again`,
+    (await state()).own === null,
+  );
+}
+
 async function designAreaWalk(
   origin,
   { admin, adminName, reader, owner, ownerName },

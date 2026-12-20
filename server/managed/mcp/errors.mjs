@@ -37,6 +37,10 @@ export const RULE_HINTS = Object.freeze({
     "Refused by rule whiteboard-combine: a whiteboard proposal made from an older publication is not reconciled here. Its author combines it with the published board in Atlas (the proposal's Combine with the published board, which proposes the combination again); an assistant cannot.",
   "design-package-member":
     "Refused by rule design-package-member: this design belongs to a theme package and is published with it. Propose the package's draft instead: design draft with the packageId answers it, and it carries your draft of this design.",
+  "folder-design-system-public":
+    "Refused by rule folder-design-system-public: a design system cannot be started in a Public folder yet. Start it in a Personal or team folder.",
+  "folder-design-system-in-place":
+    "Refused by rule folder-design-system-in-place: this design system lives in a folder and has no private draft. Its owner and editors change the package and its designs where they lie (their documentIds) and publish it with design verb publish and the packageId.",
 });
 
 /** Invalid tool arguments; `issues` are bounded, value-free messages. */

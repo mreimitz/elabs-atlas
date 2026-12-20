@@ -510,6 +510,11 @@ const ENTRIES = [
     // the generic create refuses it); a person changes one through its draft
     // (content-services.mjs `packageDraft`) and one proposal, which publishes
     // the package and every changed member together (review-services.mjs).
+    // DG-611: a design system in a folder is a package outside the Design
+    // area, made in a Personal or team folder (content-services.mjs
+    // `startPackage` with a folderId); `refusedSlots` already keeps it out of
+    // Public and the Catalog, and the start refuses a Public folder by name
+    // (rule folder-design-system-public) until DG-610 decides about Public.
     id: "design-package",
     mediaType: "application/yaml",
     maxBytes: 64000,

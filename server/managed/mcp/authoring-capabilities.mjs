@@ -114,7 +114,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.37.0: DG-585 (table verbs read and query answer people, the names of the person ids in a page's person cells or a person groupBy's groups).
 // 5.38.0: DG-585 (table define: add, change, remove and hide columns and views; a removed column's key is never used again; read answers a view's group and hidden).
 // 5.39.0: DG-615 milestone 3 (table verbs my-answers and erase-my-answers: your own form answers, erased for good with dryRun counts, not-own-answer, erasure-off while switched off).
-export const MCP_CONTRACT_VERSION = "5.39.0";
+// 5.40.0: DG-611 (design publish, folder-get, folder-set, folder-clear and draft folderId; DG-611-c folder-get counts, draft basedOn and asNew folderId, design system usage.chosen, folder_list and document_list design); placeholder, set at landing.
+export const MCP_CONTRACT_VERSION = "5.40.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -376,6 +376,8 @@ test("guards pin each object's exact key set to the contract", () => {
       "tags",
       // DG-508: the sharing summary, for whoever may change its sharing.
       "sharing",
+      // DG-611-c: the item's design (folder and document list responses).
+      "design",
     ],
     Document: [
       "publishedAs",
@@ -390,6 +392,8 @@ test("guards pin each object's exact key set to the contract", () => {
       "tags",
       // DG-508: the sharing summary, for whoever may change its sharing.
       "sharing",
+      // DG-611-c: the item's design (folder and document list responses).
+      "design",
     ],
     Revision: ["author", "highestRetiredIds"],
     DeletedDocumentItem: ["updatedAt"],
@@ -1348,4 +1352,127 @@ test("DG-574: a chart of a document is not published, moved, trashed or copied o
       copy: false,
     });
   assert.equal(documentPermissions(session, library).copy, true);
+});
+
+test("DG-611-c: the guards accept folder counts, chosen usage and list item designs, and refuse malformed ones", () => {
+  // Folder counts: optional to the contract since DG-611-c F-a2 (only GET with
+  // ?include=counts answers them) and to the guard.
+  const counted = {
+    folderId: uuid(),
+    own: null,
+    nearest: null,
+    counts: { follow: 3, own: 0, complete: false },
+  };
+  assert.equal(managedValidator("FolderDesignSystem")(counted), true);
+  assert.deepEqual(guards.parseFolderDesignSystem(counted), counted);
+  const { counts: _counts, ...uncounted } = counted;
+  assert.equal(managedValidator("FolderDesignSystem")(uncounted), true);
+  assert.deepEqual(guards.parseFolderDesignSystem(uncounted), uncounted);
+  assert.throws(() =>
+    guards.parseFolderDesignSystem({
+      ...counted,
+      counts: { follow: 3, own: 0 },
+    }),
+  );
+  assert.throws(() =>
+    guards.parseFolderDesignSystem({
+      ...counted,
+      counts: { follow: -1, own: 0, complete: true },
+    }),
+  );
+  // Folder and document list items carry their design.
+  for (const design of [
+    { packageId: uuid(), inherited: true },
+    { packageId: null, inherited: false },
+    null,
+  ]) {
+    const body = folder({ design });
+    assert.equal(managedValidator("Folder")(body), true);
+    assert.deepEqual(guards.parseFolder(body).design, design);
+  }
+  assert.throws(() =>
+    guards.parseFolder(folder({ design: { packageId: uuid() } })),
+  );
+  for (const design of [
+    { name: "Brand", chosen: true },
+    { name: null, chosen: false },
+    null,
+  ]) {
+    const body = documentBody({ design });
+    assert.equal(managedValidator("Document")(body), true);
+    assert.deepEqual(guards.parseDocument(body).design, design);
+  }
+  assert.throws(() =>
+    guards.parseDocument(documentBody({ design: { name: "", chosen: true } })),
+  );
+  assert.throws(() =>
+    guards.parseDocument(
+      documentBody({ design: { name: "Brand", chosen: true, extra: 1 } }),
+    ),
+  );
+});
+
+test("DG-611: the folder design-system parser accepts the contract body and refuses a missing nearest", () => {
+  const body = {
+    folderId: uuid(),
+    own: { packageId: uuid(), setBy: uuid(), setAt: "2026-12-19T12:00:00Z" },
+    nearest: { packageId: uuid(), folderId: uuid(), inherited: true },
+    // DG-611-c: the folder's counts, in the body of a GET with ?include=counts.
+    counts: { follow: 2, own: 1, complete: true },
+  };
+  assert.equal(managedValidator("FolderDesignSystem")(body), true);
+  assert.deepEqual(guards.parseFolderDesignSystem(body), body);
+  const unset = { folderId: body.folderId, own: null, nearest: null };
+  assert.deepEqual(guards.parseFolderDesignSystem(unset), unset);
+  const { nearest: _gone, ...missing } = body;
+  assert.equal(managedValidator("FolderDesignSystem")(missing), false);
+  assert.throws(() => guards.parseFolderDesignSystem(missing));
+  assert.throws(() =>
+    guards.parseFolderDesignSystem({
+      ...body,
+      nearest: { packageId: null, folderId: null },
+    }),
+  );
+});
+
+test("DG-611-d: the folder design-system read asks for counts only when told to", async () => {
+  const fid = uuid(11);
+  const body = { folderId: fid, own: null, nearest: null };
+  const plain = `GET /api/v1/folders/${fid}/design-system`;
+  const { fetcher, calls } = scriptedFetch({
+    [plain]: () => respond(200, body),
+    [`${plain}?include=counts`]: () =>
+      respond(200, { ...body, counts: { follow: 1, own: 0, complete: true } }),
+  });
+  const client = createManagedClient(fetcher);
+  assert.equal((await client.getFolderDesignSystem(fid)).counts, undefined);
+  assert.deepEqual(
+    (await client.getFolderDesignSystem(fid, undefined, true)).counts,
+    { follow: 1, own: 0, complete: true },
+  );
+  assert.deepEqual(
+    calls.map((call) => call.key.includes("include=counts")),
+    [false, true],
+  );
+});
+
+test("DG-611-d: Start from sends basedOn for an official system and folderId for a copy", async () => {
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    "POST /api/v1/design-drafts": () => respond(500, errorBody("internal")),
+  });
+  const client = createManagedClient(fetcher);
+  const named = { name: "acme", label: "Acme" };
+  const send = (input) => client.createDesignDraft(input).catch(() => null);
+  await send({ newPackage: named, folderId: uuid(1), basedOn: uuid(2) });
+  await send({ newPackage: named, folderId: uuid(1) });
+  await send({ packageId: uuid(3), asNew: named, folderId: uuid(1) });
+  const bodies = calls
+    .filter((call) => call.key === "POST /api/v1/design-drafts")
+    .map((call) => JSON.parse(call.body));
+  assert.equal(bodies.length, 3);
+  assert.equal(bodies[0].basedOn, uuid(2));
+  assert.equal("basedOn" in bodies[1], false);
+  assert.equal(bodies[2].folderId, uuid(1));
+  assert.equal(bodies[2].packageId, uuid(3));
 });

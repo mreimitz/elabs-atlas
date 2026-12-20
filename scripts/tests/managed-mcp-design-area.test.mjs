@@ -24,6 +24,7 @@ import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { copyError } from "../../server/managed/routes/copies.mjs";
 import {
+  approvalError,
   domainError,
   writeError,
 } from "../../server/managed/routes/domain.mjs";
@@ -333,12 +334,40 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         },
         etag: '"d-2"',
       })),
+      // DG-611: a folder's design-system setting (folder-design-system-services.mjs).
+      getFolderDesignSystem: record("getFolderDesignSystem", ({ folderId }) =>
+        folderSetting(folderId, null),
+      ),
+      setFolderDesignSystem: record(
+        "setFolderDesignSystem",
+        ({ folderId, input }) => folderSetting(folderId, input.packageId),
+      ),
+      clearFolderDesignSystem: record(
+        "clearFolderDesignSystem",
+        ({ folderId }) => folderSetting(folderId, null),
+      ),
     },
     proposals: {
       getPublishedDocument: record("getPublishedDocument", () => ({
         value: { snapshot: { root: { yaml: PUBLISHED_TEXT } } },
       })),
+      // DG-611: a folder design system published in place (routes/proposals.mjs adapter).
+      publishFolderSystem: record("publishFolderSystem", ({ systemId }) => ({
+        value: { id: PUBLICATION, documentId: systemId },
+        etag: '"p-1"',
+      })),
     },
+  };
+}
+
+/** DG-611: a FolderDesignSystem answer with `packageId` as the folder's own setting. */
+function folderSetting(folderId, packageId) {
+  return {
+    folderId,
+    own: packageId
+      ? { packageId, setBy: PERSON, setAt: "2026-12-19T10:00:00.000Z" }
+      : null,
+    nearest: packageId ? { packageId, folderId, inherited: false } : null,
   };
 }
 
@@ -375,6 +404,10 @@ test("design follows the facade convention in group documents", async () => {
     "upload-links",
     "bundle-import",
     "bundle-export",
+    "publish",
+    "folder-get",
+    "folder-set",
+    "folder-clear",
   ]);
   for (const spec of Object.values(tool.facade.verbs))
     for (const code of spec.errors)
@@ -1072,6 +1105,11 @@ test("failures map through the routes' own mappers", async () => {
   assert.equal(tool.mapErrorFor({ verb: "artwork-add" }), uploadError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-replace" }), uploadError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-retire" }), writeError);
+  // DG-611: the publish route's and the folder routes' mappers.
+  assert.equal(tool.mapErrorFor({ verb: "publish" }), approvalError);
+  assert.equal(tool.mapErrorFor({ verb: "folder-get" }), domainError);
+  assert.equal(tool.mapErrorFor({ verb: "folder-set" }), writeError);
+  assert.equal(tool.mapErrorFor({ verb: "folder-clear" }), writeError);
   for (const verb of Object.keys(tool.facade.verbs)) {
     const missing = tool.mapErrorFor({ verb })(new StoreError("not-found"));
     assert.deepEqual([missing.status, missing.code], [404, "not-found"], verb);
@@ -1203,6 +1241,11 @@ test("the contract lists the facade with its operations, actions and version", (
     // DG-603: read part overview.
     "getDesignSystems",
     "getDesignSystem",
+    // DG-611: publish and folder-get, folder-set, folder-clear.
+    "publishFolderDesignSystem",
+    "getFolderDesignSystem",
+    "setFolderDesignSystem",
+    "clearFolderDesignSystem",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -1211,7 +1254,7 @@ test("the contract lists the facade with its operations, actions and version", (
     ),
   ]);
   assert.ok(mcp.facades.offered.includes("design"));
-  for (const family of ["design-area", "theme-artwork"])
+  for (const family of ["design-area", "theme-artwork", "folder-design-system"])
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
@@ -1973,4 +2016,258 @@ test("read part slides, documents and diagrams give that part of the design syst
   await assert.rejects(run(tool, { verb: "read", part: "diagrams" }), {
     name: "ToolArgumentError",
   });
+});
+
+// DG-611: a design system in a Personal or team folder.
+const FOLDER = "17171717-1717-4717-8717-171717171717";
+const PACKAGE_REVISION = "18181818-1818-4818-8818-181818181818";
+const RETRY_KEY = "19191919-1919-4919-8919-191919191919";
+
+test("DG-611: draft with newPackage and folderId starts the design system in that folder", async () => {
+  const { tool, calls } = await facadeOf();
+  const newPackage = { name: "harbour", label: "Harbour" };
+  await run(tool, { verb: "draft", newPackage, folderId: FOLDER });
+  assert.deepEqual(calls, [
+    [
+      "createDesignDraft",
+      {
+        actor: ACTOR,
+        input: { newPackage, folderId: FOLDER },
+        requestId: "req-1",
+      },
+    ],
+  ]);
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(validate({ verb: "draft", newPackage, folderId: FOLDER }), true);
+  assert.equal(
+    validate({ verb: "draft", newPackage, folderId: "not-an-id" }),
+    false,
+  );
+});
+
+test("DG-611: publish calls the publish route's service with the retry key and answers the publication", async () => {
+  const { tool, calls } = await facadeOf();
+  const spec = tool.facade.verbs.publish;
+  assert.equal(spec.hint, "write");
+  assert.equal(spec.retry, "service");
+  assert.equal(tool.writeFor({ verb: "publish" }), true);
+  assert.equal(tool.costFor({ verb: "publish" }), 5);
+  const answer = await run(tool, {
+    verb: "publish",
+    packageId: PACKAGE,
+    submittedRevisionId: PACKAGE_REVISION,
+    expectedPublicationId: null,
+    summary: "First version",
+    idempotencyKey: RETRY_KEY,
+  });
+  assert.deepEqual(calls, [
+    [
+      "publishFolderSystem",
+      {
+        actor: ACTOR,
+        systemId: PACKAGE,
+        input: {
+          submittedRevisionId: PACKAGE_REVISION,
+          expectedPublicationId: null,
+          summary: "First version",
+        },
+        idempotencyKey: RETRY_KEY,
+        requestId: "req-1",
+      },
+    ],
+  ]);
+  assert.deepEqual(answer, {
+    verb: "publish",
+    publication: { id: PUBLICATION, documentId: PACKAGE },
+    etag: '"p-1"',
+  });
+  const output = compileInput(tool.outputSchema).validate;
+  assert.ok(output(answer));
+  // No summary is the route's empty summary.
+  const plain = await facadeOf();
+  await run(plain.tool, {
+    verb: "publish",
+    packageId: PACKAGE,
+    submittedRevisionId: PACKAGE_REVISION,
+    expectedPublicationId: PACKAGE_PUBLICATION,
+  });
+  assert.equal(plain.calls[0][1].input.summary, "");
+  assert.equal(
+    plain.calls[0][1].input.expectedPublicationId,
+    PACKAGE_PUBLICATION,
+  );
+  // The strict request model refuses before the service runs, as the route does.
+  const refused = await facadeOf();
+  await assert.rejects(
+    run(refused.tool, {
+      verb: "publish",
+      packageId: PACKAGE,
+      submittedRevisionId: PACKAGE_REVISION,
+      expectedPublicationId: null,
+      summary: "a\u0000b",
+    }),
+    { name: "StoreError", code: "invalid-input" },
+  );
+  assert.equal(refused.calls.length, 0);
+  const { validate } = compileInput(tool.inputSchema);
+  const publish = {
+    verb: "publish",
+    packageId: PACKAGE,
+    submittedRevisionId: PACKAGE_REVISION,
+    expectedPublicationId: null,
+  };
+  assert.equal(validate(publish), true);
+  for (const key of [
+    "packageId",
+    "submittedRevisionId",
+    "expectedPublicationId",
+  ]) {
+    const { [key]: _gone, ...without } = publish;
+    assert.equal(validate(without), false, key);
+  }
+  assert.equal(validate({ ...publish, folderId: FOLDER }), false);
+});
+
+test("DG-611: folder-get, folder-set and folder-clear call the folder routes' services", async () => {
+  const { tool, calls } = await facadeOf();
+  assert.equal(tool.facade.verbs["folder-get"].hint, "read");
+  assert.equal(tool.writeFor({ verb: "folder-get" }), false);
+  for (const verb of ["folder-set", "folder-clear"]) {
+    // A repeat leaves the same setting: an idempotent write, no retry key; never
+    // destructive (it removes a setting, not content).
+    assert.equal(tool.facade.verbs[verb].hint, "write", verb);
+    assert.equal(tool.facade.verbs[verb].idempotent, true, verb);
+    assert.equal(tool.writeFor({ verb }), true, verb);
+  }
+  assert.equal(tool.annotations.destructiveHint, false);
+  const output = compileInput(tool.outputSchema).validate;
+  const read = await run(tool, { verb: "folder-get", folderId: FOLDER });
+  assert.deepEqual(read, {
+    verb: "folder-get",
+    folderId: FOLDER,
+    own: null,
+    nearest: null,
+  });
+  const set = await run(tool, {
+    verb: "folder-set",
+    folderId: FOLDER,
+    packageId: PACKAGE,
+  });
+  assert.equal(set.own.packageId, PACKAGE);
+  const cleared = await run(tool, { verb: "folder-clear", folderId: FOLDER });
+  assert.equal(cleared.own, null);
+  assert.deepEqual(calls, [
+    ["getFolderDesignSystem", { actor: ACTOR, folderId: FOLDER }],
+    [
+      "setFolderDesignSystem",
+      {
+        actor: ACTOR,
+        folderId: FOLDER,
+        input: { packageId: PACKAGE },
+        requestId: "req-1",
+      },
+    ],
+    [
+      "clearFolderDesignSystem",
+      { actor: ACTOR, folderId: FOLDER, requestId: "req-1" },
+    ],
+  ]);
+  for (const [verb, result] of [
+    ["folder-get", read],
+    ["folder-set", set],
+    ["folder-clear", cleared],
+  ])
+    assert.ok(output({ ...result, verb }), verb);
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(validate({ verb: "folder-get", folderId: FOLDER }), true);
+  assert.equal(validate({ verb: "folder-get" }), false);
+  assert.equal(
+    validate({ verb: "folder-get", folderId: FOLDER, packageId: PACKAGE }),
+    false,
+  );
+  assert.equal(validate({ verb: "folder-set", folderId: FOLDER }), false);
+  assert.equal(
+    validate({ verb: "folder-set", folderId: FOLDER, packageId: PACKAGE }),
+    true,
+  );
+  assert.equal(
+    validate({ verb: "folder-clear", folderId: FOLDER, packageId: PACKAGE }),
+    false,
+  );
+  assert.equal(validate({ verb: "folder-clear", folderId: "nope" }), false);
+});
+
+test("DG-611-c (F-a2): folder-get passes include counts through; without it no include is sent", async () => {
+  const { tool, calls } = await facadeOf();
+  await run(tool, {
+    verb: "folder-get",
+    folderId: FOLDER,
+    include: ["counts"],
+  });
+  await run(tool, { verb: "folder-get", folderId: FOLDER });
+  assert.deepEqual(calls, [
+    [
+      "getFolderDesignSystem",
+      { actor: ACTOR, folderId: FOLDER, include: ["counts"] },
+    ],
+    ["getFolderDesignSystem", { actor: ACTOR, folderId: FOLDER }],
+  ]);
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(
+    validate({ verb: "folder-get", folderId: FOLDER, include: ["counts"] }),
+    true,
+  );
+  for (const include of [["usage"], ["counts", "counts"], "counts"])
+    assert.equal(
+      validate({ verb: "folder-get", folderId: FOLDER, include }),
+      false,
+      JSON.stringify(include),
+    );
+  // Only folder-get takes it.
+  assert.equal(
+    validate({ verb: "folder-clear", folderId: FOLDER, include: ["counts"] }),
+    false,
+  );
+  // The answer with counts still meets the output schema.
+  const output = compileInput(tool.outputSchema).validate;
+  assert.ok(
+    output({
+      verb: "folder-get",
+      folderId: FOLDER,
+      own: null,
+      nearest: null,
+      counts: { follow: 1, own: 0, complete: true },
+    }),
+  );
+});
+
+test("DG-611: without the publish or folder services the verbs are unavailable", async () => {
+  const { designFacade } = await facadeModule();
+  const fakes = adapters();
+  const {
+    getFolderDesignSystem: _g,
+    setFolderDesignSystem: _s,
+    clearFolderDesignSystem: _c,
+    ...writes
+  } = fakes.writes;
+  const { publishFolderSystem: _p, ...proposals } = fakes.proposals;
+  const bare = designFacade({
+    ...fakes,
+    writes,
+    proposals,
+    maxBodyBytes: 1,
+  });
+  for (const args of [
+    {
+      verb: "publish",
+      packageId: PACKAGE,
+      submittedRevisionId: PACKAGE_REVISION,
+      expectedPublicationId: null,
+    },
+    { verb: "folder-get", folderId: FOLDER },
+    { verb: "folder-set", folderId: FOLDER, packageId: PACKAGE },
+    { verb: "folder-clear", folderId: FOLDER },
+  ])
+    await assert.rejects(run(bare, args), { code: "unavailable" }, args.verb);
+  assert.equal(fakes.calls.length, 0);
 });

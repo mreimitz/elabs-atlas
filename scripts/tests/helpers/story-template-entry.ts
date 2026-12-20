@@ -4,3 +4,4 @@ export {
   packagedDesign,
   readPackageVersions,
 } from "../../../src/managed/design-properties";
+export { PropertiesPanelLoading } from "../../../src/managed/design-block-loading";

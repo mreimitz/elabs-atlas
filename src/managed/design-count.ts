@@ -66,3 +66,33 @@ export function rememberDesignCounts(data: {
     document: seenOf(data.documentDesigns),
   } satisfies Kept);
 }
+
+/**
+ * DG-611: how many cards the choice panel drew as the last read found them: official systems and
+ * the other readable ones. The panel's opening holds that many placeholder cards, so the window
+ * keeps its size when the read comes. Before any read: one of each.
+ */
+interface Cards {
+  official: number;
+  others: number;
+}
+const CARDS = "design-cards";
+const isCards = (value: unknown): value is Cards => {
+  const cards = value as Partial<Cards> | null;
+  return (
+    typeof cards === "object" &&
+    cards !== null &&
+    Number.isInteger(cards.official) &&
+    Number.isInteger(cards.others) &&
+    (cards.official as number) >= 0 &&
+    (cards.others as number) >= 0
+  );
+};
+
+export function lastChoiceCards(): Cards {
+  return readAccountValue(CARDS, isCards, { official: 1, others: 1 });
+}
+
+export function rememberChoiceCards(cards: Cards): void {
+  writeAccountValue(CARDS, cards);
+}

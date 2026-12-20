@@ -1280,6 +1280,14 @@ body:has([data-feedback-overlay]) [data-sonner-toaster] {
   z-index: 40;
 }
 
+/* DG-611: a design choice in the Properties window says what changed in a toast with Undo, while
+   the window stays open. A modal window turns pointer events off on the page and the toast
+   inherited that, so Undo could not be clicked; it takes clicks again, and the window stays open
+   on them (document-properties-dialog.tsx). */
+body:has([data-slot="document-properties"]) [data-sonner-toast] {
+  pointer-events: auto;
+}
+
 /* DG-549: a content root whose theme draws the body through its own font files (the root's
    `--atlas-typeface-body`, a private name, src/spec/theme-typefaces.mjs) puts that font before
    the one it inherits; a file that does not load falls through to it. Only content roots carry the

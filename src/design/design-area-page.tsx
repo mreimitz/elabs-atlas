@@ -40,10 +40,12 @@ import {
 import { NewDraftDialog } from "./new-draft-dialog";
 import { NewDocumentDesignDialog } from "./new-document-design-dialog";
 import { NewStoryDesignDialog } from "./new-story-design-dialog";
+import { NewSystemDialog } from "./new-system-dialog";
 import { NewThemeDialog } from "./new-theme-dialog";
 import type {
   DesignDefaults,
   DesignSystem,
+  DesignHealthItem,
   DesignSystemSummary,
 } from "../managed/guards";
 import {
@@ -158,6 +160,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
   const [systems, setSystems] = useState<{
     state: "loading" | "error" | "ready";
     list: readonly DesignSystemSummary[];
+    health?: readonly DesignHealthItem[];
   }>({ state: "loading", list: [] });
   const [systemsAttempt, setSystemsAttempt] = useState(0);
   useEffect(() => {
@@ -167,7 +170,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       .then(
         (next) => {
           if (!controller.signal.aborted)
-            setSystems({ state: "ready", list: next.systems });
+            setSystems({
+              state: "ready",
+              list: next.systems,
+              health: next.health,
+            });
         },
         () => {
           if (!controller.signal.aborted)
@@ -221,6 +228,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
     };
   }, [remember]);
   // DG-603: "Edit" on a system's overview starts the existing draft of its package's theme.
+  const [startingSystem, setStartingSystem] = useState(false);
+  const startNewSystem = useCallback(() => {
+    remember();
+    setStartingSystem(true);
+  }, [remember]);
   const [editing, setEditing] = useState<DesignSystem | null>(null);
   const editSystem = useCallback(
     (system: DesignSystem) => {
@@ -282,14 +294,13 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       ),
       systems: systems.list,
       systemsState: systems.state,
+      systemsHealth: systems.health,
       retrySystems: () => {
         setSystems({ state: "loading", list: [] });
         setSystemsAttempt((value) => value + 1);
       },
       loadSystem,
-      ...(shown.data.changes?.themes
-        ? { startNewSystem: startNew.themes, editSystem }
-        : {}),
+      ...(shown.data.changes?.themes ? { startNewSystem, editSystem } : {}),
       proposals,
       proposalsFailed,
       retryProposals: () => setProposalsAttempt((value) => value + 1),
@@ -302,6 +313,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       createDraft,
       draftable,
       startNew,
+      startNewSystem,
       proposals,
       proposalsFailed,
       systems,
@@ -406,6 +418,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
             setDrafting(null);
             setEditing(null);
           }}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+        <NewSystemDialog
+          open={startingSystem}
+          onClose={() => setStartingSystem(false)}
           onCloseAutoFocus={onCloseAutoFocus}
         />
         <NewThemeDialog

@@ -109,6 +109,9 @@ export const IDEMPOTENT_RESULTS = Object.freeze({
   // DG-567: a keyed combine of a stale whiteboard proposal keeps the new
   // proposal and the stale one it replaced.
   "proposal.combine": idBinding(["proposalId", "previousProposalId"]),
+  // DG-611: a keyed publish of a design system in a folder keeps the proposal it submitted
+  // (review-services.mjs `publishFolderSystem`); its approval keeps a `publication.approve` one.
+  "design-system.publish": validateSubmitBinding,
 });
 function idempotencyIdentity({ tenantId, actorId, operation, key }) {
   [tenantId, actorId, key].forEach(requireUuid);

@@ -22,6 +22,7 @@ import { heldDirectoryTokenRepositories } from "./held-directory-tokens.mjs";
 import { commentRepositories } from "./comments.mjs";
 import { presentationTemplateRepositories } from "./story-templates.mjs";
 import { designRecordRepositories } from "./design-records.mjs";
+import { folderDesignSystemRepositories } from "./folder-design-systems.mjs";
 import { searchTextRepositories } from "./search-text.mjs";
 import { projectRepositories } from "./projects.mjs";
 import { feedbackRepositories } from "./feedback.mjs";
@@ -68,6 +69,7 @@ export function attachRepositories(tx) {
     commentRepositories(tx),
     presentationTemplateRepositories(tx),
     designRecordRepositories(tx),
+    folderDesignSystemRepositories(tx),
     searchTextRepositories(tx),
     projectRepositories(tx),
     feedbackRepositories(tx),

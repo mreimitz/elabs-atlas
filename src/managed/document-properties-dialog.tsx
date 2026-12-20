@@ -24,6 +24,9 @@ import {
   useMoreBelow,
 } from "../home/more-below";
 import { focusFileMenu } from "../io/document-controls";
+import { DesignChoicePanel } from "./design-choice-panel";
+import { DESIGN_PROPERTIES_LABELS } from "./design-properties-labels";
+import { DesignNoticeSlot } from "./design-notice-slot";
 import { PropertiesPanelLoading } from "./design-block-loading";
 import { DocumentFieldsPanel } from "./document-fields-panel";
 import { findPlaceholders } from "./document-placeholders";
@@ -93,7 +96,11 @@ function useBodyMoreBelow() {
 const BODY_CLEARS_FADE = "scroll-pb-4";
 
 /** The hosted document on show, or null. */
-function useShownDocument(): { id: string; kind: string } | null {
+function useShownDocument(): {
+  id: string;
+  kind: string;
+  folderId: string;
+} | null {
   const read = () => managedDocumentStore.get().shown?.document ?? null;
   return useSyncExternalStore(managedDocumentStore.subscribe, read, read);
 }
@@ -145,6 +152,8 @@ export function DocumentPropertiesDialog({
   const isDocument = shown?.kind === "doc";
   const isDiagram = shown?.kind === "diagram";
   // Whether the window lists fields is settled when it opens: filling the last one in keeps them.
+  // Where a conflict notice is drawn: above the design cards (DG-611).
+  const [notice, setNotice] = useState<HTMLElement | null>(null);
   const [opened, setOpened] = useState({ open: false, fields: false });
   if (opened.open !== open)
     setOpened({ open, fields: findPlaceholders(text).length > 0 });
@@ -187,6 +196,15 @@ export function DocumentPropertiesDialog({
         ref={windowRef}
         onPointerDownCapture={keptTop.keep}
         onKeyDownCapture={keptTop.keep}
+        // A design choice's toast (Undo) is outside the window: a click on it keeps the window open.
+        onInteractOutside={(event) => {
+          const target = event.target;
+          if (
+            target instanceof Element &&
+            target.closest("[data-sonner-toaster]")
+          )
+            event.preventDefault();
+        }}
         title={PROPERTIES_LABELS.title}
         description={
           isDiagram
@@ -233,47 +251,76 @@ export function DocumentPropertiesDialog({
           focusFileMenu();
         }}
       >
-        <Suspense
-          fallback={
-            panelKind ? (
-              <PropertiesPanelLoading
-                kind={panelKind}
+        <div
+          data-slot="design-notice"
+          ref={setNotice}
+          className="empty:hidden"
+        />
+        {storyId || isDocument || isDiagram ? (
+          <DesignChoicePanel
+            text={text}
+            designKey={storyId ? "template" : isDocument ? "design" : "theme"}
+            folderId={shown?.folderId ?? ""}
+            canWrite={editing && !readOnly}
+            reason={
+              storyId || isDocument
+                ? readOnly
+                  ? DESIGN_PROPERTIES_LABELS.readOnly(
+                      storyId ? "story" : "document",
+                    )
+                  : DESIGN_PROPERTIES_LABELS.notEditing
+                : null
+            }
+            onChange={onChange}
+          />
+        ) : null}
+        <DesignNoticeSlot.Provider value={notice}>
+          <Suspense
+            fallback={
+              panelKind ? (
+                <PropertiesPanelLoading
+                  kind={panelKind}
+                  text={text}
+                  readOnly={readOnly}
+                  editing={editing}
+                  hideChoice
+                />
+              ) : null
+            }
+          >
+            {storyId ? (
+              <StoryTemplatePanel
+                documentId={storyId}
                 text={text}
+                onChange={onChange}
+                readOnly={!canFill}
+                mayEdit={!readOnly}
+                loadDesigns={loadDesigns}
+                hideChoice
+              />
+            ) : null}
+            {isDocument ? (
+              <DocumentDesignPanel
+                text={text}
+                onChange={onChange}
                 readOnly={readOnly}
                 editing={editing}
+                load={loadDesigns}
+                hideChoice
               />
-            ) : null
-          }
-        >
-          {storyId ? (
-            <StoryTemplatePanel
-              documentId={storyId}
-              text={text}
-              onChange={onChange}
-              readOnly={!canFill}
-              mayEdit={!readOnly}
-              loadDesigns={loadDesigns}
-            />
-          ) : null}
-          {isDocument ? (
-            <DocumentDesignPanel
-              text={text}
-              onChange={onChange}
-              readOnly={readOnly}
-              editing={editing}
-              load={loadDesigns}
-            />
-          ) : null}
-          {isDiagram ? (
-            <DiagramThemePanel
-              text={text}
-              onChange={onChange}
-              readOnly={readOnly}
-              editing={editing}
-              load={loadDesigns}
-            />
-          ) : null}
-        </Suspense>
+            ) : null}
+            {isDiagram ? (
+              <DiagramThemePanel
+                text={text}
+                onChange={onChange}
+                readOnly={readOnly}
+                editing={editing}
+                load={loadDesigns}
+                hideChoice
+              />
+            ) : null}
+          </Suspense>
+        </DesignNoticeSlot.Provider>
         {/* Its own wait: the slide editor it brings is large, and the Design above needs none of it. */}
         {storyId ? (
           <Suspense

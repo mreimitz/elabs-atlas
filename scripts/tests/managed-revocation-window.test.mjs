@@ -1430,6 +1430,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-388 file import: the draft, its pictures and their Media filing in one
     // transaction that gates with c.authenticate(tx) before any repository call.
     "file-import-services.mjs": 1,
+    // DG-611: set and clear a folder's design system.
+    "folder-design-system-services.mjs": 2,
     // DG-388 file import jobs: the start (lookup, purge, cap, create), the
     // status read's expiry of an ended lease, and the job's own lease renewal
     // and outcome; each gates with c.authenticate(tx, actor) as the person

@@ -827,6 +827,8 @@ export interface TableGridProps {
   readonly personName?: PersonName;
   /** A person just picked in a cell: the name is known at once, before any reload. */
   readonly onPersonPicked?: (person: TablePerson) => void;
+  /** DG-585: adds a typed word to a choice column and sets the cell; given only to someone who may change the table. */
+  readonly addChoice?: (column: TableColumn, word: string, rowId: string) => void;
   /** Opens a row (Space on it, or the open icon in its first cell); readers too. */
   readonly onOpenRow?: (rowId: string) => void;
   /**
@@ -974,6 +976,7 @@ export function TableGrid({
   groupTotals,
   personName,
   onPersonPicked,
+  addChoice,
   onOpenRow,
   onToggleInternal,
   columnCard,
@@ -1309,6 +1312,7 @@ export function TableGrid({
           rows={rows}
           editing={editing}
           onDone={closePicker}
+          addChoice={addChoice}
         />
       ) : null}
     </div>
@@ -1322,8 +1326,10 @@ function PickerFor({
   rows,
   editing,
   onDone,
+  addChoice,
 }: {
   readonly at: PickerAt;
+  readonly addChoice?: (column: TableColumn, word: string, rowId: string) => void;
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
   readonly editing: ReturnType<typeof useTableEditing>;
@@ -1341,6 +1347,11 @@ function PickerFor({
       anchor={at.cell}
       search={column.type === "person" ? editing.searchPeople : undefined}
       onDone={(outcome) => onDone(at, outcome)}
+      onAddChoice={
+        addChoice && column.type !== "person"
+          ? (word) => addChoice(column, word, at.rowId)
+          : undefined
+      }
     />
   );
 }

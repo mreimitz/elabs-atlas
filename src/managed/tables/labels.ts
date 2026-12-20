@@ -347,3 +347,10 @@ export const moreRowsLabel = (count: number) =>
   count === 1
     ? "And 1 more row"
     : `And ${count.toLocaleString("en")} more rows`;
+
+/** DG-585: the choice picker's "Add" entry and the save it makes. */
+export const CHOICE_ADD_LABELS = Object.freeze({
+  add: "Add",
+  summary: (word: string, column: string) =>
+    `Choice “${word}” added to ${column}`,
+} as const);

@@ -45,6 +45,7 @@ import { TableRowList } from "./table-row-list";
 import { TableRowPanel } from "./table-row-panel";
 import { useColumnCard } from "./table-column-card";
 import { useInternalToggle } from "./table-column-internal";
+import { useAddChoice } from "./table-choice-add";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
@@ -410,6 +411,8 @@ function TableReady({
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
     me: me?.id ?? null,
   });
+  // DG-585: the choice picker's "Add" (a definition change, then the cell through the grid's write).
+  const addChoice = useAddChoice(tableId, canEdit, tableEditing.pickCell);
   // Everyone a person picker's search finds is named from then on: in cells and as the author of
   // a change in the opened row (the same people route; no other name source).
   const editing = {
@@ -501,6 +504,7 @@ function TableReady({
             editing={editing}
             personName={personName}
             onPersonPicked={onPersonPicked}
+            addChoice={addChoice}
             loading={status === "loading"}
             hasMore={cursor !== null}
             loadingMore={status === "more"}

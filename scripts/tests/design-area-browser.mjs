@@ -870,6 +870,13 @@ const sectionHash = (section) =>
     : section === "artwork"
       ? `#m/design/${SYSTEM_ID}/artwork`
       : listHash(section);
+// DG-619: the design area's content column is no longer a <main> (DG-328), and a document's
+// settings are sections in one column rather than one list (dl).
+const DOCUMENT_SETTINGS =
+  "[data-surface=document-design-editor] div:has(> [data-section=family])";
+const STORY_HEADING =
+  "[data-surface=story-design-editor] [data-canvas-heading] h2";
+
 const entryHash = (section, name) =>
   `${listHash(section, isMember(section, name) ? SYSTEM_ID : "unfiled")}/${byName(section, name).id}`;
 
@@ -946,7 +953,7 @@ const LANDINGS = {
       [
         "heading",
         "[data-skeleton-heading]",
-        "main h2.text-subtitle",
+        STORY_HEADING,
         ["x", "y", "height"],
         0,
         "desktop",
@@ -973,7 +980,12 @@ const LANDINGS = {
     editor: "[data-surface=document-design-editor]",
     probes: [
       ...RAIL_PROBES,
-      ["settings", "[data-skeleton-first]", "main dl", ["x", "y", "width"]],
+      [
+        "settings",
+        "[data-skeleton-first]",
+        DOCUMENT_SETTINGS,
+        ["x", "y", "width"],
+      ],
       ...[0, 1].map((index) => [
         `page ${index + 1}`,
         "[data-skeleton-page]",
@@ -2107,8 +2119,8 @@ try {
             const settingsGrowth =
               settingsBefore && phone
                 ? Math.abs(
-                    (await held.page.locator("main dl").boundingBox()).height -
-                      settingsBefore.height,
+                    (await held.page.locator(DOCUMENT_SETTINGS).boundingBox())
+                      .height - settingsBefore.height,
                   )
                 : 0;
             for (const [
@@ -2591,7 +2603,7 @@ try {
         await ready(held.page);
         await held.page.locator("[data-page-preview]").waitFor();
         assert.equal(
-          await edge(held.page.locator("main dl")),
+          await edge(held.page.locator(DOCUMENT_SETTINGS)),
           await edge(held.page.locator("[data-page-preview]")),
           `landed at ${width}`,
         );
@@ -2603,7 +2615,10 @@ try {
         hash: entryHash("documents", "whitepaper"),
       });
       await page.locator("[data-page-preview]").waitFor();
-      assert.ok((await page.locator("main dl").boundingBox()).width <= 448);
+      // DG-619: the column's measure is the editor's (md:max-w-lg), 32rem.
+      assert.ok(
+        (await page.locator(DOCUMENT_SETTINGS).boundingBox()).width <= 512,
+      );
       assert.deepEqual(errors, []);
       await close();
     },
@@ -2700,7 +2715,7 @@ try {
           .locator("[data-canvas-pane] > div")
           .boundingBox();
         const heading = await held.page
-          .locator("main h2.text-subtitle")
+          .locator(STORY_HEADING)
           .first()
           .boundingBox();
         const row = await held.page

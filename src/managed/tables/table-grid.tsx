@@ -1875,8 +1875,9 @@ export function TableGrid({
           : shown;
       }),
     [
+      // The person's own column order: the open icon follows the column drawn first.
+      shownList,
       columns,
-      hidden,
       group,
       headings,
       canEdit,

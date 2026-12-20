@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T07:15:52Z"
+timestamp: "2026-12-20T07:24:58Z"
 status: "active"
 ---
 
@@ -89,6 +89,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-620-the-audience-window-draws](DG-620-the-audience-window-draws/item.md) — The audience window draws a board scene without the board's zoom controls · `planned`
 * [DG-623-design-system-layout-document-usage](DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `planned`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
+* [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
 ## Completed Roadmap Items

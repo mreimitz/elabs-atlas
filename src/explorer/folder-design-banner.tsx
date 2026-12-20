@@ -2,8 +2,8 @@
  * DG-611: the folder's design system banner in the Explorer (RS-50 prototype "scope-folder"). A
  * folder that has a design system, its own or from a parent, shows its swatches, name and one
  * chip. A folder owner may change or clear the setting; the server still decides, and its
- * message is shown on a refusal. The count of assets that follow it is not in any read the
- * client has, so the count sentence is left out (see `bannerCounts`).
+ * message is shown on a refusal. The banner alone asks for the counts of assets that follow it
+ * (`?include=counts`); a folder whose chosen system is in the Trash says so once.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -24,6 +24,7 @@ import {
   bannerCounts,
   canManageDesignSystem,
   folderBanner,
+  ownChoiceTrashed,
   searchSystems,
 } from "../managed/folder-design-model";
 import type {
@@ -54,7 +55,7 @@ export function useFolderDesign(folderId: string) {
     const controller = new AbortController();
     const client = managedClient();
     Promise.all([
-      client.getFolderDesignSystem(folderId, controller.signal),
+      client.getFolderDesignSystem(folderId, controller.signal, true),
       client.getDesignSystems(controller.signal),
     ]).then(
       ([design, list]) => {
@@ -105,7 +106,29 @@ export function FolderDesignBanner({
       toast.error(refusal(error));
     }
   };
-  if (design === null || (!banner && !manage)) return null;
+  const trashed = ownChoiceTrashed(design);
+  if (design === null || (!banner && !manage && !trashed)) return null;
+  if (!banner && trashed)
+    return (
+      <div
+        className="flex items-center gap-2"
+        data-slot="folder-design-banner"
+        data-folder-design-trashed=""
+      >
+        <Text variant="caption" tone="muted">
+          {L.banner.trashed}
+        </Text>
+        {manage ? (
+          <IconButton
+            label={L.banner.clearTrashed}
+            icon={<X />}
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => void clear()}
+          />
+        ) : null}
+      </div>
+    );
   if (!banner)
     return (
       <div className="flex items-center gap-2" data-slot="folder-design-banner">
@@ -125,7 +148,7 @@ export function FolderDesignBanner({
         />
       </div>
     );
-  const counts = bannerCounts(null);
+  const counts = bannerCounts(design.counts ?? null);
   return (
     <div
       data-slot="folder-design-banner"
@@ -157,6 +180,11 @@ export function FolderDesignBanner({
           {banner.waiting ? L.banner.waiting : L.banner.uses}
           {counts ? ` ${counts}` : ""}
         </Text>
+        {trashed ? (
+          <Text variant="caption" tone="muted" data-folder-design-trashed="">
+            {L.banner.trashed}
+          </Text>
+        ) : null}
       </div>
       {manage ? (
         <div className="flex items-center gap-1">
@@ -167,9 +195,9 @@ export function FolderDesignBanner({
             size="icon-sm"
             onClick={() => setChoosing(true)}
           />
-          {banner.inherited ? null : (
+          {banner.inherited && !trashed ? null : (
             <IconButton
-              label={L.banner.clear}
+              label={trashed ? L.banner.clearTrashed : L.banner.clear}
               icon={<X />}
               variant="ghost"
               size="icon-sm"

@@ -50,6 +50,55 @@ test("the count sentence appears only when the counts are known", () => {
   );
 });
 
+test("DG-611-d: an unfinished count read says at least, never a total", () => {
+  assert.equal(
+    model.bannerCounts({ follow: 3, own: 1, complete: false }),
+    "At least 3 of 4 assets follow it; at least 1 keep their own choice.",
+  );
+  assert.equal(
+    model.bannerCounts({ follow: 3, own: 1, complete: true }),
+    "3 of 4 assets follow it; 1 keep their own choice.",
+  );
+});
+
+test("DG-611-d: a trashed own choice is told once, without a name", () => {
+  const trashed = {
+    folderId: F1,
+    own: { packageId: null, setBy: A, setAt: "x", trashed: true },
+    nearest: null,
+  };
+  assert.equal(model.ownChoiceTrashed(trashed), true);
+  assert.equal(model.ownChoiceTrashed(state(A, F1, false)), false);
+  assert.equal(
+    model.folderBanner(trashed, () => null),
+    null,
+  );
+  assert.match(model.FOLDER_DESIGN_LABELS.banner.trashed, /in the Trash/);
+});
+
+test("DG-611-d: list rows show a chip only for inherited or chosen designs", () => {
+  const nameOf = (id) => (id === A ? "Acme" : null);
+  assert.equal(
+    model.folderRowChip({ packageId: A, inherited: true }, nameOf),
+    "Acme · from parent",
+  );
+  assert.equal(
+    model.folderRowChip({ packageId: A, inherited: false }, nameOf),
+    null,
+  );
+  assert.equal(
+    model.folderRowChip({ packageId: F1, inherited: true }, nameOf),
+    null,
+  );
+  assert.equal(model.folderRowChip(null, nameOf), null);
+  assert.equal(
+    model.documentRowChip({ name: "Acme", chosen: true }),
+    "Acme · chosen",
+  );
+  assert.equal(model.documentRowChip({ name: "Acme", chosen: false }), null);
+  assert.equal(model.documentRowChip({ name: null, chosen: true }), null);
+});
+
 test("a subfolder names its inherited system, an own one is left alone", () => {
   assert.equal(
     model.subfolderLabel("Acme", state(A, F1, true)),

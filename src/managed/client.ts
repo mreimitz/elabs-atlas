@@ -1491,14 +1491,29 @@ export interface ManagedClient {
   createDesignDraft(
     input:
       | { sourcePublicationId: string; title?: string }
-      | { sourcePublicationId: string; asNew: { name: string; label: string } }
-      | { packageId: string; asNew?: { name: string; label: string } }
+      | {
+          packageId: string;
+          asNew?: { name: string; label: string };
+          /** DG-611-d: with `asNew`, the copy of a design system lands in this folder. */
+          folderId?: string;
+        }
       | { newTheme: { name: string; label: string } }
       | {
           newStoryDesign: { name: string; label: string };
           packageDraftId?: string;
         }
-      | { newPackage: { name: string; label: string }; folderId?: string }
+      | {
+          newPackage: { name: string; label: string };
+          folderId?: string;
+          /** DG-611-d: an official design system the new one starts from and follows. */
+          basedOn?: string;
+        }
+      | {
+          sourcePublicationId: string;
+          asNew: { name: string; label: string };
+          /** DG-611-d: copy a design system into this folder. */
+          folderId?: string;
+        }
       | {
           newDocumentDesign: {
             name: string;
@@ -1586,6 +1601,8 @@ export interface ManagedClient {
   getFolderDesignSystem(
     folderId: string,
     signal?: AbortSignal,
+    /** DG-611-d: also ask for the counts of assets that follow or keep their own choice. */
+    withCounts?: boolean,
   ): Promise<FolderDesignSystem>;
   /** DG-611: `PUT` the design system (a design-package document ID) a folder names; owners only. */
   setFolderDesignSystem(
@@ -2379,6 +2396,7 @@ function designDraftBody(
     return {
       newPackage: named(input.newPackage),
       ...(input.folderId ? { folderId: id(input.folderId) } : {}),
+      ...(input.basedOn ? { basedOn: id(input.basedOn) } : {}),
     };
   if ("newDocumentDesign" in input) {
     const { family } = input.newDocumentDesign;
@@ -2391,7 +2409,14 @@ function designDraftBody(
     };
   }
   const asNew =
-    "asNew" in input && input.asNew ? { asNew: named(input.asNew) } : {};
+    "asNew" in input && input.asNew
+      ? {
+          asNew: named(input.asNew),
+          ...("folderId" in input && input.folderId
+            ? { folderId: id(input.folderId) }
+            : {}),
+        }
+      : {};
   if ("packageId" in input) return { packageId: id(input.packageId), ...asNew };
   return {
     sourcePublicationId: id(input.sourcePublicationId),
@@ -3601,9 +3626,11 @@ export function createManagedClient(
         parseDesignSystem,
         signal,
       ),
-    getFolderDesignSystem: async (folderId, signal) =>
+    getFolderDesignSystem: async (folderId, signal, withCounts) =>
       get(
-        `${V1}/folders/${id(folderId)}/design-system`,
+        withCounts
+          ? `${V1}/folders/${id(folderId)}/design-system?include=counts`
+          : `${V1}/folders/${id(folderId)}/design-system`,
         parseFolderDesignSystem,
         signal,
       ),

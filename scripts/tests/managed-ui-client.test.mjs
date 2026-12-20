@@ -1434,3 +1434,41 @@ test("DG-611: the folder design-system parser accepts the contract body and refu
     }),
   );
 });
+
+test("DG-611-d: the folder design-system read asks for counts only when told to", async () => {
+  const fid = uuid(11);
+  const body = { folderId: fid, own: null, nearest: null };
+  const plain = `GET /api/v1/folders/${fid}/design-system`;
+  const { fetcher, calls } = scriptedFetch({
+    [plain]: () => respond(200, body),
+    [`${plain}?include=counts`]: () =>
+      respond(200, { ...body, counts: { follow: 1, own: 0, complete: true } }),
+  });
+  const client = createManagedClient(fetcher);
+  assert.equal((await client.getFolderDesignSystem(fid)).counts, undefined);
+  assert.deepEqual(
+    (await client.getFolderDesignSystem(fid, undefined, true)).counts,
+    { follow: 1, own: 0, complete: true },
+  );
+  assert.deepEqual(
+    calls.map((call) => call.key.includes("include=counts")),
+    [false, true],
+  );
+});
+
+test("DG-611-d: Start from sends basedOn for an official system and folderId for a copy", async () => {
+  const { fetcher, calls } = scriptedFetch({
+    "POST /api/v1/design-drafts": () => respond(500, errorBody("internal")),
+  });
+  const client = createManagedClient(fetcher);
+  const named = { name: "acme", label: "Acme" };
+  const send = (input) => client.createDesignDraft(input).catch(() => null);
+  await send({ newPackage: named, folderId: uuid(1), basedOn: uuid(2) });
+  await send({ newPackage: named, folderId: uuid(1) });
+  await send({ packageId: uuid(3), asNew: named, folderId: uuid(1) });
+  const bodies = calls.map((call) => JSON.parse(call.body));
+  assert.equal(bodies[0].basedOn, uuid(2));
+  assert.equal("basedOn" in bodies[1], false);
+  assert.equal(bodies[2].folderId, uuid(1));
+  assert.equal(bodies[2].packageId, uuid(3));
+});

@@ -25,6 +25,12 @@ export const FOLDER_DESIGN_LABELS = {
     uses: "New work in this folder and its subfolders uses it.",
     counts: (follow: number, total: number, own: number) =>
       `${follow} of ${total} assets follow it; ${own} keep their own choice.`,
+    /** The read stopped early: the figures are a floor, never a total. */
+    countsPartial: (follow: number, total: number, own: number) =>
+      `At least ${follow} of ${total} assets follow it; at least ${own} keep their own choice.`,
+    trashed:
+      "The design system chosen for this folder is in the Trash. New work follows the next folder up, or the workspace default. Restoring it brings the choice back.",
+    clearTrashed: "Clear the choice of the design system in the Trash",
     change: "Change design system",
     choose: "Choose design system",
     waiting: "Waiting for its first version",
@@ -105,18 +111,45 @@ export function folderBanner(
 }
 
 /**
- * The count sentence, only when all three counts are known; otherwise null (nothing is
- * invented: the design-systems list read carries a usage total, not a split by choice).
+ * The count sentence, only when the folder read carried counts; otherwise null. When the read
+ * stopped early (`complete` false) the sentence says "At least" instead of claiming a total.
  */
 export function bannerCounts(
-  counts: { follow: number; own: number } | null,
+  counts: { follow: number; own: number; complete?: boolean } | null,
 ): string | null {
   if (!counts) return null;
-  return FOLDER_DESIGN_LABELS.banner.counts(
-    counts.follow,
-    counts.follow + counts.own,
-    counts.own,
-  );
+  const say =
+    counts.complete === false
+      ? FOLDER_DESIGN_LABELS.banner.countsPartial
+      : FOLDER_DESIGN_LABELS.banner.counts;
+  return say(counts.follow, counts.follow + counts.own, counts.own);
+}
+
+/** True when the folder's own choice names a design system that is in the Trash. */
+export function ownChoiceTrashed(state: FolderDesignSystem | null): boolean {
+  return state?.own?.trashed === true;
+}
+
+/**
+ * The chip a folder or document row shows from its list item's `design`, or null for none.
+ * A subfolder that inherits shows "<name> · from parent"; an asset with its own choice shows
+ * "<name> · chosen". An asset that follows shows nothing (its folder says so once).
+ */
+export function folderRowChip(
+  design: { packageId: string | null; inherited: boolean } | null | undefined,
+  nameOf: (packageId: string) => string | null,
+): string | null {
+  if (!design?.packageId || !design.inherited) return null;
+  const name = nameOf(design.packageId);
+  return name ? FOLDER_DESIGN_LABELS.banner.fromParent(name) : null;
+}
+
+export function documentRowChip(
+  design: { name: string | null; chosen: boolean } | null | undefined,
+): string | null {
+  return design?.chosen && design.name
+    ? FOLDER_DESIGN_LABELS.card.chosen(design.name)
+    : null;
 }
 
 /** A subfolder row's name when its design system is inherited rather than its own. */

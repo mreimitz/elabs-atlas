@@ -3,6 +3,7 @@ import { TransportError } from "./transport.mjs";
 import { CursorError } from "../cursors.mjs";
 import { PRINCIPAL_SEARCH, principalQuery } from "../principal-search.mjs";
 import { folderBlockedMessage } from "../folder-trash.mjs";
+import { FOLDER_DESIGN_INCLUDES } from "../folder-design-system-services.mjs";
 import {
   conflict,
   idempotencyError,
@@ -411,15 +412,28 @@ const renameFolder = protectedWrite(
 );
 
 /**
+ * DG-611-c (F-a2): `?include=counts`, the one extra a folder design-system read takes (at most
+ * once); anything else is 400.
+ */
+const folderDesignInclude = (value) => {
+  const list = value.split(",");
+  if (list.length !== 1 || !FOLDER_DESIGN_INCLUDES.includes(list[0]))
+    throw invalid();
+  return list;
+};
+
+/**
  * DG-611: GET /api/v1/folders/{folderId}/design-system, a folder's own design-system
- * setting and the nearest one above it, for a reader of the folder (else 404).
+ * setting and the nearest one above it, for a reader of the folder (else 404). DG-611-c
+ * (F-a2): its counts only with `?include=counts`.
  */
 const getFolderDesignSystem = protectedRead(
-  { services: ["writes"] },
-  async ({ actor, params, writes }) => ({
+  { services: ["writes"], query: { include: folderDesignInclude } },
+  async ({ actor, params, query, writes }) => ({
     body: await writes.getFolderDesignSystem({
       actor,
       folderId: params.folderId,
+      ...(query.include === undefined ? {} : { include: query.include }),
     }),
   }),
 );

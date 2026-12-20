@@ -2195,6 +2195,46 @@ test("DG-611: folder-get, folder-set and folder-clear call the folder routes' se
   assert.equal(validate({ verb: "folder-clear", folderId: "nope" }), false);
 });
 
+test("DG-611-c (F-a2): folder-get passes include counts through; without it no include is sent", async () => {
+  const { tool, calls } = await facadeOf();
+  await run(tool, { verb: "folder-get", folderId: FOLDER, include: ["counts"] });
+  await run(tool, { verb: "folder-get", folderId: FOLDER });
+  assert.deepEqual(calls, [
+    [
+      "getFolderDesignSystem",
+      { actor: ACTOR, folderId: FOLDER, include: ["counts"] },
+    ],
+    ["getFolderDesignSystem", { actor: ACTOR, folderId: FOLDER }],
+  ]);
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(
+    validate({ verb: "folder-get", folderId: FOLDER, include: ["counts"] }),
+    true,
+  );
+  for (const include of [["usage"], ["counts", "counts"], "counts"])
+    assert.equal(
+      validate({ verb: "folder-get", folderId: FOLDER, include }),
+      false,
+      JSON.stringify(include),
+    );
+  // Only folder-get takes it.
+  assert.equal(
+    validate({ verb: "folder-clear", folderId: FOLDER, include: ["counts"] }),
+    false,
+  );
+  // The answer with counts still meets the output schema.
+  const output = compileInput(tool.outputSchema).validate;
+  assert.ok(
+    output({
+      verb: "folder-get",
+      folderId: FOLDER,
+      own: null,
+      nearest: null,
+      counts: { follow: 1, own: 0, complete: true },
+    }),
+  );
+});
+
 test("DG-611: without the publish or folder services the verbs are unavailable", async () => {
   const { designFacade } = await facadeModule();
   const fakes = adapters();

@@ -3,7 +3,10 @@
 // that a list page costs the same batched reads whatever its size.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { folderCounts } from "../../server/managed/folder-design-system-services.mjs";
+import {
+  folderCounts,
+  wantsCounts,
+} from "../../server/managed/folder-design-system-services.mjs";
 import {
   documentDesigns,
   folderDesigns,
@@ -107,6 +110,36 @@ test("DG-611-c (a): folder counts stop at MAX_USAGE_CHECKS and say they are part
     own: 0,
     complete: false,
   });
+});
+
+test("DG-611-c (F-a2): at the 500 cap the counts take one subtree statement and ceil(500 / 50) text reads", async () => {
+  const rows = Array.from({ length: MAX_USAGE_CHECKS + 1 }, (_, n) => ({
+    documentId: id(n + 1),
+    kind: "doc",
+    revisionId: id(20_000 + n),
+    text: n % 2 ? FOLLOWS : CHOOSES,
+  }));
+  const { tx, count, calls } = countWorld(rows);
+  const counts = await folderCounts(tx, id(99), async () => true);
+  assert.deepEqual(counts, { follow: 250, own: 250, complete: false });
+  assert.equal(count("folderDesignSystems.subtreeContent"), 1);
+  assert.equal(
+    count("designRecords.revisionTexts"),
+    Math.ceil(MAX_USAGE_CHECKS / 50),
+  );
+  assert.equal(calls.length, 1 + Math.ceil(MAX_USAGE_CHECKS / 50));
+});
+
+test("DG-611-c (F-a2): a folder design-system read counts only when include asks for counts", () => {
+  assert.equal(wantsCounts(undefined), false);
+  assert.equal(wantsCounts([]), false);
+  assert.equal(wantsCounts(["counts"]), true);
+  for (const include of [["usage"], ["counts", "counts"], "counts", null])
+    assert.throws(
+      () => wantsCounts(include),
+      (error) => error?.code === "invalid-input",
+      JSON.stringify(include),
+    );
 });
 
 test("DG-611-c (b): a design system's usage counts the readable assets that chose it", async () => {

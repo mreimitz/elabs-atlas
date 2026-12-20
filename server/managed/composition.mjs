@@ -530,8 +530,13 @@ export function domainWriteAdapter({
     return folderDesignSystems;
   };
   return Object.freeze({
-    getFolderDesignSystem: async ({ actor, folderId }) =>
-      designSystems().get({ actor, folderId }),
+    // DG-611-c (F-a2): `include` (["counts"]) adds the folder's counts.
+    getFolderDesignSystem: async ({ actor, folderId, include }) =>
+      designSystems().get({
+        actor,
+        folderId,
+        ...(include === undefined ? {} : { include }),
+      }),
     setFolderDesignSystem: async ({ actor, folderId, input, requestId }) =>
       designSystems().set({ actor, folderId, input, requestId }),
     clearFolderDesignSystem: async ({ actor, folderId, requestId }) =>

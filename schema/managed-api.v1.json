@@ -8112,6 +8112,16 @@
               "minLength": 1,
               "format": "uuid"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "DG-611-c (F-a2): counts adds counts to the answer (the readable stories, documents and diagrams in the folder and below that follow it or name their own design). Without it counts is absent. Any other value is 400.",
+            "schema": {
+              "type": "string",
+              "enum": ["counts"]
+            }
           }
         ],
         "responses": {
@@ -37446,7 +37456,7 @@
           },
           "counts": {
             "type": "object",
-            "description": "DG-611-c: of the stories, documents and diagrams in this folder and every folder below it, the ones the caller may read, counted under the same readability rule as a design system's usage.total (publication.read on the current publication, else document.read on the draft): follow, those that name no design of their own (they take the nearest folder's design system), and own, those that name their own design. At most 500 assets are checked; complete is false when the counts stopped short (more assets, or the read budget ran out).",
+            "description": "DG-611-c: of the stories, documents and diagrams in this folder and every folder below it, the ones the caller may read, counted under the same readability rule as a design system's usage.total (publication.read on the current publication, else document.read on the draft): follow, those that name no design of their own (they take the nearest folder's design system), and own, those that name their own design. At most 500 assets are checked; complete is false when the counts stopped short (more assets, or the read budget ran out). Present only on GET with include=counts (MCP design folder-get with include [\"counts\"]); absent on a plain GET and on the PUT and DELETE answers (DG-611-c F-a2: the counts walk the folder's content, so only a caller that shows them asks for them).",
             "properties": {
               "follow": {
                 "type": "integer",
@@ -37464,7 +37474,7 @@
             "additionalProperties": false
           }
         },
-        "required": ["folderId", "own", "nearest", "counts"],
+        "required": ["folderId", "own", "nearest"],
         "additionalProperties": false
       },
       "SetFolderDesignSystem": {

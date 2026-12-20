@@ -35,6 +35,13 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     });
   const get = (who, folderId) =>
     writes.getFolderDesignSystem({ actor: who.actor, folderId });
+  // DG-611-c (F-a2): the counts only on request.
+  const getCounts = (who, folderId) =>
+    writes.getFolderDesignSystem({
+      actor: who.actor,
+      folderId,
+      include: ["counts"],
+    });
   const refused = async (promise, code) =>
     assert.rejects(promise, (error) => {
       assert.equal(error?.code, code, String(error));
@@ -1080,19 +1087,61 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       await doc("Follows", "");
       await doc("Follows too", "design: follow\n");
       await doc("Chooses", "design: whitepaper\n");
-      const shown = await get(w.owner, counted.id);
+      const shown = await getCounts(w.owner, counted.id);
       assert.deepEqual(shown.counts, { follow: 2, own: 1, complete: true });
       // Brand's counts reach the folder below it too.
-      const brand = await get(w.owner, w.brand.id);
+      const brand = await getCounts(w.owner, w.brand.id);
       assert.ok(brand.counts.follow >= 2 && brand.counts.own >= 1);
       // A reader of the folder reads none of these unpublished drafts: none counted.
       const rhea = await w.employee("Rhea");
       await w.grant(w.brand, rhea, "reader");
-      assert.deepEqual((await get(rhea, counted.id)).counts, {
+      assert.deepEqual((await getCounts(rhea, counted.id)).counts, {
         follow: 0,
         own: 0,
         complete: true,
       });
+    },
+  );
+
+  // DG-611-c (F-a2, supervisor Q3): the counts walk the folder's content, so only a read that
+  // asks for them (?include=counts) answers them.
+  await t.test(
+    "DG-611-c: folder counts are opt-in: absent on a plain read and on set and clear, present with include=counts",
+    async () => {
+      const plain = await get(w.owner, w.brand.id);
+      assert.equal(Object.hasOwn(plain, "counts"), false);
+      const asked = await getCounts(w.owner, w.brand.id);
+      assert.equal(typeof asked.counts?.complete, "boolean");
+      const optIn = await w.store.transaction(
+        (tx) =>
+          tx.folders.create({
+            audit: {
+              actorId: w.owner.actor.id,
+              action: "folder-design-systems.fixture",
+              requestId: randomUUID(),
+            },
+            parentId: w.brand.id,
+            name: "Opt in",
+            ownerIds: [w.owner.actor.id],
+          }),
+        { policyMutation: true },
+      );
+      const setAnswer = await set(w.owner, optIn.id, { packageId });
+      assert.equal(Object.hasOwn(setAnswer, "counts"), false);
+      const clearAnswer = await clear(w.owner, optIn.id);
+      assert.equal(Object.hasOwn(clearAnswer, "counts"), false);
+      // Over HTTP: the query parameter, and nothing else, asks for them.
+      const path = `/api/v1/folders/${w.brand.id}/design-system`;
+      const bare = await w.get(w.owner, path);
+      assert.equal(bare.status, 200, bare.body);
+      assert.equal(Object.hasOwn(bare.json, "counts"), false);
+      const counted = await w.get(w.owner, `${path}?include=counts`);
+      assert.equal(counted.status, 200, counted.body);
+      assert.deepEqual(counted.json.counts, asked.counts);
+      for (const bad of ["usage", "counts,counts"]) {
+        const refused = await w.get(w.owner, `${path}?include=${bad}`);
+        assert.equal(refused.status, 400, `${bad}: ${refused.body}`);
+      }
     },
   );
 });

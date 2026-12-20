@@ -1355,7 +1355,8 @@ test("DG-574: a chart of a document is not published, moved, trashed or copied o
 });
 
 test("DG-611-c: the guards accept folder counts, chosen usage and list item designs, and refuse malformed ones", () => {
-  // Folder counts: required by the contract, optional to the guard (an older server).
+  // Folder counts: optional to the contract since DG-611-c F-a2 (only GET with
+  // ?include=counts answers them) and to the guard.
   const counted = {
     folderId: uuid(),
     own: null,
@@ -1365,7 +1366,8 @@ test("DG-611-c: the guards accept folder counts, chosen usage and list item desi
   assert.equal(managedValidator("FolderDesignSystem")(counted), true);
   assert.deepEqual(guards.parseFolderDesignSystem(counted), counted);
   const { counts: _counts, ...uncounted } = counted;
-  assert.equal(managedValidator("FolderDesignSystem")(uncounted), false);
+  assert.equal(managedValidator("FolderDesignSystem")(uncounted), true);
+  assert.deepEqual(guards.parseFolderDesignSystem(uncounted), uncounted);
   assert.throws(() =>
     guards.parseFolderDesignSystem({
       ...counted,
@@ -1415,7 +1417,7 @@ test("DG-611: the folder design-system parser accepts the contract body and refu
     folderId: uuid(),
     own: { packageId: uuid(), setBy: uuid(), setAt: "2026-12-19T12:00:00Z" },
     nearest: { packageId: uuid(), folderId: uuid(), inherited: true },
-    // DG-611-c: the folder's counts are part of the contract body.
+    // DG-611-c: the folder's counts, in the body of a GET with ?include=counts.
     counts: { follow: 2, own: 1, complete: true },
   };
   assert.equal(managedValidator("FolderDesignSystem")(body), true);

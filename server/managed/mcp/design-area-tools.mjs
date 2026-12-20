@@ -55,6 +55,7 @@ import { ToolArgumentError } from "./errors.mjs";
 import { facade } from "./facades.mjs";
 import { contractField, paging, uuid, UUID_PATTERN } from "./schemas.mjs";
 import { BASE_SYSTEM as DESIGN_SYSTEM_BASE } from "../design-systems.mjs";
+import { FOLDER_DESIGN_INCLUDES } from "../folder-design-system-services.mjs";
 
 /**
  * DG-335 design facade (docs/managed-mcp.md, Facade convention): the Design area of DG-320 and
@@ -277,6 +278,15 @@ const BASED_ON = contractField("CreateDesignDraft", "basedOn", {
   description:
     "DG-611-c: with newPackage and folderId, an official design system (a package in the Design area) the new one starts from; its theme extends that system's theme. Without folderId invalid-request; an unknown package or one you may not read not-found; a package outside the Design area invalid-request.",
 });
+/** DG-611-c (F-a2): folder-get's extras, as GET /api/v1/folders/{folderId}/design-system?include=. */
+const FOLDER_INCLUDE = {
+  type: "array",
+  maxItems: FOLDER_DESIGN_INCLUDES.length,
+  uniqueItems: true,
+  items: { type: "string", enum: [...FOLDER_DESIGN_INCLUDES] },
+  description:
+    'DG-611-c: for folder-get, ["counts"] adds counts {follow, own, complete} to the answer; without it counts is absent.',
+};
 /** DG-611: a folder's design-system state, as the folder routes answer it. */
 const FOLDER_DESIGN_SYSTEM_OUTPUT = {
   type: "object",
@@ -284,10 +294,11 @@ const FOLDER_DESIGN_SYSTEM_OUTPUT = {
     folderId: { type: "string" },
     own: { type: ["object", "null"] },
     nearest: { type: ["object", "null"] },
-    // DG-611-c: what in the folder follows it and what names its own design.
+    // DG-611-c: what in the folder follows it and what names its own design (folder-get with
+    // include ["counts"] only).
     counts: { type: "object" },
   },
-  required: ["folderId", "own", "nearest", "counts"],
+  required: ["folderId", "own", "nearest"],
 };
 const TEXT = {
   type: "string",
@@ -785,11 +796,11 @@ export function designFacade({
     name: "design",
     whenNot: "applying a design to a document; use story or document_write.",
     result:
-      "`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems}` (no documentId), with part colours, type, artwork, logos, slides, documents or diagrams `{verb, id, label, version, <part>}`; `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`; `publish`: `{verb, publication, etag, idempotencyKey}`; `folder-get`, `folder-set`, `folder-clear`: `{verb, folderId, own, nearest}`",
+      "`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems}` (no documentId), with part colours, type, artwork, logos, slides, documents or diagrams `{verb, id, label, version, <part>}`; `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`; `publish`: `{verb, publication, etag, idempotencyKey}`; `folder-get`, `folder-set`, `folder-clear`: `{verb, folderId, own, nearest}`, folder-get with include `[\"counts\"]` also `counts`",
     operation:
       "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDesignPreview`, `getDesignDraftPreview`, `setDesignSamples`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `uploadThemeFont`, `saveRevision`, `putDesignTransferFile`, `getDesignTransferFile`, `getDesignSystems`, `getDesignSystem`, `publishFolderDesignSystem`, `getFolderDesignSystem`, `setFolderDesignSystem`, `clearFolderDesignSystem`",
     arguments:
-      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `packageId`, `asNew`, `packageDraftId`, `newTheme`, `newStoryDesign`, `newDocumentDesign`, `newPackage`, `basedOn`, `proposalId`, `documentId`, `part`, `expectedRevision`, `text`, `dryRun`, `name`, `slug`, `data` with `mediaType`, `kind`, `family`, `font`, `weight`, `style`, `source`, `licence`, `summary`, `files`, `uploadId`, `bundle`, `scheme`, `format`, `documentIds`, `folderId`, `submittedRevisionId`, `expectedPublicationId`",
+      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `packageId`, `asNew`, `packageDraftId`, `newTheme`, `newStoryDesign`, `newDocumentDesign`, `newPackage`, `basedOn`, `proposalId`, `documentId`, `part`, `expectedRevision`, `text`, `dryRun`, `name`, `slug`, `data` with `mediaType`, `kind`, `family`, `font`, `weight`, `style`, `source`, `licence`, `summary`, `files`, `uploadId`, `bundle`, `scheme`, `format`, `documentIds`, `folderId`, `include`, `submittedRevisionId`, `expectedPublicationId`",
     title: "Design area",
     group: "documents",
     summary:
@@ -1882,8 +1893,8 @@ export function designFacade({
       "folder-get": {
         hint: "read",
         summary:
-          "DG-611: a folder's design-system setting, for whoever may read the folder (else not-found): {folderId, own (the folder's own setting {packageId, setBy, setAt}, or null), nearest (the setting its content follows {packageId, folderId, inherited}: its own, else the nearest folder above with one whose design system is published and not in the Trash; null when none)}; packageId is null where you may not read that design system, folderId where you may not read that folder. DG-611-c: counts {follow, own, complete}: of the stories, documents and diagrams in the folder and below that you may read (as a design system's usage counts them), follow those naming no design of their own, own those naming one; complete is false when counting stopped at 500 or the read budget.",
-        properties: { folderId: FOLDER_ID },
+          "DG-611: a folder's design-system setting, for whoever may read the folder (else not-found): {folderId, own (the folder's own setting {packageId, setBy, setAt}, or null), nearest (the setting its content follows {packageId, folderId, inherited}: its own, else the nearest folder above with one whose design system is published and not in the Trash; null when none)}; packageId is null where you may not read that design system, folderId where you may not read that folder. DG-611-c: with include [\"counts\"] also counts {follow, own, complete}: of the stories, documents and diagrams in the folder and below that you may read (as a design system's usage counts them), follow those naming no design of their own, own those naming one; complete is false when counting stopped at 500 or the read budget. Without include there is no counts.",
+        properties: { folderId: FOLDER_ID, include: FOLDER_INCLUDE },
         required: ["folderId"],
         example: { folderId: SAMPLE_FOLDER },
         errors: READ_ERRORS,
@@ -1893,6 +1904,7 @@ export function designFacade({
           offered(writes.getFolderDesignSystem)({
             actor,
             folderId: args.folderId,
+            ...(args.include !== undefined ? { include: args.include } : {}),
           }),
       },
       // DG-611: as PUT /api/v1/folders/{folderId}/design-system.

@@ -49,17 +49,40 @@ const requireUuid = (value) => {
   return value.toLowerCase();
 };
 
-/** The SetFolderDesignSystem body: exactly `{ packageId }`. */
 /**
- * DG-611-c: `counts` of FolderDesignSystem. Of the content (FOLDER_COUNT_KINDS) in folder
- * `folderId` and every folder below it, the documents `reads` admits, the rule a design
- * system's `usage.total` counts by (design-impact.mjs `followerReader`: the current
- * publication's `publication.read`, else the head's `document.read`): `follow`, those that
- * name no design of their own (they resolve through the nearest folder), and `own`, those that
- * do. The text read is the publication's when there is one, else the head's, as for usage. At
- * most `MAX_USAGE_CHECKS` documents are read and decided; past that, or past the read budget,
- * the counts are partial and `complete` is false. One subtree statement, then one text read
- * per `COUNT_TEXT_SLICE` documents.
+ * DG-611-c (F-a2, supervisor Q3): what a read of a folder's design system adds on request. The
+ * GET route's `?include=counts` and the MCP tool's `include: ["counts"]` both arrive here.
+ */
+export const FOLDER_DESIGN_INCLUDES = Object.freeze(["counts"]);
+
+/**
+ * DG-611-c (F-a2): the `include` of a folder design-system read, checked: undefined (nothing
+ * extra), or a list of distinct FOLDER_DESIGN_INCLUDES. Anything else is `invalid-input`.
+ * Answers whether the counts were asked for.
+ */
+export function wantsCounts(include) {
+  if (include === undefined) return false;
+  if (
+    !Array.isArray(include) ||
+    include.length > FOLDER_DESIGN_INCLUDES.length ||
+    new Set(include).size !== include.length ||
+    !include.every((key) => FOLDER_DESIGN_INCLUDES.includes(key))
+  )
+    throw new StoreError("invalid-input");
+  return include.includes("counts");
+}
+
+/**
+ * DG-611-c: `counts` of FolderDesignSystem, only when the read asks for it (`wantsCounts`).
+ * Of the content (FOLDER_COUNT_KINDS) in folder `folderId` and every folder below it, the
+ * documents `reads` admits, the rule a design system's `usage.total` counts by
+ * (design-impact.mjs `followerReader`: the current publication's `publication.read`, else the
+ * head's `document.read`): `follow`, those that name no design of their own (they resolve
+ * through the nearest folder), and `own`, those that do. The text read is the publication's
+ * when there is one, else the head's, as for usage. At most `MAX_USAGE_CHECKS` documents are
+ * read and decided; past that, or past the read budget, the counts are partial and `complete`
+ * is false. One subtree statement, then one text read per `COUNT_TEXT_SLICE` documents (at the
+ * cap, ceil(500 / 50) = 10).
  */
 export async function folderCounts(tx, folderId, reads) {
   const out = { follow: 0, own: 0, complete: true };
@@ -96,6 +119,7 @@ export async function folderCounts(tx, folderId, reads) {
   return out;
 }
 
+/** The SetFolderDesignSystem body: exactly `{ packageId }`. */
 export function setRequest(input) {
   if (
     !input ||
@@ -195,9 +219,11 @@ export function createFolderDesignSystemServices(config) {
    * The answer for folder `folderId` (FolderDesignSystem). DG-611 review (RS-50 output
    * 2026-12-19 §2: a reader of content that uses a design system reads the resolved design
    * only, not the system): a design system is named (`packageId`) only to whoever may read it,
-   * else null, in `own` and `nearest` alike. A package in the Trash is never named.
+   * else null, in `own` and `nearest` alike. A package in the Trash is never named. DG-611-c
+   * (F-a2): `counts` only when `withCounts` (a GET with `?include=counts`); set and clear
+   * answer without them.
    */
-  async function present(tx, actor, state, folderId) {
+  async function present(tx, actor, state, folderId, withCounts = false) {
     if (!tx.folderDesignSystems) throw new StoreError("unavailable");
     const readable = new Map();
     const shown = async (packageId) => {
@@ -244,17 +270,20 @@ export function createFolderDesignSystemServices(config) {
         ? { ...setting(own), packageId: await shown(own.packageId) }
         : null,
       nearest: from,
-      // DG-611-c: what in the folder follows it and what names its own design.
-      counts: await counts(tx, actor, state, folderId),
+      // DG-611-c: what in the folder follows it and what names its own design, on request.
+      ...(withCounts
+        ? { counts: await counts(tx, actor, state, folderId) }
+        : {}),
     };
   }
 
   return {
-    async get({ actor, folderId }) {
+    async get({ actor, folderId, include }) {
       requireUuid(folderId);
+      const withCounts = wantsCounts(include);
       return store.read(async (tx) => {
         const { state } = await reader(tx, actor, folderId);
-        return present(tx, actor, state, folderId);
+        return present(tx, actor, state, folderId, withCounts);
       });
     },
     async set({ actor, folderId, input, requestId }) {

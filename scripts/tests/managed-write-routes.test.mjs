@@ -2169,6 +2169,29 @@ test("DG-611 folder design system: GET reads, PUT and DELETE need CSRF and refus
   });
   assert.equal(state.csrfChecks, csrfChecks);
 
+  // DG-611-c (F-a2): ?include=counts reaches the service as include; any other value is 400
+  // before it.
+  const withCounts = await call(port, `${path}?include=counts`, {
+    headers: { Cookie: cookie() },
+  });
+  assert.equal(withCounts.status, 200, withCounts.body);
+  assert.deepEqual(state.calls.at(-1), {
+    name: "getFolderDesignSystem",
+    actor,
+    folderId: id,
+    include: ["counts"],
+  });
+  const reached = state.calls.length;
+  for (const bad of ["usage", "counts,counts", "counts,usage"])
+    assertError(
+      await call(port, `${path}?include=${bad}`, {
+        headers: { Cookie: cookie() },
+      }),
+      400,
+      "invalid-request",
+    );
+  assert.equal(state.calls.length, reached, "no bad include reached the service");
+
   // PUT: the body as sent, an audit request ID, 200 with the state.
   const set = await put();
   assert.equal(set.status, 200, set.body);

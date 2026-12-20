@@ -1225,7 +1225,11 @@ test("the impact of a draft: the counts its proposal's report would give, nothin
       })
     ).followers,
   );
-  assert.ok(alone.follows > 0, JSON.stringify(alone));
+  // Everything here that draws the theme follows it through the package,
+  // which holds theme 1.4.0; a proposal of the theme alone moves none of it,
+  // so all four followers stay (DG-547: a package member is released with its
+  // package).
+  assert.deepEqual(alone, { follows: 0, stays: 4, pinned: 0, complete: true });
   const loneAnswer = await read(lone.id);
   validateManagedModel("DesignDraftImpact", loneAnswer);
   assert.deepEqual(loneAnswer, {

@@ -498,18 +498,63 @@ test("a picked person is stored by id and named to the page at once", async () =
   }
 });
 
+/** Where a cell is drawn: the test page lays nothing out, so a scroll's effect is set by hand. */
+function placeAt(cell, top) {
+  cell.getBoundingClientRect = () =>
+    /** @type {DOMRect} */ ({
+      top,
+      left: 40,
+      right: 140,
+      bottom: top + 32,
+      width: 100,
+      height: 32,
+      x: 40,
+      y: top,
+    });
+}
+
 test("the grid body scrolling under an open picker closes it without a change, and focus goes back to the cell", async () => {
   const g = await mountGrid({ canEdit: true });
   try {
     const cell = g.cellFor("status");
+    placeAt(cell, 400);
     await press(cell, "b");
     assert.ok(combobox());
-    // Scroll does not bubble: the grid listens in the capture phase, as for its body's scroller.
+    // The body scrolls: the cell moves up. Scroll does not bubble: the grid listens in the
+    // capture phase, as for its body's scroller.
+    placeAt(cell, 300);
     await act(async () => cell.dispatchEvent(new window.Event("scroll")));
     await settle();
     assert.equal(combobox(), null, "the picker closed");
     assert.deepEqual(g.picks, [], "nothing was written");
     assert.equal(document.activeElement, cell);
+  } finally {
+    await g.unmount();
+  }
+});
+
+test("a scroll that leaves the cell where it was keeps the picker open (the late event of the scroll that brought the cell into view)", async () => {
+  const g = await mountGrid({ canEdit: true });
+  try {
+    const cell = g.cellFor("owner");
+    // A click on a cell half out of view scrolls it in at once; the browser sends that scroll's
+    // event on the next frame, after Enter has opened the picker over the cell's new place.
+    placeAt(cell, 360);
+    await press(cell, "Enter");
+    assert.ok(combobox(), "Enter opens the picker");
+    await act(async () => cell.dispatchEvent(new window.Event("scroll")));
+    await settle();
+    assert.ok(combobox(), "the picker stays open: its cell did not move");
+    // A later scroll that does move the cell still closes it.
+    placeAt(cell, 200);
+    await act(async () => cell.dispatchEvent(new window.Event("scroll")));
+    await settle();
+    assert.equal(
+      combobox(),
+      null,
+      "a scroll that moves the cell closes the picker",
+    );
+    assert.deepEqual(g.picks, [], "nothing was written");
   } finally {
     await g.unmount();
   }

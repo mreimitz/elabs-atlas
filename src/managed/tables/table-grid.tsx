@@ -962,7 +962,10 @@ export function TableGrid({
   };
   // The grid body scrolls under an open picker: the picker closes without a change (its cell may
   // leave the page), and focus goes back to the cell if it is still drawn. The picker's own list
-  // is in a portal, outside this wrapper, so its scrolling never closes it.
+  // is in a portal, outside this wrapper, so its scrolling never closes it. Only a scroll that
+  // moves the cell closes it: the browser sends a scroll event on the next frame, so the scroll
+  // that brought the cell into view just before the picker opened (a click on a cell half out of
+  // view, then Enter) arrives after the picker is open and must not close it.
   const closeRef = useRef(closePicker);
   closeRef.current = closePicker;
   // The row or column left the page under an open picker (a reload, a filter, another change), or
@@ -978,7 +981,15 @@ export function TableGrid({
   useEffect(() => {
     const box = wrapper.current;
     if (!picker || !box) return;
-    const onScroll = () =>
+    const start = picker.cell.getBoundingClientRect();
+    const onScroll = () => {
+      const now = picker.cell.getBoundingClientRect();
+      const moved =
+        !picker.cell.isConnected ||
+        Math.abs(now.top - start.top) > 0.5 ||
+        Math.abs(now.left - start.left) > 0.5;
+      if (!moved) return;
+      box.removeEventListener("scroll", onScroll, { capture: true });
       closeRef.current(picker, {
         picked: false,
         value: null,
@@ -986,7 +997,8 @@ export function TableGrid({
         move: 0,
         refocus: true,
       });
-    box.addEventListener("scroll", onScroll, { capture: true, once: true });
+    };
+    box.addEventListener("scroll", onScroll, { capture: true });
     return () => box.removeEventListener("scroll", onScroll, { capture: true });
   }, [picker]);
 

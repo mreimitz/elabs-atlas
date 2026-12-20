@@ -10,6 +10,7 @@
   * **Lead call, where a restore goes**: a cell's or row's restore goes back to "before this change" (the change's sequence number minus one); the change that created the row offers none.
   * **Lead call, the panel**: the opened row is not modal (the grid stays usable beside it); Escape closes it only from inside it (in the grid, Escape leaves a cell's editor); closing it puts the focus back on the row's cell.
   * **Lead call, authors**: a change's author is named from the names the page knows (person cells, the person picker's search, the signed-in person); "Someone" only for a person none of those can name. No new server field and no contract change.
+  * **Fix, a late scroll closed the cell picker**: the grid closed an open picker on any scroll in its body. The browser sends a scroll event on the next frame, so the scroll that brought a half-hidden cell into view just before Enter closed the picker as it opened (walk W7 red once the grid body scrolled within the page). The picker now closes only when a scroll moves its cell; `table-pickers` proves it (34/35 without the fix).
   * **Gap, editing in the opened row**: values are not editable inside the opened row yet, so the milestone "The opened row slides over the grid" stays unticked until that slice.
 
 * **Lead call, picker order and highlight (round 1)**: "Clear" ends the list and the first entry is highlighted, back on the first entry at every keystroke, as the prototype's picker does; the lead's criteria draft (P2) had "Clear" first and is superseded.

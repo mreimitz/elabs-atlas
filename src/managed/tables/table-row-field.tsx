@@ -99,19 +99,24 @@ function TextField({
   const [draft, setDraft] = useState(stored);
   const [shown, setShown] = useState(stored);
   const focused = useRef(false);
+  // The text this field last wrote, until the stored value changes: leaving the field after Enter
+  // wrote it is no second write while that write is on its way back.
+  const sent = useRef<string | null>(null);
   // The stored value changed (a write came back, someone else changed it, another row opened):
   // the field follows it unless the person is typing in it.
   if (stored !== shown) {
     setShown(stored);
+    sent.current = null;
     if (!focused.current) setDraft(stored);
   }
   const write = () => {
-    if (draft === stored) return;
+    if (draft === stored || draft === sent.current) return;
     const parsed = parseCellText(column, draft, "typed");
     editing.setCell(rowId, column.key, parsed);
     // The field shows what was written, as the grid will (20.12.2026 is 2026-12-20, 1e3 is
     // 1000), so it is not left marked changed while the focus stays in it.
-    setDraft(cellText(parsed));
+    sent.current = cellText(parsed);
+    setDraft(sent.current);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {

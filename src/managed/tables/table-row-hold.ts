@@ -17,6 +17,7 @@ import type { ApiCondition, TableColumn } from "./table-client";
 import {
   arrangeRows,
   compareWithin,
+  FILTER_ME,
   rowMatchesFind,
   type ViewState,
 } from "./table-view-state";
@@ -126,12 +127,39 @@ export function conditionHolds(
   }
 }
 
-/** Whether the row's cells hold every condition (all must hold, as the rows API asks them). */
-export function rowMatchesConditions(
-  cells: RowCells,
+/**
+ * The view's conditions as the browser judges them. "@me" in a person condition (is, is-not)
+ * stands for the person reading, as the rows API resolves it (server/managed/table-rows.mjs
+ * `resolveFilterMe`): it becomes the signed-in person's id. With nobody signed in the API answers
+ * no rows, so this answers `null`: no row matches. "@me" anywhere else is plain text.
+ */
+export function judgedConditions(
   conditions: readonly ApiCondition[],
   columns: readonly TableColumn[],
+  me: string | null,
+): readonly ApiCondition[] | null {
+  const known = new Map(columns.map((c) => [c.key, c] as const));
+  const isMe = (c: ApiCondition) =>
+    c.value === FILTER_ME &&
+    (c.op === "is" || c.op === "is-not") &&
+    known.get(c.key)?.type === "person";
+  if (!conditions.some(isMe)) return conditions;
+  if (me === null) return null;
+  return conditions.map((c) =>
+    isMe(c) ? { ...c, value: me.toLowerCase() } : c,
+  );
+}
+
+/**
+ * Whether the row's cells hold every condition (all must hold, as the rows API asks them). `null`
+ * conditions (an "@me" with nobody signed in, `judgedConditions`) hold for no row.
+ */
+export function rowMatchesConditions(
+  cells: RowCells,
+  conditions: readonly ApiCondition[] | null,
+  columns: readonly TableColumn[],
 ): boolean {
+  if (conditions === null) return false;
   const known = new Map(columns.map((c) => [c.key, c] as const));
   return conditions.every((c) =>
     conditionHolds(known.get(c.key), c, cells[c.key]),
@@ -150,7 +178,7 @@ export interface Release {
 export function releaseOf<R extends HoldRow>(
   rows: readonly R[],
   held: HeldCells,
-  conditions: readonly ApiCondition[],
+  conditions: readonly ApiCondition[] | null,
   columns: readonly TableColumn[],
   find: string,
   textOf: (value: unknown) => string,

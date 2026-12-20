@@ -61,6 +61,7 @@ import { useInternalToggle } from "./table-column-internal";
 import { useAddChoice } from "./table-choice-add";
 import {
   arrangeWithHeld,
+  judgedConditions,
   KEEPS_HOLD,
   noteChanges,
   NO_HELD,
@@ -617,7 +618,11 @@ function TableReady({
       const gone = releaseOf(
         rows,
         hold.workedIn,
-        toApiFilter(look.filters, columns),
+        judgedConditions(
+          toApiFilter(look.filters, columns),
+          columns,
+          me?.id ?? null,
+        ),
         columns,
         "",
         cellText,
@@ -633,9 +638,15 @@ function TableReady({
     if (workedIn !== hold.workedIn && movedOut !== null) setMovedOut(null);
     setHold({ key: holdKey, rows, workedIn });
   }
+  // The view's conditions as this page judges the rows it holds: "@me" is the signed-in person.
   const conditions = useMemo(
-    () => toApiFilter(look.filters, columns),
-    [look.filters, columns],
+    () =>
+      judgedConditions(
+        toApiFilter(look.filters, columns),
+        columns,
+        me?.id ?? null,
+      ),
+    [look.filters, columns, me?.id],
   );
   const viewName = definition.views.find((v) => v.id === view)?.name ?? "";
   const holdNow = useRef({ workedIn, rows, look, conditions, find, viewName });

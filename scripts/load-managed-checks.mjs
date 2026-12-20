@@ -325,11 +325,22 @@ export function devLifecycle(line) {
   return null;
 }
 
+/** The port an origin names, with the scheme's default filled in; null when it is no URL. */
+function originPort(origin) {
+  try {
+    const url = new URL(origin);
+    return url.port || (url.protocol === "https:" ? "443" : "80");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Where the load test runs: `--ephemeral` starts its own throwaway server and database and
  * takes the origin from it, so it cannot also name one; otherwise `--origin` names a running
  * server. There is no default: the `pnpm dev` port is the server someone works in, and a run
- * writes into its database. Throws when neither or both are given.
+ * writes into its database. Throws when neither or both are given, and on an origin on port
+ * 6181, the owner's own server.
  */
 export function loadTarget({ ephemeral, origin, image = false }) {
   if (ephemeral && image)
@@ -343,6 +354,10 @@ export function loadTarget({ ephemeral, origin, image = false }) {
   if (!ephemeral && !image && origin === undefined)
     throw new Error(
       "name the server: --ephemeral (a throwaway server of its own), --image (a throwaway stack on the release-derived local image) or --origin http://localhost:<port> (a running server whose database the run writes into)",
+    );
+  if (origin !== undefined && originPort(origin) === "6181")
+    throw new Error(
+      "port 6181 is the owner's own server: a load run never writes into it. Use --ephemeral or --image",
     );
   if (image) return { ephemeral: false, image: true, origin: null };
   return ephemeral

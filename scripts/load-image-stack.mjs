@@ -105,6 +105,31 @@ export function imageRunNames(suffix = randomBytes(4).toString("hex")) {
   return { project, images: project };
 }
 
+/** The image tags a run builds: exactly these four, all under the run's own prefix. */
+export function runTags({ images }) {
+  if (!/^atlasload-[0-9a-f]{8}$/.test(images))
+    throw new Error(`not a load-run image prefix: ${images}`);
+  return [
+    `${images}:latest`,
+    `${images}-runtime:latest`,
+    `${images}-ops:latest`,
+    `${images}-secrets:latest`,
+  ];
+}
+
+/** The highest 1-minute load average a measurement starts at: above it, the timings mean little. */
+export const MAX_START_LOAD = 12;
+
+/**
+ * Why a measurement does not start at this load (`os.loadavg()[0]`), or null when it may:
+ * up to and including `max` it starts, above it it refuses.
+ */
+export function loadRefusal(load, max = MAX_START_LOAD) {
+  if (!Number.isFinite(load)) return null;
+  if (load <= max) return null;
+  return `Not started: the 1-minute load average is ${load.toFixed(1)}, above ${max}. Run it on a quiet machine.`;
+}
+
 /** The environment compose.yaml reads, for this run only. */
 export function stackEnv({ project, images, port }, base = process.env) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
@@ -177,9 +202,24 @@ export function freeLoopbackPort() {
   });
 }
 
-/** Runs `docker <args>`; resolves to stdout, rejects on a non-zero exit or the time limit. */
-function docker(args, { env = process.env, timeoutMs = 120_000, echo } = {}) {
+/** How long a stopped child gets to exit after SIGTERM before it is killed. */
+const CHILD_GRACE_MS = 30_000;
+
+/**
+ * Runs `docker <args>`; resolves to stdout, rejects on a non-zero exit, the time limit or an
+ * aborted `signal`. On the time limit or the abort the child gets SIGTERM, then SIGKILL after
+ * 30 s, and the promise settles only after the child's exit: a build or `up` that is told to
+ * stop has stopped (it creates nothing more) by the time the caller lists what to remove.
+ */
+export function docker(
+  args,
+  { env = process.env, timeoutMs = 120_000, echo, signal } = {},
+) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error(`docker ${args[0]} not started: the run is stopping`));
+      return;
+    }
     const child = spawn("docker", args, {
       cwd: root,
       env,
@@ -187,6 +227,8 @@ function docker(args, { env = process.env, timeoutMs = 120_000, echo } = {}) {
     });
     let out = "";
     let err = "";
+    let ended = null;
+    let killTimer = null;
     child.stdout.on("data", (chunk) => {
       out += chunk;
       if (echo) process.stderr.write(chunk);
@@ -196,19 +238,31 @@ function docker(args, { env = process.env, timeoutMs = 120_000, echo } = {}) {
       if (err.length > 20000) err = err.slice(-20000);
       if (echo) process.stderr.write(chunk);
     });
-    const timer = setTimeout(() => {
+    const end = (why) => {
+      if (ended) return;
+      ended = why;
       child.kill("SIGTERM");
-      reject(
-        new Error(`docker ${args[0]} took more than ${timeoutMs / 1000} s`),
-      );
-    }, timeoutMs);
-    child.once("error", (error) => {
+      killTimer = setTimeout(() => child.kill("SIGKILL"), CHILD_GRACE_MS);
+    };
+    const timer = setTimeout(
+      () => end(`docker ${args[0]} took more than ${timeoutMs / 1000} s`),
+      timeoutMs,
+    );
+    const onAbort = () => end(`docker ${args[0]} stopped: the run is stopping`);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const settle = () => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    child.once("error", (error) => {
+      settle();
       reject(error);
     });
     child.once("exit", (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve(out);
+      settle();
+      if (ended) reject(new Error(ended));
+      else if (code === 0) resolve(out);
       else
         reject(
           new Error(
@@ -222,8 +276,9 @@ function docker(args, { env = process.env, timeoutMs = 120_000, echo } = {}) {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Polls `/health/ready` until 200; resolves to the time it took from `since`. */
-async function readyAfter(origin, since, limitMs) {
+async function readyAfter(origin, since, limitMs, stopping = () => false) {
   while (performance.now() - since < limitMs) {
+    if (stopping()) throw new Error("the run is stopping");
     try {
       const response = await fetch(`${origin}/health/ready`, {
         signal: AbortSignal.timeout(5000),
@@ -243,28 +298,41 @@ async function readyAfter(origin, since, limitMs) {
 /**
  * Builds the images, starts the stack and waits until it is ready. Returns
  * `{ origin, names, port, timings, image, runtimeImage, restart, serverLog, stop }`.
- * `stop` is safe to call more than once and also after a failed start; it never throws.
- * The caller calls `stop` in `finally` (and on SIGINT/SIGTERM).
+ *
+ * `stop` is handed to `onStop` before the first Docker command, so an interrupt during the
+ * build or the start still cleans up. It is safe to call more than once (every call answers
+ * the same list of what was removed) and also after a failed start; it never throws. In order:
+ * it marks the run as stopping (no further build, inspect or `up` starts), stops the Docker
+ * command in flight and waits for it to exit (SIGTERM, SIGKILL after 30 s), and only then lists
+ * and removes what this run created. A build or `up` that kept running after the listing could
+ * otherwise tag images and create containers (with `restart: unless-stopped`) that nobody
+ * removes.
+ *
+ * `docker` (a runner with `docker`'s signature), `names` and `freePort` are for the unit tests.
  */
 export async function startImageStack({
   log = console.error,
   onStop = () => {},
+  docker: run = docker,
+  names = imageRunNames(),
+  freePort = freeLoopbackPort,
 } = {}) {
-  const names = imageRunNames();
-  const port = await freeLoopbackPort();
-  const env = stackEnv({ ...names, port });
   const compose = ["compose", "-f", "compose.yaml", "-p", names.project];
-  const origin = `http://localhost:${port}`;
-  const tags = [
-    `${names.images}:latest`,
-    `${names.images}-runtime:latest`,
-    `${names.images}-ops:latest`,
-    `${names.images}-secrets:latest`,
-  ];
-  let stopped = false;
-  const stop = async () => {
-    if (stopped) return [];
-    stopped = true;
+  const tags = runTags(names);
+  const halt = new AbortController();
+  let inFlight = null;
+  /** Starts one startup command, unless the run is stopping; `stop` waits for it. */
+  const step = (args, options = {}) => {
+    if (halt.signal.aborted)
+      return Promise.reject(new Error("stopped before the stack started"));
+    const running = run(args, { ...options, signal: halt.signal });
+    inFlight = running;
+    return running;
+  };
+  const removal = async () => {
+    halt.abort();
+    // The command in flight (a build or an `up`) has exited before anything is listed.
+    await Promise.resolve(inFlight).catch(() => {});
     const removed = [];
     const label = `label=com.docker.compose.project=${names.project}`;
     const attempt = async (what, fn) => {
@@ -278,7 +346,7 @@ export async function startImageStack({
       const mine = ownedResources(
         names.project,
         parseListing(
-          await docker([
+          await run([
             "ps",
             "-a",
             "--filter",
@@ -288,15 +356,14 @@ export async function startImageStack({
           ]),
         ),
       );
-      if (mine.length)
-        await docker(["rm", "-f", "-v", ...mine.map((c) => c.id)]);
+      if (mine.length) await run(["rm", "-f", "-v", ...mine.map((c) => c.id)]);
       removed.push(...mine.map((c) => `container ${c.name}`));
     });
     await attempt("networks", async () => {
       const mine = ownedResources(
         names.project,
         parseListing(
-          await docker([
+          await run([
             "network",
             "ls",
             "--filter",
@@ -306,8 +373,7 @@ export async function startImageStack({
           ]),
         ),
       );
-      if (mine.length)
-        await docker(["network", "rm", ...mine.map((n) => n.id)]);
+      if (mine.length) await run(["network", "rm", ...mine.map((n) => n.id)]);
       removed.push(...mine.map((n) => `network ${n.name}`));
     });
     await attempt("volumes", async () => {
@@ -315,7 +381,7 @@ export async function startImageStack({
       const mine = ownedResources(
         names.project,
         parseListing(
-          await docker([
+          await run([
             "volume",
             "ls",
             "--filter",
@@ -325,52 +391,64 @@ export async function startImageStack({
           ]),
         ),
       );
-      if (mine.length) await docker(["volume", "rm", ...mine.map((v) => v.id)]);
+      if (mine.length) await run(["volume", "rm", ...mine.map((v) => v.id)]);
       removed.push(...mine.map((v) => `volume ${v.name}`));
     });
     await attempt("image tags", async () => {
       // Untags this run's names only; layers shared with other images stay.
       for (const tag of tags)
-        await docker(["image", "rm", "--no-prune", tag]).then(
+        await run(["image", "rm", "--no-prune", tag]).then(
           () => removed.push(`image tag ${tag}`),
           () => {},
         );
     });
     return removed;
   };
-  // Hands the cleanup out before the first container exists, so an interrupt during the
-  // build or the start still removes what this run created.
+  let removing = null;
+  // One removal per run: a second call (the caller's `finally` after a failed start, or an
+  // interrupt) answers the first call's list instead of "nothing".
+  const stop = () => (removing ??= removal());
+  // Handed out before the first Docker command, so an interrupt during the build or the start
+  // still removes what this run created.
   onStop(stop);
 
   try {
+    const port = await freePort();
+    const env = stackEnv({ ...names, port });
+    const origin = `http://localhost:${port}`;
     log(
       `Building the release-derived local image as ${names.images} (layer cache allowed)...`,
     );
     const buildStart = performance.now();
-    await docker([...compose, "build", ...IMAGE_STACK_BUILDS], {
+    await step([...compose, "build", ...IMAGE_STACK_BUILDS], {
       env,
       timeoutMs: 45 * 60_000,
       echo: true,
     });
     const buildMs = Math.round(performance.now() - buildStart);
     const image = imageRecord(
-      JSON.parse(await docker(["image", "inspect", tags[0]])),
+      JSON.parse(await step(["image", "inspect", tags[0]])),
     );
     const runtimeImage = imageRecord(
-      JSON.parse(await docker(["image", "inspect", tags[1]])),
+      JSON.parse(await step(["image", "inspect", tags[1]])),
     );
     log(`Starting ${names.project} on ${origin} (empty volumes)...`);
     const upStart = performance.now();
-    await docker(
+    await step(
       [...compose, "up", "-d", "--no-build", ...IMAGE_STACK_SERVICES],
       {
         env,
         timeoutMs: 10 * 60_000,
       },
     );
-    const coldStartMs = await readyAfter(origin, upStart, 10 * 60_000);
+    const coldStartMs = await readyAfter(
+      origin,
+      upStart,
+      10 * 60_000,
+      () => halt.signal.aborted,
+    );
     const atlasId = (
-      await docker([...compose, "ps", "-q", "atlas"], { env })
+      await step([...compose, "ps", "-q", "atlas"], { env })
     ).trim();
     if (!/^[0-9a-f]{12,64}$/.test(atlasId))
       throw new Error("could not find the app container's id");
@@ -385,12 +463,17 @@ export async function startImageStack({
       /** Restarts the app container (this run's, by id); resolves to ms until ready again. */
       async restart() {
         const started = performance.now();
-        await docker(["restart", atlasId], { timeoutMs: 180_000 });
-        return readyAfter(origin, started, 5 * 60_000);
+        await step(["restart", atlasId], { timeoutMs: 180_000 });
+        return readyAfter(
+          origin,
+          started,
+          5 * 60_000,
+          () => halt.signal.aborted,
+        );
       },
       /** The app's log lines since `sinceIso` (the server writes one JSON line per request). */
       async serverLog(sinceIso) {
-        const out = await docker(["logs", "--since", sinceIso, atlasId], {
+        const out = await run(["logs", "--since", sinceIso, atlasId], {
           timeoutMs: 120_000,
         });
         return out.split("\n");

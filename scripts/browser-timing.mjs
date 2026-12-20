@@ -33,11 +33,10 @@ import {
   diagramOfSize,
   summarizeRounds,
 } from "./browser-timing-checks.mjs";
-import { startImageStack } from "./load-image-stack.mjs";
+import { loadRefusal, startImageStack } from "./load-image-stack.mjs";
 
 const USAGE =
   "usage: node scripts/browser-timing.mjs --image [--rounds 7] [--nodes 40] [--json <file>]";
-const MAX_LOAD = 12;
 
 function options(argv) {
   const { values } = parseArgs({
@@ -174,10 +173,9 @@ async function main() {
     return 2;
   }
   const startLoad = os.loadavg()[0];
-  if (startLoad > MAX_LOAD) {
-    console.error(
-      `Not started: the 1-minute load average is ${startLoad.toFixed(1)}, above ${MAX_LOAD}. Run it on a quiet machine.`,
-    );
+  const refusal = loadRefusal(startLoad);
+  if (refusal) {
+    console.error(refusal);
     return 2;
   }
   let stack = null;

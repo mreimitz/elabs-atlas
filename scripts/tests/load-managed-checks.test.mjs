@@ -468,6 +468,20 @@ test("the load test names its server: --ephemeral or --origin, never a default a
     /--image starts its own server/,
   );
   assert.throws(() => loadTarget({ image: false }), /--image/);
+  // The owner's own server is never a load target, however its origin is written.
+  for (const origin of [
+    "http://localhost:6181",
+    "http://127.0.0.1:6181/",
+    "http://localhost:6181/app",
+  ])
+    assert.throws(
+      () => loadTarget({ ephemeral: false, origin }),
+      /6181 is the owner's own server/,
+    );
+  assert.deepEqual(
+    loadTarget({ ephemeral: false, origin: "http://localhost:61810" }),
+    { ephemeral: false, origin: "http://localhost:61810" },
+  );
 });
 
 test("--inject-delay reads METHOD:/api/path-prefix:ms and refuses anything else", () => {

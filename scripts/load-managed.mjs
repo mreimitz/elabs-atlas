@@ -110,7 +110,11 @@ import {
   verdict,
   workloadRecord,
 } from "./load-managed-checks.mjs";
-import { startImageStack, startReport } from "./load-image-stack.mjs";
+import {
+  loadRefusal,
+  startImageStack,
+  startReport,
+} from "./load-image-stack.mjs";
 
 const USAGE =
   "usage: node scripts/load-managed.mjs (--ephemeral | --image | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--history-revisions 60] [--picture-kib 512] [--restarts 3] [--json <file>] [--keep] [--inject-delay METHOD:/api/path-prefix:ms]";
@@ -1603,6 +1607,12 @@ async function main() {
  * removed afterwards, also when the run fails or is interrupted (only what it created).
  */
 async function runOnImage(o) {
+  // Build, cold start and restarts are timed: on a busy machine they mean little.
+  const refusal = loadRefusal(os.loadavg()[0]);
+  if (refusal) {
+    console.error(refusal);
+    return 2;
+  }
   console.error(
     "Starting a throwaway Atlas on the release-derived local image (its own containers, network, volumes and port)...",
   );

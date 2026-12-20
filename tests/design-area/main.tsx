@@ -20,7 +20,10 @@ import "../../src/compat/monaco-environment";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
-import { appThemes as packThemes } from "../../src/themes/app-theme";
+import {
+  appThemes as packThemes,
+  installSchemeMarker,
+} from "../../src/themes/app-theme";
 import { PageCacheProvider } from "../../src/managed/page-cache";
 import { modeActions, HOME_TAB } from "../../src/shell/mode-store";
 import { Toaster } from "@elabs-ai/components-ui";
@@ -43,6 +46,9 @@ import { GateSessionProvider } from "../../src/shell/sign-in-screen";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = harnessTheme(params.get("theme"));
+// DG-619: the neutral scheme marker follows the theme, as in the app (src/main.tsx); without it a
+// dark run kept the page's light marker and no dark-only rule applied.
+installSchemeMarker();
 setManagedRoutes(true);
 
 if (params.has("shell")) {

@@ -46,6 +46,8 @@ import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
 import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
 import { designSrc } from "../../server/managed/design-files.mjs";
+import { documentsPart } from "../../server/managed/design-system-documents-diagrams.mjs";
+import { measureContrast } from "../../src/spec/colour-contrast.mjs";
 import { buildPreview } from "../../server/managed/story-preview.mjs";
 import { presentationStylesheet } from "../../server/managed/story-render.mjs";
 import {
@@ -105,6 +107,9 @@ const KINDS = {
   documents: "document-design",
 };
 const NAME_KEYS = { themes: "theme", stories: "template", documents: "design" };
+/** DG-619: the picture the mocked design-system read's artwork addresses answer with. */
+const ARTWORK_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#6b7280"/></svg>';
 
 // The active pack's corporate story design when its starters ship one, else the frozen 1.1.2
 // corporate design (a test fixture), so the scenario runs under every organization pack.
@@ -388,15 +393,24 @@ async function serve(page, { role, scenario = "filled" }) {
             label: story.title,
           })),
         };
+        // The Whitepaper part is read from the stored design by the server's own reader, so its
+        // pages draw the design's own art (the light streak, the data lines), as hosted does.
         const paper = named(byName("documents", "whitepaper"));
-        const papers = found.documents.designs
-          .filter((design) => design.name === paper.name)
-          .map((design) => ({
-            ...design,
-            documentId: paper.id,
-            label: paper.title,
-          }));
-        found.documents = { ...found.documents, designs: papers, total: 1 };
+        const [{ version }] = found.documents.designs.filter(
+          (design) => design.name === paper.name,
+        );
+        found.documents = documentsPart({
+          members: [
+            {
+              kind: "document-design",
+              documentId: paper.id,
+              name: paper.name,
+              label: paper.title,
+              version,
+            },
+          ],
+          manifestOf: () => parse(paper.text),
+        });
       }
       return found
         ? json(route, 200, found)
@@ -451,6 +465,15 @@ async function serve(page, { role, scenario = "filled" }) {
     }
     if (method === "GET" && path === "/api/v1/proposals")
       return json(route, 200, { items: [], nextCursor: null });
+    if (method === "GET" && path === "/api/v1/theme-artwork")
+      // DG-619: the fixtures address their pictures here (format svg); a plain picture stands
+      // in, so the cards draw a picture and not the name tile shown when one will not load.
+      return route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        headers: { "cache-control": "no-store" },
+        body: ARTWORK_SVG,
+      });
     state.unexpected.push(`${method} ${path}`);
     return json(route, 404, refusal("not-found", "Not found."));
   });
@@ -659,6 +682,7 @@ async function segmentRing(page) {
       return {
         label: node.textContent,
         focused: node === document.activeElement,
+        raw: getComputedStyle(node).boxShadow,
         shadows,
         best: Math.max(0, ...shadows.map((shadow) => shadow.ratio)),
       };
@@ -709,6 +733,9 @@ const offered = (page, selector) =>
 async function chooseAction(page, selector) {
   await openMore(page);
   await page.locator(selector).click();
+  // DG-619: the menu closes with an exit animation; a mocked answer comes back within it, and a
+  // click on More during it reopens and recloses the closing menu. Wait as a person would.
+  await page.getByRole("menu").waitFor({ state: "detached", timeout: 10_000 });
 }
 
 const createActions = (page) =>
@@ -958,6 +985,23 @@ const LANDINGS = {
   },
 };
 // A pair where only one side follows the app is still a pair with no single ratio.
+/**
+ * DG-619: the chip the theme editor shows for a brand role of the served Corporate theme read on
+ * its surface ("AA graphics 6.3:1"), one decimal rounded down as the editor shows it.
+ */
+const brandChip = (role, kind) => {
+  const { brand } = parse(byName("themes", "corporate").text);
+  const ratio = measureContrast(brand[role], brand.surface);
+  assert.equal(typeof ratio, "number", `brand.${role} is measurable`);
+  const shown = `${(Math.floor(ratio * 10) / 10).toFixed(1)}:1`;
+  if (kind === "graphic") {
+    assert.ok(ratio >= 3, `brand.${role} passes as a graphic`);
+    return `AA graphics ${shown}`;
+  }
+  assert.ok(ratio >= 4.5, `brand.${role} passes as text`);
+  return `${ratio >= 7 ? "AAA" : "AA"} ${shown}`;
+};
+
 const TOKEN_REASON =
   "A colour in this pair follows the app’s theme, so the pair has no single ratio.";
 const nth = (locator, index = 0) =>
@@ -1456,7 +1500,7 @@ try {
       const rest = await segmentRing(page);
       assert.ok(
         rest.best >= 3,
-        `dark: "${rest.label}" ring ${rest.best.toFixed(2)}:1 against its track`,
+        `dark: "${rest.label}" ring ${rest.best.toFixed(2)}:1 against its track (box-shadow: ${rest.raw})`,
       );
       assert.ok(
         rest.shadows.some((shadow) => shadow.inset && shadow.spread === 1),
@@ -1720,11 +1764,15 @@ try {
         // Second accent and its text colour hold `oklch`; Illustrations' dark inks hold tokens.
         // Second accent's light and dark agree, so its open row has one field and one chip
         // (DG-327 round 6).
+        // DG-619: each chip's ratio is the served theme's own, measured as WCAG measures it,
+        // so the check follows the active pack's colours.
         assert.deepEqual(chipOf("Brand brand.accent-2 open"), [
-          "AA graphics 6.6:1",
+          brandChip("accent-2", "graphic"),
         ]);
         // Its text colour agrees too: one field, one chip.
-        assert.deepEqual(chipOf("Brand brand.accent-2-ink open"), ["AA 5.2:1"]);
+        assert.deepEqual(chipOf("Brand brand.accent-2-ink open"), [
+          brandChip("accent-2-ink", "text"),
+        ]);
         const inkOpen = chipOf("Illustrations illustration.ink open");
         assert.match(inkOpen[0], /^AA/, "light is measured");
         assert.equal(inkOpen[1], "Not measured", "dark follows the app");
@@ -1744,7 +1792,7 @@ try {
           )
             .replace(/^(Light|Dark):\s*/, "")
             .trim(),
-          "AA graphics 6.6:1",
+          brandChip("accent-2", "graphic"),
           "the folded row too",
         );
         // The Brand tab read to its end at a normal window, as the list first meets a reader.
@@ -1901,14 +1949,11 @@ try {
             railBefore,
             "the rail stays as it was when the entry lands",
           );
-          // The first thing under the bar. The check below this one holds every pane to its
-          // place, for every entry at both widths.
+          // The first thing under the bar: a reader's read-only notice, in every editor (DG-619:
+          // the document editor's settings list no longer leads it). The check below this one
+          // holds every pane to its place, for every entry at both widths.
           const landed = await held.page
-            .locator(
-              section === "documents"
-                ? `${editor} dl`
-                : `${editor} [data-design-notice=readonly]`,
-            )
+            .locator(`${editor} [data-design-notice=readonly]`)
             .boundingBox();
           for (const axis of ["x", "y"])
             assert.ok(

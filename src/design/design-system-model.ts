@@ -503,3 +503,50 @@ export function systemOverview(
     hasSlides: system.counts.slideLayouts > 0,
   };
 }
+
+// ── Design home, list view (DG-611) ────────────────────────────────────────────────────
+
+export interface SystemRow {
+  id: string;
+  label: string;
+  href: string;
+  official: boolean;
+  isDefault: boolean;
+  /** Where the system lives: its folder path ("Customers / Acme"), "Design", or "Built in". */
+  livesIn: string;
+  /** "Used by 12 assets". */
+  usage: string;
+  owners: { id: string; name: string }[];
+}
+
+export interface SystemSections {
+  official: SystemRow[];
+  inFolders: SystemRow[];
+}
+
+/** The sections of the list view: Official (Design area, built in) and In folders. */
+export function systemSections(
+  summaries: readonly DesignSystemSummary[],
+): SystemSections {
+  const sections: SystemSections = { official: [], inFolders: [] };
+  for (const summary of summaries) {
+    const card = systemCard(summary);
+    const folder = summary.lives.area === "folder";
+    const row: SystemRow = {
+      id: summary.id,
+      label: summary.label,
+      href: card.href,
+      official: summary.official,
+      isDefault: summary.isDefault,
+      livesIn: folder
+        ? summary.lives.path.join(" / ")
+        : summary.lives.area === "built-in"
+          ? "Built in"
+          : "Design",
+      usage: card.usage,
+      owners: card.owners,
+    };
+    (folder ? sections.inFolders : sections.official).push(row);
+  }
+  return sections;
+}

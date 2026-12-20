@@ -31,14 +31,27 @@
  * ATLAS_TIMING_HEAVY=1 (DG-503: pinned parts and one part published
  * HEAVY_PUBLICATIONS times, so the scope's publication bound takes its slow
  * path; it changes the database for good, so time a copy of a kept one),
- * ATLAS_TIMING_LOAD_LIMIT (default 3; DG-601: the 1-minute load average is
+ * ATLAS_TIMING_LOAD_LIMIT (default 4; DG-601: the 1-minute load average is
  * sampled over the timed cases, and a peak above the limit prints NOT QUIET
- * and exits 4, so its numbers do not judge a target).
+ * and exits 4, so its numbers do not judge a target; DG-624: 4, not 3, as
+ * this machine idles at 2.87 to 3.0 and the timing's own database and
+ * process add about one), ATLAS_TIMING_PROFILE=1
+ * (DG-624: where the rest of each case's search goes, step by step of the
+ * service's program work, as the service's opt-in `searchSteps` marks them
+ * (read-services.mjs), whole and net of the ladder and evidence legs, and
+ * statement by statement on the search's own connection, with the program
+ * work before each one, each as median and p95 over the timed rounds; and a
+ * bare round trip, `SELECT 1` on its own connection, as the floor every
+ * statement pays), ATLAS_TIMING_JSON=<path> (DG-624: also write the run as
+ * JSON: the load, the floor, and per case its times, verdict and, when
+ * profiling, its step and statement tables). The tables are built in
+ * scripts/search-timing-report.mjs.
  *
  * Exit: 0 every case within twice its target, 1 a case over twice its
  * target, 4 not quiet (the load went over the limit while the cases ran).
  */
 import { createHash, randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import pg from "pg";
 import { createPostgresStore } from "../server/managed/postgres.mjs";
 import { createManagedReadServices } from "../server/managed/read-services.mjs";
@@ -53,6 +66,17 @@ import {
 } from "../server/managed/search-query.mjs";
 import { migrateManaged } from "./migrate-managed.mjs";
 import { loadLine, loadWatch } from "./load-watch.mjs";
+import {
+  quantile,
+  restOf,
+  spread,
+  statementLines,
+  statementTable,
+  stepLines,
+  stepRound,
+  stepTable,
+  timingSettings,
+} from "./search-timing-report.mjs";
 
 const COUNT = Number(process.env.ATLAS_TIMING_DOCS ?? 20000);
 const ROUNDS = Number(process.env.ATLAS_TIMING_ROUNDS ?? 15);
@@ -75,7 +99,17 @@ const HEAVY_PARTS = 20;
 const PIN_EVERY = 10;
 const HEAVY_PUBLICATIONS = 600;
 const HEAVY = process.env.ATLAS_TIMING_HEAVY === "1";
-const LOAD_LIMIT = Number(process.env.ATLAS_TIMING_LOAD_LIMIT ?? 3);
+const {
+  profile: PROFILE,
+  json: JSON_PATH,
+  loadLimit: LOAD_LIMIT,
+} = timingSettings(process.env);
+// DG-624: every statement any connection of this process sends while a
+// timed search runs (`statementLog`), only when profiling.
+const statements = PROFILE ? statementLog() : null;
+// DG-624: where the service's step marks of the timed search go (a round's
+// `stepRound`), only while one runs.
+let stepSink = null;
 
 const given = process.argv[2] ?? "";
 let base;
@@ -175,6 +209,20 @@ try {
 
   store = createPostgresStore({ connectionString: url.href, ssl: false });
   const policy = await policyFixture(store, db);
+  let floor = null;
+  if (PROFILE) {
+    // The floor: one statement that does nothing, on a connection of its own.
+    const trips = [];
+    for (let i = 0; i < 200; i += 1) {
+      const from = performance.now();
+      await db.query("SELECT 1");
+      trips.push(performance.now() - from);
+    }
+    floor = spread(trips);
+    console.log(
+      `a bare round trip (SELECT 1, 200 runs): median ${floor.median.toFixed(3)} ms  p95 ${floor.p95.toFixed(3)} ms`,
+    );
+  }
   // After the policy fixture: the heavy fixture's publications name a real
   // subject as their author, and a fresh load has none before it.
   if (HEAVY) await heavy(db, folders);
@@ -216,6 +264,7 @@ try {
   ];
   let over = false;
   const policyAlone = [];
+  const cases = [];
   timedLoad.start();
   for (const [label, query, target, options] of queries) {
     const {
@@ -228,6 +277,8 @@ try {
       answer,
       evidence,
       digest: found,
+      profiled,
+      stepRounds,
     } = await time(scope, query, options, policy);
     policyAlone.push(...restMs);
     const verdict = p95 > 2 * target ? "OVER 2x" : p95 > target ? "over" : "ok";
@@ -235,14 +286,64 @@ try {
     console.log(
       `${label.padEnd(26)} "${query}"  median ${p50.toFixed(1).padStart(6)} ms  p95 ${p95.toFixed(1).padStart(6)} ms  target ${target} ms ${verdict}  (ladder and evidence: median ${ladder50.toFixed(1)}, p95 ${ladder95.toFixed(1)}; the rest: median ${rest50.toFixed(1)})  digest ${found}  stage ${answer.stage}${answer.corrected ? ` (${answer.corrected})` : ""}, ${answer.rows.length} rows, ${evidence} parts, ${answer.statements} statements${answer.capped ? ", capped" : ""}${answer.partial ? ", partial" : ""}`,
     );
+    const steps = PROFILE ? stepTable(stepRounds) : null;
+    const rest = PROFILE ? statementTable(profiled) : null;
+    if (PROFILE) {
+      console.log(
+        `  profile of "${label}": the rest, step by step and statement by statement`,
+      );
+      for (const line of [...stepLines(steps), ...statementLines(rest)])
+        console.log(line);
+    }
+    cases.push({
+      label,
+      query,
+      target,
+      verdict,
+      p50,
+      p95,
+      ladder50,
+      ladder95,
+      rest50,
+      digest: found,
+      stage: answer.stage,
+      steps,
+      statements: rest,
+    });
   }
   const measured = timedLoad.stop();
-  policyAlone.sort((a, b) => a - b);
+  const alone = spread(policyAlone);
   console.log(
-    `the service's search without its ladder and evidence (25 candidates): median ${quantile(policyAlone, 0.5).toFixed(1)} ms  p95 ${quantile(policyAlone, 0.95).toFixed(1)} ms over ${policyAlone.length} runs`,
+    `the service's search without its ladder and evidence (25 candidates): median ${alone.median.toFixed(1)} ms  p95 ${alone.p95.toFixed(1)} ms over ${policyAlone.length} runs`,
   );
   console.log(loadLine(measured));
   process.exitCode = !measured.quiet ? 4 : over ? 1 : 0;
+  // A report that cannot be written is said, and never changes the exit
+  // code: a run that was not quiet still exits 4.
+  if (JSON_PATH)
+    try {
+      await writeFile(
+        JSON_PATH,
+        `${JSON.stringify(
+          {
+            docs: COUNT,
+            rounds: ROUNDS,
+            heavy: HEAVY,
+            profile: PROFILE,
+            load: measured,
+            exit: process.exitCode,
+            floor,
+            cases,
+            serviceWithoutLadder: { ...alone, runs: policyAlone.length },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      console.log(`report written to ${JSON_PATH}`);
+    } catch (error) {
+      console.error(`report not written to ${JSON_PATH}: ${error.message}`);
+    }
 } finally {
   timedLoad.stop();
   await store?.close?.();
@@ -626,8 +727,9 @@ async function policyFixture(target, client) {
 
 /**
  * DG-601: `target` with its next read armed: `arm(before)` makes the next
- * `read` run `before(tx)` first in its transaction and time every bounded
- * leg after it (`ownMs`), so a whole search counts its case's legs and
+ * `read` run `before(tx)` first in its transaction (`caseMs`, DG-624) and
+ * time every bounded leg after it (`ownMs`), so a whole search counts its
+ * case's legs and
  * leaves out the service's own over the policy fixture. Every other read
  * (the comment search aside, a later ask) is the store's own.
  */
@@ -640,14 +742,23 @@ function oneTransaction(target) {
     if (!hook) return target.read(fn, options);
     return target.read(async (tx) => {
       hook.ownMs = 0;
-      hook.result = await hook.before(tx);
+      statements?.phase("case");
+      const caseFrom = performance.now();
+      try {
+        hook.result = await hook.before(tx);
+      } finally {
+        hook.caseMs = performance.now() - caseFrom;
+        statements?.phase("service");
+      }
       hook.ownFrom = performance.now();
       const bounded = tx.bounded;
       tx.bounded = async (ms, work) => {
         const started = performance.now();
+        statements?.phase("own");
         try {
           return await bounded.call(tx, ms, work);
         } finally {
+          statements?.phase("service");
           hook.ownMs += performance.now() - started;
         }
       };
@@ -661,7 +772,7 @@ function oneTransaction(target) {
   return {
     shell,
     arm(before) {
-      armed = { before, ownMs: 0, result: undefined };
+      armed = { before, ownMs: 0, caseMs: 0, result: undefined };
       return armed;
     },
   };
@@ -678,6 +789,8 @@ async function policyAsk(target, tenantId, reader) {
     store: shell,
     tenantId,
     loadEngine: () => engine,
+    // DG-624: the service's step marks, only when profiling.
+    searchSteps: PROFILE ? (step, ms) => stepSink?.(step, ms) : undefined,
   });
   const search = () =>
     reads.search({
@@ -690,8 +803,19 @@ async function policyAsk(target, tenantId, reader) {
   const ask = async (before) => {
     if (!before) return search();
     const hook = arm(before);
-    const page = await search();
-    return { page, hook };
+    if (PROFILE) {
+      // A step's net time leaves out the case's legs and the service's own
+      // bounded legs that fell in it.
+      const round = stepRound(() => hook.caseMs + hook.ownMs);
+      stepSink = round.mark;
+      hook.steps = round.steps;
+    }
+    try {
+      const page = await search();
+      return { page, hook };
+    } finally {
+      stepSink = null;
+    }
   };
   const first = await ask();
   if (first.items.length !== PAGE || first.stage !== "all")
@@ -701,9 +825,61 @@ async function policyAsk(target, tenantId, reader) {
   return ask;
 }
 
-/** The `q` quantile of ascending `sorted` (the nearest rank). */
-function quantile(sorted, q) {
-  return sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
+/**
+ * DG-624: a log of the statements every pg client of this process sends
+ * (the store's pools make theirs from `pg.Client` too) between `begin()` and
+ * `end()`: who sent it, its text, when it was sent and answered, and the
+ * phase of the timed search it was sent in (`case` for the case's legs,
+ * `own` for the service's own bounded legs, `service` for the rest).
+ */
+function statementLog() {
+  const send = pg.Client.prototype.query;
+  let entries = null,
+    current = "service";
+  pg.Client.prototype.query = function (config, values, callback) {
+    if (
+      !entries ||
+      typeof callback === "function" ||
+      typeof values === "function"
+    )
+      return send.call(this, config, values, callback);
+    const entry = {
+      client: this,
+      text: typeof config === "string" ? config : (config?.text ?? ""),
+      phase: current,
+      start: performance.now(),
+      end: NaN,
+    };
+    entries.push(entry);
+    // A query that answers no promise (a cursor) keeps `end` at NaN; the
+    // service sends none.
+    const answer = send.call(this, config, values);
+    if (typeof answer?.then !== "function") return answer;
+    return answer.then(
+      (result) => {
+        entry.end = performance.now();
+        return result;
+      },
+      (error) => {
+        entry.end = performance.now();
+        throw error;
+      },
+    );
+  };
+  return {
+    phase(name) {
+      current = name;
+    },
+    begin() {
+      entries = [];
+      current = "service";
+    },
+    end() {
+      const taken = entries;
+      entries = null;
+      return taken;
+    },
+  };
 }
 
 /**
@@ -765,10 +941,13 @@ function digest(answer, evidence, page) {
 async function time(scope, query, options, ask) {
   const samples = [],
     ladderMs = [],
-    restMs = [];
+    restMs = [],
+    profiled = [],
+    stepRounds = [];
   let last, sum;
   for (let i = 0; i < WARMUP + ROUNDS; i += 1) {
     let legsMs = 0;
+    statements?.begin();
     const start = performance.now();
     const { page, hook } = await ask(async (tx) => {
       const from = performance.now();
@@ -776,7 +955,11 @@ async function time(scope, query, options, ask) {
       legsMs = performance.now() - from;
       return done;
     });
-    const whole = performance.now() - start - hook.ownMs;
+    const ended = performance.now();
+    const log = statements?.end();
+    if (log && i >= WARMUP) profiled.push(restOf(log, start, ended));
+    if (hook.steps && i >= WARMUP) stepRounds.push(hook.steps);
+    const whole = ended - start - hook.ownMs;
     const found = digest(hook.result.answer, hook.result.evidence, page);
     if (sum !== undefined && found !== sum)
       throw Error(`${query}: a different answer in round ${i}`);
@@ -803,5 +986,7 @@ async function time(scope, query, options, ask) {
     answer: last.answer,
     evidence: last.evidence.length,
     digest: sum,
+    profiled,
+    stepRounds,
   };
 }

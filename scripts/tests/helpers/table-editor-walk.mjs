@@ -27,7 +27,8 @@
  *      the picker marks the stored value as current; fill down keeps the stored value
  *  W13 hide Hours; Row height Tall measured
  *  W14 Filter opens from the keyboard; Escape closes it and gives the focus back
- *  W15 a reload brings back filter, sort, group, hidden column and row height
+ *  W15 a reload brings back filter, sort, group, hidden column and row height (measured on a row of
+ *      cells; a group heading keeps its own height)
  *  W16 the reader: the tools, no editing affordance, and the server refuses POST, PATCH, DELETE
  *  W17 Space on a row opens it beside the grid: its title and every column; Next row, Previous
  *      row; Close gives the focus back to the row's cell
@@ -1113,20 +1114,23 @@ export async function tableEditorWalk(
     );
     await tool(WORDS.rowHeight).click();
     await page.getByRole("button", { name: "Tall", exact: true }).click();
+    /**
+     * The height of the first drawn row of cells. A group heading row has a Name cell too, but
+     * keeps the library's own height (DG-585): the chosen row height is for rows of cells only.
+     */
+    const cellRowHeight = () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll('[data-slot="table-grid"] tbody tr')]
+            .find(
+              (tr) =>
+                tr.querySelector('td[data-column="name"]') &&
+                !tr.querySelector('[data-slot="data-table-group-label"]'),
+            )
+            ?.getBoundingClientRect().height,
+      );
     await verify(`W13 ${who}: a row measures 52 px`, () =>
-      expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              document
-                .querySelector(
-                  '[data-slot="table-grid"] td[data-column="name"]',
-                )
-                ?.closest("tr")
-                ?.getBoundingClientRect().height,
-          ),
-        )
-        .toBe(52),
+      expect.poll(cellRowHeight).toBe(52),
     );
 
     // ----- W14: Filter from the keyboard, Escape gives the focus back -----
@@ -1156,19 +1160,7 @@ export async function tableEditorWalk(
         await expect(chip("By Status")).toBeVisible();
         await expect(chip("1 hidden")).toBeVisible();
         await expect(sortArrow).toBeVisible();
-        await expect
-          .poll(() =>
-            page.evaluate(
-              () =>
-                document
-                  .querySelector(
-                    '[data-slot="table-grid"] td[data-column="name"]',
-                  )
-                  ?.closest("tr")
-                  ?.getBoundingClientRect().height,
-            ),
-          )
-          .toBe(52);
+        await expect.poll(cellRowHeight).toBe(52);
       },
     );
     await page.getByRole("button", { name: WORDS.backToSaved }).click();

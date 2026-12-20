@@ -57,35 +57,56 @@ export interface InternalSaveDeps {
   readonly editing: () => ManagedEditing;
 }
 
-/**
- * Saves the mark as the table document's new head revision. The editor's own pending edits are
- * saved first; edits that cannot be saved stop it (an error, nothing saved). The page shows the
- * new head at once: the editor opens it.
- */
-export async function saveColumnInternal(
+/** A definition change saved: the head it was made on, and the revision it made. */
+export interface TableSaved {
+  readonly from: string;
+  readonly to: string;
+}
+
+/** The table document as the editor holds it, or as the server has it when the editor holds another. */
+async function heldTable(
   documentId: string,
-  column: TableColumn,
-  internal: boolean,
   deps: InternalSaveDeps,
-): Promise<void> {
+): Promise<EditingLoaded> {
+  const held = deps.editing().store.get();
+  if (held.documentId === documentId && held.loaded) return held.loaded;
+  const current = await deps.client().getDocument(documentId);
+  return {
+    document: current.value,
+    etag: current.etag,
+    head: await deps
+      .client()
+      .getRevision(documentId, current.value.headRevisionId),
+  };
+}
+
+/** The table text as the editor holds it (or the server has it): what a question reads first. */
+export async function heldTableText(
+  documentId: string,
+  deps: InternalSaveDeps,
+): Promise<string> {
+  return (await heldTable(documentId, deps)).head.yaml;
+}
+
+/**
+ * Saves `edit` of the table text as the table document's new head revision, the way the editor
+ * saves (its ETag, its head as the expected revision, the review base it holds). The editor's own
+ * pending edits are saved first; edits that cannot be saved stop it (an error, nothing saved), and
+ * so does an edit that cannot be made (`edit` gives null). An edit that changes nothing saves
+ * nothing (null back). The page shows the new head at once: the editor opens it.
+ */
+export async function saveTableText(
+  documentId: string,
+  edit: (yaml: string) => string | null,
+  summary: string,
+  deps: InternalSaveDeps,
+): Promise<TableSaved | null> {
   const editing = deps.editing();
   if (await editing.settle()) throw new Error(INTERNAL_LABELS.failed);
-  const held = editing.store.get();
-  let loaded: EditingLoaded;
-  if (held.documentId === documentId && held.loaded) loaded = held.loaded;
-  else {
-    const current = await deps.client().getDocument(documentId);
-    loaded = {
-      document: current.value,
-      etag: current.etag,
-      head: await deps
-        .client()
-        .getRevision(documentId, current.value.headRevisionId),
-    };
-  }
-  const yaml = setColumnInternal(loaded.head.yaml, column.key, internal);
+  const loaded = await heldTable(documentId, deps);
+  const yaml = edit(loaded.head.yaml);
   if (yaml === null) throw new Error(INTERNAL_LABELS.failed);
-  if (yaml === loaded.head.yaml) return;
+  if (yaml === loaded.head.yaml) return null;
   const base = editing.reviewBase(loaded.document);
   const saved = await deps.client().saveRevision(
     documentId,
@@ -93,9 +114,7 @@ export async function saveColumnInternal(
       expectedRevisionId: loaded.head.id,
       yaml,
       schemaVersion: DOCUMENT_SCHEMA_VERSION,
-      summary: internal
-        ? INTERNAL_LABELS.summary(column.label)
-        : INTERNAL_LABELS.summaryOff(column.label),
+      summary,
       ...(base === undefined ? {} : { reviewBasePublicationId: base }),
     },
     loaded.etag,
@@ -106,6 +125,56 @@ export async function saveColumnInternal(
       etag: saved.etag,
       head: saved.value,
     });
+  return { from: loaded.head.id, to: saved.value.id };
+}
+
+/**
+ * Brings the table document back to the revision `revisionId` as a new head (a restore: the only
+ * revision that may bring a removed column's key back, server/managed/table-keys.mjs). Made on
+ * the head `expectedRevisionId`; the editor opens the restored head.
+ */
+export async function restoreTableText(
+  documentId: string,
+  revisionId: string,
+  expectedRevisionId: string,
+  summary: string,
+  deps: InternalSaveDeps,
+): Promise<void> {
+  const editing = deps.editing();
+  if (await editing.settle()) throw new Error(INTERNAL_LABELS.failed);
+  const loaded = await heldTable(documentId, deps);
+  if (loaded.head.id !== expectedRevisionId)
+    throw new Error(INTERNAL_LABELS.changedSince);
+  const restored = await deps
+    .client()
+    .restoreRevision(
+      documentId,
+      { revisionId, expectedRevisionId, summary },
+      loaded.etag,
+    );
+  if (editing.store.get().documentId === documentId)
+    editing.open({
+      document: { ...loaded.document, headRevisionId: restored.value.id },
+      etag: restored.etag,
+      head: restored.value,
+    });
+}
+
+/** Saves the "Only for us" mark of `column` as the table document's new head revision. */
+export async function saveColumnInternal(
+  documentId: string,
+  column: TableColumn,
+  internal: boolean,
+  deps: InternalSaveDeps,
+): Promise<void> {
+  await saveTableText(
+    documentId,
+    (yaml) => setColumnInternal(yaml, column.key, internal),
+    internal
+      ? INTERNAL_LABELS.summary(column.label)
+      : INTERNAL_LABELS.summaryOff(column.label),
+    deps,
+  );
 }
 
 /** The column menu's entry: "Only for us", or on a marked column "Show to customers again". */
@@ -152,7 +221,8 @@ export function withInternalMark<D extends { id?: string; meta?: object }>(
   };
 }
 
-const SAVE_DEPS: InternalSaveDeps = Object.freeze({
+/** The page's own client and editor. */
+export const SAVE_DEPS: InternalSaveDeps = Object.freeze({
   client: managedClient,
   editing: managedEditing,
 });
@@ -163,7 +233,8 @@ export interface InternalNotify {
   failed(message: string): void;
 }
 
-const TOAST_NOTIFY: InternalNotify = Object.freeze({
+/** Reports through the page's toasts. */
+export const TOAST_NOTIFY: InternalNotify = Object.freeze({
   done: (message: string, undoLabel: string, undo: () => void) =>
     void toast(message, { action: { label: undoLabel, onClick: undo } }),
   failed: (message: string) => void toast.error(message),

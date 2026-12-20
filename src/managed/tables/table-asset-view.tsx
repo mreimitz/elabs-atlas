@@ -43,6 +43,7 @@ import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowList } from "./table-row-list";
 import { TableRowPanel } from "./table-row-panel";
+import { useColumnCard } from "./table-column-card";
 import { useInternalToggle } from "./table-column-internal";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
@@ -188,6 +189,16 @@ function TableReady({
     (sort: ViewSort | null) => dispatchLook({ type: "setSort", sort }),
     [dispatchLook],
   );
+  // DG-585 column card: add, edit and delete a column from its header menu; "Hide it instead"
+  // hides the column in the person's own look only.
+  const hideColumn = useCallback(
+    (key: string) => dispatchLook({ type: "setHidden", key, hidden: true }),
+    [dispatchLook],
+  );
+  const columnCard = useColumnCard(tableId, canEdit, columns, {
+    onHide: hideColumn,
+    onRowsChanged: reload,
+  });
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
   }, [held.state, tableId, view, saved]);
@@ -496,6 +507,7 @@ function TableReady({
             onLoadMore={loadMore}
             onOpenRow={setOpenRow}
             onToggleInternal={toggleInternal}
+            {...(columnCard ? { columnCard: columnCard.items } : {})}
             sort={look.sort}
             onSort={setSort}
             unsortable={unsortable}
@@ -513,6 +525,7 @@ function TableReady({
         personName={personName}
         onRestored={reload}
       />
+      {columnCard?.view}
       <TableFooter
         loaded={rows.length}
         total={cursor === null ? rows.length : total}

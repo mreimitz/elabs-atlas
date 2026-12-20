@@ -54,6 +54,7 @@ import {
 } from "./table-cell-editors";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import { withOpenButton } from "./table-row-panel";
+import type { ColumnMenuItem } from "./table-column-card";
 import { internalMenuItem, withInternalMark } from "./table-column-internal";
 import {
   buildHeadings,
@@ -834,6 +835,12 @@ export interface TableGridProps {
    */
   readonly onToggleInternal?: (column: TableColumn, internal: boolean) => void;
   /**
+   * DG-585 column card: its header menu entries for a column ("Edit column", "Add column after",
+   * "Delete"; `first` is the table's first column, which names the row). Given only to someone
+   * who may change the table.
+   */
+  readonly columnCard?: (column: TableColumn, first: boolean) => ColumnMenuItem[];
+  /**
    * DG-585: the view's sort, which the server applies to the whole table. With `onSort` the
    * header (a click, or its menu) sets that sort, as the tools bar does, instead of sorting only
    * the rows loaded so far; a column in `unsortable` (a formula column of a table too large to
@@ -969,6 +976,7 @@ export function TableGrid({
   onPersonPicked,
   onOpenRow,
   onToggleInternal,
+  columnCard,
   sort = null,
   onSort,
   unsortable = NO_KEYS,
@@ -1010,7 +1018,7 @@ export function TableGrid({
         const plain = withInternalMark(
           {
             ...def,
-            ...(onToggleInternal
+            ...(onToggleInternal || columnCard
               ? {
                   enableHiding: false,
                   enablePinning: false,
@@ -1041,31 +1049,37 @@ export function TableGrid({
       personName,
       onOpenRow,
       onToggleInternal,
+      columnCard,
       unsortable,
     ],
   );
   const columnMenuItems = useMemo(
     () =>
-      onToggleInternal
+      onToggleInternal || columnCard
         ? (column: { id: string }) => {
             const found = columns.find((c) => c.key === column.id);
             if (!found) return [];
-            const item = internalMenuItem(found, onToggleInternal);
-            // A column the server cannot sort here says so where sorting would be.
-            return unsortable.includes(found.key)
-              ? [
-                  {
-                    id: "cannot-sort",
-                    label: TABLE_LABELS.cannotSort,
-                    disabled: true,
-                    onSelect: () => {},
-                  },
-                  item,
-                ]
-              : [item];
+            // A column the server cannot sort here says so where sorting would be; then the
+            // column card's entries, then "Only for us".
+            return [
+              ...(unsortable.includes(found.key)
+                ? [
+                    {
+                      id: "cannot-sort",
+                      label: TABLE_LABELS.cannotSort,
+                      disabled: true,
+                      onSelect: () => {},
+                    },
+                  ]
+                : []),
+              ...(columnCard?.(found, columns[0]?.key === found.key) ?? []),
+              ...(onToggleInternal
+                ? [internalMenuItem(found, onToggleInternal)]
+                : []),
+            ];
           }
         : undefined,
-    [columns, onToggleInternal, unsortable],
+    [columns, onToggleInternal, columnCard, unsortable],
   );
   const sorting = useMemo(
     () => (sort ? [{ id: sort.key, desc: sort.desc }] : []),

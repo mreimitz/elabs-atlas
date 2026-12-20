@@ -23,6 +23,8 @@ export interface TableColumn {
   readonly options?: readonly string[];
   /** "Only for us" (`internal: true`): left out of everything made for a customer. */
   readonly internal?: boolean;
+  /** A number column's line at the bottom (the column card shows and sets it). */
+  readonly total?: "sum" | "average";
 }
 
 export interface TableViewTab {
@@ -96,6 +98,9 @@ export function readTableDefinition(text: string): TableDefinition | null {
       type: asText(c?.type) || "text",
       ...(options ? { options } : {}),
       ...(c?.internal === true ? { internal: true } : {}),
+      ...(c?.total === "sum" || c?.total === "average"
+        ? { total: c.total }
+        : {}),
     });
   }
   const views: TableViewTab[] = [];

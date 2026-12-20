@@ -118,12 +118,79 @@ export const INTERNAL_LABELS = Object.freeze({
   summary: (column: string) => `${column}: only for us`,
   summaryOff: (column: string) => `${column}: shown to customers again`,
   failed: "The column could not be changed.",
+  changedSince:
+    "The table changed since. Open its history to bring the column back.",
 });
 /** The toast after "Only for us" or "Show to customers again". */
 export const internalToast = (column: string, internal: boolean) =>
   internal
     ? `${column} is left out of everything made for customers`
     : `${column} goes to customers again`;
+/**
+ * DG-585: the column card (add and edit a column) and the questions before a type change or a
+ * delete that stops something working. The prototype's words (RS-45).
+ */
+export const COLUMN_LABELS = Object.freeze({
+  edit: "Edit column",
+  insert: "Add column after",
+  remove: "Delete",
+  addTitle: "Add column",
+  editTitle: (column: string) => `Edit “${column}”`,
+  name: "Name",
+  namePlaceholder: "For example: Cost",
+  nameTaken: "There is a column with this name already.",
+  nameMissing: "Give the column a name.",
+  type: "Type",
+  choices: "Choices",
+  choice: (n: number) => `Choice ${n}`,
+  addChoice: "Choice",
+  removeChoice: "Remove choice",
+  atTheBottom: "At the bottom",
+  calculated: "Its value is worked out from other columns.",
+  keepsType: "This column keeps its type; change its name here.",
+  cancel: "Cancel",
+  add: "Add column",
+  done: "Done",
+  askTitle: (verb: "Change" | "Delete", column: string) =>
+    `${verb} “${column}”?`,
+  uses: (count: number) =>
+    count === 1
+      ? "This uses it and stops working."
+      : "These use it and stop working.",
+  anyway: (verb: "Change" | "Delete") => `${verb} anyway`,
+  hideInstead: "Hide it instead",
+  added: (column: string) => `${column} added`,
+  changed: (column: string) => `${column} changed`,
+  removed: (column: string) => `${column} deleted`,
+  summaryAdd: (column: string) => `Column ${column} added`,
+  summarySet: (column: string) => `Column ${column} changed`,
+  summaryRemove: (column: string) => `Column ${column} deleted`,
+  summaryBack: (column: string) => `Column ${column} brought back`,
+});
+/** The card's type choices, in the prototype's order and words. */
+export const COLUMN_TYPE_LABELS = Object.freeze({
+  text: "Text",
+  number: "Number",
+  choice: "Choice",
+  person: "Person",
+  date: "Date",
+  check: "Yes or no",
+});
+/** At the bottom of a number column: nothing, the sum or the average. */
+export const TOTAL_LABELS = Object.freeze({
+  none: "Nothing",
+  sum: "Sum",
+  average: "Average",
+});
+/** One line of what stops working: "Weight reads it", "View “Open” filters by it". */
+export function useLine(use: {
+  readonly what: string;
+  readonly name: string;
+  readonly how: string;
+}): string {
+  if (use.what === "view") return `View “${use.name}” ${use.how}`;
+  return `${use.name} ${use.how}`;
+}
 /** Said under the bar while Find holds text and more pages wait on the server. */
 export const foundInFirstRows = (count: number) =>
   `Found in the first ${count.toLocaleString("en")} rows.`;

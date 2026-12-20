@@ -209,13 +209,15 @@ function invokerTriggerWrites() {
 const LOCK_SITES = {
   "postgres.mjs": ["policy_state"],
   // DG-584: each guarded row write holds the policy row shared and locks the
-  // store, then its rows; a copy locks its new, empty store.
+  // store, then its rows; a copy locks its new, empty store. DG-585: a row
+  // move locks the store before it reads the positions around its anchor.
   "table-rows.mjs": [
     "policy_state",
     "table_stores",
     "table_rows",
     "table_rows",
     "table_rows",
+    "table_stores",
     "table_stores",
   ],
   // DG-594: a restore locks its table's store before it lists what changes,

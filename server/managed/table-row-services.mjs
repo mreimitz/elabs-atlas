@@ -55,6 +55,7 @@ import {
   formulaRows,
   formulaSql,
   linkedValues,
+  movePositions,
   readPage,
   rowsOver,
   setRows,
@@ -1666,7 +1667,14 @@ export function createTableRowServices(config) {
       );
     },
 
-    /** Changes rows: `{ documentId, rows: [{ rowId, version, cells }], dryRun? }`. */
+    /**
+     * Changes rows: `{ documentId, rows: [{ rowId, version, cells?, after? }],
+     * dryRun? }`. DG-585: `after` (a row id, null for the top) moves the row
+     * in the table's own order; its position is worked out here, under the
+     * store's lock (`movePositions`), and written with its cells in one
+     * `setRows`, under the rights, version check and change entry of a cell
+     * change.
+     */
     async change(input) {
       return write(input, {}, async (tx, w) => {
         if (!w.store)
@@ -1679,15 +1687,28 @@ export function createTableRowServices(config) {
               authors: {},
             })),
           });
+        const moves = input.rows
+          .filter((row) => row.after !== undefined)
+          .map((row) => ({ id: row.rowId, after: row.after }));
+        const positions = moves.length
+          ? await movePositions(tx, { storeId: w.store, moves })
+          : new Map();
         const changed = await setRows(tx, {
           storeId: w.store,
           guard: w.guard,
           columns: w.columns,
-          rows: input.rows.map((row) => ({
-            id: row.rowId,
-            version: row.version,
-            cells: row.cells,
-          })),
+          rows: input.rows.map((row) => {
+            const position =
+              row.after === undefined
+                ? undefined
+                : positions.get(String(row.rowId).toLowerCase());
+            return {
+              id: row.rowId,
+              version: row.version,
+              cells: row.cells ?? {},
+              ...(position === undefined ? {} : { position }),
+            };
+          }),
           via: w.via,
           limits,
           ownOnly: w.ownOnly,

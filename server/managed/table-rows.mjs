@@ -1661,6 +1661,87 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
   return { seq: Number(row.seq), marked, rows: row.written };
 }
 
+/** -1, 0 or 1 as decimal string `a` is below, equal to or above `b`. */
+function comparePositions(a, b) {
+  const x = parseDecimal(a),
+    y = parseDecimal(b);
+  const scale = Math.max(x.scale, y.scale);
+  const d = scaled(x, scale) - scaled(y, scale);
+  return d < 0n ? -1 : d > 0n ? 1 : 0;
+}
+
+/**
+ * DG-585 (row move): the position that puts each of `moves` [{ id, after }]
+ * (at most 500) right after its `after` row in the table's order (position,
+ * then id), or first when `after` is null; the moves apply in order, each
+ * seeing the ones before it. The new position lies strictly between the
+ * anchor's and the next higher position among the other rows (private form
+ * answers count as neighbours), through `positionBetween`; a row tied with
+ * the anchor stays before the moved row. The store is locked first (after
+ * the transaction's policy lock, the guarded statements' own order), so no
+ * other write lands between this read and the `setRows` that writes the
+ * answer. An `after` that is the row itself, not a row of this store, or a
+ * private form answer is `invalid-input` (reason `after`), a hidden row
+ * answered as a missing one. Answers a Map of row id to position; a full
+ * gap is `position-exhausted`. Run it inside a store transaction.
+ */
+export async function movePositions(db, { storeId, moves }) {
+  const store = uuid(storeId, "store");
+  const list = batch(moves).map((move) => {
+    const id = uuid(move?.id, "row");
+    const after = move.after == null ? null : uuid(move.after, "after");
+    if (after === id) throw invalid("after");
+    return { id, after };
+  });
+  await runStatement(
+    db,
+    "SELECT id FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
+    [store],
+  );
+  const anchors = [...new Set(list.map((m) => m.after).filter(Boolean))];
+  const known = new Map();
+  if (anchors.length)
+    for (const row of (
+      await runStatement(
+        db,
+        "SELECT id, position::text AS position FROM table_rows WHERE store_id=$1::uuid AND id = ANY($2::uuid[]) AND NOT private_answer",
+        [store, anchors],
+      )
+    ).rows)
+      known.set(row.id, row.position);
+  // The rows moved so far, at their new positions; their stored ones are
+  // passed over in the reads below.
+  const moved = new Map();
+  for (const move of list) {
+    let low = null;
+    if (move.after !== null) {
+      low = moved.get(move.after) ?? known.get(move.after);
+      if (low === undefined) throw invalid("after");
+    }
+    const skip = [move.id, ...moved.keys()];
+    const next = (
+      await runStatement(
+        db,
+        low === null
+          ? "SELECT position::text AS position FROM table_rows WHERE store_id=$1::uuid AND NOT (id = ANY($2::uuid[])) ORDER BY position, id LIMIT 1"
+          : "SELECT position::text AS position FROM table_rows WHERE store_id=$1::uuid AND NOT (id = ANY($2::uuid[])) AND position > $3::numeric ORDER BY position, id LIMIT 1",
+        low === null ? [store, skip] : [store, skip, low],
+      )
+    ).rows[0];
+    let high = next ? next.position : null;
+    for (const [id, position] of moved)
+      if (
+        id !== move.id &&
+        (low === null || comparePositions(position, low) > 0) &&
+        (high === null || comparePositions(position, high) < 0)
+      )
+        high = position;
+    moved.delete(move.id);
+    moved.set(move.id, positionBetween(low, high));
+  }
+  return moved;
+}
+
 /**
  * Deletes `rows` [{ id, version? }] (at most 500), all or none: a row whose
  * version is given and differs applies nothing (`cell-changed`); a row

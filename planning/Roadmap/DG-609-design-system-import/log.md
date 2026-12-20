@@ -43,3 +43,8 @@
 - A reader's own refusal keeps its status and its words (they name the bound: too many layouts, too many pictures, pages); only a raw file past 5 MiB has the "larger than 5 MiB" sentence.
 - A brand guide PDF gets 25 seconds to convert (the file import allows 120) and at most 120 pages, checked on the answer since the protocol carries no page limit. The client cuts the call at 40 seconds (deadline plus its transfer margin); the import route waits up to 55 seconds.
 - MCP: the `import` verb is a long call (45 seconds), so a PDF's convert answer reaches the assistant rather than `timed-out`. A busy convert service answers `limit-reached` with its own hint, not the read budget's.
+
+## 2026-12-20 — Known gap (orchestrator's call, D4 marks)
+
+- The "Check this" marks, their Confirm buttons, "Confirm all" and the one count sit on the design system's own page (the package page), the one view that holds the package text. A design system with open marks cannot be published, so the published system's colour, type, logo, slide and overview pages never carry one and the published read gets no `checks` field. The theme editor's own rows (colours, type, logos) show no mark yet: that view reads the theme, not the package text. Marking those rows is a follow-up, to be named when this item retires.
+- The browser walk step proves a DESIGN.md import only. The PowerPoint and PDF paths are proven by unit and database tests; the repository has no PowerPoint fixture the walk could upload.

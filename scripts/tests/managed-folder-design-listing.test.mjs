@@ -59,8 +59,18 @@ test("DG-611-c (a): folder counts split following and choosing content and leave
     { documentId: id(1), kind: "doc", revisionId: id(11), text: FOLLOWS },
     { documentId: id(2), kind: "doc", revisionId: id(12), text: CHOOSES },
     { documentId: id(3), kind: "doc", revisionId: id(13), text: CHOOSES },
-    { documentId: id(4), kind: "diagram", revisionId: id(14), text: "theme: brand\n" },
-    { documentId: id(5), kind: "diagram", revisionId: id(15), text: "title: x\n" },
+    {
+      documentId: id(4),
+      kind: "diagram",
+      revisionId: id(14),
+      text: "theme: brand\n",
+    },
+    {
+      documentId: id(5),
+      kind: "diagram",
+      revisionId: id(15),
+      text: "title: x\n",
+    },
   ];
   const hidden = new Set([id(3)]);
   const { tx, count } = countWorld(rows);
@@ -194,7 +204,9 @@ function folderWorld(settings) {
   return recording({
     folderDesignSystems: {
       nearest: (ids) =>
-        new Map(ids.filter((i) => settings.has(i)).map((i) => [i, settings.get(i)])),
+        new Map(
+          ids.filter((i) => settings.has(i)).map((i) => [i, settings.get(i)]),
+        ),
     },
   });
 }
@@ -208,7 +220,8 @@ test("DG-611-c (c): folder list items carry their nearest design system in one r
     const items = page(size);
     const settings = new Map();
     items.forEach((f, i) => {
-      if (i % 3 === 0) settings.set(f.id, { folderId: f.id, packageId: readable });
+      if (i % 3 === 0)
+        settings.set(f.id, { folderId: f.id, packageId: readable });
       else if (i % 3 === 1)
         settings.set(f.id, { folderId: id(999), packageId: hidden });
     });
@@ -223,14 +236,18 @@ test("DG-611-c (c): folder list items carry their nearest design system in one r
     assert.equal(count("folderDesignSystems.nearest"), 1, `page of ${size}`);
     // One decision per distinct package, not per folder.
     assert.deepEqual(asked.sort(), [readable, hidden].sort());
-    assert.deepEqual(items[0].design, { packageId: readable, inherited: false });
+    assert.deepEqual(items[0].design, {
+      packageId: readable,
+      inherited: false,
+    });
     assert.deepEqual(items[1].design, { packageId: null, inherited: true });
     assert.equal(items[2].design, null);
   }
   // DTOs wrapped as { value } are decorated the same way.
   const wrapped = [{ value: { id: id(1) } }];
   await folderDesigns(
-    folderWorld(new Map([[id(1), { folderId: id(1), packageId: readable }]])).tx,
+    folderWorld(new Map([[id(1), { folderId: id(1), packageId: readable }]]))
+      .tx,
     wrapped,
     { readsPackage: async () => true },
   );
@@ -250,7 +267,8 @@ test("DG-611-c (d): document list items carry their design system's name and cho
     manifest: { label: "Alpha" },
   };
   const secret = { ...shown, publicationId: id(82), documentId: id(83) };
-  for (const size of [3, 30]) {
+  // A page of 4 is the smallest that holds every case below (items[3] draws the hidden system).
+  for (const size of [4, 30]) {
     const items = Array.from({ length: size }, (_, i) => ({
       id: id(200 + i),
       folderId: id(300 + (i % 2)),
@@ -286,7 +304,9 @@ test("DG-611-c (d): document list items carry their design system's name and cho
       resolve: async (subject) => ({
         package: {
           publicationId:
-            subject.documentId === id(203) ? secret.publicationId : shown.publicationId,
+            subject.documentId === id(203)
+              ? secret.publicationId
+              : shown.publicationId,
         },
         theme: {},
       }),
@@ -295,7 +315,10 @@ test("DG-611-c (d): document list items carry their design system's name and cho
     assert.equal(count("folderDesignSystems.nearest"), 1, `page of ${size}`);
     assert.equal(loads, 1, `page of ${size}`);
     // One decision per distinct design system, not per document.
-    assert.deepEqual(asked.sort(), [shown.publicationId, secret.publicationId].sort());
+    assert.deepEqual(
+      asked.sort(),
+      [shown.publicationId, secret.publicationId].sort(),
+    );
     assert.deepEqual(items[0].design, { name: "Alpha", chosen: false });
     assert.deepEqual(items[1].design, { name: "Alpha", chosen: true });
     assert.equal(items[2].design, null, "an image takes no design");
@@ -421,7 +444,11 @@ test("DG-611-c (milestone 5): trashedChoices counts only readable folders and as
     readsFolder: async () => true,
     readsContent: async () => true,
   });
-  assert.equal(live.assets, 0, "a design a live system still holds is not gone");
+  assert.equal(
+    live.assets,
+    0,
+    "a design a live system still holds is not gone",
+  );
   const partial = await trashedChoices(tx, {
     designs: { packages: [] },
     content: { ...content, truncated: new Set(["doc"]) },

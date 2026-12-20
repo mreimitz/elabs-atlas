@@ -167,6 +167,8 @@ function world() {
           ),
       ),
     },
+    // DG-605: a one-system design read measures its artwork from the stored pictures.
+    themeArtwork: { facts: async () => new Map() },
   };
   return { tx, publish, follower, defaults, calls, records, candidates };
 }
@@ -1091,7 +1093,11 @@ test("DG-611: the design-system overview counts content that follows a folder de
     readsContent: everyone,
   });
   assert.equal(listed.system.id, pack.documentId);
-  assert.equal(listed.usage.total, 1, "the folder's diagram, not the other one");
+  assert.equal(
+    listed.usage.total,
+    1,
+    "the folder's diagram, not the other one",
+  );
   assert.deepEqual(listed.usage.byKind, [{ kind: "diagram", count: 1 }]);
 });
 
@@ -1155,7 +1161,10 @@ test("DG-611 review (DG-603 carry-over 3): a one-system read draws no member des
   assert.equal(all.manifests.has(paper.documentId), true);
   // A reader who may not read it: neither listed nor drawn into the parts' manifests.
   const [some] = await read(async (id) => id !== paper.publicationId);
-  assert.deepEqual(some.system.members.map((m) => m.kind), ["theme"]);
+  assert.deepEqual(
+    some.system.members.map((m) => m.kind),
+    ["theme"],
+  );
   assert.equal(some.manifests.has(paper.documentId), false);
   assert.deepEqual([...some.manifests.keys()], []);
 });

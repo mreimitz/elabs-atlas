@@ -1458,6 +1458,7 @@ test("DG-611-d: the folder design-system read asks for counts only when told to"
 
 test("DG-611-d: Start from sends basedOn for an official system and folderId for a copy", async () => {
   const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
     "POST /api/v1/design-drafts": () => respond(500, errorBody("internal")),
   });
   const client = createManagedClient(fetcher);
@@ -1466,7 +1467,10 @@ test("DG-611-d: Start from sends basedOn for an official system and folderId for
   await send({ newPackage: named, folderId: uuid(1), basedOn: uuid(2) });
   await send({ newPackage: named, folderId: uuid(1) });
   await send({ packageId: uuid(3), asNew: named, folderId: uuid(1) });
-  const bodies = calls.map((call) => JSON.parse(call.body));
+  const bodies = calls
+    .filter((call) => call.key === "POST /api/v1/design-drafts")
+    .map((call) => JSON.parse(call.body));
+  assert.equal(bodies.length, 3);
   assert.equal(bodies[0].basedOn, uuid(2));
   assert.equal("basedOn" in bodies[1], false);
   assert.equal(bodies[2].folderId, uuid(1));

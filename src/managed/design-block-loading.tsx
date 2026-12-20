@@ -144,8 +144,9 @@ export function DesignBlockLoading({
                   <LineBar bar="w-1/4" />
                 </span>
               ) : null}
-              {/* A story's line ("Version X · Theme L v · following latest") breaks once more on a phone. */}
-              {hideChoice && section === "story" ? (
+              {/* An unnamed story's line breaks once on a phone as well. A named story has that row
+                  from the bar above already: a second one drew the window 20 px taller than its read. */}
+              {hideChoice && section === "story" && !named ? (
                 <span className="sm:hidden">
                   <LineBar bar="w-1/3" />
                 </span>

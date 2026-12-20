@@ -1925,9 +1925,20 @@ try {
       const radio = async (state) => {
         const dialog = await show(page, "story-props", state);
         await choiceRadio(dialog, "Follow the folder").waitFor();
+        // Measured once the window's opening zoom has run: mid-zoom, the radio's box is scaled
+        // by however far the animation got (15.95 against 15.98 px under load), not by the name.
         return panelOf(dialog)
           .locator('[data-design-choice="sys-corporate"] [role=radio]')
-          .evaluate((node) => {
+          .evaluate(async (node) => {
+            await Promise.all(
+              document
+                .getAnimations()
+                .filter(
+                  (motion) =>
+                    motion.effect?.getComputedTiming().iterations !== Infinity,
+                )
+                .map((motion) => motion.finished.catch(() => undefined)),
+            );
             const box = node.getBoundingClientRect();
             const card = node.closest("[data-design-choice]");
             return {

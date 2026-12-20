@@ -1182,9 +1182,13 @@ export async function tableEditorWalk(
         async () => {
           await scrollGrid("top");
           await expect
-            .poll(async () =>
-              (await headingFit()).every((h) => h.height === height),
-            )
+            .poll(async () => {
+              // An empty list is not "every heading redrawn": wait for the headings too.
+              const drawn = await headingFit();
+              return (
+                drawn.length > 0 && drawn.every((h) => h.height === height)
+              );
+            })
             .toBe(true);
           const headings = await headingFit();
           expect(headings.length).toBeGreaterThan(0);

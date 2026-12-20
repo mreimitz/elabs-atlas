@@ -301,6 +301,8 @@ const TABLE_HISTORY_OPERATIONS = Object.freeze([
 const TABLE_PEOPLE_OPERATIONS = Object.freeze(["searchTablePeople"]);
 // DG-615 (slice S5): erasing rows takes the rows API's credentials.
 const TABLE_ERASURE_OPERATIONS = Object.freeze(["eraseTableRows"]);
+// Undeleting rows by id takes them too.
+const TABLE_UNDELETE_OPERATIONS = Object.freeze(["undeleteTableRows"]);
 // DG-615 (milestone 3): a person's own answers, read, exported and erased.
 const TABLE_ANSWER_OPERATIONS = Object.freeze([
   "listMyAnswers",
@@ -324,6 +326,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   ...TABLE_HISTORY_OPERATIONS,
   ...TABLE_PEOPLE_OPERATIONS,
   ...TABLE_ERASURE_OPERATIONS,
+  ...TABLE_UNDELETE_OPERATIONS,
   ...TABLE_ANSWER_OPERATIONS,
 ]);
 
@@ -709,6 +712,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_HISTORY_ROUTES[route] &&
       !TABLE_PEOPLE_ROUTES[route] &&
       !TABLE_ERASURE_ROUTES[route] &&
+      !TABLE_UNDELETE_ROUTES[route] &&
       !TABLE_ANSWER_ROUTES[route] &&
       !PROJECT_ROUTES[route] &&
       !PRODUCT_ROUTES[route] &&
@@ -2617,6 +2621,11 @@ const TABLE_ERASURE_ROUTES = {
   "POST /api/v1/tables/{tableId}/rows/erase": "table-rows-erase",
 };
 
+// Undeleting rows by id (asserted in its own test below).
+const TABLE_UNDELETE_ROUTES = {
+  "POST /api/v1/tables/{tableId}/rows/undelete": "table-rows-undelete",
+};
+
 // DG-615 (milestones 3 and 4): my answers and the administrator's erase of
 // one person's answers (asserted in their own test below).
 const TABLE_ANSWER_ROUTES = {
@@ -2907,6 +2916,62 @@ test("DG-615 erase: mounted, session or one API key, the delete's action, erasur
     (tool) => tool.name === "table",
   );
   assert.ok(tableTool.operations.includes("eraseTableRows"));
+});
+
+// Undeleting rows by id: the delete's action and credentials, all or none,
+// not-deleted with a reason per refused id, on the table tool.
+test("undelete rows: mounted, session or one API key, the delete's action, not-deleted, on the table tool", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) =>
+    TABLE_UNDELETE_OPERATIONS.includes(op.operationId),
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`),
+    Object.keys(TABLE_UNDELETE_ROUTES),
+  );
+  const [op] = ops;
+  const route = managedRoute(
+    op.path.replace(/\{[^}]+\}/g, sample),
+    op.method.toUpperCase(),
+  );
+  assert.equal(route?.name, "table-rows-undelete");
+  assert.equal(op["x-status"], "implemented");
+  assert.deepEqual(op.security, [
+    { managedSession: [] },
+    { personalApiKey: [] },
+  ]);
+  assert.equal(
+    op["x-authorization-action"],
+    contract.paths["/api/v1/tables/{tableId}/rows"].delete[
+      "x-authorization-action"
+    ],
+  );
+  for (const code of [400, 401, 403, 404, 409, 429, 500, 503])
+    assert.ok(op.responses[code], code);
+  const refs = (op.parameters ?? []).map((p) => p.$ref).filter(Boolean);
+  for (const name of ["Csrf", "Origin"])
+    assert.ok(refs.includes(`#/components/parameters/${name}`), name);
+  assert.match(op.description, /409 not-deleted/);
+  assert.match(op.description, /rowsPerRestore/);
+  assert.ok(schemas.Error.properties.code.description.includes("not-deleted"));
+  assert.equal(schemas.TableRowsUndelete.properties.ids.maxItems, 500);
+  assert.equal(schemas.TableRowsUndelete.properties.ids.uniqueItems, true);
+  assert.equal(schemas.TableRowsUndelete.additionalProperties, false);
+  assert.deepEqual(schemas.TableRowNotDeleted.properties.reason.enum, [
+    "live",
+    "expired",
+    "unknown",
+  ]);
+  // The 409's rows: a cell-changed row or a not-deleted one.
+  assert.ok(
+    schemas.Error.properties.rows.items.oneOf.some(
+      (item) => item.$ref === "#/components/schemas/TableRowNotDeleted",
+    ),
+  );
+  const tableTool = contract["x-managed-mcp"].tools.find(
+    (tool) => tool.name === "table",
+  );
+  assert.ok(tableTool.operations.includes("undeleteTableRows"));
 });
 
 const LOCK_ROUTES = {

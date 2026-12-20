@@ -669,6 +669,47 @@ export async function deleteRows(
   await transport.command("DELETE", rowsAddress(tableId), { rows });
 }
 
+/** One row an undelete brought back, with the id it had before its delete. */
+export interface UndeletedRow {
+  readonly rowId: string;
+  readonly version: number;
+  readonly position?: string;
+}
+
+/**
+ * `POST …/rows/undelete`: brings deleted rows back from the change log with the same ids, cells
+ * and places, so their comments, history and the links other tables hold to them return. All or
+ * none: a row that cannot come back refuses the call (409 `not-deleted`) and nothing is written.
+ * A refusal throws a `TableApiError`, a broken answer an `Error`.
+ */
+export async function undeleteRows(
+  tableId: string,
+  ids: readonly string[],
+  options: {
+    readonly dryRun?: boolean;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<readonly UndeletedRow[]> {
+  const transport = options.transport ?? tableTransport();
+  const answer = record(
+    await transport.command("POST", `${rowsAddress(tableId)}/undelete`, {
+      ids,
+      ...(options.dryRun === true ? { dryRun: true } : {}),
+    }),
+  );
+  if (!answer || !Array.isArray(answer.rows))
+    throw new Error("invalid-undelete");
+  return (answer.rows as unknown[]).map((item): UndeletedRow => {
+    const r = record(item);
+    if (!r || typeof r.rowId !== "string") throw new Error("invalid-undelete");
+    return {
+      rowId: r.rowId,
+      version: typeof r.version === "number" ? r.version : 1,
+      ...(typeof r.position === "string" ? { position: r.position } : {}),
+    };
+  });
+}
+
 /**
  * Whether the table page offers editing: the server's access answer (`permissions.edit`), a head
  * that is not published, and a screen that is not a phone. A reader gets `false`.

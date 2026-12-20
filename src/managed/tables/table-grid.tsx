@@ -486,9 +486,9 @@ export function useTableEditing(options: TableEditingOptions) {
       // Edits held from offline go first, as their own write and their own undo step.
       if (!sending.current && pending.current.size > 0)
         await sendHeldRef.current();
-      const outcome = await queue.current.run(() => {
+      const outcome = await queue.current.run(async () => {
         const index = new Map(rowsRef.current.map((r) => [r.id, r]));
-        return writeEdits({
+        const done = await writeEdits({
           edits,
           rowOf: (id) => {
             const version = undoing ? written.current.get(id) : undefined;
@@ -496,9 +496,12 @@ export function useTableEditing(options: TableEditingOptions) {
           },
           send: (rows) => patchRows(tableId, rows, transport),
         });
+        // Recorded inside the job: the queue starts the next write before this caller resumes,
+        // and a second quick undo (deleting the row this write changed) reads these versions.
+        for (const [id, version] of done.versions)
+          written.current.set(id, version);
+        return done;
       });
-      for (const [id, version] of outcome.versions)
-        written.current.set(id, version);
       if (
         isTableApiError(outcome.error) &&
         outcome.error.code === "network" &&

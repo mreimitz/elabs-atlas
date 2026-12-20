@@ -1,4 +1,4 @@
-import { loadavg } from "node:os";
+import { availableParallelism, loadavg } from "node:os";
 
 /**
  * DG-246: which steps of the hosted browser walk (`managed-e2e-browser.mjs`) a run takes. A
@@ -48,9 +48,20 @@ export const MAX_SHARDS = 8;
  * DG-597: the one-minute load a sharded walk keeps under. Each slice is a whole walk (a dev
  * server, a database, a browser), about three of load on this machine, so no more slices start
  * than fit below it; at least one always runs.
+ *
+ * The ceiling is the machine's core count, the load at which every session holds its runs
+ * (`ATLAS_WALK_LOAD_CEILING` overrides it). It was a fixed 12, the load below which a session may
+ * start a big run; but the walk holds the test lock before it counts, so the load it reads is
+ * other sessions' idle work, not tests, and 12 left no room for a third slice above a load of 3
+ * (2026-12-18: 1 of 3 at 6.7; 2026-12-20: 2 of 3 at 3 to 6). With 16 cores, 3 slices fit below 7.
  */
-export const WALK_LOAD_CEILING =
-  Number(process.env.ATLAS_WALK_LOAD_CEILING) || 12;
+export function walkLoadCeiling({
+  env = process.env,
+  cores = availableParallelism(),
+} = {}) {
+  return Number(env.ATLAS_WALK_LOAD_CEILING) || cores;
+}
+export const WALK_LOAD_CEILING = walkLoadCeiling();
 export function shardsForLoad(
   requested,
   load = loadavg()[0],

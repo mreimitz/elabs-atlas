@@ -4249,14 +4249,20 @@ export function createManagedReadServices(config) {
       return null;
     }
   }
-  /** `mayRead(publicationId)` by `publication.read`, its facts kept in `placed` for `systemPlace`. */
+  /**
+   * `mayRead(publicationId)` by `publication.read`, its facts kept in `placed` for `systemPlace`.
+   * DG-611 (owner decision 2026-12-20): a design that is shared with a person on its own, who
+   * may not read its folder, still opens for them; `sharedPublicationFacts` decides that case.
+   */
   function systemReader(tx, actor, now, ledger) {
     const placed = new Map();
     const mayRead = async (publicationId) => {
       if (!placed.has(publicationId))
         placed.set(
           publicationId,
-          await publicationFactsFor(tx, actor, now, ledger, publicationId),
+          await publicationFactsFor(tx, actor, now, ledger, publicationId, {
+            shared: true,
+          }),
         );
       return placed.get(publicationId) !== null;
     };
@@ -4327,11 +4333,23 @@ export function createManagedReadServices(config) {
           : null,
     };
   }
-  /** `readsPublication`, answering the loaded facts when readable, else null. */
-  async function publicationFactsFor(tx, actor, now, ledger, id) {
+  /**
+   * `readsPublication`, answering the loaded facts when readable, else null. With `shared`, a
+   * publication its folder refuses is still read by a person who may read its document's
+   * published revision directly (`sharedPublicationFacts`).
+   */
+  async function publicationFactsFor(
+    tx,
+    actor,
+    now,
+    ledger,
+    id,
+    { shared = false } = {},
+  ) {
     const resource = { kind: "publication", id };
+    let facts = null;
     try {
-      const facts = await factsFor(
+      facts = await factsFor(
         tx,
         actor,
         now,
@@ -4345,6 +4363,45 @@ export function createManagedReadServices(config) {
         policyDecision(facts, actor, now, "publication.read", resource),
       );
       return facts;
+    } catch (e) {
+      if (e.code !== "not-found" && e.code !== "forbidden") throw e;
+      return shared && facts
+        ? sharedPublicationFacts(tx, actor, now, ledger, facts, id)
+        : null;
+    }
+  }
+  /**
+   * DG-611 (owner decision 2026-12-20): the facts of publication `id` for a person its folder
+   * refuses who may still read the published revision of its document through `document.read`
+   * (a single-asset share, DG-301), or null. Only the publication of a document's own revision
+   * counts; the answer carries the publication record so `systemPlace` reads it as before.
+   */
+  async function sharedPublicationFacts(tx, actor, now, ledger, loaded, id) {
+    const pub = loaded.publications?.[id];
+    if (!pub || pub.revisionDocumentId !== pub.documentId) return null;
+    const resource = {
+      kind: "document",
+      id: pub.documentId,
+      revisionId: pub.revisionId,
+    };
+    try {
+      const facts = await factsFor(
+        tx,
+        actor,
+        now,
+        "document.read",
+        resource,
+        {},
+        ledger.remaining,
+      );
+      ledger.charge(facts.readConsumption);
+      requireAllowed(
+        policyDecision(facts, actor, now, "document.read", resource),
+      );
+      return {
+        ...facts,
+        publications: { ...(facts.publications ?? {}), [id]: pub },
+      };
     } catch (e) {
       if (e.code !== "not-found" && e.code !== "forbidden") throw e;
       return null;

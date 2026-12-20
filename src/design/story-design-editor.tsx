@@ -744,8 +744,37 @@ function GeometryField({
   );
 }
 
-/** The tab row as a reader sees it; an editor's first tab says Edit, about as wide. */
-const STORY_TABS = ["Layouts", "Presentation", "Preview", "Versions"];
+/**
+ * The labels of the tab row the editor lands with (DG-619): Layouts (an editor's Edit, about as
+ * wide), Presentation, the Atlas waiting screen on the organization's default story design,
+ * Preview, and Versions once the design has one.
+ */
+function storyTabLabels({
+  edit,
+  waiting,
+  versions,
+}: {
+  edit: boolean;
+  waiting: boolean;
+  versions: boolean;
+}): string[] {
+  return [
+    edit ? "Edit" : "Layouts",
+    "Presentation",
+    ...(waiting ? ["Atlas waiting screen"] : []),
+    "Preview",
+    ...(versions ? ["Versions"] : []),
+  ];
+}
+/**
+ * Before anything is read the design is not known: the row a reader lands with on the default
+ * story design, the one an organization's stories open with, so the tab count does not shift there.
+ */
+const STORY_TABS = storyTabLabels({
+  edit: false,
+  waiting: true,
+  versions: true,
+});
 const STORY_NOTICE =
   "Published versions never change. A new draft starts from the latest version.";
 
@@ -773,14 +802,17 @@ function RailEntrySkeleton({ phone }: { phone: boolean }) {
 /**
  * The story design editor before it has read anything; only the trail is known. It draws the
  * panes the editor lands on: rail, heading and slide, inspector; on a phone the note and the rail.
- * `notice` draws the read-only notice's block, for a screen where that notice is certain to land.
+ * `notice` draws the read-only notice's block, for a screen where that notice is certain to land;
+ * `tabs` the labels of the tab row once the design is known, so the row lands with as many tabs.
  */
 export function StoryDesignEditorSkeleton({
   trail,
   notice = false,
+  tabs = STORY_TABS,
 }: {
   trail: DesignCrumb[];
   notice?: boolean;
+  tabs?: readonly string[];
 }) {
   const { phone } = useDesignView();
   const rail = (
@@ -824,7 +856,7 @@ export function StoryDesignEditorSkeleton({
           data-skeleton-tabs=""
           data-skeleton-first={notice ? undefined : ""}
         >
-          {STORY_TABS.map((label) => (
+          {tabs.map((label) => (
             <span
               key={label}
               className="flex min-w-0 justify-center px-3 tabs-underline:px-4"
@@ -1626,7 +1658,17 @@ export function StoryDesignEditor({
     { label: design.label },
   ];
 
-  if (state === "loading") return <StoryDesignEditorSkeleton trail={trail} />;
+  if (state === "loading")
+    return (
+      <StoryDesignEditorSkeleton
+        trail={trail}
+        tabs={storyTabLabels({
+          edit: !draftSource && editable,
+          waiting: globalWaitingDesign && Boolean(waitingSource),
+          versions: design.versions.length > 0,
+        })}
+      />
+    );
   if (state === "error")
     return (
       <div className="flex min-h-0 flex-1 flex-col">

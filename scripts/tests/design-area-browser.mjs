@@ -3004,11 +3004,12 @@ try {
       for (const theme of ["light", "dark"]) {
         for (const viewport of [DESKTOP, PHONE]) {
           const phone = viewport.width < 768;
-          // DG-619: the story editor's skeleton names its four tabs (Layouts, Presentation,
-          // Preview, Versions); it has named four since the editor's first skeleton.
+          // DG-619: the skeleton draws as many tabs as land. The corporate story design is the
+          // organization's default, so it lands with five: Layouts, Presentation, Atlas waiting
+          // screen, Preview, Versions.
           for (const [section, labels] of [
             ["themes", 5],
-            ["stories", 4],
+            ["stories", 5],
           ]) {
             const held = await open({
               scenario: "hold",
@@ -3081,6 +3082,11 @@ try {
             held.api.state.release();
             await ready(held.page);
             await held.page.locator(LANDINGS[section].editor).waitFor();
+            assert.equal(
+              await held.page.locator("[role=tablist] [role=tab]").count(),
+              labels,
+              `${where}: the tabs that land`,
+            );
             assert.deepEqual(
               before.rule,
               await ruleOf(held.page.locator("[role=tablist]")),

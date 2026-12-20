@@ -54,6 +54,8 @@ import {
   createDesignIndex,
   selectPackageVersion,
   selectPublication,
+  FOLLOW,
+  folderChoice,
 } from "../../src/spec/theme-resolution.mjs";
 import { checkDesignPublication } from "./design-versions.mjs";
 import { createDecisions } from "./design-decisions.mjs";
@@ -71,8 +73,12 @@ export function presentationFront(text) {
   } catch {
     data = null;
   }
+  // DG-611: `template: follow` names no design: the story follows its folder (as no key).
   const name =
-    data && typeof data.template === "string" && data.template
+    data &&
+    typeof data.template === "string" &&
+    data.template &&
+    data.template !== FOLLOW
       ? data.template
       : null;
   const pinned = data?.["template-version"];
@@ -184,6 +190,45 @@ export async function resolveTemplate(
     }
     pool = pool.filter((p) => p !== publication);
   }
+}
+
+/**
+ * DG-611: the story design a story that names none compiles against in folder `folderId`: the
+ * story design member of the nearest folder's design system (its current publication, the
+ * member `folderChoice` takes), as `resolveTemplate` answers it with the package's `{ name,
+ * version, publicationId }`; null when no folder at or above it names a published system with
+ * such a member (the story then takes the workspace default). As on reading (RS-50 output
+ * 2026-12-19 §2), the story draws with the folder's system without its saver reading the system.
+ */
+export async function folderTemplate(tx, folderId) {
+  if (!folderId || typeof tx.folderDesignSystems?.nearest !== "function")
+    return null;
+  const found = (await tx.folderDesignSystems.nearest([folderId])).get(
+    folderId,
+  );
+  if (!found) return null;
+  const system = (await loadPackageEntries(tx, MAX_TEMPLATE_PUBLICATIONS)).find(
+    (entry) => entry.current && entry.documentId === found.packageId,
+  );
+  const choice = system ? folderChoice("story", system) : null;
+  if (!choice) return null;
+  const member = system.members.find(
+    (m) => m.kind === choice.kind && m.name === choice.name,
+  );
+  const publication = (await publishedTemplates(tx, choice.name)).find(
+    (p) => p.publicationId === member.publicationId,
+  );
+  if (!publication) return null;
+  const { manifest } = await templateOf(tx, publication.revisionId);
+  return {
+    ...publication,
+    manifest,
+    package: {
+      name: system.name,
+      version: system.version,
+      publicationId: system.publicationId,
+    },
+  };
 }
 
 /**

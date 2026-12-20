@@ -63,7 +63,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     w.store.read(async (tx) =>
       (
         await tx.query(
-          "SELECT resource_id, details FROM audit_events WHERE action=$1 ORDER BY created_at",
+          "SELECT resource_id, details FROM audit WHERE action=$1 ORDER BY created_at",
           [action],
         )
       ).rows.map((r) => ({ resourceId: r.resource_id, details: r.details })),
@@ -74,15 +74,28 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       async (tx) =>
         (
           await tx.query(
-            "SELECT resource_id FROM audit_events WHERE action=$1 AND resource_id = ANY($2::uuid[])",
+            "SELECT resource_id FROM audit WHERE action=$1 AND resource_id = ANY($2::uuid[])",
             [action, resourceIds],
           )
         ).rows,
     );
-  // Child, an inherited folder inside Brand (the Owner's restricted folder).
+  // A fixture folder made by the Owner, who holds the folder-owner grant every owner of record
+  // needs (folderPrincipals), as the folder service gives it and as the fixture's `restricted`.
+  const ownedByOwner = async (tx, folder) => {
+    await tx.grants.add({
+      folderId: folder.id,
+      tenantId,
+      principalType: "user",
+      objectId: w.owner.actor.objectId,
+      role: "folder-owner",
+    });
+    return folder;
+  };
+  // Child, an inherited folder inside Brand (the Owner's restricted folder). Its owner holds
+  // the folder-owner grant every owner of record needs, as in the fixture's `restricted`.
   const child = await w.store.transaction(
-    (tx) =>
-      tx.folders.create({
+    async (tx) => {
+      const folder = await tx.folders.create({
         audit: {
           actorId: w.owner.actor.id,
           action: "folder-design-systems.fixture",
@@ -91,7 +104,16 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         parentId: w.brand.id,
         name: "Child",
         ownerIds: [w.owner.actor.id],
-      }),
+      });
+      await tx.grants.add({
+        folderId: folder.id,
+        tenantId,
+        principalType: "user",
+        objectId: w.owner.actor.objectId,
+        role: "folder-owner",
+      });
+      return folder;
+    },
     { policyMutation: true },
   );
 
@@ -445,8 +467,9 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         rows.map((row) => row.resourceId).sort(),
         onMembers.map((row) => row.resource_id).sort(),
       );
-      // Review round 2: three rows per part (its proposal, its document, its publication).
-      assert.equal(rows.length, 3 * (parts.length - 1), JSON.stringify(rows));
+      // Review round 2: four rows per part: its proposal twice (created, then approved, as a
+      // design section's package approval audits it), its document and its publication.
+      assert.equal(rows.length, 4 * (parts.length - 1), JSON.stringify(rows));
       for (const row of rows) {
         assert.equal(row.details.reason, "design-package");
         assert.equal(row.details.packageProposalId, packageProposal.id);
@@ -583,6 +606,20 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     text.set("label", label);
     await d.saveDraft(who, documentId, text.toString());
   };
+  // The next version of published system `systemId`, saved as `who`: its label, and its version
+  // one patch up, because the person sets a package's version and it must be greater than the
+  // published one (package-plan.mjs; the server sets only the member versions).
+  const stepVersion = (text) => {
+    const [major, minor, patch] = String(text.get("version")).split(".");
+    text.set("version", `${major}.${minor}.${Number(patch) + 1}`);
+  };
+  const nextVersion = async (who, systemId, label) => {
+    const { headRevisionId } = await w.record(systemId);
+    const text = YAML.parseDocument(await d.revisionText(headRevisionId));
+    stepVersion(text);
+    text.set("label", label);
+    await d.saveDraft(who, systemId, text.toString());
+  };
   const kindOf = (id) =>
     w.store.read(
       async (tx) =>
@@ -611,7 +648,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         await w.record(theme),
       ];
       await relabel(carl, theme, "Kopra theme, second");
-      await relabel(carl, system.documentId, "Kopra, second");
+      await nextVersion(carl, system.documentId, "Kopra, second");
       const { headRevisionId } = await w.record(system.documentId);
       const response = await publishOver(carl, system.documentId, {
         submittedRevisionId: headRevisionId,
@@ -674,7 +711,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   );
 
   await t.test(
-    "someone who reads the folder and may edit only the system itself is refused: forbidden; nothing is written",
+    "someone who reads the folder and may edit only the system itself is refused: not-found; nothing is written",
     async () => {
       // Rita reads Brand and contributes to the package through its own grant (DG-301), so she
       // can write its head; publishing needs edit rights on the folder.
@@ -684,7 +721,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         "INSERT INTO asset_grants(id,document_id,tenant_id,principal_type,object_id,role) VALUES($1,$2,$3,'user',$4,'contributor')",
         [randomUUID(), system.documentId, tenantId, rita.actor.objectId],
       );
-      await relabel(rita, system.documentId, "Kopra, by a reader");
+      await nextVersion(rita, system.documentId, "Kopra, by a reader");
       const record = await w.record(system.documentId);
       const proposalsBefore = await proposalsOf(parts);
       await refused(
@@ -695,7 +732,9 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
           randomUUID(),
           record.publicationId,
         ),
-        "forbidden",
+        // A service answers every policy refusal `not-found` (service-context.mjs
+        // `requireDecision`), so a refusal never tells what exists.
+        "not-found",
       );
       assert.equal(
         (await w.record(system.documentId)).publicationId,
@@ -736,7 +775,11 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       );
       await makeOwnerOfRecord(rosa, system.documentId);
       // The package alone: the owner of record approves it for its own folder.
-      await relabel(rosa, system.documentId, "Kopra, by its owner of record");
+      await nextVersion(
+        rosa,
+        system.documentId,
+        "Kopra, by its owner of record",
+      );
       const alone = await w.record(system.documentId);
       const published = await publishIn(
         rosa,
@@ -753,7 +796,11 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       // A design of it in Brand changes: approving that design needs edit rights on Brand.
       const theme = await kopraTheme();
       await relabel(carl, theme, "Kopra theme, third");
-      await relabel(rosa, system.documentId, "Kopra, with a changed design");
+      await nextVersion(
+        rosa,
+        system.documentId,
+        "Kopra, with a changed design",
+      );
       const [record, themeRecord] = [
         await w.record(system.documentId),
         await w.record(theme),
@@ -767,7 +814,9 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
           randomUUID(),
           record.publicationId,
         ),
-        "forbidden",
+        // A service answers every policy refusal `not-found` (service-context.mjs
+        // `requireDecision`), so a refusal never tells what exists.
+        "not-found",
       );
       assert.equal(
         (await w.record(system.documentId)).publicationId,
@@ -802,7 +851,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
           ).rows[0].actor_id,
       );
       assert.equal(head, carl.actor.id);
-      await relabel(
+      await nextVersion(
         w.owner,
         system.documentId,
         "Kopra, published by the Owner",
@@ -898,7 +947,11 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       };
       const words = "Kopra theme words, for its readers";
       await rewrite(theme, (text) => text.set("description", words));
-      await rewrite(system.documentId, (text) => text.delete("description"));
+      // The person sets the package's next version (DG-547), as `nextVersion` does.
+      await rewrite(system.documentId, (text) => {
+        text.delete("description");
+        stepVersion(text);
+      });
       const record = await w.record(system.documentId);
       await publishIn(
         w.owner,
@@ -1145,17 +1198,20 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     "DG-611-c: folder counts split following and choosing content and leave out what the caller may not read",
     async () => {
       const counted = await w.store.transaction(
-        (tx) =>
-          tx.folders.create({
-            audit: {
-              actorId: w.owner.actor.id,
-              action: "folder-design-systems.fixture",
-              requestId: randomUUID(),
-            },
-            parentId: w.brand.id,
-            name: "Counted",
-            ownerIds: [w.owner.actor.id],
-          }),
+        async (tx) =>
+          ownedByOwner(
+            tx,
+            await tx.folders.create({
+              audit: {
+                actorId: w.owner.actor.id,
+                action: "folder-design-systems.fixture",
+                requestId: randomUUID(),
+              },
+              parentId: w.brand.id,
+              name: "Counted",
+              ownerIds: [w.owner.actor.id],
+            }),
+          ),
         { policyMutation: true },
       );
       const doc = (title, front) =>
@@ -1200,17 +1256,20 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       const asked = await getCounts(w.owner, w.brand.id);
       assert.equal(typeof asked.counts?.complete, "boolean");
       const optIn = await w.store.transaction(
-        (tx) =>
-          tx.folders.create({
-            audit: {
-              actorId: w.owner.actor.id,
-              action: "folder-design-systems.fixture",
-              requestId: randomUUID(),
-            },
-            parentId: w.brand.id,
-            name: "Opt in",
-            ownerIds: [w.owner.actor.id],
-          }),
+        async (tx) =>
+          ownedByOwner(
+            tx,
+            await tx.folders.create({
+              audit: {
+                actorId: w.owner.actor.id,
+                action: "folder-design-systems.fixture",
+                requestId: randomUUID(),
+              },
+              parentId: w.brand.id,
+              name: "Opt in",
+              ownerIds: [w.owner.actor.id],
+            }),
+          ),
         { policyMutation: true },
       );
       const setAnswer = await set(w.owner, optIn.id, { packageId });
@@ -1236,17 +1295,20 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   // `who`, a published design system in a folder, and the Trash over HTTP.
   const folderUnder = (parentId, name) =>
     w.store.transaction(
-      (tx) =>
-        tx.folders.create({
-          audit: {
-            actorId: w.owner.actor.id,
-            action: "folder-design-systems.fixture",
-            requestId: randomUUID(),
-          },
-          parentId,
-          name,
-          ownerIds: [w.owner.actor.id],
-        }),
+      async (tx) =>
+        ownedByOwner(
+          tx,
+          await tx.folders.create({
+            audit: {
+              actorId: w.owner.actor.id,
+              action: "folder-design-systems.fixture",
+              requestId: randomUUID(),
+            },
+            parentId,
+            name,
+            ownerIds: [w.owner.actor.id],
+          }),
+        ),
       { policyMutation: true },
     );
   const docIn = async (who, folderId, title, front = "") =>
@@ -1987,7 +2049,7 @@ test("DG-628 a brand pack whose stored files pass the bound stops in the read: 4
     deflateRawSync(logo, { level: 9 }).length < LIMIT / 8,
     "deflated far under the bound, so only the early stop refuses it",
   );
-  const started = await createContentServices({
+  const importing = createContentServices({
     store: w.store,
     tenantId,
     clock: Date.now,
@@ -2016,7 +2078,8 @@ test("DG-628 a brand pack whose stored files pass the bound stops in the read: 4
         ],
       }),
     },
-  }).importDesignSystem({
+  });
+  const started = await importing.importDesignSystem({
     actor: w.author.actor,
     input: {
       format: "pptx",
@@ -2029,6 +2092,14 @@ test("DG-628 a brand pack whose stored files pass the bound stops in the read: 4
   });
   assert.equal(started.value.report.brought.logos, 1);
   const documentId = started.value.system.documentId;
+  // DG-609: an imported value marked "check this" is never published; the person confirms the
+  // logo first, as the design draft's checks do.
+  await importing.confirmDesignChecks({
+    actor: w.author.actor,
+    documentId,
+    input: { keys: "all" },
+    requestId: randomUUID(),
+  });
   await w.review.publishFolderSystem({
     actor: w.author.actor,
     input: {

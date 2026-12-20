@@ -993,11 +993,16 @@ export function createReviewServices(config) {
         documentId,
         expectedHeadRevisionId: revisionId,
         expectedVersion: doc.version,
+        // DG-611 (owner decision 2026-12-20): in place, the version step is bookkeeping: the
+        // stepped revision keeps the name of whoever wrote the change, so the design's
+        // publication names its writer, not the publisher (who is its approver, and this
+        // write's audit actor). The Design area's members name their submitter, as their
+        // proposals do.
         revision: revisionFrom(
           r,
           text,
           summary,
-          actor,
+          current.inPlace ? { id: r.actorId } : actor,
           r.reviewBasePublicationId,
         ),
         audit: commandAudit(actor, "proposal.submit", requestId),
@@ -3899,6 +3904,7 @@ export function createReviewServices(config) {
       waitsOn = null,
       withParent = false,
       packaged = null,
+      packageInPlace = false,
     },
   ) {
     const target = f.documents[p.targetDocumentId];
@@ -4042,6 +4048,9 @@ export function createReviewServices(config) {
       if (server === null)
         await approvalPolicy(tx, actor, state, f, p, null, waitsOn, {
           ...(withParent ? { withParent: true } : {}),
+          // DG-611: a member a folder design system publishes in place is approved under
+          // `folderSystemMember`, as the caller's `authorizePublicationApprover` decided.
+          ...(packageInPlace ? { packageInPlace: true } : {}),
         });
     } else {
       // The approver's authority over the proposal was decided by the
@@ -5448,6 +5457,7 @@ export function createReviewServices(config) {
         changes,
         profile,
         packaged,
+        packageInPlace: inFolder,
       });
     }
     const result = await publish(packageId);
@@ -5516,6 +5526,7 @@ export function createReviewServices(config) {
         changes,
         profile,
         packaged,
+        packageInPlace: true,
       });
       return;
     }
@@ -6207,6 +6218,7 @@ export function createReviewServices(config) {
       const input = validateRequest("ApproveRequest", {
         expectedPublicationId: submitted.expectedPublicationId,
         submittedRevisionId: submitted.submittedRevisionId,
+        comment: "",
       });
       return approveIn(tx, notify, actor, state, {
         proposalId: submitted.id,

@@ -4393,7 +4393,10 @@ export function createManagedReadServices(config) {
       if (document?.kind !== "design-package" || document.deletedAt != null)
         return false;
       requireAllowed(
-        policyDecision(facts, actor, now, "document.read", resource),
+        policyDecision(facts, actor, now, "document.read", {
+          ...resource,
+          revisionId: document.headRevisionId,
+        }),
       );
       return true;
     } catch (e) {

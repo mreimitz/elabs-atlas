@@ -380,6 +380,13 @@ const empty = (value) =>
   value === undefined ||
   value === null ||
   (typeof value === "string" && value.trim() === "");
+/**
+ * DG-611: `design: follow` names no design: the document follows its folder's design system,
+ * as with no key (src/spec/theme-resolution.mjs `FOLLOW`; this module imports nothing else).
+ */
+const FOLLOW = "follow";
+const namesNone = (value) =>
+  empty(value) || (typeof value === "string" && value.trim() === FOLLOW);
 
 /**
  * The diagnostic for one required field of `kind`, or null when it is fine.
@@ -461,11 +468,11 @@ function publishedNames(published) {
 
 /**
  * DG-166: the diagnostic of a front matter's `design` value, or null when it
- * is absent, null, blank or names a design. DG-323: a design is named only
- * when it is published (`published`, see `publishedNames`).
+ * is absent, null, blank, `follow` (DG-611) or names a design. DG-323: a design
+ * is named only when it is published (`published`, see `publishedNames`).
  */
 export function designDiagnostic(value, { published } = {}) {
-  if (empty(value)) return null;
+  if (namesNone(value)) return null;
   const names = publishedNames(published);
   const listed = names.length ? named(names) : "(none is published yet)";
   if (typeof value !== "string")
@@ -510,6 +517,7 @@ export function documentChosenDesign(value) {
   const chosen = own("design");
   if (
     typeof chosen === "string" &&
+    !namesNone(chosen) &&
     /^[a-z][a-z0-9-]{0,63}$/.test(chosen.trim())
   )
     return chosen.trim();

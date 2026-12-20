@@ -482,6 +482,25 @@ export function designRecordRepositories(tx) {
         return rows.map((row) => row.text);
       },
       /**
+       * DG-611: the current publications of the live document designs outside the Design area's
+       * Document designs section (a folder design system's designs, where they lie): `[{
+       * publicationId, text }]`, for the caller to keep only those its reader may read and parse
+       * the names from. One statement; more than `limit` is `capacity-exceeded`, never a cut.
+       */
+      async folderDocumentDesignTexts({ limit = 200 } = {}) {
+        const rows = (
+          await tx.query(
+            "SELECT d.publication_id,convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN folders f ON f.id=d.folder_id AND f.slot IS DISTINCT FROM 'design-documents' JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='document-design' AND d.deleted_at IS NULL ORDER BY d.created_at,d.id LIMIT $1",
+            [bound(limit) + 1],
+          )
+        ).rows;
+        if (rows.length > limit) throw new StoreError("capacity-exceeded");
+        return rows.map((row) => ({
+          publicationId: row.publication_id,
+          text: row.text,
+        }));
+      },
+      /**
        * DG-327: the texts of every live theme document's head revision and current publication
        * that may declare the theme name `name` (a line `theme: name`, quoted or not), for the
        * caller to parse: `[text]`. Drafts count, wherever they are, so two new themes never
@@ -866,13 +885,15 @@ export function designRecordRepositories(tx) {
        * (`basePublicationId` the member publication its head is based on; `live` false: the draft
        * is in the Trash). At most one row per package member. DG-548: a design that does not exist
        * yet is its own member document (both ids the draft's), with a null `basePublicationId`.
+       * DG-611: so is a design of a design system in a folder, edited where it lies; once it is
+       * published, a head saved before its first publication is based on that publication.
        */
       async packageDraftMembers(packageDraftId) {
         uuid(packageDraftId);
         if (!(await packaged())) return [];
         return (
           await tx.query(
-            "SELECT m.member_document_id,m.member_draft_document_id,d.kind,d.head_revision_id,(d.deleted_at IS NULL) AS live,r.review_base_publication_id FROM design_package_draft_members m JOIN documents d ON d.id=m.member_draft_document_id LEFT JOIN revisions r ON r.id=d.head_revision_id WHERE m.package_draft_document_id=$1 ORDER BY m.member_document_id LIMIT $2",
+            "SELECT m.member_document_id,m.member_draft_document_id,d.kind,d.head_revision_id,(d.deleted_at IS NULL) AS live,COALESCE(r.review_base_publication_id,CASE WHEN m.member_draft_document_id=m.member_document_id THEN d.publication_id END) AS review_base_publication_id FROM design_package_draft_members m JOIN documents d ON d.id=m.member_draft_document_id LEFT JOIN revisions r ON r.id=d.head_revision_id WHERE m.package_draft_document_id=$1 ORDER BY m.member_document_id LIMIT $2",
             [packageDraftId, MAX_DESIGN_BATCH],
           )
         ).rows.map((row) => ({

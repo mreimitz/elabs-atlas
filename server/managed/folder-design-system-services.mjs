@@ -199,7 +199,11 @@ export function createFolderDesignSystemServices(config) {
         actor,
         now: state.now,
         action: "document.read",
-        resource: { kind: "document", id: packageId },
+        resource: {
+          kind: "document",
+          id: packageId,
+          revisionId: document.headRevisionId,
+        },
       }).allowed
     );
   }

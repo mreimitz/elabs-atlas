@@ -43,6 +43,7 @@ import {
   mayNameDocumentDesign,
   publishedDesignNames,
 } from "./design-names.mjs";
+import { DOCUMENT_DESIGN_IDS } from "./document-kinds.mjs";
 import {
   blockViewAccepts,
   directiveAccepts,
@@ -74,6 +75,7 @@ import {
 import {
   approvedTemplateVersion,
   defaultTemplateName,
+  folderTemplate,
   presentationFront,
   resolveTemplate,
 } from "./story-templates.mjs";
@@ -449,6 +451,30 @@ export function createSourceSelection(config) {
     return f;
   }
   /** Whether the actor may read a publication (`publication.read`); a denial is false. */
+  /**
+   * DG-323: the document design names a front matter's `design` may take for this reader
+   * (`publishedDesignNames`), or null while none is published (the release's names stay the
+   * list). DG-611: besides the Design area's, the published designs of folder design systems
+   * the reader may read, so content in a folder may name its system's design; a design the
+   * reader may not read is neither accepted nor listed.
+   */
+  async function documentDesignNames(tx, actor, state) {
+    const area = publishedDesignNames(
+      await tx.designRecords.publishedDocumentDesignTexts(),
+    );
+    if (typeof tx.designRecords.folderDocumentDesignTexts !== "function")
+      return area;
+    const readable = readablePublication(tx, actor, state),
+      texts = [];
+    for (const row of await tx.designRecords.folderDocumentDesignTexts())
+      if (await readable({ publicationId: row.publicationId }))
+        texts.push(row.text);
+    const inFolders = publishedDesignNames(texts);
+    if (!inFolders) return area;
+    return [
+      ...new Set([...(area ?? DOCUMENT_DESIGN_IDS), ...inFolders]),
+    ].sort();
+  }
   function readablePublication(tx, actor, state) {
     return async ({ publicationId }) => {
       try {
@@ -1636,6 +1662,7 @@ export function createSourceSelection(config) {
       overlay = false,
       references,
       catalogKnows = null,
+      folderId = null,
     },
   ) {
     if (selections !== undefined) selections = structuredClone(selections);
@@ -2357,10 +2384,21 @@ export function createSourceSelection(config) {
       // DG-321 D2: with the template the story's current publication recorded (same-major
       // follow; resolveTemplate applies it only while the story names that template).
       const front = presentationFront(completion.yamlText);
-      // DG-329: a story that names no design compiles against the tenant's default.
+      // DG-611: a story that names no design (or `follow`) compiles against the nearest folder's
+      // design system, else (DG-329) the tenant's default. `folderId` is the folder a new story
+      // is created in; a saved one is where it lies.
+      const storyFolderId = front.name
+        ? null
+        : (references?.folderId ??
+          inherited?.f.documents[inherited.r.documentId]?.folderId ??
+          folderId);
+      const fromFolder = storyFolderId
+        ? await folderTemplate(tx, storyFolderId)
+        : null;
       const defaultName = front.name
         ? null
-        : await defaultTemplateName(tx, c.settings.tenantId);
+        : (fromFolder?.name ??
+          (await defaultTemplateName(tx, c.settings.tenantId)));
       const query = {
         ...front,
         name: front.name ?? defaultName,
@@ -2369,13 +2407,17 @@ export function createSourceSelection(config) {
           references?.documentId ?? inherited?.r.documentId ?? null,
         ),
       };
-      const found = await resolveTemplate(tx, {
-        ...query,
-        readable: readablePublication(tx, actor, state),
-      });
+      const found =
+        fromFolder ??
+        (await resolveTemplate(tx, {
+          ...query,
+          readable: readablePublication(tx, actor, state),
+        }));
       presentationTemplate = {
         query,
         defaulted: defaultName !== null,
+        // DG-611: the folder whose design system supplied the story design, else null.
+        folderId: fromFolder ? storyFolderId : null,
         publicationId: found?.publicationId ?? null,
         manifest: found?.manifest ?? null,
         // DG-547: the theme package version the template resolved through (null: none), for
@@ -2433,9 +2475,7 @@ export function createSourceSelection(config) {
       (typeof completion?.yamlText !== "string" ||
         mayNameDocumentDesign(completion.yamlText))
         ? await (async () => {
-            const names = publishedDesignNames(
-              await tx.designRecords.publishedDocumentDesignTexts(),
-            );
+            const names = await documentDesignNames(tx, actor, state);
             return names ? { designNames: names } : {};
           })()
         : {}),
@@ -2769,10 +2809,12 @@ export function createSourceSelection(config) {
     // DG-222: the template publication a story compiled against is still the one it
     // resolves to (a template published meanwhile needs a new inspection).
     if (p.presentationTemplate) {
-      const found = await resolveTemplate(tx, {
-        ...p.presentationTemplate.query,
-        readable: readablePublication(tx, actor, state),
-      });
+      const found = p.presentationTemplate.folderId
+        ? await folderTemplate(tx, p.presentationTemplate.folderId)
+        : await resolveTemplate(tx, {
+            ...p.presentationTemplate.query,
+            readable: readablePublication(tx, actor, state),
+          });
       if (
         (found?.publicationId ?? null) !== p.presentationTemplate.publicationId
       )
@@ -2845,6 +2887,7 @@ export function createSourceSelection(config) {
     storySections,
     load,
     readablePublication,
+    documentDesignNames,
     compilerInputs,
     personalCatalog,
     /**

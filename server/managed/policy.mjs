@@ -3044,8 +3044,14 @@ export function evaluatePolicy({
               "forbidden",
             );
           } else if (action === "publication.approve") {
+            // DG-611: `packageInPlace: true` is the review core's alone, for a member a folder
+            // design system publishes in place (`authorizePublicationApprover`).
+            const approves =
+              operation.packageInPlace === true
+                ? folderSystemMember(ctx, target, doc)
+                : isReviewer;
             requireFact(
-              p.status === "submitted" && isReviewer && rev.valid === true,
+              p.status === "submitted" && approves && rev.valid === true,
               "forbidden",
             );
             notOwned(doc, operation);

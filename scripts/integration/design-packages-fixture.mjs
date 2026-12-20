@@ -387,10 +387,13 @@ export async function packageWorld(t, options = {}) {
     ).rows.map((row) => row.text);
   const packageVersions = async () =>
     (await packageTexts()).map((source) => YAML.parse(source).version);
-  /** The corporate package document of record. */
+  /**
+   * The corporate package document of record: the published package in the Design area's Themes
+   * section. DG-611: a design system in a Personal or team folder is published too, where it lies.
+   */
   const packageRecord = async () => {
     const { rows } = await w.db.query(
-      "SELECT d.id FROM documents d WHERE d.kind='design-package' AND d.publication_id IS NOT NULL",
+      "SELECT d.id FROM documents d JOIN folders f ON f.id=d.folder_id WHERE d.kind='design-package' AND d.publication_id IS NOT NULL AND f.slot='design-themes'",
     );
     assert.equal(rows.length, 1, "one published package");
     return w.record(rows[0].id);

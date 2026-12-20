@@ -41,7 +41,6 @@ import { boundedMetadata, createSourceSelection } from "./source-selection.mjs";
 import { effectiveFolderAccess } from "./policy.mjs";
 import { descriptorOf } from "./catalog-publisher.mjs";
 import { designCatalogOf, designEntryDetail } from "./design-catalog.mjs";
-import { publishedDesignNames } from "./design-names.mjs";
 import { subjectData } from "./design-resolution.mjs";
 import {
   createDesignChangeOperations,
@@ -622,16 +621,19 @@ export function createHostedCatalogServices(config) {
      * DG-323: the tenant's published document design names (`publishedDesignNames`), or null
      * while none is published (the release's names stay the list), as a save checks a front
      * matter's `design` (source-selection.mjs): MCP's `document_validate` checks a text with
-     * them, for any session. One statement after the session check; only names leave.
+     * them, for any session. One statement after the session check; only names leave. DG-611:
+     * with the folder design systems' designs the session may read (source-selection.mjs
+     * `documentDesignNames`), as its save would accept.
      */
     documentDesignNames: ({ actor }) =>
       unwrap(() =>
-        store.read(async (tx) => {
-          await reader(tx, actor);
-          return publishedDesignNames(
-            await tx.designRecords.publishedDocumentDesignTexts(),
-          );
-        }),
+        store.read(async (tx) =>
+          sources.documentDesignNames(
+            tx,
+            actor,
+            await c.authenticate(tx, actor),
+          ),
+        ),
       ),
     /**
      * Authorization only, routes call it first: a curator (administrator evidence, or DG-299 a

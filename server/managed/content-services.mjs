@@ -31,6 +31,7 @@ import {
 } from "./repositories/design-records.mjs";
 import {
   MAX_PACKAGE_MEMBERS,
+  PACKAGE_MEMBER_KINDS,
   isOwnPackageDraft,
   packageMembers,
   packageChecks,
@@ -693,6 +694,7 @@ export function createContentServices(config) {
         completion: { kind: input.kind, yamlText: input.yaml },
         overlay: () => sources.ownArea(tx, actor, state, folderId),
         catalogKnows,
+        folderId,
         candidate: assetKind(input.kind)?.catalog
           ? {
               documentId: null,
@@ -1100,16 +1102,33 @@ export function createContentServices(config) {
         !h.d.lineage &&
         !h.d.publishedAs &&
         (await catalogPlace(tx, c, state, h.d.folderId)) === "public";
+      // DG-611: a published design system in a Personal or team folder, and each design of it,
+      // is edited where it lies and published in place (review-services.mjs
+      // `publishFolderSystem`), whatever saved it (the designs pages, MCP, a table of contents
+      // edit). Its review base is always its current publication, as the editor's own saves
+      // send it (managed-editing.ts `reviewBase`), so the next version is not stale from the start.
+      const folderSystemOriginal =
+        !publicOriginal &&
+        h.d.publicationId !== null &&
+        h.d.visibility === "shared" &&
+        ["design-package", ...PACKAGE_MEMBER_KINDS].includes(h.d.kind) &&
+        !h.d.lineage &&
+        !h.d.publishedAs &&
+        Boolean(h.d.folderId) &&
+        inFolderSystemPlace(await areaSlotsOf(tx, c, state, h.d.folderId));
       const explicitBase =
-        publicOriginal || Object.hasOwn(input, "reviewBasePublicationId");
-      const base = publicOriginal
-        ? h.d.publicationId
-        : Object.hasOwn(input, "reviewBasePublicationId")
-          ? input.reviewBasePublicationId
-          : h.r.reviewTargetId ===
-              (h.d.lineage?.sourceDocumentId ?? h.d.publishedAs ?? h.d.id)
-            ? h.r.reviewBasePublicationId
-            : await tx.documents.publishedAsBase(h.d);
+        publicOriginal ||
+        folderSystemOriginal ||
+        Object.hasOwn(input, "reviewBasePublicationId");
+      const base =
+        publicOriginal || folderSystemOriginal
+          ? h.d.publicationId
+          : Object.hasOwn(input, "reviewBasePublicationId")
+            ? input.reviewBasePublicationId
+            : h.r.reviewTargetId ===
+                (h.d.lineage?.sourceDocumentId ?? h.d.publishedAs ?? h.d.id)
+              ? h.r.reviewBasePublicationId
+              : await tx.documents.publishedAsBase(h.d);
       const {
         documentIds: baseDocumentIds,
         assetIds: baseAssetIds,

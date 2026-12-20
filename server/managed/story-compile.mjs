@@ -67,6 +67,7 @@ import {
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
 import { resolveFormulas } from "../../src/spec/document-formulas.mjs";
+import { FOLLOW } from "../../src/spec/theme-resolution.mjs";
 import {
   FIGURE_HEROES,
   FIGURE_STYLES,
@@ -564,7 +565,11 @@ export function compilePresentation(text, contract, resolver, options = {}) {
   if (!front) report("L-001", "error", "The story has no front matter.");
   for (const error of front?.errors ?? [])
     report("L-001", "error", `Front matter: ${error}`, { line: 1 });
-  const template = typeof meta.template === "string" ? meta.template : null;
+  // DG-611: `template: follow` names no design (the story follows its folder), as no key does.
+  const template =
+    typeof meta.template === "string" && meta.template !== FOLLOW
+      ? meta.template
+      : null;
   // DG-329: a story that names no design is drawn with the tenant's default; a caller that
   // resolved it passes its contract with `defaultTemplate`. Without one the text stays refused.
   const defaulted =

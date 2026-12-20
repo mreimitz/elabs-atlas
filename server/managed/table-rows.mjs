@@ -118,6 +118,16 @@ export const PRIVATE_KEY = "@private";
 /** SQL: the mark for a change of the row `alias` (`.private`), or `{}`. */
 const privateMark = (alias) =>
   `CASE WHEN ${alias}.private THEN jsonb_build_object('${PRIVATE_KEY}', true) ELSE '{}'::jsonb END`;
+/**
+ * The key under which a delete's change records who added the row (its
+ * `created_by`, DG-585): an undelete gives the row back to them even when
+ * the log no longer holds the row's add (pruned after 90 days). Never a
+ * cell: history lists only column keys, and an undelete takes only those.
+ */
+export const CREATOR_KEY = "@by";
+/** SQL: the creator mark for a delete of the row `alias` (`.created_by`), or `{}`. */
+const creatorMark = (alias) =>
+  `CASE WHEN ${alias}.created_by IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('${CREATOR_KEY}', ${alias}.created_by::text) END`;
 
 export class TableRowsError extends Error {
   constructor(code, details = {}) {
@@ -1731,8 +1741,9 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * row's own link entries go with it. A private form answer is absent here,
  * as in readPage: skipped as gone, unless `includePrivate` (a caller that may
  * delete answers). A private answer's change is marked `"@private": true` on
- * its `before` side (DG-615), so a table restore never adds it back.
- * Answers `{ seq, deleted }`.
+ * its `before` side (DG-615), so a table restore never adds it back. The
+ * `before` side also names who added the row (`"@by"`, `CREATOR_KEY`,
+ * DG-585), for an undelete. Answers `{ seq, deleted }`.
  */
 export async function deleteRows(
   db,
@@ -1758,12 +1769,12 @@ export async function deleteRows(
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer)) WITH ORDINALITY AS x(id, version, ord))`,
     `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.private_answer AS private FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp)${includePrivate ? "" : " AND NOT r.private_answer"} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp JOIN l ON l.id=inp.id WHERE inp.version IS NOT NULL AND l.version<>inp.version)`,
-    `nw AS (SELECT l.id, l.cells, l.position, l.private, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
+    `nw AS (SELECT l.id, l.cells, l.position, l.private, l.created_by, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0)`,
     `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
     `lk AS (DELETE FROM table_links k USING nw, go WHERE k.store_id=${G.s} AND k.row_id=nw.id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")}, NULL FROM nw, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")} || ${creatorMark("nw")}, NULL FROM nw, go RETURNING seq)`,
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), row_count=go.row_count - (SELECT count(*) FROM nw), bytes=go.bytes - (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS deleted, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', true, 'version', l.version, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b JOIN l ON l.id=b.id) AS clashes`;
@@ -2131,9 +2142,9 @@ SELECT (SELECT count(*) FROM t)::int AS empty_target, (SELECT row_to_json(chk) F
  * DG-594: brings rows back that were deleted since the moment a table is
  * restored to, with their own ids and positions, in one guarded statement
  * (`addRows`'s): `rows` [{ id, position, cells, createdBy? }] (at most 500).
- * `createdBy` is who first added the row (the add in its change log), so
- * `rows.own` still names them; null is the restoring person. A row id that
- * exists applies nothing (`cell-changed`). Each row's change is an add, as
+ * `createdBy` is who added the row (its delete's `"@by"` or its add in the
+ * change log), so `rows.own` still names them; null is the restoring
+ * person. A row id that exists applies nothing (`cell-changed`). Each row's change is an add, as
  * `addRows` writes it. Answers `{ seq, rows: [{ id, version, position }],
  * marked }`.
  */

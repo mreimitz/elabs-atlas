@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
+import { TABLE_LIMIT_DEFAULTS } from "../../server/managed/table-rows.mjs";
 import {
   PIN_AREA_MESSAGE,
   PIN_LIMIT,
@@ -2869,6 +2870,16 @@ test("DG-594 history and restore: mounted, session or one API key, decided actio
   );
   for (const operationId of TABLE_HISTORY_OPERATIONS)
     assert.ok(tableTool.operations.includes(operationId), operationId);
+});
+
+// DG-585: a 429 names its limit, and the contract lists every limit the server names, the restore
+// limits too (restoreTable and undeleteTableRows answer them). Revert note: take the restore limits
+// out of Error.limit's enum and this test fails.
+test("table limits: Error.limit lists every limit the server can name, the restore limits too", () => {
+  assert.deepEqual(
+    [...contract.components.schemas.Error.properties.limit.enum].sort(),
+    Object.keys(TABLE_LIMIT_DEFAULTS).sort(),
+  );
 });
 
 // DG-615 (slice S5): erasing rows for good, switched off by default.

@@ -68,6 +68,8 @@
  *      two columns nothing uses are deleted at once with a toast and leave the saved head
  *  W56 a Status cell's picker offers Add for a new word: it is saved as a new choice and set in
  *      the cell; putting the cell back and removing the choice leaves Status as it was
+ *  W57a adding a column named "Due date" chooses Date by itself; after Add the focus is in the
+ *      new column's first cell; Delete takes the column away again
  *  W60 Hours saved with `total: sum`: the totals row under the grid shows the sum of every row
  *      the server holds (more rows wait, so the server sums it), named "Sum" in muted words before
  *      it; no word shows in the narrow tick column (the library's word stays for a screen reader
@@ -157,7 +159,9 @@ const WORDS = {
   blockedDelete:
     "These would break, so it cannot be deleted. Change them first, or hide the column.",
   typeLabel: (type) =>
-    ({ text: "Text", number: "Number", formula: "Formula" })[type],
+    ({ text: "Text", number: "Number", formula: "Formula", date: "Date" })[
+      type
+    ],
   askTitle: (verb, column) => `${verb} “${column}”?`,
   addedToast: (column) => `${column} added`,
   changedToast: (column) => `${column} changed`,
@@ -1937,6 +1941,55 @@ export async function tableEditorWalk(
       async () =>
         (await headColumns()).find((c) => c.key === "status")?.options,
       OPTIONS,
+    );
+
+    // W57a: adding a column, the name guesses its type until a type is picked; after Add the focus
+    // is in the new column's first cell. Nothing uses the column, so Delete takes it away again.
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.addColumnAfter).click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Due date");
+    await verify(
+      `W57a ${who}: naming the new column "Due date" chooses Date`,
+      () =>
+        expect(
+          card.getByRole("radio", {
+            name: WORDS.typeLabel("date"),
+            exact: true,
+          }),
+        ).toHaveAttribute("data-state", "checked"),
+    );
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W57a ${who}: the card closes and the focus is in Due date's first cell`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                const first = document.querySelector(
+                  '[data-slot="table-grid"] tbody [data-grid-col="due_date"]',
+                );
+                return Boolean(first) && document.activeElement === first;
+              }),
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    const dueDate = (await headColumns()).find((c) => c.key === "due_date");
+    check(
+      `W57a ${who}: the saved head has due_date as a date`,
+      dueDate?.type === "date" && dueDate?.label === "Due date",
+      JSON.stringify(dueDate),
+    );
+    await openColumnMenu("Due date");
+    await menuItem(WORDS.deleteColumn).click();
+    await expect(headerOf("Due date")).toHaveCount(0, { timeout: 30000 });
+    check(
+      `W57a ${who}: deleting Due date leaves the saved head without due_date`,
+      !keysOf(await headColumns()).includes("due_date"),
     );
 
     // ----- W60 to W63: totals at the bottom and the range sum -----

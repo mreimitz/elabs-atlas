@@ -453,11 +453,13 @@ test("design follows the facade convention in group documents", async () => {
     "folder-get",
     "folder-set",
     "folder-clear",
+    // DG-610: reads the brand settings; the change stays in Atlas.
+    "brand-settings",
   ]);
   for (const spec of Object.values(tool.facade.verbs))
     for (const code of spec.errors)
       assert.ok(TOOL_ERROR_CODES.includes(code), code);
-  for (const verb of ["read", "impact", "artwork-list"])
+  for (const verb of ["read", "impact", "artwork-list", "brand-settings"])
     assert.equal(tool.writeFor({ verb }), false, verb);
   // DG-343: area creates a missing Design area for an administrator.
   for (const verb of [
@@ -1411,6 +1413,8 @@ test("composition offers the facade with the design services; mcpAdapter fails c
   assert.equal(typeof composed.dependencies.design, "object");
   assert.ok(Object.isFrozen(composed.dependencies.design));
   assert.deepEqual(Object.keys(composed.dependencies.design).sort(), [
+    // DG-610: the brand-settings verb reads the brand settings service.
+    "brandSettings",
     "draftImpact",
     "draftPreview",
     "exportBundle",
@@ -1466,6 +1470,8 @@ test("the contract lists the facade with its operations, actions and version", (
     "getDesignDraftImpact",
     // DG-609: verb import.
     "importDesignSystem",
+    // DG-610: verb brand-settings.
+    "getBrandSettings",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",

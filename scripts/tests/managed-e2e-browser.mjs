@@ -110898,7 +110898,11 @@ function walkSteps(origin) {
 async function openPageMore(page) {
   const more = page.locator("[data-colours-more], [data-page-more]");
   if ((await more.count()) === 0) return;
-  await more.first().click();
+  // The system page keeps one bar across its pages (it is keyed by the system, not the page),
+  // so a menu opened on Slides is still open after the address moves to Documents, now listing
+  // Documents' actions. Its overlay takes every click, so the trigger is clicked only when shut.
+  if ((await more.first().getAttribute("aria-expanded")) !== "true")
+    await more.first().click();
   await page.getByRole("menu").waitFor({ timeout: 15_000 });
 }
 

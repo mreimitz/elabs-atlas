@@ -557,12 +557,24 @@ export async function searchTablePeople(
   });
 }
 
-/** One row to change: its id, the version the writer read, and the cells that change (null clears). */
-export interface RowPatch {
-  readonly rowId: string;
-  readonly version: number;
-  readonly cells: Readonly<Record<string, unknown>>;
-}
+/**
+ * One row to change: its id, the version the writer read, and the cells that change (null clears),
+ * or its place (DG-585 row move): `after` is the id of the row it goes right after in the table's
+ * own order, null to put it first. At least one of the two is sent; the rights are a cell change's.
+ */
+export type RowPatch =
+  | {
+      readonly rowId: string;
+      readonly version: number;
+      readonly cells: Readonly<Record<string, unknown>>;
+      readonly after?: string | null;
+    }
+  | {
+      readonly rowId: string;
+      readonly version: number;
+      readonly cells?: Readonly<Record<string, unknown>>;
+      readonly after: string | null;
+    };
 
 /** `PATCH`: the new version of each row written. A stale row is a `TableApiError` with `rows`. */
 export async function patchRows(

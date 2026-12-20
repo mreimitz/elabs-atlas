@@ -1276,3 +1276,44 @@ test("on the page a value typed in the opened row is the grid's write: one PATCH
     await page.unmount();
   }
 });
+
+// Revert note: drop the `change.moved` line in table-row-panel.tsx (or `moved:` in readRowChanges)
+// and this fails: a move alone then shows an empty change, and nothing says the row moved.
+test("DG-585 (row move): a change of the row's place reads Moved the row, never the raw @position", async () => {
+  const fetcher = async (path) => {
+    if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
+    if (/\/rows\/r-2\/changes\?/.test(path))
+      return reply(200, {
+        documentId: "t-1",
+        rowId: "r-2",
+        hiddenColumns: [],
+        changes: [
+          {
+            seq: 50,
+            at: "2026-12-20T09:30:00.000Z",
+            actor: ANN,
+            via: "browser",
+            kind: "change",
+            before: {},
+            after: {},
+            position: { before: "1", after: "3" },
+          },
+        ],
+        nextBefore: null,
+      });
+    return reply(404, { code: "not-found", error: "Not found." });
+  };
+  const p = await mountPanel({
+    canEdit: false,
+    server: { transport: client.createTableTransport(fetcher) },
+  });
+  try {
+    const entries = qa("[data-slot='table-row-change']");
+    assert.equal(entries.length, 1);
+    assert.match(entries[0].textContent, new RegExp(labels.ROW_LABELS.moved));
+    assert.equal(labels.ROW_LABELS.moved, "Moved the row");
+    assert.doesNotMatch(entries[0].textContent, /@position|position/);
+  } finally {
+    await p.unmount();
+  }
+});

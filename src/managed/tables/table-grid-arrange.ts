@@ -231,3 +231,50 @@ export function personOrder(
  */
 export const RESIZE_GRIP_CLASS =
   "[&_[data-slot=data-table-resize-handle]]:w-[8px]!";
+
+/** How long a run of width changes waits before the look is kept in this browser (N1). */
+export const WIDTH_STORE_DELAY = 250;
+
+interface Timers {
+  readonly set: (fn: () => void, ms: number) => unknown;
+  readonly clear: (handle: unknown) => void;
+}
+
+const realTimers: Timers = {
+  set: (fn, ms) => setTimeout(fn, ms),
+  clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+};
+
+/**
+ * Review N1: a drag of a column's edge changes its width at every pointer step. The width is live
+ * in the look the whole time, but writing the look to this browser's storage at every step is
+ * wasted work, and the grid library says nothing when a resize ends. So a width change is kept
+ * `later`: after a quiet `delay`, or at once on `flush` (the pointer let go, the page left). Any
+ * other change of the look is kept `now`, after whatever still waits, so the order of writes holds.
+ */
+export function createDeferredStore(
+  timers: Timers = realTimers,
+  delay: number = WIDTH_STORE_DELAY,
+) {
+  let waiting: (() => void) | null = null;
+  let handle: unknown = null;
+  const flush = () => {
+    if (handle !== null) timers.clear(handle);
+    handle = null;
+    const write = waiting;
+    waiting = null;
+    write?.();
+  };
+  return {
+    now(write: () => void) {
+      flush();
+      write();
+    },
+    later(write: () => void) {
+      waiting = write;
+      if (handle !== null) timers.clear(handle);
+      handle = timers.set(flush, delay);
+    },
+    flush,
+  };
+}

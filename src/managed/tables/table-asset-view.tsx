@@ -77,6 +77,8 @@ import {
   useViewActions,
 } from "./table-view-save";
 import { TableToolbar } from "./table-toolbar";
+import { createDeferredStore } from "./table-grid-arrange";
+import { rowMoveAllowed } from "./table-row-move";
 import { TableTools } from "./table-tools";
 import {
   applyRefusal,
@@ -92,6 +94,7 @@ import {
   savedViewState,
   shapeDiffers,
   sortParam,
+  onlyWidthsChanged,
   storeView,
   toApiFilter,
   type ViewAction,
@@ -276,9 +279,34 @@ function TableReady({
     (filter: ViewFilter) => dispatchLook({ type: "showOnly", filter }),
     [dispatchLook],
   );
+  // Review N1: a drag of a column's edge changes the width at every step; the width stays live in
+  // the look, but this browser keeps it once, when the drag ends (the pointer is let go), or 250 ms
+  // after the last step (Alt+Left/Right), or when the page closes. Any other change is kept at once.
+  const lookStore = useMemo(() => createDeferredStore(), []);
+  const lastStored = useRef<{ key: string; state: ViewState } | null>(null);
   useEffect(() => {
-    storeView(browserStorage(), tableId, view, held.state, saved);
-  }, [held.state, tableId, view, saved]);
+    const state = held.state;
+    const before = lastStored.current;
+    lastStored.current = { key: viewKey, state };
+    const write = () =>
+      storeView(browserStorage(), tableId, view, state, saved);
+    if (before?.key === viewKey && onlyWidthsChanged(before.state, state))
+      lookStore.later(write);
+    else lookStore.now(write);
+  }, [held.state, tableId, view, saved, viewKey, lookStore]);
+  useEffect(() => {
+    // After the grid's own pointer-up handler has set the last width.
+    const letGo = () => window.setTimeout(() => lookStore.flush(), 0);
+    document.addEventListener("pointerup", letGo, true);
+    document.addEventListener("mouseup", letGo, true);
+    document.addEventListener("touchend", letGo, true);
+    return () => {
+      document.removeEventListener("pointerup", letGo, true);
+      document.removeEventListener("mouseup", letGo, true);
+      document.removeEventListener("touchend", letGo, true);
+      lookStore.flush();
+    };
+  }, [lookStore]);
   // DG-585 (V1, V2): an editor's look becomes the view's for everyone; offered while the look differs
   // in filter, sort, group or hidden columns, never on a phone (V1). Once saved, the saved view equals
   // the look, so the look this browser kept is forgotten.
@@ -563,6 +591,17 @@ function TableReady({
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
     me: me?.id ?? null,
+    // Paste fills the columns in the order the person sees them (their own column order).
+    order: look.order,
+  });
+  // DG-585 (row move), owner rule: a row grip only on a small, plain list an editor sees whole.
+  const rowMove = rowMoveAllowed({
+    canEdit,
+    narrow,
+    sorted: look.sort !== null,
+    grouped: look.group !== null,
+    allLoaded: cursor === null && status === "ready",
+    count: rows.length,
   });
   // DG-585: the choice picker's "Add" (a definition change, then the cell through the grid's write).
   const addChoice = useAddChoice(tableId, canEdit, tableEditing.pickCell);
@@ -892,6 +931,7 @@ function TableReady({
             onWidths={setWidths}
             onShowOnly={showOnly}
             showOnlyFull={look.filters.length >= MAX_CONDITIONS}
+            rowMove={rowMove}
           />
         )}
       </div>

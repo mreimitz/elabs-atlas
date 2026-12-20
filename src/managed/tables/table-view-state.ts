@@ -467,12 +467,13 @@ export function reduceView(
         personOrder(action.order, columns, state.order ?? []),
         state.widths ?? {},
       );
-    case "setWidths":
-      return withArrangement(
-        state,
-        state.order ?? [],
-        widthOverrides(action.widths, columns),
-      );
+    case "setWidths": {
+      // The same widths again (the grid repeats the last one when a drag ends) change nothing.
+      const widths = widthOverrides(action.widths, columns);
+      return sameWidths(widths, state.widths ?? {})
+        ? state
+        : withArrangement(state, state.order ?? [], widths);
+    }
     case "reset":
       return action.to;
   }
@@ -563,6 +564,33 @@ export interface ViewStorage {
 
 export const storageKey = (tableId: string, viewId: string | null) =>
   `atlas.table-view.${tableId}.${viewId ?? ""}`;
+
+const sameWidths = (a: ColumnWidths, b: ColumnWidths) => {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k])
+  );
+};
+
+/**
+ * Review N1: whether the look changed in its column widths and nothing else (a step of a drag of a
+ * column's edge), so keeping it in this browser can wait for the drag to end.
+ */
+export function onlyWidthsChanged(
+  before: ViewState,
+  after: ViewState,
+): boolean {
+  return (
+    before !== after &&
+    before.filters === after.filters &&
+    before.sort === after.sort &&
+    before.group === after.group &&
+    before.hidden === after.hidden &&
+    before.rowHeight === after.rowHeight &&
+    before.order === after.order &&
+    !sameWidths(before.widths ?? {}, after.widths ?? {})
+  );
+}
 
 /** Keeps the person's look when it differs from the saved view, forgets it when it does not. */
 export function storeView(

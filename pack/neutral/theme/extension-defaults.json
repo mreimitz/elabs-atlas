@@ -4,18 +4,18 @@
     "brand": {
       "surface": "--card",
       "surface-alt": "--surface-muted",
-      "surface-dark": "--chart-5",
+      "surface-dark": "--sidebar",
       "surface-dark-deep": "brand.surface-dark",
       "ink": "--foreground",
-      "ink-strong": "brand.surface-dark",
+      "ink-strong": "--foreground",
       "ink-inverse": "--chart-ink-on-dark",
       "muted": "--muted-foreground",
-      "accent": "--primary",
+      "accent": "--primary-text",
       "accent-strong": "--primary-hover",
-      "accent-2": "--chart-1",
+      "accent-2": "--info-text",
       "accent-2-ink": "brand.accent-2",
       "highlight": "--chart-2",
-      "contrast": "--chart-3",
+      "contrast": "--info",
       "rule": "--rule",
       "link": "--link",
       "link-visited": "--link"
@@ -54,15 +54,15 @@
     "diagram": {
       "ground": "brand.surface-dark-deep",
       "hero": "brand.accent-strong",
-      "other": "brand.surface-dark",
+      "other": "--chart-2",
       "zone": "brand.surface-dark",
       "pill": "brand.highlight",
       "pill-ink": "brand.surface-dark-deep",
       "typography": "brand.ink-inverse",
-      "muted": "brand.muted",
-      "zone-vendor-cloud": "brand.accent",
+      "muted": "--chart-3",
+      "zone-vendor-cloud": "--primary",
       "zone-sources": "brand.muted",
-      "zone-customer-managed": "brand.contrast",
+      "zone-customer-managed": "--chart-3",
       "zone-customer-vpc": "brand.highlight",
       "zone-targets": "brand.highlight",
       "infra": "brand.accent-2"
@@ -81,6 +81,10 @@
     }
   },
   "follows": {
-    "diagram.hero": "brand.accent"
+    "diagram.hero": "brand.accent",
+    "diagram.other": "brand.surface-dark",
+    "diagram.muted": "brand.muted",
+    "diagram.zone-vendor-cloud": "brand.accent",
+    "diagram.zone-customer-managed": "brand.contrast"
   }
 }

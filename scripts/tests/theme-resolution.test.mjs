@@ -708,9 +708,10 @@ test("theme: base and each pack alias of base are the shipped base theme", () =>
     );
     assert.equal(result.effective.name, BASE_THEME);
     assert.deepEqual(result.effective.origin.light, {});
+    // DG-618: Base's accent is the text rung, as Corporate's; the lime primary stays a fill.
     assert.equal(
       result.effective.light.roles["brand.accent"],
-      base("light", "--primary"),
+      base("light", "--primary-text"),
     );
   }
 });
@@ -719,7 +720,7 @@ test("a theme that resolves nothing is the application theme: every role is its 
   const effective = mergeThemeLayers([]);
   assert.equal(
     effective.light.roles["brand.surface-dark-deep"],
-    base("light", "--chart-5"),
+    base("light", "--sidebar"),
   );
   assert.equal(
     effective.dark.roles["illustration.paper"],

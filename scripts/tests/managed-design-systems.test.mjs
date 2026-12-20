@@ -397,3 +397,72 @@ test("board: every swatch is #rrggbb; Base's variable alias is left out, not pas
     ["brand.surface", "brand.ring"],
   );
 });
+
+// DG-618: Base's dark surface, strong ink and second accent are real colours (owner decision
+// 2026-12-19, option A: the sidebar, the foreground and the info text), and its text accent,
+// contrast and diagram other and muted follow Corporate's mapping (owner decision "Base colours:
+// Match Corporate"; the lime primary stays a fill, never text on white). Health for Base reports
+// no failing contrast pair in either scheme.
+test("Base: its shipped role values pass every contrast pair in light and dark", () => {
+  const base = mergeThemeLayers([]);
+  const shipped = {
+    light: {
+      "brand.surface-dark": "oklch(0.3 0.021 257)",
+      "brand.ink-strong": "oklch(0.3 0.021 257)",
+      "brand.accent-2": "oklch(0.482 0.114 237.3)",
+      "brand.accent": "oklch(0.44 0.14 116.5)",
+      "brand.contrast": "oklch(0.545 0.12 237.3)",
+      "diagram.other": "oklch(0.715 0.084 241.8)",
+      "diagram.muted": "oklch(0.705 0.009 247.7)",
+    },
+    dark: {
+      "brand.surface-dark": "oklch(0.18 0.012 257)",
+      "brand.ink-strong": "oklch(0.95 0.004 257)",
+      "brand.accent-2": "oklch(0.745 0.13 237.3)",
+      "brand.accent": "oklch(0.86 0.14 116.5)",
+      "brand.contrast": "oklch(0.685 0.148 237.3)",
+      "diagram.other": "oklch(0.715 0.084 241.8)",
+      "diagram.muted": "oklch(0.705 0.009 247.7)",
+    },
+  };
+  for (const scheme of ["light", "dark"])
+    for (const [role, value] of Object.entries(shipped[scheme]))
+      assert.equal(base[scheme].roles[role], value, `${scheme} ${role}`);
+  const rows = contrastRows(base);
+  const touched = new Set(Object.keys(shipped.light));
+  const reached = rows.filter(
+    (row) =>
+      touched.has(row.role) ||
+      touched.has(row.on) ||
+      ["slide.ink-strong", "document.heading-3", "brand.accent-2-ink"].includes(
+        row.role,
+      ),
+  );
+  assert.ok(
+    reached.length >= 12,
+    "the changed roles reach pairs in both schemes",
+  );
+  for (const row of reached)
+    assert.notEqual(
+      row.passes,
+      null,
+      `${row.role} on ${row.on} (${row.scheme}) is measured`,
+    );
+  const failing = rows
+    .filter((row) => row.passes === false)
+    .map((row) => `${row.role} on ${row.on} (${row.scheme}) ${row.ratio}`);
+  assert.deepEqual(failing, []);
+  // The lime primary stays a fill: the vendor-cloud zone keeps it.
+  assert.equal(
+    base.light.roles["diagram.zone-vendor-cloud"],
+    "oklch(0.875 0.148 116.5)",
+  );
+  const health = healthItems({
+    contrast: rows,
+    type: [],
+    logos: [],
+    usage: { ...usageSummary([], "1.0.0"), complete: true },
+    builtIn: true,
+  });
+  assert.equal(health.find((item) => item.id === "contrast").status, "ok");
+});

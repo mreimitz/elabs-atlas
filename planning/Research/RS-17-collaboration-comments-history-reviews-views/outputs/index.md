@@ -1,3 +1,7 @@
 # Research Outputs
 
-No concepts have been added yet.
+## Concepts
+
+* [Real-time collaboration design: inventory, shared rules and sync comparison](2026-12-19-realtime-collaboration-design.md) - Milestone 1 of DG-530: every managed asset kind and editable surface, the shared draft admission, presence, sync, conflict and publication rules built from the DG-204 lock, and a comparison of a CRDT against server-ordered operations on the YAML editor and the whiteboard, with a recommendation.
+* [Collaboration service build plan (DG-530 milestone 2)](2026-12-20-collaboration-service-build-plan.md) - The build plan for DG-530 milestone 2, the governed collaboration service: a start gate (the change stream on in production), the pilot kinds, eight slices in landing order (S1 to S7 with the whiteboard's S5b) with their files, measurable acceptance and checks, how existing write paths behave while a session is open, the proof, the lead's decisions and the items kept for later.
+* [Collaboration service API and MCP contract draft](2026-12-20-collaboration-service-contract-draft.md) - A draft of the API and MCP contract for DG-530 milestone 2: joining and leaving a shared draft, submitting operations with a base revision and an idempotency key, the server's acknowledgement and rebase result, presence, checkpoints, revocation, reconnect with a resume token, reused error codes, how MCP writes enter the same ordering, the displaced-edit payload and the limits.

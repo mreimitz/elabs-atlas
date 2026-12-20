@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T10:13:07Z"
+timestamp: "2026-12-20T10:22:22Z"
 status: "active"
 ---
 
@@ -55,7 +55,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-529-pack-test-kit-edition-checks](DG-529-pack-test-kit-edition-checks/item.md) — Pack test kit covers the first edition's checks · `active`
-* [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
+* [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `active`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
@@ -82,6 +82,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
+* [DG-627-long-offline-editing-of](DG-627-long-offline-editing-of/item.md) — Long offline editing of shared drafts · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
 ## Completed Roadmap Items

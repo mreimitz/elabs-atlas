@@ -22,6 +22,8 @@ import { packageChecks } from "../../server/managed/design-packages.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
+import { deflateRawSync } from "node:zlib";
+import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 
 test("DG-611 folder design systems on PostgreSQL", async (t) => {
   const d = await packageWorld(t);
@@ -1870,4 +1872,111 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.deepEqual(await inFolder(w.brand.id), before);
     },
   );
+});
+
+// DG-TBD (review N2 of reviewer 17): the brand pack's early stop inside the read. The composed
+// read services carry a 32 KiB `brandPackLimit`; the design system's logo is stored at more than
+// that, but deflates to a small part of it. So the stored bytes alone pass the bound and the read
+// stops before it builds the pack: the export route answers 413 `request-too-large` and MCP read
+// part brand-pack the same refusal. Fail-first note: without the early stop (`keep` in
+// read-services.mjs `designSystemExport` always holding the file), the pack is built from the
+// deflated entries, stays under the bound, and both answer the pack (200, ok), so both
+// assertions fail.
+test("DG-TBD a brand pack whose stored files pass the bound stops in the read: 413 over HTTP and MCP", async (t) => {
+  const LIMIT = 32 * 1024;
+  const d = await packageWorld(t, {
+    seams: {
+      createReadServices: (config) =>
+        createManagedReadServices({ ...config, brandPackLimit: LIMIT }),
+    },
+  });
+  const { w } = d;
+  await d.backfill();
+  // About 120 KB of one repeated shape: far past the bound as stored, a few hundred bytes deflated.
+  const logo = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 500">${'<rect width="9" height="5" fill="currentColor"/>'.repeat(2500)}</svg>`,
+  );
+  assert.ok(logo.length > 3 * LIMIT, "stored past the bound");
+  assert.ok(
+    deflateRawSync(logo, { level: 9 }).length < LIMIT / 8,
+    "deflated far under the bound, so only the early stop refuses it",
+  );
+  const started = await createContentServices({
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+    contentCompatibility: createContentCompatibility(),
+    catalogCompatibility: createCatalogCompatibility(),
+    importExtractors: {
+      ...IMPORT_EXTRACTORS,
+      pptx: async () => ({
+        data: {
+          logos: {
+            light: null,
+            dark: { slug: "logo-dark", label: "Logo", format: "svg" },
+            others: [],
+          },
+        },
+        checks: [{ part: "logos", key: "dark", from: "slide master" }],
+        pictures: [
+          {
+            slug: "logo-dark",
+            name: "Logo",
+            mediaType: "image/svg+xml",
+            bytes: logo,
+            use: "logo-dark",
+          },
+        ],
+      }),
+    },
+  }).importDesignSystem({
+    actor: w.author.actor,
+    input: {
+      format: "pptx",
+      name: "golf",
+      label: "Golf",
+      folderId: w.brand.id,
+      file: "AAAA",
+    },
+    requestId: randomUUID(),
+  });
+  assert.equal(started.value.report.brought.logos, 1);
+  const documentId = started.value.system.documentId;
+  await w.review.publishFolderSystem({
+    actor: w.author.actor,
+    input: {
+      targetDocumentId: documentId,
+      submittedDocumentId: documentId,
+      submittedRevisionId: (await w.record(documentId)).headRevisionId,
+      expectedPublicationId: null,
+      summary: "First version",
+    },
+    idempotencyKey: randomUUID(),
+    requestId: randomUUID(),
+  });
+  const exportOf = (format) =>
+    w.get(
+      w.author,
+      `/api/v1/design-systems/${documentId}/export?format=${format}`,
+    );
+  // The bound is the brand pack's alone: the text exports still answer.
+  const css = await exportOf("css");
+  assert.equal(css.status, 200, css.body);
+  const pack = await exportOf("brand-pack");
+  assert.equal(pack.status, 413, pack.body);
+  assert.equal(pack.json?.code, "request-too-large");
+  const { design } = mcpFacade(w, {
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  });
+  const read = await design(w.author, {
+    verb: "read",
+    part: "brand-pack",
+    documentId,
+  });
+  assert.equal(read.ok, false, JSON.stringify(read.value));
+  assert.equal(read.value.code, "request-too-large");
 });

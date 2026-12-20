@@ -1,0 +1,82 @@
+/** Types of table-define.mjs: a table definition's change (MCP `table define`, DG-583/DG-585). */
+
+/** A column a define sets: its fields as the table text holds them. */
+export interface DefineColumnFields {
+  label?: string | null;
+  type?: string;
+  unit?: string | null;
+  options?: readonly string[] | null;
+  about?: string | null;
+  /** Written with labels (`{Day rate} * 2`); stored with keys. */
+  formula?: string;
+  internal?: boolean | null;
+}
+
+export interface DefineViewFields {
+  name?: string;
+  kind?: "grid" | "board";
+  filters?: readonly object[] | null;
+  sort?: { key: string; desc?: boolean } | null;
+  group?: string | null;
+  hidden?: readonly string[] | null;
+}
+
+export type DefineOperation =
+  | { op: "addColumn"; column: { key: string } & DefineColumnFields }
+  | { op: "setColumn"; key: string; set: DefineColumnFields }
+  | { op: "removeColumn"; key: string }
+  | { op: "hideColumn"; key: string; id: string }
+  | { op: "addView"; view: { id: string } & DefineViewFields }
+  | { op: "setView"; id: string; set: DefineViewFields }
+  | { op: "removeView"; id: string };
+
+/** What stops working when a column goes or takes another type. */
+export interface DefineStop {
+  column: string;
+  what: "column" | "view" | "colour";
+  id: string | number;
+  name: string;
+  how: string;
+}
+
+export interface DefineResult {
+  yaml: string;
+  columns: Record<string, unknown>[];
+  views: Record<string, unknown>[];
+  changed: string[];
+  changedViews: string[];
+  stops: DefineStop[];
+}
+
+export declare const DEFINE_FIELDS: readonly string[];
+export declare const VIEW_FIELDS: readonly string[];
+export declare const VIEW_LOOK: readonly string[];
+export declare const DEFINE_OPERATIONS_MAX: number;
+export declare const DEFINE_OPS: readonly DefineOperation["op"][];
+
+/** A refused operation, said in plain words; `index` is the operation's place. */
+export declare class DefineError extends Error {
+  constructor(index: number, reason: string);
+  index: number;
+}
+
+export declare function usesOf(doc: unknown, key: string): DefineStop[];
+export declare function defineTable(
+  yaml: string,
+  operations: readonly DefineOperation[],
+): DefineResult;
+export declare const defineColumns: typeof defineTable;
+export declare function defineDiagnostics(
+  yaml: string,
+  columns: readonly Record<string, unknown>[],
+): Record<string, unknown>[];
+export declare function formulaColumns(
+  columns: readonly Record<string, unknown>[],
+): Record<string, { formula: string; kind: string }>;
+export declare function sampleValues(args: {
+  columns: readonly Record<string, unknown>[];
+  keys: readonly string[];
+  row: { cells?: Readonly<Record<string, unknown>> } | null | undefined;
+  hidden?: readonly string[];
+  today: number;
+}): Record<string, unknown>;

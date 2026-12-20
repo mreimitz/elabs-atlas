@@ -1,0 +1,104 @@
+/**
+ * DG-610 (slice A, contract): an asset's brand mode and the two Public rules
+ * (docs/managed-platform-contract.md, "Brand mode and Public").
+ *
+ * - An asset is on brand unless its front matter (a diagram: its top-level mapping) holds
+ *   `brand: off`, next to its design choice (`design:`, a story's `template:`, a diagram's
+ *   `theme:`). No key, or any other value, is on brand. There is no document column: the
+ *   mode is part of the exact YAML, so switching it is an ordinary revision.
+ * - `brandOf(kind, text)`: "on" or "off" for a kind that carries a brand mode (story, doc,
+ *   diagram; `BRAND_KINDS`), null for any other kind or a text whose front matter cannot be
+ *   read. Pure: it parses with the design resolver's own reader (`subjectData`).
+ * - `brandSwitch(kind, before, after)`: the audit action a revision that changes the mode
+ *   writes (`document.brand-off` or `document.brand-on`), or null when the mode is unchanged.
+ *   A new document written off brand counts as a switch from on brand.
+ * - `colourValuesIn(kind, text)`: conservative, until slice B lets an off-brand asset hold
+ *   colour values: the literal colours (a `#…` hex or a colour function, story-html.mjs
+ *   `colourLiteralIn`, the detector the story and design checks use) in any string of the
+ *   asset's YAML, or in a `style`, `color` or `bgcolor` attribute of a story's or document's
+ *   body. Any one of them makes a redraw impossible (`redraw: false` on the refusal).
+ *
+ * Nothing here reads the store, decides a permission or writes; the services do.
+ */
+import { colourLiteralIn } from "./story-html.mjs";
+import { RESOLVER_KIND, subjectData } from "./design-resolution.mjs";
+
+/** The front-matter key of the brand mode. */
+export const BRAND_KEY = "brand";
+/** The value that switches an asset off brand; anything else (or no key) is on brand. */
+export const BRAND_OFF = "off";
+/** The stored kinds that carry a brand mode (those whose design choice is front matter). */
+export const BRAND_KINDS = Object.freeze(["story", "doc", "diagram"]);
+/** The audit actions of a brand switch, written with the revision that switches. */
+export const BRAND_AUDIT = Object.freeze({
+  off: "document.brand-off",
+  on: "document.brand-on",
+});
+/** The audit action of a change to the workspace's brand settings. */
+export const BRAND_SETTINGS_AUDIT = "admin.brand-settings.update";
+/**
+ * The rules a Public refusal names (400 `invalid-request` with `rule`, as every placement
+ * refusal): an off-brand asset, and an asset drawn with a design system in a folder.
+ */
+export const OFF_BRAND_PUBLIC_RULE = "off-brand-public";
+export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
+/** The setting each rule follows. */
+export const RULE_SETTING = Object.freeze({
+  [OFF_BRAND_PUBLIC_RULE]: "offBrandPublic",
+  [FOLDER_SYSTEM_PUBLIC_RULE]: "folderSystemsPublic",
+});
+/** The settings before an administrator saves any: both off (owner decision 2026-12-19). */
+export const DEFAULT_BRAND_SETTINGS = Object.freeze({
+  offBrandPublic: false,
+  folderSystemsPublic: false,
+});
+
+const isObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** "on" or "off" for front matter `data` (an object, or null for none). */
+export const brandOfData = (data) =>
+  isObject(data) && data[BRAND_KEY] === BRAND_OFF ? "off" : "on";
+
+/** The brand mode of a stored text of `kind`, or null for a kind without one. */
+export function brandOf(kind, text) {
+  if (!BRAND_KINDS.includes(kind) || typeof text !== "string") return null;
+  return brandOfData(subjectData(RESOLVER_KIND[kind], text));
+}
+
+/** The audit action of a revision of `kind` from text `before` (null: new) to `after`. */
+export function brandSwitch(kind, before, after) {
+  if (!BRAND_KINDS.includes(kind)) return null;
+  const was = before === null ? "on" : brandOf(kind, before),
+    now = brandOf(kind, after);
+  if (was === null || now === null || was === now) return null;
+  return BRAND_AUDIT[now];
+}
+
+function stringsIn(value, out, depth = 0) {
+  if (depth > 64 || out.length > 0) return;
+  if (typeof value === "string") {
+    const literal = colourLiteralIn(value);
+    if (literal) out.push(literal);
+  } else if (Array.isArray(value))
+    for (const item of value) stringsIn(item, out, depth + 1);
+  else if (isObject(value))
+    for (const item of Object.values(value)) stringsIn(item, out, depth + 1);
+}
+
+const BODY_COLOUR_ATTRIBUTE =
+  /\b(?:style|color|bgcolor)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
+
+/** The first literal colour value in the asset's text (see above), or null. */
+export function colourValuesIn(kind, text) {
+  if (!BRAND_KINDS.includes(kind) || typeof text !== "string") return null;
+  const found = [];
+  stringsIn(subjectData(RESOLVER_KIND[kind], text), found);
+  if (found.length) return found[0];
+  if (kind === "diagram") return null;
+  for (const match of text.matchAll(BODY_COLOUR_ATTRIBUTE)) {
+    const literal = colourLiteralIn(match[1] ?? match[2] ?? match[3] ?? "");
+    if (literal) return literal;
+  }
+  return null;
+}

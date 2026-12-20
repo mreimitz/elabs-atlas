@@ -43,6 +43,7 @@ scripts/tests/fixtures/web-document-contract/
 scripts/tests/fixtures/profile-descriptor/
 scripts/tests/fixtures/release-notes/
 scripts/tests/fixtures/markdown-import/
+scripts/tests/fixtures/design-md/
 
 # Impeccable's machine-written, git-ignored per-machine files (the design-detector hook's cache).
 .impeccable/hook.cache.json

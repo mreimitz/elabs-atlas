@@ -44,6 +44,7 @@ export function useChoiceSystems(
   named: string | null,
   key: ChoiceKey,
   enabled = true,
+  readMembers = true,
 ) {
   const [systems, setSystems] = useState<DesignSystemSummary[] | null>(null);
   const [members, setMembers] = useState<Map<string, string[]>>(new Map());
@@ -67,31 +68,41 @@ export function useChoiceSystems(
   // A member's name can differ from its system's: read the members once an own choice names
   // something no system is called.
   useEffect(() => {
-    if (!systems || !named || named === FOLLOW_VALUE) return;
+    if (!readMembers || !systems || !named || named === FOLLOW_VALUE) return;
     if (systems.some((s) => s.name === named)) return;
     const controller = new AbortController();
     void Promise.all(
       systems.map((system) =>
         managedClient()
           .getDesignSystem(system.id)
-          .then((full) => [
-            system.id,
-            full.members.filter((m) => m.kind === MEMBER[key]).map((m) => m.name),
-          ] as const)
+          .then(
+            (full) =>
+              [
+                system.id,
+                full.members
+                  .filter((m) => m.kind === MEMBER[key])
+                  .map((m) => m.name),
+              ] as const,
+          )
           .catch(() => null),
       ),
     ).then((rows) => {
       if (controller.signal.aborted) return;
-      setMembers(
-        new Map(rows.filter((row): row is NonNullable<typeof row> => row !== null).map(([id, names]) => [id, [...names]])),
-      );
+      const read = new Map<string, string[]>();
+      for (const row of rows) if (row) read.set(row[0], [...row[1]]);
+      setMembers(read);
     });
     return () => controller.abort();
-  }, [systems, named, key]);
+  }, [systems, named, key, readMembers]);
   return { systems, members, failed };
 }
 
-/** The label of the system an own choice names, once the lists are in; else null. */
+/**
+ * The label of the system an own choice names: matched by system name in the one design-systems
+ * list, else null (the badge then shows the member name). Opening a document reads no
+ * per-system data; the server's document `design.name` (DG-611 server item 611-c) replaces this
+ * match in the wiring round that follows.
+ */
 export function useChosenLabel(
   text: string,
   key: ChoiceKey,
@@ -102,6 +113,7 @@ export function useChosenLabel(
     named,
     key,
     enabled && named !== null,
+    false,
   );
   return (name) => {
     if (!systems) return null;

@@ -18,6 +18,7 @@ const model = await load("src/managed/folder-design-model.ts");
 const home = await load("src/design/design-system-model.ts");
 const fixtures = await load("src/design/design-system-fixtures.ts");
 const pin = await load("src/story-player/compare/template-pin.ts");
+const moved = await load("src/managed/move-design-toast.ts");
 
 const A = "11111111-1111-4111-8111-111111111111";
 const F1 = "22222222-2222-4222-8222-222222222222";
@@ -181,4 +182,104 @@ test("Design home lists folder systems under In folders, with where they live", 
   );
   assert.equal(sections.official.length, 2);
   assert.equal(sections.official.filter((r) => r.isDefault).length, 1);
+});
+
+test("an own choice whose member name differs from its system still selects the system", () => {
+  const systems = [{ id: A, name: "acme", official: false }];
+  const members = new Map([[A, ["acme-slides"]]]);
+  assert.deepEqual(model.selectedChoice("acme-slides", systems, members), {
+    kind: "system",
+    id: A,
+    name: "acme-slides",
+  });
+  // Without the members it selects nothing: the bug the members map fixes.
+  assert.equal(
+    model.selectedChoice("acme-slides", systems, new Map()).id,
+    null,
+  );
+});
+
+test("the header badge names the own choice, by the system's label when it is known", () => {
+  const story = "---\ntemplate: acme-slides\n---\nbody\n";
+  assert.equal(model.chosenBadge(story, "template"), "acme-slides · chosen");
+  assert.equal(
+    model.chosenBadge(story, "template", (name) =>
+      name === "acme-slides" ? "Acme" : null,
+    ),
+    "Acme · chosen",
+  );
+  assert.equal(
+    model.chosenBadge(story, "template", () => null),
+    "acme-slides · chosen",
+  );
+  for (const text of [
+    "---\ntitle: x\n---\nbody\n",
+    "---\ntemplate: follow\n---\nbody\n",
+    "body only\n",
+  ])
+    assert.equal(model.chosenBadge(text, "template"), null);
+  assert.equal(model.chosenBadge("theme: acme\nnodes: []\n", "theme"), "acme · chosen");
+  assert.equal(model.chosenBadge("nodes: []\n", "theme"), null);
+});
+
+test("a diagram's choice is the theme key: written, and removed to follow", () => {
+  const text = "version: 1\ntitle: T\n";
+  const own = model.choiceWrite(text, "theme", "acme");
+  assert.equal(model.choiceNamed(own, "theme"), "acme");
+  const back = model.choiceWrite(own, "theme", null);
+  assert.equal(model.choiceNamed(back, "theme"), null);
+  assert.equal(back, text);
+});
+
+const announce = async (yaml, kind, overrides = {}) => {
+  const shown = [];
+  const errors = [];
+  const client = () => ({
+    getDocument: async () => ({ value: { kind, headRevisionId: "r1" } }),
+    getRevision: async () => ({ yaml }),
+    getFolderDesignSystem: async (id) =>
+      id === "to" ? state(A, F1, false) : state(null, null, false),
+    getDesignSystems: async () => ({ systems: [{ id: A, label: "Acme" }] }),
+  });
+  await moved.announceDesignChange({
+    client,
+    documentId: "d1",
+    fromFolderId: "from",
+    toFolderId: "to",
+    undo: async () => true,
+    errorMessage: (error) => `server said: ${error.message}`,
+    show: (message, options) => shown.push({ message, options }),
+    showError: (message) => errors.push(message),
+    ...overrides,
+  });
+  return { shown, errors };
+};
+
+test("a move toast: an own choice says nothing, a changed system says so once with Undo", async () => {
+  const own = await announce("---\ndesign: acme\n---\nbody\n", "doc");
+  assert.equal(own.shown.length, 0);
+  const own2 = await announce("theme: acme\nnodes: []\n", "diagram");
+  assert.equal(own2.shown.length, 0);
+  const follows = await announce("---\ntitle: x\n---\nbody\n", "doc");
+  assert.equal(follows.shown.length, 1);
+  assert.equal(follows.shown[0].message, "Moved. Now uses Acme");
+  assert.equal(follows.shown[0].options.id, moved.MOVE_TOAST_ID);
+  assert.equal(follows.shown[0].options.action.label, "Undo");
+  const diagram = await announce("nodes: []\n", "diagram");
+  assert.equal(diagram.shown.length, 1);
+});
+
+test("a refused Undo shows the server's message; one needing confirmation sends to Move", async () => {
+  const refused = await announce("title: x\n", "doc", {
+    undo: async () => {
+      throw new Error("Not allowed");
+    },
+  });
+  refused.shown[0].options.action.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(refused.errors, ["server said: Not allowed"]);
+  const confirm = await announce("title: x\n", "doc", { undo: async () => false });
+  confirm.shown[0].options.action.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(confirm.errors, [moved.MOVE_TOAST_LABELS.needsConfirmation]);
 });

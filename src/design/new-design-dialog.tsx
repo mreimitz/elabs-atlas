@@ -44,6 +44,8 @@ interface NewDesignBodyProps extends Omit<NewDesignDialogProps, "open"> {
   /** What the design is called in a sentence. */
   noun: string;
   create: (design: { name: string; label: string }) => Promise<DesignDraft>;
+  /** DG-611: runs after the draft is made, before the dialog closes; may throw to stay open. */
+  onCreated?: (draft: DesignDraft) => Promise<void> | void;
   /** Asked above and below the name. */
   before?: ReactNode;
   after?: ReactNode;
@@ -69,6 +71,7 @@ export function NewDesignBody({
   labels,
   noun,
   create,
+  onCreated,
   before,
   after,
 }: NewDesignBodyProps) {
@@ -82,7 +85,9 @@ export function NewDesignBody({
     setBusy(true);
     setRefusal(null);
     create(design).then(
-      (draft) => {
+      async (draft) => {
+        // The draft exists; a refusal of the follow-up step is the caller's to show.
+        await Promise.resolve(onCreated?.(draft)).catch(() => undefined);
         toast.success(labels.started);
         onClose();
         navigate({ kind: "managed", view: "document", id: draft.id });

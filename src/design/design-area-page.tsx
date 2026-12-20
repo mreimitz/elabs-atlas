@@ -40,6 +40,7 @@ import {
 import { NewDraftDialog } from "./new-draft-dialog";
 import { NewDocumentDesignDialog } from "./new-document-design-dialog";
 import { NewStoryDesignDialog } from "./new-story-design-dialog";
+import { NewSystemDialog } from "./new-system-dialog";
 import { NewThemeDialog } from "./new-theme-dialog";
 import type {
   DesignDefaults,
@@ -221,6 +222,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
     };
   }, [remember]);
   // DG-603: "Edit" on a system's overview starts the existing draft of its package's theme.
+  const [startingSystem, setStartingSystem] = useState(false);
+  const startNewSystem = useCallback(() => {
+    remember();
+    setStartingSystem(true);
+  }, [remember]);
   const [editing, setEditing] = useState<DesignSystem | null>(null);
   const editSystem = useCallback(
     (system: DesignSystem) => {
@@ -288,7 +294,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       },
       loadSystem,
       ...(shown.data.changes?.themes
-        ? { startNewSystem: startNew.themes, editSystem }
+        ? { startNewSystem, editSystem }
         : {}),
       proposals,
       proposalsFailed,
@@ -302,6 +308,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       createDraft,
       draftable,
       startNew,
+      startNewSystem,
       proposals,
       proposalsFailed,
       systems,
@@ -406,6 +413,11 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
             setDrafting(null);
             setEditing(null);
           }}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+        <NewSystemDialog
+          open={startingSystem}
+          onClose={() => setStartingSystem(false)}
           onCloseAutoFocus={onCloseAutoFocus}
         />
         <NewThemeDialog

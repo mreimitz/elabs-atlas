@@ -5,6 +5,7 @@
  */
 import { folderChoice, FOLLOW } from "../spec/theme-resolution.mjs";
 import type {
+  ManagedFolder,
   DesignSystem,
   DesignSystemSummary,
   FolderDesignSystem,
@@ -190,4 +191,19 @@ export function moveToastName(input: {
   const now = input.to?.nearest?.packageId ?? null;
   if (was === now || now === null) return null;
   return input.nameOf(now);
+}
+
+/** A folder's path, "Parent / Child", from the folders the client already knows. */
+export function folderPath(
+  folders: readonly Pick<ManagedFolder, "id" | "parentId" | "name">[],
+  id: string,
+): string {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const names: string[] = [];
+  let at = byId.get(id);
+  for (let depth = 0; at && depth < 32; depth += 1) {
+    names.unshift(at.name);
+    at = at.parentId ? byId.get(at.parentId) : undefined;
+  }
+  return names.join(" / ");
 }

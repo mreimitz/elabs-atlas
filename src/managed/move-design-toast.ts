@@ -7,12 +7,35 @@
 import { toast } from "@elabs-ai/components-ui";
 import type { ManagedClient } from "./client";
 import { FOLDER_DESIGN_LABELS, moveToastName } from "./folder-design-model";
-import { namedDesign } from "../story-player/compare/template-pin";
+import {
+  diagramTheme,
+  namedDesign,
+} from "../story-player/compare/template-pin";
 import { followsFolder } from "../spec/theme-resolution.mjs";
 
 /** The resolver kind of a document kind that takes a design from its folder, else null. */
-const RESOLVER = { doc: "document", story: "story" } as const;
-const KEY = { doc: "design", story: "template" } as const;
+const RESOLVER = {
+  doc: "document",
+  story: "story",
+  diagram: "diagram",
+} as const;
+const KEY = { doc: "design", story: "template", diagram: "theme" } as const;
+
+/** One toast per move: the design note replaces the "Moved" toast under this id (F4). */
+export const MOVE_TOAST_ID = "move-result";
+
+export const MOVE_TOAST_LABELS = {
+  needsConfirmation: "Move back needs confirmation; use Move",
+} as const;
+
+type ToastFn = (
+  message: string,
+  options?: {
+    id?: string;
+    action?: { label: string; onClick: () => void };
+  },
+) => unknown;
+type ToastError = (message: string) => unknown;
 
 export async function announceDesignChange({
   client,
@@ -20,21 +43,37 @@ export async function announceDesignChange({
   fromFolderId,
   toFolderId,
   undo,
+  errorMessage,
+  show = toast,
+  showError = toast.error,
 }: {
   client: () => ManagedClient;
   documentId: string;
   fromFolderId: string | null;
   toFolderId: string;
-  undo: () => Promise<void>;
+  /** Moves it back; resolves false when the move back needs confirmation (no commit made). */
+  undo: () => Promise<boolean | void>;
+  /** The words for a refused Undo (the server's own message). */
+  errorMessage: (error: unknown) => string;
+  show?: ToastFn;
+  showError?: ToastError;
 }): Promise<void> {
   try {
     if (!fromFolderId || fromFolderId === toFolderId) return;
     const c = client();
     const doc = await c.getDocument(documentId);
     const documentKind = doc.value.kind;
-    if (documentKind !== "doc" && documentKind !== "story") return;
+    if (
+      documentKind !== "doc" &&
+      documentKind !== "story" &&
+      documentKind !== "diagram"
+    )
+      return;
     const head = await c.getRevision(documentId, doc.value.headRevisionId);
-    const named = namedDesign(head.yaml, KEY[documentKind]);
+    const named =
+      documentKind === "diagram"
+        ? diagramTheme(head.yaml)
+        : namedDesign(head.yaml, KEY[documentKind]);
     const follows = followsFolder(RESOLVER[documentKind], {
       [KEY[documentKind]]: named ?? undefined,
     });
@@ -50,10 +89,18 @@ export async function announceDesignChange({
       nameOf: (id) => list.systems.find((s) => s.id === id)?.label ?? null,
     });
     if (!name) return;
-    toast(FOLDER_DESIGN_LABELS.choice.changed(name), {
+    show(FOLDER_DESIGN_LABELS.choice.moved(name), {
+      id: MOVE_TOAST_ID,
       action: {
         label: FOLDER_DESIGN_LABELS.choice.undo,
-        onClick: () => void undo().catch(() => undefined),
+        onClick: () => {
+          undo().then(
+            (done) => {
+              if (done === false) showError(MOVE_TOAST_LABELS.needsConfirmation);
+            },
+            (error: unknown) => showError(errorMessage(error)),
+          );
+        },
       },
     });
   } catch {
@@ -66,9 +113,16 @@ export async function moveDocumentBack(
   client: () => ManagedClient,
   documentId: string,
   folderId: string,
-): Promise<void> {
+): Promise<boolean> {
   const c = client();
   const back = await c.previewMove("document", documentId, folderId);
+  // A move back that widens access or locks people out is the person's call: use Move.
+  if (
+    back.broadensAccess === true ||
+    back.locksOutDiagramUsers === true ||
+    back.blockedRestrictedHistory === true
+  )
+    return false;
   await c.commitMove(
     "document",
     documentId,
@@ -80,4 +134,5 @@ export async function moveDocumentBack(
     },
     back.sourceEtag,
   );
+  return true;
 }

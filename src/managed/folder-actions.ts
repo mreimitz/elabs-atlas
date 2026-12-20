@@ -20,7 +20,11 @@ import {
   type ActionRequest,
 } from "./action-host";
 import { AREA_LABELS, mayBePersonalRoot } from "./areas";
-import { announceDesignChange, moveDocumentBack } from "./move-design-toast";
+import {
+  announceDesignChange,
+  MOVE_TOAST_ID,
+  moveDocumentBack,
+} from "./move-design-toast";
 import { decideDrop, dropFocusTarget, type DragItem } from "./drop-move";
 import { nearestSlot } from "./folder-slots";
 import type { FolderSlot, ManagedDocument, ManagedFolder } from "./guards";
@@ -435,7 +439,7 @@ async function dropOnto(
       },
       preview.sourceEtag,
     );
-    toast.success(MOVE_LABELS.moved);
+    toast.success(MOVE_LABELS.moved, { id: MOVE_TOAST_ID });
     await managedNavActions.refreshAll();
     if (item.kind === "document" && item.currentFolderId)
       void announceDesignChange({
@@ -443,13 +447,15 @@ async function dropOnto(
         documentId: item.id,
         fromFolderId: item.currentFolderId,
         toFolderId: target.id,
+        errorMessage: moveErrorMessage,
         undo: async () => {
-          await moveDocumentBack(
+          const done = await moveDocumentBack(
             managedClient,
             item.id,
             item.currentFolderId as string,
           );
-          await managedNavActions.refreshAll();
+          if (done) await managedNavActions.refreshAll();
+          return done;
         },
       });
   } catch (error) {

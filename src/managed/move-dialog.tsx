@@ -226,7 +226,7 @@ export function MoveDialog({
         },
         preview.sourceEtag,
       );
-      toast.success(MOVE_LABELS.moved);
+      toast.success(MOVE_LABELS.moved, { id: MOVE_TOAST_ID });
       const from = target.currentFolderId;
       if (target.kind === "document" && from)
         void announceDesignChange({
@@ -234,7 +234,12 @@ export function MoveDialog({
           documentId: target.id,
           fromFolderId: from,
           toFolderId: preview.destinationFolderId,
-          undo: () => moveDocumentBack(managedClient, target.id, from),
+          errorMessage: moveErrorMessage,
+          undo: async () => {
+            const done = await moveDocumentBack(managedClient, target.id, from);
+            if (done) await managedNavActions.refreshAll();
+            return done;
+          },
         });
       onMoved?.(value);
       onOpenChange(false);

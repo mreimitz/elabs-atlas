@@ -36,6 +36,7 @@ export const FOLDER_DESIGN_LABELS = {
     none: "No design system matches",
     readOnly: "You can read this choice but not change it.",
     changed: (name: string) => `Now uses ${name}`,
+    moved: (name: string) => `Moved. Now uses ${name}`,
     undo: "Undo",
     loadFailed: "Could not load the design systems",
   },

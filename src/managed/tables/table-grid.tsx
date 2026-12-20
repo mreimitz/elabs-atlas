@@ -2175,7 +2175,7 @@ export function TableGrid({
       // a screen reader only (no size), and each total cell names its kind instead (kindCss).
       // The resize grip stays inside the header's end padding (RESIZE_GRIP_CLASS).
       data-totals-scope={totalsScope}
-      className={`flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0! [&_[data-slot=data-table-totals]_td:not([data-column])]:text-[0px] ${RESIZE_GRIP_CLASS}`}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0! [&_[data-slot=data-table-totals]_td:not([data-column])]:[font-size:0] ${RESIZE_GRIP_CLASS}`}
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}

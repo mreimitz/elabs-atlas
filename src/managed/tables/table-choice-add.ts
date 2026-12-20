@@ -38,7 +38,9 @@ export function addChoiceToText(
   if (!Array.isArray(columns)) return null;
   const column = columns.find(
     (c): c is { options?: unknown } =>
-      typeof c === "object" && c !== null && (c as { key?: unknown }).key === key,
+      typeof c === "object" &&
+      c !== null &&
+      (c as { key?: unknown }).key === key,
   );
   if (!column || !Array.isArray(column.options)) return null;
   try {

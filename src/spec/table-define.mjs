@@ -375,8 +375,7 @@ export function defineTable(yaml, operations) {
           operation.to,
         );
         changed.add(operation.key);
-        for (const id of rewriteMentions(doc, operation))
-          changedViews.add(id);
+        for (const id of rewriteMentions(doc, operation)) changedViews.add(id);
         renamed.push({
           key: operation.key,
           from: operation.from,
@@ -464,7 +463,11 @@ function rewriteMentions(doc, { key, from, to }) {
     let any = false;
     if (!isSeq(rules)) return any;
     for (const rule of rules.items)
-      if (isMap(rule) && rule.get("key") === key && rule.get("value") === from) {
+      if (
+        isMap(rule) &&
+        rule.get("key") === key &&
+        rule.get("value") === from
+      ) {
         rule.set("value", to);
         any = true;
       }
@@ -515,7 +518,11 @@ export function renamesFit(headYaml, nextYaml, renames) {
     for (const later of renames.slice(index + 1))
       if (later.key === rename.key && later.from === word) word = later.to;
     const saved = columns.find((column) => column.key === rename.key);
-    if (!saved || !Array.isArray(saved.options) || !saved.options.includes(word))
+    if (
+      !saved ||
+      !Array.isArray(saved.options) ||
+      !saved.options.includes(word)
+    )
       return `the saved text has no option ${JSON.stringify(word)} on ${rename.key}.`;
   }
   return null;

@@ -569,7 +569,7 @@ test("a heading with a long run of inner spaces parses in linear time, with the 
       "| --- | --- |",
       "| ink | #000000 |",
       "## Rules",
-      `-${spaces}x${spaces} `,
+      `-${spaces}x${spaces}\u2028`,
       "## Brand",
       `- Version:${spaces}1.0${spaces}`,
     ].join("\n"),

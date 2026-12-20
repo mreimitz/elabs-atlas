@@ -312,7 +312,7 @@ export function renameOperations(
     renames.push({
       op: "renameOption",
       key: column.key,
-      from: before[i],
+      from: before[i]!,
       to: word,
     });
   }
@@ -345,8 +345,7 @@ export function renameUndo(
       to: from,
     }));
   const label = operations.some(
-    (operation) =>
-      operation.op === "setColumn" && "label" in operation.set,
+    (operation) => operation.op === "setColumn" && "label" in operation.set,
   );
   return label
     ? [

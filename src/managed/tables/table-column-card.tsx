@@ -431,7 +431,7 @@ export function useColumnCard(
               saved,
               renameUndo(column, operations),
               renames.length === 1
-                ? COLUMN_LABELS.renamed(renames[0].from, renames[0].to)
+                ? COLUMN_LABELS.renamed(renames[0]!.from, renames[0]!.to)
                 : COLUMN_LABELS.changed(label),
               COLUMN_LABELS.summaryRenameBack(label),
               deps,

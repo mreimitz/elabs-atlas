@@ -588,7 +588,11 @@ test("clearing Find when every loaded row matched reads on: the grid asks for th
     );
     await settle();
     const later = () => gets.filter((g) => g.includes("after="));
-    assert.deepEqual(later(), [], "the first page only, its end not yet in view");
+    assert.deepEqual(
+      later(),
+      [],
+      "the first page only, its end not yet in view",
+    );
 
     // Find text that every loaded row holds: the list keeps its length.
     await click(named("Find"));

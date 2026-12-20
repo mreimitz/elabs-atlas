@@ -1351,9 +1351,7 @@ test("a saved Add sets the cell to the word once; a refused save sets no cell an
   // A table changed since (409 conflict) says it in the words of every definition change, not the
   // generic "changed while you were working": fails with managedErrorMessage in addChoice.
   const conflict = addDeps(ADD_YAML);
-  conflict.refuseWith(
-    new ManagedApiError(409, "conflict", "conflict", null),
-  );
+  conflict.refuseWith(new ManagedApiError(409, "conflict", "conflict", null));
   await choiceAdd.addChoice(
     "t-1",
     STATUS,

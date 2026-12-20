@@ -348,9 +348,20 @@ test("a server conflict on a definition save or restore shows the table's change
     );
     assert.deepEqual(said.failed, [labels.INTERNAL_LABELS.changedSince]);
   }
-  const keyRemoved = new ManagedApiError(422, "invalid-content", "refused", null, [
-    { code: "key-removed", message: "columns[2].key: …", sceneId: null, line: null },
-  ]);
+  const keyRemoved = new ManagedApiError(
+    422,
+    "invalid-content",
+    "refused",
+    null,
+    [
+      {
+        code: "key-removed",
+        message: "columns[2].key: …",
+        sceneId: null,
+        line: null,
+      },
+    ],
+  );
   assert.equal(internal.isKeyRemoved(keyRemoved), true);
   assert.equal(
     internal.definitionErrorMessage(keyRemoved),
@@ -383,7 +394,12 @@ test("the hook gives no toggle to someone who may not change the table", async (
   const { said, notify } = recordingNotify();
   const got = {};
   function Probe({ canEdit }) {
-    got[canEdit] = internal.useInternalToggle("t-1", canEdit, live.deps, notify);
+    got[canEdit] = internal.useInternalToggle(
+      "t-1",
+      canEdit,
+      live.deps,
+      notify,
+    );
     return null;
   }
   renderToStaticMarkup(h(Probe, { canEdit: false }));

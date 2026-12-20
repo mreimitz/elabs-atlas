@@ -1231,7 +1231,10 @@ export function createTableRowServices(config) {
    * a row counted at the first rename that moves its word. Every refusal is
    * a StoreError, so the save's route answers it in its own words.
    */
-  async function renameChoiceCells(tx, { actor: given, documentId, yaml, renames }) {
+  async function renameChoiceCells(
+    tx,
+    { actor: given, documentId, yaml, renames },
+  ) {
     try {
       const state = await c.authenticate(tx, given);
       const actor = state.actor ?? given;
@@ -1245,7 +1248,12 @@ export function createTableRowServices(config) {
       );
       const { ownOnly } = decideWrite(f, actor, state, d, table);
       const found = await storeOf(tx, documentId);
-      const answer = renames.map(({ key, from, to }) => ({ key, from, to, rows: 0 }));
+      const answer = renames.map(({ key, from, to }) => ({
+        key,
+        from,
+        to,
+        rows: 0,
+      }));
       if (!found) return answer;
       // The store's row for the length of this transaction (as a restore).
       await tx.query(
@@ -1316,7 +1324,11 @@ export function createTableRowServices(config) {
         throw new StoreError("capacity-exceeded", { cause });
       if (["credential-revoked", "not-own-row"].includes(cause.code))
         throw new StoreError("forbidden", { cause });
-      if (["invalid-input", "unknown-column", "table-unreadable"].includes(cause.code))
+      if (
+        ["invalid-input", "unknown-column", "table-unreadable"].includes(
+          cause.code,
+        )
+      )
         throw new StoreError("invalid-input", { cause });
       // cell-changed, policy-changed, table-gone: the table moved under the save; read again.
       throw new StoreError("conflict", { cause });

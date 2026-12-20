@@ -564,7 +564,10 @@ export async function startEphemeral({ profile = false } = {}) {
       return;
     }
     // TRACE (sharing PUT): a failed sharing request's cause chain.
-    if (line.includes('"request-failed"') && line.includes('"document-access')) {
+    if (
+      line.includes('"request-failed"') &&
+      line.includes('"document-access')
+    ) {
       try {
         const entry = JSON.parse(line);
         serverLog.accessFailed.push({

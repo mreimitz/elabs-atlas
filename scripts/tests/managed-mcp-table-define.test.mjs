@@ -963,7 +963,11 @@ test("define renameOption: the dry run names the rename with the rows holding th
   ]);
   assert.equal(w.saved.length, 0);
 
-  const done = await w.call({ verb: "define", table: TABLE, changes: [RENAME] });
+  const done = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [RENAME],
+  });
   assert.equal(done.ok, true, JSON.stringify(done.value));
   const save = w.of("saveRevision")[1];
   assert.equal(save.dryRun, undefined);

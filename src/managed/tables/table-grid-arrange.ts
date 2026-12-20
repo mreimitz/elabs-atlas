@@ -62,7 +62,7 @@ export function columnSizeFor(
   columns: readonly TableColumn[],
 ): ReturnType<typeof columnSizeProps> | Record<string, never> {
   const at = columns.findIndex((c) => c.key === id);
-  return at < 0 ? {} : columnSizeProps(columns[at], at === 0);
+  return at < 0 ? {} : columnSizeProps(columns[at]!, at === 0);
 }
 
 /**
@@ -155,7 +155,7 @@ export function arrangedKeys(
   // In authored order, so the column before each one is already placed.
   authored.forEach((key, at) => {
     if (placed.has(key)) return;
-    keys.splice(at === 0 ? 0 : keys.indexOf(authored[at - 1]) + 1, 0, key);
+    keys.splice(at === 0 ? 0 : keys.indexOf(authored[at - 1]!) + 1, 0, key);
     placed.add(key);
   });
   return keys;

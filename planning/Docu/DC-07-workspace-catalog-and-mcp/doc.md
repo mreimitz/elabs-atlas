@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-20T08:14:06Z"
+timestamp: "2026-12-20T09:10:40Z"
 status: "current"
 ---
 
@@ -1170,6 +1170,24 @@ Completed 2026-12-20. Roadmap item: [DG-604](/Roadmap/completed/DG-604-design-sy
 - `src/design/system-colours-page.tsx`
 - `src/design/system-type-page.tsx`
 - `server/managed/design-system-colours-type.mjs`
+
+### DG-605 — Design system: Artwork and Logos pages
+
+Completed 2026-12-20. Roadmap item: [DG-605](/Roadmap/completed/DG-605-design-system-artwork-logos/item.md).
+
+**Shipped:** Each design system has an Artwork page (pieces grouped by kind with search, a light or dark ground, usage on each card, and a detail drawer with both grounds, anchoring, colours, usage, Added by, Download and Copy reference; Escape closes it) and a Logos page (variants per ground, clear space, sizes, downloads, and a per-ground upload into the person's theme draft), with Health naming a missing logo slot and an overview Logos block. Usage, author and colours are measured on the server and served in GET /api/v1/design-systems/{system}; MCP design read takes part artwork and logos (tool contract 5.31.0, API contract 1.125.0). Landed as 3f21234e5; hosted browser walk green (designAreaWalk and whitepaper step), lead units and static checks green.
+
+**Planned vs delivered:** Logo upload reuses the theme artwork upload into the person's theme draft (no new server route), so an upload shows on the page only after the draft is approved (lead decision 2026-12-19, option A); The catalog's design pieces show as one more kind group, Catalog, on every system's Artwork page, minus slugs the theme already lists (lead decisions 2026-12-19, option C); Escape closing the docked detail drawer was added at landing after the walk found the wide-screen drawer ignored it
+
+**Known gaps:** Added by names the picture's uploader, not the theme revision that added the slug; pictures frozen before uploads were recorded show no Added by row; Usage of the default system omits fallback uses, and usage omits stories that place artwork by slug; The hosted-theme-artwork DB integration file was not run before retirement; the nightly proof covers it
+
+**Where the code lives:**
+
+- `src/design/system-artwork-page.tsx`
+- `src/design/system-logos-page.tsx`
+- `src/design/system-overview-logos.tsx`
+- `src/design/system-artwork-upload.ts`
+- `server/managed/design-system-artwork-logos.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

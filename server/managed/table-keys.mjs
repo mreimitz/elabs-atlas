@@ -49,3 +49,53 @@ export function reusedKeyProblems(text, added, earlierTexts) {
     line: null,
   }));
 }
+
+/** The `{key: type}` of the columns a table text declares (none when it does not parse). */
+function columnTypes(text) {
+  const { value } = parseTable(text);
+  const columns = Array.isArray(value?.columns) ? value.columns : [];
+  const out = new Map();
+  for (const column of columns)
+    if (typeof column?.key === "string" && column.key.length > 0)
+      out.set(column.key, column.type);
+  return out;
+}
+
+/**
+ * DG-585 (the follow-up "a column removed or retyped while a proposal waits"): the problems
+ * of approving `submittedText` over the table whose head is `headText`, when the proposal was
+ * made against the publication `baseText` and the head moved on without a new publication (a
+ * table outside Public; one in Public publishes every save, so its proposal is stale and
+ * refused already). Approving would publish the old column. Refused, one problem per column:
+ * `column-removed-since` (the head removed a column the proposal still carries) and
+ * `column-retyped-since` (the head gave a column another type than the base's, and the
+ * proposal's type is not the head's). Pure: no base (a proposal made without one) or a text
+ * that does not parse refuses nothing.
+ */
+export function staleColumnProblems(baseText, headText, submittedText) {
+  if (typeof baseText !== "string" || baseText === headText) return [];
+  const base = columnTypes(baseText),
+    head = columnTypes(headText),
+    submitted = columnTypes(submittedText);
+  const keys = [...submitted.keys()];
+  const out = [];
+  keys.forEach((key, i) => {
+    if (base.has(key) && !head.has(key))
+      out.push({
+        code: "column-removed-since",
+        path: `columns[${i}].key`,
+        message: `The column ${key} was removed from the table after this suggestion was made, so approving it would bring the column back. Ask the author to make the suggestion again from the current table.`,
+      });
+    else if (
+      base.has(key) &&
+      head.get(key) !== base.get(key) &&
+      submitted.get(key) !== head.get(key)
+    )
+      out.push({
+        code: "column-retyped-since",
+        path: `columns[${i}].type`,
+        message: `The column ${key} changed type from ${base.get(key)} to ${head.get(key)} after this suggestion was made, and the suggestion has ${submitted.get(key)}. Ask the author to make the suggestion again from the current table.`,
+      });
+  });
+  return out;
+}

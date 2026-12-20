@@ -48,6 +48,7 @@ import {
   tableKeyChanges,
 } from "./content-compatibility.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
+import { staleColumnProblems } from "./table-keys.mjs";
 import {
   assetKind,
   folderProposalPlaceable,
@@ -5019,12 +5020,27 @@ export function createReviewServices(config) {
    * `tableKeyChanges`, the rule every save and restore of the table meets). Any other kind
    * passes.
    */
-  async function tableKeysKept(tx, target, text) {
+  async function tableKeysKept(tx, target, text, expectedPublicationId = null) {
     if (assetKind(target.kind)?.format !== "table") return;
     const head = Buffer.from(
       (await tx.revisions.get(target.headRevisionId)).sourceBytes,
     ).toString("utf8");
-    const changed = tableKeyChanges(head, loadTable(text).source);
+    // DG-585: the head removed or retyped a column since the publication the proposal was made
+    // against, and approving would publish the old one (`staleColumnProblems`).
+    const base =
+      expectedPublicationId === null
+        ? null
+        : Buffer.from(
+            (
+              await tx.revisions.get(
+                (await tx.publications.get(expectedPublicationId)).revisionId,
+              )
+            ).sourceBytes,
+          ).toString("utf8");
+    const changed = [
+      ...tableKeyChanges(head, loadTable(text).source),
+      ...staleColumnProblems(base, head, text),
+    ];
     if (changed.length)
       throw Object.assign(new StoreError("invalid-content"), {
         storyProblems: changed.map((d) => whiteboardProblem(d)),
@@ -5753,7 +5769,8 @@ export function createReviewServices(config) {
         });
         // DG-584: a table's approval keeps the column keys of the target's head, as a save of
         // the target does (a merge is that save, checked there): the target's rows name them.
-        if (!merging) await tableKeysKept(tx, target, text);
+        if (!merging)
+          await tableKeysKept(tx, target, text, p.expectedPublicationId);
         // DG-315: the parts the document pins as drafts are published with
         // it, so a product's defaults are checked as it will name them.
         const run = togetherRun({

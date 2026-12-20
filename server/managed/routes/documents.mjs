@@ -1,6 +1,7 @@
 import { defineRoutes } from "./table.mjs";
 import {
   invalid,
+  keyedSaveError,
   keyedWriteError,
   paginate,
   protectedRead,
@@ -135,7 +136,7 @@ const saveRevision = protectedWrite(
     status: 201,
     ifMatch: "required",
     idempotency: "optional",
-    mapError: keyedWriteError,
+    mapError: keyedSaveError,
   },
   async ({
     actor,

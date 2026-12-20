@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { tableRowsError } from "../routes/table-rows.mjs";
 import { tableHistoryError } from "../routes/table-history.mjs";
-import { writeError } from "../routes/domain.mjs";
+import { saveError } from "../routes/domain.mjs";
 import { TransportError } from "../routes/transport.mjs";
 import { HISTORY_PAGE_MAX } from "../table-history.mjs";
 import { StoreError } from "../store-errors.mjs";
@@ -1504,7 +1504,7 @@ export function tableTools({
         mapError: (error) =>
           error instanceof TableRowsError
             ? tableRowsError(error)
-            : writeError(error),
+            : saveError(error),
         run: ({ actor, args, state, requestId }) =>
           noting(state, async () => {
             if (typeof writes?.saveRevision !== "function")

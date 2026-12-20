@@ -545,6 +545,29 @@ export function keyedWriteError(error) {
   return idempotencyError(error) ?? writeError(error);
 }
 
+/**
+ * DG-585: a definition save's refusals. A table save renaming choice options
+ * (`renameOptions`) rewrites the rows holding the old word in its own
+ * transaction; someone who may change the definition but not those rows (a
+ * table with `rows.own` holding rows of other people) is refused `forbidden`.
+ * That is 403, never the outage `writeError` answers for a code it does not
+ * know. Only a writer of the definition gets this far.
+ */
+export function saveError(error) {
+  if (error?.name === "StoreError" && error.code === "forbidden")
+    return new TransportError(
+      403,
+      "forbidden",
+      "You may not change every row this rename moves, so the table was not saved.",
+    );
+  return writeError(error);
+}
+
+/** `saveError` plus the Idempotency-Key refusals: the HTTP save route. */
+export function keyedSaveError(error) {
+  return idempotencyError(error) ?? saveError(error);
+}
+
 export function writeError(error) {
   switch (error?.name === "StoreError" ? error.code : undefined) {
     case "precondition-required":

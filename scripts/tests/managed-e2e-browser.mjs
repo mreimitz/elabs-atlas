@@ -111606,8 +111606,7 @@ async function designReviewWalk(
 }
 
 /** Text as a regular expression matches it literally. */
-const escapeRegExp = (text) =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * designPickerWalk (DG-329): the design and theme choice, in hosted Atlas. Create writes the chosen
@@ -111701,8 +111700,7 @@ async function designPickerWalk(origin, { admin, adminName }) {
   const chooseSystem = async ({ system }) => {
     const panel = properties.locator('[data-slot="design-choice-panel"]');
     await expect(panel).toBeVisible({ timeout: 30000 });
-    if (!system.official)
-      await panel.getByRole("searchbox").fill(system.label);
+    if (!system.official) await panel.getByRole("searchbox").fill(system.label);
     await panel.getByRole("radio", { name: system.label, exact: true }).click();
   };
 
@@ -116207,7 +116205,8 @@ async function folderDesignWalk(origin, { admin }) {
   await inheritingChip.waitFor({ timeout: 15_000 });
   check(
     `${who}: the list row of a subfolder that inherits shows "<name> · from parent"`,
-    (await inheritingChip.innerText()).trim() === `${picked.label} · from parent`,
+    (await inheritingChip.innerText()).trim() ===
+      `${picked.label} · from parent`,
     await inheritingChip.innerText(),
   );
   await chooseLayout(admin, "Grid view");
@@ -116219,8 +116218,7 @@ async function folderDesignWalk(origin, { admin }) {
   const choice = admin.locator('[data-slot="design-choice-panel"]');
   await choice.waitFor({ timeout: 15_000 });
   const own = systems.find((system) => system.id !== picked.id) ?? picked;
-  if (!own.official)
-    await choice.getByRole("searchbox").fill(own.label);
+  if (!own.official) await choice.getByRole("searchbox").fill(own.label);
   await choice.getByRole("radio", { name: own.label, exact: true }).click();
   // 4. the header badge shows an own choice only
   const badge = admin.locator('[data-slot="design-chosen-badge"]');

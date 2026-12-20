@@ -162,7 +162,10 @@ export function subfolderLabel(name: string, state: FolderDesignSystem | null) {
 }
 
 /** Only an owner is offered Change and Clear; the server still decides. */
-export function canManageDesignSystem(ownerIds: readonly string[], me: string | null) {
+export function canManageDesignSystem(
+  ownerIds: readonly string[],
+  me: string | null,
+) {
   return me !== null && ownerIds.includes(me);
 }
 
@@ -179,7 +182,8 @@ export function selectedChoice(
   const value = named?.trim() ?? "";
   if (!value || value === FOLLOW) return { kind: "follow" };
   const hit = systems.find(
-    (system) => members.get(system.id)?.includes(value) ?? system.name === value,
+    (system) =>
+      members.get(system.id)?.includes(value) ?? system.name === value,
   );
   return { kind: "system", id: hit?.id ?? null, name: value };
 }
@@ -193,10 +197,9 @@ export function ownChoiceName(
 }
 
 /** Design systems matching `query` (name or label), official first, then by name. */
-export function searchSystems<T extends Pick<DesignSystemSummary, "name" | "label" | "official">>(
-  systems: readonly T[],
-  query: string,
-): T[] {
+export function searchSystems<
+  T extends Pick<DesignSystemSummary, "name" | "label" | "official">,
+>(systems: readonly T[], query: string): T[] {
   const q = query.trim().toLowerCase();
   return systems
     .filter(

@@ -96,7 +96,8 @@ export async function announceDesignChange({
         onClick: () => {
           undo().then(
             (done) => {
-              if (done === false) showError(MOVE_TOAST_LABELS.needsConfirmation);
+              if (done === false)
+                showError(MOVE_TOAST_LABELS.needsConfirmation);
             },
             (error: unknown) => showError(errorMessage(error)),
           );

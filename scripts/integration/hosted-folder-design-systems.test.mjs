@@ -1359,7 +1359,12 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       d.published(
         await w.approve(w.owner, await w.propose(w.author, shared.id)),
       );
-      await docIn(w.author, mixed.id, "Private chooser", "design: whitepaper\n");
+      await docIn(
+        w.author,
+        mixed.id,
+        "Private chooser",
+        "design: whitepaper\n",
+      );
       await docIn(w.author, mixed.id, "Private follower");
       // The Author reads all three; Mira only the published one.
       assert.equal((await chosenFor(w.author)) - before.author, 2);

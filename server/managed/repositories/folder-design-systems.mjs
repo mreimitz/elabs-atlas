@@ -233,7 +233,12 @@ export function folderDesignSystemRepositories(tx) {
         ? SUBTREE_CONTENT.bounded
         : SUBTREE_CONTENT.unbounded;
       return (
-        await tx.query(sql, [folderId, MAX_FOLDER_DESIGN_DEPTH, kinds, limit + 1])
+        await tx.query(sql, [
+          folderId,
+          MAX_FOLDER_DESIGN_DEPTH,
+          kinds,
+          limit + 1,
+        ])
       ).rows.map((row) => ({
         documentId: row.id,
         kind: row.kind,

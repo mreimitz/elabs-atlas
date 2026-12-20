@@ -300,9 +300,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
         setSystemsAttempt((value) => value + 1);
       },
       loadSystem,
-      ...(shown.data.changes?.themes
-        ? { startNewSystem, editSystem }
-        : {}),
+      ...(shown.data.changes?.themes ? { startNewSystem, editSystem } : {}),
       proposals,
       proposalsFailed,
       retryProposals: () => setProposalsAttempt((value) => value + 1),

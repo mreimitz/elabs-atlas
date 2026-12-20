@@ -69,7 +69,10 @@ test("DG-611-d: a trashed own choice is told once, without a name", () => {
   };
   assert.equal(model.ownChoiceTrashed(trashed), true);
   assert.equal(model.ownChoiceTrashed(state(A, F1, false)), false);
-  assert.equal(model.folderBanner(trashed, () => null), null);
+  assert.equal(
+    model.folderBanner(trashed, () => null),
+    null,
+  );
   assert.match(model.FOLDER_DESIGN_LABELS.banner.trashed, /in the Trash/);
 });
 
@@ -179,10 +182,7 @@ test("a move names the new system only for an asset that follows and whose neare
     model.moveToastName({ follows: true, from, to, nameOf }),
     "Acme",
   );
-  assert.equal(
-    model.moveToastName({ follows: false, from, to, nameOf }),
-    null,
-  );
+  assert.equal(model.moveToastName({ follows: false, from, to, nameOf }), null);
   assert.equal(
     model.moveToastName({ follows: true, from: to, to, nameOf }),
     null,

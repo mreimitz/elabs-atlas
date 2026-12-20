@@ -2985,7 +2985,11 @@ export function createContentServices(config) {
         id: packageId,
       });
       const d = f.documents[packageId];
-      if (d?.kind !== "design-package" || d.deletedAt != null || !d.publicationId)
+      if (
+        d?.kind !== "design-package" ||
+        d.deletedAt != null ||
+        !d.publicationId
+      )
         throw new StoreError("not-found");
       const p = (
         await authorized(tx, actor, state, "publication.read", {
@@ -2995,7 +2999,9 @@ export function createContentServices(config) {
       ).publications?.[d.publicationId];
       // The policy load answers the publication it authorized; a missing one is unknown here.
       if (!p?.revisionId) throw new StoreError("not-found");
-      if (!(await areaSlotsOf(tx, c, state, d.folderId)).includes("design-root"))
+      if (
+        !(await areaSlotsOf(tx, c, state, d.folderId)).includes("design-root")
+      )
         throw new StoreError("invalid-input");
       const text =
         (await tx.designRecords.revisionTexts([p.revisionId])).get(
@@ -3005,7 +3011,8 @@ export function createContentServices(config) {
       const theme = manifest
         ? packageMembers(manifest).find((m) => m.kind === "theme")
         : undefined;
-      if (typeof theme?.name !== "string") throw new StoreError("invalid-input");
+      if (typeof theme?.name !== "string")
+        throw new StoreError("invalid-input");
       return theme.name;
     });
   }

@@ -342,8 +342,9 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         "setFolderDesignSystem",
         ({ folderId, input }) => folderSetting(folderId, input.packageId),
       ),
-      clearFolderDesignSystem: record("clearFolderDesignSystem", ({ folderId }) =>
-        folderSetting(folderId, null),
+      clearFolderDesignSystem: record(
+        "clearFolderDesignSystem",
+        ({ folderId }) => folderSetting(folderId, null),
       ),
     },
     proposals: {
@@ -2037,10 +2038,7 @@ test("DG-611: draft with newPackage and folderId starts the design system in tha
     ],
   ]);
   const { validate } = compileInput(tool.inputSchema);
-  assert.equal(
-    validate({ verb: "draft", newPackage, folderId: FOLDER }),
-    true,
-  );
+  assert.equal(validate({ verb: "draft", newPackage, folderId: FOLDER }), true);
   assert.equal(
     validate({ verb: "draft", newPackage, folderId: "not-an-id" }),
     false,
@@ -2119,7 +2117,11 @@ test("DG-611: publish calls the publish route's service with the retry key and a
     expectedPublicationId: null,
   };
   assert.equal(validate(publish), true);
-  for (const key of ["packageId", "submittedRevisionId", "expectedPublicationId"]) {
+  for (const key of [
+    "packageId",
+    "submittedRevisionId",
+    "expectedPublicationId",
+  ]) {
     const { [key]: _gone, ...without } = publish;
     assert.equal(validate(without), false, key);
   }
@@ -2197,7 +2199,11 @@ test("DG-611: folder-get, folder-set and folder-clear call the folder routes' se
 
 test("DG-611-c (F-a2): folder-get passes include counts through; without it no include is sent", async () => {
   const { tool, calls } = await facadeOf();
-  await run(tool, { verb: "folder-get", folderId: FOLDER, include: ["counts"] });
+  await run(tool, {
+    verb: "folder-get",
+    folderId: FOLDER,
+    include: ["counts"],
+  });
   await run(tool, { verb: "folder-get", folderId: FOLDER });
   assert.deepEqual(calls, [
     [

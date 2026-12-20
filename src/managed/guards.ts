@@ -3387,12 +3387,7 @@ export function parseDesignSystemList(
     ),
     ...("health" in v
       ? {
-          health: array(
-            v.health,
-            `${where}.health`,
-            20,
-            parseDesignHealthItem,
-          ),
+          health: array(v.health, `${where}.health`, 20, parseDesignHealthItem),
         }
       : {}),
   };

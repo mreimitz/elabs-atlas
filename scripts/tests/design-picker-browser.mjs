@@ -642,7 +642,7 @@ try {
     panelOf(dialog).getByRole("radio", { name, exact: true });
   /** The Pin and Follow latest radios of the old block: every radio outside the choice panel. */
   const pinRadios = (dialog) =>
-    dialog.locator('[role=radio]:not([data-slot=design-choice-panel] *)');
+    dialog.locator("[role=radio]:not([data-slot=design-choice-panel] *)");
 
   await check("Properties, story: one line and no theme pin", async () => {
     const dialog = await show(page, "story-props", "filled");
@@ -650,10 +650,7 @@ try {
     await line.waitFor();
     // The cards name the design once: the line holds only version, theme and pin mode.
     const said = (await line.innerText()).replace(/\s+/g, " ").trim();
-    assert.equal(
-      said,
-      "Version 1.4 · Theme corporate 1.2 · following latest",
-    );
+    assert.equal(said, "Version 1.4 · Theme corporate 1.2 · following latest");
     assert.doesNotMatch(said, /Corporate|Design/);
     assert.equal(await pinRadios(dialog).count(), 2);
     assert.equal(
@@ -678,10 +675,7 @@ try {
     const line = dialog.locator("[data-design-line]").first();
     await line.waitFor();
     const said = (await line.innerText()).replace(/\s+/g, " ").trim();
-    assert.equal(
-      said,
-      "Version 1.1 · Theme corporate 1.2 · following latest",
-    );
+    assert.equal(said, "Version 1.1 · Theme corporate 1.2 · following latest");
     assert.doesNotMatch(said, /Plain|Design/);
     assert.equal(
       await dialog.getByRole("radio", { name: /Pin 1\.2/ }).count(),
@@ -801,9 +795,7 @@ try {
       }
       // A choice no readable design system provides: no card is selected, and the panel says so.
       const restricted = await show(page, view, "restricted");
-      await restricted
-        .locator("[data-slot=design-choice-unknown]")
-        .waitFor();
+      await restricted.locator("[data-slot=design-choice-unknown]").waitFor();
       assert.equal(
         await panelOf(restricted).getByRole("radio", { checked: true }).count(),
         0,
@@ -894,9 +886,11 @@ try {
       // The panel's own read: it says so and offers Try again.
       const failed = dialog.locator("[data-slot=design-choice-failed]");
       await failed.waitFor();
-      const retry = dialog.getByRole("button", { name: /Try again/ }).and(
-        dialog.locator("button:not([data-slot=design-choice-failed] button)"),
-      );
+      const retry = dialog
+        .getByRole("button", { name: /Try again/ })
+        .and(
+          dialog.locator("button:not([data-slot=design-choice-failed] button)"),
+        );
       await retry.first().waitFor();
       await page.evaluate(() => {
         window.__designsOk = true;
@@ -987,10 +981,7 @@ try {
       assert.match(after, /^theme: event # house$/m);
       assert.equal(await dialog.getByRole("radio", { name: /Pin/ }).count(), 0);
       // The old picker is not drawn.
-      assert.equal(
-        await dialog.locator("[data-slot=theme-choice]").count(),
-        0,
-      );
+      assert.equal(await dialog.locator("[data-slot=theme-choice]").count(), 0);
     },
   );
 
@@ -1488,10 +1479,7 @@ try {
       const ask = dialog.locator("[data-slot=design-none-ask]");
       await ask.getByText("Ask someone who manages designs.").waitFor();
       await ask.getByText("Dana Reyes").waitFor();
-      assert.equal(
-        await dialog.locator("[data-slot=design-none]").count(),
-        0,
-      );
+      assert.equal(await dialog.locator("[data-slot=design-none]").count(), 0);
     },
   );
 

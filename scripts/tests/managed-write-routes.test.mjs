@@ -2190,7 +2190,11 @@ test("DG-611 folder design system: GET reads, PUT and DELETE need CSRF and refus
       400,
       "invalid-request",
     );
-  assert.equal(state.calls.length, reached, "no bad include reached the service");
+  assert.equal(
+    state.calls.length,
+    reached,
+    "no bad include reached the service",
+  );
 
   // PUT: the body as sent, an audit request ID, 200 with the state.
   const set = await put();

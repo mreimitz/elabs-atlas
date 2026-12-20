@@ -183,9 +183,7 @@ export function DesignChoicePanel({
       ),
     [systems, query],
   );
-  const folderSystem = systems.find(
-    (s) => s.id === folder?.nearest?.packageId,
-  );
+  const folderSystem = systems.find((s) => s.id === folder?.nearest?.packageId);
   const value =
     current.kind === "follow" ? FOLLOW_VALUE : (current.id ?? ANOTHER);
   const apply = (next: string, message: string) => {

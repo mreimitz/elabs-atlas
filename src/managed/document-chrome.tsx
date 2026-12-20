@@ -647,7 +647,11 @@ export function ManagedDocumentBadges({
         : kind === "diagram"
           ? "theme"
           : null;
-  const labelOf = useChosenLabel(heldText, choiceKey ?? "design", choiceKey !== null);
+  const labelOf = useChosenLabel(
+    heldText,
+    choiceKey ?? "design",
+    choiceKey !== null,
+  );
   const [updatingPins, setUpdatingPins] = useState(false);
   const folderId = shown?.document.folderId ?? null;
   const inPersonal = useManagedNav((s) =>

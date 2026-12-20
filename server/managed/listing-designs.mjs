@@ -35,7 +35,10 @@ import { resolvedSystem, systemLabel } from "./design-systems.mjs";
 export const LISTING_DESIGN_KINDS = Object.freeze(["story", "doc", "diagram"]);
 
 const valueOf = (item) =>
-  item && typeof item === "object" && item.value && typeof item.value === "object"
+  item &&
+  typeof item === "object" &&
+  item.value &&
+  typeof item.value === "object"
     ? item.value
     : item;
 

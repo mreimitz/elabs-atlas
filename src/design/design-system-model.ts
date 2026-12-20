@@ -584,9 +584,7 @@ export function basableSystems(
   >[],
 ): { id: string; label: string }[] {
   return systems
-    .filter(
-      (s) => s.official && s.id !== "base" && s.publicationId !== null,
-    )
+    .filter((s) => s.official && s.id !== "base" && s.publicationId !== null)
     .map((s) => ({ id: s.id, label: s.label }));
 }
 

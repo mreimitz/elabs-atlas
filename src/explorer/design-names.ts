@@ -4,10 +4,7 @@
  * design-systems list. One read serves every row: it is shared and kept for a short while.
  */
 import { useEffect, useState } from "react";
-import {
-  documentRowChip,
-  folderRowChip,
-} from "../managed/folder-design-model";
+import { documentRowChip, folderRowChip } from "../managed/folder-design-model";
 import { managedClient } from "../managed/store";
 import type { ExplorerItem } from "./explorer-items";
 

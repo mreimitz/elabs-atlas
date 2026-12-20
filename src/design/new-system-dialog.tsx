@@ -23,7 +23,10 @@ import { ManagedApiError } from "../managed/client";
 import { useKnownFolders, managedClient } from "../managed/store";
 import { useExplorer } from "../explorer/explorer-store";
 import { folderPath } from "../managed/folder-design-model";
-import type { DesignSystemSummary, FolderDesignSystem } from "../managed/guards";
+import type {
+  DesignSystemSummary,
+  FolderDesignSystem,
+} from "../managed/guards";
 import {
   basableSystems,
   copyableSystems,
@@ -88,7 +91,10 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
     () =>
       folders
         .filter((folder) => !folder.slot)
-        .map((folder) => ({ id: folder.id, path: folderPath(folders, folder.id) }))
+        .map((folder) => ({
+          id: folder.id,
+          path: folderPath(folders, folder.id),
+        }))
         .sort((a, b) => a.path.localeCompare(b.path)),
     [folders],
   );

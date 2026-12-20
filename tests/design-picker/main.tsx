@@ -273,16 +273,16 @@ const systemRow = (
     font: null,
     counts: { colours: 0, fonts: 0, artwork: 0 },
   },
-  members: (
-    ["story-template", "document-design", "theme"] as const
-  ).map((kind) => ({
-    kind,
-    documentId: `${id}-${kind}`,
-    name: members[kind],
-    label: members[kind],
-    version: "1.0.0",
-    publicationId: `pub-${id}-${kind}`,
-  })),
+  members: (["story-template", "document-design", "theme"] as const).map(
+    (kind) => ({
+      kind,
+      documentId: `${id}-${kind}`,
+      name: members[kind],
+      label: members[kind],
+      version: "1.0.0",
+      publicationId: `pub-${id}-${kind}`,
+    }),
+  ),
 });
 const SYSTEMS = [
   systemRow(
@@ -315,9 +315,7 @@ function systemsRead(): Promise<unknown[]> {
     !(window as unknown as { __designsOk: boolean }).__designsOk
   )
     return refused();
-  return Promise.resolve(
-    state === "empty" || state === "none" ? [] : SYSTEMS,
-  );
+  return Promise.resolve(state === "empty" || state === "none" ? [] : SYSTEMS);
 }
 
 const client = {

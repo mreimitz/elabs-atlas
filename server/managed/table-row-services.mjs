@@ -1208,7 +1208,121 @@ export function createTableRowServices(config) {
     throw new StoreError("unavailable");
   }
 
+  /**
+   * DG-585 (lead call 2026-12-20): a choice rename's rows, inside the caller's
+   * transaction (the content services' save, after its new head is written):
+   * for each rename `{ key, from, to }` in order, every row whose cell holds
+   * `from` exactly gets `to`, a new row version and a change entry in the
+   * saver's name (`setRows`, guarded like every row write). The columns are
+   * the saved text's (`yaml`), so `to` is a valid option. Rights: the row
+   * write decision, as a row change; with own rows only, a rename reaching
+   * any row is forbidden (as a table restore). The store is locked first so
+   * no row write interleaves between the read and the rewrite. Above
+   * `rowsPerRestore` rows in all: capacity-exceeded. The renames of one
+   * column are worked out per row from the word it holds before the save,
+   * before anything is written: renames chained on one column (A to B, then
+   * B to C) write the final word (C) at once, and a swap in one save (A to X,
+   * B to A, X to B) leaves the A rows on B and the B rows on A, never all on
+   * one word. A private form answer keeps its word (setRows never reaches
+   * one). Answers the rows rewritten per rename, `[{ key, from, to, rows }]`,
+   * a row counted at the first rename that moves its word. Every refusal is
+   * a StoreError, so the save's route answers it in its own words.
+   */
+  async function renameChoiceCells(tx, { actor: given, documentId, yaml, renames }) {
+    try {
+      const state = await c.authenticate(tx, given);
+      const actor = state.actor ?? given;
+      const { f, d } = await readable(tx, actor, state, documentId);
+      const loaded = loadTable(String(yaml ?? ""));
+      if (loaded?.kind !== "table" || !loaded.source)
+        throw new StoreError("invalid-input");
+      const table = loaded.source;
+      const columns = table.columns.filter((column) =>
+        PLAIN_COLUMN_TYPES.includes(column.type),
+      );
+      const { ownOnly } = decideWrite(f, actor, state, d, table);
+      const found = await storeOf(tx, documentId);
+      const answer = renames.map(({ key, from, to }) => ({ key, from, to, rows: 0 }));
+      if (!found) return answer;
+      // The store's row for the length of this transaction (as a restore).
+      await tx.query(
+        "SELECT change_seq FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
+        [found.id],
+      );
+      const guard = guardOf(tx, actor);
+      const via = viaOf(actor);
+      let total = 0;
+      // One column at a time, in the order its first rename comes. Each column's rows are read
+      // once, on the words they hold before any of its renames is written, so a row an earlier
+      // rename moved is never picked up again by a later one (a swap would merge two options).
+      const keys = [...new Set(renames.map(({ key }) => key))];
+      for (const key of keys) {
+        const steps = [...renames.entries()].filter(
+          ([, rename]) => rename.key === key,
+        );
+        // The word a row ends on, from the word it holds now: every rename of the column, in
+        // order (Doing, then Busy: the final word at once, never a passing one the saved text
+        // no longer lists); and the rename that first moves it, for the answer's count.
+        const fate = (word) => {
+          let first = -1;
+          for (const [index, { from, to }] of steps)
+            if (word === from) {
+              if (first < 0) first = index;
+              word = to;
+            }
+          return { word, first };
+        };
+        const words = [...new Set(steps.map(([, { from }]) => from))];
+        const { rows } = await tx.query(
+          "SELECT id, version, cells->>$2::text AS word FROM table_rows WHERE store_id=$1::uuid AND NOT private_answer AND jsonb_typeof(cells->$2::text) = 'string' AND cells->>$2::text = ANY($3::text[]) ORDER BY id",
+          [found.id, key, words],
+        );
+        const moved = [];
+        for (const row of rows) {
+          const { word, first } = fate(row.word);
+          if (first < 0 || word === row.word) continue;
+          answer[first].rows += 1;
+          moved.push({
+            id: row.id,
+            version: Number(row.version),
+            cells: { [key]: word },
+          });
+        }
+        total += moved.length;
+        if (total > limits.rowsPerRestore)
+          throw new StoreError("capacity-exceeded");
+        if (moved.length && ownOnly) throw new StoreError("forbidden");
+        for (let at = 0; at < moved.length; at += ROWS_PER_CALL)
+          await setRows(tx, {
+            storeId: found.id,
+            guard,
+            columns,
+            rows: moved.slice(at, at + ROWS_PER_CALL),
+            via,
+            limits,
+          });
+      }
+      return answer;
+    } catch (error) {
+      const cause = rowsCause(error);
+      if (!(cause instanceof TableRowsError)) throw error;
+      // A retryable database error goes back to the save's transaction as it was.
+      if (cause.code === "transaction-retry-required" && cause.cause)
+        throw cause.cause;
+      if (cause.code === "capacity-exceeded")
+        throw new StoreError("capacity-exceeded", { cause });
+      if (["credential-revoked", "not-own-row"].includes(cause.code))
+        throw new StoreError("forbidden", { cause });
+      if (["invalid-input", "unknown-column", "table-unreadable"].includes(cause.code))
+        throw new StoreError("invalid-input", { cause });
+      // cell-changed, policy-changed, table-gone: the table moved under the save; read again.
+      throw new StoreError("conflict", { cause });
+    }
+  }
+
   return Object.freeze({
+    /** DG-585: a choice rename's rows in the caller's transaction (`renameChoiceCells`). */
+    renameChoiceCells,
     /**
      * A page: `{ documentId, view?, filter?, sort?, after?, limit? }`.
      * Answers `{ documentId, changeSeq, marked, hiddenColumns,

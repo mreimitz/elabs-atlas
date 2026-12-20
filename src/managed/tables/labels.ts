@@ -222,6 +222,11 @@ export const COLUMN_LABELS = Object.freeze({
   summarySet: (column: string) => `Column ${column} changed`,
   summaryRemove: (column: string) => `Column ${column} deleted`,
   summaryBack: (column: string) => `Column ${column} brought back`,
+  /** DG-585: a choice renamed in the card; its rows and saved views follow. */
+  renamed: (from: string, to: string) => `“${from}” is now “${to}”`,
+  summaryRename: (column: string) => `Choices of ${column} renamed`,
+  summaryRenameBack: (column: string) =>
+    `Choices of ${column} renamed back`,
 });
 /** The card's type choices, in the prototype's order and words. */
 export const COLUMN_TYPE_LABELS = Object.freeze({

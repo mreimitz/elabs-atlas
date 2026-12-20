@@ -182,6 +182,14 @@ export function setOperations(
   const label = draft.label.trim();
   if (label !== column.label) set.label = label;
   if (draft.type !== column.type) set.type = draft.type;
+  // DG-585: choices renamed in place are renameOption operations (the rows follow), never a
+  // new list (which would leave the rows on the old words, marked).
+  const renames = renameOperations(column, draft);
+  if (renames.length) {
+    return Object.keys(set).length
+      ? [...renames, { op: "setColumn", key: column.key, set }]
+      : renames;
+  }
   if (draft.type === "choice") {
     const options = cleanOptions(draft.options ?? []);
     const before = column.options ?? [];
@@ -203,6 +211,72 @@ export function setOperations(
   return Object.keys(set).length
     ? [{ op: "setColumn", key: column.key, set }]
     : [];
+}
+
+/**
+ * DG-585 (lead call 2026-12-20): the choices of `column` the card renames, as renameOption
+ * operations, in order. A pure rename only: the column is a choice and stays one, the list keeps
+ * its length, and each place whose word changed holds a word the column did not have (a word
+ * moved to another place is a reorder, not a rename). Anything else (a choice added, removed or
+ * moved) is no rename: the card sends the whole list (`set.options`) as before.
+ */
+export function renameOperations(
+  column: TableColumn,
+  draft: ColumnDraft,
+): Extract<DefineOperation, { op: "renameOption" }>[] {
+  if (column.type !== "choice" || draft.type !== "choice") return [];
+  const options = cleanOptions(draft.options ?? []);
+  const before = column.options ?? [];
+  if (options.length !== before.length) return [];
+  const renames: Extract<DefineOperation, { op: "renameOption" }>[] = [];
+  for (const [i, word] of options.entries()) {
+    if (word === before[i]) continue;
+    if (before.includes(word)) return [];
+    renames.push({
+      op: "renameOption",
+      key: column.key,
+      from: before[i],
+      to: word,
+    });
+  }
+  return renames;
+}
+
+/** DG-585: the renames `operations` make, as the save carries them to the rows. */
+export const renamesOf = (operations: readonly DefineOperation[]) =>
+  operations.flatMap((operation) =>
+    operation.op === "renameOption"
+      ? [{ key: operation.key, from: operation.from, to: operation.to }]
+      : [],
+  );
+
+/**
+ * DG-585: the Undo of a card change that renamed choices: each rename back, last first, and the
+ * name back when the change also renamed the column. Made on the head the change saved, so the
+ * rows follow back too (a restore of the revision before would leave them on the new words).
+ */
+export function renameUndo(
+  column: TableColumn,
+  operations: readonly DefineOperation[],
+): DefineOperation[] {
+  const back: DefineOperation[] = renamesOf(operations)
+    .reverse()
+    .map(({ key, from, to }) => ({
+      op: "renameOption",
+      key,
+      from: to,
+      to: from,
+    }));
+  const label = operations.some(
+    (operation) =>
+      operation.op === "setColumn" && "label" in operation.set,
+  );
+  return label
+    ? [
+        ...back,
+        { op: "setColumn", key: column.key, set: { label: column.label } },
+      ]
+    : back;
 }
 
 /** The operation that deletes the column `key`. */

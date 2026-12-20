@@ -12,7 +12,9 @@
  * with after, setColumn, removeColumn), saved as a new revision of the table document as the
  * "Only for us" mark is saved (table-column-internal.tsx), and its toast offers the one Undo of
  * every definition change: a restore of the revision before (`undoBy`), the only save that may
- * bring a removed column's key back. A new column takes its name as its key; when the server
+ * bring a removed column's key back. DG-585: a change that renames choices in place sends
+ * renameOption operations (the rows and saved views follow, in one save), and its Undo renames
+ * them back on the new head (`renameUndo`), so the rows follow back too. A new column takes its name as its key; when the server
  * refuses that key because an earlier column had it, the card tries once more with a random tail.
  *
  * Adding a column, the name guesses the type ("Due date" a date, "Hours" a number, `guessType`)
@@ -75,7 +77,12 @@ import {
 } from "../../spec/table-define.mjs";
 import { tableFormulaNames } from "../../spec/table-formula.mjs";
 import { totalChoices } from "../../spec/table-source.mjs";
-import { COLUMN_LABELS, COLUMN_TYPE_LABELS, useLine } from "./labels";
+import {
+  COLUMN_LABELS,
+  COLUMN_TYPE_LABELS,
+  TABLE_LABELS,
+  useLine,
+} from "./labels";
 import type { TableColumn, TableRow } from "./table-client";
 import {
   CARD_TYPES,
@@ -87,6 +94,8 @@ import {
   isCardType,
   newColumnKey,
   removeOperation,
+  renamesOf,
+  renameUndo,
   setOperations,
   type ColumnDraft,
   type ColumnTotal,
@@ -205,19 +214,49 @@ export async function addColumn(
   }
 }
 
-/** Saves `operations` as one change of the table's definition. */
+/**
+ * Saves `operations` as one change of the table's definition; the choices they rename go with
+ * the save (DG-585), and `onHead`, when given, is the head they must be made on (an Undo's).
+ */
 export const saveOperations = (
   tableId: string,
   operations: readonly DefineOperation[],
   summary: string,
   deps: InternalSaveDeps,
+  onHead?: string,
 ): Promise<TableSaved | null> =>
   saveTableText(
     tableId,
     (yaml) => applyOperations(yaml, operations),
     summary,
     deps,
+    {
+      renameOptions: renamesOf(operations),
+      ...(onHead === undefined ? {} : { onHead }),
+    },
   );
+
+/**
+ * DG-585: says `message` with the Undo of a change that renamed choices: `back` (renameUndo) on
+ * the head the change saved, then `onBack`; an Undo that does not go through says why.
+ */
+export function undoRenameBy(
+  tableId: string,
+  saved: TableSaved,
+  back: readonly DefineOperation[],
+  message: string,
+  summary: string,
+  deps: InternalSaveDeps,
+  notify: InternalNotify,
+  onBack: () => void = () => undefined,
+): void {
+  notify.done(message, TABLE_LABELS.undo, () => {
+    saveOperations(tableId, back, summary, deps, saved.to).then(
+      onBack,
+      (error: unknown) => notify.failed(definitionErrorMessage(error)),
+    );
+  });
+}
 
 /** The menu entries the card brings to a column's menu (an editor's only). */
 export interface ColumnMenuItem {
@@ -374,8 +413,34 @@ export function useColumnCard(
       );
       if (!operations.length) return void setTarget(null);
       const typeChanged = draft.type !== column.type;
+      const renames = renamesOf(operations);
       const save = () => {
         setTarget(null);
+        if (renames.length) {
+          // DG-585: the rows hold the new words now; the Undo renames them back.
+          void saveOperations(
+            tableId,
+            operations,
+            COLUMN_LABELS.summaryRename(label),
+            deps,
+          ).then((saved) => {
+            onRowsChanged();
+            if (!saved) return;
+            undoRenameBy(
+              tableId,
+              saved,
+              renameUndo(column, operations),
+              renames.length === 1
+                ? COLUMN_LABELS.renamed(renames[0].from, renames[0].to)
+                : COLUMN_LABELS.changed(label),
+              COLUMN_LABELS.summaryRenameBack(label),
+              deps,
+              notify,
+              onRowsChanged,
+            );
+          }, failed);
+          return;
+        }
         void saveOperations(
           tableId,
           operations,
@@ -408,7 +473,17 @@ export function useColumnCard(
         })
         .catch(failed);
     },
-    [target, columns, tableId, deps, report, failed, onAdded],
+    [
+      target,
+      columns,
+      tableId,
+      deps,
+      notify,
+      report,
+      failed,
+      onRowsChanged,
+      onAdded,
+    ],
   );
 
   const items = useCallback(

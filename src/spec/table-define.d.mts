@@ -35,7 +35,16 @@ export type DefineOperation =
   | { op: "hideColumn"; key: string; id: string }
   | { op: "addView"; view: { id: string } & DefineViewFields }
   | { op: "setView"; id: string; set: DefineViewFields }
-  | { op: "removeView"; id: string };
+  | { op: "removeView"; id: string }
+  /** DG-585: a choice column's own option gets a new word; its filters and colour rules follow. */
+  | { op: "renameOption"; key: string; from: string; to: string };
+
+/** DG-585: one option renamed by a define, in order. */
+export interface DefineRename {
+  key: string;
+  from: string;
+  to: string;
+}
 
 /** What stops working when a column goes or takes another type. */
 export interface DefineStop {
@@ -53,6 +62,8 @@ export interface DefineResult {
   changed: string[];
   changedViews: string[];
   stops: DefineStop[];
+  /** DG-585: the options renamed, in order (a save carries them into the rows). */
+  renamed: DefineRename[];
 }
 
 export declare const DEFINE_FIELDS: readonly string[];
@@ -60,6 +71,7 @@ export declare const VIEW_FIELDS: readonly string[];
 export declare const VIEW_LOOK: readonly string[];
 export declare const DEFINE_OPERATIONS_MAX: number;
 export declare const DEFINE_OPS: readonly DefineOperation["op"][];
+export declare const OPTION_CHARS: number;
 
 /** A refused operation, said in plain words; `index` is the operation's place. */
 export declare class DefineError extends Error {
@@ -73,6 +85,12 @@ export declare function defineTable(
   operations: readonly DefineOperation[],
 ): DefineResult;
 export declare const defineColumns: typeof defineTable;
+/** DG-585: why a save of `nextYaml` over `headYaml` cannot carry `renames` into the rows, or null. */
+export declare function renamesFit(
+  headYaml: string,
+  nextYaml: string,
+  renames: readonly DefineRename[],
+): string | null;
 export declare function defineDiagnostics(
   yaml: string,
   columns: readonly Record<string, unknown>[],

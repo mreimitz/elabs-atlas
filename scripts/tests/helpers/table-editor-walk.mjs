@@ -85,6 +85,12 @@
  *      the cell; putting the cell back and removing the choice leaves Status as it was
  *  W57a adding a column named "Due date" chooses Date by itself; after Add the focus is in the
  *      new column's first cell; Delete takes the column away again
+ *  W58 rename a choice keeps the rows: a saved view filtering on Doing is added by API; the
+ *      card renames Doing to Started, a toast says so and the saved head's options follow
+ *  W59 the row shows Started (screen and raw), the view's filter reads Started and the view still
+ *      shows the row
+ *  W59a the toast's Undo brings Doing back in the row, the options and the filter; the view
+ *      still shows the row; the walk's view is then removed again
  *  W60 Hours saved with `total: sum`: the totals row under the grid shows the sum of every row
  *      the server holds (more rows wait, so the server sums it), named "Sum" in muted words before
  *      it; no word shows in the narrow tick column (the library's word stays for a screen reader
@@ -546,6 +552,8 @@ const WORDS = {
   changedToast: (column) => `${column} changed`,
   deletedToast: (column) => `${column} deleted`,
   pickerAdd: (word) => `Add ${word}`,
+  choiceInput: (n) => `Choice ${n}`,
+  renamedToast: (from, to) => `“${from}” is now “${to}”`,
   onlyForUs: "Only for us",
   showAgain: "Show to customers again",
   sortDescending: "Sort descending",
@@ -2981,6 +2989,139 @@ export async function tableEditorWalk(
       `W57a ${who}: deleting Due date leaves the saved head without due_date`,
       !keysOf(await headColumns()).includes("due_date"),
     );
+
+    // ----- W58 to W59a: rename a choice keeps the rows (DG-585) -----
+    // A saved view filtering on Doing, added by API so the rename has a filter to carry.
+    const saveHead = async (yaml, summary) => {
+      const doc = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+      return api(
+        admin,
+        "POST",
+        `/api/v1/documents/${tableId}/revisions`,
+        {
+          expectedRevisionId: doc.body?.headRevisionId,
+          yaml,
+          schemaVersion: "1",
+          summary,
+        },
+        { "If-Match": doc.etag },
+      );
+    };
+    const DOING_VIEW =
+      "  - { id: doing, name: Doing, kind: grid, filters: [{ key: status, op: is, value: Doing }] }\n";
+    const withView = await saveHead(
+      (await headYaml()).replace(/\nviews:\n/, `\nviews:\n${DOING_VIEW}`),
+      "Walk: a view on Doing",
+    );
+    if (withView.status !== 201 && withView.status !== 200)
+      throw new Error(
+        `W58: the Doing view was not saved (${withView.status} ${withView.body?.code ?? ""})`,
+      );
+    const doingRow = (await rawRows())
+      .filter((r) => r.cells.status === "Doing")
+      .sort(
+        (a, b) =>
+          Number(a.cells.name.replace(/\D/g, "")) -
+          Number(b.cells.name.replace(/\D/g, "")),
+      )[0];
+    if (!doingRow) throw new Error("W58: no row holds Doing");
+    const viewIds = async () =>
+      (await readAll(admin, "&view=doing")).map((r) => r.id);
+    const doingFilter = async () =>
+      parseYaml(await headYaml()).views?.find((v) => v.id === "doing")
+        ?.filters?.[0]?.value;
+
+    // W58: rename Doing to Started in the card.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(view).toBeVisible({ timeout: 60000 });
+    await openColumnMenu("Status");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await card
+      .getByLabel(WORDS.choiceInput(OPTIONS.indexOf("Doing") + 1), {
+        exact: true,
+      })
+      .fill("Started");
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W58 ${who}: rename a choice keeps the rows: the card closes and a toast says Doing is now Started`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.renamedToast("Doing", "Started")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    await expectRaw(
+      `W58 ${who}: the saved head's Status options read Started in Doing's place`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      OPTIONS.map((o) => (o === "Doing" ? "Started" : o)),
+    );
+
+    // W59: the row shows the new word; the saved view's filter follows and still shows it.
+    await verify(
+      `W59 ${who}: rename a choice keeps the rows: ${doingRow.cells.name} shows Started`,
+      () =>
+        expect(cell(doingRow.cells.name, "status")).toHaveText("Started", {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W59 ${who}: the row holds Started (raw)`,
+      async () => (await rawRow(doingRow.id)).cells.status,
+      "Started",
+    );
+    await expectRaw(
+      `W59 ${who}: the Doing view's filter now reads Started`,
+      doingFilter,
+      "Started",
+    );
+    await expectRaw(
+      `W59 ${who}: the Doing view still shows ${doingRow.cells.name}`,
+      async () => (await viewIds()).includes(doingRow.id),
+      true,
+    );
+
+    // W59a: the toast's Undo brings the old word back, in the rows and the filter.
+    await columnToast(WORDS.renamedToast("Doing", "Started"))
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W59a ${who}: rename a choice keeps the rows: the toast's Undo shows Doing again`,
+      () =>
+        expect(cell(doingRow.cells.name, "status")).toHaveText("Doing", {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W59a ${who}: the row holds Doing again (raw)`,
+      async () => (await rawRow(doingRow.id)).cells.status,
+      "Doing",
+    );
+    await expectRaw(
+      `W59a ${who}: Status options are ${OPTIONS.join(", ")} and the view's filter reads Doing`,
+      async () => [
+        (await headColumns()).find((c) => c.key === "status")?.options,
+        await doingFilter(),
+      ],
+      [OPTIONS, "Doing"],
+    );
+    await expectRaw(
+      `W59a ${who}: the Doing view still shows ${doingRow.cells.name}`,
+      async () => (await viewIds()).includes(doingRow.id),
+      true,
+    );
+    // Take the walk's view off again so the later steps see the table as seeded.
+    const withoutView = await saveHead(
+      (await headYaml()).replace(DOING_VIEW, ""),
+      "Walk: the Doing view removed",
+    );
+    if (withoutView.status !== 201 && withoutView.status !== 200)
+      throw new Error(
+        `W59a: the Doing view was not removed (${withoutView.status})`,
+      );
 
     // ----- W60 to W63: totals at the bottom and the range sum -----
     const totalsRow = page.locator('[data-slot="data-table-totals"]');

@@ -73,7 +73,10 @@ export const DEFINE_OPS = Object.freeze([
   "addView",
   "setView",
   "removeView",
+  "renameOption",
 ]);
+/** DG-585: the longest word a choice option may be renamed to (a label's bound). */
+export const OPTION_CHARS = 200;
 /** The formula diagnostics' codes (DG-596) a save names under the column's key. */
 const FORMULA_CODES = new Set([
   "bad-formula",
@@ -165,6 +168,7 @@ export function defineTable(yaml, operations) {
   const changedViews = new Set();
   const removed = new Set();
   const stops = [];
+  const renamed = [];
   operations.forEach((operation, index) => {
     switch (operation.op) {
       case "addColumn": {
@@ -321,6 +325,30 @@ export function defineTable(yaml, operations) {
         changedViews.add(operation.id);
         return;
       }
+      case "renameOption": {
+        // DG-585 (lead call 2026-12-20): one option of a choice column with
+        // its own options gets another word, and the views' filters and the
+        // colour rules naming the old word on that column follow, in this
+        // revision. The rows follow in the save's own transaction (the save
+        // input's `renameOptions`, content-services.mjs). Options compare as
+        // the row store compares them: exactly (table-rows.mjs `cellValue`).
+        const reason = renameRefusal(find(operation.key), operation);
+        if (reason) throw new DefineError(index, reason);
+        const options = find(operation.key).get("options", true);
+        options.set(
+          options.items.findIndex((o) => (o?.value ?? o) === operation.from),
+          operation.to,
+        );
+        changed.add(operation.key);
+        for (const id of rewriteMentions(doc, operation))
+          changedViews.add(id);
+        renamed.push({
+          key: operation.key,
+          from: operation.from,
+          to: operation.to,
+        });
+        return;
+      }
       default:
         throw new DefineError(index, `unknown operation ${operation.op}.`);
     }
@@ -358,7 +386,104 @@ export function defineTable(yaml, operations) {
     changed: [...changed],
     changedViews: [...changedViews],
     stops,
+    renamed,
   };
+}
+
+/**
+ * DG-585: why the option `from` of column `item` cannot become `to`, in
+ * words, or null. `item` is the column's map node (undefined: no column).
+ */
+function renameRefusal(item, { key, from, to }) {
+  if (!item) return `the table has no column ${key}.`;
+  if (item.get("type") !== "choice")
+    return `${key} is not a choice column (it is ${item.get("type")}); only a choice has options to rename.`;
+  if (item.get("list") !== undefined)
+    return `${key} uses the shared list ${item.get("list")}; rename the option where the list is kept, in the workbook.`;
+  const options = item.get("options", true);
+  const words = isSeq(options)
+    ? options.items.map((o) => (o && typeof o === "object" ? o.value : o))
+    : [];
+  if (typeof from !== "string" || !words.includes(from))
+    return `${key} has no option ${JSON.stringify(from)}; its options are ${words.map((w) => JSON.stringify(w)).join(", ")}.`;
+  if (typeof to !== "string" || to.trim() === "")
+    return `the new word for ${JSON.stringify(from)} is empty.`;
+  if (to !== to.trim())
+    return `the new word ${JSON.stringify(to)} starts or ends with a space.`;
+  if ([...to].length > OPTION_CHARS)
+    return `the new word is longer than ${OPTION_CHARS} characters.`;
+  if (words.includes(to))
+    return `${key} already has the option ${JSON.stringify(to)}; renaming onto it would merge two options. Remove one with setColumn instead.`;
+  return null;
+}
+
+/**
+ * DG-585: the views' filters and the colour rules on `key` whose value is
+ * exactly `from` now say `to`. A filter holding only part of the word (a
+ * `has` on a few letters) is left as it was: it still finds what its letters
+ * find. Answers the ids of the views changed.
+ */
+function rewriteMentions(doc, { key, from, to }) {
+  const changed = [];
+  const rewrite = (rules) => {
+    let any = false;
+    if (!isSeq(rules)) return any;
+    for (const rule of rules.items)
+      if (isMap(rule) && rule.get("key") === key && rule.get("value") === from) {
+        rule.set("value", to);
+        any = true;
+      }
+    return any;
+  };
+  const views = doc.get("views", true);
+  if (isSeq(views))
+    for (const view of views.items)
+      if (isMap(view) && rewrite(view.get("filters", true)))
+        changed.push(view.get("id"));
+  rewrite(doc.get("colours", true));
+  return changed;
+}
+
+/**
+ * DG-585: why the save of `nextYaml` over `headYaml` cannot carry the
+ * renames `renames` ([{key, from, to}], in order) into the rows, or null.
+ * Each rename must fit the head as the earlier ones left it (renameRefusal),
+ * and the saved text must hold each renamed option's final word on its
+ * column: the rows are rewritten to the words the definition holds, never to
+ * a word it does not. The content services ask it before a save whose input
+ * names `renameOptions`.
+ */
+export function renamesFit(headYaml, nextYaml, renames) {
+  if (!Array.isArray(renames) || renames.length === 0)
+    return "no option is renamed.";
+  const doc = parseDocument(String(headYaml ?? ""), { maxAliasCount: 0 });
+  const seq = doc.get("columns", true);
+  if (doc.errors.length || !isSeq(seq)) return "the table text does not load.";
+  const find = (key) =>
+    seq.items.find((item) => isMap(item) && item.get("key") === key);
+  for (const rename of renames) {
+    const reason = renameRefusal(find(rename.key), rename);
+    if (reason) return reason;
+    const options = find(rename.key).get("options", true);
+    options.set(
+      options.items.findIndex((o) => (o?.value ?? o) === rename.from),
+      rename.to,
+    );
+  }
+  const next = loadTable(String(nextYaml ?? ""));
+  const columns =
+    next?.kind === "table" && next.source ? next.source.columns : null;
+  if (!columns) return "the saved table text does not load.";
+  // Each rename's final word: a later rename of the same column may carry it on.
+  for (const [index, rename] of renames.entries()) {
+    let word = rename.to;
+    for (const later of renames.slice(index + 1))
+      if (later.key === rename.key && later.from === word) word = later.to;
+    const saved = columns.find((column) => column.key === rename.key);
+    if (!saved || !Array.isArray(saved.options) || !saved.options.includes(word))
+      return `the saved text has no option ${JSON.stringify(word)} on ${rename.key}.`;
+  }
+  return null;
 }
 
 /** DG-583's name for `defineTable` (columns only then). */

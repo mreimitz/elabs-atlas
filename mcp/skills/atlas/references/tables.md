@@ -182,6 +182,9 @@ after?}` (`after`: the key of the column it goes right after, else last);
   column a new key); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`.
 - `options` in `set` replaces the whole list. To add one choice, as the browser's "Add" in a
   choice cell does, send every current option plus the new one, in the person's order.
+- To rename a choice, send `{op: "renameOption", key, from, to}`: it rewrites the rows and the
+  views' filters in one step. Prefer it over `set: {options}` for a rename (that leaves the rows
+  on the old word); undo it with the inverse rename.
 - "Only for us": `set: {internal: true}` leaves the column out of everything made for a
   customer; `internal: false` shows it to customers again.
 - At the bottom: `set: {total: "sum"}` (or `"average"`, also as `total` in `addColumn`) shows

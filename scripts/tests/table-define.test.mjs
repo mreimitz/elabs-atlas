@@ -10,6 +10,7 @@ import {
   DefineError,
   defineColumns,
   defineTable,
+  renamesFit,
 } from "../../server/managed/table-define.mjs";
 import { totalChoices } from "../../src/spec/table-source.mjs";
 
@@ -325,4 +326,109 @@ test("totalChoices offers sum and average for number, formula and rollup columns
     assert.deepEqual([...totalChoices(type)], ["sum", "average"], type);
   for (const type of ["text", "choice", "date", "link", "lookup", "x"])
     assert.deepEqual([...totalChoices(type)], [], type);
+});
+
+// DG-585: renameOption, the choice rename whose rows the save rewrites
+// (content-services.mjs `renameOptions`, table-row-services.mjs
+// `renameChoiceCells`).
+const STAGES = `table: 1
+title: Work
+one: task
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: stage, label: Stage, type: choice, options: [Open, In progress, Done] } # stages
+  - { key: team, label: Team, type: choice, list: teams }
+  - { key: size, label: Size, type: number }
+views:
+  - { id: all, name: All, kind: grid }
+  - id: doing
+    name: Doing now
+    kind: grid
+    filters:
+      - { key: stage, op: is, value: In progress }
+      - { key: stage, op: has, value: prog }
+  - { id: board, name: Board, kind: board, group: stage }
+colours:
+  - { key: stage, op: is, value: In progress, tone: watch, scope: row }
+`;
+
+// Revert note: remove the "renameOption" case from defineTable (src/spec/table-define.mjs) and
+// this fails with "unknown operation renameOption"; remove only the rewriteMentions call and the
+// filter and colour assertions fail (they keep "In progress").
+test("renameOption renames the option in place and rewrites the filters and colour rules holding exactly the old word", () => {
+  const out = defineTable(STAGES, [
+    { op: "renameOption", key: "stage", from: "In progress", to: "Doing" },
+  ]);
+  assert.match(
+    out.yaml,
+    /options: \[ Open, Doing, Done \] \} # stages|options: \[Open, Doing, Done\] \} # stages/,
+  );
+  const stage = out.columns.find((c) => c.key === "stage");
+  assert.deepEqual(stage.options, ["Open", "Doing", "Done"]);
+  const doing = out.views.find((v) => v.id === "doing");
+  assert.deepEqual(doing.filters, [
+    { key: "stage", op: "is", value: "Doing" },
+    // Part of a word is left as it was: it still finds what its letters find.
+    { key: "stage", op: "has", value: "prog" },
+  ]);
+  assert.match(out.yaml, /colours:\n {2}- \{ key: stage, op: is, value: Doing,/);
+  assert.deepEqual(out.changed, ["stage"]);
+  assert.deepEqual(out.changedViews, ["doing"]);
+  assert.deepEqual(out.renamed, [
+    { key: "stage", from: "In progress", to: "Doing" },
+  ]);
+});
+
+// Revert note: drop any one refusal in renameRefusal (src/spec/table-define.mjs) and its case here
+// fails: the define then renames (or crashes on a missing options list) instead of refusing.
+test("renameOption refuses in words: unknown column, another type, a shared list, an unknown word, an empty or taken new word", () => {
+  const refused = (operation, words) =>
+    assert.throws(
+      () => defineTable(STAGES, [{ op: "renameOption", ...operation }]),
+      (error) =>
+        error instanceof DefineError &&
+        error.message.startsWith("changes[0]: ") &&
+        words.test(error.message),
+    );
+  refused({ key: "phase", from: "Open", to: "New" }, /no column phase/);
+  refused({ key: "size", from: "1", to: "2" }, /not a choice column/);
+  refused({ key: "team", from: "Red", to: "Blue" }, /shared list teams/);
+  refused({ key: "stage", from: "open", to: "New" }, /no option "open"/);
+  refused({ key: "stage", from: "Open", to: "  " }, /is empty/);
+  refused({ key: "stage", from: "Open", to: "Done" }, /already has the option "Done"/);
+});
+
+// Revert note: make renamesFit return null at its top and the second and third cases fail (a
+// rename the head does not allow, or a final word the saved text lacks, would reach the rows).
+test("renamesFit: the renames must fit the head in order and the saved text must hold each final word", () => {
+  const PLAIN = `table: 1
+title: Work
+one: task
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: stage, label: Stage, type: choice, options: [Open, In progress, Done] }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+  const next = defineTable(PLAIN, [
+    { op: "renameOption", key: "stage", from: "In progress", to: "Doing" },
+    { op: "renameOption", key: "stage", from: "Doing", to: "Busy" },
+  ]).yaml;
+  assert.equal(
+    renamesFit(PLAIN, next, [
+      { key: "stage", from: "In progress", to: "Doing" },
+      { key: "stage", from: "Doing", to: "Busy" },
+    ]),
+    null,
+  );
+  assert.match(
+    renamesFit(STAGES, next, [{ key: "team", from: "Red", to: "Blue" }]),
+    /shared list/,
+  );
+  assert.match(
+    renamesFit(PLAIN, PLAIN, [
+      { key: "stage", from: "In progress", to: "Doing" },
+    ]),
+    /saved text has no option "Doing"/,
+  );
 });

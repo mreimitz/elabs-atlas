@@ -2231,26 +2231,29 @@ try {
               return page
                 .locator('[data-slot="doc-tabs"] [role="tab"]')
                 .allTextContents();
-            await page.locator('[data-slot="document-tab-switcher"]').click();
-            const names = await page
-              .locator(
-                '[data-slot="document-tab-switcher-menu"] [role="menuitemcheckbox"]',
-              )
-              .allTextContents();
+            // DG-619: since DG-422 a phone has no tab switcher; its open tabs are in the sidebar
+            // sheet that Menu opens (Home is the sheet's own first entry, not one of them).
+            await page.locator('[data-slot="phone-menu"]').click();
+            const sheetTabs = page.locator('[data-slot="phone-open-tab"]');
+            await sheetTabs.first().waitFor();
+            const names = await sheetTabs.allTextContents();
             await page.keyboard.press("Escape");
+            await sheetTabs.first().waitFor({ state: "hidden" });
             return names;
           };
           const tabs = await openTabs();
-          const toggle = page
-            .getByRole("button", { name: "Toggle Sidebar", exact: true })
-            .first();
+          const toggle = mobile
+            ? page.locator('[data-slot="phone-menu"]')
+            : page
+                .getByRole("button", { name: "Toggle Sidebar", exact: true })
+                .first();
           if (mobile) await toggle.click();
           const root = page.locator("#managed-area-design");
           await root.waitFor();
           assert.equal(await root.count(), 1);
           assert.equal(
             tabs.length,
-            2,
+            mobile ? 1 : 2,
             "Home and the existing document tab remain open",
           );
           assert.equal(

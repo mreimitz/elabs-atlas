@@ -38737,9 +38737,12 @@
               "bytesPerTable",
               "bytesPerRow",
               "charactersPerCell",
-              "rowsPerWorkspace"
+              "rowsPerWorkspace",
+              "changesPerRestore",
+              "rowsPerRestore",
+              "bytesPerRestore"
             ],
-            "description": "DG-584: 429 capacity-exceeded of a table write only: the operator limit the write would pass."
+            "description": "DG-584: 429 capacity-exceeded of a table write only: the operator limit the write would pass. DG-594 and DG-585: a restore (restoreTable) or an undelete (undeleteTableRows) also names changesPerRestore, rowsPerRestore or bytesPerRestore, the most one restore takes at once."
           },
           "max": {
             "type": "integer",

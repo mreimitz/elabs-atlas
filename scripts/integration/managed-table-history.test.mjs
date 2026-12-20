@@ -1658,7 +1658,13 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       assert.equal(done.status, 200, done.body);
       assert.equal(done.headers["cache-control"], "no-store");
       assert.equal(done.json.documentId, doc);
-      assert.equal(done.json.changeSeq, Number(store.change_seq) + 2);
+      // The answer names the table's change number after the undelete, read
+      // from the table, whatever number of changes the undelete wrote.
+      assert.ok(done.json.changeSeq > Number(store.change_seq));
+      assert.equal(
+        done.json.changeSeq,
+        Number((await storeOf(doc)).change_seq),
+      );
       assert.deepEqual(
         done.json.rows.map((row) => row.rowId),
         [b, a],

@@ -1294,6 +1294,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-139 step 5: staging an image (gates directly with
     // c.authenticate(tx)); the upload's pre-authorization is a read.
     "asset-services.mjs": 1,
+    // DG-610: the brand settings save; gated by administrator(tx), which
+    // calls c.authenticate(tx) before the administration check.
+    "brand-settings-services.mjs": 1,
     "catalog-services.mjs": 1,
     // DG-203: mark read, mute, edit, delete and picture upload, each gating
     // with c.authenticate(tx); create, reply and resolve/reopen/re-attach go
@@ -1329,9 +1332,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // Create/save/copy plus document rename, (DG-574) a chart's move to the
     // library, (DG-548) a new theme package with its first designs, and
     // (DG-551) a new design inside an open package draft, and (DG-542) a
-    // whole-board copy into the person's Personal area (each gates directly
-    // with c.authenticate(tx)).
-    "content-services.mjs": 7,
+    // whole-board copy into the person's Personal area, and (DG-609) the
+    // confirm of an imported design system's "check this" marks (each gates
+    // directly with c.authenticate(tx)).
+    "content-services.mjs": 8,
     // DG-551: one import writes a theme package and its designs, or nothing.
     "design-bundle-services.mjs": 1,
     // DG-552: the documents a design is tried out on; gates directly with c.authenticate(tx).

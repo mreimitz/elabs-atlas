@@ -425,8 +425,16 @@ test("only a listed rule on its own status rides along", async () => {
     "whiteboard-combine": 400,
     // DG-611: a design system started in a Public folder (DG-610 decides about Public).
     "folder-design-system-public": 400,
+    // DG-610: an off-brand asset going to Public while the brand settings refuse it.
+    "off-brand-public": 400,
     // DG-611: a private draft of a design system in a folder (changed in place instead).
     "folder-design-system-in-place": 400,
+    // DG-609: proposed or published with an imported value still marked "check this".
+    "import-unconfirmed": 409,
+    // DG-609: a text save that changes the "check this" marks (only the confirm does).
+    "import-checks-confirm-only": 400,
+    // DG-609: an import of a format this server cannot read yet.
+    "import-format-unavailable": 422,
   });
   assert.deepEqual(
     Object.values(assetKinds.OWN_SLOT_RULES).filter(

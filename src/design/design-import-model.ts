@@ -10,9 +10,9 @@ import type { ImportDesignSystemInput } from "../managed/client";
 export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
 
 /** What the file field offers. */
-export const IMPORT_ACCEPT = ".md,.pptx,.potx,.pdf";
+export const IMPORT_ACCEPT = ".md,.json,.pptx,.potx,.pdf";
 
-export type ImportFormat = "design-md" | "pptx" | "pdf";
+export type ImportFormat = "design-md" | "tokens-json" | "pptx" | "pdf";
 
 /** The format a file name gives by its extension; null for any other. */
 export function importFormatOf(name: string): ImportFormat | null {
@@ -21,6 +21,8 @@ export function importFormatOf(name: string): ImportFormat | null {
   switch (name.slice(dot + 1).toLowerCase()) {
     case "md":
       return "design-md";
+    case "json":
+      return "tokens-json";
     case "pptx":
     case "potx":
       return "pptx";
@@ -33,7 +35,7 @@ export function importFormatOf(name: string): ImportFormat | null {
 
 export const IMPORT_FILE_WORDS = {
   unknown:
-    "Atlas reads a DESIGN.md, a PowerPoint (.pptx or .potx) or a PDF. Choose one of those.",
+    "Atlas reads a DESIGN.md, a design tokens file (.json), a PowerPoint (.pptx or .potx) or a PDF. Choose one of those.",
   empty: "This file is empty. Choose another.",
   tooLarge: "This file is larger than 5 MB. Choose a smaller one.",
   unreadable: "Atlas could not read this file. Choose it again.",
@@ -59,7 +61,7 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 /**
- * The import request for a file: a DESIGN.md goes as text, a PowerPoint or PDF as base64. `bytes`
+ * The import request for a file: a DESIGN.md or tokens JSON file goes as text, a PowerPoint or PDF as base64. `bytes`
  * are the file's content.
  */
 export function importRequest(input: {
@@ -75,10 +77,10 @@ export function importRequest(input: {
     ...(input.folderId ? { folderId: input.folderId } : {}),
     ...(input.basedOn && input.folderId ? { basedOn: input.basedOn } : {}),
   };
-  return input.format === "design-md"
+  return input.format === "design-md" || input.format === "tokens-json"
     ? {
         ...common,
-        format: "design-md",
+        format: input.format,
         text: new TextDecoder().decode(input.bytes),
       }
     : { ...common, format: input.format, file: toBase64(input.bytes) };

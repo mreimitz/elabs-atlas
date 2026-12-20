@@ -46,7 +46,7 @@ export const RULE_HINTS = Object.freeze({
   "import-checks-confirm-only":
     "Refused by rule import-checks-confirm-only: the checks list of a theme package changes only when a person confirms a mark in Atlas. Write the package text with its checks list as it was; every other change is taken.",
   "import-format-unavailable":
-    "Refused by rule import-format-unavailable: this server cannot read that kind of file yet. Import a DESIGN.md text with format design-md instead.",
+    "Refused by rule import-format-unavailable: this server cannot read that kind of file yet. Import a DESIGN.md text (format design-md) or a design tokens JSON text (format tokens-json) instead.",
 });
 
 /** Invalid tool arguments; `issues` are bounded, value-free messages. */

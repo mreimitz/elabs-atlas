@@ -118528,7 +118528,7 @@ async function designAreaWalk(
   // DG-607: the Usage and export page: four cards, the DESIGN.md row's download and copy, and a
   // Health badge that counts the warning items the read holds.
   await verify(
-    "designAreaWalk: the Usage and export page has four cards, one DESIGN.md export row whose Download saves DESIGN.md and whose Copy fills the clipboard, and a Health badge counting the items to fix",
+    "designAreaWalk: the Usage and export page has four cards, four export rows (DESIGN.md, CSS variables, Design tokens, Brand pack) whose Downloads save their files, Copy only on DESIGN.md and the CSS variables, the DESIGN.md Copy filling the clipboard, and a Health badge counting the items to fix",
     async () => {
       const detail = await admin.evaluate(async (id) => {
         const response = await fetch(`/api/v1/design-systems/${id}`, {
@@ -118582,7 +118582,8 @@ async function designAreaWalk(
         ]),
       );
       expect(shownKinds).toEqual(byKind.map((k) => [k.kind, k.count]));
-      await expect(view.locator("[data-export-row]")).toHaveCount(1);
+      await expect(view.locator("[data-export-row]")).toHaveCount(4);
+      await expect(view.locator("[data-export-copy]")).toHaveCount(2);
       await expect(view.locator("[data-mcp-lines]")).toContainText(
         `design read documentId=${corporatePack.documentId} part=design-md`,
       );
@@ -118606,6 +118607,24 @@ async function designAreaWalk(
           timeout: 30000,
         })
         .toBe(text);
+      // DG-TBD: the other three formats each save their own file with real content.
+      const saveAs = async (format, name) => {
+        const [file] = await Promise.all([
+          admin.waitForEvent("download", { timeout: 30000 }),
+          view.locator(`[data-export-download="${format}"]`).click(),
+        ]);
+        expect(file.suggestedFilename()).toBe(name);
+        const where = await file.path();
+        return where ? await readFile(where) : Buffer.alloc(0);
+      };
+      const css = (await saveAs("css", "design-system.css")).toString("utf8");
+      expect(css).toContain("--");
+      const tokens = (
+        await saveAs("tokens-json", "design.tokens.json")
+      ).toString("utf8");
+      expect(() => JSON.parse(tokens)).not.toThrow();
+      const zip = await saveAs("brand-pack", "brand-pack.zip");
+      expect(zip.subarray(0, 2).toString("latin1")).toBe("PK");
       await shot(admin, "design-system-usage");
     },
   );

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.999.0",
+    "version": "1.996.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -7546,8 +7546,8 @@
     "/api/v1/design-systems/{system}/export": {
       "get": {
         "operationId": "getDesignSystemExport",
-        "summary": "download one design system as a DESIGN.md file",
-        "description": "DG-607: one design system written as a DESIGN.md file, Markdown that AI tools and people read: the brand (name, package name, version, description), every colour role in both modes, the typefaces with their weights, embedding and licence, the type scale, the logos per ground, the artwork list and the rules derived from the read (contrast thresholds and failures, logo clear space and sizes, typefaces named but not embedded). It writes the same read GET /api/v1/design-systems/{system} answers, with the same authorization: base is the built-in system and always readable; a package the caller cannot read answers 404, like one that does not exist. format is required, and design-md is its one value; any other value, or none, answers 400 invalid-request. The answer is an attachment named DESIGN.md, never cached and never rendered by the browser. The writer is deterministic (the same read gives the same bytes), escapes Markdown in authored text, and its parser reads the file back to the same fields (server/managed/design-md.mjs).",
+        "summary": "download one design system as DESIGN.md, CSS variables, design tokens or a brand pack",
+        "description": "DG-607: one design system written as a DESIGN.md file, Markdown that AI tools and people read: the brand (name, package name, version, description), every colour role in both modes, the typefaces with their weights, embedding and licence, the type scale, the logos per ground, the artwork list and the rules derived from the read (contrast thresholds and failures, logo clear space and sizes, typefaces named but not embedded). It writes the same read GET /api/v1/design-systems/{system} answers, with the same authorization: base is the built-in system and always readable; a package the caller cannot read answers 404, like one that does not exist. format is required, and design-md is its one value; any other value, or none, answers 400 invalid-request. The answer is an attachment named DESIGN.md, never cached and never rendered by the browser. The writer is deterministic (the same read gives the same bytes), escapes Markdown in authored text, and its parser reads the file back to the same fields (server/managed/design-md.mjs). DG-TBD (API contract 1.996.0, placeholder, set at landing): format also takes css, tokens-json and brand-pack, each written from the same read with the same authorization (server/managed/design-export.mjs). css is design-system.css (text/css): CSS custom properties, --color-<role> for every colour role with the light value on :root and the dark one under prefers-color-scheme: dark and :root[data-theme=\"dark\"], --font-<use> per family and --type-<surface>-<step>-size, -leading and -weight per type scale step. tokens-json is design.tokens.json (application/json), W3C Design Tokens Community Group format: color.light and color.dark groups by role (sRGB colour values with hex), font families, the type scale as px dimensions (a document's pt step converted, its original kept), and the facts the format has no field for under $extensions.atlas; importDesignSystem with format tokens-json reads it back to the same colour roles in both modes, families and sizes. brand-pack is brand-pack.zip (application/zip): DESIGN.md, design.tokens.json, design-system.css, fonts/ (the theme's own font files), logos/ and artwork/ (its pictures, read as the caller) and brand-pack.json, the manifest (format atlas-brand-pack, formatVersion 1, name, packageName, version, files with path, bytes and media type, and notCarried, each font, logo or artwork piece the pack holds no file for, with the reason). A brand pack is at most 32 MiB; a larger one answers 413 request-too-large, never part of the archive. Every format carries the same headers: an attachment, never cached, never sniffed, sandboxed.",
         "security": [
           {
             "managedSession": []
@@ -7573,16 +7573,16 @@
             "name": "format",
             "in": "query",
             "required": true,
-            "description": "The export format; design-md is the one accepted value.",
+            "description": "The export format: design-md (DESIGN.md), css (design-system.css), tokens-json (design.tokens.json) or brand-pack (brand-pack.zip). Any other value, or none, answers 400 invalid-request naming these.",
             "schema": {
               "type": "string",
-              "enum": ["design-md"]
+              "enum": ["design-md", "css", "tokens-json", "brand-pack"]
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "The DESIGN.md file, UTF-8 Markdown with LF line ends.",
+            "description": "The file in the asked format: DESIGN.md (UTF-8 Markdown with LF line ends), design-system.css (UTF-8 CSS), design.tokens.json (UTF-8 JSON) or brand-pack.zip (a zip archive).",
             "headers": {
               "X-Request-Id": {
                 "schema": {
@@ -7606,15 +7606,20 @@
               },
               "Content-Disposition": {
                 "schema": {
-                  "const": "attachment; filename=\"DESIGN.md\"; filename*=UTF-8''DESIGN.md"
+                  "enum": [
+                    "attachment; filename=\"DESIGN.md\"; filename*=UTF-8''DESIGN.md",
+                    "attachment; filename=\"design-system.css\"; filename*=UTF-8''design-system.css",
+                    "attachment; filename=\"design.tokens.json\"; filename*=UTF-8''design.tokens.json",
+                    "attachment; filename=\"brand-pack.zip\"; filename*=UTF-8''brand-pack.zip"
+                  ]
                 },
-                "description": "Always a download named DESIGN.md."
+                "description": "Always a download, named for the format: DESIGN.md, design-system.css, design.tokens.json or brand-pack.zip."
               },
               "X-Content-Type-Options": {
                 "schema": {
                   "const": "nosniff"
                 },
-                "description": "The browser keeps the declared Markdown type."
+                "description": "The browser keeps the declared type."
               },
               "Content-Security-Policy": {
                 "schema": {
@@ -7635,6 +7640,24 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "text/css": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
               }
             }
           },
@@ -7649,6 +7672,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -43499,11 +43525,11 @@
       },
       "ImportDesignSystem": {
         "type": "object",
-        "description": "DG-609: a design system from a file. name, label, folderId and basedOn mean what they mean for createDesignDraft newPackage. format design-md takes text, pptx and pdf take file (standard base64), never both.",
+        "description": "DG-609: a design system from a file. name, label, folderId and basedOn mean what they mean for createDesignDraft newPackage. format design-md takes text, pptx and pdf take file (standard base64), never both. DG-TBD (API contract 1.996.0, placeholder, set at landing): format tokens-json takes text, a W3C design tokens JSON file as getDesignSystemExport format tokens-json writes it; its colour roles, families and type scale map directly and carry no marks; text that is not JSON, or whose top is not a token group, is 422 validation-failed.",
         "properties": {
           "format": {
             "type": "string",
-            "enum": ["design-md", "pptx", "pdf"],
+            "enum": ["design-md", "pptx", "pdf", "tokens-json"],
             "maxLength": 16
           },
           "name": {
@@ -43536,7 +43562,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 1000000,
-            "description": "The DESIGN.md text (format design-md)."
+            "description": "The DESIGN.md text (format design-md) or the design tokens JSON text (format tokens-json)."
           },
           "file": {
             "type": "string",
@@ -66584,7 +66610,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.999.0"
+      "version": "5.996.0"
     },
     "limits": {
       "bodyBytes": 4259840,

@@ -83,7 +83,7 @@ export const NEW_SYSTEM_LABELS = {
   copyHint: "A separate system you can change freely.",
   import: "Import a file",
   importHint:
-    "A DESIGN.md, a PowerPoint or a PDF, up to 5 MB. Values from a PowerPoint or PDF are marked for you to check.",
+    "A DESIGN.md, a design tokens file, a PowerPoint or a PDF, up to 5 MB. Values from a PowerPoint or PDF are marked for you to check.",
   importFile: "File",
   copyOf: "Copy of",
   basedOn: "Based on",

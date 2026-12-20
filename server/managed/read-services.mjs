@@ -56,6 +56,15 @@ import {
   systemSummary,
 } from "./design-systems.mjs";
 import { designMdOf } from "./design-md.mjs";
+import {
+  BrandPackTooLargeError,
+  brandPackOf,
+  brandPackSources,
+  designCssOf,
+  designTokensOf,
+  DESIGN_EXPORT_FORMATS,
+  MAX_BRAND_PACK_BYTES,
+} from "./design-export.mjs";
 import { withPackageMembers } from "./package-plan.mjs";
 import {
   documentSharing,
@@ -609,9 +618,13 @@ export function createManagedReadServices(config) {
     roleMaps = roleMapsFor(config.store),
     // DG-510: where a failed sharing names read is logged.
     logger = (entry) => console.log(JSON.stringify(entry)),
+    // DG-TBD: the brand pack's byte bound (tests pass a small one).
+    brandPackLimit = MAX_BRAND_PACK_BYTES,
     ...rest
   } = config;
   if (
+    !Number.isSafeInteger(brandPackLimit) ||
+    brandPackLimit < 1 ||
     typeof searchComments !== "boolean" ||
     typeof roleMaps?.roleMap !== "function" ||
     !Number.isSafeInteger(roleMaps?.maxFolders)
@@ -2157,16 +2170,69 @@ export function createManagedReadServices(config) {
      * DG-607: one design system as DESIGN.md (`design-md.mjs`), `{ name, version, text }`: the
      * same read as `designSystem` (same permissions: an unknown or unreadable package is
      * `not-found`, never forbidden; `base` allowed), written from that body alone.
+     *
+     * DG-TBD: `format` (default `design-md`) also takes `css` and `tokens-json` (the same
+     * `{ name, version, text }`, design-export.mjs) and `brand-pack`, `{ name, version, files,
+     * notCarried, archive }` (the zip bytes). The pack's font and picture files are read in the
+     * same transaction as the reading person, from the tenant's content-addressed stores, so it
+     * carries only files the body it may read names. Past `MAX_BRAND_PACK_BYTES` (or a test's
+     * `brandPackLimit` option) it throws `BrandPackTooLargeError`, outside the read's own error mapping,
+     * which the route answers 413 `request-too-large`.
      */
-    designSystemExport(input) {
-      return execute(input, ["actor", "system"], async (tx, actor, now) => {
-        const detail = await designSystemDetail(tx, actor, now, input.system);
-        return {
-          name: detail.name,
-          version: detail.version ?? null,
-          text: designMdOf(detail),
-        };
-      });
+    async designSystemExport(input) {
+      const format = input?.format ?? "design-md";
+      const limit = brandPackLimit;
+      const read = await execute(
+        input,
+        ["actor", "system", "format"],
+        async (tx, actor, now) => {
+          if (!DESIGN_EXPORT_FORMATS.includes(format))
+            throw new ManagedReadError("invalid-input");
+          const detail = await designSystemDetail(tx, actor, now, input.system);
+          const head = { name: detail.name, version: detail.version ?? null };
+          if (format === "css") return { ...head, text: designCssOf(detail) };
+          if (format === "tokens-json")
+            return { ...head, text: designTokensOf(detail) };
+          if (format !== "brand-pack")
+            return { ...head, text: designMdOf(detail) };
+          const sources = brandPackSources(detail);
+          const fonts = new Map();
+          const pictures = new Map();
+          // The stored bytes alone already past the bound: stop reading, answer 413 below.
+          let held = 0;
+          const keep = (into, hash, stored) => {
+            if (!stored?.bytes) return true;
+            held += stored.bytes.length;
+            if (held > limit) return false;
+            into.set(hash, stored);
+            return true;
+          };
+          for (const { hash } of sources.fonts) {
+            if (fonts.has(hash) || !tx.themeFonts) continue;
+            const stored = await tx.themeFonts.get({
+              tenantId: settings.tenantId,
+              hash,
+            });
+            if (!keep(fonts, hash, stored)) return { tooLarge: true };
+          }
+          for (const { hash } of sources.pictures) {
+            if (pictures.has(hash) || !tx.themeArtwork) continue;
+            const wanted = { tenantId: settings.tenantId, hash };
+            const stored =
+              (await tx.themeArtwork.get(wanted)) ??
+              (await tx.themeArtwork.frozen(wanted));
+            if (!keep(pictures, hash, stored)) return { tooLarge: true };
+          }
+          return { detail, fonts, pictures };
+        },
+      );
+      if (format !== "brand-pack") return read;
+      if (read.tooLarge) throw new BrandPackTooLargeError(limit);
+      return brandPackOf(
+        read.detail,
+        { fonts: read.fonts, pictures: read.pictures },
+        { limit },
+      );
     },
     /**
      * The actor's Shared area: every top-most folder the actor can read (a

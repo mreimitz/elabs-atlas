@@ -118,7 +118,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.41.0: DG-607 (design read parts usage and design-md); placeholder, set at landing.
 // 5.999.0: DG-608 (design verb draft takes colours by role; verb impact takes documentId, a draft's counts before it is proposed; placeholder, set at landing).
 // 5.999.0: DG-609 (design verb import: a design system from DESIGN.md, PowerPoint or PDF; read without part answers a package's checks; confirming stays in the browser; placeholder, set at landing).
-export const MCP_CONTRACT_VERSION = "5.999.0";
+// 5.996.0: design export formats css, tokens-json, brand-pack and import tokens-json; placeholder, set at landing
+export const MCP_CONTRACT_VERSION = "5.996.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

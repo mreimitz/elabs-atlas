@@ -6,6 +6,7 @@
  */
 import { Badge, Card, IconButton, cn, toast } from "@elabs-ai/components-ui";
 import {
+  Code,
   Copy,
   Download,
   FileText,
@@ -14,11 +15,14 @@ import {
   Presentation,
 } from "lucide-react";
 import type { ComponentType } from "react";
-import { managedErrorMessage } from "../managed/client";
+import {
+  managedErrorMessage,
+  type DesignExportTextFormat,
+} from "../managed/client";
 import type { DesignSystem } from "../managed/guards";
 import { managedClient } from "../managed/store";
 import { HEALTH_EMPTY, HealthList } from "./design-health-list";
-import { downloadFile } from "./design-system-download";
+import { downloadBlob, downloadFile } from "./design-system-download";
 import {
   DESIGN_MD_NAME,
   healthBadge,
@@ -65,6 +69,59 @@ export const USAGE_LABELS = {
   mcpNote:
     "Any assistant connected to Atlas reads this design system with the same rights as you. Proposals still go through review.",
 } as const;
+
+export type ExportFormat = DesignExportTextFormat | "brand-pack";
+
+/**
+ * One row per export format, in the order shown (RS-50 prototype after-usage): Copy only where the
+ * prototype offers it, DESIGN.md and the CSS variables; the tokens file and the brand pack download.
+ */
+export const EXPORT_ROWS: {
+  format: ExportFormat;
+  copy: boolean;
+  name: string;
+  file: string;
+  type: string;
+  line: string;
+  icon: ComponentType<{ className?: string }>;
+}[] = [
+  {
+    format: "design-md",
+    copy: true,
+    name: DESIGN_MD_NAME,
+    file: DESIGN_MD_NAME,
+    type: "text/markdown",
+    line: USAGE_LABELS.designMdLine,
+    icon: FileText,
+  },
+  {
+    format: "css",
+    copy: true,
+    name: "CSS variables",
+    file: "design-system.css",
+    type: "text/css",
+    line: "Every colour role and the type as custom properties, light and dark",
+    icon: Code,
+  },
+  {
+    format: "tokens-json",
+    copy: false,
+    name: "Design tokens (JSON)",
+    file: "design.tokens.json",
+    type: "application/json",
+    line: "W3C design-tokens format, both modes",
+    icon: Code,
+  },
+  {
+    format: "brand-pack",
+    copy: false,
+    name: "Brand pack",
+    file: "brand-pack.zip",
+    type: "application/zip",
+    line: "Logos, artwork and fonts with DESIGN.md, tokens and CSS as one ZIP",
+    icon: Image,
+  },
+];
 
 async function copyText(text: string, done: string) {
   try {
@@ -119,10 +176,16 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
   const healthRows = usageHealthRows(system.id, system.health);
   const lines = mcpLines(system.id).join("\n");
 
-  const exportText = () => managedClient().getDesignSystemExport(system.id);
-  const download = async () => {
+  const exportText = (format: DesignExportTextFormat) =>
+    managedClient().getDesignSystemExport(system.id, undefined, format);
+  const download = async (row: (typeof EXPORT_ROWS)[number]) => {
     try {
-      downloadFile(DESIGN_MD_NAME, await exportText(), "text/markdown");
+      if (row.format === "brand-pack")
+        downloadBlob(
+          row.file,
+          await managedClient().getDesignSystemBrandPack(system.id),
+        );
+      else downloadFile(row.file, await exportText(row.format), row.type);
     } catch (error) {
       toast.error(managedErrorMessage(error));
     }
@@ -131,14 +194,14 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
   // item's text is the pending fetch, or the plain write where ClipboardItem is missing.
   // A failed read says why (the server's message); a refused clipboard says
   // the same thing on both paths.
-  const copy = () => {
+  const copy = (format: DesignExportTextFormat, name: string) => {
     let readFailed = false;
-    const pending = exportText();
+    const pending = exportText(format);
     pending.catch((error: unknown) => {
       readFailed = true;
       toast.error(managedErrorMessage(error));
     });
-    const done = () => toast.success(USAGE_LABELS.copied);
+    const done = () => toast.success(`${name} copied`);
     const refused = () => {
       if (!readFailed) toast.error(USAGE_LABELS.copyFailed);
     };
@@ -210,37 +273,47 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
       <Card className="gap-3 p-4" data-usage-card="export">
         <h2 className="text-subtitle">{USAGE_LABELS.exportTitle}</h2>
         <ul className="flex flex-col">
-          <li
-            data-export-row="design-md"
-            className="flex items-center gap-3 border-t border-border py-2"
-          >
-            <FileText
-              aria-hidden="true"
-              className="size-4 shrink-0 text-muted-foreground"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-body">{USAGE_LABELS.designMd}</p>
-              <p className="text-caption text-muted-foreground">
-                {USAGE_LABELS.designMdLine}
-              </p>
-            </div>
-            <IconButton
-              label={USAGE_LABELS.download}
-              icon={<Download />}
-              variant="ghost"
-              size="icon-sm"
-              data-export-download="design-md"
-              onClick={() => void download()}
-            />
-            <IconButton
-              label={USAGE_LABELS.copy}
-              icon={<Copy />}
-              variant="ghost"
-              size="icon-sm"
-              data-export-copy="design-md"
-              onClick={copy}
-            />
-          </li>
+          {EXPORT_ROWS.map((row) => {
+            const Icon = row.icon;
+            return (
+              <li
+                key={row.format}
+                data-export-row={row.format}
+                className="flex items-center gap-3 border-t border-border py-2"
+              >
+                <Icon
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-body">{row.name}</p>
+                  <p className="text-caption text-muted-foreground">
+                    {row.line}
+                  </p>
+                </div>
+                <IconButton
+                  label={`${USAGE_LABELS.download} ${row.file}`}
+                  icon={<Download />}
+                  variant="ghost"
+                  size="icon-sm"
+                  data-export-download={row.format}
+                  onClick={() => void download(row)}
+                />
+                {!row.copy ? null : (
+                  <IconButton
+                    label={`Copy ${row.name}`}
+                    icon={<Copy />}
+                    variant="ghost"
+                    size="icon-sm"
+                    data-export-copy={row.format}
+                    onClick={() =>
+                      copy(row.format as DesignExportTextFormat, row.name)
+                    }
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
       </Card>
 

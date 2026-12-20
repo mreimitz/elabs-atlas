@@ -40,6 +40,7 @@ import {
 import { addArtworkPiece } from "../../src/spec/artwork-splice.mjs";
 import { newPackageTexts } from "./design-start.mjs";
 import { MAX_DESIGN_MD_CHARS, parseDesignMd } from "./design-md.mjs";
+import { parseDesignTokens } from "./design-export.mjs";
 import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { extractPresentation } from "./design-import-pptx.mjs";
@@ -78,8 +79,18 @@ import {
   SLIDE_WEIGHT,
 } from "./design-system-colours-type.mjs";
 
-/** The import formats; `pptx` and `pdf` read through deliverable D2's extractors. */
-export const IMPORT_FORMATS = Object.freeze(["design-md", "pptx", "pdf"]);
+/**
+ * The import formats; `pptx` and `pdf` read through deliverable D2's extractors; `tokens-json`
+ * (DG-TBD) reads design tokens JSON, as design-export.mjs writes it.
+ */
+export const IMPORT_FORMATS = Object.freeze([
+  "design-md",
+  "pptx",
+  "pdf",
+  "tokens-json",
+]);
+/** The formats whose file is a text (`text`), not base64 bytes (`file`). */
+const TEXT_IMPORT_FORMATS = new Set(["design-md", "tokens-json"]);
 /** The report's list bounds. */
 export const IMPORT_REPORT_LIMITS = Object.freeze({
   notImported: 1000,
@@ -501,13 +512,14 @@ const isBase64 = (file) => {
 };
 
 /**
- * The file of import request `input` for its `format`: the DESIGN.md text as it is, or the
+ * The file of import request `input` for its `format`: the DESIGN.md or design tokens JSON text
+ * as it is (DG-TBD: tokens-json too, under the same `MAX_DESIGN_MD_CHARS`), or the
  * PowerPoint or PDF bytes decoded from `file`. The wrong field for the format, an empty file, a
  * text past `MAX_DESIGN_MD_CHARS`, a file that is not canonical base64 or past
  * `MAX_IMPORT_FILE_BYTES` decoded are `invalid-input`.
  */
 export function importFile(input) {
-  if (input?.format === "design-md") {
+  if (TEXT_IMPORT_FORMATS.has(input?.format)) {
     if (
       typeof input.text !== "string" ||
       !input.text.length ||
@@ -744,10 +756,20 @@ function designMdExtractor(text) {
 }
 
 /**
+ * DG-TBD: design tokens JSON through design-export.mjs `parseDesignTokens`; like DESIGN.md its
+ * values map directly and carry no mark. Text that is not JSON, or whose top is not a group, is
+ * refused (422 validation-failed, `DesignImportError`); anything else unread is a problem.
+ */
+function tokensJsonExtractor(text) {
+  const { problems, ...data } = parseDesignTokens(text);
+  return { data, checks: [], problems, pictures: [] };
+}
+
+/**
  * DG-609 format table: `format` -> `(file, context) => { data, checks, problems, pictures }`
  * (sync or async), `file` the text or bytes `importFile` answers: DESIGN.md (design-md.mjs),
  * PowerPoint (design-import-pptx.mjs `extractPresentation`, in process) and PDF (`pdfExtractor`,
- * through `context.convert`). A format mapped to `null` (a caller's own table) is refused,
+ * through `context.convert`), and DG-TBD design tokens JSON (design-export.mjs). A format mapped to `null` (a caller's own table) is refused,
  * `import-format-unavailable`.
  */
 export const IMPORT_EXTRACTORS = Object.freeze({
@@ -755,6 +777,7 @@ export const IMPORT_EXTRACTORS = Object.freeze({
   // The context is the PDF's, never the PowerPoint reader's options.
   pptx: (bytes) => extractPresentation(bytes),
   pdf: pdfExtractor,
+  "tokens-json": tokensJsonExtractor,
 });
 
 /**

@@ -1,5 +1,6 @@
-import { defineRoutes } from "./table.mjs";
+import { defineRoutes, MAX_ROUTE_BODY_BYTES } from "./table.mjs";
 import { conflict, protectedWrite, writeError } from "./domain.mjs";
+import { TransportError } from "./transport.mjs";
 
 /**
  * Private copy creation (DG-75 steps 1 and 5, DG-109 step 1):
@@ -21,6 +22,14 @@ import { conflict, protectedWrite, writeError } from "./domain.mjs";
  * source, already bounded at 2,000,000 bytes, which the service re-checks.
  */
 export const COPY_BODY_BYTES = 16 * 1024;
+/**
+ * DG-609: an import body carries the file: a DESIGN.md text of at most 1,000,000 characters, or
+ * a PowerPoint or PDF of at most 5 MiB as base64 (design-import.mjs `MAX_IMPORT_FILE_BYTES`),
+ * so it takes the largest JSON body a route may declare (8 MiB); the service bounds the file.
+ */
+export const DESIGN_IMPORT_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
+/** DG-609: a confirm body names at most 500 marks of two short strings each. */
+export const DESIGN_CHECKS_CONFIRM_BODY_BYTES = 256 * 1024;
 
 /**
  * The body's `destinationFolderId`, when the body is a JSON object that has
@@ -73,6 +82,24 @@ export function copyAdapter({ contentServices }) {
             contentServices.designDraft({ actor, input, requestId }),
         }
       : {}),
+    // DG-609: a design system from an imported file, and the confirm of its marks.
+    ...(typeof contentServices.importDesignSystem === "function"
+      ? {
+          importDesignSystem: ({ actor, input, requestId }) =>
+            contentServices.importDesignSystem({ actor, input, requestId }),
+        }
+      : {}),
+    ...(typeof contentServices.confirmDesignChecks === "function"
+      ? {
+          confirmDesignChecks: ({ actor, documentId, input, requestId }) =>
+            contentServices.confirmDesignChecks({
+              actor,
+              documentId,
+              input,
+              requestId,
+            }),
+        }
+      : {}),
   });
 }
 
@@ -90,6 +117,23 @@ export function copyError(error) {
   )
     return conflict();
   return writeError(error);
+}
+
+/**
+ * DG-609: an import's file refusal (design-import.mjs: past its bound 413 payload-too-large, a
+ * file its reader cannot read 422 validation-failed) answers with its own status; every other
+ * failure maps as `copyError`.
+ */
+export function designImportError(error) {
+  if (
+    error?.name === "StoreError" &&
+    error.code === "invalid-upload" &&
+    error.upload
+  ) {
+    const { status, code, message } = error.upload;
+    return new TransportError(status, code, message);
+  }
+  return copyError(error);
 }
 
 /**
@@ -164,7 +208,73 @@ const createDesignDraftHandler = (context) => {
   });
 };
 
-/** A new draft of a design (DG-326). */
+/**
+ * POST /api/v1/design-systems/imports (DG-609): ImportDesignSystem, answered 201
+ * DesignSystemImport `{ system, report }`. Starts a design system as "Empty, from Base" does
+ * (`newPackage` of CreateDesignDraft: the same name, label, folderId and basedOn, with the same
+ * refusals and the same `copy.create` and `document.create` decisions), with the values of a
+ * DESIGN.md text, or of a PowerPoint or PDF (base64), written in. The file is not stored. A
+ * format whose reader is not there yet is 422 validation-failed with rule
+ * `import-format-unavailable`, and nothing is written. Checks as `createCopy`.
+ */
+const importDesignSystem = protectedWrite(
+  { status: 201, mapError: designImportError },
+  async ({ actor, body, requestId, writes }) => {
+    const { value } = await writes.importDesignSystem({
+      actor,
+      input: body,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+const importDesignSystemHandler = (context) => {
+  const copies = context.dependencies?.copies;
+  return importDesignSystem({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      writes:
+        typeof copies?.importDesignSystem === "function" ? copies : undefined,
+    },
+  });
+};
+
+/**
+ * POST /api/v1/design-drafts/{documentId}/checks/confirm (DG-609): ConfirmDesignChecks
+ * `{ keys: [{ part, key }] | "all", expectedRevisionId? }`, answered 200
+ * DesignChecksConfirmation with the document's new ETag. Removes the named "check this" marks
+ * from the design system's package text as a new revision, for whoever may edit it
+ * (`document.write`; anyone else, and an unknown document, 404), audited as
+ * `design.checks.confirm`. A mark the text does not hold, or a document that is no design system,
+ * is 400 invalid-request; an `expectedRevisionId` that is not the head is 409 conflict. No
+ * If-Match: the confirm names its marks, and a stale one is refused by name.
+ */
+const confirmDesignChecks = protectedWrite(
+  { mapError: copyError },
+  async ({ actor, params, body, requestId, writes }) => {
+    const { value, etag } = await writes.confirmDesignChecks({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      requestId,
+    });
+    return { body: value, ...(etag === undefined ? {} : { etag }) };
+  },
+);
+const confirmDesignChecksHandler = (context) => {
+  const copies = context.dependencies?.copies;
+  return confirmDesignChecks({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      writes:
+        typeof copies?.confirmDesignChecks === "function" ? copies : undefined,
+    },
+  });
+};
+
+/** A new draft of a design (DG-326), an imported design system and its confirm (DG-609). */
 export const designDraftRoutes = defineRoutes([
   {
     name: "design-drafts-create",
@@ -172,6 +282,20 @@ export const designDraftRoutes = defineRoutes([
     path: "/api/v1/design-drafts",
     maxBodyBytes: COPY_BODY_BYTES,
     handler: createDesignDraftHandler,
+  },
+  {
+    name: "design-systems-import",
+    method: "POST",
+    path: "/api/v1/design-systems/imports",
+    maxBodyBytes: DESIGN_IMPORT_BODY_BYTES,
+    handler: importDesignSystemHandler,
+  },
+  {
+    name: "design-drafts-checks-confirm",
+    method: "POST",
+    path: "/api/v1/design-drafts/{documentId}/checks/confirm",
+    maxBodyBytes: DESIGN_CHECKS_CONFIRM_BODY_BYTES,
+    handler: confirmDesignChecksHandler,
   },
 ]);
 

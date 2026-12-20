@@ -11,3 +11,18 @@
 ## 2026-12-19
 
 * **Initialization**: Created roadmap item [item.md](item.md).
+
+## 2026-12-20 — Decision (builder, D1)
+
+- Import route `POST /api/v1/design-systems/imports` (operation `importDesignSystem`), beside the other design-system routes, rather than a new `CreateDesignDraft` branch: the body carries a file of up to 5 MiB and needs its own byte bound, report and refusals. It answers `{ system: DesignDraft, report }`, 201.
+- Confirm route `POST /api/v1/design-drafts/{documentId}/checks/confirm` (operation `confirmDesignChecks`), body `{ keys: [{part, key}] | "all", expectedRevisionId? }`, 200 with the new document ETag; no If-Match, since the confirm names its marks. Refused for a personal API key (a person's act).
+- The request's name and label win over the file's; the version starts at 1.0.0. Rules go into the theme text as comment lines (Atlas applies none). Document and diagram type steps are reported, never written (Atlas fixes them).
+- Statuses: `import-unconfirmed` 409 conflict, `import-checks-confirm-only` 400 invalid-request, `import-format-unavailable` 422 validation-failed. A file past its bound is 413 payload-too-large, a file a reader cannot read 422 validation-failed.
+- `sameChecks` compares `from` too: a save may not reword a mark.
+- The person, place and names are decided (`startAllowed`, the check `startPackage` makes) before the file is read; a refused import reads nothing and stores no picture.
+- A member design of a package cannot be proposed alone (`design-package-member`, DG-547), so the submit gate on the package's text covers imported member themes.
+- MCP: the design read answers open marks as `checks` on the whole-text read of a design package (the part that fits: a system with marks has never been published, so its overview is not where they live).
+
+## 2026-12-20 — Known gap (orchestrator's call)
+
+- The import file stays at most 5 MiB decoded, carried as base64 in a JSON body (the 8 MiB JSON route bound). Larger decks need streaming uploads, which is a later item.

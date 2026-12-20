@@ -29,14 +29,17 @@
  * role a theme has no colour of its own for, a family name a theme cannot hold, a type step Atlas
  * fixes), the parser's problems and the number of open marks.
  */
-import {
-  applyColours,
-  colourEdits,
-} from "./mcp/design-role-colours.mjs";
+import { applyColours, colourEdits } from "./mcp/design-role-colours.mjs";
 import { editThemeFont, editThemeLogo } from "../../src/design/theme-edit.mjs";
-import { readAt, setScalar, setStoryFont } from "../../src/spec/design-splice.mjs";
+import {
+  readAt,
+  setScalar,
+  setStoryFont,
+} from "../../src/spec/design-splice.mjs";
 import { addArtworkPiece } from "../../src/spec/artwork-splice.mjs";
 import { newPackageTexts } from "./design-start.mjs";
+import { MAX_DESIGN_MD_CHARS, parseDesignMd } from "./design-md.mjs";
+import { StoreError } from "./store-errors.mjs";
 import {
   CHECK_PARTS,
   MAX_CHECK_TEXT,
@@ -71,7 +74,9 @@ const TEXT_USES = new Set(["text", "body", "body text", "copy"]);
 
 const withoutControls = (value) =>
   [...value]
-    .map((ch) => (ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? " " : ch))
+    .map((ch) =>
+      ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? " " : ch,
+    )
     .join("");
 const list = (value) => (Array.isArray(value) ? value : []);
 const clip = (value, max) => [...value].slice(0, max).join("");
@@ -144,15 +149,27 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
         ? "body"
         : null;
     if (!slot) {
-      skip("type", row?.use ?? family, "Atlas sets a heading and a text family only.");
+      skip(
+        "type",
+        row?.use ?? family,
+        "Atlas sets a heading and a text family only.",
+      );
       continue;
     }
     if (families[slot]) {
-      skip("type", family, `The ${row.use} family is already set by an earlier row.`);
+      skip(
+        "type",
+        family,
+        `The ${row.use} family is already set by an earlier row.`,
+      );
       continue;
     }
     if (!FONT.test(family)) {
-      skip("type", family, "A theme names a family in letters, digits, spaces and hyphens, at most 80.");
+      skip(
+        "type",
+        family,
+        "A theme names a family in letters, digits, spaces and hyphens, at most 80.",
+      );
       continue;
     }
     const read = readAt(theme, ["fonts", slot]);
@@ -165,7 +182,11 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
     families[slot] = family;
     brought.type += 1;
     if (row.embedding === "embedded")
-      skip("type", family, "The font files are not in the import; add them to the theme to embed the family.");
+      skip(
+        "type",
+        family,
+        "The font files are not in the import; add them to the theme to embed the family.",
+      );
   }
 
   // The slide scale and its weights; Atlas's document and diagram steps are fixed.
@@ -189,12 +210,20 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
         row.size < 8 ||
         row.size > 400
       ) {
-        skip("scale", label, "A slide step is a whole number of pixels from 8 to 400.");
+        skip(
+          "scale",
+          label,
+          "A slide step is a whole number of pixels from 8 to 400.",
+        );
         continue;
       }
       const read = readAt(story, ["scale", id]);
       const result = read.ok
-        ? setScalar(story, { path: ["scale", id], value: row.size, read: read.value })
+        ? setScalar(story, {
+            path: ["scale", id],
+            value: row.size,
+            read: read.value,
+          })
         : read;
       if (!result.ok) {
         skip("scale", label, "The story design text could not take this step.");
@@ -202,16 +231,35 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
       }
       story = result.text;
       brought.scale += 1;
-      if (Number.isFinite(row.leading) && row.leading !== Math.round(row.size * ratio))
-        skip("scale", label, "Atlas sets a slide step's leading from its size.");
-      if (Number.isInteger(row.weight) && row.weight >= 100 && row.weight <= 900) {
+      if (
+        Number.isFinite(row.leading) &&
+        row.leading !== Math.round(row.size * ratio)
+      )
+        skip(
+          "scale",
+          label,
+          "Atlas sets a slide step's leading from its size.",
+        );
+      if (
+        Number.isInteger(row.weight) &&
+        row.weight >= 100 &&
+        row.weight <= 900
+      ) {
         if (weights[weightName] === undefined) weights[weightName] = row.weight;
         else if (weights[weightName] !== row.weight)
-          skip("scale", label, `Slide steps share one ${weightName} weight; the first one given is kept.`);
+          skip(
+            "scale",
+            label,
+            `Slide steps share one ${weightName} weight; the first one given is kept.`,
+          );
       }
       const drawn = families[role === "heading" ? "display" : "body"];
       if (row.family && drawn && oneLine(row.family) !== drawn)
-        skip("scale", label, "A slide step is drawn in the heading or text family.");
+        skip(
+          "scale",
+          label,
+          "A slide step is drawn in the heading or text family.",
+        );
       continue;
     }
     const fixed = fixedSteps.get(key);
@@ -219,18 +267,37 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
       skip("scale", label, "Atlas has no type step of this name.");
       continue;
     }
-    if (row.size !== fixed.size || (Number.isInteger(row.weight) && row.weight !== fixed.weight))
-      skip("scale", label, "Atlas's document and diagram layouts fix this step.");
+    if (
+      row.size !== fixed.size ||
+      (Number.isInteger(row.weight) && row.weight !== fixed.weight)
+    )
+      skip(
+        "scale",
+        label,
+        "Atlas's document and diagram layouts fix this step.",
+      );
   }
   for (const [weightName, weight] of Object.entries(weights)) {
-    if (weight === SLIDE_WEIGHT[weightName] && readAt(story, ["fonts", "weights", weightName]).value === weight)
+    if (
+      weight === SLIDE_WEIGHT[weightName] &&
+      readAt(story, ["fonts", "weights", weightName]).value === weight
+    )
       continue;
     const read = readAt(story, ["fonts", "weights", weightName]);
     const result = read.ok
-      ? setStoryFont(story, { key: weightName, value: weight, read: read.value })
+      ? setStoryFont(story, {
+          key: weightName,
+          value: weight,
+          read: read.value,
+        })
       : read;
     if (result.ok) story = result.text;
-    else skip("scale", weightName, "The story design text could not take this weight.");
+    else
+      skip(
+        "scale",
+        weightName,
+        "The story design text could not take this weight.",
+      );
   }
 
   // Pictures: only what the import stored (D2's seam) becomes a piece; the rest is reported.
@@ -248,7 +315,11 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
         })
       : read;
     if (!added.ok) {
-      skip(picture.kind === "logo" ? "logos" : "artwork", picture.slug, "The picture could not be added to the theme.");
+      skip(
+        picture.kind === "logo" ? "logos" : "artwork",
+        picture.slug,
+        "The picture could not be added to the theme.",
+      );
       continue;
     }
     theme = added.text;
@@ -263,7 +334,11 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
     if (!logo?.slug) continue;
     const piece = stored.get(logo.slug);
     if (!piece) {
-      skip("logos", logo.slug, "No picture with this slug came with the import.");
+      skip(
+        "logos",
+        logo.slug,
+        "No picture with this slug came with the import.",
+      );
       continue;
     }
     const result = editThemeLogo(theme, theme, slot, piece);
@@ -274,11 +349,19 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
   }
   for (const logo of list(logos.others))
     if (logo?.slug && !stored.has(logo.slug))
-      skip("logos", logo.slug, "No picture with this slug came with the import.");
+      skip(
+        "logos",
+        logo.slug,
+        "No picture with this slug came with the import.",
+      );
     else if (logo?.slug) brought.logos += 1;
   for (const piece of list(data.artwork))
     if (piece?.slug && !stored.has(piece.slug))
-      skip("artwork", piece.slug, "No picture with this slug came with the import.");
+      skip(
+        "artwork",
+        piece.slug,
+        "No picture with this slug came with the import.",
+      );
     else if (piece?.slug) brought.artwork += 1;
 
   // The description: the package's, and the theme's as far as a theme holds.
@@ -295,7 +378,11 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
     if (result.ok) theme = result.text;
     brought.description = true;
     if ([...description].length > MAX_PACKAGE_DESCRIPTION)
-      skip("brand", "description", `The description is cut at ${MAX_PACKAGE_DESCRIPTION} characters.`);
+      skip(
+        "brand",
+        "description",
+        `The description is cut at ${MAX_PACKAGE_DESCRIPTION} characters.`,
+      );
   }
 
   // The rules, as comments a person reads; nothing applies them.
@@ -307,7 +394,11 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
       .join("")}`;
     brought.rules = kept.length;
     for (const rule of rules.slice(MAX_IMPORTED_RULES))
-      skip("brand", clip(rule, 80), `At most ${MAX_IMPORTED_RULES} rules are brought in.`);
+      skip(
+        "brand",
+        clip(rule, 80),
+        `At most ${MAX_IMPORTED_RULES} rules are brought in.`,
+      );
   }
 
   // The marks: well-formed and distinct ones only, at most 500.
@@ -362,3 +453,157 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
 }
 
 export { CHECK_PARTS };
+
+/**
+ * The largest PowerPoint or PDF an import takes, decoded (5 MiB). The request carries it as
+ * base64 in a JSON body, and a JSON route takes at most 8 MiB (routes/table.mjs), so the encoded
+ * file (a third larger) and the fields around it fit.
+ */
+export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+const BASE64 =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/**
+ * The file of import request `input` for its `format`: the DESIGN.md text as it is, or the
+ * PowerPoint or PDF bytes decoded from `file`. The wrong field for the format, an empty file, a
+ * text past `MAX_DESIGN_MD_CHARS`, a file that is not canonical base64 or past
+ * `MAX_IMPORT_FILE_BYTES` decoded are `invalid-input`.
+ */
+export function importFile(input) {
+  if (input?.format === "design-md") {
+    if (
+      typeof input.text !== "string" ||
+      !input.text.length ||
+      input.text.length > MAX_DESIGN_MD_CHARS ||
+      input.file !== undefined
+    )
+      throw new StoreError("invalid-input");
+    return input.text;
+  }
+  if (!IMPORT_FORMATS.includes(input?.format))
+    throw new StoreError("invalid-input");
+  const file = input.file;
+  if (
+    typeof file !== "string" ||
+    !file.length ||
+    input.text !== undefined ||
+    !BASE64.test(file)
+  )
+    throw new StoreError("invalid-input");
+  if (file.length > Math.ceil(MAX_IMPORT_FILE_BYTES / 3) * 4) throw tooLarge();
+  const bytes = Buffer.from(file, "base64");
+  if (!bytes.length) throw new StoreError("invalid-input");
+  if (bytes.length > MAX_IMPORT_FILE_BYTES) throw tooLarge();
+  return bytes;
+}
+
+/**
+ * An import refusal with its own HTTP answer (routes/copies.mjs `designImportError`): `upload`
+ * `{ status, code, message }`, as template imports refuse a file (`invalid-upload`).
+ */
+function uploadRefusal(status, code, message) {
+  return Object.assign(new StoreError("invalid-upload"), {
+    upload: { status, code, message },
+  });
+}
+const tooLarge = () =>
+  uploadRefusal(
+    413,
+    "payload-too-large",
+    `The file is larger than ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)} MiB. Make it smaller (fewer or smaller pictures) and import it again.`,
+  );
+
+/**
+ * An extractor's failure as the import's refusal: a store refusal as it is; a file past a reader's
+ * bound (`status` 413, or a `code` that ends in `too-large` or `limit`) 413; anything else the
+ * reader names (a damaged deck, a PackageError) 422 validation-failed with a plain message. A
+ * plain programming error stays itself, so it is a 500 and logged, never dressed as the file's.
+ */
+export function extractorRefusal(error) {
+  if (error instanceof StoreError) return error;
+  const code = typeof error?.code === "string" ? error.code : "";
+  if (error?.status === 413 || /(?:too-large|limit)$/.test(code))
+    return tooLarge();
+  if (
+    error instanceof TypeError ||
+    error instanceof ReferenceError ||
+    error instanceof RangeError
+  )
+    return error;
+  return uploadRefusal(
+    422,
+    "validation-failed",
+    "Atlas could not read this file. Check that it opens, then import it again.",
+  );
+}
+
+/**
+ * DG-609 picture seam, one shape: an extractor's picture `{ slug, name, mediaType, bytes, use }`
+ * (deliverable D2's shape) as the picture store takes it, `{ slug, label, format, kind, bytes }`.
+ * A picture already in the store's shape passes as it is.
+ */
+export function storablePicture(picture) {
+  return {
+    slug: picture?.slug,
+    label: picture?.label ?? picture?.name,
+    format: picture?.format ?? picture?.mediaType,
+    kind: picture?.kind ?? picture?.use,
+    bytes: picture?.bytes,
+  };
+}
+
+/** DESIGN.md through design-md.mjs `parseDesignMd`; a DESIGN.md value carries no mark. */
+function designMdExtractor(text) {
+  const { problems, ...data } = parseDesignMd(text);
+  return { data, checks: [], problems, pictures: [] };
+}
+
+/**
+ * DG-609 format table: `format` -> `(file, context) => { data, checks, problems, pictures }`
+ * (sync or async), `file` the text or bytes `importFile` answers. `null` is a format whose
+ * extractor deliverable D2 has not supplied yet: `design-import-pptx.mjs` for PowerPoint and
+ * `design-import-pdf.mjs` for PDF (read through the convert service, DG-388, which `context`
+ * is where to pass). Until then such an import is refused, `import-format-unavailable`.
+ */
+export const IMPORT_EXTRACTORS = Object.freeze({
+  "design-md": designMdExtractor,
+  pptx: null,
+  pdf: null,
+});
+
+/**
+ * The extracted `{ data, checks, problems, pictures }` of import request `input`, through
+ * `extractors` (the format table above unless a caller gives its own). A format without an
+ * extractor is `invalid-content` with rule `import-format-unavailable` (422), before anything is
+ * written.
+ */
+export async function extractImport(
+  input,
+  { extractors = IMPORT_EXTRACTORS, context = {} } = {},
+) {
+  const file = importFile(input);
+  const extract = Object.hasOwn(extractors, input.format)
+    ? extractors[input.format]
+    : null;
+  if (typeof extract !== "function")
+    throw Object.assign(new StoreError("invalid-content"), {
+      rule: IMPORT_FORMAT_UNAVAILABLE_RULE,
+    });
+  let out;
+  try {
+    out = await extract(file, context);
+  } catch (error) {
+    throw extractorRefusal(error);
+  }
+  return {
+    data: out?.data ?? {},
+    checks: Array.isArray(out?.checks) ? out.checks : [],
+    problems: Array.isArray(out?.problems) ? out.problems : [],
+    pictures: Array.isArray(out?.pictures)
+      ? out.pictures.map(storablePicture)
+      : [],
+  };
+}
+
+/** The refusal rule of an import whose format has no extractor yet. */
+export const IMPORT_FORMAT_UNAVAILABLE_RULE = "import-format-unavailable";

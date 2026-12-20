@@ -176,9 +176,9 @@ export const REFUSAL_RULES = Object.freeze({
  */
 export const REFUSAL_MESSAGES = Object.freeze({
   "import-unconfirmed":
-    "This design system still has imported values marked \"check this\". Confirm them, then propose or publish it.",
+    'This design system still has imported values marked "check this". Confirm them, then propose or publish it.',
   "import-checks-confirm-only":
-    "The \"check this\" marks of an import change only when a person confirms them. Save the text with its checks list as it was.",
+    'The "check this" marks of an import change only when a person confirms them. Save the text with its checks list as it was.',
   "import-format-unavailable":
     "Atlas cannot read this kind of file yet. Start from a DESIGN.md file instead.",
 });

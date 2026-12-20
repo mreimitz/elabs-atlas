@@ -178,11 +178,46 @@ export function packageChecks(text) {
     : [];
 }
 
-/** DG-609: whether two mark lists hold the same marks (by part and key), in any order. */
+/**
+ * DG-609: whether two mark lists hold the same marks (by part, key and `from`), in any order: a
+ * save may not drop, add or reword a mark.
+ */
 export function sameChecks(a, b) {
-  const x = new Set(a.map(checkId));
-  const y = new Set(b.map(checkId));
+  const whole = (c) => `${checkId(c)}\u0000${c.from ?? ""}`;
+  const x = new Set(a.map(whole));
+  const y = new Set(b.map(whole));
   return x.size === y.size && [...x].every((id) => y.has(id));
+}
+
+/**
+ * DG-609: package text `text` without the marks `keys` names (`[{ part, key }]`, or `"all"`),
+ * every other line and comment kept; the `checks` key goes once no mark is left. Answers
+ * `{ text, confirmed }` (the marks removed, `[{ part, key, from }]`). A named mark the text does
+ * not hold, and a text that is no YAML map, are `invalid-input`: a confirm never guesses.
+ */
+export function withoutChecks(text, keys) {
+  const open = packageChecks(text);
+  const wanted =
+    keys === "all"
+      ? new Set(open.map(checkId))
+      : new Set((Array.isArray(keys) ? keys : []).map(checkId));
+  const held = new Set(open.map(checkId));
+  if (!wanted.size || [...wanted].some((id) => !held.has(id)))
+    throw new StoreError("invalid-input");
+  const doc = parseDocument(text);
+  if (doc.errors.length || !doc.contents || !("items" in doc.contents))
+    throw new StoreError("invalid-input");
+  const seq = doc.get("checks", true);
+  if (!seq || !Array.isArray(seq.items)) throw new StoreError("invalid-input");
+  seq.items = seq.items.filter((item) => {
+    const c = item?.toJSON?.();
+    return !(isObject(c) && wanted.has(checkId(c)));
+  });
+  if (!seq.items.length) doc.delete("checks");
+  return {
+    text: doc.toString(),
+    confirmed: open.filter((c) => wanted.has(checkId(c))),
+  };
 }
 const MAP_KEYS = Object.freeze({
   "story-template": "story-designs",

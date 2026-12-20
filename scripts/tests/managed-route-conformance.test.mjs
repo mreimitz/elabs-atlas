@@ -233,6 +233,16 @@ const VALID_INPUT = Object.freeze({
       summary: "Next version",
     },
   },
+  // DG-609: an import names its format, its new name and label, and the file.
+  "POST design-systems-import": {
+    body: {
+      format: "design-md",
+      name: "imported",
+      label: "Imported",
+      text: "# Imported\n",
+    },
+  },
+  "POST design-drafts-checks-confirm": { body: { keys: "all" } },
   "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
   "PUT design-draft-samples": { body: { documentIds: [SOME_ID] } },
   "POST stories-pdf": { body: { acknowledgeUngoverned: true } },

@@ -10,6 +10,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -24,6 +25,8 @@ import {
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { DesignNoticeSlot } from "./design-notice-slot";
 import { parse } from "yaml";
 import {
   Alert,
@@ -356,6 +359,7 @@ export function DesignBlock({
   openHref,
 }: DesignBlockProps) {
   const labels = DESIGN_PROPERTIES_LABELS;
+  const noticeSlot = useContext(DesignNoticeSlot);
   const data = designs.status === "ready" ? designs.hosted.data : null;
   if (status === "loading")
     return (
@@ -439,7 +443,7 @@ export function DesignBlock({
             </span>
           ) : null}
           <div className="flex min-w-0 flex-col gap-1">
-            {title ? (
+            {title && !hideChoice ? (
               <Text
                 variant="meta"
                 tone="muted"
@@ -450,19 +454,35 @@ export function DesignBlock({
               </Text>
             ) : null}
             <DesignLine>
-              <LinePart first strong slot="story-template-version">
-                {labels.design} {label}
-                {version && !conflict ? ` ${shortVersion(version)}` : ""}
-              </LinePart>
+              {hideChoice ? (
+                // The selected card names the design; the line says only what the cards do not.
+                version && !conflict ? (
+                  <LinePart first strong slot="story-template-version">
+                    {labels.versionLine(shortVersion(version))}
+                  </LinePart>
+                ) : null
+              ) : (
+                <LinePart first strong slot="story-template-version">
+                  {labels.design} {label}
+                  {version && !conflict ? ` ${shortVersion(version)}` : ""}
+                </LinePart>
+              )}
               {theme ? (
                 <>
                   {" "}
-                  <LinePart slot="design-line-theme">
+                  <LinePart
+                    first={hideChoice && !(version && !conflict)}
+                    slot="design-line-theme"
+                  >
                     {labels.themeLine(theme.label, theme.version)}
                   </LinePart>
                 </>
               ) : null}{" "}
-              <LinePart>
+              <LinePart
+                first={
+                  hideChoice && !theme && !(version && !conflict)
+                }
+              >
                 <span data-slot="story-template-mode">
                   {conflict
                     ? labels.versionMissing(shortVersion(pinned ?? ""))
@@ -536,18 +556,25 @@ export function DesignBlock({
           <AlertDescription>{labels.usesDefault(section)}</AlertDescription>
         </Alert>
       ) : null}
-      {conflict && pinned ? (
-        <Alert variant="warning" data-slot="design-conflict">
-          <TriangleAlert aria-hidden="true" />
-          <AlertTitle>{labels.conflictTitle(pinned)}</AlertTitle>
-          <AlertDescription>
-            {labels.conflict(section, pinned, conflict)}
-            {canWrite ? ` ${labels.conflictSettle}` : null}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      {conflict && pinned
+        ? (() => {
+            const notice = (
+              <Alert variant="warning" data-slot="design-conflict">
+                <TriangleAlert aria-hidden="true" />
+                <AlertTitle>{labels.conflictTitle(pinned)}</AlertTitle>
+                <AlertDescription>
+                  {labels.conflict(section, pinned, conflict)}
+                  {canWrite ? ` ${labels.conflictSettle}` : null}
+                </AlertDescription>
+              </Alert>
+            );
+            return hideChoice && noticeSlot
+              ? createPortal(notice, noticeSlot)
+              : notice;
+          })()
+        : null}
       {conflict ? null : changes}
-      {!canWrite && readOnlyNote ? (
+      {!canWrite && readOnlyNote && !hideChoice ? (
         <Text variant="meta" tone="muted" data-slot="design-read-only">
           {readOnlyNote}
         </Text>

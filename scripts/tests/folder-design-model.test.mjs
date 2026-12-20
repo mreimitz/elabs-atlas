@@ -129,7 +129,10 @@ test("a move names the new system only for an asset that follows and whose neare
   const nameOf = (id) => (id === A ? "Acme" : null);
   const from = state(null, null, false);
   const to = state(A, F1, false);
-  assert.equal(model.moveToastName({ follows: true, from, to, nameOf }), "Acme");
+  assert.equal(
+    model.moveToastName({ follows: true, from, to, nameOf }),
+    "Acme",
+  );
   assert.equal(
     model.moveToastName({ follows: false, from, to, nameOf }),
     null,
@@ -218,7 +221,10 @@ test("the header badge names the own choice, by the system's label when it is kn
     "body only\n",
   ])
     assert.equal(model.chosenBadge(text, "template"), null);
-  assert.equal(model.chosenBadge("theme: acme\nnodes: []\n", "theme"), "acme · chosen");
+  assert.equal(
+    model.chosenBadge("theme: acme\nnodes: []\n", "theme"),
+    "acme · chosen",
+  );
   assert.equal(model.chosenBadge("nodes: []\n", "theme"), null);
 });
 
@@ -278,7 +284,9 @@ test("a refused Undo shows the server's message; one needing confirmation sends 
   refused.shown[0].options.action.onClick();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(refused.errors, ["server said: Not allowed"]);
-  const confirm = await announce("title: x\n", "doc", { undo: async () => false });
+  const confirm = await announce("title: x\n", "doc", {
+    undo: async () => false,
+  });
   confirm.shown[0].options.action.onClick();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(confirm.errors, [moved.MOVE_TOAST_LABELS.needsConfirmation]);
@@ -305,7 +313,11 @@ test("choiceNamed and choiceWrite read and write each kind's own key", () => {
   );
   assert.equal(model.choiceNamed(story, "theme"), null);
   assert.equal(
-    model.choiceWrite(model.choiceWrite(story, "template", "a"), "template", null),
+    model.choiceWrite(
+      model.choiceWrite(story, "template", "a"),
+      "template",
+      null,
+    ),
     story,
   );
 });
@@ -319,5 +331,8 @@ test("a folder's own system with no first version yet shows a waiting banner", (
   const banner = model.folderBanner(waiting, () => null);
   assert.equal(banner.waiting, true);
   assert.equal(banner.packageId, A);
-  assert.equal(model.folderBanner(state(A, F1, false), () => null).waiting, false);
+  assert.equal(
+    model.folderBanner(state(A, F1, false), () => null).waiting,
+    false,
+  );
 });

@@ -25,6 +25,7 @@ import {
 } from "../home/more-below";
 import { focusFileMenu } from "../io/document-controls";
 import { DesignChoicePanel } from "./design-choice-panel";
+import { DesignNoticeSlot } from "./design-notice-slot";
 import { PropertiesPanelLoading } from "./design-block-loading";
 import { DocumentFieldsPanel } from "./document-fields-panel";
 import { findPlaceholders } from "./document-placeholders";
@@ -150,6 +151,8 @@ export function DocumentPropertiesDialog({
   const isDocument = shown?.kind === "doc";
   const isDiagram = shown?.kind === "diagram";
   // Whether the window lists fields is settled when it opens: filling the last one in keeps them.
+  // Where a conflict notice is drawn: above the design cards (DG-611).
+  const [notice, setNotice] = useState<HTMLElement | null>(null);
   const [opened, setOpened] = useState({ open: false, fields: false });
   if (opened.open !== open)
     setOpened({ open, fields: findPlaceholders(text).length > 0 });
@@ -238,6 +241,11 @@ export function DocumentPropertiesDialog({
           focusFileMenu();
         }}
       >
+        <div
+          data-slot="design-notice"
+          ref={setNotice}
+          className="empty:hidden"
+        />
         {storyId || isDocument || isDiagram ? (
           <DesignChoicePanel
             text={text}
@@ -247,6 +255,7 @@ export function DocumentPropertiesDialog({
             onChange={onChange}
           />
         ) : null}
+        <DesignNoticeSlot.Provider value={notice}>
         <Suspense
           fallback={
             panelKind ? (
@@ -291,6 +300,7 @@ export function DocumentPropertiesDialog({
             />
           ) : null}
         </Suspense>
+        </DesignNoticeSlot.Provider>
         {/* Its own wait: the slide editor it brings is large, and the Design above needs none of it. */}
         {storyId ? (
           <Suspense

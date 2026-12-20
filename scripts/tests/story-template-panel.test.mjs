@@ -738,3 +738,75 @@ test("DG-547: the package's versions are read newest first, with the designs eac
     { report: "2.0.0" },
   );
 });
+
+// DG-611: with the design cards above, the block says only what the cards do not.
+const hiddenDesign = (named, readOnlyNote = "") => ({
+  named,
+  designs: {
+    status: "ready",
+    hosted: { data: designData, entries: new Map(), absent: false },
+  },
+  onRetry() {},
+  onSwitch() {},
+  readOnlyNote,
+  hideChoice: true,
+});
+
+test("with the cards above, the line holds only version, theme and pin mode", () => {
+  const state = {
+    status: "ready",
+    panel: {
+      ...ownPanel,
+      template: "corporate",
+      templateDocument: { documentId: TEMPLATE, title: "Corporate" },
+      latest: { ...ownPanel.latest, version: "1.4.0" },
+    },
+  };
+  const html = renderOwn("corporate", state, {
+    design: hiddenDesign("corporate"),
+  });
+  assert.equal(
+    line(html),
+    "Version 1.4 · Theme Corporate 1.2 · following latest",
+  );
+  assert.doesNotMatch(line(html), /Design/);
+  // The design's stored title above the line is not drawn either: its name is on the card.
+  assert.doesNotMatch(html, /House brand/);
+  const pinned = renderOwn("corporate", state, {
+    design: hiddenDesign("corporate"),
+    pinned: "1.0.0",
+  });
+  assert.equal(
+    line(pinned),
+    "Version 1.0 · Theme Corporate 1.2 · pinned to 1.0",
+  );
+});
+
+test("with the cards above, a read-only block does not repeat the reason the cards give", () => {
+  const html = renderOwn(
+    "corporate",
+    { status: "failed", message: "x" },
+    {
+      canWrite: false,
+      design: hiddenDesign(
+        "corporate",
+        "Only the story’s editors can change its design.",
+      ),
+    },
+  );
+  assert.match(html, /data-design-state="read-only"/);
+  assert.doesNotMatch(html, /design-read-only/);
+  assert.doesNotMatch(visible(html), /Only the story’s editors/);
+});
+
+test("with the cards above, a conflict keeps its notice and the line says the version is missing", () => {
+  const html = renderOwn(
+    "house",
+    { status: "ready", panel: ownPanel },
+    { pinned: "9.9.9", design: hiddenDesign("house") },
+  );
+  // No slot above the cards is mounted here, so the notice stays in its block.
+  assert.match(html, /data-slot="design-conflict"/);
+  assert.match(line(html), /version 9\.9\.9 not found$/);
+  assert.doesNotMatch(line(html), /Design|9\.9\.9 ·/);
+});

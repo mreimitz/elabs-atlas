@@ -16,6 +16,10 @@
  * for it. `__prepareProperties(kind)` runs what that menu runs, on these designs, and answers once
  * the read has. `ownread=1` leaves the panel to read as the app does; `__designAreaReads` counts the
  * designs reads that reach the stand-in client, which refuses them.
+ * DG-611: Properties also mounts the choice panel (`design-choice-panel`), which reads the design
+ * systems (Corporate, official; Summit 2026) through `getDesignSystems` in the same states (held in
+ * `loading` and `hold=1`, refused in `error` until `__designsOk`, none in `empty` and `none`);
+ * `folder=corporate` has a folder design system reach the asset, so Follow names it.
  */
 import { harnessTheme } from "../harness-theme";
 import { lazy, StrictMode, Suspense, useState } from "react";
@@ -33,6 +37,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
+  Toaster,
 } from "@elabs-ai/components-ui";
 import { DocumentPropertiesDialog } from "../../src/managed/document-properties-dialog";
 import { prepareProperties } from "../../src/managed/prepare-properties";
@@ -237,6 +242,84 @@ const STORY_PUBLICATIONS: Record<string, string> = {
 
 const author = (id: string, displayName: string) => ({ id, displayName });
 
+/**
+ * DG-611: the design systems the choice panel lists, read through `getDesignSystems`. Corporate is
+ * the official one (its members are the fixtures' default story design, document design and
+ * theme); Summit 2026 is another one the person can read. `empty` and `none`: none readable.
+ * `folder=corporate`: a folder design system reaches the asset, so Follow says which.
+ */
+const FOLDER_ID = "folder-harness";
+const systemRow = (
+  id: string,
+  name: string,
+  label: string,
+  official: boolean,
+  members: Record<"story-template" | "document-design" | "theme", string>,
+) => ({
+  id,
+  name,
+  label,
+  description: null,
+  version: "1.0.0",
+  publicationId: `pub-${id}`,
+  official,
+  lives: { area: "design", folderId: null, path: ["Brand"] },
+  isDefault: false,
+  owners: [],
+  lastPublished: null,
+  usage: { total: 0 },
+  board: {
+    swatches: [],
+    font: null,
+    counts: { colours: 0, fonts: 0, artwork: 0 },
+  },
+  members: (
+    ["story-template", "document-design", "theme"] as const
+  ).map((kind) => ({
+    kind,
+    documentId: `${id}-${kind}`,
+    name: members[kind],
+    label: members[kind],
+    version: "1.0.0",
+    publicationId: `pub-${id}-${kind}`,
+  })),
+});
+const SYSTEMS = [
+  systemRow(
+    "sys-corporate",
+    "corporate",
+    state === "long" ? LONG_LABEL : "Corporate",
+    true,
+    {
+      "story-template": "corporate",
+      "document-design": "plain",
+      theme: "corporate",
+    },
+  ),
+  systemRow("sys-summit", "summit", "Summit 2026", false, {
+    "story-template": "summit",
+    "document-design": "whitepaper",
+    theme: "event",
+  }),
+];
+/** The systems read as `state` asks: held, refused until `__designsOk`, none, or the list. */
+function systemsRead(): Promise<unknown[]> {
+  if (
+    state === "loading" ||
+    hold ||
+    (window as unknown as { __holdDesigns: boolean }).__holdDesigns
+  )
+    return held();
+  if (
+    state === "error" &&
+    !(window as unknown as { __designsOk: boolean }).__designsOk
+  )
+    return refused();
+  return Promise.resolve(
+    state === "empty" || state === "none" ? [] : SYSTEMS,
+  );
+}
+
 const client = {
   // A read of a page of the area is the designs'; the one row the tenant's default asks for is not.
   getDesignArea: async ({ limit }: { limit: number }) => {
@@ -245,6 +328,20 @@ const client = {
     throw new Error("The harness passes its designs through `load`.");
   },
   documentWatch: async () => ({ state: "default" }),
+  getDesignSystems: async () => ({ systems: await systemsRead() }),
+  getDesignSystem: async (id: string) => {
+    const found = SYSTEMS.find((system) => system.id === id);
+    if (!found) throw new Error("not found");
+    return found;
+  },
+  getFolderDesignSystem: async (folderId: string) => ({
+    folderId,
+    own: null,
+    nearest:
+      params.get("folder") === "corporate"
+        ? { packageId: "sys-corporate", folderId, inherited: false }
+        : null,
+  }),
   getStoryTemplatePanel: async (documentId: string) => {
     if (
       state === "loading" ||
@@ -526,6 +623,7 @@ function Properties() {
   const [text, setText] = useState(entry.text);
   return (
     <>
+      <Toaster />
       {withMenu ? <FileMenu /> : null}
       <pre
         data-testid="source"
@@ -556,7 +654,12 @@ if (view in KINDS) {
   const path = `managed/${view}`;
   managedDocumentActions.show({
     path,
-    document: { id: `id-${view}`, kind: KINDS[view]!.kind, title: "Harness" },
+    document: {
+      id: `id-${view}`,
+      kind: KINDS[view]!.kind,
+      title: "Harness",
+      folderId: FOLDER_ID,
+    },
     head: { yaml: KINDS[view]!.text() },
     publication: null,
     permissions: {},

@@ -49,6 +49,9 @@ export const FOLDER_DESIGN_LABELS = {
     moved: (name: string) => `Moved. Now uses ${name}`,
     undo: "Undo",
     loadFailed: "Could not load the design systems",
+    retry: "Try again",
+    unknown: (name: string) =>
+      `This asset names ${name}, which no design system you can read provides.`,
   },
   setDialog: {
     title: "Use this design system for the folder",

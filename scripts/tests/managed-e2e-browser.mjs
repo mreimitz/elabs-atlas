@@ -111605,10 +111605,14 @@ async function designReviewWalk(
   }
 }
 
+/** Text as a regular expression matches it literally. */
+const escapeRegExp = (text) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * designPickerWalk (DG-329): the design and theme choice, in hosted Atlas. Create writes the chosen
  * design's name: a story from a starter (`template:`) and a document (`design:`), the tenant's
- * default preselected. Properties shows one line and no theme pin, Pin and Switch change one line,
+ * default preselected. Properties shows one line (version, theme, pin mode; the design's name is on its card) and no theme pin, Pin and Switch change one line,
  * one undo takes it back. A story and a document naming none show the default and "Uses the default
  * design"; a diagram offers its Theme and writes its root line; outside Edit nothing writes; a
  * project still offers no Properties. On a phone the window does not scroll sideways. Calls its
@@ -111755,10 +111759,11 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await verify(
     `${who}: Properties shows one line with the design, the theme and following latest, and no theme pin`,
     async () => {
-      await expect(properties).toContainText("Design", { timeout: 30000 });
-      await expect(line).toContainText(/Corporate \d+\.\d+/, {
+      // The cards name the design once; the line says only its version, theme and pin mode.
+      await expect(line).toContainText(/^Version \d+\.\d+ · Theme/, {
         timeout: 30000,
       });
+      await expect(line).not.toContainText(/Corporate \d/);
       await expect(line).toContainText(/Theme\s*corporate \d+\.\d+/i);
       await expect(line).toContainText("following latest");
       // The version controls (DG-611: the design cards above carry their own radios).
@@ -111906,7 +111911,9 @@ async function designPickerWalk(origin, { admin, adminName }) {
     `${who}: a switch of a pinned document names the new design and drops the pin`,
     /^package-version: /m.test(pinnedDocument) &&
       !/^design-version: /m.test(pinnedDocument) &&
-      new RegExp(`^design: ${target.name}$`, "m").test(switchedPinned) &&
+      new RegExp(`^design: ${escapeRegExp(target.name)}$`, "m").test(
+        switchedPinned,
+      ) &&
       !/^(design|package)-version: /m.test(switchedPinned),
     JSON.stringify(switchedPinned.slice(0, 200)),
   );
@@ -116119,8 +116126,13 @@ async function folderDesignWalk(origin, { admin }) {
     return text;
   };
   // The radio's exact accessible name: an official system says so after its label.
+  // A system with no first version yet adds " · Not published yet" to its label.
   const radioName = (system) =>
-    system.official ? `${system.label} · Official` : system.label;
+    new RegExp(
+      `^${escapeRegExp(
+        system.official ? `${system.label} · Official` : system.label,
+      )}( · Not published yet)?$`,
+    );
   // 1. set the folder's design system through the UI. Personal is opened deterministically from
   // the sidebar: the shortcut alone reopens whatever folder an earlier step left the explorer on.
   await admin.goto(`${origin}/#home`);

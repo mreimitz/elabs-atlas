@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
+  Button,
   Input,
   Label,
   RadioGroup,
@@ -49,6 +50,9 @@ export function useChoiceSystems(
   const [systems, setSystems] = useState<DesignSystemSummary[] | null>(null);
   const [members, setMembers] = useState<Map<string, string[]>>(new Map());
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  /** Which choice the members were last read for (so "unknown" is not said while reading). */
+  const [readFor, setReadFor] = useState<string | null>(null);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -64,7 +68,7 @@ export function useChoiceSystems(
         },
       );
     return () => controller.abort();
-  }, [enabled]);
+  }, [enabled, attempt]);
   // A member's name can differ from its system's: read the members once an own choice names
   // something no system is called.
   useEffect(() => {
@@ -91,10 +95,21 @@ export function useChoiceSystems(
       const read = new Map<string, string[]>();
       for (const row of rows) if (row) read.set(row[0], [...row[1]]);
       setMembers(read);
+      setReadFor(`${key}:${named}`);
     });
     return () => controller.abort();
   }, [systems, named, key, readMembers]);
-  return { systems, members, failed };
+  const retry = () => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  };
+  return {
+    systems,
+    members,
+    failed,
+    retry,
+    membersRead: readFor === `${key}:${named}`,
+  };
 }
 
 /**
@@ -172,9 +187,7 @@ export function DesignChoicePanel({
     (s) => s.id === folder?.nearest?.packageId,
   );
   const value =
-    current.kind === "follow"
-      ? FOLLOW_VALUE
-      : (current.id ?? ANOTHER);
+    current.kind === "follow" ? FOLLOW_VALUE : (current.id ?? ANOTHER);
   const apply = (next: string, message: string) => {
     if (next === text) return;
     const previous = choiceNamed(text, designKey);
@@ -184,9 +197,7 @@ export function DesignChoicePanel({
       action: {
         label: L.choice.undo,
         onClick: () =>
-          onChange(
-            choiceWrite(latest.current, designKey, previous),
-          ),
+          onChange(choiceWrite(latest.current, designKey, previous)),
       },
     });
   };
@@ -210,10 +221,29 @@ export function DesignChoicePanel({
   };
   if (failed)
     return (
-      <Text variant="caption" tone="muted">
-        {L.choice.loadFailed}
-      </Text>
+      <div
+        data-slot="design-choice-failed"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <Text variant="caption" tone="muted">
+          {L.choice.loadFailed}
+        </Text>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={loaded.retry}
+        >
+          {L.choice.retry}
+        </Button>
+      </div>
     );
+  // An own choice no readable system carries: say so (no radio is selected).
+  const unknown =
+    state !== null &&
+    current.kind === "system" &&
+    current.id === null &&
+    (systems.some((s) => s.name === current.name) ? false : loaded.membersRead);
   return (
     <section
       data-slot="design-choice-panel"
@@ -234,7 +264,10 @@ export function DesignChoicePanel({
         <Card id="follow" label={L.choice.follow}>
           <Text variant="caption" tone="muted">
             {folderSystem
-              ? L.choice.followHint(folderSystem.lives.path.join(" / "), folderSystem.label)
+              ? L.choice.followHint(
+                  folderSystem.lives.path.join(" / "),
+                  folderSystem.label,
+                )
               : L.choice.followNone}
           </Text>
         </Card>
@@ -270,6 +303,16 @@ export function DesignChoicePanel({
           )}
         </Card>
       </RadioGroup>
+      {unknown && current.kind === "system" ? (
+        <Text
+          variant="caption"
+          tone="muted"
+          data-slot="design-choice-unknown"
+          role="status"
+        >
+          {L.choice.unknown(current.name)}
+        </Text>
+      ) : null}
     </section>
   );
 }

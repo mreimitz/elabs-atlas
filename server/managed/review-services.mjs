@@ -126,6 +126,7 @@ import {
 } from "./design-resolution.mjs";
 import {
   PACKAGE_MEMBER_KINDS,
+  packageChecks,
   packageOf,
   packageRows,
   parsePackage,
@@ -276,6 +277,11 @@ export const REVISION_PROPOSED_RULE = "revision-already-proposed";
  * (`conflict` with `rule` set to this).
  */
 export const PACKAGE_MEMBER_RULE = "design-package-member";
+/**
+ * DG-609: the rule a theme package proposed or published in place meets while its text holds an
+ * imported value's "check this" mark (409).
+ */
+export const IMPORT_UNCONFIRMED_RULE = "import-unconfirmed";
 /**
  * DG-567: the rule reconciling a whiteboard proposal meets (`invalid-input` with `rule` set to
  * this): a whiteboard is combined with the published board in the browser instead.
@@ -955,6 +961,13 @@ export function createReviewServices(config) {
     const { f, d, target } = current;
     if (d.headRevisionId !== input.submittedRevisionId)
       throw new StoreError("conflict");
+    // DG-609 (lead decision 2026-12-20): an imported value marked "check this" is never proposed
+    // or published. Both a proposal (`submit`) and a folder system's publish in place
+    // (`publishFolderSystem`) submit through here, so neither passes an open mark.
+    if (packageChecks(f.revisions[d.headRevisionId]?.yaml ?? "").length)
+      throw Object.assign(new StoreError("conflict"), {
+        rule: IMPORT_UNCONFIRMED_RULE,
+      });
     const { plan, ids: needed } = await submittedPackage(
       tx,
       actor,

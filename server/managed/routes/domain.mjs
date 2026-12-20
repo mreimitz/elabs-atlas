@@ -6,7 +6,7 @@ import {
   cursorContextFromActor,
 } from "../cursors.mjs";
 import { IdentityError } from "../identity-errors.mjs";
-import { refusalRule } from "../store-errors.mjs";
+import { REFUSAL_MESSAGES, refusalRule } from "../store-errors.mjs";
 import {
   OWNED_CHART_REFUSALS,
   ownedByParentMessage,
@@ -309,9 +309,12 @@ export function withRule(mapped, error) {
     return mapped;
   const rule = refusalRule(error, mapped.status);
   if (rule === undefined) return mapped;
-  const named = new TransportError(mapped.status, mapped.code, mapped.message, {
-    cause: mapped.cause,
-  });
+  const named = new TransportError(
+    mapped.status,
+    mapped.code,
+    REFUSAL_MESSAGES[rule] ?? mapped.message,
+    { cause: mapped.cause },
+  );
   if (mapped.problems) named.problems = mapped.problems;
   named.rule = rule;
   return named;

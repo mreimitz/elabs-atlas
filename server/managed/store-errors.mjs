@@ -162,6 +162,25 @@ export const REFUSAL_RULES = Object.freeze({
   "folder-design-system-public": 400,
   // DG-611: a private draft of a design system in a folder; it is changed in place instead.
   "folder-design-system-in-place": 400,
+  // DG-609: a design system proposed or published while an imported value is unconfirmed.
+  "import-unconfirmed": 409,
+  // DG-609: a text save that adds or drops a "check this" mark; only the confirm request does.
+  "import-checks-confirm-only": 400,
+  // DG-609: an import of a format whose reader this server does not have yet.
+  "import-format-unavailable": 422,
+});
+
+/**
+ * DG-609: the plain message a listed rule answers with instead of its status's generic one (the
+ * HTTP routes, `routes/domain.mjs` `withRule`). Code constants, never user data.
+ */
+export const REFUSAL_MESSAGES = Object.freeze({
+  "import-unconfirmed":
+    "This design system still has imported values marked \"check this\". Confirm them, then propose or publish it.",
+  "import-checks-confirm-only":
+    "The \"check this\" marks of an import change only when a person confirms them. Save the text with its checks list as it was.",
+  "import-format-unavailable":
+    "Atlas cannot read this kind of file yet. Start from a DESIGN.md file instead.",
 });
 
 /** `error`'s listed rule (REFUSAL_RULES) when it is answered with `status`, else undefined. */

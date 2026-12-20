@@ -19,6 +19,8 @@
  *     corporate: 2.1.0
  *   document-designs:
  *     whitepaper: 1.2.0
+ *   checks:                     # optional (DG-609): "check this" marks of an import, at most 500
+ *     - { part: colours, key: brand.accent, from: slide master theme }
  *
  * Historic package versions (`1.0.0-pinned.N`, below 1.0.0) are written only by the backfill
  * (design-package-backfill.mjs) for the older member versions content still pins or is held
@@ -63,7 +65,125 @@ const KEYS = Object.freeze([
   "theme-version",
   "story-designs",
   "document-designs",
+  "checks",
 ]);
+/**
+ * DG-609: the parts an imported value's "check this" mark names (`checks: [{ part, key, from }]`).
+ * A mark stays in the package text until a person confirms it (the design-draft checks confirm
+ * request); while one is open the system is neither proposed nor published in place.
+ */
+export const CHECK_PARTS = Object.freeze([
+  "colours",
+  "type",
+  "scale",
+  "logos",
+  "artwork",
+  "layouts",
+  "brand",
+]);
+/** The most marks one package text carries. */
+export const MAX_PACKAGE_CHECKS = 500;
+/** The longest `key` and `from` of a mark, in code points. */
+export const MAX_CHECK_TEXT = 200;
+const CHECK_FIELDS = Object.freeze(["part", "key", "from"]);
+const isCheckText = (value) =>
+  typeof value === "string" &&
+  value.trim() !== "" &&
+  [...value].length <= MAX_CHECK_TEXT &&
+  ![...value].some((ch) => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127);
+/** The identity of a mark: its part and key. */
+export const checkId = (check) => `${check.part}\u0000${check.key}`;
+
+/**
+ * DG-609: the problems of a package's `checks` value (`[{ path, message }]`), none when it is a
+ * list of at most 500 distinct marks `{ part, key, from }`.
+ */
+export function checksProblems(value) {
+  const out = [];
+  if (!Array.isArray(value)) {
+    out.push({
+      path: "/checks",
+      message: "The checks are a list of marks, each with part, key and from.",
+    });
+    return out;
+  }
+  if (value.length > MAX_PACKAGE_CHECKS)
+    out.push({
+      path: "/checks",
+      message: `A theme package carries at most ${MAX_PACKAGE_CHECKS} checks.`,
+    });
+  const seen = new Set();
+  value.slice(0, MAX_PACKAGE_CHECKS + 1).forEach((entry, index) => {
+    const path = `/checks/${index}`;
+    if (!isObject(entry)) {
+      out.push({ path, message: "A check is a map of part, key and from." });
+      return;
+    }
+    const extra = Object.keys(entry).filter((k) => !CHECK_FIELDS.includes(k));
+    if (extra.length)
+      out.push({
+        path,
+        message: `A check holds part, key and from only; ${extra[0]} is not one of them.`,
+      });
+    if (!CHECK_PARTS.includes(entry.part))
+      out.push({
+        path: `${path}/part`,
+        message: `A check's part is one of ${CHECK_PARTS.join(", ")}.`,
+      });
+    for (const field of ["key", "from"])
+      if (!isCheckText(entry[field]))
+        out.push({
+          path: `${path}/${field}`,
+          message: `A check's ${field} is one line of 1 to ${MAX_CHECK_TEXT} characters.`,
+        });
+    if (CHECK_PARTS.includes(entry.part) && typeof entry.key === "string") {
+      const id = checkId(entry);
+      if (seen.has(id))
+        out.push({
+          path,
+          message: `The ${entry.part} check ${entry.key} is listed twice.`,
+        });
+      seen.add(id);
+    }
+  });
+  return out;
+}
+
+/**
+ * DG-609: the open marks of package text `text` (`[{ part, key, from }]`): none when it has no
+ * `checks`, or when it is no YAML map. Read leniently, so a text a save refuses still tells.
+ */
+export function packageChecks(text) {
+  let value;
+  try {
+    const doc = parseDocument(text ?? "");
+    if (doc.errors.length) return [];
+    value = doc.toJS({ maxAliasCount: 0 })?.checks;
+  } catch {
+    return [];
+  }
+  return Array.isArray(value)
+    ? value
+        .filter(
+          (c) =>
+            isObject(c) &&
+            typeof c.part === "string" &&
+            typeof c.key === "string",
+        )
+        .map((c) => ({
+          part: c.part,
+          key: c.key,
+          from: typeof c.from === "string" ? c.from : "",
+        }))
+    : [];
+}
+
+/** DG-609: whether two mark lists hold the same marks (by part and key), in any order. */
+export function sameChecks(a, b) {
+  const x = new Set(a.map(checkId));
+  const y = new Set(b.map(checkId));
+  return x.size === y.size && [...x].every((id) => y.has(id));
+}
 const MAP_KEYS = Object.freeze({
   "story-template": "story-designs",
   "document-design": "document-designs",
@@ -132,6 +252,10 @@ export function validatePackage(value) {
         );
     }
   }
+  // DG-609: the "check this" marks of an import.
+  if (value.checks !== undefined)
+    for (const problem of checksProblems(value.checks))
+      bad(problem.path, problem.message);
   if (count === 0)
     bad("", "A theme package names at least one theme or design.");
   if (count > MAX_PACKAGE_MEMBERS)

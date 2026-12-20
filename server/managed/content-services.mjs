@@ -30,7 +30,9 @@ import {
   MAX_PACKAGE_MEMBERS,
   isOwnPackageDraft,
   packageMembers,
+  packageChecks,
   parsePackage,
+  sameChecks,
   withMemberVersions,
 } from "./design-packages.mjs";
 import {
@@ -310,6 +312,11 @@ export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
  * `publishFolderSystem`), and a private copy of it could never be proposed back.
  */
 export const FOLDER_SYSTEM_IN_PLACE_RULE = "folder-design-system-in-place";
+/**
+ * DG-609: the rule a save of a theme package meets when it adds or drops an import's "check this"
+ * mark (400); only the confirm request (`confirmDesignChecks`) removes one.
+ */
+export const IMPORT_CHECKS_RULE = "import-checks-confirm-only";
 /**
  * DG-611: whether a folder with area slots `slots` (catalog-documents.mjs `areaSlotsOf`, nearest
  * first) holds design systems in folders: its tree's root is none of the curated roots (Public,
@@ -1027,6 +1034,17 @@ export function createContentServices(config) {
       });
       if (h.d.headRevisionId !== input.expectedRevisionId)
         throw new StoreError("conflict");
+      // DG-609 (lead decision 2026-12-20): an import's "check this" marks are dropped only by a
+      // person confirming them (`confirmDesignChecks`); a save, a restore included, may neither
+      // add nor drop one. Any other change to a package with marks is an ordinary save.
+      if (
+        h.d.kind === "design-package" &&
+        options.checksConfirm !== true &&
+        !sameChecks(packageChecks(h.r.yaml), packageChecks(input.yaml))
+      )
+        throw Object.assign(new StoreError("invalid-input"), {
+          rule: IMPORT_CHECKS_RULE,
+        });
       // The head's base carries over while the review target stays; the
       // first save after a folder proposal's approval (DG-128) starts from
       // the publication that approval made.

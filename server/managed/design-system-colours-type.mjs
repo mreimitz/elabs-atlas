@@ -456,7 +456,7 @@ export const DIAGRAM_TYPE_STEPS = Object.freeze([
  * and subtitle with `TITLE_LEADING`); `card-title` is the presenter and attribution
  * step and leads like slide text (`story-look.mjs`, `REGION_SCALE` and `regionStep`).
  */
-const SLIDE_STEPS = Object.freeze([
+export const SLIDE_STEPS = Object.freeze([
   ["display", "Slide display", TITLE_LEADING, "bold", "heading"],
   ["title", "Slide title", TITLE_LEADING, "bold", "heading"],
   ["subtitle", "Slide subtitle", TITLE_LEADING, "bold", "heading"],
@@ -465,7 +465,7 @@ const SLIDE_STEPS = Object.freeze([
   ["body", "Slide body", LEADING.slide, "regular", "body"],
   ["small", "Slide small", LEADING.slide, "regular", "body"],
 ]);
-const SLIDE_WEIGHT = Object.freeze({ bold: 600, regular: 400 });
+export const SLIDE_WEIGHT = Object.freeze({ bold: 600, regular: 400 });
 
 const weightOf = (value, fallback) =>
   Number.isInteger(value) && value >= 100 && value <= 900 ? value : fallback;

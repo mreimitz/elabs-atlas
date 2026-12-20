@@ -1,0 +1,364 @@
+/**
+ * DG-609: a design system started from an imported file (DESIGN.md, and through deliverable D2 a
+ * PowerPoint or a PDF). Pure: no store, no clock, no network.
+ *
+ * `importedPackageTexts({ name, label, extendsTheme?, imported })` answers the texts "Empty, from
+ * Base" starts with (design-start.mjs `newPackageTexts`), with the imported values written in
+ * through the existing text helpers, so every line the start wrote stays as written:
+ *
+ * - colours by role, light and dark, into the theme (mcp/design-role-colours.mjs `colourEdits`
+ *   and `applyColours`, the theme editor's splice);
+ * - the heading and text families into the theme's `fonts.display` and `fonts.body`
+ *   (theme-edit.mjs `editThemeFont`);
+ * - the slide type scale and its bold and regular weights into the story design's `scale` and
+ *   `fonts.weights` (design-splice.mjs `setScalar`, `setStoryFont`); the document and diagram
+ *   steps are Atlas's own layouts, so a value there that differs is reported, never written;
+ * - the description into the package (at most 2000 characters) and the theme (at most 500);
+ * - the rules as comment lines at the end of the theme text, for reading (Atlas applies none);
+ * - pictures the import stored (`imported.pictures`, deliverable D2's seam) as artwork pieces
+ *   (artwork-splice.mjs `addArtworkPiece`), and the light and dark logo as the theme's primary
+ *   and inverse logo;
+ * - the extractor's "check this" marks as the package's `checks` list.
+ *
+ * `imported` = `{ data, checks, problems, pictures? }`: `data` is `DesignMdData` (design-md.mjs),
+ * `checks` `[{ part, key, from }]`, `problems` `[{ line, message }]`, `pictures`
+ * `[{ slug, label, image, format, kind? }]` (`image` a stored picture's `sha256:` key).
+ *
+ * The answer adds `report`: what was brought in (counts by part), what was not (`notImported`,
+ * `[{ part, key, reason }]`: a logo or artwork piece naming a slug no stored picture holds, a
+ * role a theme has no colour of its own for, a family name a theme cannot hold, a type step Atlas
+ * fixes), the parser's problems and the number of open marks.
+ */
+import {
+  applyColours,
+  colourEdits,
+} from "./mcp/design-role-colours.mjs";
+import { editThemeFont, editThemeLogo } from "../../src/design/theme-edit.mjs";
+import { readAt, setScalar, setStoryFont } from "../../src/spec/design-splice.mjs";
+import { addArtworkPiece } from "../../src/spec/artwork-splice.mjs";
+import { newPackageTexts } from "./design-start.mjs";
+import {
+  CHECK_PARTS,
+  MAX_CHECK_TEXT,
+  MAX_PACKAGE_CHECKS,
+  checkId,
+  checksProblems,
+  packageText,
+  parsePackage,
+} from "./design-packages.mjs";
+import {
+  DIAGRAM_TYPE_STEPS,
+  DOCUMENT_TYPE_STEPS,
+  SLIDE_STEPS,
+  SLIDE_WEIGHT,
+} from "./design-system-colours-type.mjs";
+
+/** The import formats; `pptx` and `pdf` read through deliverable D2's extractors. */
+export const IMPORT_FORMATS = Object.freeze(["design-md", "pptx", "pdf"]);
+/** The report's list bounds. */
+export const IMPORT_REPORT_LIMITS = Object.freeze({
+  notImported: 1000,
+  problems: 100,
+});
+/** The most rule lines the theme text carries as comments, and each one's length. */
+export const MAX_IMPORTED_RULES = 50;
+const MAX_RULE = 300;
+const MAX_PACKAGE_DESCRIPTION = 2000;
+const MAX_THEME_DESCRIPTION = 500;
+const FONT = /^[A-Za-z0-9 -]{1,80}$/;
+const HEADING_USES = new Set(["headings", "heading", "display", "titles"]);
+const TEXT_USES = new Set(["text", "body", "body text", "copy"]);
+
+const withoutControls = (value) =>
+  [...value]
+    .map((ch) => (ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? " " : ch))
+    .join("");
+const list = (value) => (Array.isArray(value) ? value : []);
+const clip = (value, max) => [...value].slice(0, max).join("");
+const oneLine = (value) =>
+  typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
+
+/** The texts of a design system started from `imported`, and the import's report. */
+export function importedPackageTexts({ name, label, extendsTheme, imported }) {
+  const start = newPackageTexts({ name, label, extendsTheme });
+  const data =
+    imported?.data && typeof imported.data === "object" ? imported.data : {};
+  const notImported = [];
+  const skip = (part, key, reason) =>
+    notImported.push({ part, key: clip(String(key ?? ""), 200), reason });
+  const brought = {
+    colours: 0,
+    type: 0,
+    scale: 0,
+    logos: 0,
+    artwork: 0,
+    rules: 0,
+    description: false,
+  };
+  const texts = new Map(start.members.map((m) => [m.kind, m.text]));
+  let theme = texts.get("theme");
+  let story = texts.get("story-template");
+
+  // Colours: each role checked on its own, so one unknown role leaves the others.
+  const edits = [];
+  for (const row of list(data.colours)) {
+    const role = typeof row?.role === "string" ? row.role : "";
+    const given = Object.fromEntries(
+      ["light", "dark"]
+        .filter((scheme) => typeof row?.[scheme] === "string")
+        .map((scheme) => [scheme, row[scheme]]),
+    );
+    if (!Object.keys(given).length) {
+      skip("colours", role, "No colour is given for this role.");
+      continue;
+    }
+    const checked = colourEdits({ [role]: given });
+    if (!checked.ok) {
+      skip(
+        "colours",
+        role,
+        "A theme has no colour of its own for this role, or the colour is not one a theme stores.",
+      );
+      continue;
+    }
+    edits.push(...checked.edits);
+  }
+  if (edits.length) {
+    const applied = applyColours(theme, edits);
+    if (applied.ok) {
+      theme = applied.text;
+      brought.colours = new Set(edits.map((e) => e.role)).size;
+    } else
+      for (const role of new Set(edits.map((e) => e.role)))
+        skip("colours", role, "The theme text could not take this colour.");
+  }
+
+  // Families: headings into fonts.display, text into fonts.body.
+  const families = {};
+  for (const row of list(data.type)) {
+    const use = oneLine(row?.use).toLowerCase();
+    const family = oneLine(row?.family);
+    const slot = HEADING_USES.has(use)
+      ? "display"
+      : TEXT_USES.has(use)
+        ? "body"
+        : null;
+    if (!slot) {
+      skip("type", row?.use ?? family, "Atlas sets a heading and a text family only.");
+      continue;
+    }
+    if (families[slot]) {
+      skip("type", family, `The ${row.use} family is already set by an earlier row.`);
+      continue;
+    }
+    if (!FONT.test(family)) {
+      skip("type", family, "A theme names a family in letters, digits, spaces and hyphens, at most 80.");
+      continue;
+    }
+    const read = readAt(theme, ["fonts", slot]);
+    const result = read.ok ? editThemeFont(theme, theme, slot, family) : read;
+    if (!result.ok) {
+      skip("type", family, "The theme text could not take this family.");
+      continue;
+    }
+    theme = result.text;
+    families[slot] = family;
+    brought.type += 1;
+    if (row.embedding === "embedded")
+      skip("type", family, "The font files are not in the import; add them to the theme to embed the family.");
+  }
+
+  // The slide scale and its weights; Atlas's document and diagram steps are fixed.
+  const slideSteps = new Map(SLIDE_STEPS.map((s) => [s[1].toLowerCase(), s]));
+  const fixedSteps = new Map(
+    [...DOCUMENT_TYPE_STEPS, ...DIAGRAM_TYPE_STEPS].map((s) => [
+      s.label.toLowerCase(),
+      s,
+    ]),
+  );
+  const weights = {};
+  for (const row of list(data.scale)) {
+    const label = oneLine(row?.label);
+    const key = label.toLowerCase();
+    const slide = slideSteps.get(key);
+    if (slide) {
+      const [id, , ratio, weightName, role] = slide;
+      if (
+        row.unit !== "px" ||
+        !Number.isInteger(row.size) ||
+        row.size < 8 ||
+        row.size > 400
+      ) {
+        skip("scale", label, "A slide step is a whole number of pixels from 8 to 400.");
+        continue;
+      }
+      const read = readAt(story, ["scale", id]);
+      const result = read.ok
+        ? setScalar(story, { path: ["scale", id], value: row.size, read: read.value })
+        : read;
+      if (!result.ok) {
+        skip("scale", label, "The story design text could not take this step.");
+        continue;
+      }
+      story = result.text;
+      brought.scale += 1;
+      if (Number.isFinite(row.leading) && row.leading !== Math.round(row.size * ratio))
+        skip("scale", label, "Atlas sets a slide step's leading from its size.");
+      if (Number.isInteger(row.weight) && row.weight >= 100 && row.weight <= 900) {
+        if (weights[weightName] === undefined) weights[weightName] = row.weight;
+        else if (weights[weightName] !== row.weight)
+          skip("scale", label, `Slide steps share one ${weightName} weight; the first one given is kept.`);
+      }
+      const drawn = families[role === "heading" ? "display" : "body"];
+      if (row.family && drawn && oneLine(row.family) !== drawn)
+        skip("scale", label, "A slide step is drawn in the heading or text family.");
+      continue;
+    }
+    const fixed = fixedSteps.get(key);
+    if (!fixed) {
+      skip("scale", label, "Atlas has no type step of this name.");
+      continue;
+    }
+    if (row.size !== fixed.size || (Number.isInteger(row.weight) && row.weight !== fixed.weight))
+      skip("scale", label, "Atlas's document and diagram layouts fix this step.");
+  }
+  for (const [weightName, weight] of Object.entries(weights)) {
+    if (weight === SLIDE_WEIGHT[weightName] && readAt(story, ["fonts", "weights", weightName]).value === weight)
+      continue;
+    const read = readAt(story, ["fonts", "weights", weightName]);
+    const result = read.ok
+      ? setStoryFont(story, { key: weightName, value: weight, read: read.value })
+      : read;
+    if (result.ok) story = result.text;
+    else skip("scale", weightName, "The story design text could not take this weight.");
+  }
+
+  // Pictures: only what the import stored (D2's seam) becomes a piece; the rest is reported.
+  const stored = new Map();
+  for (const picture of list(imported?.pictures)) {
+    if (typeof picture?.slug !== "string" || stored.has(picture.slug)) continue;
+    const read = readAt(theme, ["artwork", picture.slug]);
+    const added = read.ok
+      ? addArtworkPiece(theme, {
+          name: oneLine(picture.label) || picture.slug,
+          image: picture.image,
+          format: picture.format,
+          ...(picture.kind === undefined ? {} : { kind: picture.kind }),
+          read: null,
+        })
+      : read;
+    if (!added.ok) {
+      skip(picture.kind === "logo" ? "logos" : "artwork", picture.slug, "The picture could not be added to the theme.");
+      continue;
+    }
+    theme = added.text;
+    stored.set(picture.slug, added.slug);
+  }
+  const logos = data.logos && typeof data.logos === "object" ? data.logos : {};
+  for (const [ground, slot] of [
+    ["light", "primary"],
+    ["dark", "inverse"],
+  ]) {
+    const logo = logos[ground];
+    if (!logo?.slug) continue;
+    const piece = stored.get(logo.slug);
+    if (!piece) {
+      skip("logos", logo.slug, "No picture with this slug came with the import.");
+      continue;
+    }
+    const result = editThemeLogo(theme, theme, slot, piece);
+    if (result.ok) {
+      theme = result.text;
+      brought.logos += 1;
+    } else skip("logos", logo.slug, "The theme text could not take this logo.");
+  }
+  for (const logo of list(logos.others))
+    if (logo?.slug && !stored.has(logo.slug))
+      skip("logos", logo.slug, "No picture with this slug came with the import.");
+    else if (logo?.slug) brought.logos += 1;
+  for (const piece of list(data.artwork))
+    if (piece?.slug && !stored.has(piece.slug))
+      skip("artwork", piece.slug, "No picture with this slug came with the import.");
+    else if (piece?.slug) brought.artwork += 1;
+
+  // The description: the package's, and the theme's as far as a theme holds.
+  const description = oneLine(data.description);
+  if (description) {
+    const read = readAt(theme, ["description"]);
+    const result = read.ok
+      ? setScalar(theme, {
+          path: ["description"],
+          value: clip(description, MAX_THEME_DESCRIPTION),
+          read: read.value,
+        })
+      : read;
+    if (result.ok) theme = result.text;
+    brought.description = true;
+    if ([...description].length > MAX_PACKAGE_DESCRIPTION)
+      skip("brand", "description", `The description is cut at ${MAX_PACKAGE_DESCRIPTION} characters.`);
+  }
+
+  // The rules, as comments a person reads; nothing applies them.
+  const rules = list(data.rules).map(oneLine).filter(Boolean);
+  if (rules.length) {
+    const kept = rules.slice(0, MAX_IMPORTED_RULES);
+    theme = `${theme.replace(/\n*$/, "\n")}\n# Rules brought in with the import (for reading; Atlas does not apply them):\n${kept
+      .map((rule) => `# - ${clip(withoutControls(rule), MAX_RULE)}\n`)
+      .join("")}`;
+    brought.rules = kept.length;
+    for (const rule of rules.slice(MAX_IMPORTED_RULES))
+      skip("brand", clip(rule, 80), `At most ${MAX_IMPORTED_RULES} rules are brought in.`);
+  }
+
+  // The marks: well-formed and distinct ones only, at most 500.
+  const checks = [];
+  const seen = new Set();
+  for (const entry of list(imported?.checks)) {
+    const check = {
+      part: entry?.part,
+      key: clip(oneLine(entry?.key), MAX_CHECK_TEXT),
+      from: clip(oneLine(entry?.from), MAX_CHECK_TEXT),
+    };
+    if (
+      checksProblems([check]).length ||
+      seen.has(checkId(check)) ||
+      checks.length >= MAX_PACKAGE_CHECKS
+    )
+      continue;
+    seen.add(checkId(check));
+    checks.push(check);
+  }
+
+  const manifest = parsePackage(start.text).manifest;
+  const text = packageText({
+    ...manifest,
+    ...(description
+      ? { description: clip(description, MAX_PACKAGE_DESCRIPTION) }
+      : {}),
+    ...(checks.length ? { checks } : {}),
+  });
+  texts.set("theme", theme);
+  texts.set("story-template", story);
+  const problems = list(imported?.problems)
+    .slice(0, IMPORT_REPORT_LIMITS.problems)
+    .map((p) => ({
+      line: Number.isInteger(p?.line) ? p.line : null,
+      message: clip(oneLine(p?.message), 500),
+    }));
+  return {
+    text,
+    members: start.members.map((m) => ({ ...m, text: texts.get(m.kind) })),
+    report: {
+      brought,
+      notImported: notImported.slice(0, IMPORT_REPORT_LIMITS.notImported),
+      notImportedOmitted: Math.max(
+        0,
+        notImported.length - IMPORT_REPORT_LIMITS.notImported,
+      ),
+      problems,
+      checks: checks.length,
+    },
+  };
+}
+
+export { CHECK_PARTS };

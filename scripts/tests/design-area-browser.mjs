@@ -1866,9 +1866,21 @@ try {
           await accent.locator("button[aria-expanded]").first().click();
         }
         assert.deepEqual(offLine, []);
-        // A real failure on a phone: the chip stays whole in its row.
+        // A real failure on a phone: the chip stays whole in its row. DG-619: on every tab where
+        // the served theme has one (the neutral pack: Diagrams; Brand and Slides all pass), and
+        // at least one tab must.
         await page.setViewportSize(PHONE);
-        for (const tab of ["Brand", "Slides", "Diagrams"]) {
+        const failing = [];
+        for (const tab of ["Brand", "Slides", "Documents", "Diagrams"]) {
+          await page.getByRole("tab", { name: tab, exact: true }).click();
+          if (
+            (await page.locator('[data-role] [data-contrast="fail"]').count()) >
+            0
+          )
+            failing.push(tab);
+        }
+        assert.ok(failing.length > 0, "the served theme has a failing pair");
+        for (const tab of failing) {
           await page.getByRole("tab", { name: tab, exact: true }).click();
           const chip = page
             .locator('[data-role] [data-contrast="fail"]')

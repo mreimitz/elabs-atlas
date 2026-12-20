@@ -117180,8 +117180,10 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
 /**
  * Step folderDesignWalk (DG-611): an administrator names a design system for a new Personal
  * subfolder, sees the folder banner, opens a document's Properties, picks an own design and sees
- * the header badge, switches back to follow and clears the folder setting. Every value is read
- * from the API (`getFolderDesignSystem`, the design systems list), never a fixed label.
+ * the header badge, switches back to follow and clears the folder setting. Then (DG-611 rest) it
+ * opens Design home's New design system and checks the Start from choices, and names a design
+ * system in the Trash for a subfolder to see Design home's trashed-choice warning. Every value is
+ * read from the API (`getFolderDesignSystem`, the design systems list), never a fixed label.
  */
 async function folderDesignWalk(origin, { admin }) {
   const who = "folderDesignWalk";
@@ -117376,6 +117378,147 @@ async function folderDesignWalk(origin, { admin }) {
   check(
     `${who}: the read has no own setting again`,
     (await state()).own === null,
+  );
+  // 7. (DG-611 rest) Design home's New design system: Start from offers Empty always, a copy
+  // when the list read has a published system other than Base, and an official system "with
+  // your changes" only once a folder is chosen and the read has an official one. Nothing is
+  // created: the dialog closes with Escape. The choices are read from the API list.
+  const listed = (await apiRaw(admin, "GET", "/api/v1/design-systems")).body
+    ?.systems;
+  const everySystem = Array.isArray(listed) ? listed : [];
+  const basable = everySystem.some(
+    (s) => s.official && s.id !== "base" && s.publicationId,
+  );
+  const copyable = everySystem.some((s) => s.id !== "base" && s.publicationId);
+  await admin.goto(`${origin}/#m/design`);
+  await admin
+    .getByRole("button", { name: "New design system" })
+    .first()
+    .click();
+  const startDialog = admin.getByRole("dialog", { name: "New design system" });
+  const fromGroup = startDialog.locator('[data-slot="new-system-from"]');
+  await fromGroup.waitFor({ timeout: 15_000 });
+  const offered = async (value) =>
+    fromGroup.locator(`[data-start-choice="${value}"]`).count();
+  // The list read lands after the dialog opens: wait for the copy choice when one is due.
+  if (copyable)
+    await fromGroup
+      .locator('[data-start-choice="copy"]')
+      .waitFor({ timeout: 15_000 });
+  check(`${who}: Start from offers Empty`, (await offered("empty")) === 1);
+  check(
+    `${who}: Start from offers a copy exactly when a published system other than Base is listed`,
+    (await offered("copy")) === (copyable ? 1 : 0),
+    `${await offered("copy")} | copyable ${copyable}`,
+  );
+  check(
+    `${who}: with no folder chosen, Start from offers no official system`,
+    (await offered("official")) === 0,
+  );
+  await startDialog.locator('[data-slot="new-system-where"]').click();
+  await admin
+    .getByRole("option", {
+      name: new RegExp(`Folder design ${stamp}$`),
+    })
+    .click();
+  check(
+    `${who}: with a folder chosen, Start from offers an official system exactly when one is listed`,
+    (await offered("official")) === (basable ? 1 : 0),
+    `${await offered("official")} | basable ${basable}`,
+  );
+  await admin.keyboard.press("Escape");
+  await startDialog.waitFor({ state: "detached", timeout: 15_000 });
+  // 8. (DG-611 rest) a folder that names a design system now in the Trash: the Design home's
+  // health shows the trashed-choice warning with the API list's own words and a way to the
+  // Trash. A design system is started and published in the inheriting subfolder, named there,
+  // and moved to the Trash; the subfolder's setting is cleared again at the end.
+  const sub = inheriting.body.id;
+  const started = await apiRaw(admin, "POST", "/api/v1/design-drafts", {
+    newPackage: { name: `walktrash${stamp}`, label: `Walk trash ${stamp}` },
+    folderId: sub,
+  });
+  check(
+    `${who}: a design system is started in the subfolder`,
+    [200, 201].includes(started.status) && !!started.body?.documentId,
+    `${started.status} ${JSON.stringify(started.body).slice(0, 200)}`,
+  );
+  const doomed = started.body.documentId;
+  const doomedHead = await apiRaw(admin, "GET", `/api/v1/documents/${doomed}`);
+  const publishedDoomed = await apiRaw(
+    admin,
+    "POST",
+    `/api/v1/design-systems/${doomed}/publish`,
+    {
+      submittedRevisionId: doomedHead.body?.headRevisionId,
+      expectedPublicationId: null,
+      summary: "First version",
+    },
+    { "Idempotency-Key": randomUUID() },
+  );
+  check(
+    `${who}: the subfolder's design system is published in place`,
+    publishedDoomed.status === 201,
+    `${publishedDoomed.status} ${JSON.stringify(publishedDoomed.body).slice(0, 200)}`,
+  );
+  const named = await apiRaw(
+    admin,
+    "PUT",
+    `/api/v1/folders/${sub}/design-system`,
+    { packageId: doomed },
+  );
+  check(
+    `${who}: the subfolder names the new design system`,
+    [200, 204].includes(named.status),
+    named.status,
+  );
+  const doomedNow = await apiRaw(admin, "GET", `/api/v1/documents/${doomed}`);
+  const binned = await apiRaw(
+    admin,
+    "DELETE",
+    `/api/v1/documents/${doomed}`,
+    undefined,
+    { "If-Match": doomedNow.etag },
+  );
+  check(
+    `${who}: the named design system moves to the Trash`,
+    [200, 204].includes(binned.status),
+    binned.status,
+  );
+  const health = (await apiRaw(admin, "GET", "/api/v1/design-systems")).body
+    ?.health;
+  const trashedItem = Array.isArray(health)
+    ? health.find((item) => item.id === "trashed-choice")
+    : undefined;
+  check(
+    `${who}: the list read warns that a choice names a trashed design system`,
+    trashedItem?.status === "warning",
+    JSON.stringify(trashedItem),
+  );
+  await admin.goto(`${origin}/#m/design`);
+  const warning = admin.locator(
+    '[data-health-item="trashed-choice"][data-status="warning"]',
+  );
+  await warning.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: Design home shows the trashed-choice warning in the read's words`,
+    (await warning.innerText()).includes(trashedItem?.text ?? "\u0000"),
+    await warning.innerText(),
+  );
+  check(
+    `${who}: the trashed-choice warning leads to the Trash`,
+    (await warning
+      .getByRole("link", { name: "Open Trash" })
+      .getAttribute("href")) === "#m/trash",
+  );
+  const cleared = await apiRaw(
+    admin,
+    "DELETE",
+    `/api/v1/folders/${sub}/design-system`,
+  );
+  check(
+    `${who}: the subfolder's setting is cleared again`,
+    [200, 204].includes(cleared.status),
+    cleared.status,
   );
 }
 

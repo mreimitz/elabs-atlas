@@ -288,9 +288,11 @@ export function StoryRoute({
               sources: load.sources,
               providers,
               signals,
+              // DG-620: the audience window is a projection; its board shows no zoom controls.
+              ...(audience ? { projection: true } : {}),
             })
         : null,
-    [load, providers],
+    [load, providers, audience],
   );
 
   const onAdapterError = (key: string) =>

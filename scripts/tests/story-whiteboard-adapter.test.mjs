@@ -116,8 +116,9 @@ const scene = (id, more = {}) => ({
   ...more,
 });
 // A printed page reads nothing placed; these tests do the same, so no request leaves the test.
-const adapterOf = (source, of = scene("board")) =>
+const adapterOf = (source, of = scene("board"), more = {}) =>
   adapters.createWhiteboardAdapter(of, {
+    ...more,
     load: async () => ({
       source,
       path: "managed/whiteboard",
@@ -139,8 +140,8 @@ const titleOf = (box) =>
   box.querySelector('[data-slot="whiteboard-walk-title"]')?.textContent ?? null;
 
 /** An adapter loaded and mounted in its own box, disposed after `check`. */
-async function mounted(source, check, of) {
-  const adapter = adapterOf(source, of);
+async function mounted(source, check, of, more) {
+  const adapter = adapterOf(source, of, more);
   const box = stage();
   await act(() => adapter.load(new AbortController().signal));
   await act(async () => adapter.render(box));
@@ -180,6 +181,43 @@ test("one beat per step: the scene opens on the first and shows each step's word
     await act(async () => adapter.beats.previous());
     assert.equal(stepOf(box), STEPS[1]);
   });
+});
+
+test("the audience window's board is a projection: no zoom controls there, the presenter's keeps them", async () => {
+  const zoom = (box) => box.querySelector('[data-slot="whiteboard-zoom"]');
+  await mounted(BOARD, async (_adapter, box) => {
+    assert.equal(
+      Boolean(zoom(box)),
+      true,
+      "the presenter's and the reader's board can zoom",
+    );
+    assert.equal(
+      Boolean(box.querySelector('[data-slot="whiteboard-zoom-fit"]')),
+      true,
+    );
+  });
+  await mounted(
+    BOARD,
+    async (adapter, box) => {
+      assert.equal(
+        Boolean(box.querySelector('[data-slot="whiteboard-scene"]')),
+        true,
+      );
+      for (const at of [0, 1, 2]) {
+        await act(async () => adapter.beats.goTo(at));
+        assert.equal(stepOf(box), STEPS[at]);
+        // Booleans, not elements: a failed check must not print a whole DOM node.
+        assert.equal(Boolean(zoom(box)), false, `step ${STEPS[at]}`);
+        assert.equal(
+          Boolean(box.querySelector('[data-slot^="whiteboard-zoom-"]')),
+          false,
+          `no fit, zoom out, zoom in or zoom level at ${STEPS[at]}`,
+        );
+      }
+    },
+    undefined,
+    { projection: true },
+  );
 });
 
 test("a board without steps stands there whole, with one beat and no step words", async () => {

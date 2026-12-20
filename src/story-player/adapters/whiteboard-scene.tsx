@@ -15,6 +15,8 @@
  * - Placed content: read as this person, each placement as it was placed (`TileProvider`). On the
  *   Story's approved route every placement shows its source's approved version; on a printed page
  *   nothing placed is read and each placement is the neutral placeholder.
+ * - Audience window (DG-620): a projection; the board draws without its zoom controls, while the
+ *   presenter's and the reader's board keep them.
  * - A text that holds no board fails `load`: the runtime shows the authored fallback or the
  *   placeholder. A scene the manifest does not let the stage show gets the placeholder.
  */
@@ -54,6 +56,11 @@ export interface WhiteboardSceneOptions {
   readonly load: CanvasSceneLoader;
   /** The page's providers (theme, tooltips): a scene is its own React root. */
   readonly providers: (children: ReactNode) => ReactNode;
+  /**
+   * DG-620: the audience window's scene, a projection nobody there can press: the board draws
+   * without its zoom controls.
+   */
+  readonly projection?: boolean;
 }
 
 export interface WhiteboardSceneCapture {
@@ -113,6 +120,7 @@ function createStage(
               publicationId={scene.publicationId ?? null}
               placed={loaded.placed}
               player={player}
+              projection={options.projection ?? false}
             />
           </StageSurface>
         </ContentThemeScope>,

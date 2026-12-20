@@ -53,6 +53,11 @@ export interface AdapterRegistryOptions {
    * with nothing to press; every other kind draws as it does without this.
    */
   readonly still?: boolean;
+  /**
+   * DG-620: the Present audience window, a projection nobody there can press. A whiteboard scene
+   * draws without the board's zoom controls; every other kind draws as it does without this.
+   */
+  readonly projection?: boolean;
 }
 
 export type AdapterFactory = (scene: ReadableScene) => SceneAdapter;
@@ -78,7 +83,11 @@ export function sceneFactories(
     diagram: (scene) => createDiagramAdapter(scene, canvas),
     illustration: (scene) => createIllustrationAdapter(scene, canvas),
     chart: (scene) => createChartAdapter(scene, canvas),
-    whiteboard: (scene) => createWhiteboardAdapter(scene, canvas),
+    whiteboard: (scene) =>
+      createWhiteboardAdapter(scene, {
+        ...canvas,
+        ...(options.projection ? { projection: true } : {}),
+      }),
     image: (scene) =>
       createImageAdapter(scene, { entry: sources.entry(scene) }),
     "document-excerpt": (scene) =>

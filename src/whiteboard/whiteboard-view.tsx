@@ -139,6 +139,11 @@ export interface WhiteboardStage {
    * keys and swipes move through the steps.
    */
   readonly story?: boolean;
+  /**
+   * DG-620: the board projected in a Present audience window, which nobody there can press:
+   * a Story scene without the board's zoom controls. The presenter and the reader keep them.
+   */
+  readonly projection?: boolean;
 }
 
 const KEY_PAN = 48;
@@ -798,13 +803,15 @@ function WhiteboardCanvas({
           onLeave={focusBoard}
         />
       )}
-      <ZoomControl
-        percent={zoomPercent(transform.k)}
-        onFit={onFit}
-        onZoom={onZoom}
-        focusBoard={focusBoard}
-        keys={VIEW_ZOOM_KEYS}
-      />
+      {stage?.projection ? null : (
+        <ZoomControl
+          percent={zoomPercent(transform.k)}
+          onFit={onFit}
+          onZoom={onZoom}
+          focusBoard={focusBoard}
+          keys={VIEW_ZOOM_KEYS}
+        />
+      )}
       {stage ? null : <OutlineToggleSlot />}
       <PointContextMenu
         handle={menu}

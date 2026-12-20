@@ -17,6 +17,8 @@ export interface WhiteboardSceneViewProps {
   /** How placed content is read (`LoadedCanvasScene.placed`). */
   readonly placed?: "approved" | "none";
   readonly player: WalkthroughPlayer;
+  /** DG-620: drawn in the audience window, without the board's zoom controls. */
+  readonly projection?: boolean;
 }
 
 export function WhiteboardSceneView({
@@ -25,11 +27,12 @@ export function WhiteboardSceneView({
   publicationId,
   placed,
   player,
+  projection = false,
 }: WhiteboardSceneViewProps) {
   const view = (
     <WhiteboardView
       state={{ status: "ready", text }}
-      stage={{ player, story: true }}
+      stage={{ player, story: true, projection }}
     />
   );
   return (

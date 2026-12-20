@@ -6,7 +6,9 @@
  *
  * - Live: presented with the audience window open, every press through the board's steps (and
  *   one back) leaves both windows on the same scene and beat; the audience draws the board on the
- *   step's own words, with no step buttons of the board's and no presenter element.
+ *   step's own words, with no step buttons of the board's and no presenter element. The audience
+ *   board is a projection: it shows no zoom controls, while the presenter's board keeps them
+ *   (DG-620).
  * - Static fallback: when the audience window cannot read the board (its read of the board's
  *   revision fails, as on a blocked network), it shows the scene's authored fallback in step with
  *   the presenter, who still draws the board, and the closing slide follows as usual.
@@ -33,6 +35,9 @@ const STEPS = [
 ];
 const BOARD_BUTTONS =
   '[data-slot="whiteboard-walk-next"], [data-slot="whiteboard-walk-previous"], [data-slot="whiteboard-walk-end"]';
+/** The board's zoom controls: the group and its fit, zoom out, zoom in and zoom level. */
+const ZOOM_CONTROLS =
+  '[data-slot="whiteboard-zoom"], [data-slot^="whiteboard-zoom-"]';
 
 /** The stage section a window shows for `scene`. */
 const stageOf = (page, scene) =>
@@ -173,7 +178,7 @@ export async function runWhiteboardPresentWalk(
     audience = opened.audience;
     const { shown } = opened;
     await verify(
-      "G12 live: at every press through the board's steps the audience window shows the presenter's step, the board drawn on the step's words",
+      "G12 live: at every press through the board's steps the audience window shows the presenter's step, the board drawn on the step's words and without zoom controls, which the presenter's board keeps",
       async () => {
         for (const index of STEPS.keys()) {
           await press("PageDown");
@@ -183,6 +188,13 @@ export async function runWhiteboardPresentWalk(
           await expect(audience.locator('[data-slot^="present-"]')).toHaveCount(
             0,
           );
+          // DG-620: the audience window is a projection; only the presenter's board can zoom.
+          await expect(
+            stageOf(audience, SCENE).locator(ZOOM_CONTROLS),
+          ).toHaveCount(0);
+          await expect(
+            stageOf(author, SCENE).locator('[data-slot="whiteboard-zoom"]'),
+          ).toBeVisible();
         }
         await shot(audience, "whiteboard-present-audience-step-3");
         await press("PageUp");

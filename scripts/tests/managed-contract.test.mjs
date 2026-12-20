@@ -2831,7 +2831,12 @@ test("DG-594 history and restore: mounted, session or one API key, decided actio
     );
     assert.equal(route?.name, TABLE_HISTORY_ROUTES[key], key);
     assert.equal(op["x-status"], "implemented", key);
-    assert.equal(op["x-work-item"], "DG-594", key);
+    // Undelete rows by id closes DG-585's undo-of-delete gap; the other routes are DG-594's.
+    assert.equal(
+      op["x-work-item"],
+      op.operationId === "undeleteTableRows" ? "DG-585" : "DG-594",
+      key,
+    );
     assert.deepEqual(
       op.security,
       [{ managedSession: [] }, { personalApiKey: [] }],

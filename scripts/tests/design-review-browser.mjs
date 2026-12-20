@@ -1405,6 +1405,15 @@ async function serve(page, options) {
         }),
       );
     }
+    if (method === "GET" && path === "/api/v1/theme-artwork")
+      // DG-619: the design system fixtures address their pictures here (DG-605), and the server
+      // answers this read; a plain picture stands in, as in the design-area script.
+      return route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        headers: { "cache-control": "no-store" },
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#6b7280"/></svg>',
+      });
     state.unexpected.push(`${method} ${path}`);
     return json(route, 404, refusal("not-found", "Not found."));
   });

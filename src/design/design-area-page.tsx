@@ -12,9 +12,10 @@
  * An administrator sets a published entry as the default of its kind (`setDefault`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useIsMobile } from "@elabs-ai/components-ui";
+import { toast, useIsMobile } from "@elabs-ai/components-ui";
 import { designPieces } from "../catalog/design-catalog";
 import { rememberDesignCounts } from "../managed/design-count";
+import { managedErrorMessage, refusalDetail } from "../managed/client";
 import { managedClient } from "../managed/store";
 import {
   navigate as navigateHash,
@@ -42,6 +43,7 @@ import { NewDocumentDesignDialog } from "./new-document-design-dialog";
 import { NewStoryDesignDialog } from "./new-story-design-dialog";
 import { NewSystemDialog } from "./new-system-dialog";
 import { NewThemeDialog } from "./new-theme-dialog";
+import { systemEditRequest } from "./system-edit.mjs";
 import type {
   DesignDefaults,
   DesignSystem,
@@ -57,6 +59,9 @@ import {
 import { reviewsActions, useReviews } from "../reviews/reviews-store";
 
 type DesignHash = Extract<Route, { kind: "managed"; view: "design" }>;
+
+/** DG-608 (C1): the toast when Edit cannot open the system's draft; nothing was created. */
+const EDIT_REFUSED = "Your draft could not be opened. Nothing was created.";
 
 /** The section whose owners may change what a route shows (artwork belongs to the themes). */
 function changeSection(route: DesignRoute): DesignSectionKey | null {
@@ -216,6 +221,18 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
   );
   // A brand-new design (DG-327, DG-548) starts as a private draft; the server decides again.
   const [starting, setStarting] = useState<DesignSectionKey | null>(null);
+  // DG-611: "New design system" opens its own dialog; DG-608 (C2): from a system's own page it
+  // starts as a copy of that system.
+  const [startingSystem, setStartingSystem] = useState(false);
+  const [systemCopy, setSystemCopy] = useState<string | null>(null);
+  const startNewSystem = useCallback(
+    (from?: DesignSystem) => {
+      remember();
+      setSystemCopy(from?.id ?? null);
+      setStartingSystem(true);
+    },
+    [remember],
+  );
   const startNew = useMemo(() => {
     const opens = (key: DesignSectionKey) => () => {
       remember();
@@ -227,31 +244,32 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       documents: opens("documents"),
     };
   }, [remember]);
-  // DG-603: "Edit" on a system's overview starts the existing draft of its package's theme.
-  const [startingSystem, setStartingSystem] = useState(false);
-  const startNewSystem = useCallback(() => {
-    remember();
-    setStartingSystem(true);
-  }, [remember]);
-  const [editing, setEditing] = useState<DesignSystem | null>(null);
-  const editSystem = useCallback(
-    (system: DesignSystem) => {
-      remember();
-      setEditing(system);
-    },
-    [remember],
-  );
+  // DG-603, DG-608 (C1): "Edit" on a system's pages opens the person's draft of its theme inside
+  // their package draft, starting both first when there is none. The server answers an open
+  // draft as it is, so a second Edit reopens the same one; a click while one is asked is dropped.
+  const editingRef = useRef(false);
+  const editSystem = useCallback((system: DesignSystem) => {
+    const request = systemEditRequest(system);
+    if (!request || editingRef.current) return;
+    editingRef.current = true;
+    managedClient()
+      .createDesignDraft(request)
+      .then(
+        (draft) =>
+          navigateHash({ kind: "managed", view: "document", id: draft.id }),
+        (caught: unknown) =>
+          toast.error(EDIT_REFUSED, {
+            description: refusalDetail(managedErrorMessage(caught)),
+          }),
+      )
+      .finally(() => {
+        editingRef.current = false;
+      });
+  }, []);
   const draftEntries = useMemo(
     () =>
-      [...shown.entries.values()].filter((entry) =>
-        editing
-          ? entry.section === "themes" &&
-            editing.members.some(
-              (member) => member.documentId === entry.document.id,
-            )
-          : entry.section === drafting,
-      ),
-    [shown, drafting, editing],
+      [...shown.entries.values()].filter((entry) => entry.section === drafting),
+    [shown, drafting],
   );
   const draftable = useCallback(
     (where: DesignSectionKey | "artwork") =>
@@ -318,6 +336,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       proposalsFailed,
       systems,
       loadSystem,
+      startNewSystem,
       editSystem,
     ],
   );
@@ -411,17 +430,16 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
           entryPending={!design && !failed && EDITORS.includes(route.surface)}
         />
         <NewDraftDialog
-          section={editing ? "themes" : drafting}
+          section={drafting}
           entries={draftEntries}
           packages={shown.data.packages}
-          onClose={() => {
-            setDrafting(null);
-            setEditing(null);
-          }}
+          onClose={() => setDrafting(null)}
           onCloseAutoFocus={onCloseAutoFocus}
         />
         <NewSystemDialog
+          key={systemCopy ?? ""}
           open={startingSystem}
+          copyFrom={systemCopy}
           onClose={() => setStartingSystem(false)}
           onCloseAutoFocus={onCloseAutoFocus}
         />

@@ -257,7 +257,7 @@ test("DG-604: the Colours page's Edit opens the package's theme, for someone who
   );
 });
 
-test("DG-604: the Colours page's More menu offers New theme and New draft to those who may change themes", () => {
+test("DG-608 (C2): the Colours page's More menu offers one New design system, which may copy the page's system", () => {
   const started = [];
   const data = (themes, extra = {}) => ({
     themes: [],
@@ -268,17 +268,26 @@ test("DG-604: the Colours page's More menu offers New theme and New draft to tho
     changes: { themes, stories: false, documents: false },
     createTheme: () => started.push("theme"),
     createDraft: (section) => started.push(`draft:${section}`),
+    startNewSystem: (from) => started.push(`system:${from?.id ?? "empty"}`),
     ...extra,
   });
   const create = systemPage.colourCreateActions;
   const wide = { canEdit: true, phone: false, state: "filled" };
-  const editor = create(data(true), "package", wide);
-  assert.equal(typeof editor.newTheme, "function", "an editor sees New theme");
-  assert.equal(typeof editor.newDraft, "function", "an editor sees New draft");
-  editor.newTheme();
-  editor.newDraft();
-  assert.deepEqual(started, ["theme", "draft:themes"]);
-  const none = { newTheme: null, newDraft: null };
+  const shown = { id: "package", label: "Corporate kit", members: [] };
+  const editor = create(data(true), "package", wide, shown);
+  assert.deepEqual(
+    Object.keys(editor),
+    ["newSystem"],
+    "no New theme, no New draft",
+  );
+  editor.newSystem();
+  create(data(true), "package", wide).newSystem();
+  assert.deepEqual(
+    started,
+    ["system:package", "system:empty"],
+    "a copy of the page's system once it is read, else empty",
+  );
+  const none = { newSystem: null };
   assert.deepEqual(create(data(false), "package", wide), none, "a reader");
   assert.deepEqual(create(data(true), "base", wide), none, "base");
   assert.deepEqual(create(data(true), "unfiled", wide), none);
@@ -291,12 +300,11 @@ test("DG-604: the Colours page's More menu offers New theme and New draft to tho
     create(data(true), "package", { ...wide, state: "readonly" }),
     none,
   );
-  const noDraft = create(
-    data(true, { draftable: () => false, createTheme: undefined }),
-    "package",
-    wide,
+  assert.deepEqual(
+    create(data(true, { startNewSystem: undefined }), "package", wide),
+    none,
+    "no handler, no control",
   );
-  assert.deepEqual(noDraft, none, "a draft only where one can start");
 });
 
 test("DG-547: the Themes page groups a theme package's designs under its name and version", () => {

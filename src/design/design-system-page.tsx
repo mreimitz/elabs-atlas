@@ -646,28 +646,26 @@ export function colourEditTheme(
 }
 
 /**
- * DG-604: the Colours page's "New theme" and "New draft" (the theme list page's create actions),
- * now in the bar's More menu. The same rule as that page: who may change themes, not on a phone,
- * not in a restricted or read-only state, "New draft" only where a draft can start and a handler
- * is given, "New theme" only with its handler. Never for base or unfiled designs.
+ * DG-604: the Colours page's create action, in the bar's More menu. DG-608 (C2): one "New design
+ * system" replaces "New theme" and "New draft": its dialog starts a system empty or as a copy of
+ * this one (`from`, once the page has read it), and the bar's Edit opens the draft "New draft"
+ * started. The same rule as before: who may change themes, not on a phone, not in a restricted or
+ * read-only state, only with its handler, never for base or unfiled designs.
  */
 export function colourCreateActions(
   data: DesignData,
   system: string,
   view: { canEdit: boolean; phone?: boolean; state?: string },
-): { newTheme: (() => void) | null; newDraft: (() => void) | null } {
-  const none = { newTheme: null, newDraft: null };
+  from?: DesignSystem | null,
+): { newSystem: (() => void) | null } {
+  const none = { newSystem: null };
   if (system === "base" || system === UNFILED_DESIGN_SYSTEM || view.phone)
     return none;
   if (view.state === "restricted" || view.state === "readonly") return none;
   if (!(data.changes ? data.changes.themes : view.canEdit)) return none;
-  const { createTheme, createDraft, draftable } = data;
+  const { startNewSystem } = data;
   return {
-    newTheme: createTheme ?? null,
-    newDraft:
-      createDraft && (draftable?.("themes") ?? true)
-        ? () => createDraft("themes")
-        : null,
+    newSystem: startNewSystem ? () => startNewSystem(from ?? undefined) : null,
   };
 }
 
@@ -948,8 +946,16 @@ export function DesignSystemPage({
 
   const create =
     ownPage && page === "colours"
-      ? colourCreateActions(data, id, view)
-      : { newTheme: null, newDraft: null };
+      ? colourCreateActions(data, id, view, system)
+      : { newSystem: null };
+  // DG-608 (C1): with the system read, Edit opens the person's draft of its theme at once.
+  const { editSystem } = data;
+  const openEdit =
+    editTheme && system && editSystem
+      ? () => editSystem(system)
+      : editTheme
+        ? () => view.navigate({ surface: "theme", name: editTheme })
+        : null;
 
   // DG-606: the Slides and Documents pages' More menu (the former lists' actions) and the Slides
   // page's one accent, Edit, which opens the story design it shows.
@@ -972,9 +978,9 @@ export function DesignSystemPage({
       // page's own, so no chip repeats it here. The Colours page's one accent is Edit.
       <DesignBar
         actions={
-          editTheme || create.newTheme || create.newDraft ? (
+          editTheme || create.newSystem ? (
             <>
-              {create.newTheme || create.newDraft ? (
+              {create.newSystem ? (
                 <DropdownMenu>
                   <WithTooltip label="More">
                     <DropdownMenuTrigger asChild>
@@ -988,36 +994,23 @@ export function DesignSystemPage({
                     </DropdownMenuTrigger>
                   </WithTooltip>
                   <DropdownMenuContent align="end">
-                    {create.newTheme ? (
-                      <DropdownMenuItem
-                        data-create-theme=""
-                        onSelect={create.newTheme}
-                      >
-                        <Plus aria-hidden="true" />
-                        New theme
-                      </DropdownMenuItem>
-                    ) : null}
-                    {create.newDraft ? (
-                      <DropdownMenuItem
-                        data-create-draft="themes"
-                        onSelect={create.newDraft}
-                      >
-                        <Plus aria-hidden="true" />
-                        New draft
-                      </DropdownMenuItem>
-                    ) : null}
+                    <DropdownMenuItem
+                      data-create-theme=""
+                      onSelect={create.newSystem}
+                    >
+                      <Plus aria-hidden="true" />
+                      New design system
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
-              {editTheme ? (
+              {editTheme && openEdit ? (
                 <Button
                   size="sm"
                   {...(page === "colours"
                     ? { "data-colours-edit": editTheme }
                     : { "data-page-edit": editTheme })}
-                  onClick={() =>
-                    view.navigate({ surface: "theme", name: editTheme })
-                  }
+                  onClick={openEdit}
                 >
                   <Pencil aria-hidden="true" />
                   Edit

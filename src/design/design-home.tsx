@@ -427,7 +427,10 @@ export function DesignHome() {
               }
             />
             {canStart ? (
-              <Button data-create-theme="" onClick={data.startNewSystem}>
+              <Button
+                data-create-theme=""
+                onClick={() => data.startNewSystem?.()}
+              >
                 <Plus aria-hidden="true" />
                 New design system
               </Button>

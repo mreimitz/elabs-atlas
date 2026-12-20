@@ -2208,8 +2208,8 @@ try {
         await page.locator("[data-design-system-entry]").first().waitFor();
         await shot(page, `global-long-name-${viewport.width}`);
         if (viewport.width > 768) {
-          // DG-603: Design home's action (New design system) and a system's Colours list (New
-          // theme, New draft) are both in the global toolbar.
+          // DG-603: Design home's action (New design system) and a system's Colours list (DG-608:
+          // New design system alone) are both in the global toolbar.
           await go(page, "#m/design");
           await toolbar.locator("[data-create-theme]").waitFor();
           assert.equal(
@@ -2221,8 +2221,8 @@ try {
           await toolbar.locator("[data-create-theme]").waitFor();
           assert.equal(
             await toolbar.locator("[data-create-draft]").count(),
-            1,
-            "section actions use the global toolbar",
+            0,
+            "the Colours list offers no New draft (DG-608)",
           );
           assert.equal(
             await page

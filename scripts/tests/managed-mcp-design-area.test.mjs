@@ -252,6 +252,16 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
       })),
       uploadedBundle: record("uploadedBundle", () => "the bundle's text"),
       // DG-552: a draft's preview, a proposal's, and the sample set.
+      // DG-608 (C7): a draft's impact counts.
+      draftImpact: record("draftImpact", ({ documentId }) => ({
+        documentId,
+        published: true,
+        valid: true,
+        follows: 2,
+        stays: 0,
+        pinned: 1,
+        complete: true,
+      })),
       draftPreview: record("draftPreview", ({ documentId }) => ({
         documentId,
         package: null,
@@ -480,7 +490,8 @@ test("artwork data has the upload route's 512 KiB cap and picture types", async 
     assert.equal(validate(missing), false, key);
   }
   assert.equal(validate({ verb: "area", documentId: DRAFT }), false);
-  assert.equal(validate({ verb: "impact" }), false);
+  // DG-608: impact takes documentId or proposalId; the run refuses neither and both.
+  assert.equal(validate({ verb: "impact", documentId: DRAFT }), true);
   // The tool body is the route's, inside the tool-call envelope.
   const envelopes = [];
   const [offered] = designAreaTools({
@@ -1017,6 +1028,29 @@ test("DG-552: preview of a proposal is the approver's preview; exactly one of th
   assert.deepEqual([decided.status, decided.code], [409, "conflict"]);
 });
 
+// DG-608 (C7, F7): impact with documentId counts the person's draft as its route does.
+test("DG-608: impact of a draft is the route's counts; exactly one of the two ids", async () => {
+  const { tool, calls } = await facadeOf();
+  const answer = await run(tool, { verb: "impact", documentId: DRAFT });
+  assert.deepEqual(calls, [
+    ["draftImpact", { actor: ACTOR, documentId: DRAFT }],
+  ]);
+  assert.deepEqual(
+    [answer.documentId, answer.follows, answer.pinned, answer.complete],
+    [DRAFT, 2, 1, true],
+  );
+  for (const args of [{}, { documentId: DRAFT, proposalId: PROPOSAL }])
+    await assert.rejects(run(tool, { verb: "impact", ...args }), {
+      name: "ToolArgumentError",
+    });
+  assert.equal(calls.length, 1);
+  // A draft the person may not change is the route's not-found.
+  const hidden = tool.mapErrorFor({ verb: "impact" })(
+    new StoreError("not-found"),
+  );
+  assert.deepEqual([hidden.status, hidden.code], [404, "not-found"]);
+});
+
 test("DG-552: samples sets the set as the route does; a refusal is the route's", async () => {
   const { tool, calls } = await facadeOf();
   const answer = await run(tool, {
@@ -1200,6 +1234,7 @@ test("composition offers the facade with the design services; mcpAdapter fails c
   assert.equal(typeof composed.dependencies.design, "object");
   assert.ok(Object.isFrozen(composed.dependencies.design));
   assert.deepEqual(Object.keys(composed.dependencies.design).sort(), [
+    "draftImpact",
     "draftPreview",
     "exportBundle",
     "impact",
@@ -1250,6 +1285,8 @@ test("the contract lists the facade with its operations, actions and version", (
     "getFolderDesignSystem",
     "setFolderDesignSystem",
     "clearFolderDesignSystem",
+    // DG-608: impact with documentId.
+    "getDesignDraftImpact",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -1812,6 +1849,13 @@ test("read refuses another part, base without part, and base on every other verb
     (branch) => branch.if.properties.verb.const === "write",
   );
   assert.ok(!new RegExp(write.then.properties.documentId.pattern).test("base"));
+  // DG-608: impact's documentId is a draft, never base (reviewer F2).
+  const impact = tool.inputSchema.allOf.find(
+    (branch) => branch.if.properties.verb.const === "impact",
+  );
+  assert.ok(
+    !new RegExp(impact.then.properties.documentId.pattern).test("base"),
+  );
   const read = tool.inputSchema.allOf.find(
     (branch) => branch.if.properties.verb.const === "read",
   );
@@ -2384,4 +2428,510 @@ test("DG-611: without the publish or folder services the verbs are unavailable",
   ])
     await assert.rejects(run(bare, args), { code: "unavailable" }, args.verb);
   assert.equal(fakes.calls.length, 0);
+});
+
+// DG-608 C8: draft with colours sets a theme draft's colours by role, as the design system
+// page's editor does (one guarded splice per role, one revision). Checks run before anything is
+// written; K3 (lead call 2026-12-20, option c): an approved or archived draft is conflict, a
+// trashed one not-found, and a draft whose proposal is open still takes changes.
+const colourModule = () =>
+  import("../../server/managed/mcp/design-role-colours.mjs");
+const SUBMITTED = "f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0";
+const COLOUR_TEXT = `# The harbour theme: keep this comment.
+theme: harbour
+label: Harbour
+brand:
+  accent: "#0F62FE" # the harbour blue
+  ink:
+    light: "#111111"
+    dark: "#EEEEEE"
+artwork:
+  wave:
+    image: ${WAVE}
+    format: svg
+`;
+
+/**
+ * The facade over `adapters()` for draft with colours: `existing` answers the draft as one the
+ * person already had open, `draft` changes the draft document (lineage, publishedAs, deletedAt),
+ * `sourceKind` the kind of the publication's document, `liveRevision` the revision the design
+ * publishes now, `text` the draft's head text (null: unreadable).
+ */
+async function colourFacade({
+  existing = false,
+  draft = {},
+  sourceKind = "theme",
+  liveRevision = SUBMITTED,
+  createError,
+  text = COLOUR_TEXT,
+} = {}) {
+  const { designFacade } = await facadeModule();
+  const fakes = adapters({ text });
+  const { calls } = fakes;
+  const documents = {
+    ...DOCUMENTS,
+    [PUBLISHED]: { ...DOCUMENTS[PUBLISHED], kind: sourceKind },
+    [DRAFT]: {
+      ...DOCUMENTS[DRAFT],
+      lineage: {
+        sourceDocumentId: PUBLISHED,
+        sourcePublicationId: PUBLICATION,
+        sourceRevisionId: SUBMITTED,
+      },
+      publishedAs: null,
+      deletedAt: null,
+      ...draft,
+    },
+  };
+  fakes.reads.getDocument = async (input) => {
+    calls.push(["getDocument", input]);
+    const document = documents[input.documentId];
+    if (!document) throw new StoreError("not-found");
+    return { value: document, etag: ETAG };
+  };
+  fakes.copies.createDesignDraft = async (input) => {
+    calls.push(["createDesignDraft", input]);
+    if (createError) throw createError;
+    return {
+      value: {
+        documentId: DRAFT,
+        kind: "theme",
+        basePublicationId: PUBLICATION,
+      },
+      etag: ETAG,
+      ...(existing ? { existing: true } : {}),
+    };
+  };
+  fakes.proposals.getPublicationSnapshot = async (input) => {
+    calls.push(["getPublicationSnapshot", input]);
+    return { publication: { id: PUBLICATION, documentId: PUBLISHED } };
+  };
+  fakes.proposals.getPublishedDocument = async (input) => {
+    calls.push(["getPublishedDocument", input]);
+    return {
+      value: {
+        publication: { id: PUBLICATION, revisionId: liveRevision },
+        snapshot: { root: { yaml: PUBLISHED_TEXT } },
+      },
+    };
+  };
+  return { tool: designFacade({ ...fakes, maxBodyBytes: 1 }), calls };
+}
+const refusalOf = (tool, args) =>
+  run(tool, args).then(
+    () => assert.fail("expected a refusal"),
+    (error) => error,
+  );
+
+test("DG-608 C8: draft with colours saves every role into the new theme draft as one revision", async () => {
+  const { tool, calls } = await colourFacade();
+  const answer = await run(tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: {
+      "brand.accent": { light: "#ff6600", dark: "#FF6600" },
+      "slide.background": { dark: "oklch(0.2 0.02 250)" },
+      "brand.ink": { light: "#111" },
+    },
+  });
+  assert.deepEqual(names(calls), [
+    "getPublicationSnapshot",
+    "getDocument",
+    "createDesignDraft",
+    "getDocument",
+    "getPublishedDocument",
+    "getRevision",
+    "saveRevision",
+  ]);
+  // The service gets exactly the mode, never the colours.
+  assert.deepEqual(calls[2][1].input, { sourcePublicationId: PUBLICATION });
+  const save = calls[6][1];
+  assert.equal(save.documentId, DRAFT);
+  assert.equal(save.ifMatch, ETAG);
+  assert.equal(save.input.expectedRevisionId, HEAD);
+  assert.equal(save.input.schemaVersion, assetKind("theme").schemaVersion);
+  assert.match(save.input.summary, /brand\.accent, slide\.background \(dark\)/);
+  const saved = parse(save.input.yaml);
+  assert.equal(saved.brand.accent, "#FF6600");
+  assert.deepEqual(saved.slide.surface, { dark: "oklch(0.2 0.02 250)" });
+  // The same value as stored (#111 is #111111) writes nothing for that role.
+  assert.deepEqual(saved.brand.ink, { light: "#111111", dark: "#EEEEEE" });
+  assert.equal(saved.artwork.wave.image, WAVE);
+  // Comments stay as written.
+  assert.ok(
+    save.input.yaml.startsWith("# The harbour theme: keep this comment."),
+  );
+  assert.match(save.input.yaml, /# the harbour blue/);
+  assert.deepEqual(answer.changed, [
+    { role: "brand.accent", scheme: "both", was: "#0F62FE", now: "#FF6600" },
+    {
+      role: "slide.background",
+      scheme: "dark",
+      was: null,
+      now: "oklch(0.2 0.02 250)",
+    },
+  ]);
+  assert.equal(answer.documentId, DRAFT);
+  assert.equal(answer.basePublicationId, PUBLICATION);
+  assert.equal(answer.revision.id, NEW_REVISION);
+  assert.equal("yaml" in answer.revision, false);
+  assert.equal(answer.revisionId, NEW_REVISION);
+  assert.equal(answer.diagnosticCount, 0);
+});
+
+test("DG-608 C8: a new theme takes colours without expectedRevision; every value already set writes nothing", async () => {
+  const { tool, calls } = await colourFacade({ draft: { lineage: null } });
+  const answer = await run(tool, {
+    verb: "draft",
+    newTheme: { name: "harbour", label: "Harbour" },
+    colours: { "brand.accent": { light: "#0f62fe", dark: "#0F62FE" } },
+  });
+  assert.deepEqual(names(calls), [
+    "createDesignDraft",
+    "getDocument",
+    "getRevision",
+  ]);
+  assert.deepEqual(answer.changed, []);
+  assert.equal(answer.revision, null);
+  assert.equal(answer.revisionId, HEAD);
+});
+
+test("DG-608 C8: a draft already open needs its head as expectedRevision", async () => {
+  const missing = await colourFacade({ existing: true });
+  const refused = await refusalOf(missing.tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  });
+  assert.equal(refused.name, "ToolArgumentError");
+  assert.match(refused.issues[0], /^expectedRevision:/);
+  assert.equal(names(missing.calls).includes("saveRevision"), false);
+  assert.equal(names(missing.calls).includes("getRevision"), false);
+
+  const stale = await colourFacade({ existing: true });
+  const conflict = await refusalOf(stale.tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    expectedRevision: NEW_REVISION,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  });
+  assert.deepEqual([conflict.name, conflict.code], ["StoreError", "conflict"]);
+  assert.equal(names(stale.calls).includes("saveRevision"), false);
+  assert.equal(
+    stale.tool.mapErrorFor({ verb: "draft" })(conflict).code,
+    "conflict",
+  );
+
+  const current = await colourFacade({ existing: true });
+  const answer = await run(current.tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    expectedRevision: HEAD,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  });
+  assert.equal(answer.revision.id, NEW_REVISION);
+  assert.equal(names(current.calls).at(-1), "saveRevision");
+});
+
+test("DG-608 C8: colours are checked before anything is read or written", async () => {
+  const cases = [
+    [
+      "an unknown role names the nearest roles",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "brand.acent": { light: "#FFFFFF" } },
+      },
+      /^colours: "brand\.acent" is no colour role of a theme; nearest: brand\.accent/,
+    ],
+    [
+      "a value that is no colour",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "brand.accent": { light: "blue" } },
+      },
+      /^colours\.brand\.accent\.light: "blue" is no colour/,
+    ],
+    [
+      "a role with no colour of its own",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "document.page": { light: "#FFFFFF" } },
+      },
+      /^colours\.document\.page: document\.page has no colour of its own/,
+    ],
+    [
+      "the same role twice",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: {
+          "slide.surface": { light: "#FFFFFF" },
+          "slide.background": { dark: "#000000" },
+        },
+      },
+      /^colours\.slide\.background: slide\.background is the role slide\.surface already names/,
+    ],
+    [
+      "a key other than light and dark",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "brand.accent": { both: "#FFFFFF" } },
+      },
+      /^colours\.brand\.accent: light, dark or the two of them, nothing else/,
+    ],
+    [
+      "a package",
+      {
+        packageId: PUBLISHED,
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with packageId/,
+    ],
+    [
+      "a package draft",
+      {
+        newStoryDesign: { name: "a", label: "A" },
+        packageDraftId: DRAFT,
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with packageDraftId, newStoryDesign/,
+    ],
+    [
+      "a new package",
+      {
+        newPackage: { name: "a", label: "A" },
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with newPackage/,
+    ],
+    [
+      "a new document design",
+      {
+        newDocumentDesign: { name: "a", label: "A" },
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with newDocumentDesign/,
+    ],
+    [
+      "expectedRevision without colours",
+      { sourcePublicationId: PUBLICATION, expectedRevision: HEAD },
+      /^expectedRevision: only with colours/,
+    ],
+    [
+      "expectedRevision with a new theme",
+      {
+        newTheme: { name: "harbour", label: "Harbour" },
+        expectedRevision: HEAD,
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^expectedRevision: a new theme has no revision yet/,
+    ],
+  ];
+  for (const [label, args, issue] of cases) {
+    const { tool, calls } = await colourFacade();
+    const refused = await refusalOf(tool, { verb: "draft", ...args });
+    assert.equal(refused.name, "ToolArgumentError", label);
+    assert.match(refused.issues[0], issue, label);
+    assert.deepEqual(names(calls), [], label);
+  }
+});
+
+// 6a F2: once the call opened a new draft, "nothing was written" would be false: the refusal
+// names the draft that stays and its head, the one expectedRevision the next call needs.
+test("DG-608 C8: a new draft whose text cannot take the colours is named, not called unwritten", async () => {
+  const args = {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  };
+  for (const [label, text, why] of [
+    [
+      "unparsable",
+      "theme: harbour\nbrand: [\n",
+      /^colours: brand\.accent cannot be set in this draft's text/,
+    ],
+    ["unreadable", null, /^colours: the new draft's text could not be read/],
+  ]) {
+    const { tool, calls } = await colourFacade({ text });
+    const refused = await refusalOf(tool, args);
+    assert.equal(refused.name, "ToolArgumentError", label);
+    assert.match(refused.issues[0], why, label);
+    assert.match(
+      refused.issues[0],
+      new RegExp(
+        `Your new draft ${DRAFT} stays open at revision ${HEAD}; call draft again with expectedRevision ${HEAD}\\.$`,
+      ),
+      label,
+    );
+    assert.doesNotMatch(refused.issues[0], /[Nn]othing was written/, label);
+    assert.equal(names(calls).includes("createDesignDraft"), true, label);
+    assert.equal(names(calls).includes("saveRevision"), false, label);
+  }
+  // The same text in a draft already open writes nothing and says so.
+  const open = await colourFacade({
+    existing: true,
+    text: "theme: harbour\nbrand: [\n",
+  });
+  const refused = await refusalOf(open.tool, {
+    ...args,
+    expectedRevision: HEAD,
+  });
+  assert.match(refused.issues[0], /Nothing was written\.$/);
+});
+
+// 6a N1: the kind check reads the publication before the create's permission rule, so a person
+// who may not draft and names a story design's publication learns its kind (invalid-request), not
+// not-found. It says no more than the publication's own read already did: getPublicationSnapshot
+// and getDocument ran as that person and answered.
+test("DG-608 C8: a publication of another kind is refused before a draft opens", async () => {
+  const { tool, calls } = await colourFacade({ sourceKind: "story-template" });
+  const refused = await refusalOf(tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FFFFFF" } },
+  });
+  assert.equal(refused.name, "ToolArgumentError");
+  assert.match(
+    refused.issues[0],
+    /^sourcePublicationId: colours change a theme; this publication is a story-template/,
+  );
+  assert.deepEqual(names(calls), ["getPublicationSnapshot", "getDocument"]);
+});
+
+test("DG-608 C8: anyone who may not draft is not-found and nothing is written", async () => {
+  const { tool, calls } = await colourFacade({
+    createError: new StoreError("not-found"),
+  });
+  const refused = await refusalOf(tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FFFFFF" } },
+  });
+  assert.deepEqual([refused.name, refused.code], ["StoreError", "not-found"]);
+  assert.equal(names(calls).includes("saveRevision"), false);
+});
+
+// 6a F1: "approved" here is a draft whose head is what its design publishes now. An approval
+// through the merged or package-plan path publishes a new appended revision, and an older
+// submitted revision can be approved while the head moved on: neither is detected (known gaps,
+// DG-608 log), so the verb text promises only the first.
+// 6a N3: through the real create, a trashed member draft of a theme in a package is refused
+// first by createDesignDraft (template-version-refused); this fake answers the draft, so the
+// trashed case reaches colourDraft's not-found.
+test("DG-608 K3: approved or archived is conflict, trashed not-found, an open proposal's draft still takes colours", async () => {
+  const colours = { "brand.accent": { light: "#FF6600" } };
+  const args = {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    expectedRevision: HEAD,
+    colours,
+  };
+  const states = [
+    ["approved", { draft: { publishedAs: PUBLISHED } }, "conflict"],
+    ["archived", { liveRevision: HEAD }, "conflict"],
+    [
+      "trashed",
+      { draft: { deletedAt: "2026-12-20T10:00:00.000Z" } },
+      "not-found",
+    ],
+  ];
+  for (const [label, options, code] of states) {
+    const { tool, calls } = await colourFacade({ existing: true, ...options });
+    const refused = await refusalOf(tool, args);
+    assert.deepEqual([refused.name, refused.code], ["StoreError", code], label);
+    // The refusal comes before any splice: the draft's text is never read.
+    assert.equal(names(calls).includes("getRevision"), false, label);
+    assert.equal(names(calls).includes("saveRevision"), false, label);
+    assert.equal(
+      tool.mapErrorFor({ verb: "draft" })(refused).code,
+      code,
+      label,
+    );
+  }
+  // An open proposal pins the revision it submitted (SUBMITTED, not yet what the design
+  // publishes): the draft keeps moving.
+  const open = await colourFacade({ existing: true });
+  const answer = await run(open.tool, args);
+  assert.equal(answer.revision.id, NEW_REVISION);
+  assert.equal(names(open.calls).at(-1), "saveRevision");
+});
+
+test("DG-608 C8: the colour roles are the theme's stored colour roles and the editor's names", async () => {
+  const { THEME_COLOUR_ROLES, nearestRoles, applyColours, colourEdits } =
+    await colourModule();
+  for (const role of [
+    "brand.accent",
+    "slide.surface",
+    "slide.background",
+    "document.heading-2",
+    "diagram.zone-sources",
+    "illustration.ink-mark",
+  ])
+    assert.ok(THEME_COLOUR_ROLES.includes(role), role);
+  assert.equal(THEME_COLOUR_ROLES.includes("diagram.technical"), false);
+  assert.equal(THEME_COLOUR_ROLES.includes("fonts.display"), false);
+  assert.equal(nearestRoles("brand.acent").length, 3);
+  assert.equal(nearestRoles("brand.acent")[0], "brand.accent");
+  // Light and dark both differing: "both" reads no single was, and sets both entries of the pair.
+  const checked = colourEdits({
+    "brand.ink": { light: "#222222", dark: "#222222" },
+  });
+  assert.equal(checked.ok, true);
+  const applied = applyColours(COLOUR_TEXT, checked.edits);
+  assert.equal(applied.ok, true);
+  assert.deepEqual(applied.changed, [
+    { role: "brand.ink", scheme: "both", was: null, now: "#222222" },
+  ]);
+  assert.deepEqual(parse(applied.text).brand.ink, {
+    light: "#222222",
+    dark: "#222222",
+  });
+});
+
+test("DG-608 C8: the draft verb's schema takes colours and expectedRevision", async () => {
+  const { tool } = await facadeOf();
+  const schema = tool.inputSchema;
+  assert.equal(schema.properties.colours.type, "object");
+  assert.deepEqual(
+    Object.keys(schema.properties.colours.additionalProperties.properties),
+    ["light", "dark"],
+  );
+  assert.equal(
+    schema.properties.colours.additionalProperties.additionalProperties,
+    false,
+  );
+  assert.ok(schema.properties.expectedRevision);
+  const { validate } = compileInput(schema);
+  assert.equal(
+    validate({
+      verb: "draft",
+      sourcePublicationId: PUBLICATION,
+      colours: { "brand.accent": { light: "#0F62FE" } },
+    }),
+    true,
+  );
+  assert.equal(
+    validate({
+      verb: "draft",
+      sourcePublicationId: PUBLICATION,
+      colours: { "brand.accent": { light: "#0F62FE", ink: "#000000" } },
+    }),
+    false,
+  );
+});
+
+test("DG-608 C8: the saved text equals the editor's splice for the same edit", async () => {
+  const { applyColours, colourEdits } = await colourModule();
+  const { editThemeRole } = await import("../../src/design/theme-edit.mjs");
+  const cases = [
+    ["brand.accent", { light: "#FF6600", dark: "#FF6600" }, "both", "#FF6600"],
+    ["slide.background", { dark: "#101010" }, "dark", "#101010"],
+    ["brand.ink", { light: "#222222" }, "light", "#222222"],
+  ];
+  for (const [role, entry, scheme, value] of cases) {
+    const checked = colourEdits({ [role]: entry });
+    const applied = applyColours(COLOUR_TEXT, checked.edits);
+    const editor = editThemeRole(COLOUR_TEXT, COLOUR_TEXT, role, scheme, value);
+    assert.equal(editor.ok, true, role);
+    assert.equal(applied.text, editor.text, role);
+  }
 });

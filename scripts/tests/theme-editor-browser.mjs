@@ -598,11 +598,11 @@ async function newThemeChecks(page, browser, context, origin) {
   await setTheme(page, LIGHT_THEME);
   await openThemes(page, origin);
   check(
-    "New theme: the Themes page offers New theme beside New draft",
+    "New theme: the Themes page offers New design system, and no New draft (DG-608)",
     (await page.locator("[data-design-bar] [data-create-theme]").count()) ===
       1 &&
       (await page.locator("[data-design-bar] [data-create-draft]").count()) ===
-        1,
+        0,
   );
   await openNewTheme(page);
   check(

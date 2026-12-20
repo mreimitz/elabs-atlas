@@ -2280,3 +2280,58 @@ test("DG-581 B4: moving a page-3 zone to the closing band is a patch; a follower
   assert.equal(kept.zone.on, "every");
   assert.equal(kept.zone["start-page"], 3);
 });
+
+test("DG-608 C7: a draft's impact is what its proposal's report counts, before it is proposed", async (t) => {
+  const d = await designWorld(t);
+  const { w, dora, nick, rita } = d;
+  await d.theme();
+  const whitepaper = await d.whitepaper();
+  for (let i = 0; i < 2; i++) await d.publishedDoc(`Note ${i}`);
+  await d.publishedDoc("Pinned", "design-version: 1.0.0\n");
+  const impactOf = (who, documentId) =>
+    w.get(who, `/api/v1/design-drafts/${documentId}/impact`);
+
+  const draft = await d.draftOf(dora, whitepaper.publicationId);
+  await d.saveDraft(dora, draft.documentId, whitepaperText("1.1.0"));
+  const before = await impactOf(dora, draft.documentId);
+  assert.equal(before.status, 200, before.body);
+  const counts = validateManagedModel("DesignDraftImpact", before.json);
+  assert.deepEqual(counts, {
+    documentId: draft.documentId,
+    published: true,
+    valid: true,
+    follows: 2,
+    stays: 0,
+    pinned: 1,
+    complete: true,
+  });
+
+  // K1: the proposal's report counts the same documents.
+  const p = await d.submit(dora, whitepaper.id, draft.documentId);
+  const group = (await d.report(dora, p)).followers.documents;
+  assert.deepEqual(
+    [group.count, group.stays, group.pinned, group.complete],
+    [counts.follows, counts.stays, counts.pinned, counts.complete],
+  );
+
+  // Whoever may not save the draft learns nothing.
+  for (const who of [nick, rita])
+    assertError(await impactOf(who, draft.documentId), 404, "not-found");
+
+  // A theme nobody published yet moves nothing: the editor draws no line.
+  const started = await w.post(d.theo, "/api/v1/design-drafts", {
+    newTheme: { name: "harbour", label: "Harbour" },
+  });
+  assert.equal(started.status, 201, started.body);
+  const fresh = await impactOf(d.theo, started.json.documentId);
+  assert.equal(fresh.status, 200, fresh.body);
+  assert.deepEqual(fresh.json, {
+    documentId: started.json.documentId,
+    published: false,
+    valid: true,
+    follows: 0,
+    stays: 0,
+    pinned: 0,
+    complete: true,
+  });
+});

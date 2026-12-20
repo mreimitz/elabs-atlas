@@ -141,12 +141,14 @@ import {
   type ManagedRevision,
   type Page,
   parseDesignDraft,
+  parseDesignDraftImpact,
   parseDesignDraftPackage,
   parseDesignImpact,
   parseDesignDraftPreview,
   parseDesignPreview,
   parseDesignSamples,
   type DesignDraft,
+  type DesignDraftImpact,
   type DesignDraftPackage,
   type DesignImpact,
   type DesignDraftPreview,
@@ -2107,6 +2109,15 @@ export interface ManagedClient {
     documentId: string,
     signal?: AbortSignal,
   ): Promise<DesignDraftPreview>;
+  /**
+   * DG-608: `GET /api/v1/design-drafts/{documentId}/impact` (`getDesignDraftImpact`): how many
+   * documents publishing the caller's design draft would move, counted as its proposal's report
+   * counts them.
+   */
+  getDesignDraftImpact(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<DesignDraftImpact>;
   /**
    * DG-552: `PUT /api/v1/design-drafts/{documentId}/samples` (`setDesignSamples`): replaces the
    * documents, at most 12 and in order, that the draft's design is tried out on.
@@ -4371,6 +4382,12 @@ export function createManagedClient(
       get(
         `${V1}/design-drafts/${id(documentId)}/preview`,
         parseDesignDraftPreview,
+        signal,
+      ),
+    getDesignDraftImpact: async (documentId, signal) =>
+      get(
+        `${V1}/design-drafts/${id(documentId)}/impact`,
+        parseDesignDraftImpact,
         signal,
       ),
     setDesignSamples: async (documentId, documentIds) =>

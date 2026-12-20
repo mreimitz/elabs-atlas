@@ -7,7 +7,11 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import YAML from "yaml";
-import { packageImpactReport } from "../../server/managed/design-impact.mjs";
+import {
+  followerCounts,
+  impactReport,
+  packageImpactReport,
+} from "../../server/managed/design-impact.mjs";
 import { createDesignImpactServices } from "../../server/managed/design-impact-services.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import {
@@ -15,6 +19,7 @@ import {
   effectivePair,
   loadDesignEntries,
   resolvePublications,
+  subjectData,
 } from "../../server/managed/design-resolution.mjs";
 import {
   packageMembers,
@@ -1129,4 +1134,138 @@ test("the package of a draft: the saved texts, from the package draft and from a
   });
   writes.delete(deckDraft.id);
   await assert.rejects(read(deckDraft.id), { code: "not-found" });
+});
+
+// DG-608 (C7): what publishing a draft would move, counted before it is proposed. The counts are
+// the proposal's report's (package report for a draft in a package draft), drawn from the same
+// sample set; whoever may not save the draft gets not-found before anything is counted.
+test("the impact of a draft: the counts its proposal's report would give, nothing for whoever may not save it", async () => {
+  const { w, themePub, paper, pack } = migrated();
+  w.tx.designSamples = { list: async () => [] };
+  w.content("doc", docText, { title: "Report" });
+  w.content("doc", docText, { title: "Second" });
+  const member = w.draft(paper, paperAt("1.2.0", { label: "Paper" }));
+  const draft = {
+    id: randomUUID(),
+    kind: "design-package",
+    headRevisionId: w.save(at("1.0.1")),
+    lineage: { sourceDocumentId: pack.documentId },
+    deletedAt: null,
+  };
+  const paperDraft = {
+    id: member.memberDraftId,
+    kind: "document-design",
+    lineage: { sourceDocumentId: paper.documentId },
+  };
+  // Begun before its theme joined the package, so in no package draft; its text is no theme.
+  const broken = {
+    id: randomUUID(),
+    kind: "theme",
+    headRevisionId: w.save("colour: 1\n"),
+    lineage: { sourceDocumentId: themePub.documentId },
+  };
+  const free = { id: randomUUID(), kind: "theme", lineage: null };
+  // 6a: the editor's usual case, a published theme's next version in no package draft.
+  const loneText = themeAt("1.5.0", brand("#008A3F"));
+  const lone = {
+    id: randomUUID(),
+    kind: "theme",
+    headRevisionId: w.save(loneText),
+    lineage: { sourceDocumentId: themePub.documentId },
+  };
+  const documents = [draft, paperDraft, broken, free, lone];
+  const writes = new Set(documents.map((d) => d.id));
+  const services = servicesOver(w, pack, { documents, writes });
+  const actor = { id: randomUUID() };
+  const read = (documentId) => services.draftImpact({ actor, documentId });
+
+  const plan = await w.plan(pack, at("1.0.1"));
+  const report = await packageImpactReport(w.tx, {
+    documentId: pack.documentId,
+    manifest: plan.manifest,
+    current: plan.current.manifest,
+    proposed: plan.members
+      .filter((m) => m.change === "changed")
+      .map((m) => ({
+        kind: m.kind,
+        documentId: m.memberDocumentId,
+        manifest: m.manifest,
+      })),
+    check: plan.check,
+    readable: everyone,
+    tenantId: TENANT,
+    mayRead: everyone,
+  });
+  const expected = followerCounts(report.followers);
+  assert.equal(expected.follows, 2);
+
+  const answer = await read(draft.id);
+  validateManagedModel("DesignDraftImpact", answer);
+  assert.deepEqual(answer, {
+    documentId: draft.id,
+    published: true,
+    valid: true,
+    ...expected,
+  });
+  // A design's draft in the package draft counts what the package's proposal would move.
+  assert.deepEqual(await read(paperDraft.id), {
+    ...answer,
+    documentId: paperDraft.id,
+  });
+  // A design's draft outside every package draft counts what its own proposal would move.
+  const alone = followerCounts(
+    (
+      await impactReport(w.tx, {
+        kind: "theme",
+        documentId: themePub.documentId,
+        manifest: subjectData("theme", loneText),
+        readable: everyone,
+        tenantId: TENANT,
+        mayRead: everyone,
+      })
+    ).followers,
+  );
+  assert.ok(alone.follows > 0, JSON.stringify(alone));
+  const loneAnswer = await read(lone.id);
+  validateManagedModel("DesignDraftImpact", loneAnswer);
+  assert.deepEqual(loneAnswer, {
+    documentId: lone.id,
+    published: true,
+    valid: true,
+    ...alone,
+  });
+  assert.deepEqual(await read(broken.id), {
+    documentId: broken.id,
+    published: true,
+    valid: false,
+    follows: 0,
+    stays: 0,
+    pinned: 0,
+    complete: true,
+  });
+  // A design nobody published yet moves nothing: the editor draws no line.
+  assert.deepEqual(await read(free.id), {
+    documentId: free.id,
+    published: false,
+    valid: true,
+    follows: 0,
+    stays: 0,
+    pinned: 0,
+    complete: true,
+  });
+
+  // Whoever may not save the draft learns nothing, and nothing is counted for them.
+  let counted = 0;
+  const candidates = w.tx.designRecords.followerCandidates;
+  w.tx.designRecords.followerCandidates = async (query) => {
+    counted++;
+    return candidates(query);
+  };
+  writes.delete(draft.id);
+  writes.delete(paperDraft.id);
+  writes.delete(lone.id);
+  await assert.rejects(read(draft.id), { code: "not-found" });
+  await assert.rejects(read(paperDraft.id), { code: "not-found" });
+  await assert.rejects(read(lone.id), { code: "not-found" });
+  assert.equal(counted, 0);
 });

@@ -15,7 +15,7 @@ import {
   Loader2,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   Badge,
   Button,
@@ -400,8 +400,11 @@ export function importTargetFolder(
   return shown.permissions.edit ? shown.document.folderId : null;
 }
 
-/** The File menu's items for the managed document at `path` (nothing until it is loaded). */
-export function ManagedFileItems({ path }: { path: string }) {
+/**
+ * The File menu's entries for the managed document at `path`, gated as the menu gates them
+ * (nothing until it is loaded).
+ */
+function useManagedFileEntries(path: string) {
   const shown = useShownManagedDocument(path);
   const session = useManagedSession();
   const folders = useKnownFolders();
@@ -452,6 +455,23 @@ export function ManagedFileItems({ path }: { path: string }) {
     packaged ?? null,
     !phone,
   );
+  return { shown, entries };
+}
+
+export function ManagedFileItems({
+  path,
+  omit,
+}: {
+  path: string;
+  /** DG-608 (C3): entries the bar draws itself (one entry per action on a screen). */
+  omit?: readonly string[];
+}) {
+  const read = useManagedFileEntries(path);
+  if (!read) return null;
+  const { shown } = read;
+  const entries = omit
+    ? read.entries.filter((entry) => !omit.includes(entry.id))
+    : read.entries;
   const reason = shown.permissions.readOnlyReason;
   return (
     <>
@@ -491,6 +511,43 @@ export function ManagedFileItems({ path }: { path: string }) {
           </div>
         );
       })}
+    </>
+  );
+}
+
+/**
+ * DG-608 (C3): a theme draft's bar proposes it for review with the screen's one accent, running
+ * the File menu's own entry (a packaged draft opens its package draft, as the menu does), under
+ * the menu's name for it; the File menu then leaves that entry out (`ManagedFileItems` `omit`).
+ */
+export function DesignDraftProposeButton({ path }: { path: string }) {
+  const read = useManagedFileEntries(path);
+  const reasonId = useId();
+  const entry = read?.entries.find((one) => one.id === "submit");
+  if (!entry) return null;
+  const refused = entry.disabledReason;
+  // The refusal as the bar's Edit button gives its lock reason: on hover, and read out with it.
+  return (
+    <>
+      <Button
+        variant="default"
+        size="sm"
+        data-slot="design-draft-propose"
+        aria-disabled={refused ? true : undefined}
+        aria-describedby={refused ? reasonId : undefined}
+        title={refused}
+        className="aria-disabled:opacity-50"
+        onClick={(event) => {
+          if (!refused) entry.run(event.currentTarget);
+        }}
+      >
+        {entry.label}
+      </Button>
+      {refused ? (
+        <span id={reasonId} className="sr-only">
+          {refused}
+        </span>
+      ) : null}
     </>
   );
 }

@@ -7519,6 +7519,45 @@ export function parseDesignDraftPackage(
   };
 }
 
+/**
+ * DG-608: what publishing a design draft would move, counted as its proposal's impact report
+ * counts. `published` false: nobody published the design or package yet (every count 0). `valid`
+ * false: the saved text is no valid design (every count 0).
+ */
+export interface DesignDraftImpact {
+  documentId: string;
+  published: boolean;
+  valid: boolean;
+  follows: number;
+  stays: number;
+  pinned: number;
+  complete: boolean;
+}
+
+export function parseDesignDraftImpact(
+  value: unknown,
+  where = "DesignDraftImpact",
+): DesignDraftImpact {
+  const v = shape(value, where, [
+    "documentId",
+    "published",
+    "valid",
+    "follows",
+    "stays",
+    "pinned",
+    "complete",
+  ]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    published: boolean(v.published, `${where}.published`),
+    valid: boolean(v.valid, `${where}.valid`),
+    follows: count(v.follows, `${where}.follows`),
+    stays: count(v.stays, `${where}.stays`),
+    pinned: count(v.pinned, `${where}.pinned`),
+    complete: boolean(v.complete, `${where}.complete`),
+  };
+}
+
 export interface DesignImpactSide {
   version: string | null;
   /** The id of its look in `DesignImpact.looks`. */

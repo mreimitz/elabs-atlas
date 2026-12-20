@@ -17,6 +17,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 /** The most hashes one `known` call checks. */
 const MAX_KNOWN = 256;
+/** The most hashes one `facts` call reads (a system's artwork bound, DG-605). */
+export const MAX_FACTS = 600;
 
 const bad = () => {
   throw new StoreError("invalid-input");
@@ -142,6 +144,45 @@ export function themeArtworkRepositories(tx) {
           rows.map((row) => [
             row.hash,
             { mediaType: row.media_type, byteLength: Number(row.size) },
+          ]),
+        );
+      },
+      /**
+       * DG-605: what the Artwork page shows of the stored pictures `hashes`, read only, one
+       * statement: a Map of hash to `{ mediaType, uploadedBy: { id, name } | null, svg }`.
+       * `svg` is the bytes of an SVG of at most `svgBytes` bytes while the SVGs before it (in
+       * hash order) and it stay within `totalBytes`, else null; other pictures' bytes are never
+       * read. A frozen DG-178 picture is not here (its row names nobody).
+       */
+      async facts({ tenantId, hashes, svgBytes, totalBytes }) {
+        uuid(tenantId);
+        if (!Array.isArray(hashes) || hashes.length > MAX_FACTS) bad();
+        if (
+          !Number.isSafeInteger(svgBytes) ||
+          svgBytes < 0 ||
+          !Number.isSafeInteger(totalBytes) ||
+          totalBytes < 0
+        )
+          bad();
+        const wanted = [...new Set(hashes.map(hash))];
+        if (!wanted.length) return new Map();
+        const rows = (
+          await tx.query(
+            "SELECT x.hash, x.media_type, x.uploaded_by, x.display_name, CASE WHEN x.small AND x.running <= $4 THEN a.image_bytes END AS svg FROM (SELECT t.content_hash AS hash, t.media_type, t.uploaded_by, s.display_name, t.media_type = 'image/svg+xml' AND octet_length(t.image_bytes) <= $3 AS small, sum(CASE WHEN t.media_type = 'image/svg+xml' AND octet_length(t.image_bytes) <= $3 THEN octet_length(t.image_bytes) ELSE 0 END) OVER (ORDER BY t.content_hash) AS running FROM theme_artwork t LEFT JOIN subjects s ON s.id = t.uploaded_by WHERE t.tenant_id = $1 AND t.content_hash = ANY($2::text[])) x JOIN theme_artwork a ON a.tenant_id = $1 AND a.content_hash = x.hash",
+            [tenantId, wanted, svgBytes, totalBytes],
+          )
+        ).rows;
+        return new Map(
+          rows.map((row) => [
+            row.hash,
+            {
+              mediaType: row.media_type,
+              uploadedBy:
+                row.uploaded_by && typeof row.display_name === "string"
+                  ? { id: row.uploaded_by, name: row.display_name }
+                  : null,
+              svg: row.svg ? new Uint8Array(row.svg) : null,
+            },
           ]),
         );
       },

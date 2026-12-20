@@ -8,6 +8,10 @@ import YAML from "yaml";
 import { createHostedCatalogServices } from "../../server/managed/catalog-services.mjs";
 import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
 import { foldDesignArtwork } from "../../server/managed/design-fold.mjs";
+import {
+  MAX_COLOUR_READ_BYTES,
+  MAX_COLOUR_SVG_BYTES,
+} from "../../server/managed/design-system-artwork-logos.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
@@ -480,6 +484,68 @@ test("another tenant's pictures are invisible: not read, not counted at a save, 
     rows.rows.map((row) => row.tenant_id),
     [otherTenant, tenantId],
   );
+});
+
+// DG-605: the facts a design system's Artwork part is measured from (`themeArtwork.facts`, read
+// by `measurePieces`): per stored picture its type, its uploader as the author, and the bytes of
+// an SVG small enough to read its colours. Only ever the tenant's own rows.
+test("DG-605: artwork facts name the uploader, read only a small SVG's bytes and never another tenant's", async (t) => {
+  const w = await artworkWorld(t);
+  const otherTenant = randomUUID();
+  // Over the 64 KiB colour limit, within the store's SVG limit: stored, its colours unread.
+  const LARGE = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg"><!--${"x".repeat(MAX_COLOUR_SVG_BYTES)}--><rect width="1" height="1" fill="#abcdef"/></svg>`,
+  );
+  assert.ok(LARGE.length > MAX_COLOUR_SVG_BYTES);
+  const OTHER = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><circle r="2" fill="#654321"/></svg>',
+  );
+  for (const bytes of [SVG, LARGE])
+    await w.store.transaction((tx) =>
+      tx.themeArtwork.put({
+        tenantId,
+        mediaType: "image/svg+xml",
+        bytes,
+        actorId: w.theo.actor.id,
+        requestId: "dg-605-facts",
+      }),
+    );
+  await w.store.transaction((tx) =>
+    tx.themeArtwork.put({
+      tenantId: otherTenant,
+      mediaType: "image/svg+xml",
+      bytes: OTHER,
+      actorId: w.theo.actor.id,
+      requestId: "other-tenant",
+    }),
+  );
+  const hashes = [sha(SVG), sha(LARGE), sha(OTHER)];
+  const factsOf = (tenant) =>
+    w.store.transaction((tx) =>
+      tx.themeArtwork.facts({
+        tenantId: tenant,
+        hashes,
+        svgBytes: MAX_COLOUR_SVG_BYTES,
+        totalBytes: MAX_COLOUR_READ_BYTES,
+      }),
+    );
+  // Tenant A asks for all three hashes and is answered its own two.
+  const facts = await factsOf(tenantId);
+  assert.deepEqual(
+    [...facts.keys()].sort(),
+    [sha(SVG), sha(LARGE)].sort(),
+    "another tenant's picture is never a fact here",
+  );
+  const small = facts.get(sha(SVG));
+  assert.equal(small.mediaType, "image/svg+xml");
+  assert.deepEqual(small.uploadedBy, { id: w.theo.actor.id, name: "Theo" });
+  assert.equal(Buffer.from(small.svg).toString(), SVG.toString());
+  const large = facts.get(sha(LARGE));
+  assert.equal(large.mediaType, "image/svg+xml");
+  assert.deepEqual(large.uploadedBy, { id: w.theo.actor.id, name: "Theo" });
+  assert.equal(large.svg, null, "an SVG over 64 KiB is not read for colours");
+  // Tenant B, asked the same hashes, is answered only its own picture.
+  assert.deepEqual([...(await factsOf(otherTenant)).keys()], [sha(OTHER)]);
 });
 
 test("a private draft naming an unknown picture saves invalid and is never published", async (t) => {

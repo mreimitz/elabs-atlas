@@ -7,6 +7,12 @@ import type {
   ContrastMeasure,
   TypePart,
 } from "../design/system-colours-type-model";
+import type {
+  ArtworkPart,
+  ArtworkPiece,
+  LogoVariant,
+  LogosPart,
+} from "../design/system-artwork-logos-model";
 /**
  * Strict response guards for the managed API (schema/managed-api.v1.json).
  *
@@ -2316,12 +2322,10 @@ export interface DesignSystem extends DesignSystemSummary {
   colours: ColoursPart;
   /** DG-604: the Type part. */
   type: TypePart;
-  logos: {
-    id: string;
-    ground: "light" | "dark" | "any";
-    label: string;
-    url: string;
-  }[];
+  /** DG-605: the Artwork part (`design-system-artwork-logos.mjs`). */
+  artwork: ArtworkPart;
+  /** DG-605: the Logos part. */
+  logos: LogosPart;
   contrast: {
     role: string;
     on: string;
@@ -2603,6 +2607,187 @@ export function parseTypePart(value: unknown, where: string): TypePart {
   };
 }
 
+// ── DG-605: the Artwork and Logos parts ─────────────────────────────────────────────────
+
+const ARTWORK_KINDS = [
+  "logo",
+  "icon",
+  "element",
+  "background",
+  "photo",
+] as const;
+const ARTWORK_FORMATS = ["svg", "png", "jpeg", "webp"] as const;
+const SWATCH = /^#[0-9a-f]{6}$/;
+const USAGE_ASSET_KINDS = ["document", "document-design"] as const;
+
+const artworkText = (value: unknown, where: string, max: number) =>
+  string(value, where, { min: 1, max });
+const artworkUrl = (value: unknown, where: string) =>
+  string(value, where, { min: 1, max: 512 });
+const artworkFormat = (value: unknown, where: string) =>
+  nullable(value, where, (f, fw) => oneOf(f, fw, ARTWORK_FORMATS));
+
+function artworkDownload(value: unknown, where: string) {
+  const d = shape(value, where, ["url", "filename"]);
+  return {
+    url: artworkUrl(d.url, `${where}.url`),
+    filename: artworkText(d.filename, `${where}.filename`, 80),
+  };
+}
+
+function parseArtworkPiece(value: unknown, where: string): ArtworkPiece {
+  const p = shape(value, where, [
+    "id",
+    "label",
+    "kind",
+    "format",
+    "description",
+    "anchor",
+    "colours",
+    "grounds",
+    "usage",
+    "author",
+    "download",
+  ]);
+  const anchor = shape(p.anchor, `${where}.anchor`, ["position", "bleed"]);
+  const grounds = shape(p.grounds, `${where}.grounds`, ["light", "dark"]);
+  const ground = (g: unknown, gw: string) => {
+    const one = shape(g, gw, ["url", "shown"]);
+    return {
+      url: artworkUrl(one.url, `${gw}.url`),
+      shown: boolean(one.shown, `${gw}.shown`),
+    };
+  };
+  return {
+    id: artworkText(p.id, `${where}.id`, 64),
+    label: artworkText(p.label, `${where}.label`, 80),
+    kind: oneOf(p.kind, `${where}.kind`, ARTWORK_KINDS),
+    format: artworkFormat(p.format, `${where}.format`),
+    description: nullable(p.description, `${where}.description`, (d, dw) =>
+      artworkText(d, dw, 280),
+    ),
+    anchor: {
+      position: nullable(anchor.position, `${where}.anchor.position`, (a, aw) =>
+        artworkText(a, aw, 64),
+      ),
+      bleed: boolean(anchor.bleed, `${where}.anchor.bleed`),
+    },
+    // DG-605: null where the server could not measure it (the page hides that row).
+    colours: nullable(p.colours, `${where}.colours`, (c, cw) => {
+      const colours = shape(c, cw, ["followsTheme", "swatches"]);
+      return {
+        followsTheme: boolean(colours.followsTheme, `${cw}.followsTheme`),
+        swatches: array(colours.swatches, `${cw}.swatches`, 8, (h, hw) =>
+          string(h, hw, { min: 7, max: 7, pattern: SWATCH }),
+        ),
+      };
+    }),
+    grounds: {
+      light: ground(grounds.light, `${where}.grounds.light`),
+      dark: ground(grounds.dark, `${where}.grounds.dark`),
+    },
+    usage: nullable(p.usage, `${where}.usage`, (u, uw) => {
+      const usage = shape(u, uw, ["count", "assets"]);
+      return {
+        count: count(usage.count, `${uw}.count`),
+        assets: array(usage.assets, `${uw}.assets`, 5, (a, aw) => {
+          const asset = shape(a, aw, ["id", "kind", "title"]);
+          return {
+            id: uuid(asset.id, `${aw}.id`),
+            kind: oneOf(asset.kind, `${aw}.kind`, USAGE_ASSET_KINDS),
+            title: artworkText(asset.title, `${aw}.title`, 120),
+          };
+        }),
+      };
+    }),
+    author: nullable(p.author, `${where}.author`, (a, aw) => {
+      const one = shape(a, aw, ["id", "name"]);
+      return {
+        id: artworkText(one.id, `${aw}.id`, 256),
+        name: artworkText(one.name, `${aw}.name`, 80),
+      };
+    }),
+    download: artworkDownload(p.download, `${where}.download`),
+  };
+}
+
+export function parseArtworkPart(value: unknown, where: string): ArtworkPart {
+  const v = shape(value, where, ["total", "kinds"]);
+  return {
+    total: integer(v.total, `${where}.total`, 0, 600),
+    kinds: array(v.kinds, `${where}.kinds`, ARTWORK_KINDS.length, (x, w) => {
+      const k = shape(x, w, ["kind", "label", "count", "pieces"]);
+      return {
+        kind: oneOf(k.kind, `${w}.kind`, ARTWORK_KINDS),
+        label: artworkText(k.label, `${w}.label`, 64),
+        count: integer(k.count, `${w}.count`, 1, 600),
+        pieces: array(k.pieces, `${w}.pieces`, 600, parseArtworkPiece),
+      };
+    }),
+  };
+}
+
+function parseLogoVariant(value: unknown, where: string): LogoVariant {
+  const l = shape(value, where, [
+    "id",
+    "label",
+    "ground",
+    "role",
+    "format",
+    "url",
+    "download",
+  ]);
+  return {
+    id: artworkText(l.id, `${where}.id`, 64),
+    label: artworkText(l.label, `${where}.label`, 80),
+    ground: oneOf(l.ground, `${where}.ground`, ["light", "dark", "any"]),
+    role: nullable(l.role, `${where}.role`, (r, rw) =>
+      oneOf(r, rw, ["primary", "inverse"] as const),
+    ),
+    format: artworkFormat(l.format, `${where}.format`),
+    url: artworkUrl(l.url, `${where}.url`),
+    download: artworkDownload(l.download, `${where}.download`),
+  };
+}
+
+export function parseLogosPart(value: unknown, where: string): LogosPart {
+  const v = shape(value, where, [
+    "light",
+    "dark",
+    "others",
+    "clearSpace",
+    "sizes",
+    "minWidth",
+  ]);
+  const clear = shape(v.clearSpace, `${where}.clearSpace`, [
+    "ratio",
+    "of",
+    "text",
+  ]);
+  const ratio = clear.ratio;
+  if (typeof ratio !== "number" || !(ratio > 0) || ratio > 2)
+    fail(`${where}.clearSpace.ratio`);
+  return {
+    light: nullable(v.light, `${where}.light`, parseLogoVariant),
+    dark: nullable(v.dark, `${where}.dark`, parseLogoVariant),
+    others: array(v.others, `${where}.others`, 20, parseLogoVariant),
+    clearSpace: {
+      ratio,
+      of: oneOf(clear.of, `${where}.clearSpace.of`, ["height"] as const),
+      text: artworkText(clear.text, `${where}.clearSpace.text`, 256),
+    },
+    sizes: array(v.sizes, `${where}.sizes`, 8, (x, w) => {
+      const size = shape(x, w, ["id", "label", "width"]);
+      return {
+        id: artworkText(size.id, `${w}.id`, 32),
+        label: artworkText(size.label, `${w}.label`, 32),
+        width: integer(size.width, `${w}.width`, 1, 4000),
+      };
+    }),
+    minWidth: integer(v.minWidth, `${where}.minWidth`, 1, 4000),
+  };
+}
+
 function parseSystemSummaryFields(
   v: Obj,
   where: string,
@@ -2717,6 +2902,7 @@ export function parseDesignSystem(
     "members",
     "colours",
     "type",
+    "artwork",
     "logos",
     "contrast",
     "health",
@@ -2760,15 +2946,8 @@ export function parseDesignSystem(
     }),
     colours: parseColoursPart(v.colours, `${where}.colours`),
     type: parseTypePart(v.type, `${where}.type`),
-    logos: array(v.logos, `${where}.logos`, 100, (x, w) => {
-      const l = shape(x, w, ["id", "ground", "label", "url"]);
-      return {
-        id: systemText(l.id, `${w}.id`),
-        ground: oneOf(l.ground, `${w}.ground`, ["light", "dark", "any"]),
-        label: systemText(l.label, `${w}.label`),
-        url: string(l.url, `${w}.url`, { max: 2000 }),
-      };
-    }),
+    artwork: parseArtworkPart(v.artwork, `${where}.artwork`),
+    logos: parseLogosPart(v.logos, `${where}.logos`),
     contrast: array(v.contrast, `${where}.contrast`, 500, (x, w) => {
       const c = shape(x, w, [
         "role",

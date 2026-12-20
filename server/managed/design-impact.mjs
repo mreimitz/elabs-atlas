@@ -12,6 +12,7 @@ import {
 import { packageMembers } from "./design-packages.mjs";
 import { versionStep } from "./story-templates.mjs";
 import { StoreError, isRefusal } from "./store-errors.mjs";
+import { decorationSlugs } from "./design-system-artwork-logos.mjs";
 
 /**
  * DG-326 (RS-27 concept §4.2, §6): who follows a design, and what a new version does to them.
@@ -89,6 +90,8 @@ export function followOutcome(chain, { kind, name, version }) {
 /**
  * Parsed data of revisions already read, by revision id (immutable): the second report of a
  * proposal reads no text. A diagram keeps only the fields the resolver and the group read.
+ * DG-605: each entry is `{ data, artRefs }`, `artRefs` the artwork slugs a document's text
+ * places (`decorationSlugs`; empty for other kinds), so the Artwork page counts usage from it.
  */
 const DATA_CACHE_ENTRIES = 5000;
 const dataCache = new Map();
@@ -111,7 +114,8 @@ function remember(revisionId, value) {
 
 /**
  * The documents of the stored kinds `kinds` (`FOLLOWER_KINDS` of a design's kind), each with
- * what the resolver reads of them: `{ subjects, truncated }`, `truncated` the stored kinds that
+ * what the resolver reads of them (DG-605: and `artRefs`, the artwork slugs a document places):
+ * `{ subjects, truncated }`, `truncated` the stored kinds that
  * had more than the bound. The documents `chosen` names are in it however many are newer.
  */
 export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
@@ -133,10 +137,11 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
       slice.map((row) => row.revisionId),
     );
     for (const row of slice)
-      remember(
-        row.revisionId,
-        lean(row.kind, subjectData(row.kind, texts.get(row.revisionId))),
-      );
+      remember(row.revisionId, {
+        data: lean(row.kind, subjectData(row.kind, texts.get(row.revisionId))),
+        artRefs:
+          row.kind === "doc" ? decorationSlugs(texts.get(row.revisionId)) : [],
+      });
   }
   const published = rows.flatMap((row) =>
     row.publicationId ? [row.publicationId] : [],
@@ -145,10 +150,12 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
   return {
     truncated,
     subjects: rows.map((row) => {
-      const data = cached(row.revisionId) ?? null;
+      const entry = cached(row.revisionId);
+      const data = entry?.data ?? null;
       return {
         ...row,
         data,
+        artRefs: entry?.artRefs ?? [],
         group: groupOf(row.kind, data),
         records: records.get(row.publicationId) ?? null,
       };

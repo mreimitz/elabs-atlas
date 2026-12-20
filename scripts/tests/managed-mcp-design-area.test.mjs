@@ -195,6 +195,15 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         version: "1.2.0",
         colours: { families: [], pairs: {}, base: null },
         type: { families: [], surfaces: ["slides"], scale: [] },
+        artwork: { total: 0, kinds: [] },
+        logos: {
+          light: null,
+          dark: null,
+          others: [],
+          clearSpace: { ratio: 0.5, of: "height", text: "Half its height" },
+          sizes: [],
+          minWidth: 80,
+        },
         health: [],
       })),
     },
@@ -1716,10 +1725,10 @@ test("read refuses another part, base without part, and base on every other verb
     (error) =>
       error.name === "ToolArgumentError" &&
       error.issues.some((d) =>
-        /supported values are overview, colours, type/.test(d),
+        /supported values are overview, colours, type, artwork, logos/.test(d),
       ),
   );
-  for (const part of ["colours", "type"])
+  for (const part of ["colours", "type", "artwork", "logos"])
     await assert.rejects(
       run(tool, { verb: "read", part }),
       (error) =>
@@ -1775,20 +1784,122 @@ test("read part colours and part type give that part of the design system, throu
   assert.ok(!names(calls).includes("getDocument"));
 });
 
-// DG-604: every design system read (overview, colours or type) matches the tool's declared
-// output schema, which a client may check structuredContent against (the parts are objects,
-// and a single-part answer is its own branch).
-test("every design system read, whole and each part, matches the declared output schema", async () => {
-  const { tool } = await facadeOf();
+// DG-605: read part artwork or logos answers that one part of the same design system read,
+// and every design system read (overview or a part) matches the tool's declared output
+// schema, which a client may check structuredContent against (the parts are objects).
+test("read part artwork and part logos give that part of the design system, and every system read matches the output schema", async () => {
+  const { tool, calls } = await facadeOf();
   const output = compileInput(tool.outputSchema).validate;
+  const artwork = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "artwork",
+  });
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: PUBLISHED },
+  ]);
+  assert.equal(artwork.id, PUBLISHED);
+  assert.equal(artwork.label, "Harbour");
+  assert.equal(artwork.version, "1.2.0");
+  assert.deepEqual(artwork.artwork, { total: 0, kinds: [] });
+  assert.equal(artwork.logos, undefined, "only the part asked for");
+  assert.equal(artwork.health, undefined);
+  const logos = await run(tool, {
+    verb: "read",
+    documentId: "base",
+    part: "logos",
+  });
+  assert.equal(logos.id, "base");
+  assert.equal(logos.logos.light, null);
+  assert.equal(logos.logos.minWidth, 80);
+  assert.equal(logos.artwork, undefined);
+  assert.ok(!names(calls).includes("getDocument"));
   for (const documentId of [PUBLISHED, "base"])
-    for (const part of ["overview", "colours", "type"]) {
+    for (const part of ["overview", "colours", "type", "artwork", "logos"]) {
       const result = await run(tool, { verb: "read", documentId, part });
       assert.ok(
         output({ ...result, verb: "read" }),
         `${documentId} part ${part} matches the declared output schema`,
       );
     }
+});
+
+test("read part artwork passes usage, author and colours through, null where not measured, and matches the output schema (DG-605)", async () => {
+  const piece = (id, extra) => ({
+    id,
+    label: id,
+    kind: "element",
+    format: "svg",
+    description: null,
+    anchor: { position: null, bleed: false },
+    grounds: {
+      light: { url: "/a", shown: true },
+      dark: { url: "/a", shown: true },
+    },
+    download: { url: "/a", filename: `${id}.svg` },
+    ...extra,
+  });
+  const measured = piece("arcs", {
+    colours: { followsTheme: false, swatches: ["#1a6baa"] },
+    usage: {
+      count: 7,
+      assets: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          kind: "document",
+          title: "Report",
+        },
+      ],
+    },
+    author: { id: "u1", name: "Luca" },
+  });
+  const unmeasured = piece("lines", {
+    colours: null,
+    usage: null,
+    author: null,
+  });
+  const { tool } = await facadeOf({
+    answers: {
+      designSystem: {
+        id: PUBLISHED,
+        name: "harbour",
+        label: "Harbour",
+        version: "1.2.0",
+        artwork: {
+          total: 2,
+          kinds: [
+            {
+              kind: "element",
+              label: "Elements",
+              count: 2,
+              pieces: [measured, unmeasured],
+            },
+          ],
+        },
+      },
+    },
+  });
+  const output = compileInput(tool.outputSchema).validate;
+  const result = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "artwork",
+  });
+  const [arcs, lines] = result.artwork.kinds[0].pieces;
+  assert.deepEqual(arcs.usage, measured.usage);
+  assert.deepEqual(arcs.author, measured.author);
+  assert.deepEqual(arcs.colours, measured.colours);
+  assert.equal(lines.usage, null, "unmeasured usage is null, never zero");
+  assert.equal(lines.author, null);
+  assert.equal(lines.colours, null);
+  assert.ok(output({ ...result, verb: "read" }), "matches the output schema");
+  // The schema refuses a usage list longer than the five the server names.
+  const tooMany = structuredClone(result);
+  tooMany.artwork.kinds[0].pieces[0].usage.assets = Array(6).fill(
+    measured.usage.assets[0],
+  );
+  assert.equal(output({ ...tooMany, verb: "read" }), false);
 });
 
 test("read part overview maps an unreadable design system to not-found", async () => {

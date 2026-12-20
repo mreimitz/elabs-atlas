@@ -10,8 +10,8 @@ import {
   countUses,
   healthItems,
   hexOf,
-  logoRows,
   MAX_USAGE_CHECKS,
+  measurePieces,
   memberLabel,
   membersInOrder,
   roleGroup,
@@ -22,6 +22,10 @@ import {
   usageSummary,
   visibleSystems,
 } from "../../server/managed/design-systems.mjs";
+import {
+  artworkPart,
+  logosPart,
+} from "../../server/managed/design-system-artwork-logos.mjs";
 import { CONTRAST_PAIRS } from "../../src/spec/colour-contrast.mjs";
 import { mergeThemeLayers } from "../../src/spec/theme-resolution.mjs";
 
@@ -123,20 +127,15 @@ test("type and logos: embedded weights, light and dark grounds, artwork urls", (
     },
     { role: "body", family: "system-ui", weights: [], embedded: false },
   ]);
-  assert.deepEqual(logoRows(effective), [
-    {
-      id: "mark",
-      ground: "light",
-      label: "Harbour mark",
-      url: `/api/v1/theme-artwork?image=${IMAGE}`,
-    },
-    {
-      id: "badge",
-      ground: "dark",
-      label: "Badge",
-      url: `/api/v1/theme-artwork?image=${IMAGE}`,
-    },
-  ]);
+  // DG-605: the Logos part; a primary without a tone of its own is the light ground's logo.
+  const logos = logosPart(effective);
+  assert.deepEqual(
+    [logos.light, logos.dark].map((v) => v && [v.id, v.ground, v.label, v.url]),
+    [
+      ["mark", "light", "Harbour mark", `/api/v1/theme-artwork?image=${IMAGE}`],
+      ["badge", "dark", "Badge", `/api/v1/theme-artwork?image=${IMAGE}`],
+    ],
+  );
   const board = boardOf(effective);
   assert.equal(board.font, "Harbour Sans");
   assert.equal(board.counts.artwork, 3);
@@ -191,7 +190,11 @@ test("health: ok items and warnings with their actions; base offers no upload or
   const type = [
     { role: "heading", family: "Harbour Sans", weights: [], embedded: false },
   ];
-  const logos = [{ id: "mark", ground: "light", label: "Mark", url: "/x" }];
+  // DG-605: Health reads the Logos part's slots (a primary logo, light only).
+  const logos = logosPart({
+    logos: { primary: "mark" },
+    artwork: { mark: { image: IMAGE, kind: "logo" } },
+  });
   const usage = {
     ...usageSummary([{ version: "1.0.0", kind: "story" }], "2.0.0"),
     complete: true,
@@ -216,7 +219,7 @@ test("health: ok items and warnings with their actions; base offers no upload or
   const base = healthItems({
     contrast: contrast.slice(1),
     type: [],
-    logos: [],
+    logos: logosPart({}),
     usage: { ...usageSummary([], "1.0.0"), complete: false },
     builtIn: true,
   });
@@ -337,7 +340,7 @@ const partialHealth = (uses) =>
   healthItems({
     contrast: [],
     type: [],
-    logos: [],
+    logos: logosPart({}),
     usage: {
       ...usageSummary(uses.of("pkg"), "1.0.0"),
       complete: uses.complete,
@@ -497,6 +500,73 @@ test("usage that runs out of read budget is partial and says so", async () => {
     }),
     { code: "unavailable" },
   );
+});
+
+// DG-605 review: a document the person may not read never names itself in an artwork piece's
+// usage, even though its text places the piece (`artRefs`).
+test("artwork usage leaves out a document refused by readsContent, in count and titles", async () => {
+  const doc = (n, title, artRefs) => ({
+    documentId: `00000000-0000-4000-8000-00000000000${n}`,
+    kind: "doc",
+    group: "documents",
+    title,
+    artRefs,
+  });
+  const hidden = doc(2, "Hidden plan", ["arcs", "mark"]);
+  const uses = await countUses({
+    designs: {
+      packages: [
+        {
+          documentId: "pkg",
+          publicationId: "pkg-1",
+          version: "1.0.0",
+          members: [],
+        },
+      ],
+    },
+    loaded: null,
+    content: {
+      truncated: new Set(),
+      subjects: [
+        doc(1, "Annual report", ["arcs"]),
+        hidden,
+        doc(3, "Cover letter", ["arcs"]),
+      ],
+    },
+    wanted: new Set(["pkg"]),
+    readsContent: async (subject) => subject !== hidden,
+    resolve: async () => ({ package: { publicationId: "pkg-1" } }),
+  });
+  assert.equal(uses.complete, true);
+  assert.equal(uses.of("pkg").length, 2);
+  const effective = {
+    artwork: {
+      arcs: { image: IMAGE, format: "svg", kind: "element" },
+      mark: { image: `sha256:${"b".repeat(64)}`, format: "svg", kind: "logo" },
+    },
+  };
+  const measured = await measurePieces(
+    { themeArtwork: { facts: async () => new Map() } },
+    {
+      tenantId: "t1",
+      effective,
+      placed: uses.piecesOf("pkg"),
+      complete: uses.complete,
+      designs: [],
+    },
+  );
+  const pieces = new Map(
+    artworkPart(effective, measured)
+      .kinds.flatMap((group) => group.pieces)
+      .map((piece) => [piece.id, piece]),
+  );
+  assert.equal(pieces.get("arcs").usage.count, 2);
+  assert.deepEqual(
+    pieces.get("arcs").usage.assets.map((asset) => asset.title),
+    ["Annual report", "Cover letter"],
+  );
+  assert.equal(pieces.get("mark").usage.count, 0);
+  assert.deepEqual(pieces.get("mark").usage.assets, []);
 });
 
 test("board: every swatch is #rrggbb; Base's variable alias is left out, not passed through", () => {
@@ -722,7 +792,30 @@ test("DG-604: the detail with its Colours and Type parts matches the API contrac
     ]),
     usage,
   );
-  for (const detail of [base, house])
+  // DG-605: a system with artwork and logos, so the parts are checked with content in them.
+  const pictured = systemDetail(
+    packageSystem(),
+    {
+      ...mergeThemeLayers([]),
+      logos: { primary: "mark" },
+      artwork: {
+        mark: { image: IMAGE, kind: "logo", format: "svg", tone: "any" },
+        wave: {
+          image: IMAGE,
+          kind: "background",
+          format: "png",
+          anchor: "top-right",
+          bleed: true,
+          tone: "light",
+          description: "Waves",
+        },
+      },
+    },
+    usage,
+  );
+  assert.equal(pictured.artwork.total, 2);
+  assert.equal(pictured.logos.dark?.id, "mark");
+  for (const detail of [base, house, pictured])
     assert.ok(validate(detail), JSON.stringify(validate.errors?.slice(0, 3)));
   // The new shape itself: a contract without the parts, or a read without them, fails here.
   const parts = contract.components.schemas.DesignSystem.properties;
@@ -730,12 +823,27 @@ test("DG-604: the detail with its Colours and Type parts matches the API contrac
   assert.equal(parts.colours.properties?.families?.type, "array");
   assert.equal(parts.type?.type, "object");
   assert.equal(parts.type.properties?.scale?.type, "array");
+  // DG-605: the Artwork and Logos parts.
+  assert.equal(parts.artwork?.type, "object");
+  assert.equal(parts.artwork.properties?.kinds?.type, "array");
+  assert.equal(parts.logos?.type, "object");
+  assert.deepEqual(parts.logos.required, [
+    "light",
+    "dark",
+    "others",
+    "clearSpace",
+    "sizes",
+    "minWidth",
+  ]);
   for (const detail of [base, house]) {
     assert.ok(Array.isArray(detail.colours?.families), "colours.families");
     assert.ok(detail.colours.families.length > 0, "colours has families");
     assert.ok(Array.isArray(detail.colours.pairs.inks), "the pairs matrix");
     assert.ok(Array.isArray(detail.type?.families), "type.families");
     assert.ok(Array.isArray(detail.type.scale), "type.scale");
+    assert.ok(Array.isArray(detail.artwork?.kinds), "artwork.kinds");
+    assert.ok(Array.isArray(detail.logos?.others), "logos.others");
+    assert.ok(Array.isArray(detail.logos.sizes), "logos.sizes");
   }
   // Base has no story design, so only the house system's scale carries the slide rows.
   for (const surface of ["documents", "diagrams"])

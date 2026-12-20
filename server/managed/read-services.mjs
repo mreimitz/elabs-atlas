@@ -2118,7 +2118,13 @@ export function createManagedReadServices(config) {
             : requireUuid(input.system);
         const [found] = await designSystemsOf(tx, actor, now, only);
         if (!found) throw new ManagedReadError("not-found");
-        return systemDetail(found.system, found.effective, found.usage);
+        // DG-605: the artwork's usage, authors and colours, measured on this one-system read.
+        return systemDetail(
+          found.system,
+          found.effective,
+          found.usage,
+          found.pieces,
+        );
       });
     },
     /**

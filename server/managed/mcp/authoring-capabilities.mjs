@@ -105,7 +105,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.28.0: DG-604 (design read parts colours and type: a design system's Colours and Type parts).
 // 5.29.0: DG-626 (an insertSectionInstance source may say its kind, section, scene or route; story verb write fills it from a readable link of another story, so the preview names a scene or route of another story).
 // 5.30.0: DG-585 (people verb table: the people a person cell can name, searchTablePeople).
-export const MCP_CONTRACT_VERSION = "5.30.0";
+// 5.31.0: DG-605 (design read parts artwork and logos; artwork carries usage, author and colours).
+export const MCP_CONTRACT_VERSION = "5.31.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

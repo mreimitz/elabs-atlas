@@ -4786,16 +4786,20 @@ async function handoverWalk(origin, { bea, dana, alex, chris, settings }) {
  * DG-222): Design › Artwork shows every one of them (the Catalog no longer mirrors them, owner
  * decision 2026-11-19).
  */
-const DESIGN_PIECES = Object.keys(parseYaml(releaseDesignText())).length;
+const DESIGN_SLUGS = Object.keys(parseYaml(releaseDesignText()));
 /**
- * How many design pieces the server lists now (DG-178: an administrator adds and retires pieces,
- * so the release's count holds only on a fresh database); the release's count when it cannot answer.
+ * The slugs of the design pieces the server lists now (`design/<slug>`; DG-178: an administrator
+ * adds and retires pieces, so the release's list holds only on a fresh database); the release's
+ * slugs when it cannot answer. DG-605: slugs, not a count, so the Artwork page's Catalog group can
+ * leave out the pieces the system's theme already shows.
  */
-async function liveDesignPieces(page) {
+async function liveDesignSlugs(page) {
   const listed = await apiAgain(page, "GET", "/api/catalog/all");
   return listed.status === 200 && Array.isArray(listed.body?.design?.entries)
-    ? listed.body.design.entries.length
-    : DESIGN_PIECES;
+    ? listed.body.design.entries.map((entry) =>
+        String(entry.name ?? "").replace(/^design\//, ""),
+      )
+    : DESIGN_SLUGS;
 }
 const IMPORT_FIXTURE = resolve(
   root,
@@ -39608,23 +39612,54 @@ async function whitepaperWalk(origin, { admin, adminName }) {
   });
 
   // d. Design › Artwork: every piece drawn (artwork lives only in Design, owner decision
-  // 2026-11-19; documents place a piece through the Insert menu).
-  const designPieces = await liveDesignPieces(admin);
-  await admin.goto(`${origin}/#m/design/artwork`, {
+  // 2026-11-19; documents place a piece through the Insert menu). DG-605 (lead decision
+  // 2026-12-19, option C): a design system's Artwork page lists the catalog's design pieces as its
+  // Catalog group, so the built-in system's page must show exactly those pieces, each drawn. A
+  // piece whose slug the system's theme already lists shows once, in the theme's group (lead
+  // decision 2026-12-19): the expected count is the live Design pieces minus those slugs, read from
+  // the system's Artwork part the page draws.
+  const designSlugs = await liveDesignSlugs(admin);
+  const baseSystem = await apiAgain(
+    admin,
+    "GET",
+    "/api/v1/design-systems/base",
+  );
+  record(
+    `${who}: the built-in system's Artwork part reads (200)`,
+    baseSystem.status === 200 && Array.isArray(baseSystem.body?.artwork?.kinds),
+    `${baseSystem.status} ${baseSystem.body?.code ?? ""}`,
+  );
+  const themeSlugs = new Set(
+    (baseSystem.body?.artwork?.kinds ?? []).flatMap((group) =>
+      group.pieces.map((piece) => piece.id),
+    ),
+  );
+  const designPieces = designSlugs.filter(
+    (slug) => !themeSlugs.has(slug),
+  ).length;
+  await admin.goto(`${origin}/#m/design/base/artwork`, {
     waitUntil: "domcontentloaded",
   });
   await admin
-    .locator("[data-design-hosted][data-design-ready]")
+    .locator(
+      '[data-system="base"][data-system-view="artwork"][data-system-ready]',
+    )
     .waitFor({ timeout: 60000 });
-  const artworkCards = admin.locator("li[data-artwork]");
+  const catalogCards = admin.locator(
+    '[data-artwork-kind="catalog"] [data-artwork-card]',
+  );
   await verify(
-    `${who}: Design › Artwork shows all ${designPieces} pieces`,
-    () => expect(artworkCards).toHaveCount(designPieces, { timeout: 60000 }),
+    `${who}: the Artwork page's Catalog group shows the ${designPieces} Design pieces the system's theme does not already show`,
+    () => expect(catalogCards).toHaveCount(designPieces, { timeout: 60000 }),
   );
   const drawn = await admin.evaluate(async () => {
     const images = Array.from(
-      document.querySelectorAll("li[data-artwork] img"),
+      document.querySelectorAll(
+        '[data-artwork-kind="catalog"] [data-artwork-card] img',
+      ),
     );
+    // The cards load lazily; every picture is asked for, so one below the fold counts too.
+    for (const image of images) image.loading = "eager";
     await Promise.all(
       images.map((image) =>
         image.complete
@@ -39641,7 +39676,7 @@ async function whitepaperWalk(origin, { admin, adminName }) {
     };
   });
   record(
-    `${who}: every Design piece's picture loads on Design › Artwork`,
+    `${who}: every Design piece's picture loads in the Artwork page's Catalog group`,
     drawn.images === designPieces && drawn.drawn === designPieces,
     JSON.stringify(drawn),
   );
@@ -116015,12 +116050,17 @@ async function designAreaWalk(
   // version, and its colours, slides and documents pages list its designs, each exactly its
   // members of that kind (they were a group on the Themes list).
   const packages = designArea?.packages ?? [];
-  const packageGroups = (page, name, { edits = true } = {}) =>
-    verify(
+  // Each check reads the packages again: the Artwork "+" check below publishes the corporate
+  // package's next versions, so the list read here is not what a later reader sees.
+  const packageGroups = async (page, name, { edits = true } = {}) => {
+    const current =
+      (await api(admin, "GET", "/api/v1/design-area?limit=50")).body
+        ?.packages ?? [];
+    return verify(
       `designAreaWalk: ${name} sees every theme package as a design system, its version and its designs on its pages`,
       async () => {
-        expect(packages.map((pack) => pack.name)).toContain("corporate");
-        for (const pack of packages)
+        expect(current.map((pack) => pack.name)).toContain("corporate");
+        for (const pack of current)
           await systemShows(page, origin, pack.name, {
             version: pack.version,
             designs: edits
@@ -116032,10 +116072,379 @@ async function designAreaWalk(
             edits,
           });
       },
-      JSON.stringify(packages.map((pack) => `${pack.name} ${pack.version}`)),
+      JSON.stringify(current.map((pack) => `${pack.name} ${pack.version}`)),
     );
+  };
   await packageGroups(admin, "the administrator");
   await shot(admin, "design-area-theme-packages");
+
+  // DG-605: the corporate system's Artwork and Logos pages and its overview Logos block draw
+  // exactly the system's Artwork and Logos parts, as GET /api/v1/design-systems/{id} gives them.
+  const corporatePack = packages.find((pack) => pack.name === "corporate");
+  await verify(
+    "designAreaWalk: the Artwork page lists every piece of the system's Artwork part, and a card opens its detail",
+    async () => {
+      expect(corporatePack).toBeTruthy();
+      await admin.goto(`${origin}/#m/design/${corporatePack.documentId}`);
+      await ready(admin);
+      const part = await admin.evaluate(async (id) => {
+        const response = await fetch(`/api/v1/design-systems/${id}`, {
+          cache: "no-store",
+        });
+        return response.ok ? (await response.json()).artwork : null;
+      }, corporatePack.documentId);
+      expect(part).toBeTruthy();
+      await admin.goto(
+        `${origin}/#m/design/${corporatePack.documentId}/artwork`,
+      );
+      await ready(admin);
+      const view = admin.locator(
+        `[data-system="${corporatePack.documentId}"][data-system-view="artwork"][data-system-ready]`,
+      );
+      await expect(view).toBeVisible({ timeout: 30000 });
+      const shownPieces = part.kinds.reduce(
+        (sum, group) => sum + group.pieces.length,
+        0,
+      );
+      // The catalog's own design pieces are one more group (option C); the whitepaper step
+      // counts those, this check the system's part.
+      const own = view.locator(
+        '[data-artwork-kind]:not([data-artwork-kind="catalog"])',
+      );
+      await expect(own.locator("[data-artwork-card]")).toHaveCount(
+        shownPieces,
+        { timeout: 15000 },
+      );
+      await expect(own).toHaveCount(part.kinds.length);
+      // Usage the server could not measure is null and shows no line: never "Not used yet".
+      for (const piece of part.kinds.flatMap((group) => group.pieces))
+        if (piece.usage === null)
+          await expect(
+            view.locator(`[data-artwork-card="${piece.id}"]`),
+          ).not.toContainText("Not used yet");
+      // The drawer always opens: the first card on the page, which is the theme's first piece,
+      // or, where the theme shows none (the seeded corporate theme lists no artwork), the
+      // Catalog group's first card (the release's design pieces, `catalog/design.yaml`).
+      const card = view.locator("[data-artwork-card]").first();
+      await expect(card, "a card to open").toBeVisible({ timeout: 15000 });
+      const cardId = await card.getAttribute("data-artwork-card");
+      const themePiece = shownPieces > 0;
+      if (themePiece) expect(cardId).toBe(part.kinds[0].pieces[0].id);
+      else expect(cardId).toMatch(/^catalog:/);
+      await card.click();
+      await expect(
+        admin.locator(`[data-artwork-detail="${cardId}"]`),
+      ).toBeVisible({ timeout: 15000 });
+      await expect(
+        admin.getByRole("link", { name: "Download", exact: true }),
+      ).toBeVisible();
+      // Copy reference writes `::decoration{ref="design/<slug>"}`, which only a theme piece has.
+      const copy = admin.locator("[data-artwork-copy]");
+      await expect(copy).toHaveCount(themePiece ? 1 : 0);
+      if (themePiece) await expect(copy).toBeVisible();
+      await admin.keyboard.press("Escape");
+      await expect(admin.locator("[data-artwork-detail]")).toHaveCount(0, {
+        timeout: 15000,
+      });
+      await expect(card).toHaveAttribute("aria-pressed", "false");
+    },
+  );
+  await shot(admin, "design-system-artwork");
+  await verify(
+    "designAreaWalk: the Logos page and the overview Logos block show the system's light and dark logo, and Health names each missing one",
+    async () => {
+      expect(corporatePack).toBeTruthy();
+      const detail = await admin.evaluate(async (id) => {
+        const response = await fetch(`/api/v1/design-systems/${id}`, {
+          cache: "no-store",
+        });
+        return response.ok ? await response.json() : null;
+      }, corporatePack.documentId);
+      expect(detail?.logos).toBeTruthy();
+      await admin.goto(`${origin}/#m/design/${corporatePack.documentId}/logos`);
+      await ready(admin);
+      const view = admin.locator(
+        `[data-system="${corporatePack.documentId}"][data-system-view="logos"][data-system-ready]`,
+      );
+      await expect(view).toBeVisible({ timeout: 30000 });
+      for (const ground of ["light", "dark"]) {
+        const variant = detail.logos[ground];
+        const slot = view.locator(`[data-logo-variant="${ground}"]`);
+        await expect(slot).toHaveCount(1);
+        await expect(slot.locator(`[data-ground="${ground}"] img`)).toHaveCount(
+          variant ? 1 : 0,
+        );
+        if (variant)
+          await expect(
+            slot.locator(`[data-ground="${ground}"] img`),
+          ).toHaveAttribute("src", variant.url);
+      }
+      await admin.goto(`${origin}/#m/design/${corporatePack.documentId}`);
+      await ready(admin);
+      const overview = admin.locator(
+        `[data-system="${corporatePack.documentId}"][data-system-view="overview"][data-system-ready]`,
+      );
+      await expect(overview).toBeVisible({ timeout: 30000 });
+      const block = overview.locator('[data-block="Logos"]');
+      await expect(block).toHaveCount(1);
+      await expect(
+        block.locator(`a[href$="/${corporatePack.documentId}/logos"]`),
+      ).toHaveCount(1);
+      const anyLogo = detail.logos.light || detail.logos.dark;
+      for (const ground of ["light", "dark"])
+        await expect(
+          block.locator(`[data-ground="${ground}"] img`),
+        ).toHaveCount(anyLogo && detail.logos[ground] ? 1 : 0);
+      // Health always lists one item per ground (`logoVariantHealthItems`): ok when the Logos
+      // part's slot holds a logo, warning exactly when it is empty. The overview's Health list
+      // draws that state as `data-status`.
+      for (const ground of ["light", "dark"]) {
+        const missing = detail.logos[ground] === null;
+        const item = detail.health.find((row) => row.id === `logo-${ground}`);
+        expect(
+          item?.status === "warning",
+          `Health warns about the ${ground} logo exactly when it is missing`,
+        ).toBe(missing);
+        await expect(
+          overview.locator(`[data-health-item="logo-${ground}"]`),
+        ).toHaveCount(1);
+        await expect(
+          overview.locator(
+            `[data-health-item="logo-${ground}"][data-status="warning"]`,
+          ),
+        ).toHaveCount(missing ? 1 : 0);
+      }
+    },
+  );
+  await shot(admin, "design-system-logos");
+  // DG-605 (lead decision 2026-12-19, option A): the Logos page's upload adds the picture to the
+  // administrator's draft of the system's theme: the draft's text then names it as the dark logo.
+  // The drafts it opens are discarded right after, so later steps see the published theme.
+  let logoDrafts = null;
+  await verify(
+    "designAreaWalk: uploading a dark logo on the Logos page adds it to the person's theme draft and its dark slot",
+    async () => {
+      expect(corporatePack).toBeTruthy();
+      const detail = await api(
+        admin,
+        "GET",
+        `/api/v1/design-systems/${corporatePack.documentId}`,
+      );
+      const theme = detail.body?.members?.find(
+        (member) => member.kind === "theme",
+      );
+      expect(theme?.publicationId, "the system's theme").toBeTruthy();
+      await admin.goto(`${origin}/#m/design/${corporatePack.documentId}/logos`);
+      await ready(admin);
+      const view = admin.locator(
+        `[data-system="${corporatePack.documentId}"][data-system-view="logos"][data-system-ready]`,
+      );
+      await expect(view).toBeVisible({ timeout: 30000 });
+      // POST /api/v1/design-drafts answers the administrator's open draft when there is one (and
+      // 201 either way), so the documents they own now tell a draft this step opens from one an
+      // earlier step left open (GET /api/v1/documents?view=mine: every private document the
+      // caller authored, where design drafts live).
+      const mine = await allItems(admin, "/api/v1/documents?view=mine");
+      expect(mine.status, "the administrator's own documents").toBe(200);
+      const ownedBefore = new Set(mine.items.map((item) => item.id));
+      const before = await api(admin, "POST", "/api/v1/design-drafts", {
+        sourcePublicationId: theme.publicationId,
+      });
+      expect([200, 201]).toContain(before.status);
+      // The draft's own document, the one the page's upload writes (`DesignDraft.id`).
+      const draftId = before.body?.id;
+      // The theme's draft first, then the package draft it sits in: a draft's read goes through
+      // its package (the order the package step's cleanup deletes in).
+      const drafts = [draftId, before.body?.packageDraftId].filter(
+        (id, at, all) => Boolean(id) && all.indexOf(id) === at,
+      );
+      expect(drafts.length, "the upload step's draft").toBeGreaterThan(0);
+      logoDrafts = {
+        ids: drafts,
+        reopened: drafts.filter((id) => ownedBefore.has(id)),
+      };
+      const slotBefore = parseYaml((await headOf(admin, draftId)).yaml ?? "")
+        ?.logos?.inverse;
+      await view.locator('[data-logo-upload="dark"]').setInputFiles({
+        name: "walk-logo-dark.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 10"><rect width="40" height="10" fill="#ffffff"/></svg>',
+        ),
+      });
+      await expect(
+        admin.getByText("Added to your draft", { exact: true }),
+      ).toBeVisible({ timeout: 30000 });
+      const after = parseYaml((await headOf(admin, draftId)).yaml ?? "");
+      const slug = after?.logos?.inverse;
+      expect(slug, "the dark slot names the new piece").toBeTruthy();
+      expect(slug).not.toBe(slotBefore);
+      expect(after.artwork?.[slug]?.kind).toBe("logo");
+      expect(after.artwork?.[slug]?.image).toMatch(/^sha256:[0-9a-f]{64}$/);
+    },
+  );
+  // The theme editor's drafts are documents: discarding one moves it to the Trash under its
+  // If-Match (DELETE /api/v1/documents/{id}, softDeleteDocument), as the package step's cleanup does.
+  await verify(
+    "designAreaWalk: the logo upload's theme draft and its package draft are discarded (204 each) when the upload step opened them",
+    async () => {
+      expect(logoDrafts?.ids?.length, "the upload step's draft").toBeTruthy();
+      // A draft an earlier step left open was answered again, not opened: it and the drafts it
+      // holds are that step's work, so nothing is discarded (the theme draft sits in its package
+      // draft, whose text names it, so discarding only the new one would leave the package draft
+      // naming a document in the Trash). The uploaded logo stays in that draft, unpublished.
+      if (logoDrafts.reopened.length > 0) return;
+      const results = [];
+      for (const id of logoDrafts.ids) {
+        const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+        const removed = await api(
+          admin,
+          "DELETE",
+          `/api/v1/documents/${id}`,
+          undefined,
+          { "If-Match": current.etag ?? "" },
+        );
+        results.push(`${current.status}/${removed.status}`);
+      }
+      expect(results).toEqual(logoDrafts.ids.map(() => "200/204"));
+    },
+  );
+
+  // DG-605 (review should-fix): a theme piece's drawer. The seeded corporate theme lists no
+  // artwork, so the Artwork page's "+" adds one to the administrator's theme draft, the draft is
+  // published (proposed and approved by its author), and the page then shows the piece with what
+  // the server measured: its colours (the picture's two fills), who added it, its usage when
+  // measured, and Copy reference. Find and the ground switch are checked on the same card. The
+  // shipped theme text is published again afterwards, in the package's next version.
+  await verify(
+    'designAreaWalk: an Artwork page "+" piece, once its draft is published, opens a drawer with its colours, who added it and Copy reference; Find and the ground switch act on its card',
+    async () => {
+      expect(corporatePack).toBeTruthy();
+      const id = corporatePack.documentId;
+      const read = async () =>
+        (await apiAgain(admin, "GET", `/api/v1/design-systems/${id}`)).body;
+      const themeOf = (body) =>
+        body?.members?.find((member) => member.kind === "theme");
+      const piecesOf = (body) =>
+        (body?.artwork?.kinds ?? []).flatMap((group) => group.pieces);
+      const before = await read();
+      const shipped = themeOf(before);
+      expect(shipped?.publicationId, "the system's theme").toBeTruthy();
+      const known = new Set(piecesOf(before).map((piece) => piece.id));
+      // The page reads its system when it opens. A second open of the address it already shows
+      // is a move inside the open page (`goto` answers null) and reads nothing, so after the
+      // publish the page is loaded again, as a person coming back from the draft gets a fresh read.
+      const open = async () => {
+        if (!(await admin.goto(`${origin}/#m/design/${id}/artwork`)))
+          await admin.reload();
+        await ready(admin);
+        const view = admin.locator(
+          `[data-system="${id}"][data-system-view="artwork"][data-system-ready]`,
+        );
+        await expect(view).toBeVisible({ timeout: 30000 });
+        return view;
+      };
+      let view = await open();
+      await view.locator("[data-artwork-upload]").setInputFiles({
+        name: "walk drawer piece.svg",
+        mimeType: "image/svg+xml",
+        buffer: Buffer.from(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 20"><rect width="60" height="20" fill="#1a2b3c"/><circle cx="30" cy="10" r="6" fill="#c0ffee"/></svg>',
+        ),
+      });
+      await expect(
+        admin.getByText("Added to your draft", { exact: true }),
+      ).toBeVisible({ timeout: 30000 });
+      // POST /api/v1/design-drafts answers the open draft the upload wrote.
+      const draft = await api(admin, "POST", "/api/v1/design-drafts", {
+        sourcePublicationId: shipped.publicationId,
+      });
+      expect([200, 201]).toContain(draft.status);
+      expect(draft.body?.packageDraftId, "the package draft").toBeTruthy();
+      try {
+        const published = await publishPackageDraft(
+          admin,
+          draft.body.packageDraftId,
+          "A theme piece for the Artwork drawer (DG-605 walk)",
+        );
+        expect([200, 201], outcome(published)).toContain(published.status);
+        const after = await read();
+        const added = piecesOf(after).filter((piece) => !known.has(piece.id));
+        expect(added.length, "one new theme piece").toBe(1);
+        const [piece] = added;
+        expect(
+          piece.colours?.swatches?.map((hex) => hex.toLowerCase()),
+        ).toEqual(expect.arrayContaining(["#1a2b3c", "#c0ffee"]));
+        expect(piece.author?.name, "who added it").toBeTruthy();
+        view = await open();
+        const card = view.locator(`[data-artwork-card="${piece.id}"]`);
+        await expect(card).toBeVisible({ timeout: 15000 });
+        // Find narrows the page to the piece; the ground switch redraws its card on dark.
+        await view
+          .getByRole("searchbox", { name: "Find artwork" })
+          .fill(piece.label);
+        await expect(card).toBeVisible();
+        await expect(
+          view.locator(
+            '[data-artwork-card]:not([data-artwork-card^="catalog:"])',
+          ),
+        ).toHaveCount(1);
+        const ground = view.locator("[data-ground-switch]");
+        await expect(ground).toHaveAttribute("aria-pressed", "false");
+        await ground.click();
+        await expect(ground).toHaveAttribute("aria-pressed", "true");
+        await expect(card.locator('[data-ground="dark"]')).toHaveCount(1);
+        await ground.click();
+        await expect(card.locator('[data-ground="light"]')).toHaveCount(1);
+        await card.click();
+        const detail = admin.locator(`[data-artwork-detail="${piece.id}"]`);
+        await expect(detail).toBeVisible({ timeout: 15000 });
+        await expect(detail).toContainText("Colours");
+        // One swatch per colour the server measured, named by its value.
+        for (const hex of piece.colours.swatches)
+          await expect(
+            detail.getByRole("img", { name: hex, exact: true }),
+          ).toHaveCount(1);
+        await expect(detail).toContainText("Added by");
+        await expect(detail).toContainText(piece.author.name);
+        if (piece.usage === null)
+          await expect(detail.locator("[data-artwork-usage]")).toHaveCount(0);
+        else await expect(detail).toContainText("Used by");
+        await expect(admin.locator("[data-artwork-copy]")).toBeVisible();
+        await admin.keyboard.press("Escape");
+        await shot(admin, "design-system-artwork-theme-piece");
+      } finally {
+        // Publish the shipped theme text again, in the package's next version.
+        const now = themeOf(await read());
+        if (now?.publicationId && now.publicationId !== shipped.publicationId) {
+          const restore = await api(admin, "POST", "/api/v1/design-drafts", {
+            sourcePublicationId: shipped.publicationId,
+          });
+          const restoreId = restore.body?.id;
+          if (restoreId && restore.body?.packageDraftId) {
+            await saveChanged(
+              admin,
+              restoreId,
+              (text) =>
+                text.replace(/^version: .*$/m, `version: ${now.version}`),
+              "The shipped corporate theme (DG-605 walk)",
+            );
+            const back = await publishPackageDraft(
+              admin,
+              restore.body.packageDraftId,
+              "Restore the shipped corporate theme (DG-605 walk)",
+            );
+            check(
+              "Cleanup: designAreaWalk: the corporate theme lists its shipped artwork again",
+              (back.status === 200 || back.status === 201) &&
+                piecesOf(await read()).every((piece) => known.has(piece.id)),
+              outcome(back),
+            );
+          }
+        }
+      }
+    },
+  );
 
   // DG-604: the corporate system's Colours page carries the server's contrast chips and its light
   // pairs matrix; its Type page the scale for slides, documents and diagrams; its overview the

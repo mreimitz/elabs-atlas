@@ -13,6 +13,12 @@ import type {
   ColoursPart,
   TypePart,
 } from "./system-colours-type-model";
+import type {
+  ArtworkPart,
+  ArtworkPiece,
+  LogoVariant,
+  LogosPart,
+} from "./system-artwork-logos-model";
 
 export const FIXTURE_CORPORATE_ID = "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a";
 const ANNA = {
@@ -304,6 +310,144 @@ const TYPE: TypePart = {
   ],
 };
 
+/** DG-605: one fixture picture per piece, addressed as the theme artwork read addresses it. */
+const picture = (c: string) =>
+  `/api/v1/theme-artwork?image=sha256:${c.repeat(64)}`;
+
+const piece = (
+  id: string,
+  label: string,
+  kind: ArtworkPiece["kind"],
+  c: string,
+  extra: Partial<ArtworkPiece> = {},
+): ArtworkPiece => ({
+  id,
+  label,
+  kind,
+  format: "svg",
+  description: null,
+  anchor: { position: null, bleed: false },
+  colours: { followsTheme: true, swatches: [] },
+  grounds: {
+    light: { url: picture(c), shown: true },
+    dark: { url: picture(c), shown: true },
+  },
+  usage: { count: 0, assets: [] },
+  author: null,
+  download: { url: picture(c), filename: `${id}.svg` },
+  ...extra,
+});
+
+const ARTWORK: ArtworkPart = {
+  total: 4,
+  kinds: [
+    {
+      kind: "logo",
+      label: "Logos",
+      count: 2,
+      pieces: [
+        piece("logo-dark", "Northwind on dark", "logo", "b", {
+          colours: { followsTheme: false, swatches: ["#ffffff"] },
+          grounds: {
+            light: { url: picture("b"), shown: false },
+            dark: { url: picture("b"), shown: true },
+          },
+        }),
+        piece("logo-light", "Northwind", "logo", "a", {
+          colours: { followsTheme: false, swatches: ["#1a6baa", "#1f2328"] },
+          grounds: {
+            light: { url: picture("a"), shown: true },
+            dark: { url: picture("a"), shown: false },
+          },
+          usage: {
+            count: 38,
+            assets: [
+              {
+                id: "00000000-0000-4000-8000-000000000a01",
+                kind: "document",
+                title: "Annual report",
+              },
+              {
+                id: "00000000-0000-4000-8000-000000000a02",
+                kind: "document-design",
+                title: "Report cover",
+              },
+            ],
+          },
+          author: { id: ANNA.id, name: ANNA.displayName },
+        }),
+      ],
+    },
+    {
+      kind: "element",
+      label: "Elements",
+      count: 2,
+      pieces: [
+        piece("arcs", "Arcs", "element", "c", {
+          description: "Two arcs in the corner of a cover.",
+          anchor: { position: "Top right", bleed: true },
+          usage: {
+            count: 12,
+            assets: [
+              {
+                id: "00000000-0000-4000-8000-000000000a03",
+                kind: "document",
+                title: "Field notes",
+              },
+            ],
+          },
+          author: { id: LUCA.id, name: LUCA.displayName },
+        }),
+        piece("data-lines", "Data lines", "element", "d", {
+          colours: null,
+          usage: null,
+          grounds: {
+            light: { url: picture("d"), shown: false },
+            dark: { url: picture("d"), shown: true },
+          },
+        }),
+      ],
+    },
+  ],
+};
+
+const variant = (
+  id: string,
+  label: string,
+  ground: LogoVariant["ground"],
+  role: LogoVariant["role"],
+  c: string,
+): LogoVariant => ({
+  id,
+  label,
+  ground,
+  role,
+  format: "svg",
+  url: picture(c),
+  download: { url: picture(c), filename: `${id}.svg` },
+});
+
+const LOGO_RULES: Pick<LogosPart, "clearSpace" | "sizes" | "minWidth"> = {
+  clearSpace: {
+    ratio: 0.5,
+    of: "height",
+    text: "Keep half the logo's height free on every side.",
+  },
+  sizes: [
+    { id: "small", label: "Small", width: 96 },
+    { id: "medium", label: "Medium", width: 160 },
+    { id: "large", label: "Large", width: 240 },
+  ],
+  minWidth: 64,
+};
+
+const LOGOS: LogosPart = {
+  light: variant("logo-light", "Northwind", "light", "primary", "a"),
+  dark: variant("logo-dark", "Northwind on dark", "dark", "inverse", "b"),
+  others: [],
+  ...LOGO_RULES,
+};
+
 export const FIXTURE_CORPORATE: DesignSystem = {
   id: FIXTURE_CORPORATE_ID,
   name: "corporate",
@@ -357,20 +501,8 @@ export const FIXTURE_CORPORATE: DesignSystem = {
   ],
   colours: COLOURS,
   type: TYPE,
-  logos: [
-    {
-      id: "logo-light",
-      ground: "light",
-      label: "Northwind",
-      url: `/api/v1/design-systems/${FIXTURE_CORPORATE_ID}/logos/logo-light`,
-    },
-    {
-      id: "logo-dark",
-      ground: "dark",
-      label: "Northwind",
-      url: `/api/v1/design-systems/${FIXTURE_CORPORATE_ID}/logos/logo-dark`,
-    },
-  ],
+  artwork: ARTWORK,
+  logos: LOGOS,
   contrast: [
     {
       role: "diagram.hero",
@@ -466,7 +598,8 @@ export const FIXTURE_BASE: DesignSystem = {
     surfaces: ["slides", "documents", "diagrams"],
     scale: [],
   },
-  logos: [],
+  artwork: { total: 0, kinds: [] },
+  logos: { light: null, dark: null, others: [], ...LOGO_RULES },
   contrast: [],
   health: [],
   usage: { total: 4, byVersion: [], byKind: [{ kind: "diagram", count: 4 }] },
@@ -477,6 +610,7 @@ const summary = ({
   members: _members,
   colours: _colours,
   type: _type,
+  artwork: _artwork,
   logos: _logos,
   contrast: _contrast,
   health: _health,

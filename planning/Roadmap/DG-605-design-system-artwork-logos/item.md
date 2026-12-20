@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system: Artwork and Logos pages"
 description: "Artwork grouped by kind with search, a light or dark ground, usage on every card and a detail drawer (both grounds, anchoring, colours, usage, download, author avatar); Logos with variants per ground, clear space, sizes and downloads."
 tags: ["roadmap", "DG-605"]
-timestamp: "2026-12-19T20:07:30Z"
-status: "planned"
+timestamp: "2026-12-19T21:37:00Z"
+status: "active"
 depends_on: ["DG-603"]
 mcp: "in-item"
 ---

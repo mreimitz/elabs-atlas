@@ -405,12 +405,6 @@ export interface SystemOverview {
   allColours: string;
   health: HealthRow[];
   type: { heading: string | null; body: string | null; caption: string };
-  logos: {
-    id: string;
-    ground: "light" | "dark" | "any";
-    label: string;
-    url: string;
-  }[];
   /** The preview blocks' link text. */
   links: {
     documents: string;
@@ -485,7 +479,6 @@ export function systemOverview(
       body: body?.family ?? null,
       caption: caption ? `Headings and text · ${caption}` : "",
     },
-    logos: system.logos,
     links: {
       documents: plural(system.counts.documentDesigns, "design"),
       slides: plural(system.counts.slideLayouts, "layout"),

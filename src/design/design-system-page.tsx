@@ -2,8 +2,11 @@
  * DG-603: one design system (`#m/design/<system>[/<page>]`): the overview with its Health block,
  * and a local navigation to the pages. DG-604: Colours and Type are pages of their own
  * (`SystemColoursPage`, `SystemTypePage`), and the overview's hero and Type block come from
- * `system-overview-brand.tsx`. Until the other pages are built (DG-605 to DG-607) each draws the
- * existing screen that holds its content (`pageScreen`), never a "coming soon".
+ * `system-overview-brand.tsx`. DG-605: Artwork and Logos are pages of their own too
+ * (`SystemArtworkPage`, `SystemLogosPage`), and the overview's Logos block is
+ * `SystemOverviewLogos`, all drawn from the system's read. Until the other pages are built
+ * (DG-606, DG-607) each draws the existing screen that holds its content (`pageScreen`), never a
+ * "coming soon".
  * Read-only: nothing here changes a design; Edit opens the existing draft start.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -20,6 +23,7 @@ import {
   IconButton,
   LoadingState,
   cn,
+  toast,
 } from "@elabs-ai/components-ui";
 import {
   CircleAlert,
@@ -35,7 +39,12 @@ import {
 import { isManagedApiError } from "../managed/client";
 import type { DesignSystem } from "../managed/guards";
 import { WithTooltip } from "../shell/with-tooltip";
-import { UNFILED_DESIGN_SYSTEM, type DesignPage } from "../routes/use-hash";
+import { managedClient } from "../managed/store";
+import {
+  UNFILED_DESIGN_SYSTEM,
+  navigate,
+  type DesignPage,
+} from "../routes/use-hash";
 import {
   DesignDataProvider,
   useDesignData,
@@ -57,7 +66,16 @@ import {
   type HealthRow,
   type SystemOverview,
 } from "./design-system-model";
+import { catalogArtworkGroup, type Ground } from "./system-artwork-logos-model";
+import { SystemArtworkPage } from "./system-artwork-page";
+import {
+  ARTWORK_UPLOAD_LABELS,
+  addToThemeDraft,
+  artworkUploadTheme,
+} from "./system-artwork-upload";
 import { SystemColoursPage } from "./system-colours-page";
+import { SystemLogosPage } from "./system-logos-page";
+import { SystemOverviewLogos } from "./system-overview-logos";
 import {
   SystemHero,
   SystemPageIcon,
@@ -318,32 +336,12 @@ function OverviewBody({
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <SystemTypeBlock type={system.type} href={`${base}/type`} />
-        <Block
-          title="Logos"
-          link={{ label: overview.links.logos, href: `${base}/logos` }}
-        >
-          {overview.logos.length === 0 ? (
-            <p className="text-caption text-muted-foreground">No logos yet.</p>
-          ) : (
-            <ul className="grid grid-cols-2 gap-3">
-              {overview.logos.slice(0, 2).map((logo) => (
-                <li
-                  key={logo.id}
-                  className={cn(
-                    "flex h-20 items-center justify-center rounded-md border border-border p-2",
-                    logo.ground === "dark" && "bg-foreground",
-                  )}
-                >
-                  <img
-                    src={logo.url}
-                    alt={logo.label}
-                    className="max-h-full max-w-full"
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Block>
+        <SystemOverviewLogos
+          light={system.logos.light}
+          dark={system.logos.dark}
+          href={`${base}/logos`}
+          linkLabel={overview.links.logos}
+        />
         <Block
           title="Documents"
           link={
@@ -506,11 +504,26 @@ export function BuiltInDesignPage({
 
 const UNFILED_PAGES: readonly DesignPage[] = ["colours", "slides", "documents"];
 
+/** DG-604 / DG-605: the pages a system draws itself from its read (never for unfiled designs). */
+const OWN_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
+  "colours",
+  "type",
+  "logos",
+  "artwork",
+]);
+/** The own pages whose bar offers Edit (the theme holds their colours, logos and artwork). */
+const EDIT_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
+  "colours",
+  "logos",
+  "artwork",
+]);
+
 /**
  * DG-604: the theme the Colours page's Edit opens (the RS-50 after-colours bar), by name, or null
  * where Edit does not show: for base and unfiled designs, on a phone (like every change action of
  * the area), for someone who may not change themes, and while the system's theme is not known.
- * The page lists no theme cards any more; Edit opens the theme as its card did.
+ * The page lists no theme cards any more; Edit opens the theme as its card did. DG-605: the
+ * Artwork and Logos pages' Edit opens the same theme (its artwork and logos live there).
  */
 export function colourEditTheme(
   data: DesignData,
@@ -599,9 +612,35 @@ export function DesignSystemPage({
           ? pageScreen(page, system)
           : null;
   const showOverview = !unfiled && (!page || page === "usage");
-  // DG-604: Colours and Type are the system's own pages (base's too), drawn from its read.
+  // DG-605 (lead decision 2026-12-19): the Logos page's per-ground upload and the Artwork page's
+  // "+" add the picture to the person's draft of the system's theme; the same people as the
+  // Colours page's create actions see them. A refusal throws, and the page shows its sentence.
+  const uploadTheme = artworkUploadTheme(data, system, view);
+  const addToDraft = uploadTheme
+    ? async (file: File, ground: Ground | null) => {
+        const outcome = await addToThemeDraft(
+          { themePublicationId: uploadTheme, file, ground },
+          { client: managedClient() },
+        );
+        if (!outcome.ok) throw new Error(outcome.message);
+        toast.success(ARTWORK_UPLOAD_LABELS.added, {
+          description: ARTWORK_UPLOAD_LABELS.description,
+          action: {
+            label: ARTWORK_UPLOAD_LABELS.open,
+            onClick: () =>
+              navigate({
+                kind: "managed",
+                view: "document",
+                id: outcome.openId,
+              }),
+          },
+        });
+      }
+    : undefined;
+  // DG-604 / DG-605: Colours, Type, Logos and Artwork are the system's own pages (base's too),
+  // drawn from its read.
   const ownPage =
-    !unfiled && !member && (page === "colours" || page === "type");
+    !unfiled && !member && page !== undefined && OWN_PAGES.has(page);
 
   useEffect(() => {
     if (page === "usage" && overview)
@@ -676,6 +715,19 @@ export function DesignSystemPage({
           systemLabel={system.label}
           colours={system.colours}
         />
+      ) : page === "artwork" ? (
+        <SystemArtworkPage
+          part={system.artwork}
+          catalog={catalogArtworkGroup(data.artwork, system.artwork.kinds)}
+          onAdd={addToDraft ? (file) => addToDraft(file, null) : undefined}
+        />
+      ) : page === "logos" ? (
+        <SystemLogosPage
+          part={system.logos}
+          onUpload={
+            addToDraft ? (ground, file) => addToDraft(file, ground) : undefined
+          }
+        />
       ) : (
         <SystemTypePage type={system.type} />
       );
@@ -728,8 +780,11 @@ export function DesignSystemPage({
     );
   }
 
+  // The Colours, Artwork and Logos pages' one accent is Edit: it opens the system's theme.
   const editTheme =
-    ownPage && page === "colours" ? colourEditTheme(data, id, view) : null;
+    ownPage && page !== undefined && EDIT_PAGES.has(page)
+      ? colourEditTheme(data, id, view)
+      : null;
 
   const create =
     ownPage && page === "colours"
@@ -783,7 +838,9 @@ export function DesignSystemPage({
               {editTheme ? (
                 <Button
                   size="sm"
-                  data-colours-edit={editTheme}
+                  {...(page === "colours"
+                    ? { "data-colours-edit": editTheme }
+                    : { "data-page-edit": editTheme })}
                   onClick={() =>
                     view.navigate({ surface: "theme", name: editTheme })
                   }

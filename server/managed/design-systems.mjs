@@ -4,7 +4,7 @@
  * colour pairs, a health list and how much readable content draws with it. `base` is the
  * built-in system every signed-in person may read.
  *
- * The shaping functions (`colourRows`, `contrastRows`, `typeRows`, `logoRows`, `healthItems`,
+ * The shaping functions (`colourRows`, `contrastRows`, `typeRows`, `healthItems`,
  * `usageSummary`, `boardOf`, `systemSummary`, `systemDetail`) are pure, so unit tests reach them
  * without a database. `loadDesignSystems` does the bounded reads in the caller's read
  * transaction; every decision about who may read what arrives as a callback from
@@ -24,6 +24,16 @@ import {
 import { contentSubjects } from "./design-impact.mjs";
 import { coloursPart, typePart } from "./design-system-colours-type.mjs";
 import {
+  artworkPart,
+  logosPart,
+  logoVariantHealthItems,
+  MAX_ARTWORK_PIECES,
+  MAX_COLOUR_READ_BYTES,
+  MAX_COLOUR_SVG_BYTES,
+  svgColours,
+  zoneArtSlugs,
+} from "./design-system-artwork-logos.mjs";
+import {
   capital,
   firstFamily,
   hexOf,
@@ -42,8 +52,6 @@ export const BASE_SYSTEM = "base";
 export const MAX_SYSTEMS = 100;
 /** The most content documents one request authorizes to count usage. */
 export const MAX_USAGE_CHECKS = 500;
-/** The most logo rows one system lists. */
-export const MAX_LOGOS = 20;
 /** The most swatches a board shows. */
 export const MAX_SWATCHES = 6;
 /** The roles a board shows, in order. */
@@ -55,6 +63,8 @@ export const BOARD_ROLES = Object.freeze([
   "brand.surface-dark",
   "brand.highlight",
 ]);
+/** A theme artwork piece's `image` (DG-605). */
+const IMAGE = /^sha256:[0-9a-f]{64}$/;
 /** The stored content kinds whose documents count as usage. */
 const USAGE_KINDS = Object.freeze(["story", "doc", "diagram"]);
 /** The usage kind of a content group (`contentSubjects`). */
@@ -151,36 +161,6 @@ export function typeRows(effective) {
   return rows;
 }
 
-const IMAGE_PATTERN = /^sha256:[0-9a-f]{64}$/;
-
-/** The theme's logos: primary on light, inverse on dark, then its other logo pieces. */
-export function logoRows(effective) {
-  const artwork = effective?.artwork ?? {};
-  const rows = [];
-  const add = (slug, ground) => {
-    const piece = artwork[slug];
-    if (!piece || !IMAGE_PATTERN.test(piece.image ?? "")) return;
-    if (rows.some((row) => row.id === slug) || rows.length >= MAX_LOGOS) return;
-    rows.push({
-      id: slug,
-      ground: ["light", "dark", "any"].includes(piece.tone)
-        ? piece.tone
-        : ground,
-      label:
-        typeof piece.label === "string" && piece.label
-          ? piece.label
-          : capital(slug.replace(/[-_]+/g, " ")),
-      url: `/api/v1/theme-artwork?image=${piece.image}`,
-    });
-  };
-  const logos = effective?.logos ?? {};
-  if (typeof logos.primary === "string") add(logos.primary, "light");
-  if (typeof logos.inverse === "string") add(logos.inverse, "dark");
-  for (const slug of Object.keys(artwork).sort())
-    if (artwork[slug]?.kind === "logo") add(slug, "any");
-  return rows;
-}
-
 const KIND_NEED = Object.freeze({
   text: "text needs",
   large: "large text needs",
@@ -189,10 +169,17 @@ const KIND_NEED = Object.freeze({
 const ratioText = (n) => `${Math.round(n * 10) / 10}:1`;
 
 /**
- * The health list: every check once, ok items too. `system` is `{ builtIn }` (base offers no
- * upload or draft); `usage` is `usageSummary`'s answer plus `complete`.
+ * The health list: every check once, ok items too. `builtIn` (base) offers no upload or draft;
+ * `logos` is the Logos part (`logosPart`, DG-605), so the two "logo variant missing" items say
+ * what the Logos page shows; `usage` is `usageSummary`'s answer plus `complete`.
  */
-export function healthItems({ contrast, type, logos, usage, builtIn = false }) {
+export function healthItems({
+  contrast,
+  type,
+  logos = null,
+  usage,
+  builtIn = false,
+}) {
   const items = [];
   const failing = contrast.filter((row) => row.passes === false);
   const measured = contrast.filter((row) => row.passes !== null);
@@ -211,20 +198,7 @@ export function healthItems({ contrast, type, logos, usage, builtIn = false }) {
       text: `${roleLabel(row.role)} on ${roleLabel(row.on)} is ${ratioText(row.ratio)} in ${row.scheme} mode (${KIND_NEED[row.kind]} ${ratioText(row.threshold)}).`,
       action: builtIn ? null : { kind: "fix-in-draft", page: "colours" },
     });
-  for (const [ground, word] of [
-    ["light", "light"],
-    ["dark", "dark"],
-  ]) {
-    const has = logos.some((l) => l.ground === ground || l.ground === "any");
-    items.push({
-      id: `logo-${ground}`,
-      status: has ? "ok" : "warning",
-      text: has
-        ? `A logo for ${word} backgrounds is set.`
-        : `No logo for ${word} backgrounds.`,
-      action: has || builtIn ? null : { kind: "upload", page: "logos" },
-    });
-  }
+  items.push(...logoVariantHealthItems(logos, { builtIn }));
   const missing = type.filter(
     (row) => !row.embedded && !GENERIC_FAMILIES.has(row.family),
   );
@@ -367,9 +341,12 @@ export function systemSummary(system, effective, usage) {
  * One system's whole overview (`DesignSystem`). DG-604: `colours` and `type` are the Colours and
  * Type parts (`design-system-colours-type.mjs`); a system other than base notes what differs from
  * base (`mergeThemeLayers([])`), and its slide type steps come from `system.slides`, its first
- * story design's `{ scale, fonts }`.
+ * story design's `{ scale, fonts }`. DG-605: `artwork` and `logos` are the Artwork and Logos parts
+ * (`design-system-artwork-logos.mjs`); `pieces` is what `loadDesignSystems` measured of the
+ * pieces on a one-system read (`{ usage, authors, colours }`, `artworkPart`'s maps); without it
+ * every piece answers null usage, author and colours.
  */
-export function systemDetail(system, effective, usage) {
+export function systemDetail(system, effective, usage, pieces = {}) {
   const builtIn = system.id === BASE_SYSTEM;
   const colours = coloursPart({
     effective,
@@ -378,13 +355,14 @@ export function systemDetail(system, effective, usage) {
   });
   const contrast = contrastRows(effective, colours);
   const type = typeRows(effective);
-  const logos = logoRows(effective);
+  const logos = logosPart(effective);
   const members = system.members ?? [];
   return {
     ...systemSummary(system, effective, usage),
     members,
     colours,
     type: typePart({ effective, slides: system.slides ?? null }),
+    artwork: artworkPart(effective, pieces),
     logos,
     contrast,
     health: healthItems({ contrast, type, logos, usage, builtIn }),
@@ -570,24 +548,49 @@ export async function loadDesignSystems(
         0,
       ),
     };
+    const effective = await effectiveOf(entry);
     out.push({
       system,
-      effective: await effectiveOf(entry),
+      effective,
       usage: {
         ...usageSummary(uses.of(entry.documentId), entry.version),
         complete: uses.complete,
       },
+      ...(only === null
+        ? {}
+        : {
+            pieces: await measurePieces(tx, {
+              tenantId,
+              effective,
+              placed: uses.piecesOf(entry.documentId),
+              complete: uses.complete,
+              designs: documentDesignsOf(entry, designs),
+            }),
+          }),
     });
   }
-  if (only === null || only === BASE_SYSTEM)
+  if (only === null || only === BASE_SYSTEM) {
+    const effective = mergeThemeLayers([]);
     out.push({
       system: baseSystem(defaultThemeId === null),
-      effective: mergeThemeLayers([]),
+      effective,
       usage: {
         ...usageSummary(uses.of(BASE_SYSTEM), SHIPPED_BASE.version),
         complete: uses.complete,
       },
+      ...(only === BASE_SYSTEM
+        ? {
+            pieces: await measurePieces(tx, {
+              tenantId,
+              effective,
+              placed: uses.piecesOf(BASE_SYSTEM),
+              complete: uses.complete,
+              designs: [],
+            }),
+          }
+        : {}),
     });
+  }
   return out.sort(
     (a, b) =>
       Number(b.system.official) - Number(a.system.official) ||
@@ -643,6 +646,8 @@ export async function countUses({
       if (m.kind === "theme" && !freezing.has(m.publicationId))
         freezing.set(m.publicationId, entry);
   const found = new Map();
+  // DG-605: per system, slug -> the readable documents placing it (`artRefs`).
+  const placed = new Map();
   let complete = content.truncated.size === 0;
   // What each subject counts for is decided in memory first; only then are the subjects to
   // authorize read in one set (`prepare`), so each decision after it answers from memory.
@@ -684,10 +689,104 @@ export async function countUses({
         kind: USAGE_KIND[subject.group] ?? subject.kind,
       });
       found.set(use.id, list);
+      if (subject.kind === "doc" && Array.isArray(subject.artRefs)) {
+        const bySlug = placed.get(use.id) ?? new Map();
+        for (const slug of subject.artRefs) {
+          const assets = bySlug.get(slug) ?? [];
+          assets.push({
+            id: subject.documentId,
+            kind: "document",
+            title: subject.title ?? null,
+          });
+          bySlug.set(slug, assets);
+        }
+        placed.set(use.id, bySlug);
+      }
     }
   } catch (error) {
     if (!overBudget(error)) throw error;
     complete = false;
   }
-  return { of: (id) => found.get(id) ?? [], complete };
+  return {
+    of: (id) => found.get(id) ?? [],
+    piecesOf: (id) => placed.get(id) ?? new Map(),
+    complete,
+  };
+}
+
+/** The document designs of a package `entry`, as `{ documentId, label, manifest }`. */
+function documentDesignsOf(entry, designs) {
+  return entry.members
+    .filter((m) => m.kind === "document-design")
+    .map((m) => {
+      const design = designs.entries.find(
+        (e) => e.publicationId === m.publicationId,
+      );
+      return {
+        documentId: m.documentId,
+        label: memberLabel(m, design?.manifest),
+        manifest: design?.manifest ?? null,
+      };
+    });
+}
+
+/**
+ * DG-605: what a one-system read measures of its artwork, as `artworkPart`'s maps. `usage` (slug
+ * -> assets) joins the readable documents placing a piece (`placed`, from `countUses`) and the
+ * package's document designs whose zones show it; it is null when the usage read was partial, so
+ * no piece claims a count it did not finish. `authors` and `colours` come from one read-only
+ * statement over the stored pictures (`themeArtwork.facts`): who uploaded each, and the colours
+ * of each SVG within the byte bounds.
+ */
+export async function measurePieces(
+  tx,
+  { tenantId, effective, placed, complete, designs },
+) {
+  // The pieces `artworkPart` shows: slugs sorted, then capped, so the measured set is the shown one.
+  const artwork = effective?.artwork ?? {};
+  const pieces = Object.keys(artwork)
+    .sort()
+    .map((slug) => [slug, artwork[slug]])
+    .filter(
+      ([, piece]) =>
+        typeof piece?.image === "string" && IMAGE.test(piece.image),
+    )
+    .slice(0, MAX_ARTWORK_PIECES);
+  let usage = null;
+  if (complete) {
+    usage = {};
+    for (const [slug] of pieces) {
+      const assets = [...(placed.get(slug) ?? [])];
+      for (const design of designs)
+        if (zoneArtSlugs(design.manifest).includes(slug))
+          assets.push({
+            id: design.documentId,
+            kind: "document-design",
+            title: design.label,
+          });
+      usage[slug] = assets;
+    }
+  }
+  const hashes = [
+    ...new Set(pieces.map(([, piece]) => piece.image.slice("sha256:".length))),
+  ];
+  const facts = hashes.length
+    ? await tx.themeArtwork.facts({
+        tenantId,
+        hashes,
+        svgBytes: MAX_COLOUR_SVG_BYTES,
+        totalBytes: MAX_COLOUR_READ_BYTES,
+      })
+    : new Map();
+  const authors = {};
+  const colours = {};
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  for (const [hash, fact] of facts) {
+    if (fact.uploadedBy) authors[hash] = fact.uploadedBy;
+    if (fact.svg) {
+      const drawn = svgColours(decoder.decode(fact.svg));
+      if (drawn) colours[hash] = drawn;
+    }
+  }
+  return { usage, authors, colours };
 }

@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Story readiness and recovery: readiness check before presenting, failures during authoring and presenting"
 description: "Tell an author before a session what will not work: unavailable or restricted scenes, unreachable demos, missing video, routes with unreachable stops, linked sections whose source changed or broke; and give every failure during authoring and presenting (rejected save, conflicting save, blocked demo, revoked scene) a visible state and a way back that keeps the story going."
 tags: ["roadmap", "DG-295"]
-timestamp: "2026-12-19T21:22:00Z"
-status: "active"
+timestamp: "2026-12-20T07:50:27Z"
+status: "done"
 depends_on: ["DG-291", "DG-292", "DG-293", "DG-294"]
 effort: "S (2–3 days)"
-priority: "P1"
 mcp: "n/a: readiness check in the viewer, no new capability"
+priority: "P1"
 ---
 
 # Story readiness and recovery: readiness check before presenting, failures during authoring and presenting
@@ -23,7 +23,7 @@ Journey 7 and the premium concept gate "Honest readiness": a presenter must trus
 
 ## Milestones
 
-- [ ] Readiness report per route from the resolver plus link-info checks, with each problem naming the scene and the fix (browser test on a story with every problem class).
+- [x] Readiness report per route from the resolver plus link-info and media checks, with each problem naming the scene, its class and the fix, run from the studio's Readiness tab and, for editors only, the story page's More menu (owner decision 2026-12-19); browser test on a story with every problem class: the readiness harness `scripts/tests/story-readiness-browser.mjs`.
 - [x] Authoring recovery states (rejected save, kept edits conflict, invalid drop, unavailable asset) verified against the studio review gates.
 - [x] Presenting recovery states (revoked scene, failed demo, missing video) verified against the Present and Explore items.
 - [x] A hosted walk step covers readiness and one recovery per class.

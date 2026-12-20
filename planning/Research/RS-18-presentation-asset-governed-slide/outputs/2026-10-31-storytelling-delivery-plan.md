@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Storytelling delivery plan: phases, dependency graph, first usable release and gates"
 description: "Proposed delivery order for the premium interactive storytelling feature: ten new items, eight amended deck items, one investigations topic, the first usable release boundary with both Present and Explore, and the design, research and validation gates per milestone."
 tags: ["research", "output", "RS-18", "storytelling", "plan"]
-timestamp: "2026-12-19T17:03:53Z"
+timestamp: "2026-12-20T07:50:27Z"
 status: "review"
 ---
 
@@ -52,7 +52,7 @@ landed).
 | [DG-292](../../../Roadmap/completed/DG-292-explore-mode/item.md) | Explore: opening, map, explanations, endings, phone, accessibility | DG-289, DG-290, DG-223 (amended); RS-26 study 8 | 5 | M |
 | [DG-293](../../../Roadmap/completed/DG-293-story-studio/item.md) | Studio: map, outline, scene, connection, route editing; recovery | DG-287, DG-225 (amended), DG-292; DG-284 and DG-226 (amended) soft | 1, 2, 7 | L |
 | [DG-294](../../../Roadmap/completed/DG-294-reusable-sections/item.md) | Live linked sections, nesting, inputs, repeated instances, impact, breaking changes | DG-288, DG-289, DG-293; RS-26 studies 2, 3 | 6 | L |
-| [DG-295](../../../Roadmap/DG-295-story-readiness-and-recovery/item.md) | Readiness report; authoring and presenting recovery; walk step | DG-291, DG-292, DG-293, DG-294 | 7 | S |
+| [DG-295](../../../Roadmap/completed/DG-295-story-readiness-and-recovery/item.md) | Readiness report; authoring and presenting recovery; walk step | DG-291, DG-292, DG-293, DG-294 | 7 | S |
 | [DG-296](../../../Roadmap/completed/DG-296-story-follow-up/item.md) | Follow-up document from the tab's session history | DG-291, DG-292, DG-224 (amended) | 8 | S |
 
 ### Amended deck items (existing, status planned; amendments approved by S23)

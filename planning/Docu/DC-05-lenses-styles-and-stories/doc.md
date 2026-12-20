@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-20T07:07:55Z"
+timestamp: "2026-12-20T07:50:27Z"
 status: "current"
 ---
 
@@ -425,6 +425,23 @@ Completed 2026-12-19. Roadmap item: [DG-294](/Roadmap/completed/DG-294-reusable-
 - `src/spec/story-ops/`
 - `src/managed/`
 - `server/managed/`
+
+### DG-295 — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting
+
+Completed 2026-12-20. Roadmap item: [DG-295](/Roadmap/completed/DG-295-story-readiness-and-recovery/item.md).
+
+**Shipped:** Story readiness: one report per route (default route first) from the resolver plus link-info and media checks; each problem names its stop, class (Unavailable, Restricted, Demo cannot be framed, Media missing, Unreachable stop, Source changed, Over budget) and fix, and an empty report says 'Ready on this device'. It runs from the studio's Readiness tab and, for editors only, from the story page's More menu (e31b44365e). Recovery states across authoring and presenting are proven by walk step storyReadinessWalk (storyReadinessWalk 34/34, 2026-12-20 on the DG-622 tree 1a9015609 (the step as landed in 98f8ce1f9); night --full at e31b44365e green) and the readiness harness (story-readiness-browser.mjs 16/16, 2026-12-20 on main dfd27cf76); DB suite managed-story-readiness holds the report to a median of 50.5 ms against a 250 ms budget.
+
+**Planned vs delivered:** Owner decision 2026-12-19: Check readiness outside the studio is in the story page's More menu for editors only, not on the Explore opening page or in the presenter view's overflow menu; the presenter view gets no new control. Milestone 1 was reworded to this decision; the item's desktop table row and its shared-list note keep the original plan as written.; Lead decisions 2026-12-19: Unreachable stop means a stop naming nothing or an owned section leading to no scene; Source changed compares the pin with the source's current revision in every view and covers DG-613 scene and route links; unchecked demo framing is listed in notChecked; reachability is an additive result of MCP story validate, no contract bump; the per-route badge in a route editor is dropped (routes are built on the map, DG-413); the report's budget is a median of at most 250 ms over five runs.; Recovery evidence reuses each surface's own proof: storyStudioConflictWalk and managed-story-create (rejected and conflicting save), the studio map and chooser harness tests (invalid drop, unavailable asset), presentFallbacksWalk and storyExploreFallbacksWalk (revoked scene, blocked demo, missing video); storyReadinessWalk adds report-cannot-run, permission lost (403) and a failed start in Explore and Present (302304fc62).
+
+**Known gaps:** Criterion 6 hosted half: at DG-295's landing the hosted studio could not apply 'Switch to a new tab' because the story envelope had no demo open mode; DG-622 (Demo scenes can open in a new tab) added it with its walk check in storyReadinessWalk, so the gap is closed by DG-622.; Observed journey 7 walked with the owner on the real app is owner-only: moved to DG-456 (pilot acceptance), next to its live readiness check with a real external demo URL.
+
+**Where the code lives:**
+
+- `server/managed/story-readiness.mjs`
+- `src/spec/story-reachability.mjs`
+- `src/managed/story-readiness-list.tsx`
+- `src/story-player/page/story-page-readiness.tsx`
 
 ### DG-296 — Follow-up from a session: the scenes covered, as live references in a reviewed document
 

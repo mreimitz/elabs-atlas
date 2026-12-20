@@ -47,6 +47,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The reviewer of 2026-11-20 gives the steps for "Inspect does not work" on the story map, and the report is reproduced or closed (from DG-385)
 - [ ] A real presenter on a projector uses an outside demo, and the demo framing against a real outside site is observed (from DG-290, DG-291)
 - [ ] A live readiness check on a story with a real external demo URL, if the owner asks (from DG-295)
+- [ ] Journey 7 (a presenter checks readiness before a session and recovers during it) walked with the owner on the real app and recorded in the DG-295 log (from DG-295)
 - [ ] A live follow-up on the owner's story, if the owner asks (from DG-296)
 - [ ] A live check of a shared story link, if the owner wants one (from DG-292)
 - [ ] A live check on the reusable sections, if the owner asks (from DG-294)

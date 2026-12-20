@@ -38,7 +38,8 @@
  *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
  *      restore 403
  *  W100 grouped and Tall (after W13): every heading and row measures 52 px, no blank band while
- *      scrolling to the end, and arrow Down to the last row keeps it in view
+ *      scrolling to the end, and arrow Down to the last row keeps it in view; at Short and Medium
+ *      every heading is drawn 30 and 36 px with its words and count inside the row
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -1140,6 +1141,61 @@ export async function tableEditorWalk(
       },
     );
     await page.keyboard.press("Escape");
+    // Short and Medium, where the heading's expander and words were crowded: each heading drawn
+    // at the row height, its words and count inside the row, nothing cut off.
+    /** Every heading drawn: its row's height, and whether its label, words and count fit in it. */
+    const headingFit = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '[data-slot="table-grid"] [data-slot="data-table-group-label"]',
+          ),
+        ].map((el) => {
+          const td = el.closest("td");
+          const row = el.closest("tr").getBoundingClientRect();
+          const inside = (r) =>
+            r.top >= row.top - 0.5 &&
+            r.bottom <= row.bottom + 0.5 &&
+            r.left >= row.left - 0.5 &&
+            r.right <= row.right + 0.5;
+          return {
+            height: Math.round(row.height),
+            fits:
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight &&
+              td.scrollHeight <= td.clientHeight &&
+              inside(el.getBoundingClientRect()) &&
+              [...el.children].every((part) =>
+                inside(part.getBoundingClientRect()),
+              ),
+          };
+        }),
+      );
+    for (const [label, height] of [
+      ["Short", 30],
+      ["Medium", 36],
+    ]) {
+      await tool(WORDS.rowHeight).click();
+      await page.getByRole("button", { name: label, exact: true }).click();
+      await verify(
+        `W100 ${who}: grouped and ${label}, every heading is drawn ${height} px and its words and count fit inside it`,
+        async () => {
+          await scrollGrid("top");
+          await expect
+            .poll(async () =>
+              (await headingFit()).every((h) => h.height === height),
+            )
+            .toBe(true);
+          const headings = await headingFit();
+          expect(headings.length).toBeGreaterThan(0);
+          for (const [i, heading] of headings.entries())
+            expect(heading, `heading ${i}`).toEqual({ height, fits: true });
+        },
+      );
+    }
+    // W15 expects the Tall rows W13 set.
+    await tool(WORDS.rowHeight).click();
+    await page.getByRole("button", { name: "Tall", exact: true }).click();
 
     // ----- W14: Filter from the keyboard, Escape gives the focus back -----
     await tool(WORDS.filter).focus();

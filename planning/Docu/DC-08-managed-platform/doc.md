@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T20:21:18Z"
+timestamp: "2026-12-20T04:59:11Z"
 status: "current"
 ---
 
@@ -2036,6 +2036,30 @@ Completed 2026-11-24. Roadmap item: [DG-338](/Roadmap/completed/DG-338-hosted-fr
 
 - `server/managed/`
 - `src/managed/`
+
+### DG-339 — Hosted events for the rest and read safety nets retired
+
+Completed 2026-12-20. Roadmap item: [DG-339](/Roadmap/completed/DG-339-hosted-events-and-safety-nets/item.md).
+
+**Shipped:** The hosted change stream carries the rest of the change notices: comment.changed, design.changed, catalog.changed, inbox.changed, publication.created (to the publication's readers) and release.available (once per release, migration 091), each payload-free and checked per reader at delivery; folder.policy.changed and access.revoked stay withheld from everyone. A reader is shown only notices from after their access began (access_marks, migration 087; pruned daily by server/managed/access-mark-prune.mjs). The inbox count, comments, design state, catalog revision and navigation follow the stream with a 60 s fallback and read every 30 s only while it is down. The route statement budgets are contract and the test statement-budget-contract holds the harness equal to them (main cf487e6a). The one-command load test (pnpm load:managed --ephemeral) ran ten concurrent sessions on main 550dbc85e on 2026-12-20: exit 0, 7205 requests, every one of 40 routes under the 1000 ms p95 budget (highest 791 ms), 0 leaks, 0 data loss, connections peaked at 13 (recorded in fb501e216).
+
+**Planned vs delivered:** Per-person sign-in marks were not built: owner decision 2026-11-12 left the epoch path as is; a notice dropped by a sign-in inside the delivery window is caught by the fallback read.; folder.policy.changed and access.revoked got no reader rule: the owner decided on 2026-11-12 that both stay withheld from everyone, so the milestone closes on the negative test instead of a delivered rule.; Switching the change stream on in production (ATLAS_EVENT_STREAM_ENABLED at a release) is an owner step and moved to DG-456 on 2026-12-06; until then production stays on the 30 s stream-down reads.; The milestone Budgets as contract was reworded to what was proven and ticked: the 1000 ms p95 budget stays proposed until the owner sets workload sizes (DG-62 step 1, formerly DG-123), on DG-456's existing line, which now names DG-339 too.
+
+**Known gaps:** The ten-session run used an ephemeral server and PostgreSQL on a development machine (Apple M4 Max), not a release image or Azure; a reading on the production platform belongs to DG-62 and DG-456.; Notices are checked against current access, not access at the time of the event (stated per type in docs/managed-policy.md).; Inbox rows deleted by a cascade send no inbox.changed and the built-in design fallback sends no design.changed; both rely on the 60 s fallback read.; The earlier DC-02 and DC-08 records that say the DG-339 ten-session load test was not run predate the 2026-12-20 run; this record supersedes them.
+
+**Where the code lives:**
+
+- `server/managed/event-services.mjs`
+- `server/managed/event-stream.mjs`
+- `server/managed/access-mark-prune.mjs`
+- `src/state/poll-cadence.ts`
+- `src/managed/tab-change-stream.ts`
+- `src/managed/navigation-freshness.ts`
+- `scripts/load-managed.mjs`
+- `scripts/load-managed-checks.mjs`
+- `scripts/tests/statement-budget-contract.test.mjs`
+- `docs/managed-platform-contract.md`
+- `docs/managed-policy.md`
 
 ### DG-34 — Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance
 

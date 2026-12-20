@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T23:27:17Z"
+timestamp: "2026-12-20T04:59:11Z"
 status: "active"
 ---
 
@@ -49,7 +49,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-295-story-readiness-and-recovery](DG-295-story-readiness-and-recovery/item.md) — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
-* [DG-339-hosted-events-and-safety-nets](DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
@@ -64,7 +63,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
-* [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `planned`
+* [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `active`
 * [DG-586-table-links-and-colour](DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `planned`
 * [DG-587-table-workbooks-and-create](DG-587-table-workbooks-and-create/item.md) — Workbooks, templates and the Create window · `planned`
 * [DG-588-table-publishing](DG-588-table-publishing/item.md) — Publishing tables and workbooks · `planned`
@@ -360,6 +359,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-336-hosted-read-cost-counters](completed/DG-336-hosted-read-cost-counters/item.md) — Hosted read cost counters and statement budgets · `done`
 * [DG-337-hosted-reads-access-once-per-request](completed/DG-337-hosted-reads-access-once-per-request/item.md) — Hosted reads decide access once per request and read in sets · `done`
 * [DG-338-hosted-freshness-and-page-loading](completed/DG-338-hosted-freshness-and-page-loading/item.md) — Hosted freshness and page loading: conditional reads, one change stream, pages in one hop · `done`
+* [DG-339-hosted-events-and-safety-nets](completed/DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `done`
 * [DG-34-closure](completed/DG-34-closure/item.md) — Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance · `done`
 * [DG-340-slides-follow-design-contract](completed/DG-340-slides-follow-design-contract/item.md) — Slides follow the corporate story design's contract · `done`
 * [DG-341-folder-publish-in-batches](completed/DG-341-folder-publish-in-batches/item.md) — Publish big folders to Public in batches · `done`

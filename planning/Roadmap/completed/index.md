@@ -263,6 +263,7 @@
 * [Hosted read cost counters and statement budgets](DG-336-hosted-read-cost-counters/) - Browse hosted read cost counters and statement budgets.
 * [Hosted reads decide access once per request and read in sets](DG-337-hosted-reads-access-once-per-request/) - Browse hosted reads decide access once per request and read in sets.
 * [Hosted freshness and page loading: conditional reads, one change stream, pages in one hop](DG-338-hosted-freshness-and-page-loading/) - Browse hosted freshness and page loading: conditional reads, one change stream, pages in one hop.
+* [Hosted events for the rest and read safety nets retired](DG-339-hosted-events-and-safety-nets/) - Browse hosted events for the rest and read safety nets retired.
 * [Closure: Atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance](DG-34-closure/) - Browse closure: atlas showcases, harvest inventory v2, assumptions confirmed, maintainer acceptance.
 * [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
 * [Publish big folders to Public in batches](DG-341-folder-publish-in-batches/) - Browse publish big folders to public in batches.

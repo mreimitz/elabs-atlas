@@ -39,7 +39,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner confirms that release notes come from RELEASE_NOTES, not CHANGELOG.md (from DG-263)
 - [ ] The owner answers the editing behaviours of the product page that were built as supervisor defaults (from DG-257)
 - [ ] The owner confirms the read-limit numbers (4 concurrent, 500 waiting, 60 s) for attached images (from DG-151)
-- [ ] The owner decides workload sizes for the load test, so the proposed 1000 ms p95 budget can be confirmed (from DG-62)
+- [ ] The owner decides workload sizes for the load test, so the proposed 1000 ms p95 budget can be confirmed; DG-339's ten-session run of 2026-12-20 on a development machine kept every route under it (highest 791 ms) (from DG-62, DG-339)
 - [ ] The owner decides HSTS subdomain scope, icon allowlist, media cache lifetime, `/api/version` contents and the prompt-injection stance (from DG-64)
 - [ ] The owner decides which proxies the sign-in limiters trust for the client address: behind the edition kit's proxy or the Azure ingress every client shares one bucket, so one client can throttle every sign-in, the break-glass sign-in included (accepted risk until then; `docs/managed-threat-model.md`, password guessing row) (from DG-64)
 - [ ] The owner confirms the corporate decisions that are still open (retention, operations and the other named gates) and records each with its accountable owner (from DG-71, DG-65)

@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-20
+
+* **Pointer from DG-339 (retirement)**: no new box. The owner's workload sizes (DG-62 step 1; the step was tracked in DG-123 before this item) stay on the existing line, which now names DG-339 as a second source and its ten-session result (main `550dbc85e`, every route under the proposed 1000 ms p95 budget). The budget stays proposed until the owner decides.
+
 ## 2026-12-19
 
 * **Added from DG-400 (retirement)**: the owner confirms the SCIM provisioning-token limits (5 active; 1, 365 and 730 days), and a live check that the pilot identity provider's SCIM group push sends a group `externalId`.

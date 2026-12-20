@@ -1451,4 +1451,77 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal(nadiaHttp.json.own.packageId, null);
     },
   );
+
+  // DG-611 retirement, milestone "share, history and comments": a design system in a folder is a
+  // shared document of that folder with no parent, so the generic asset routes serve it (sharing
+  // through folder-services.mjs `assetSharer`, history-services.mjs, comment-services.mjs); none
+  // of them has a rule for the design-package kind. A region comment needs no element, so it is
+  // placeable on a package's YAML.
+  await t.test(
+    "DG-611: a design system in a folder is shared, has a history and takes comments like any asset",
+    async () => {
+      const sigrid = await w.employee("Sigrid");
+      const { documentId } = await d.draftOf(w.author, {
+        newPackage: { name: "tessera", label: "Tessera" },
+        folderId: w.brand.id,
+      });
+      // Share: the folder's owner gives Sigrid Reader on the system alone.
+      const accessPath = `/api/v1/documents/${documentId}/access`;
+      const access = await w.get(w.owner, accessPath);
+      assert.equal(access.status, 200, access.body);
+      const shared = await call(w.port, accessPath, {
+        method: "PUT",
+        headers: w.headers(w.owner, {
+          "Content-Type": "application/json",
+          "If-Match": access.headers.etag,
+        }),
+        body: JSON.stringify({
+          grants: [
+            {
+              principal: {
+                type: "user",
+                tenantId,
+                objectId: sigrid.actor.objectId,
+              },
+              role: "reader",
+            },
+          ],
+        }),
+      });
+      assert.equal(shared.status, 200, shared.body);
+      assert.deepEqual(
+        shared.json.items.map((g) => [g.principal.objectId, g.role]),
+        [[sigrid.actor.objectId, "reader"]],
+      );
+      // History: the start and a later save are both listed.
+      const started = (await w.record(documentId)).headRevisionId;
+      await relabel(w.author, documentId, "Tessera Two");
+      const saved = (await w.record(documentId)).headRevisionId;
+      assert.notEqual(saved, started);
+      const history = await w.get(
+        w.author,
+        `/api/v1/documents/${documentId}/history`,
+      );
+      assert.equal(history.status, 200, history.body);
+      const revisions = history.json.items.map((item) => item.id);
+      assert.ok(
+        revisions.includes(started) && revisions.includes(saved),
+        history.body,
+      );
+      // Comments: a region comment on the draft, listed for the folder's owner.
+      const commentsPath = `/api/v1/documents/${documentId}/comments`;
+      const created = await w.post(w.author, commentsPath, {
+        anchor: { kind: "rect", x: 0.1, y: 0.1, w: 0.5, h: 0.5 },
+        body: "Is the accent right?",
+      });
+      assert.equal(created.status, 201, created.body);
+      assert.equal(created.json.thread.documentId, documentId);
+      const listed = await w.get(w.owner, commentsPath);
+      assert.equal(listed.status, 200, listed.body);
+      assert.deepEqual(
+        listed.json.threads.map((thread) => thread.id),
+        [created.json.thread.id],
+      );
+    },
+  );
 });

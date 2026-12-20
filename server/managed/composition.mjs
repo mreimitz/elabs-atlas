@@ -1860,6 +1860,14 @@ function composeWith({
                   dependencies.presentationContracts.draftPreview(args),
               }
             : {}),
+          // DG-608 (C7): a draft's impact counts, as its route serves them.
+          ...(typeof dependencies.presentationContracts.draftImpact ===
+          "function"
+            ? {
+                draftImpact: (args) =>
+                  dependencies.presentationContracts.draftImpact(args),
+              }
+            : {}),
           ...(typeof dependencies.presentationContracts.setDesignSamples ===
           "function"
             ? {

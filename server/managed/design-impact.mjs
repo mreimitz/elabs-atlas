@@ -813,6 +813,22 @@ export function followerReader(authorized) {
   };
 }
 
+/**
+ * DG-608 (C7): a report's `followers` added up over its groups, `{ follows, stays, pinned,
+ * complete }`: each document sits in one group, so each counts once. `complete` is false when a
+ * kind had more documents than the bound.
+ */
+export function followerCounts(followers) {
+  const counts = { follows: 0, stays: 0, pinned: 0, complete: true };
+  for (const group of Object.values(followers ?? {})) {
+    counts.follows += group.count;
+    counts.stays += group.stays;
+    counts.pinned += group.pinned;
+    counts.complete &&= group.complete;
+  }
+  return counts;
+}
+
 /** A proposal text with no manifest is no report. */
 export function requireManifest(manifest) {
   if (!manifest || typeof manifest.version !== "string")

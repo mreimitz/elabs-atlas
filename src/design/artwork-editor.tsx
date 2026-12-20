@@ -67,6 +67,7 @@ import {
   type ArtworkKind,
 } from "../spec/artwork-splice.mjs";
 import { THEME_ARTWORK_KINDS } from "../spec/theme-artwork-rules.mjs";
+import { matchesQuery } from "./theme-editor-view";
 import {
   addArtwork,
   ARTWORK_KIND_WORDS,
@@ -990,6 +991,7 @@ export function ThemeDraftArtwork({
   label,
   inUse,
   onOpenSource,
+  query = "",
 }: {
   /** The draft's text as the editor draws it. */
   text: string;
@@ -1004,6 +1006,8 @@ export function ThemeDraftArtwork({
   inUse?: readonly string[];
   /** Opens the page's Source on the artwork block; absent without a Source. */
   onOpenSource?: () => void;
+  /** DG-608: the editor's search; only the pieces it finds are listed. */
+  query?: string;
 }) {
   const pieces = useMemo(() => artworkPiecesOf(text), [text]);
   const [dialog, setDialog] = useState<
@@ -1019,12 +1023,15 @@ export function ThemeDraftArtwork({
   // Bumped when the dialog closes: an upload that finishes after that writes nothing.
   const dialogRun = useRef(0);
   const focus = useReturnFocus();
-  const shown = pieces ?? [];
+  const all = pieces ?? [];
+  const shown = all.filter((entry) =>
+    matchesQuery(query, [entry.slug, entry.label]),
+  );
   // `artwork:` is written as something other than pieces: only Source can mend it, so the Form
   // offers neither the empty state nor Add (a picture would be stored for nothing).
   const sourceOnly = pieces !== null && artworkIsSourceOnly(text);
   const canAdd = editable && !sourceOnly;
-  const taken = (id: string) => shown.some((entry) => entry.slug === id);
+  const taken = (id: string) => all.some((entry) => entry.slug === id);
   // A refusal speaks of the text it met; once the text moves on, so does the note.
   const refusal = refused && refused.at === text ? refused : null;
   const keep = (result: ArtworkOutcome): string | null => {
@@ -1078,7 +1085,7 @@ export function ThemeDraftArtwork({
     focus.remember();
     setDialog(next);
   };
-  const retiringPiece = shown.find((entry) => entry.slug === retiring);
+  const retiringPiece = all.find((entry) => entry.slug === retiring);
 
   return (
     <section
@@ -1088,7 +1095,7 @@ export function ThemeDraftArtwork({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-2">
         <h3 className="text-subtitle font-semibold text-foreground">Artwork</h3>
-        {canAdd && shown.length ? (
+        {canAdd && all.length ? (
           <Button
             size="sm"
             variant="outline"
@@ -1197,7 +1204,7 @@ export function ThemeDraftArtwork({
           </AlertDescription>
         </Alert>
       ) : null}
-      {pieces !== null && !sourceOnly && shown.length === 0 ? (
+      {pieces !== null && !sourceOnly && all.length === 0 ? (
         <div className="grid place-items-center py-6" data-design-empty="">
           <EmptyState
             icon={<Images aria-hidden="true" />}
@@ -1357,7 +1364,7 @@ export function ThemeDraftArtwork({
         key={dialog ? (dialog.mode === "add" ? "add" : dialog.id) : "closed"}
         dialog={dialog}
         taken={taken}
-        label={(id) => shown.find((e) => e.slug === id)?.label ?? id}
+        label={(id) => all.find((e) => e.slug === id)?.label ?? id}
         onClose={() => {
           dialogRun.current += 1;
           setDialog(null);
@@ -1367,7 +1374,7 @@ export function ThemeDraftArtwork({
           run,
           maxName: 80,
           kindOf: (id) =>
-            artworkKindOf(shown.find((entry) => entry.slug === id)?.stored),
+            artworkKindOf(all.find((entry) => entry.slug === id)?.stored),
         }}
       />
       <AlertDialog

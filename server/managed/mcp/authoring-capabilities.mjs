@@ -116,7 +116,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.39.0: DG-615 milestone 3 (table verbs my-answers and erase-my-answers: your own form answers, erased for good with dryRun counts, not-own-answer, erasure-off while switched off).
 // 5.40.0: DG-611 (design publish, folder-get, folder-set, folder-clear and draft folderId; DG-611-c folder-get counts, draft basedOn and asNew folderId, design system usage.chosen, folder_list and document_list design); placeholder, set at landing.
 // 5.41.0: DG-607 (design read parts usage and design-md); placeholder, set at landing.
-export const MCP_CONTRACT_VERSION = "5.41.0";
+// 5.42.0: DG-608 (design verb draft takes colours by role; verb impact takes documentId, a draft's counts before it is proposed).
+export const MCP_CONTRACT_VERSION = "5.42.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

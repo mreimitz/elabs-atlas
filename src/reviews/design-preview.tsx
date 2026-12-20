@@ -326,7 +326,7 @@ function DocumentPages({
 }
 
 /** A diagram or illustration, drawn by the figure renderer under the proposed theme. */
-function Figure({ sample, scheme }: SampleProps) {
+function Figure({ sample, scheme }: Pick<SampleProps, "sample" | "scheme">) {
   const frame = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -568,6 +568,39 @@ function DesignSection({ design, theme, scheme }: Omit<SampleProps, "sample">) {
         </ContentArtworkContext.Provider>
       </DesignDataProvider>
     </section>
+  );
+}
+
+/**
+ * DG-608 (C6): one sample drawn under one theme and scheme, as a proposal's preview draws it; the
+ * system editor's samples panel puts a draft's and a publication's side by side.
+ */
+export function ThemedSampleFigure({
+  sample,
+  theme,
+  scheme,
+}: {
+  sample: DesignPreviewSample;
+  theme: EffectiveTheme;
+  scheme: Scheme;
+}) {
+  const data = useDesignData();
+  const own = useMemo(
+    () => ({ ...data, artwork: themePictures(theme) }),
+    [data, theme],
+  );
+  return (
+    <DesignDataProvider value={own}>
+      <ContentArtworkContext.Provider value={theme.artwork}>
+        <ContentThemeScope theme={theme} scheme={scheme}>
+          <div {...schemeAttributes(scheme)} className="contents">
+            <Near className="aspect-video">
+              <Figure sample={sample} scheme={scheme} />
+            </Near>
+          </div>
+        </ContentThemeScope>
+      </ContentArtworkContext.Provider>
+    </DesignDataProvider>
   );
 }
 

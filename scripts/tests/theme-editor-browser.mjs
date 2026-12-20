@@ -618,9 +618,12 @@ async function newThemeChecks(page, browser, context, origin) {
     ? page.getByRole("menu")
     : page.locator('[data-slot="page-toolbar-actions"]');
   check(
-    "New theme: the Themes page offers New theme beside New draft",
+    // DG-608: the Themes page offers New design system and no New draft. DG-619: in the hosted
+    // app the Design bar draws into the shell toolbar, so the offers are read from its More menu
+    // or the toolbar, never from `[data-design-bar]`, which the hosted app does not render.
+    "New theme: the Themes page offers New design system, and no New draft (DG-608)",
     (await offers.locator("[data-create-theme]").count()) === 1 &&
-      (await offers.locator("[data-create-draft]").count()) === 1,
+      (await offers.locator("[data-create-draft]").count()) === 0,
   );
   if (inMenu) {
     await page.keyboard.press("Escape");

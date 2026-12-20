@@ -33,6 +33,8 @@ const TEMPLATE_VERSION_OPERATIONS = [
   "getDesignDraftPackage",
   "getDesignDraftPreview",
   "setDesignSamples",
+  // DG-608: what publishing a design draft moves.
+  "getDesignDraftImpact",
 ];
 
 test("template version operations: mounted, with a body limit exactly where the contract takes a body", () => {

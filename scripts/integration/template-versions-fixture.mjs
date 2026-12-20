@@ -306,6 +306,7 @@ export async function templateWorld(
     "setDesignSamples",
     "packageBump",
     "draftPackage",
+    "draftImpact",
     "designImpact",
     "designPreview",
   ]);

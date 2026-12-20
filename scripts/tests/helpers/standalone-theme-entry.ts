@@ -3,6 +3,7 @@
 export {
   StandaloneThemeScope,
   loadStandaloneTheme,
+  loadPublishedThemeVersion,
   replaceStandaloneThemeResolver,
   standaloneThemeFor,
 } from "../../../src/managed/standalone-theme";
@@ -10,4 +11,7 @@ export { configureManaged } from "../../../src/managed/store";
 export { diagramActions } from "../../../src/state/diagram-store";
 // Loaded with the graph: the module runner is closed once the import returns, so the lazy import
 // the standalone theme makes must find the module already evaluated.
-export { loadDiagramTheme } from "../../../src/managed/document-export/designs/zones";
+export {
+  loadDiagramTheme,
+  loadThemeVersion,
+} from "../../../src/managed/document-export/designs/zones";

@@ -738,12 +738,16 @@ async function chooseAction(page, selector) {
   await page.getByRole("menu").waitFor({ state: "detached", timeout: 10_000 });
 }
 
+// DG-619: the area's content column. The page has no `main` since DG-328; a lookup under `main`
+// found nothing, so a count read 0 and a wait never ended.
+const AREA_CONTENT = '[data-design-area] > div > div[tabindex="-1"]';
+
 const createActions = (page) =>
   withMore(
     page,
     async (p) =>
       (await p
-        .locator("[data-design-area] main")
+        .locator(AREA_CONTENT)
         .getByRole("button", { name: CREATE })
         .count()) + (await p.getByRole("menuitem", { name: CREATE }).count()),
   );
@@ -2231,26 +2235,29 @@ try {
               return page
                 .locator('[data-slot="doc-tabs"] [role="tab"]')
                 .allTextContents();
-            await page.locator('[data-slot="document-tab-switcher"]').click();
-            const names = await page
-              .locator(
-                '[data-slot="document-tab-switcher-menu"] [role="menuitemcheckbox"]',
-              )
-              .allTextContents();
+            // DG-619: since DG-422 a phone has no tab switcher; its open tabs are in the sidebar
+            // sheet that Menu opens (Home is the sheet's own first entry, not one of them).
+            await page.locator('[data-slot="phone-menu"]').click();
+            const sheetTabs = page.locator('[data-slot="phone-open-tab"]');
+            await sheetTabs.first().waitFor();
+            const names = await sheetTabs.allTextContents();
             await page.keyboard.press("Escape");
+            await sheetTabs.first().waitFor({ state: "hidden" });
             return names;
           };
           const tabs = await openTabs();
-          const toggle = page
-            .getByRole("button", { name: "Toggle Sidebar", exact: true })
-            .first();
+          const toggle = mobile
+            ? page.locator('[data-slot="phone-menu"]')
+            : page
+                .getByRole("button", { name: "Toggle Sidebar", exact: true })
+                .first();
           if (mobile) await toggle.click();
           const root = page.locator("#managed-area-design");
           await root.waitFor();
           assert.equal(await root.count(), 1);
           assert.equal(
             tabs.length,
-            2,
+            mobile ? 1 : 2,
             "Home and the existing document tab remain open",
           );
           assert.equal(
@@ -2345,16 +2352,14 @@ try {
           0,
         );
         await noSidewaysScroll(page, `global long name ${viewport.width}`);
+        // DG-619: a phone opens its sidebar sheet with Menu (DG-422), not the strip's opener.
         if (viewport.width < 768)
-          await page
-            .getByRole("button", { name: "Toggle Sidebar", exact: true })
-            .first()
-            .click();
+          await page.locator('[data-slot="phone-menu"]').click();
         await page.locator("[data-design-system-entry]").first().waitFor();
         await shot(page, `global-long-name-${viewport.width}`);
         if (viewport.width > 768) {
-          // DG-603: Design home's action (New design system) and a system's Colours list (New
-          // theme, New draft) are both in the global toolbar.
+          // DG-603: Design home's action (New design system) and a system's Colours list (DG-608:
+          // New design system alone) are both in the global toolbar.
           await go(page, "#m/design");
           await toolbar.locator("[data-create-theme]").waitFor();
           assert.equal(
@@ -2362,8 +2367,8 @@ try {
             1,
             "home's action uses the global toolbar",
           );
-          // DG-604: the Colours page's New theme and New draft sit in its More menu, whose
-          // trigger is in the global toolbar.
+          // DG-604, DG-608: the Colours page's New design system sits in its More menu, whose
+          // trigger is in the global toolbar; the Colours list offers no New draft (DG-608).
           await go(page, listHash("themes"));
           await toolbar.locator("[data-colours-more]").waitFor();
           assert.equal(
@@ -2371,10 +2376,19 @@ try {
             1,
             "section actions use the global toolbar",
           );
+          assert.equal(
+            await toolbar.locator("[data-create-draft]").count(),
+            0,
+            "the Colours list offers no New draft (DG-608)",
+          );
           assert.equal(await openMore(page), true, "the More menu opens");
           const menu = page.getByRole("menu");
           assert.equal(await menu.locator("[data-create-theme]").count(), 1);
-          assert.equal(await menu.locator("[data-create-draft]").count(), 1);
+          assert.equal(
+            await menu.locator("[data-create-draft]").count(),
+            0,
+            "the Colours More menu offers no New draft (DG-608)",
+          );
           await closeMore(page);
           assert.equal(
             await page
@@ -3509,7 +3523,7 @@ try {
     "loading: the skeleton's cards and panels sit where the loaded ones do",
     async () => {
       const held = await open({ scenario: "hold", wait: false });
-      const main = held.page.locator("[data-design-area] main");
+      const main = held.page.locator(AREA_CONTENT);
       await held.page.locator("[data-design-hosted]").waitFor();
       const shape = () =>
         main.evaluate((node) => {
@@ -3519,8 +3533,9 @@ try {
           const next = grids[0]?.nextElementSibling?.getBoundingClientRect();
           return { card: first?.height, panel: next?.top };
         });
-      await held.page.waitForFunction(() =>
-        document.querySelector("[data-design-area] main .grid"),
+      await held.page.waitForFunction(
+        (area) => document.querySelector(`${area} .grid`),
+        AREA_CONTENT,
       );
       const before = await shape();
       held.api.state.release();

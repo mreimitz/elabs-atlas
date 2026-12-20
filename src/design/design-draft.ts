@@ -12,6 +12,7 @@
  * through `theme-edit.mjs` (step 2), the story design editor through `story-design-text.mjs`
  * (step 3), the document design editor through `document-design-text.mjs` (DG-328).
  */
+import type { ReactNode } from "react";
 import { parse } from "yaml";
 import type { SaveStatus } from "../managed/editing/managed-editing";
 import type {
@@ -57,6 +58,11 @@ export interface DesignDraftSource {
   reveal?: (at: { line: number; col: number }) => void;
   /** Edit is on with Source chosen: the editor reads only, beside the text. */
   inSource?: boolean;
+  /**
+   * DG-608 (C6): the draft's real samples for the schemes the preview shows (a theme draft's
+   * page draws them under the instant stand-in). Absent in the prototype.
+   */
+  samples?: (scheme: "light" | "dark" | "both") => ReactNode;
 }
 
 const record = (value: unknown): Record<string, unknown> =>

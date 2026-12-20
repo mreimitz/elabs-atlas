@@ -758,6 +758,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/deleted-folders",
     "GET /api/v1/deleted-folders/{folderId}",
     "GET /api/v1/design-area",
+    "GET /api/v1/design-drafts/{documentId}/impact",
     "GET /api/v1/design-drafts/{documentId}/package",
     "GET /api/v1/design-drafts/{documentId}/preview",
     "GET /api/v1/design-drafts/{documentId}/preview/page",
@@ -4213,6 +4214,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getFolderDesignSystem",
         "setFolderDesignSystem",
         "clearFolderDesignSystem",
+        // DG-608: impact with documentId.
+        "getDesignDraftImpact",
       ],
     ],
     [
@@ -4244,6 +4247,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getFolderDesignSystem",
         "setFolderDesignSystem",
         "clearFolderDesignSystem",
+        // DG-608: impact with documentId.
+        "getDesignDraftImpact",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.

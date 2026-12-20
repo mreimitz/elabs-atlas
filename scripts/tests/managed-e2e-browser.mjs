@@ -110580,6 +110580,11 @@ function walkSteps(origin) {
         ...(await chris(w)),
       });
     }),
+    // DG-608: the design system editor (search, was marks, picker, bar, samples) on a packaged theme.
+    step(designSystemEditorWalk, async (w) => {
+      await w.ensureStarterContent();
+      return designSystemEditorWalk(origin, await w.admin());
+    }),
     step(storyDesignEditorWalk, async (w) => {
       await w.ensureStarterContent();
       return storyDesignEditorWalk(origin, await w.admin());
@@ -110884,8 +110889,8 @@ function walkSteps(origin) {
 }
 
 /**
- * DG-604: a package's Colours page keeps "New theme" and "New draft" in its bar's More menu
- * (`data-colours-more`). DG-606: its Slides and Documents pages keep "New story design" or "New
+ * DG-604: a package's Colours page keeps its create action in its bar's More menu
+ * (`data-colours-more`): DG-608 (C2) made it one "New design system". DG-606: its Slides and Documents pages keep "New story design" or "New
  * document design", "New draft" and an administrator's "Set <design> as default" in theirs
  * (`data-page-more`). Opens the page's More menu where it has one, and waits for the menu; a
  * page offering none of these (a reader's) has no More trigger, and nothing opens.
@@ -111269,13 +111274,19 @@ async function designReviewWalk(
             designs: 5,
           }),
       );
-      await startDraft(
-        admin,
-        "themes",
-        world.of.theme.title,
-        "package",
-        world.of.theme.name,
+      // DG-608 (C1): Edit opens the theme's draft inside the package draft; the package draft
+      // is one step away.
+      await openSection(admin, "themes", world.of.theme.name, "package");
+      const edited = await editSystemTheme(admin);
+      check(
+        `${who}: Edit on the package's Colours page starts its theme's draft (201)`,
+        edited.status === 201 && Boolean(edited.packageDraftId),
+        JSON.stringify(edited),
       );
+      world.drafts.add(edited.draftId);
+      await admin.goto(`${origin}/#m/doc/${edited.packageDraftId}`, {
+        waitUntil: "domcontentloaded",
+      });
       await expect(draftPage).toBeVisible({ timeout: 30_000 });
       const packageDraftId = await shownId();
       world.drafts.add(packageDraftId);
@@ -111847,23 +111858,28 @@ async function designReviewWalk(
     );
     if (!setup.every((answer) => answer.status === 201)) return;
 
-    // New draft: where each person may draft, and nowhere else.
+    // New draft: where each person may draft, and nowhere else. DG-608 (C1, C2): on the
+    // Colours page, Edit is how a theme's draft starts.
+    const drafts = (section) => (page) =>
+      section === "themes"
+        ? page.locator("[data-colours-edit]")
+        : newDrafts(page);
     for (const section of ["themes", "stories", "documents"]) {
       await openSection(admin, section, DESIGN_SUBJECT[section], "package");
-      await openPageMore(admin);
+      if (section !== "themes") await openPageMore(admin);
       check(
         `${who}: the administrator sees New draft in ${section}`,
-        (await newDrafts(admin).count()) > 0,
+        (await drafts(section)(admin).count()) > 0,
       );
       await openSection(reader, section, DESIGN_SUBJECT[section], "package");
-      await openPageMore(reader);
+      if (section !== "themes") await openPageMore(reader);
       check(
         `${who}: ${readerName} sees no New draft in ${section}`,
-        (await newDrafts(reader).count()) === 0,
+        (await drafts(section)(reader).count()) === 0,
       );
       await openSection(owner, section, DESIGN_SUBJECT[section], "package");
-      await openPageMore(owner);
-      const seen = await newDrafts(owner).count();
+      if (section !== "themes") await openPageMore(owner);
+      const seen = await drafts(section)(owner).count();
       check(
         `${who}: ${ownerName} sees New draft in ${section} only if it is Document designs`,
         section === "documents" ? seen > 0 : seen === 0,
@@ -113548,6 +113564,27 @@ async function openPackageMember(page, member) {
   return { packageDraftId, draftId: await shownId() };
 }
 
+/**
+ * DG-608 (C1): Edit on a system's Colours page opens the person's draft of its theme inside their
+ * package draft, starting both first when there is none, with no dialog. The draft's id, its
+ * package draft's id and the answer's status (201 for a new draft, 200 for an open one).
+ */
+async function editSystemTheme(page) {
+  const created = await responseTo(
+    page,
+    answers("POST", (path) => path === "/api/v1/design-drafts"),
+    () => page.locator("[data-colours-edit]").click(),
+  );
+  const body = await created.json().catch(() => ({}));
+  await page.waitForURL(/#m\/doc\//, { timeout: 30000 });
+  await designDraftReady(page, "theme");
+  return {
+    status: created.status(),
+    draftId: body.id ?? body.documentId,
+    packageDraftId: body.packageDraftId ?? null,
+  };
+}
+
 /** DG-547: what submitting the draft `id` (a package's, or a member's) would publish. */
 const draftPackage = (page, id) =>
   apiAgain(page, "GET", `/api/v1/design-drafts/${id}/package`);
@@ -114456,6 +114493,272 @@ async function designPackageWalk(origin, { admin }) {
 }
 
 /**
+ * DG-608 (C3–C6, K2): the design system editor on a packaged theme's draft. Edit on the
+ * Colours page opens it; the search finds a role, a changed colour carries "was #…" and is all
+ * "Only changed" lists, the picker shows contrast and offers the system's own colours first, the
+ * bar has Propose as its one accent, and the samples panel draws the saved head (or says there
+ * are no samples and offers the chooser). Light and dark at 1440; a phone only reads.
+ */
+async function designSystemEditorWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: design system editor (DG-608)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const colour = "#7A3EF0";
+  const editor = admin.locator('[data-design-draft="theme"]');
+  const row = (role) => editor.locator(`li[data-role="${role}"]`);
+  const holdsColour = (text) => text.toUpperCase().includes(colour);
+  const kept = await keepTheme(admin);
+  let edited = null;
+  try {
+    await starterPackages(admin, who);
+    await designSection(admin, origin, "themes", "corporate", "package");
+    edited = await editSystemTheme(admin);
+    check(
+      `${who}: Edit on the corporate Colours page opens its theme's draft (201 new, 200 open)`,
+      [200, 201].includes(edited.status) && Boolean(edited.draftId),
+      JSON.stringify(edited),
+    );
+    const draftId = edited.draftId;
+    await designDraftForm(admin, "theme");
+
+    // C3: the search finds a role across the tabs; nonsense finds nothing and says so.
+    const search = editor.locator("[data-system-search]");
+    await search.fill("accent");
+    await verify(`${who}: the search "accent" lists the Accent row`, () =>
+      expect(
+        editor.locator(
+          '[data-system-search-results] li[data-role="brand.accent"]',
+        ),
+      ).toBeVisible({ timeout: 10000 }),
+    );
+    await search.fill("zzqx nothing");
+    await verify(`${who}: a search that matches nothing says so`, () =>
+      expect(editor.locator("[data-search-empty]")).toBeVisible(),
+    );
+    await search.fill("");
+    await verify(
+      `${who}: the tabs read Colours, Type, Artwork, Layouts`,
+      async () => {
+        await expect(editor.locator("[data-system-tab]")).toHaveText([
+          "Colours",
+          "Type",
+          "Artwork",
+          "Layouts",
+        ]);
+        await editor.getByRole("tab", { name: "Colours", exact: true }).click();
+      },
+    );
+
+    // C4: a changed colour says what it was; "Only changed" lists exactly the marked rows.
+    const open = row("brand.accent").locator(":scope > button");
+    if ((await open.getAttribute("aria-expanded")) !== "true")
+      await open.click();
+    await expect(open).toHaveAttribute("aria-expanded", "true");
+    await row("brand.accent")
+      .locator('[data-hex-input^="brand.accent:"]')
+      .first()
+      .click();
+    await admin.keyboard.press("ControlOrMeta+A");
+    await admin.keyboard.type(colour, { delay: 20 });
+    await admin.keyboard.press("Tab");
+    const saved = await savedWhen(admin, draftId, holdsColour);
+    check(
+      `${who}: the colour set in the Form autosaves into the draft`,
+      saved !== null,
+      JSON.stringify(saved),
+    );
+    await verify(`${who}: the changed Accent row reads "was #…"`, () =>
+      expect(row("brand.accent").locator("[data-role-was]")).toHaveText(
+        // The scheme shown names the other one when only that one changed (6a, FIX note 4).
+        // The value reads as the theme stores it: hex upper-cased, oklch() as written (N6).
+        /^was (#[0-9A-F]{6}|oklch\([0-9. ]+\))( in (light|dark))?$/,
+      ),
+    );
+    const marked = await editor
+      .locator('[data-system-panel="colours"] li[data-role][data-changed]')
+      .evaluateAll((rows) => rows.map((li) => li.dataset.role));
+    const onlyChanged = editor.locator("[data-only-changed]");
+    await verify(
+      `${who}: "Only changed" counts the marked rows (${marked.length})`,
+      () =>
+        expect(onlyChanged).toContainText(`Only changed (${marked.length})`),
+    );
+    await onlyChanged.getByRole("switch").click();
+    const listed = await editor
+      .locator('[data-system-panel="colours"] li[data-role]')
+      .evaluateAll((rows) =>
+        rows
+          .filter((li) => li.getClientRects().length > 0)
+          .map((li) => li.dataset.role),
+      );
+    check(
+      `${who}: "Only changed" lists exactly the marked rows, Accent among them`,
+      marked.includes("brand.accent") &&
+        JSON.stringify([...listed].sort()) ===
+          JSON.stringify([...marked].sort()),
+      `marked ${marked.join(", ")}; listed ${listed.join(", ")}`,
+    );
+    await onlyChanged.getByRole("switch").click();
+
+    // C5: the picker shows contrast and offers the system's own colours before the base's.
+    await row("brand.accent").locator("[data-swatch-trigger]").first().click();
+    const picker = admin.locator("[data-radix-popper-content-wrapper]").last();
+    await verify(
+      `${who}: the picker shows contrast and offers this system's colours first`,
+      async () => {
+        await expect(picker.locator("[data-picker-contrast]")).toBeVisible({
+          timeout: 10000,
+        });
+        await expect(
+          picker.locator("[data-suggestion]").first(),
+        ).toHaveAttribute("data-suggestion", "own");
+      },
+    );
+    await admin.keyboard.press("Escape");
+
+    // C3 bar: Propose is the one accent while editing, Done a plate, the save state shown.
+    const propose = admin.locator('[data-slot="design-draft-propose"]');
+    const done = admin.locator('button[aria-keyshortcuts="E"]').first();
+    await verify(
+      `${who}: the bar shows the save state and Propose`,
+      async () => {
+        await expect(
+          admin.locator('[data-slot="managed-save-status"]'),
+        ).toBeVisible();
+        await expect(propose).toBeVisible();
+      },
+    );
+    const fills = await propose.evaluate((button) => {
+      const fill = (element) => getComputedStyle(element).backgroundColor;
+      const accent = fill(button);
+      const bar = button.closest("header") ?? document.body;
+      const same = [...bar.querySelectorAll("button")].filter(
+        (other) => other.getClientRects().length > 0 && fill(other) === accent,
+      ).length;
+      const edit = bar.querySelector('button[aria-keyshortcuts="E"]');
+      return { accent, same, done: edit ? fill(edit) : null };
+    });
+    check(
+      `${who}: Propose is the bar's one accent and Done a different, filled plate`,
+      fills.same === 1 &&
+        fills.done !== null &&
+        fills.done !== fills.accent &&
+        fills.done !== "rgba(0, 0, 0, 0)",
+      JSON.stringify(fills),
+    );
+    await expect(done).toHaveAttribute("aria-label", "Done");
+
+    // C6, K2: the samples panel follows the saved head, at most once per quiet spell.
+    const head = (await headOf(admin, draftId)).document?.headRevisionId;
+    const samples = admin.locator("section[data-theme-samples]");
+    await samples.scrollIntoViewIfNeeded();
+    await verify(`${who}: the samples panel draws the saved head`, () =>
+      expect(samples).toHaveAttribute("data-head", String(head), {
+        timeout: 30000,
+      }),
+    );
+    const empty = samples.locator("[data-theme-samples-empty]");
+    const drafted = samples.locator(`[data-picture^="draft/${head}/"]`);
+    await verify(
+      `${who}: the panel shows the draft's pictures at that head, or offers to choose samples`,
+      () => expect(empty.or(drafted.first())).toBeVisible({ timeout: 30000 }),
+    );
+    if (await empty.isVisible())
+      await verify(`${who}: with no samples, Choose samples is offered`, () =>
+        expect(
+          empty.getByRole("button", { name: "Choose samples", exact: true }),
+        ).toBeVisible(),
+      );
+    else {
+      const compare = samples.getByText("Compare", { exact: true });
+      if ((await compare.count()) > 0) {
+        await compare.first().click();
+        await verify(
+          `${who}: Compare shows the draft and the published pictures`,
+          async () => {
+            await expect(
+              samples.locator('[data-picture-version="draft"]').first(),
+            ).toBeVisible({ timeout: 30000 });
+            await expect(
+              samples.locator('[data-picture-version="published"]').first(),
+            ).toBeVisible({ timeout: 30000 });
+          },
+        );
+      }
+    }
+
+    // C4: Undo takes the colour back; the row drops its mark. Before the reloads below: the
+    // page's undo history lives in the open page, and a reload starts it empty.
+    await editor.getByRole("tab", { name: "Colours", exact: true }).click();
+    await admin.evaluate(() => document.activeElement?.blur?.());
+    await admin.keyboard.press("ControlOrMeta+Z");
+    const undone = await savedWhen(
+      admin,
+      draftId,
+      (text) => !holdsColour(text),
+    );
+    check(
+      `${who}: Undo takes the colour back out of the draft`,
+      undone !== null,
+      JSON.stringify(undone),
+    );
+    await verify(`${who}: after Undo the Accent row has no "was" mark`, () =>
+      expect(row("brand.accent").locator("[data-role-was]")).toHaveCount(0),
+    );
+
+    // C3: light and dark at 1440.
+    await admin.setViewportSize(VIEWPORT);
+    for (const scheme of ["light", "dark"]) {
+      const theme = scheme === "dark" ? DARK : LIGHT;
+      await preferTheme(admin, theme);
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect
+        .poll(() => appliedTheme(admin), { timeout: 15000 })
+        .toBe(theme);
+      await designDraftForm(admin, "theme");
+      await shot(admin, `design-system-editor-${scheme}`);
+    }
+    await restoreTheme(admin, kept);
+
+    // A phone reads only: no Form, no colour field, no Propose.
+    await admin.setViewportSize(PHONE);
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await designDraftReady(admin, "theme");
+    await verify(`${who} (390 px): the draft only reads`, async () => {
+      await expect(admin.locator("[data-design-draft-editable]")).toHaveCount(
+        0,
+      );
+      await expect(admin.locator("[data-hex-input]")).toHaveCount(0);
+      await expect(propose).toHaveCount(0);
+    });
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+    await restoreTheme(admin, kept);
+    // Only what this step started: an open draft from before stays.
+    if (edited?.status === 201) {
+      const removed = await deleteDocuments(admin, [
+        edited.draftId,
+        edited.packageDraftId,
+      ]);
+      check(
+        `${who}: the walk's theme draft and package draft are deleted`,
+        removed.every((status) => status === 204 || status === 404),
+        removed.join(", "),
+      );
+    }
+  }
+  check(
+    `${who}: no page or server error`,
+    admin.errors.length === errorsBefore &&
+      admin.serverErrors.length === serverErrorsBefore,
+    [
+      ...admin.errors.slice(errorsBefore),
+      ...admin.serverErrors.slice(serverErrorsBefore),
+    ].join(" | "),
+  );
+}
+
+/**
  * themeEditorWalk (DG-327): the theme editor on a theme draft's page in Personal. As the
  * administrator (a design owner of every section), on Design › Themes: New theme opens its
  * dialog, which shows the id derived from the name and starts the draft; the page that opens is
@@ -114483,28 +114786,23 @@ async function themeEditorWalk(
   const editor = admin.locator('[data-design-draft="theme"]');
   const row = (role) => editor.locator(`li[data-role="${role}"]`);
   const status = (role) => row(role).locator("[data-row-status]");
-  const TABS = ["Brand", "Slides", "Documents", "Diagrams", "Illustrations"];
-  /** Every row's status, tab by tab, as `role: status`. */
+  /**
+   * Every row's status as `role: status`. DG-608 (C3): the draft's Colours tab lists every group
+   * at once, under its heading.
+   */
   const rowStatuses = async () => {
-    const all = [];
-    for (const tab of TABS) {
-      const button = editor.getByRole("tab", { name: tab, exact: true });
-      await button.click();
-      await expect(button).toHaveAttribute("aria-selected", "true");
-      await editor.locator("[data-row-status]").first().waitFor();
-      all.push(
-        ...(await editor
-          .locator("li[data-role]")
-          .evaluateAll((rows) =>
-            rows.map(
-              (li) =>
-                `${li.getAttribute("data-role")}: ${li.querySelector("[data-row-status]")?.textContent ?? ""}`,
-            ),
-          )),
+    const button = editor.getByRole("tab", { name: "Colours", exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-selected", "true");
+    await editor.locator("[data-row-status]").first().waitFor();
+    return editor
+      .locator("li[data-role]")
+      .evaluateAll((rows) =>
+        rows.map(
+          (li) =>
+            `${li.getAttribute("data-role")}: ${li.querySelector("[data-row-status]")?.textContent ?? ""}`,
+        ),
       );
-    }
-    await editor.getByRole("tab", { name: "Brand", exact: true }).click();
-    return all;
   };
   const overridden = (statuses) =>
     statuses.filter((line) => line.endsWith(": Overridden"));
@@ -114533,11 +114831,12 @@ async function themeEditorWalk(
     // DG-604: the package's theme opens from the Colours page's Edit, not a card.
     await admin.locator("[data-colours-edit]").waitFor({ timeout: 30000 });
     await openPageMore(admin);
+    // DG-608 (C2): one "New design system" opens the New theme dialog.
     const newTheme = admin.getByRole("menuitem", {
-      name: "New theme",
+      name: "New design system",
       exact: true,
     });
-    await verify(`${who}: Design › Themes offers New theme`, () =>
+    await verify(`${who}: Design › Themes offers New design system`, () =>
       expect(newTheme).toBeVisible({ timeout: 15000 }),
     );
     await newTheme.click();
@@ -114807,7 +115106,7 @@ async function themeEditorWalk(
       `${who}: New draft of Corporate opens its package draft, and Edit there the theme editor on the theme's draft in Personal`,
       async () => {
         await expect(
-          editor.getByRole("tab", { name: "Brand", exact: true }),
+          editor.getByRole("tab", { name: "Colours", exact: true }),
         ).toBeVisible();
         expect(corporate.document?.kind).toBe("theme");
         expect(corporate.document?.folderId).toBe(personal);
@@ -114823,10 +115122,10 @@ async function themeEditorWalk(
       .locator('[data-surface="system-colours"]')
       .waitFor({ timeout: 30000 });
     check(
-      `${who}: ${readerName}, who may change no Design section, sees no New theme`,
+      `${who}: ${readerName}, who may change no Design section, sees no New design system`,
       (await reader.locator("[data-colours-more]").count()) === 0 &&
         (await reader
-          .getByRole("menuitem", { name: "New theme", exact: true })
+          .getByRole("menuitem", { name: "New design system", exact: true })
           .count()) === 0,
     );
   } finally {
@@ -115050,16 +115349,17 @@ async function designStartsWalk(
     // S1. An empty theme package.
     await designSection(admin, origin, "themes", "corporate", "package");
     await openPageMore(admin);
+    // DG-608 (C2): the Colours page's one create action.
     await admin
-      .getByRole("menuitem", { name: "New theme", exact: true })
+      .getByRole("menuitem", { name: "New design system", exact: true })
       .click();
     const newTheme = dialogNamed("New theme");
     await expect(newTheme).toBeVisible({ timeout: 15000 });
     await verify(
-      `${who}: New theme offers a theme on its own, chosen, and a theme package`,
+      `${who}: New design system offers a theme on its own, chosen, a theme package and a copy of this system`,
       async () => {
         const choices = newTheme.getByRole("radio");
-        await expect(choices).toHaveCount(2);
+        await expect(choices).toHaveCount(3);
         await expect(
           newTheme.getByRole("radio", {
             name: "A theme on its own",
@@ -115304,41 +115604,31 @@ async function designStartsWalk(
     const before = await publications();
     await designSection(admin, origin, "themes", "corporate", "package");
     await openPageMore(admin);
+    // DG-608 (C2): a separate copy of the system starts from New design system, the same dialog
+    // as the Design home's (DG-611), here starting at a copy of this system; its next version is
+    // the Colours page's Edit. Where is the workspace, so the copy is a private draft for review.
     await admin
-      .getByRole("menuitem", { name: "New draft", exact: true })
+      .getByRole("menuitem", { name: "New design system", exact: true })
       .click();
-    const newDraft = dialogNamed("New theme draft");
+    const newDraft = dialogNamed("New design system");
     await expect(newDraft).toBeVisible({ timeout: 15000 });
-    await newDraft
-      .getByRole("combobox", { name: "Theme", exact: true })
-      .click();
+    await newDraft.locator('[data-slot="new-system-where"]').click();
     await admin
-      .getByRole("group", { name: "Theme packages", exact: true })
-      .getByRole("option", { name: /^corporate$/i })
+      .getByRole("option", { name: "Workspace (your own area)", exact: true })
       .click();
-    await expect(admin.getByRole("listbox")).toHaveCount(0);
-    await verify(
-      `${who}: New draft of the package starts from its version, as its next version unless a separate one is chosen`,
-      async () => {
-        await expect(
-          newDraft.locator('[data-slot="new-draft-whole"]'),
-        ).toContainText("latest");
-        await expect(
-          newDraft.getByRole("radio", {
-            name: "The next version",
-            exact: true,
-          }),
-        ).toBeChecked();
-      },
-    );
-    await newDraft
-      .getByRole("radio", { name: "A separate theme package", exact: true })
-      .click();
+    await expect(
+      newDraft.getByRole("radio", {
+        name: /^Copy of another design system/,
+      }),
+    ).toBeChecked({ timeout: 15000 });
+    await expect(
+      newDraft.locator('[data-slot="new-system-copy-of"]'),
+    ).toContainText("Corporate");
     await newDraft
       .getByRole("textbox", { name: "Name", exact: true })
       .fill("Corporate");
     const startDraft = newDraft.getByRole("button", {
-      name: "Start draft",
+      name: "Create and edit",
       exact: true,
     });
     await startDraft.click();
@@ -116524,9 +116814,10 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     await admin.reload({ waitUntil: "domcontentloaded" });
     await designDraftReady(admin, "theme");
     await designDraftForm(admin, "theme");
+    // DG-608 (C3): a draft's artwork is its own tab.
     const brand = admin
       .locator('[data-design-draft="theme"]')
-      .getByRole("tab", { name: "Brand", exact: true });
+      .getByRole("tab", { name: "Artwork", exact: true });
     if ((await brand.getAttribute("aria-selected")) !== "true")
       await brand.click();
     const section = admin.locator("[data-artwork-section]");

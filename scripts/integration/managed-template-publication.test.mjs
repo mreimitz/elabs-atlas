@@ -271,6 +271,7 @@ test("brand template publication: version rules, migration report and contract o
     "setDesignSamples",
     "packageBump",
     "draftPackage",
+    "draftImpact",
     "designImpact",
     "designPreview",
   ]);

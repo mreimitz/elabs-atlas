@@ -20,6 +20,8 @@ export function mcpFacade(w, settings) {
   assert.equal(typeof deps.themeArtwork?.upload, "function");
   // The design adapter as composition.mjs builds it once for /mcp.
   assert.equal(typeof deps.design?.impact, "function");
+  // DG-608 C7: impact with documentId, from the composed presentation contracts.
+  assert.equal(typeof deps.design?.draftImpact, "function");
   assert.equal(typeof deps.design?.packageBump, "function");
   assert.equal(typeof deps.design?.uploadArtwork, "function");
   // DG-227: the story adapter as routes/mcp.mjs builds it, when the world composes story

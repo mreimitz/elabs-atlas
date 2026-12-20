@@ -6,6 +6,9 @@
  * draft's copy request, into the chosen folder). Import belongs to DG-609. "Use it for this
  * folder" names the new system for the folder it lives in; the server refuses a system that is not yet published, and its message is shown. Its one lime
  * button is "Create and edit".
+ *
+ * DG-608 (C2): a system's own page opens the same dialog with `copyFrom`, so Start from begins at
+ * a copy of that system; it is the one "New design system" action wherever it is offered.
  */
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -76,7 +79,7 @@ export function NewSystemDialog({
   open,
   onClose,
   ...rest
-}: NewDesignDialogProps) {
+}: NewDesignDialogProps & { copyFrom?: string | null }) {
   return (
     <NewDesignDialog open={open} onClose={onClose}>
       <NewSystemBody onClose={onClose} {...rest} />
@@ -84,7 +87,10 @@ export function NewSystemDialog({
   );
 }
 
-function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
+function NewSystemBody({
+  copyFrom,
+  ...props
+}: Omit<NewDesignDialogProps, "open"> & { copyFrom?: string | null }) {
   const folders = useKnownFolders();
   const current = useExplorer((s) => s.folderId);
   const choices = useMemo(
@@ -102,10 +108,10 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
     choices.some((choice) => choice.id === current) ? (current ?? "") : "",
   );
   const [use, setUse] = useState(false);
-  const [from, setFrom] = useState<StartFrom>("empty");
+  const [chosen, setFrom] = useState<StartFrom>(copyFrom ? "copy" : "empty");
   const [systems, setSystems] = useState<readonly DesignSystemSummary[]>([]);
   const [basedOn, setBasedOn] = useState<string | null>(null);
-  const [copyOf, setCopyOf] = useState<string | null>(null);
+  const [copyOf, setCopyOf] = useState<string | null>(copyFrom ?? null);
   const [counts, setCounts] = useState<FolderDesignSystem["counts"] | null>(
     null,
   );
@@ -125,7 +131,20 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
   const official = useMemo(() => basableSystems(systems), [systems]);
   const copyable = useMemo(() => copyableSystems(systems), [systems]);
   const basedId = basedOn ?? official[0]?.id ?? null;
-  const copyId = copyOf ?? copyable[0]?.id ?? null;
+  // A copy is offered only of a readable published system; a page's system that is not one
+  // starts empty instead.
+  const copyKnown =
+    copyOf !== null && copyable.some((system) => system.id === copyOf);
+  const copyId = copyKnown ? copyOf : (copyable[0]?.id ?? null);
+  const from: StartFrom =
+    chosen === "copy" &&
+    (copyable.length === 0 || (copyOf !== null && !copyKnown))
+      ? "empty"
+      : chosen;
+  const chooseFrom = (next: StartFrom) => {
+    if (next === "copy" && !copyKnown) setCopyOf(null);
+    setFrom(next);
+  };
   // The folder's own read with counts: how many assets would follow the new system.
   useEffect(() => {
     setCounts(null);
@@ -204,7 +223,7 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
             slot="new-system-from"
             label={NEW_SYSTEM_LABELS.startFrom}
             value={from}
-            onValue={setFrom}
+            onValue={chooseFrom}
             options={[
               {
                 value: "empty",

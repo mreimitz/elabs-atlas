@@ -164,6 +164,63 @@ test("a key removed in a call cannot be added again in the same call", () => {
   );
 });
 
+test("addColumn with after puts the column right after that one, in the list's own style", () => {
+  const { yaml, columns } = defineTable(TABLE_YAML, [
+    {
+      op: "addColumn",
+      column: { key: "due", label: "Due", type: "date" },
+      after: "name",
+    },
+  ]);
+  assert.deepEqual(
+    columns.map((column) => column.key),
+    ["name", "due", "amount", "rate"],
+  );
+  assert.ok(
+    yaml.includes(
+      "  - { key: name, label: Name, type: text }\n  - { key: due, label: Due, type: date }\n  - { key: amount,",
+    ),
+    yaml,
+  );
+  // Without after it still goes last.
+  const last = defineTable(TABLE_YAML, [
+    { op: "addColumn", column: { key: "due", label: "Due", type: "date" } },
+  ]);
+  assert.equal(last.columns.at(-1).key, "due");
+});
+
+test("addColumn after a column the table lacks, or one this call removes, is refused in words", () => {
+  assert.throws(
+    () =>
+      defineTable(TABLE_YAML, [
+        {
+          op: "addColumn",
+          column: { key: "due", label: "Due", type: "date" },
+          after: "nothing",
+        },
+      ]),
+    (error) =>
+      error instanceof DefineError &&
+      error.message ===
+        "changes[0]: the table has no column nothing to add after.",
+  );
+  assert.throws(
+    () =>
+      defineTable(TABLE_YAML, [
+        { op: "removeColumn", key: "name" },
+        {
+          op: "addColumn",
+          column: { key: "due", label: "Due", type: "date" },
+          after: "name",
+        },
+      ]),
+    (error) =>
+      error instanceof DefineError &&
+      error.message ===
+        "changes[1]: the column name goes in this call, so nothing can be added after it.",
+  );
+});
+
 test("internal marks a column Only for us; internal: false clears it", () => {
   const marked = defineTable(VIEWS_YAML, [
     { op: "setColumn", key: "name", set: { internal: true } },

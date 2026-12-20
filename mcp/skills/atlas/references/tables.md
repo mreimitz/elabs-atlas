@@ -163,7 +163,8 @@ The formula language (functions, empty cells, errors, dates) is in
 [formulas.md](formulas.md). In a table:
 
 - `table` verb `define` adds a column (`{op: "addColumn", column: {key, label, type, unit?,
-options?, about?, formula?}}`) or changes one (`{op: "setColumn", key, set: {...}}`; `null`
+options?, about?, formula?}, after?}`; `after` is the key of the column it goes right after,
+  else it goes last) or changes one (`{op: "setColumn", key, set: {...}}`; `null`
   clears label, unit, options or about), at most 20 `changes` in order. A `setColumn` with a
   `type` other than `formula` drops the column's formula, turning a formula column back into a
   plain one. Write a formula with labels (`{Amount} * 1.2`); it is stored with keys, so

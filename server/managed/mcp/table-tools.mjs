@@ -317,13 +317,20 @@ const defineOperationsArgument = {
       op: { enum: [...DEFINE_OPS] },
       column: {
         type: "object",
-        description: "addColumn: the new column, added last.",
+        description:
+          "addColumn: the new column, added last or right after the column `after` names.",
         properties: {
           key: { type: "string", pattern: KEY_PATTERN.source },
           ...columnFields,
         },
         required: ["key", "type"],
         additionalProperties: false,
+      },
+      after: {
+        type: "string",
+        pattern: KEY_PATTERN.source,
+        description:
+          "addColumn: the key of the column the new one goes right after; without it the column goes last.",
       },
       key: {
         type: "string",
@@ -378,12 +385,12 @@ const defineOperationsArgument = {
     additionalProperties: false,
   },
   description:
-    "Applied in order: addColumn {column}, setColumn {key, set}, removeColumn {key}, hideColumn {key, id, forEveryone}, addView {view}, setView {id, set, forEveryone?}, removeView {id}.",
+    "Applied in order: addColumn {column, after?}, setColumn {key, set}, removeColumn {key}, hideColumn {key, id, forEveryone}, addView {view}, setView {id, set, forEveryone?}, removeView {id}.",
 };
 
 /** DG-585: the fields each define operation takes besides op. */
 const OPERATION_FIELDS = {
-  addColumn: ["column"],
+  addColumn: ["column", "after"],
   setColumn: ["key", "set"],
   removeColumn: ["key"],
   hideColumn: ["key", "id", "forEveryone"],
@@ -1225,7 +1232,7 @@ export function tableTools({
       },
       define: {
         hint: "write",
-        summary: `Change the table's definition, at most ${DEFINE_OPERATIONS_MAX} operations in order, saved as a new revision exactly as diagram_write saves the table (same right, expectedRevisionId and etag from describe; a changed table is conflict or precondition-failed, read again). Columns: addColumn {column}, setColumn {key, set} (internal: true is "Only for us"), removeColumn {key}, hideColumn {key, id: the view, forEveryone: true}. Views: addView {view: {id, name, kind: grid or board (grouped by a choice or person column), filters, sort, group, hidden}}, setView {id, set}, removeView {id}; a setView changing filters, sort, group or hidden needs forEveryone: true (saved for everyone; for yourself only, pass them to read or query). A column is {key, label, type, unit, options, about, internal}; a formula column has type formula and a formula written with labels ({Amount} * 1.2), stored with keys. A key never comes back: a removed column's key is refused (validation-failed), give a new column a new key. Comments and untouched columns stay as written. Every answer lists stops, what stops working for each column removed or retyped (formula columns reading it, views filtering, sorting or grouping by it, colour rules on it); removing one drops it from views and colour rules, and a formula or board still using it is refused. dryRun: true saves nothing and answers definition (the new columns and views), stops, diagnostics (code, message, from and to in the stored formula, fix) and sample, the new formula values of one row (sample: its rowId; default the first row): a formula reading a table you cannot open answers hidden-source; run it first and show the person stops. A formula with a problem (circle, order-function for RUNNING, PREVIOUS and FIRSTVALUE, unknown-function, ...) is refused with validation-failed and its diagnostics; nothing is saved. Colour rules are not here yet.`,
+        summary: `Change the table's definition, at most ${DEFINE_OPERATIONS_MAX} operations in order, saved as a new revision exactly as diagram_write saves the table (same right, expectedRevisionId and etag from describe; a changed table is conflict or precondition-failed, read again). Columns: addColumn {column, after?: the key it goes right after, else last}, setColumn {key, set} (internal: true is "Only for us"), removeColumn {key}, hideColumn {key, id: the view, forEveryone: true}. Views: addView {view: {id, name, kind: grid or board (grouped by a choice or person column), filters, sort, group, hidden}}, setView {id, set}, removeView {id}; a setView changing filters, sort, group or hidden needs forEveryone: true (saved for everyone; for yourself only, pass them to read or query). A column is {key, label, type, unit, options, about, internal}; a formula column has type formula and a formula written with labels ({Amount} * 1.2), stored with keys. A key never comes back: a removed column's key is refused (validation-failed), give a new column a new key. Comments and untouched columns stay as written. Every answer lists stops, what stops working for each column removed or retyped (formula columns reading it, views filtering, sorting or grouping by it, colour rules on it); removing one drops it from views and colour rules, and a formula or board still using it is refused. dryRun: true saves nothing and answers definition (the new columns and views), stops, diagnostics (code, message, from and to in the stored formula, fix) and sample, the new formula values of one row (sample: its rowId; default the first row): a formula reading a table you cannot open answers hidden-source; run it first and show the person stops. A formula with a problem (circle, order-function for RUNNING, PREVIOUS and FIRSTVALUE, unknown-function, ...) is refused with validation-failed and its diagnostics; nothing is saved. Colour rules are not here yet.`,
         properties: {
           table: tableArgument,
           changes: defineOperationsArgument,

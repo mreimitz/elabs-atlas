@@ -773,6 +773,45 @@ test("define dryRun of removeColumn answers the new definition and what would st
   assert.equal(w.of("saveRevision")[0].dryRun, true);
 });
 
+test("define addColumn takes after: the dry run answers the column in its place; an unknown after is refused naming it", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      {
+        op: "addColumn",
+        column: { key: "note", label: "Note", type: "text" },
+        after: "name",
+      },
+    ],
+    dryRun: true,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(
+    answer.value.definition.columns.map((column) => column.key).slice(0, 2),
+    ["name", "note"],
+  );
+  const refused = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      {
+        op: "addColumn",
+        column: { key: "note", label: "Note", type: "text" },
+        after: "nothing",
+      },
+    ],
+    dryRun: true,
+  });
+  assert.equal(refused.ok, false, JSON.stringify(refused.value));
+  assert.match(
+    JSON.stringify(refused.value),
+    /the table has no column nothing to add after/,
+  );
+  assert.equal(w.saved.length, 0);
+});
+
 test("changing a saved view's look or hiding a column needs forEveryone: true; nothing reaches the save without it", async () => {
   const w = world();
   const cases = [

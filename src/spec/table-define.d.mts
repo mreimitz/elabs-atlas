@@ -22,7 +22,12 @@ export interface DefineViewFields {
 }
 
 export type DefineOperation =
-  | { op: "addColumn"; column: { key: string } & DefineColumnFields }
+  | {
+      op: "addColumn";
+      column: { key: string } & DefineColumnFields;
+      /** The column the new one goes right after; last when not given. */
+      after?: string | null;
+    }
   | { op: "setColumn"; key: string; set: DefineColumnFields }
   | { op: "removeColumn"; key: string }
   | { op: "hideColumn"; key: string; id: string }

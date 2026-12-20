@@ -10,7 +10,11 @@ import {
   tableFormulaPlan,
 } from "./table-formula.mjs";
 import { parse } from "./formula/parse.mjs";
-import { loadTable } from "./table-source.mjs";
+import {
+  columnUses,
+  dropColumnMentions,
+  loadTable,
+} from "./table-source.mjs";
 
 /**
  * DG-583 (assistant parity): a table definition's column change as the MCP
@@ -86,102 +90,26 @@ const plain = (value) =>
     ? JSON.parse(JSON.stringify(value))
     : value;
 
-/** The `{key}` names a formula reads, or none when it does not parse. */
-function readsOf(formula) {
-  if (typeof formula !== "string") return [];
-  try {
-    const { ast } = parse(formula);
-    return ast ? formulaReads(ast) : [];
-  } catch {
-    return [];
-  }
-}
-
 /**
- * DG-585: what stops working when the column `key` goes or changes its type,
- * as the column card lists it ("This uses it and stops working"): each
- * formula column reading it, each view filtering, sorting or grouping by it,
- * and each colour rule on it. A view that only hides it is not listed.
- * `{column, what: "column"|"view"|"colour", id, name, how}`.
+ * DG-585: what stops working when the column `key` goes or changes its type
+ * (`columnUses` in src/spec/table-source.mjs, which the column card reads
+ * too), on the table text as `doc` holds it now.
  */
 export function usesOf(doc, key) {
-  const out = [];
-  const js = doc.toJS() ?? {};
-  for (const c of Array.isArray(js.columns) ? js.columns : [])
-    if (
-      c?.key !== key &&
-      c?.type === "formula" &&
-      readsOf(c.formula).includes(key)
-    )
-      out.push({
-        column: key,
-        what: "column",
-        id: c.key,
-        name: c.label ?? c.key,
-        how: "reads it",
-      });
-  for (const v of Array.isArray(js.views) ? js.views : []) {
-    const at = { column: key, what: "view", id: v?.id, name: v?.name ?? v?.id };
-    if ((v?.filters ?? []).some((f) => f?.key === key))
-      out.push({ ...at, how: "filters by it" });
-    if (v?.sort?.key === key) out.push({ ...at, how: "sorts by it" });
-    if (v?.group === key) out.push({ ...at, how: "groups by it" });
-  }
-  (Array.isArray(js.colours) ? js.colours : []).forEach((r, i) => {
-    if (r?.key === key)
-      out.push({
-        column: key,
-        what: "colour",
-        id: i,
-        name: `Colour rule ${i + 1}`,
-        how: "colours by it",
-      });
-  });
-  return out;
+  return columnUses(doc.toJS() ?? {}, key);
 }
 
 /**
- * DG-585: drops the column `key` from every view and colour rule, so the
- * definition stays loadable where it can: a view's hidden entry, filter,
- * sort and a grid's group by it, and a colour rule on it. A board keeps its
- * group (a board must group by a column: `board-needs-choice` until the same
- * call changes or removes the board), and a formula column reading it keeps
- * its formula (`unknown-column`); both are in the column's `stops`.
+ * A new item in `seq`, in the flow style of the items already there: last,
+ * or right after the item `after` when one is given (DG-585).
  */
-function dropMentions(doc, key) {
-  const views = doc.get("views", true);
-  for (const view of isSeq(views) ? views.items : []) {
-    if (!isMap(view)) continue;
-    for (const field of ["hidden", "filters"]) {
-      const list = view.get(field, true);
-      if (!isSeq(list)) continue;
-      list.items = list.items.filter((item) =>
-        field === "hidden"
-          ? (item?.value ?? item) !== key
-          : !(isMap(item) && item.get("key") === key),
-      );
-      if (!list.items.length) view.delete(field);
-    }
-    const sort = view.get("sort", true);
-    if (isMap(sort) && sort.get("key") === key) view.delete("sort");
-    if (view.get("group") === key && view.get("kind") !== "board")
-      view.delete("group");
-  }
-  const colours = doc.get("colours", true);
-  if (isSeq(colours)) {
-    colours.items = colours.items.filter(
-      (item) => !(isMap(item) && item.get("key") === key),
-    );
-    if (!colours.items.length) doc.delete("colours");
-  }
-}
-
-/** A new item in `seq`, in the flow style of the items already there. */
-function pushItem(doc, seq, value) {
+function pushItem(doc, seq, value, after) {
   const node = doc.createNode(value);
   const last = seq.items.filter((item) => isMap(item)).at(-1);
   if (last?.flow) node.flow = true;
-  seq.items.push(node);
+  const at = after ? seq.items.indexOf(after) : -1;
+  if (at < 0) seq.items.push(node);
+  else seq.items.splice(at + 1, 0, node);
 }
 
 /** `value`'s fields named in `fields` that are given (not undefined or null). */
@@ -193,7 +121,8 @@ const given = (value, fields) =>
   );
 
 /**
- * `operations` applied to the table text `yaml`: `{yaml, columns, views,
+ * `operations` applied to the table text `yaml` (an addColumn goes last, or
+ * right after the column its `after` names): `{yaml, columns, views,
  * changed, changedViews, stops}`: `changed` the keys of the columns added,
  * set, removed or hidden, each once; `changedViews` the ids of the views
  * added, set or removed; `stops` (DG-585) what stops working for each column
@@ -241,9 +170,22 @@ export function defineTable(yaml, operations) {
             index,
             `a column ${column.key} exists; use setColumn.`,
           );
+        // DG-585: `after` places the column right after another (the card's "Add column after").
+        const after = operation.after ?? null;
+        if (after !== null && removed.has(after))
+          throw new DefineError(
+            index,
+            `the column ${after} goes in this call, so nothing can be added after it.`,
+          );
+        const anchor = after === null ? undefined : find(after);
+        if (after !== null && !anchor)
+          throw new DefineError(
+            index,
+            `the table has no column ${after} to add after.`,
+          );
         const value = given(column, ["key", ...DEFINE_FIELDS]);
         if (value.internal === false) delete value.internal;
-        pushItem(doc, seq, value);
+        pushItem(doc, seq, value, anchor);
         touched.set(column.key, index);
         changed.add(column.key);
         return;
@@ -287,7 +229,7 @@ export function defineTable(yaml, operations) {
           );
         stops.push(...usesOf(doc, operation.key));
         seq.items = seq.items.filter((each) => each !== item);
-        dropMentions(doc, operation.key);
+        dropColumnMentions(doc, operation.key);
         touched.delete(operation.key);
         removed.add(operation.key);
         changed.add(operation.key);

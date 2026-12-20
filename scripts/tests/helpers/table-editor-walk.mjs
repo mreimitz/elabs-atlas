@@ -68,6 +68,19 @@
  *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
  *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
  *      footer counts every row and the line is gone
+ *  W70 a drag of the Paid header onto Status puts Paid before Status: "Only you see this" with no
+ *      Save for everyone, and the table text keeps its column order
+ *  W71 Shift+Right on the focused Paid header moves it back after Status, the focus kept on it
+ *  W72 the narrow Paid header's resize grip (at most 8 px) covers none of its text, sort mark or
+ *      menu button
+ *  W73 Paid sized to about 140 px by its edge stays after a reload, kept in this browser for this
+ *      view; the table text has no width
+ *  W74 Escape from the Status column menu (Alt+Down from its header) puts the focus on the Status
+ *      header; the cell stays selected and the grid does not scroll
+ *  W75 the second person sees Paid at its start width in the authored order, sizes it for
+ *      themselves only ("Only you see this", no Save for everyone), and the first person's width
+ *      and the table text are unchanged
+ *      (No row-grip step: rows have no position the page can write yet; see the item's log.)
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -1845,6 +1858,259 @@ export async function tableEditorWalk(
     await expect(page.locator('[data-slot="table-grid"]')).toBeVisible({
       timeout: 30000,
     });
+
+    // ----- W70 to W75: columns moved and sized, the person's own; Escape from a column menu -----
+    const onlyYouNow = page.locator('[data-slot="table-only-you"]');
+    if (await onlyYouNow.count())
+      await onlyYouNow.getByRole("button", { name: WORDS.backToSaved }).click();
+    await expect(onlyYouNow).toHaveCount(0, { timeout: 30000 });
+    /** The drawn columns, left to right (never the tick boxes). */
+    const headerOrder = (at) =>
+      at.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '[data-slot="table-grid"] thead th[data-column]',
+          ),
+        ]
+          .map((th) => th.getAttribute("data-column"))
+          .filter((key) => key !== "select"),
+      );
+    const headerOf = (at, label) =>
+      at
+        .locator('[data-slot="table-grid"] thead th')
+        .filter({ hasText: new RegExp(`^${label}`) });
+    const widthOf = async (at, label) =>
+      Math.round((await headerOf(at, label).boundingBox())?.width ?? 0);
+    /** Whether `a` is drawn right before `b`. */
+    const adjacent = (order, a, b) => order.indexOf(a) === order.indexOf(b) - 1;
+    const columnsAsAuthored = (text) =>
+      text.indexOf("key: status") < text.indexOf("key: paid") &&
+      !/width:/.test(text);
+    // W70: a drag of the Paid header onto the left half of Status.
+    const paidBox = await headerOf(page, "Paid").boundingBox();
+    const statusBox = await headerOf(page, "Status").boundingBox();
+    await page.mouse.move(paidBox.x + 16, paidBox.y + paidBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(statusBox.x + 8, statusBox.y + statusBox.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await verify(
+      `W70 ${who}: a drag of the Paid header puts Paid before Status; "${WORDS.onlyYou}" with no ${WORDS.saveForEveryone}, and the table text is unchanged`,
+      async () => {
+        await expect
+          .poll(
+            async () => adjacent(await headerOrder(page), "paid", "status"),
+            {
+              timeout: 30000,
+              intervals: [300],
+            },
+          )
+          .toBe(true);
+        await expect(onlyYouNow).toContainText(WORDS.onlyYou);
+        await expect(
+          onlyYouNow.getByRole("button", {
+            name: WORDS.saveForEveryone,
+            exact: true,
+          }),
+        ).toHaveCount(0);
+        expect(columnsAsAuthored(await headYaml())).toBe(true);
+      },
+    );
+    // W71: the keyboard moves it back: Shift+Right on the focused Paid header.
+    // The header cell itself is the grid's focus stop (`data-grid-header`).
+    await headerOf(page, "Paid").focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await verify(
+      `W71 ${who}: Shift+Right on the Paid header moves it after Status and keeps the focus on it`,
+      async () => {
+        await expect
+          .poll(
+            async () => adjacent(await headerOrder(page), "status", "paid"),
+            {
+              timeout: 30000,
+              intervals: [300],
+            },
+          )
+          .toBe(true);
+        expect(
+          await page.evaluate(
+            () =>
+              document.activeElement
+                ?.closest("th")
+                ?.getAttribute("data-column") ?? null,
+          ),
+        ).toBe("paid");
+      },
+    );
+    // W72: on the narrow Paid column (a yes/no column starts at 96 px) the resize grip lies
+    // over nothing of the header: not its text, its sort mark or its menu button.
+    await headerOf(page, "Paid").hover();
+    await verify(
+      `W72 ${who}: the narrow Paid header's resize grip is at most 8 px and covers none of its text, sort mark or menu button`,
+      async () => {
+        const seen = await headerOf(page, "Paid").evaluate((th) => {
+          const grip = th.querySelector(
+            '[data-slot="data-table-resize-handle"]',
+          );
+          if (!grip) return { grip: false };
+          const at = grip.getBoundingClientRect();
+          // What a person reads or presses: text, the sort mark (an icon), the menu button.
+          const covered = [...th.querySelectorAll("*")]
+            .filter(
+              (el) =>
+                el.tagName.toLowerCase() === "svg" ||
+                el.matches('[data-slot="data-table-column-menu-trigger"]') ||
+                [...el.childNodes].some(
+                  (n) => n.nodeType === 3 && n.textContent.trim() !== "",
+                ),
+            )
+            .filter((el) => !grip.contains(el) && el.getClientRects().length)
+            .filter((el) => el.getBoundingClientRect().right > at.left + 0.5)
+            .map((el) => el.getAttribute("data-slot") ?? el.tagName);
+          return {
+            grip: true,
+            width: Math.round(at.width),
+            covered,
+            menu: Boolean(
+              th.querySelector('[data-slot="data-table-column-menu-trigger"]'),
+            ),
+          };
+        });
+        expect(seen.grip).toBe(true);
+        expect(seen.menu).toBe(true);
+        expect(seen.width).toBeLessThanOrEqual(8);
+        expect(seen.covered).toEqual([]);
+      },
+    );
+    // W73: the Paid column's edge dragged to about 140 px stays after a reload; nothing is written.
+    const paidWide = await headerOf(page, "Paid").boundingBox();
+    const gripX = paidWide.x + paidWide.width - 3;
+    await page.mouse.move(gripX, paidWide.y + paidWide.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      gripX + (140 - paidWide.width),
+      paidWide.y + paidWide.height / 2,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+    const sized = await widthOf(page, "Paid");
+    check(
+      `W73 ${who}: the Paid column's edge sizes it to about 140 px`,
+      Math.abs(sized - 140) <= 4,
+      `${sized} px`,
+    );
+    await open();
+    await verify(
+      `W73 ${who}: reloaded, Paid is still ${sized} px, this browser keeps it for this view, and the table text has no width`,
+      async () => {
+        await expect
+          .poll(() => widthOf(page, "Paid"), { timeout: 30000 })
+          .toBe(sized);
+        expect(
+          await page.evaluate(
+            (key) => localStorage.getItem(key) ?? "",
+            `atlas.table-view.${tableId}.all`,
+          ),
+        ).toContain('"widths"');
+        expect(columnsAsAuthored(await headYaml())).toBe(true);
+      },
+    );
+    // W74: Escape from a column menu keeps the place: the header has the focus, the cell stays
+    // selected and the grid does not scroll.
+    await scrollGrid("top");
+    const firstStatus = page.locator(
+      '[data-slot="table-grid"] tbody tr[data-index="0"] td[data-column="status"]',
+    );
+    await firstStatus.click();
+    const scrolled = () =>
+      page.evaluate(() => {
+        const box = [
+          ...(document
+            .querySelector('[data-slot="table-grid"]')
+            ?.querySelectorAll("*") ?? []),
+        ].find(
+          (el) =>
+            /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+            el.scrollHeight > el.clientHeight + 4,
+        );
+        return box ? [box.scrollTop, box.scrollLeft] : null;
+      });
+    const scrollBefore = await scrolled();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(page.getByRole("menu")).toBeVisible({ timeout: 30000 });
+    await page.keyboard.press("Escape");
+    await verify(
+      `W74 ${who}: Escape closes the Status column menu; the focus is on the Status header, the cell stays selected and the grid did not scroll`,
+      async () => {
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                () =>
+                  document.activeElement
+                    ?.closest("th")
+                    ?.getAttribute("data-column") ?? null,
+              ),
+            { timeout: 10000, intervals: [100] },
+          )
+          .toBe("status");
+        await expect(firstStatus).toHaveAttribute("aria-selected", "true");
+        expect(await scrolled()).toEqual(scrollBefore);
+      },
+    );
+    // W75: the second person sees the authored order and widths, and sizes a column for
+    // themselves only.
+    await reader.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      reader.locator('[data-slot="table-asset-view"][data-state="ready"]'),
+    ).toBeVisible({ timeout: 60000 });
+    await verify(
+      `W75 ${readerWho}: Paid is drawn at its start (96 px) after Status, not as ${who} sized it`,
+      async () => {
+        await expect.poll(() => widthOf(reader, "Paid")).toBe(96);
+        expect(adjacent(await headerOrder(reader), "status", "paid")).toBe(
+          true,
+        );
+      },
+    );
+    const readerPaid = await headerOf(reader, "Paid").boundingBox();
+    const readerGrip = readerPaid.x + readerPaid.width - 3;
+    await reader.mouse.move(readerGrip, readerPaid.y + readerPaid.height / 2);
+    await reader.mouse.down();
+    await reader.mouse.move(
+      readerGrip + 60,
+      readerPaid.y + readerPaid.height / 2,
+      { steps: 8 },
+    );
+    await reader.mouse.up();
+    const readerOnlyYou = reader.locator('[data-slot="table-only-you"]');
+    await verify(
+      `W75 ${readerWho}: the reader sizes Paid wider for themselves ("${WORDS.onlyYou}", no ${WORDS.saveForEveryone}); the table text and ${who}'s width are unchanged`,
+      async () => {
+        await expect.poll(() => widthOf(reader, "Paid")).toBeGreaterThan(130);
+        await expect(readerOnlyYou).toContainText(WORDS.onlyYou);
+        await expect(
+          reader.getByRole("button", {
+            name: WORDS.saveForEveryone,
+            exact: true,
+          }),
+        ).toHaveCount(0);
+        expect(columnsAsAuthored(await headYaml())).toBe(true);
+        expect(await widthOf(page, "Paid")).toBe(sized);
+      },
+    );
+    // Both looks back to the saved view for the steps after.
+    await readerOnlyYou
+      .getByRole("button", { name: WORDS.backToSaved })
+      .click();
+    await onlyYouNow.getByRole("button", { name: WORDS.backToSaved }).click();
+    await expect(onlyYouNow).toHaveCount(0, { timeout: 30000 });
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

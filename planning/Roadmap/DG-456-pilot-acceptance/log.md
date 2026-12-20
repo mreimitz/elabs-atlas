@@ -2,6 +2,7 @@
 
 ## 2026-12-20
 
+* **Added from DG-585 (lead call, 2026-12-20)**: two steps of the table editor that need a live system: 100,000 rows at 60 frames a second on a real machine, and a fresh assistant session defining a table's columns and views over the hosted MCP.
 * **From DG-295 at its retirement**: journey 7 walked with the owner on the real app (DG-295's "Observed" verification) is owner-only and moves here as its own box, next to the live readiness check with a real external demo URL.
 * **Added from DG-617 (retirement)**: the owner confirms that revoking every provisioning token does not switch SCIM off once the identity provider has written; a lead recommendation until then.
 * **Added from DG-621 (retirement)**: the owner confirms the SCIM failed-authentication limit's numbers (20 a sliding minute per peer, 10000 peers remembered per replica), a lead recommendation until then. The proxy caveat is the existing trusted-proxy decision; no second box.

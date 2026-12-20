@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-19T23:50:00Z"
+timestamp: "2026-12-20T16:00:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -195,6 +195,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner decides whether the personal API key may open a diagram's picture link from diagram_render, as it opens a slide's and a chart's; the support is built switched off, and a yes turns the switch on and adds the address to the contract test's list (from DG-343)
 - [ ] The owner reviews the conversion of older charts on copies of real documents (DG-557 milestone 2: the rendered pictures before and after, every difference resolved or accepted), then sets the server switch `ATLAS_CHART_CONVERSION=on` (from DG-557)
 - [ ] Owner only: after the retention rules are approved (G-RETENTION) and a restore applies the erasure receipts again (DG-615 milestone 5), the owner sets the server switch `ATLAS_TABLE_ERASURE=on`; until then no table row is erased, whatever a caller asks (from DG-615; built switched off, owner decision 2026-12-19)
+- [ ] The table editor scrolls a table of 100,000 rows at 60 frames a second on a real machine, measured with the browser's performance panel (from DG-585)
+- [ ] A fresh assistant session with only the hosted MCP and the served skill adds, changes and removes a table's columns and views with `define`, and reads the result back; the MCP suites prove each operation (from DG-585)
 
 ## Linked research
 

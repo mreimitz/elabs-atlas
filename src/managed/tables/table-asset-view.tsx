@@ -208,6 +208,16 @@ function TableReady({
     (sort: ViewSort | null) => dispatchLook({ type: "setSort", sort }),
     [dispatchLook],
   );
+  // DG-585 (grips and widths): a moved or sized column is the person's own look too.
+  const setOrder = useCallback(
+    (order: readonly string[]) => dispatchLook({ type: "setOrder", order }),
+    [dispatchLook],
+  );
+  const setWidths = useCallback(
+    (widths: Readonly<Record<string, number>>) =>
+      dispatchLook({ type: "setWidths", widths }),
+    [dispatchLook],
+  );
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
   }, [held.state, tableId, view, saved]);
@@ -594,7 +604,18 @@ function TableReady({
 
   // The rows as shown: the person's sort inside groups, then only those that hold the Find text.
   // A held row is placed and found by the cells it had; a row let go out of the view is not shown
-  // (unless an undo brought it back into the view).
+  // (unless an undo brought it back into the view). A moved or sized column arranges no row, so
+  // a drag of a column's edge does not arrange the rows again at every step.
+  const rowLook = useMemo(
+    () => ({
+      filters: look.filters,
+      sort: look.sort,
+      group: look.group,
+      hidden: look.hidden,
+      rowHeight: look.rowHeight,
+    }),
+    [look.filters, look.sort, look.group, look.hidden, look.rowHeight],
+  );
   const shown = useMemo(() => {
     const kept =
       outOfView.size === 0
@@ -604,13 +625,13 @@ function TableReady({
               !outOfView.has(r.id) ||
               rowMatchesConditions(r.cells, conditions, columns),
           );
-    const arranged = arrangeWithHeld(kept, look, columns, workedIn);
+    const arranged = arrangeWithHeld(kept, rowLook, columns, workedIn);
     if (find.trim() === "") return arranged;
     // Find looks at every column's text, the hidden ones too.
     return arranged.filter((r) =>
       rowMatchesFind(placeCells(r, workedIn), columns, find, cellText),
     );
-  }, [rows, look, columns, find, workedIn, outOfView, conditions]);
+  }, [rows, rowLook, columns, find, workedIn, outOfView, conditions]);
   if (status === "failed")
     return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
 
@@ -721,6 +742,10 @@ function TableReady({
             sort={look.sort}
             onSort={setSort}
             unsortable={unsortable}
+            order={look.order}
+            widths={look.widths}
+            onOrder={setOrder}
+            onWidths={setWidths}
           />
         )}
       </div>

@@ -107,6 +107,14 @@ import {
   type SavingPhase,
   type WriteOutcome,
 } from "./table-writes";
+import {
+  arrangeProps,
+  columnSizeFor,
+  NO_ORDER,
+  NO_WIDTHS,
+  RESIZE_GRIP_CLASS,
+  type ColumnWidths,
+} from "./table-grid-arrange";
 
 export interface TableEditingOptions {
   readonly tableId: string;
@@ -872,6 +880,15 @@ export interface TableGridProps {
    * heading until the person leaves it (`table-row-hold.ts`).
    */
   readonly held?: HeldCells;
+  /**
+   * DG-585 (grips and widths): the person's own column order and widths (`table-grid-arrange.ts`).
+   * With `onOrder` a header drags (or Shift+Left/Right) to move its column; with `onWidths` its
+   * edge drags (or Alt+Left/Right) to size it. Both are the person's own look, for readers too.
+   */
+  readonly order?: readonly string[];
+  readonly widths?: ColumnWidths;
+  readonly onOrder?: (order: readonly string[]) => void;
+  readonly onWidths?: (widths: ColumnWidths) => void;
 }
 
 /**
@@ -1005,6 +1022,10 @@ export function TableGrid({
   onSort,
   unsortable = NO_KEYS,
   held = NO_HELD,
+  order = NO_ORDER,
+  widths = NO_WIDTHS,
+  onOrder,
+  onWidths,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -1045,6 +1066,7 @@ export function TableGrid({
         const plain = withInternalMark(
           {
             ...def,
+            ...columnSizeFor(def.id, columns),
             ...(onToggleInternal
               ? {
                   enableHiding: false,
@@ -1275,7 +1297,8 @@ export function TableGrid({
       // Grouped, the library indents the first cell of each row to line it up under its heading;
       // with ticks that first cell is the tick column, so the box was pushed onto the name. The
       // tick cell keeps no indent (its inline padding needs the important mark).
-      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0!"
+      // The resize grip stays inside the header's end padding (RESIZE_GRIP_CLASS).
+      className={`flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0! ${RESIZE_GRIP_CLASS}`}
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}
@@ -1307,7 +1330,7 @@ export function TableGrid({
         {...sortProps}
         enableColumnMenu={columnMenuItems !== undefined}
         {...(columnMenuItems ? { columnMenuItems } : {})}
-        enableColumnReorder={false}
+        {...arrangeProps(columns, order, widths, canEdit, onOrder, onWidths)}
         enableContextMenu={false}
         enableFind={false}
         // Selecting cells and reading their sum is not editing: a reader gets it too.

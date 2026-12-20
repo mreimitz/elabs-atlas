@@ -23,6 +23,8 @@ export interface TableColumn {
   readonly options?: readonly string[];
   /** "Only for us" (`internal: true`): left out of everything made for a customer. */
   readonly internal?: boolean;
+  /** The authored width in pixels: where the column starts in the grid (DG-585 widths). */
+  readonly width?: number;
 }
 
 export interface TableViewTab {
@@ -96,6 +98,7 @@ export function readTableDefinition(text: string): TableDefinition | null {
       type: asText(c?.type) || "text",
       ...(options ? { options } : {}),
       ...(c?.internal === true ? { internal: true } : {}),
+      ...(Number.isInteger(c?.width) ? { width: c?.width as number } : {}),
     });
   }
   const views: TableViewTab[] = [];

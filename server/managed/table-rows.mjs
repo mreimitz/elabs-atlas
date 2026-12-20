@@ -90,6 +90,12 @@ export const ROWS_PER_CALL = 500;
 /** Rows one page holds at most, and by default. */
 export const PAGE_MAX = 200;
 export const PAGE_DEFAULT = 100;
+/**
+ * DG-585 (gap G1): rows one read by id names at most. Below PAGE_MAX because
+ * the ids ride in the request target, which the server caps at 4096
+ * characters (http.mjs `requestPath`): 100 ids with encoded commas fit.
+ */
+export const ROWS_BY_ID_MAX = 100;
 /** The column types whose cells the row store keeps as typed. */
 export const PLAIN_COLUMN_TYPES = Object.freeze([
   "text",
@@ -871,7 +877,11 @@ function cursorOf(after, sorted, ranked = false) {
  * links), read through `table_links`. A sort value that does not fit sorts
  * last, as an empty one; equal values keep their order by position, in
  * either direction. `omitKeys` leaves cells out (hidden columns);
- * private answers are left out unless `includePrivate`.
+ * private answers are left out unless `includePrivate`. DG-585 (gap G1):
+ * `ids` (1 to ROWS_BY_ID_MAX row ids) keeps only those rows, in position
+ * order; an id the table does not hold (or a private answer) is left out
+ * without saying so. The caller gives it alone, never with a filter, sort
+ * or cursor.
  *
  * Answers `{ rows, next, changeSeq, marked }`: `next` is the cursor of the
  * next page or null, `marked` how many rows of the table (all pages) hold a
@@ -902,12 +912,25 @@ export async function readPage(
     omitKeys = [],
     includePrivate = false,
     formulas = null,
+    ids = null,
   },
 ) {
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
     throw invalid("limit");
+  if (
+    ids !== null &&
+    (!Array.isArray(ids) ||
+      ids.length < 1 ||
+      ids.length > ROWS_BY_ID_MAX ||
+      filter?.length ||
+      sort != null ||
+      after != null)
+  )
+    throw invalid("ids");
+  const only =
+    ids === null ? null : [...new Set(ids.map((id) => uuid(id, "ids")))];
   if (!Array.isArray(omitKeys)) throw invalid("omitKeys");
   omitKeys.forEach(key);
   const { values, bind } = binder();
@@ -921,6 +944,9 @@ export async function readPage(
   });
   const f = filterSql(filter, map, bind, fx);
   const where = [...scope, ...f.where];
+  // DG-585 (gap G1): the rows named, in `where` and never in `scope`, so a
+  // formula over the whole table still reads every row.
+  if (only) where.push(`r.id = ANY(${bind(only)}::uuid[])`);
   const ctes = [...fx.ctes];
   let join = fx.joins.join(" ");
   let ranked = false;

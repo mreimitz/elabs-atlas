@@ -187,6 +187,8 @@ const VALID_INPUT = Object.freeze({
   "GET folder-principals-search": { query: "query=ada" },
   // DG-585: the people picker of a person cell needs its search text.
   "GET table-people": { query: "q=ada" },
+  // DG-585 gap G1: rows by id; ids stands alone (no view, filter, sort, after or limit).
+  "GET table-rows-list": { query: `ids=${SOME_ID}` },
   "GET documents-search": { query: "query=ada" },
   "GET admin-directory-search": { query: "query=ada" },
   // DG-499: `from` is required; `to` is optional (clamped by the service).

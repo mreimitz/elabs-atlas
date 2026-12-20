@@ -125,6 +125,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.997.0: DG-TBD (a copied design system draft records its source: design verb draft and read answer copiedFromPublicationId, and draft colours with asNew report was against it); placeholder, set at landing.
 // 5.995.0 (placeholder, renumbered at landing): DG-585 "is me" (table read and query filters take "@me" on a person column with is or is-not: the person calling; API contract 1.995.0).
 // 5.994.0 (placeholder, renumbered at landing): DG-585 (table define: moveColumn {key, after} and setColumn width, the grid's column order and widths saved for everyone).
+// 5.992.0 (placeholder, renumbered at landing; API contract placeholder 1.992.0): DG-585 gap G1 (table verb read takes ids, just those rows, alone, at most 100). It carries the 5.995.0 and 5.999.0 changes above too.
 export const MCP_CONTRACT_VERSION = "5.999.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];

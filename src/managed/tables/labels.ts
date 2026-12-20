@@ -302,6 +302,44 @@ export const showOnlyFull = "Up to 10 conditions";
 export const rowsDuplicated = (count: number) =>
   `${plural(count, "row", "rows")} duplicated`;
 
+/**
+ * DG-585: deleting rows. The entry in the ticked-row bar and the cell menu ("Delete row",
+ * "Delete 3 rows"), the toast after it, and the one ask above 20 rows.
+ */
+export const deleteRowsLabel = (count: number) =>
+  count === 1 ? "Delete row" : `Delete ${count} rows`;
+/**
+ * What an undo of a delete brings back, said in the ask and in the toast: undo makes the rows again
+ * from their values, so what hangs on a row's identity does not come back (orchestrator, option A,
+ * 2026-12-20; a server undelete by id is a follow-up item).
+ */
+export const DELETE_UNDO_KEEPS =
+  "Undo brings back values and places, not comments, history or links from other tables.";
+export const rowsDeleted = (count: number) =>
+  `${plural(count, "row", "rows")} deleted. ${DELETE_UNDO_KEEPS}`;
+export const DELETE_ROWS_ASK = Object.freeze({
+  title: (count: number) => `Delete ${count} rows?`,
+  description: DELETE_UNDO_KEEPS,
+  cancel: "Cancel",
+  confirm: "Delete",
+});
+
+/**
+ * DG-585: after a word picked once for a range of cells: how many cells of the picker's column now
+ * hold it, and how many cells of the range were left alone because they are in another column.
+ */
+export function rangePickMessage(
+  set: number,
+  notChoice: number,
+  otherChoice = 0,
+): string {
+  const said = [`Set ${plural(set, "cell", "cells")}`];
+  if (notChoice > 0) said.push(`${notChoice} skipped: not a choice column`);
+  if (otherChoice > 0)
+    said.push(`${otherChoice} skipped: another choice column`);
+  return said.join("; ");
+}
+
 /** After a paste whose values ran past the last column or onto a column that takes none. */
 export const noColumnMessage = (count: number) =>
   `${plural(count, "value", "values")} had no column to go to`;
@@ -390,8 +428,8 @@ export const SAVED_VIEW_RESET_NOTICE =
 export const ROW_LABELS = Object.freeze({
   /** The open icon in a row's first cell; Space does the same. */
   openRowHint: "Open row (Space)",
-  previousRow: "Previous row",
-  nextRow: "Next row",
+  previousRow: "Previous row (Alt+↑)",
+  nextRow: "Next row (Alt+↓)",
   untitledRow: "Untitled",
   changes: "Changes",
   changesKept: "Changes of the last 90 days",

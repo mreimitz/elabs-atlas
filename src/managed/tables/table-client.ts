@@ -433,6 +433,50 @@ export async function fetchRowsPage(
   );
 }
 
+/**
+ * DG-585 (gap G1): the most row ids one `GET …/rows?ids=` names (the server's `ROWS_BY_ID_MAX`;
+ * the ids ride in the request target, which the server caps at 4096 characters).
+ */
+export const ROWS_BY_ID_MAX = 100;
+
+/**
+ * DG-585 (gap G1): the rows named, read again (`GET …/rows?ids=a,b,…`), in chunks of at most
+ * `ROWS_BY_ID_MAX`, one read a chunk, answers joined in order. A row the person may not see, or
+ * one deleted, is left out by the server. A write answers only `{id, version}`, so the editor
+ * reads the rows it wrote this way to show their formula cells. No ids reads nothing.
+ */
+export async function fetchRowsByIds(
+  tableId: string,
+  ids: readonly string[],
+  options: {
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<TableRowsPage> {
+  const transport = options.transport ?? tableTransport();
+  const unique = [...new Set(ids)];
+  const rows: TableRow[] = [];
+  const people: Record<string, string> = {};
+  let marked = 0;
+  for (let i = 0; i < unique.length; i += ROWS_BY_ID_MAX) {
+    // Commas stay plain: an encoded comma would take three characters of the request target.
+    const list = unique
+      .slice(i, i + ROWS_BY_ID_MAX)
+      .map(encodeURIComponent)
+      .join(",");
+    const page = readPage(
+      await transport.read(
+        `${rowsAddress(tableId)}?ids=${list}`,
+        options.signal,
+      ),
+    );
+    rows.push(...page.rows);
+    Object.assign(people, page.people);
+    marked = page.marked;
+  }
+  return { rows, nextCursor: null, marked, unsortableColumns: [], people };
+}
+
 /** One condition in the API's words (`is`, `is-not`, `contains`, `lt`, `gt`, `empty`). */
 export interface ApiCondition {
   readonly key: string;

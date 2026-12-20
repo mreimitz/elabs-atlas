@@ -939,6 +939,67 @@ test("read passes view, sort and cursor to the row store as dir and after", asyn
   assert.equal(w.rowCalls("list").length, 2);
 });
 
+// DG-585 (gap G1): read takes ids, the rows API's `GET /rows?ids=`, alone.
+// Revert note: without the `ids` property on read (table-tools.mjs) the schema refuses `ids` as an
+// unknown argument, so the first call is invalid-request and no list call carries ids; without the
+// stand-alone check, ids with sort reaches the row store and the refusal assertions fail.
+test("read with ids passes just those rows to the row store, alone; a combination or too many are refused before any call", async () => {
+  const OTHER = ID(801);
+  const w = tableWorld({
+    rows: {
+      list: () => ({
+        rows: [{ id: ROW, version: 3, cells: { name: "Bea" } }],
+        nextCursor: null,
+        changeSeq: 9,
+        marked: 0,
+        hiddenColumns: [],
+      }),
+    },
+  });
+  const answer = await w.call("table", {
+    verb: "read",
+    table: TABLE,
+    ids: [ROW, OTHER],
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  const [input] = w.rowCalls("list");
+  assert.deepEqual(input.ids, [ROW, OTHER]);
+  // Alone: no page size, view, filter, sort or cursor goes with it.
+  for (const key of ["limit", "view", "filter", "sort", "after"])
+    assert.equal(input[key], undefined, key);
+  assert.deepEqual(
+    answer.value.rows.map((row) => [row.id, row.version]),
+    [[ROW, 3]],
+  );
+  assert.equal(answer.value.nextCursor, null);
+  for (const extra of [
+    { view: "all" },
+    { filter: [{ key: "name", op: "is", value: "Bea" }] },
+    { sort: { key: "name" } },
+    { group: "name" },
+    { cursor: "c-1" },
+    { limit: 5 },
+  ]) {
+    const refused = await w.call("table", {
+      verb: "read",
+      table: TABLE,
+      ids: [ROW],
+      ...extra,
+    });
+    assert.equal(refused.value.code, "invalid-request", JSON.stringify(extra));
+  }
+  for (const ids of [
+    [],
+    Array.from({ length: 101 }, (_, i) => ID(1000 + i)),
+    [ROW, ROW],
+    ["not-a-row"],
+  ]) {
+    const refused = await w.call("table", { verb: "read", table: TABLE, ids });
+    assert.equal(refused.value.code, "invalid-request", JSON.stringify(ids));
+  }
+  assert.equal(w.rowCalls("list").length, 1);
+});
+
 // DG-594: history and restore. The services decide (table-history.mjs); the
 // tool passes the key's person through and answers their refusals with the
 // history routes' codes. PostgreSQL parity, with real keys and rights:

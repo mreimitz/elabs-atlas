@@ -95,6 +95,8 @@ export const TABLE_PAGE_MAX = 200;
 const POSITION_MAX = 64;
 const POSITION_PATTERN = "^-?[0-9]+(\\.[0-9]+)?$";
 const POSITION_TEXT = new RegExp(POSITION_PATTERN);
+/** DG-585 (gap G1): rows one read by id names at most (the row services' ROWS_BY_ID_MAX). */
+export const TABLE_READ_IDS_MAX = 100;
 const TABLE_PAGE_DEFAULT = 100;
 /** Columns describe weighs (a sum or a count past today each). */
 const DESCRIBE_CHECKS_MAX = 8;
@@ -1138,9 +1140,19 @@ export function tableTools({
       },
       read: {
         hint: "read",
-        summary: `A page of rows (default ${TABLE_PAGE_DEFAULT}, at most ${TABLE_PAGE_MAX}), in a view's order and filters or your own; follow nextCursor with the same arguments. A formula column's cells are worked out for the rows answered (an error is {error, message}); sort and filter by one as by any column, except those in unsortableColumns (named on the first page only; too-large-to-sort) or reading a table you cannot open (hidden-source).`,
+        summary: `A page of rows (default ${TABLE_PAGE_DEFAULT}, at most ${TABLE_PAGE_MAX}), in a view's order and filters or your own; follow nextCursor with the same arguments. A formula column's cells are worked out for the rows answered (an error is {error, message}); sort and filter by one as by any column, except those in unsortableColumns (named on the first page only; too-large-to-sort) or reading a table you cannot open (hidden-source). ids reads just those rows (at most ${TABLE_READ_IDS_MAX}), for example again after a write to see their formula cells; alone, never with view, filter, sort, group, cursor or limit; a row you may not see or that is gone is left out.`,
         properties: {
           table: tableArgument,
+          // DG-585 (gap G1): the rows named, the rows API's `ids`.
+          ids: {
+            type: "array",
+            minItems: 1,
+            maxItems: TABLE_READ_IDS_MAX,
+            uniqueItems: true,
+            items: uuid("A row id from read or write."),
+            description:
+              "Just these rows, in the table's order: alone, never with view, filter, sort, group, cursor or limit. A row you may not see, or one deleted, is left out.",
+          },
           view: viewArgument,
           filter: filterArgument,
           sort: {
@@ -1207,6 +1219,16 @@ export function tableTools({
         cost: 2,
         run: ({ actor, args, state }) =>
           noting(state, async () => {
+            // DG-585 (gap G1): a read by id stands alone, as on the route.
+            if (
+              args.ids !== undefined &&
+              ["view", "filter", "sort", "group", "cursor", "limit"].some(
+                (key) => args[key] !== undefined,
+              )
+            )
+              throw new ToolArgumentError([
+                "ids: reads just those rows; give ids alone, without view, filter, sort, group, cursor or limit.",
+              ]);
             const { document, source } = await resolve(actor, args.table);
             const columns = columnsOf(source);
             const filter = storeFilters(columns, args.filter);
@@ -1223,6 +1245,7 @@ export function tableTools({
             const page = await tableRows.list({
               actor,
               documentId: document.id,
+              ...(args.ids === undefined ? {} : { ids: args.ids }),
               ...(args.view === undefined ? {} : { view: args.view }),
               ...(filter.length ? { filter } : {}),
               ...(order
@@ -1234,7 +1257,9 @@ export function tableTools({
                   }
                 : {}),
               ...(args.cursor === undefined ? {} : { after: args.cursor }),
-              limit: args.limit ?? TABLE_PAGE_DEFAULT,
+              ...(args.ids === undefined
+                ? { limit: args.limit ?? TABLE_PAGE_DEFAULT }
+                : {}),
             });
             const hidden = page.hiddenColumns ?? [];
             // DG-585: the columns hidden for this call leave the answer only.

@@ -182,6 +182,37 @@ export function neighbours(
   };
 }
 
+/** Where a key was pressed in the opened row, as far as the arrow keys care. */
+export interface RowStepKey {
+  readonly key: string;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+}
+
+/**
+ * DG-585: which way a key moves the opened row. Alt+ArrowUp / Alt+ArrowDown go to the previous /
+ * next row anywhere in it; plain ArrowUp / ArrowDown do the same only when the focus is not in an
+ * editable field. A picker's open list (`inList`) keeps both: its arrows move its own choice.
+ * -1 previous, 1 next, 0 not a row step.
+ */
+export function rowStepOfKey(
+  event: RowStepKey,
+  inField: boolean,
+  inList = false,
+): -1 | 0 | 1 {
+  if (inList || event.ctrlKey || event.metaKey || event.shiftKey) return 0;
+  const step = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+  if (step === 0) return 0;
+  return event.altKey || !inField ? step : 0;
+}
+
+const FIELD_SELECTOR =
+  "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='combobox'], [role='textbox'], [aria-haspopup='listbox']";
+const LIST_SELECTOR =
+  "[role='listbox'], [role='option'], [role='menu'], [role='menuitem']";
+
 /**
  * Whether a moment can be restored to: within the last 90 days and not in the future. Answers
  * null when it can, else the words that say why not.
@@ -290,6 +321,30 @@ export function TableRowPanel({
                 event.target.closest("[data-dirty]") !== null)
             )
               event.preventDefault();
+          }}
+          // Alt+ArrowUp / Alt+ArrowDown step the row from anywhere in it; plain arrows only off a
+          // field (`rowStepOfKey`). The key is kept (default prevented) only when the row moves.
+          onKeyDown={(event) => {
+            if (event.defaultPrevented) return;
+            const target =
+              event.target instanceof Element ? event.target : null;
+            const step = rowStepOfKey(
+              event,
+              target?.closest(FIELD_SELECTOR) != null,
+              target?.closest(LIST_SELECTOR) != null,
+            );
+            const to = step < 0 ? previous : step > 0 ? next : null;
+            if (!to) return;
+            event.preventDefault();
+            // A field writes on blur. Leaving the row unmounts it with no blur, so the typed text
+            // is written first (to this row, which the field captured), then the row steps.
+            const active = document.activeElement;
+            if (
+              active instanceof HTMLElement &&
+              contentRef.current?.contains(active)
+            )
+              active.blur();
+            onRowChange(to);
           }}
           onCloseAutoFocus={(event) => {
             // Back on the row's first cell, if the grid still draws it; on a phone, on the row in

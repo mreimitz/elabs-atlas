@@ -640,7 +640,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-584",
-        "description": "One page of a table's rows, in position order or sorted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns (text, number, date, check, choice, person) and, DG-583, formula columns, whose cells are worked out for the rows answered (an error cell is {error, message}; a formula reading a table this person may not open is hidden-source). sort and filter may name a formula column: 403 hidden-source when it reads a table this person may not open, 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") when it is in unsortableColumns. A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. Query: view (a view id: its filters and sort), filter (a URL-encoded JSON array of {key, op, value}, at most 4 KiB), sort (key or -key), after (the previous page's nextCursor: an AEAD cursor bound to the table, the person and session, view, filter, sort and limit; tampered, foreign or mismatched is 400 invalid-cursor), limit 1 to 200 (default 100). marked counts the table's rows a filtered or sorted cell that does not fit kept out or sorted last. changeSeq is the store's change sequence. Since contract 1.131.0 (DG-585): people names, by subject id, the person of each person cell on the page (display name only, never an email), under this same read; an id no person of the organization has is absent.",
+        "description": "One page of a table's rows, in position order or sorted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns (text, number, date, check, choice, person) and, DG-583, formula columns, whose cells are worked out for the rows answered (an error cell is {error, message}; a formula reading a table this person may not open is hidden-source). sort and filter may name a formula column: 403 hidden-source when it reads a table this person may not open, 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") when it is in unsortableColumns. A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. Query: view (a view id: its filters and sort), filter (a URL-encoded JSON array of {key, op, value}, at most 4 KiB), sort (key or -key), after (the previous page's nextCursor: an AEAD cursor bound to the table, the person and session, view, filter, sort and limit; tampered, foreign or mismatched is 400 invalid-cursor), limit 1 to 200 (default 100). marked counts the table's rows a filtered or sorted cell that does not fit kept out or sorted last. changeSeq is the store's change sequence. Since contract 1.131.0 (DG-585): people names, by subject id, the person of each person cell on the page (display name only, never an email), under this same read; an id no person of the organization has is absent. DG-585 (gap G1, contract 1.992.0, additive): ids, a comma-separated list of 1 to 100 row ids (any case, read lowercased; a repeated id counts once), reads just those rows in the table's order, under the same read, so a formula cell follows an edit (a write answers only each row's version). It stands alone: with view, filter, sort, after or limit it is 400 invalid-request (a view only adds a filter and a sort, which would leave out a named row for a reason other than access). An id the table does not hold, or a private answer, is left out silently, as a page leaves it out; rows.own limits writes, not reads. The answer is a page with nextCursor null and without unsortableColumns. 100, not the page's 200, because the ids ride in the request target, which the server caps at 4096 characters. MCP: table verb read takes ids, with the same rules.",
         "parameters": [
           {
             "name": "tableId",
@@ -650,6 +650,17 @@
               "type": "string",
               "format": "uuid",
               "maxLength": 36
+            }
+          },
+          {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 36,
+              "maxLength": 3699,
+              "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(,[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}){0,99}$"
             }
           },
           {

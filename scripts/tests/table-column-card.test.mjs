@@ -642,6 +642,43 @@ test("adding, the type follows the name until the person picks one; Add hands on
   }
 });
 
+test("editing a second column while the card is open shows that column's own form, not the first one's draft (breakit)", async () => {
+  const live = liveDeps(TABLE);
+  const page = mount(live.deps);
+  const editOf = (column) =>
+    page.got.controls.items(column, false).find((i) => i.id === "edit-column");
+  const nameField = () => slot("table-column-card").querySelector("input");
+  try {
+    React.act(() => editOf(COLUMNS[1]).onSelect());
+    const input = nameField();
+    assert.equal(input.value, "Days");
+    React.act(() => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set.call(input, "Hours");
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    assert.equal(nameField().value, "Hours");
+    // Edit column on Weight while the Days card still holds "Hours": the card is Weight's.
+    React.act(() => editOf(COLUMNS[3]).onSelect());
+    assert.equal(nameField().value, "Weight", "the second column's own name");
+    assert.equal(
+      slot("table-column-card").querySelector(
+        'button[role="radio"][aria-checked="true"]',
+      )?.value,
+      "formula",
+      "the second column's own type",
+    );
+    // Days, opened again, starts from what is saved: the unsaved "Hours" is gone, nothing saved.
+    React.act(() => editOf(COLUMNS[1]).onSelect());
+    assert.equal(nameField().value, "Days");
+    assert.equal(live.calls.saves.length, 0);
+  } finally {
+    page.unmount();
+  }
+});
+
 test("deleting a column a formula reads offers Cancel and Hide it instead, never Delete anyway", async () => {
   const live = liveDeps(TABLE);
   const page = mount(live.deps);

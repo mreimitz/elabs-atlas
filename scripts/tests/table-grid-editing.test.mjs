@@ -46,16 +46,34 @@ const reply = (status, body) =>
  * A fake server: reads the CSRF token, answers a PATCH with the next version of every row, a POST
  * with new ids, a DELETE with nothing. `fail` (set by a test) throws from the fetch itself;
  * `answer(method, body)` (set by a test) may answer a request in its place, null to let it pass.
- * `refuse` (set by a test) maps a method to the refusal that method is answered with.
+ * `refuse` (set by a test) maps a method to the refusal that method is answered with. A read of
+ * rows by id (`GET …/rows?ids=a,b`, gap G1) answers the rows `stored(id)` (set by a test) gives,
+ * leaving out an id it answers null for; each call keeps its path.
  */
 function fakeServer() {
   const calls = [];
-  const state = { fail: null, made: 0, answer: null, refuse: {} };
+  const state = {
+    fail: null,
+    made: 0,
+    answer: null,
+    refuse: {},
+    stored: () => null,
+  };
   const fetcher = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: TOKEN });
     if (state.fail) throw state.fail;
     const body = init.body ? JSON.parse(init.body) : {};
-    calls.push({ method: init.method, body });
+    calls.push({ method: init.method ?? "GET", path, body });
+    const byIds = /\/rows\?ids=([^&]*)$/.exec(path);
+    if (!init.method && byIds)
+      return reply(200, {
+        rows: byIds[1]
+          .split(",")
+          .map((id) => state.stored(decodeURIComponent(id)))
+          .filter(Boolean),
+        nextCursor: null,
+        marked: 0,
+      });
     const scripted = state.answer?.(init.method, body);
     if (scripted) return scripted;
     const refusal = state.refuse[init.method];
@@ -360,11 +378,14 @@ test("a paste that runs past the last row writes the cells it covers and makes r
 /** Mounts the new-row line over a stub that answers `answers` in turn; returns what it was sent. */
 async function mountLine(answers) {
   const sent = [];
+  const history = [];
   const editing = {
     addRowFromText: async (text) => {
       sent.push(text);
       return answers.shift() ?? true;
     },
+    undo: async () => void history.push("undo"),
+    redo: async () => void history.push("redo"),
   };
   const host = document.createElement("div");
   document.body.append(host);
@@ -391,12 +412,26 @@ async function mountLine(answers) {
         new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
       );
     });
+  /** Presses a key in the line; answers whether the line took it from the browser. */
+  const press = async (init) => {
+    const event = new window.KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    await act(async () => {
+      input.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
   return {
     sent,
+    history,
     input,
     type,
     blur,
     enter,
+    press,
     unmount: () => act(async () => reactRoot.unmount()),
   };
 }
@@ -408,6 +443,58 @@ test("the new-row line keeps what was typed when the person clicks away: the row
     await line.blur();
     assert.deepEqual(line.sent, ["Kept"]);
     assert.equal(line.input.value, "");
+  } finally {
+    await line.unmount();
+  }
+});
+
+test("gap 3: in the new-row line the undo and redo keys are the person's only while the line is empty", () => {
+  const key = (k, o = {}) => ({
+    key: k,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    ...o,
+  });
+  assert.equal(grid.newRowUndoKey(key("z", { ctrlKey: true }), true), "undo");
+  assert.equal(grid.newRowUndoKey(key("z", { metaKey: true }), true), "undo");
+  assert.equal(
+    grid.newRowUndoKey(key("Z", { metaKey: true, shiftKey: true }), true),
+    "redo",
+  );
+  assert.equal(grid.newRowUndoKey(key("y", { ctrlKey: true }), true), "redo");
+  // Text in the line: the field's own undo and redo.
+  assert.equal(grid.newRowUndoKey(key("z", { ctrlKey: true }), false), null);
+  assert.equal(
+    grid.newRowUndoKey(key("Z", { ctrlKey: true, shiftKey: true }), false),
+    null,
+  );
+  // The other grid gestures are never the line's: Delete, Backspace, Ctrl+D and Ctrl+X stay the field's.
+  for (const pressed of [
+    key("Delete"),
+    key("Backspace"),
+    key("d", { ctrlKey: true }),
+    key("x", { ctrlKey: true }),
+    key("z"),
+  ])
+    assert.equal(grid.newRowUndoKey(pressed, true), null, pressed.key);
+});
+
+test("gap 3: Ctrl/Cmd+Z in the empty new-row line runs the person's undo and Shift+Z their redo; with text in the line the field keeps its own undo", async () => {
+  const line = await mountLine([]);
+  try {
+    assert.equal(await line.press({ key: "z", ctrlKey: true }), true);
+    assert.equal(
+      await line.press({ key: "Z", metaKey: true, shiftKey: true }),
+      true,
+    );
+    assert.deepEqual(line.history, ["undo", "redo"]);
+    await line.type("Half typed");
+    assert.equal(await line.press({ key: "z", ctrlKey: true }), false);
+    assert.equal(await line.press({ key: "z", metaKey: true }), false);
+    assert.deepEqual(line.history, ["undo", "redo"]);
+    assert.equal(line.input.value, "Half typed");
+    assert.deepEqual(line.sent, []);
   } finally {
     await line.unmount();
   }
@@ -1389,6 +1476,399 @@ test("a paste past the last row and its anchor follow the person's own column or
     const post = server.calls.find((c) => c.method === "POST");
     assert.ok(post, "the line past the last row makes a row");
     assert.deepEqual(post.body.rows, [{ cells: { days: 5, no: "b" } }]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+const CHOICE_COLUMNS = [
+  { key: "no", label: "Order", type: "text" },
+  { key: "status", label: "Status", type: "choice", options: ["Open", "Done"] },
+  { key: "days", label: "Days", type: "number" },
+];
+const CHOICE_ROWS = () => [
+  { id: "r-1", version: 1, cells: { no: "A", status: "Open", days: 1 } },
+  { id: "r-2", version: 1, cells: { no: "B", days: 2 } },
+  { id: "r-3", version: 1, cells: { no: "C", status: "Open", days: 3 } },
+  { id: "r-4", version: 1, cells: { no: "D", status: "Open", days: 4 } },
+];
+/** The grid's order as drawn: the tick boxes, then the columns as authored. */
+const DRAWN = () => ({
+  rows: ["r-1", "r-2", "r-3", "r-4"],
+  columns: ["select", "no", "status", "days"],
+});
+const select = (anchorRowId, anchorColumnId, focusRowId, focusColumnId) => [
+  { anchorRowId, anchorColumnId, focusRowId, focusColumnId },
+];
+
+test("pick once for a range: one write sets every choice cell of the picker's column in the range, the ticked rows outside it stay, the toast counts the cells left alone, and one undo takes it all back", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(CHOICE_ROWS(), server, {
+    columns: CHOICE_COLUMNS,
+  });
+  try {
+    // Ticked: r-1, r-3 and r-4. A one-cell pick on r-1 would spread to r-3 and r-4.
+    await act(async () =>
+      view.api().setRowSelection({ "r-1": true, "r-3": true, "r-4": true }),
+    );
+    // Rows 1..2, Status..Days: 2 status cells, 2 days cells.
+    await act(async () =>
+      view.api().onCellSelectionChange(select("r-1", "status", "r-2", "days")),
+    );
+    await act(async () => view.api().pickCell("r-1", "status", "Done", DRAWN));
+    await settle();
+    const patches = server.calls.filter((c) => c.method === "PATCH");
+    assert.equal(patches.length, 1, "one write");
+    const sent = patches[0].body.rows.map((r) => [r.rowId, r.cells]);
+    assert.deepEqual(sent, [
+      ["r-1", { status: "Done" }],
+      ["r-2", { status: "Done" }],
+    ]);
+    assert.equal(view.cell("r-1", "status"), "Done");
+    assert.equal(view.cell("r-2", "status"), "Done");
+    assert.equal(view.cell("r-3", "status"), "Open", "a ticked row stays");
+    assert.equal(view.cell("r-4", "status"), "Open", "a ticked row stays");
+    assert.equal(view.cell("r-1", "days"), 1, "another column stays");
+    const toast = view.toasts.at(-1);
+    assert.equal(toast.message, labels.rangePickMessage(2, 2));
+    assert.equal(toast.message, "Set 2 cells; 2 skipped: not a choice column");
+    assert.equal(typeof toast.undo, "function");
+
+    // One undo step: one write puts both cells back; nothing is left to undo after it.
+    await act(async () => view.api().undo());
+    await settle();
+    const after = server.calls.filter((c) => c.method === "PATCH");
+    assert.equal(after.length, 2);
+    const back = after[1].body.rows.map((r) => [r.rowId, r.cells]);
+    assert.deepEqual(back, [
+      ["r-1", { status: "Open" }],
+      ["r-2", { status: null }],
+    ]);
+    assert.equal(view.cell("r-1", "status"), "Open");
+    assert.equal(view.cell("r-2", "status") ?? null, null);
+    await act(async () => view.api().undo());
+    assert.equal(view.toasts.at(-1).message, labels.TABLE_LABELS.nothingToUndo);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("pick once for a range: a range whose cells all hold the word already writes nothing and says so; a one-cell selection still spreads to the ticked rows", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(CHOICE_ROWS(), server, {
+    columns: CHOICE_COLUMNS,
+  });
+  try {
+    const both = select("r-3", "status", "r-4", "status");
+    await act(async () => view.api().onCellSelectionChange(both));
+    await act(async () => view.api().pickCell("r-3", "status", "Open", DRAWN));
+    await settle();
+    assert.equal(server.calls.filter((c) => c.method === "PATCH").length, 0);
+    assert.equal(view.toasts.at(-1).message, "Set 2 cells");
+
+    // One cell selected: the pick is a one-cell pick, spread to the ticked rows as before.
+    await act(async () =>
+      view.api().setRowSelection({ "r-1": true, "r-4": true }),
+    );
+    const one = select("r-1", "status", "r-1", "status");
+    await act(async () => view.api().onCellSelectionChange(one));
+    await act(async () => view.api().pickCell("r-1", "status", "Done", DRAWN));
+    await settle();
+    const patches = server.calls.filter((c) => c.method === "PATCH");
+    assert.equal(patches.length, 1);
+    assert.deepEqual(
+      patches[0].body.rows.map((r) => r.rowId),
+      ["r-1", "r-4"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+// DG-585 (gap G1): a formula cell follows an edit. A write answers only `{id, version}`, so the
+// hook reads the written rows again by id when a formula reads what was written.
+const TWICE_COLUMNS = [
+  ...COLUMNS,
+  { key: "twice", label: "Twice", type: "formula", formula: "{days} * 2" },
+];
+const TWICE_ROWS = () => [
+  { id: "r-1", version: 1, cells: { no: "Old", days: 3, twice: 6 } },
+  { id: "r-2", version: 1, cells: { no: "Other", days: 5, twice: 10 } },
+];
+/** The server's rows after the writes: each row's version and cells, `twice` worked out. */
+function storedRows(server, rows) {
+  const held = new Map(rows.map((r) => [r.id, r]));
+  server.state.stored = (id) => held.get(id) ?? null;
+  return (id, version, cells) =>
+    held.set(id, {
+      id,
+      version,
+      cells: { ...cells, twice: cells.days * 2 },
+    });
+}
+const gets = (server) => server.calls.filter((c) => c.method === "GET");
+
+// Revert note: without the re-read in `perform` (table-grid.tsx `reread`), no GET is sent after
+// the PATCH and "twice" keeps 6 after days becomes 7, so `gets(server)` is empty and the cell
+// assertion (14) fails; without `ids` in the client (`fetchRowsByIds`) the path assertion fails.
+test("gap G1: an edit a formula reads is followed by one read of that row by id; the formula cell shows the server's value without a reload; an edit no formula reads reads nothing", async () => {
+  const server = fakeServer();
+  const store = storedRows(server, TWICE_ROWS());
+  const view = await mountEditing(TWICE_ROWS(), server, {
+    columns: TWICE_COLUMNS,
+  });
+  try {
+    store("r-1", 2, { no: "Old", days: 7 });
+    await act(async () => view.api().onCellEdit(typed("r-1", 7, "days")));
+    await settle();
+    assert.deepEqual(
+      server.calls.map((c) => c.method),
+      ["PATCH", "GET"],
+    );
+    assert.equal(gets(server)[0].path, "/api/v1/tables/t-1/rows?ids=r-1");
+    assert.equal(view.cell("r-1", "days"), 7);
+    assert.equal(view.cell("r-1", "twice"), 14);
+    assert.equal(view.cell("r-2", "twice"), 10);
+
+    // The order's text is read by no formula: the write alone.
+    server.calls.length = 0;
+    await act(async () => view.api().onCellEdit(typed("r-1", "New")));
+    await settle();
+    assert.deepEqual(
+      server.calls.map((c) => c.method),
+      ["PATCH"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Revert note: without the re-read, the batch over two ticked rows and its undo send no GET (the
+// counts of one GET each fail) and "twice" keeps its old values; a re-read per row instead of per
+// batch would send two GETs for the ticked write.
+test("gap G1: one read per write batch: a change across ticked rows reads both rows in one GET, and its undo reads them again once", async () => {
+  const server = fakeServer();
+  const store = storedRows(server, TWICE_ROWS());
+  const view = await mountEditing(TWICE_ROWS(), server, {
+    columns: TWICE_COLUMNS,
+  });
+  try {
+    await act(async () =>
+      view.api().setRowSelection({ "r-1": true, "r-2": true }),
+    );
+    store("r-1", 2, { no: "Old", days: 4 });
+    store("r-2", 2, { no: "Other", days: 4 });
+    await act(async () => view.api().onCellEdit(typed("r-1", 4, "days")));
+    await settle();
+    assert.equal(server.calls.filter((c) => c.method === "PATCH").length, 1);
+    assert.deepEqual(
+      gets(server).map((c) => c.path),
+      ["/api/v1/tables/t-1/rows?ids=r-1,r-2"],
+    );
+    assert.equal(view.cell("r-1", "twice"), 8);
+    assert.equal(view.cell("r-2", "twice"), 8);
+
+    server.calls.length = 0;
+    store("r-1", 3, { no: "Old", days: 3 });
+    store("r-2", 3, { no: "Other", days: 5 });
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(
+      server.calls.map((c) => c.method),
+      ["PATCH", "GET"],
+    );
+    assert.equal(view.cell("r-1", "twice"), 6);
+    assert.equal(view.cell("r-2", "twice"), 10);
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Revert note: without `mergeReread`'s version check, the late answer of version 1 lays 99 over
+// the loaded row of version 2 (the "twice" assertion fails); without its formula-only rule the
+// stale days 1 of the re-read replaces the typed 7 (the "days" assertion fails).
+test("gap G1: a re-read never lays an older row over a newer one, and never touches a typed cell", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(TWICE_ROWS(), server, {
+    columns: TWICE_COLUMNS,
+  });
+  try {
+    // The read answers a row older than the one the write left loaded.
+    server.state.stored = (id) =>
+      id === "r-1"
+        ? { id, version: 1, cells: { no: "Old", days: 3, twice: 99 } }
+        : null;
+    await act(async () => view.api().onCellEdit(typed("r-1", 7, "days")));
+    await settle();
+    assert.equal(gets(server).length, 1);
+    assert.equal(view.rows()[0].version, 2);
+    assert.equal(view.cell("r-1", "twice"), 6);
+    assert.equal(view.cell("r-1", "days"), 7);
+
+    // The same version: only the formula cell is taken, never the typed one.
+    server.state.stored = (id) =>
+      id === "r-1"
+        ? { id, version: 3, cells: { no: "Old", days: 1, twice: 16 } }
+        : null;
+    await act(async () => view.api().onCellEdit(typed("r-1", 8, "days")));
+    await settle();
+    assert.equal(view.rows()[0].version, 3);
+    assert.equal(view.cell("r-1", "days"), 8);
+    assert.equal(view.cell("r-1", "twice"), 16);
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Revert note: without the wholeTable branch (every loaded row's id), the GET names only r-1 and
+// r-2's share keeps its old value; without the re-read of made rows in `makeRows`, the new row's
+// formula cell stays empty and no GET follows the POST.
+test("gap G1: a formula over every row (ALLROWS) re-reads every loaded row in one GET; a new row reads its formula cells too", async () => {
+  const server = fakeServer();
+  const columns = [
+    ...COLUMNS,
+    {
+      key: "share",
+      label: "Share",
+      type: "formula",
+      formula: "{days} / SUM(ALLROWS({days}))",
+    },
+  ];
+  const rows = () => [
+    { id: "r-1", version: 1, cells: { no: "Old", days: 3, share: 0.375 } },
+    { id: "r-2", version: 1, cells: { no: "Other", days: 5, share: 0.625 } },
+  ];
+  const held = new Map(rows().map((r) => [r.id, r]));
+  server.state.stored = (id) => held.get(id) ?? null;
+  const view = await mountEditing(rows(), server, { columns });
+  try {
+    held.set("r-1", {
+      id: "r-1",
+      version: 2,
+      cells: { no: "Old", days: 5, share: 0.5 },
+    });
+    held.set("r-2", {
+      id: "r-2",
+      version: 1,
+      cells: { no: "Other", days: 5, share: 0.5 },
+    });
+    await act(async () => view.api().onCellEdit(typed("r-1", 5, "days")));
+    await settle();
+    assert.deepEqual(
+      gets(server).map((c) => c.path),
+      ["/api/v1/tables/t-1/rows?ids=r-1,r-2"],
+    );
+    assert.equal(view.cell("r-1", "share"), 0.5);
+    assert.equal(view.cell("r-2", "share"), 0.5);
+
+    server.calls.length = 0;
+    held.set("n-1", {
+      id: "n-1",
+      version: 1,
+      cells: { no: "Fresh", share: 0 },
+    });
+    await act(async () => view.api().addRowFromText("Fresh"));
+    await settle();
+    assert.deepEqual(
+      server.calls.map((c) => c.method),
+      ["POST", "GET"],
+    );
+    assert.equal(
+      gets(server)[0].path,
+      "/api/v1/tables/t-1/rows?ids=r-1,r-2,n-1",
+    );
+    assert.equal(view.cell("n-1", "share"), 0);
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Review A2. Revert note: on e30710d9c the undo of the delete makes the row again as n-1 but the
+// older cells entry still names r-1, which is no longer loaded and no longer written: the second
+// undo sends no PATCH and says the row is gone (both the PATCH and the toast assertions fail).
+test("review A2: edit a row, delete it, undo (it comes back under a new id), undo again: the edit is undone on the row that came back", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().onCellEdit(typed("r-1", "New")));
+    await settle();
+    await act(async () => view.api().deleteRows(["r-1"]));
+    await settle();
+    assert.equal(server.calls.at(-1).method, "DELETE");
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-2"],
+    );
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(server.calls.at(-1).method, "POST");
+    assert.equal(view.cell("n-1", "no"), "New");
+
+    view.toasts.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    const last = server.calls.at(-1);
+    assert.equal(last.method, "PATCH");
+    assert.deepEqual(last.body.rows, [
+      { rowId: "n-1", version: 1, cells: { no: "Old" } },
+    ]);
+    assert.equal(view.cell("n-1", "no"), "Old");
+    assert.ok(
+      !view.toasts.some((t) => t.message.includes(labels.TABLE_LABELS.rowGone)),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Review A2. Revert note: on e30710d9c the made-rows entry still names n-1 after the undo of the
+// delete made the row again as n-2, so the second undo sends DELETE for n-1 (the rowId assertion
+// fails) and n-2 stays on the page (the rows assertion fails).
+test("review A2: add a row, delete it, undo, undo again: the row that came back is the one deleted", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().addRowFromText("Fresh"));
+    await act(async () => view.api().deleteRows(["n-1"]));
+    await settle();
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(server.calls.at(-1).method, "POST");
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2", "n-2"],
+    );
+    await act(async () => view.api().undo());
+    await settle();
+    const last = server.calls.at(-1);
+    assert.equal(last.method, "DELETE");
+    assert.deepEqual(last.body.rows, [{ rowId: "n-2", version: 1 }]);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Review minor. Revert note: on e30710d9c `deleteNow` clears the ticks before the DELETE, so a
+// refused delete leaves r-1 on the page without its tick (`ticked.size` is 0, not 1).
+test("review: a refused delete keeps the rows and their ticks", async () => {
+  const server = fakeServer();
+  server.state.refuse.DELETE = () =>
+    reply(403, { code: "forbidden", error: "Not yours" });
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().setRowSelection({ "r-1": true }));
+    await act(async () => view.api().deleteRows(["r-1"]));
+    await settle();
+    assert.equal(server.calls.at(-1).method, "DELETE");
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2"],
+    );
+    assert.deepEqual([...view.api().ticked], ["r-1"]);
   } finally {
     await view.unmount();
   }

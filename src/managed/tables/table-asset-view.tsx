@@ -606,6 +606,8 @@ function TableReady({
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
     me: me?.id ?? null,
+    // DG-585: a row added while an "is" condition holds takes its value, so it stays in view.
+    filters: look.filters,
     // Paste fills the columns in the order the person sees them (their own column order).
     order: look.order,
   });

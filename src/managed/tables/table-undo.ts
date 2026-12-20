@@ -18,21 +18,31 @@ export interface UndoCell {
   readonly after: unknown;
 }
 
+/**
+ * One row of a rows or deleted entry: its id now, its values, and its place (`position`, shown
+ * right after `after`, or at the top of the list when `first`).
+ */
+export interface UndoRow {
+  readonly rowId: string;
+  readonly cells: Readonly<Record<string, unknown>>;
+  readonly position?: string;
+  readonly after?: string;
+  readonly first?: boolean;
+}
+
 export type UndoEntry =
   | { readonly kind: "cells"; readonly cells: readonly UndoCell[] }
   /**
    * Rows made by typing in the new-row line, a paste, Shift+Enter or Duplicate; undoing deletes
    * them. A row made below another keeps that place (`position`, beside `after`) when redone.
    */
-  | {
-      readonly kind: "rows";
-      readonly rows: readonly {
-        readonly rowId: string;
-        readonly cells: Readonly<Record<string, unknown>>;
-        readonly position?: string;
-        readonly after?: string;
-      }[];
-    }
+  | { readonly kind: "rows"; readonly rows: readonly UndoRow[] }
+  /**
+   * Rows the person deleted (DG-585): the mirror of `rows`. Undoing makes them again with their
+   * values and positions, in one step (the server has no undelete by id, so they come back under
+   * new ids); redoing deletes them again under the version this page wrote.
+   */
+  | { readonly kind: "deleted"; readonly rows: readonly UndoRow[] }
   /**
    * DG-585 (row move): a row moved in the table's order. `from` is the row it was right after
    * before the move and `to` the row it was put after (null: first). Undo puts it back after `from`
@@ -85,6 +95,58 @@ export function reverseEdits(entry: UndoEntry): CellEdit[] {
   }));
 }
 
+/**
+ * DG-585 (review A2): an entry with row ids renamed (`ids`: old id to new id). Rows made again (the
+ * undo of a delete, the redo of made rows) come back under new ids, since the server has no
+ * undelete by id; every entry that still names the old id, in either stack, names the new one, so a
+ * later undo or redo finds the row. Cells, rows and deleted rows (their id and the row they follow),
+ * a move (its row, and the rows it was and is put after) and the parts of a group; the entry itself when nothing changes.
+ */
+export function remapEntry(
+  entry: UndoEntry,
+  ids: ReadonlyMap<string, string>,
+): UndoEntry {
+  if (ids.size === 0) return entry;
+  const id = (rowId: string) => ids.get(rowId) ?? rowId;
+  switch (entry.kind) {
+    case "cells":
+      return entry.cells.some((c) => ids.has(c.rowId))
+        ? {
+            kind: "cells",
+            cells: entry.cells.map((c) => ({ ...c, rowId: id(c.rowId) })),
+          }
+        : entry;
+    case "rows":
+    case "deleted":
+      return entry.rows.some(
+        (r) => ids.has(r.rowId) || (r.after !== undefined && ids.has(r.after)),
+      )
+        ? {
+            kind: entry.kind,
+            rows: entry.rows.map((r) => ({
+              ...r,
+              rowId: id(r.rowId),
+              ...(r.after !== undefined ? { after: id(r.after) } : {}),
+            })),
+          }
+        : entry;
+    case "move": {
+      const rowId = id(entry.rowId);
+      const from = entry.from === null ? null : id(entry.from);
+      const to = entry.to === null ? null : id(entry.to);
+      return rowId === entry.rowId && from === entry.from && to === entry.to
+        ? entry
+        : { kind: "move", rowId, from, to };
+    }
+    case "group": {
+      const parts = entry.parts.map((p) => remapEntry(p, ids));
+      return parts.some((p, i) => p !== entry.parts[i])
+        ? { kind: "group", parts }
+        : entry;
+    }
+  }
+}
+
 export interface UndoStack {
   record(entry: UndoEntry): void;
   /** Takes the newest entry to undo, or null. */
@@ -95,6 +157,8 @@ export interface UndoStack {
   keepForRedo(entry: UndoEntry): void;
   /** Keeps what a redo wrote, for undo, without clearing redo. */
   keepForUndo(entry: UndoEntry): void;
+  /** Renames row ids in every entry of both stacks (`remapEntry`). */
+  remap(ids: ReadonlyMap<string, string>): void;
   readonly size: { readonly undo: number; readonly redo: number };
 }
 
@@ -119,6 +183,12 @@ export function createUndoStack(): UndoStack {
     keepForUndo(entry) {
       past.push(entry);
       cap(past);
+    },
+    remap(ids) {
+      if (ids.size === 0) return;
+      for (const list of [past, future])
+        for (let i = 0; i < list.length; i++)
+          list[i] = remapEntry(list[i] as UndoEntry, ids);
     },
     get size() {
       return { undo: past.length, redo: future.length };

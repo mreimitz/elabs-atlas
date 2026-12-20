@@ -35,6 +35,7 @@ import {
   FORMULA_SORT_ROWS_MAX,
   PAGE_DEFAULT,
   PAGE_MAX,
+  ROWS_BY_ID_MAX,
   PLAIN_COLUMN_TYPES,
   ROWS_PER_CALL,
   TABLE_LIMIT_DEFAULTS,
@@ -1338,11 +1339,29 @@ export function createTableRowServices(config) {
      * maps each subject id a person cell of these rows names to that
      * person's display name, under the same `document.read` as the rows (no
      * right of its own); an id no person of the tenant has is absent; never
-     * an address.
+     * an address. DG-585 (gap G1): `ids` (1 to ROWS_BY_ID_MAX row ids)
+     * reads those rows only, in table order, under the same read; never with
+     * `view`, `filter`, `sort`, `after` or `limit` (`invalid-input`, reason
+     * `ids`). An id the person may not see (a private answer) or the table
+     * does not hold is left out without saying so, as a page leaves it out.
+     * It answers no `unsortableColumns` and `nextCursor` null.
      */
     async list(input) {
       const documentId = requireUuid(input.documentId);
-      const limit = input.limit ?? PAGE_DEFAULT;
+      const ids = input.ids ?? null;
+      if (
+        ids !== null &&
+        (!Array.isArray(ids) ||
+          ids.length < 1 ||
+          ids.length > ROWS_BY_ID_MAX ||
+          input.view != null ||
+          input.filter != null ||
+          input.sort != null ||
+          input.after != null ||
+          input.limit != null)
+      )
+        throw new TableRowsError("invalid-input", { reason: "ids" });
+      const limit = ids ? ids.length : (input.limit ?? PAGE_DEFAULT);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
         throw new TableRowsError("invalid-input", { reason: "limit" });
       const request = {
@@ -1385,8 +1404,9 @@ export function createTableRowServices(config) {
             changeSeq: 0,
             marked: 0,
             hiddenColumns: [...access.hidden],
-            // The first page only: a later page pays for no count.
-            ...(after === null
+            // The first page only: a later page, and a read by id, pays for
+            // no count.
+            ...(after === null && ids === null
               ? {
                   unsortableColumns: await unsortable(
                     tx,
@@ -1419,6 +1439,7 @@ export function createTableRowServices(config) {
             after,
             limit,
             formulas,
+            ids,
           });
           const keys = new Set(columns.map((column) => column.key));
           const values = await formulaCells(

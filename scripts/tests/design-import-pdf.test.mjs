@@ -12,7 +12,10 @@ import {
   MAX_LINE_CHARS,
   UNASSIGNED_ROLE_PREFIX,
 } from "../../server/managed/design-import-pdf.mjs";
-import { MAX_CONVERT_PICTURES } from "../../server/managed/convert-service-client.mjs";
+import {
+  MAX_CONVERT_MARKDOWN_BYTES,
+  MAX_CONVERT_PICTURES,
+} from "../../server/managed/convert-service-client.mjs";
 
 const pngBytes = (size, seed) => {
   const bytes = Buffer.alloc(size, seed);
@@ -309,12 +312,15 @@ test("pdf: the extraction is deterministic", () => {
  * there; a read still running after `limitMs` is stopped and the promise rejects, so slow
  * patterns fail the test instead of hanging it.
  */
-function timedRead(markdown, limitMs) {
+function timedRead(markdown, limitMs, pictures = []) {
   const code = `
     const { parentPort, workerData } = require("node:worker_threads");
     import(workerData.url).then(({ extractBrandGuide }) => {
       const started = performance.now();
-      extractBrandGuide({ markdown: workerData.markdown, pictures: [] });
+      extractBrandGuide({
+        markdown: workerData.markdown,
+        pictures: workerData.pictures,
+      });
       parentPort.postMessage(performance.now() - started);
     });
   `;
@@ -325,7 +331,7 @@ function timedRead(markdown, limitMs) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(code, {
       eval: true,
-      workerData: { url, markdown },
+      workerData: { url, markdown, pictures },
     });
     const timer = setTimeout(() => {
       void worker.terminate();
@@ -355,4 +361,75 @@ test("pdf: a line of about 1 MB of spaces, tabs and digits is read in linear tim
     elapsed < 200,
     `reading took ${Math.round(elapsed)} ms, more than 200 ms`,
   );
+});
+
+/** `line` and a line break, repeated to fill the largest Markdown a convert answer may carry. */
+function filled(line, head = "") {
+  const room = MAX_CONVERT_MARKDOWN_BYTES - Buffer.byteLength(head);
+  return (
+    head + `${line}\n`.repeat(Math.floor(room / Buffer.byteLength(`${line}\n`)))
+  );
+}
+
+/** Reads the largest Markdown in a worker and fails when it takes more than `limitMs`. */
+async function readsWithin(t, markdown, limitMs) {
+  assert.ok(Buffer.byteLength(markdown) <= MAX_CONVERT_MARKDOWN_BYTES);
+  assert.ok(Buffer.byteLength(markdown) > MAX_CONVERT_MARKDOWN_BYTES - 8192);
+  const elapsed = await timedRead(markdown, limitMs * 5);
+  t.diagnostic(`read in ${Math.round(elapsed)} ms`);
+  assert.ok(
+    elapsed < limitMs,
+    `reading took ${Math.round(elapsed)} ms, more than ${limitMs} ms`,
+  );
+}
+
+test("pdf: 8 MiB of font lines with apostrophe-joined capitals is read in linear time", async (t) => {
+  // Every capital after an apostrophe started a name that ran to the line's end and backtracked.
+  const line = `Headline font ${"A'".repeat((MAX_LINE_CHARS - 16) / 2)}`;
+  assert.ok(line.length <= MAX_LINE_CHARS);
+  await readsWithin(t, filled(line, "## Typography\n"), 2000);
+});
+
+test("pdf: 8 MiB of lines full of RGB values is read in linear time", async (t) => {
+  // Each RGB value re-read the colour values of the seven lines around it.
+  const line = "RGB 1 2 3 ".repeat(Math.floor(MAX_LINE_CHARS / 10));
+  await readsWithin(t, filled(line, "## Colours\n"), 2000);
+});
+
+test("pdf: 8 MiB of lines full of picture references is read in linear time", async (t) => {
+  // Each picture reference re-read its own line and the two above it for logo words.
+  const line = "![](picture:a) ".repeat(Math.floor(MAX_LINE_CHARS / 15));
+  await readsWithin(t, filled(line, "## Imagery\n"), 2000);
+});
+
+test("pdf: 8 MiB of short lines under six long headings is read in linear time", async (t) => {
+  // Each line tested every heading above it for font words.
+  const head = [1, 2, 3, 4, 5, 6]
+    .map((level) => `${"#".repeat(level)} ${"Section ".repeat(30)}\n`)
+    .join("");
+  await readsWithin(t, filled("a", head), 2000);
+});
+
+test("pdf: 8 MiB of table rows under one wide header is read in linear time", async (t) => {
+  // Each row tested every cell of its table's header for font words.
+  const header = `|${" Column |".repeat(Math.floor((MAX_LINE_CHARS - 1) / 9))}`;
+  assert.ok(header.length <= MAX_LINE_CHARS);
+  await readsWithin(t, filled("|a|", `${header}\n| --- |\n`), 2000);
+});
+
+test("pdf: a very large logo picture named on many logo lines is measured, not scanned, each time", async (t) => {
+  // Each logo candidate checked the whole base64 text before its length refused it.
+  const pictures = [
+    {
+      id: "big",
+      mediaType: "image/png",
+      contentBase64: "A".repeat(64 * 1024 * 1024),
+      width: 1,
+      height: 1,
+    },
+  ];
+  const markdown = "Logo ![Logo](picture:big)\n".repeat(60);
+  const elapsed = await timedRead(markdown, 10000, pictures);
+  t.diagnostic(`read in ${Math.round(elapsed)} ms`);
+  assert.ok(elapsed < 500, `reading took ${Math.round(elapsed)} ms`);
 });

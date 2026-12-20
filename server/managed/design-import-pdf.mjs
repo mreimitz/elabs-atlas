@@ -28,7 +28,10 @@
  *   problem counts them.
  *
  * Each line has its whitespace runs collapsed to one space and is cut to `MAX_LINE_CHARS` before
- * any pattern runs, and the patterns are linear, so a long or hostile line cannot stall a read.
+ * any pattern runs. Each pattern costs time in proportion to the line it reads (see
+ * `MAX_LINE_CHARS`), and what a line's neighbours, its sections and its table header add is
+ * worked out once per line, section or table, not again for each value, picture or row, so a
+ * read stays linear in the Markdown's length.
  *
  * `from` says where: `page N` when the Markdown carries page markers (`<!-- page N -->`,
  * `<!-- page break -->`, a form feed, or a line that is only `Page N` or `Page N of M`), and the
@@ -86,8 +89,13 @@ const HEX_CODE = /(^|[^&\w#/])#([0-9a-f]{6}|[0-9a-f]{3})(?![\w-])/gi;
 /**
  * The longest line read, in characters; the rest of a longer line is cut off. Every line has its
  * whitespace runs collapsed to one space and is cut to this length before any pattern below
- * runs, and no pattern puts two quantifiers over the same characters next to each other or
- * inside each other, so reading stays linear in the Markdown's length (8 MiB at most).
+ * runs. That cap alone does not keep a read linear: a pattern that can start at every position
+ * of a line and run to its end costs the square of the cap on every line, which over 8 MiB of
+ * lines blocks the server for many seconds. So no pattern below puts two quantifiers over the same characters next to
+ * or inside each other, a pattern whose start may fall inside a word refuses that start with a
+ * lookbehind over every character its words may hold, and the words of a name are bounded
+ * (`CAPITAL_WORD`). The readers below look at a line's values, its neighbours, its sections and
+ * its table header once per line (or once per section and table), never once per value found.
  */
 export const MAX_LINE_CHARS = 4096;
 
@@ -128,7 +136,12 @@ const LOGO_WORDS =
 const DARK_WORDS =
   /\b(?:dark|inverse|inverted|reversed?|negative|knock-?out|white|on black)\b/i;
 
-const CAPITAL_RUN = String.raw`[A-Z0-9][\w&'.+-]*(?: [A-Z0-9][\w&'.+-]*){0,5}`;
+/**
+ * One word of a family name: a capital or digit and at most 63 word characters, and the word must
+ * end there, so a longer word is never half taken and backtracking within a word stays bounded.
+ */
+const CAPITAL_WORD = String.raw`[A-Z0-9][\w&'.+-]{0,63}(?![\w&'.+-])`;
+const CAPITAL_RUN = `${CAPITAL_WORD}(?: ${CAPITAL_WORD}){0,5}`;
 /** A word matched in any case, while the rest of its pattern keeps its case (no `i` flag). */
 const anyCase = (word) =>
   word.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`);
@@ -161,7 +174,8 @@ const AFTER_KEYWORD = new RegExp(
   "g",
 );
 const BEFORE_KEYWORD = new RegExp(
-  String.raw`(?<![\w&.+-])(${CAPITAL_RUN}) (?:${anyCase("font")}|${anyCase("typeface")})\b`,
+  // The lookbehind holds every character a word may: a name starts only where a word does.
+  String.raw`(?<![\w&'.+-])(${CAPITAL_RUN}) (?:${anyCase("font")}|${anyCase("typeface")})\b`,
   "g",
 );
 const USE_FOR = new RegExp(
@@ -286,13 +300,17 @@ function refusal(reason, bound) {
   return new DesignImportError(reason, { bound, what: "converted PDF" });
 }
 
+/** The characters every replacement in `plain` starts at; a text without them is plain already. */
+const MARKS = /[[*_`~\\]/;
 /** Markdown emphasis, code and link marks off, as plain words. */
 const plain = (text) =>
-  String(text)
-    .replace(PICTURE_REF, " ")
-    .replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1")
-    .replace(/[*_`~]+/g, "")
-    .replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  !MARKS.test(String(text))
+    ? String(text)
+    : String(text)
+        .replace(PICTURE_REF, " ")
+        .replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1")
+        .replace(/[*_`~]+/g, "")
+        .replace(/\\([!-/:-@[-`{-~])/g, "$1");
 
 /** Words that name something: letters left after codes, numbers and marks are removed. */
 function nameWords(text) {
@@ -364,6 +382,8 @@ function linesOf(markdown) {
   const out = [];
   let page = null;
   let path = [];
+  // One array per heading path, shared by its lines, so readers work a section out once.
+  let sections = [];
   let fence = false;
   let header = null;
   for (const raw of markdown.split(/\r\n?|\n/)) {
@@ -409,8 +429,8 @@ function linesOf(markdown) {
         ...path.filter((h) => h.level < level),
         { level, text: cleanText(plain(headingText(heading[2]))) },
       ].filter((h) => h.text);
+      sections = path.map((h) => h.text).reverse();
     }
-    const sections = path.map((h) => h.text).reverse();
     out.push({
       text: line,
       page,
@@ -464,13 +484,19 @@ function valuesOn(text) {
         rgb: true,
       });
     }
-  // One place, one value: a HEX word and its code overlap.
+  // One place, one value: a HEX word and its code overlap. Sorted by start, a value overlaps an
+  // earlier one exactly when it starts before the furthest end so far.
   values.sort((a, b) => a.at - b.at || a.end - b.end);
-  return values.filter(
-    (v, i) => !values.slice(0, i).some((w) => v.at < w.end && w.at < v.end),
-  );
+  const kept = [];
+  let furthest = -1;
+  for (const value of values) {
+    if (value.at >= furthest) kept.push(value);
+    furthest = Math.max(furthest, value.end);
+  }
+  return kept;
 }
 
+const NO_VALUES = Object.freeze([]);
 const hasValue = (line) => valuesOn(plain(line.text)).length > 0;
 
 /** The label of the value at `value` on line `index`. */
@@ -517,18 +543,25 @@ function readColours(lines, { data, check, problem }) {
   const roles = new Set();
   let unassigned = 0;
   let left = 0;
-  const hexNear = (index) =>
-    lines
-      .slice(Math.max(0, index - 3), index + 4)
-      .some(
-        (l) =>
-          l.section === lines[index].section &&
-          valuesOn(plain(l.text)).some((v) => !v.rgb),
-      );
+  // Each line's values once; whether a HEX stands within three lines once per line, not per value.
+  const valuesByLine = lines.map((line) => {
+    const text = plain(line.text);
+    // Every value holds a `#`, a digit or the word hex.
+    if (!/[#\d]|hex/i.test(text)) return NO_VALUES;
+    const values = valuesOn(text);
+    return values.length ? values : NO_VALUES;
+  });
+  const hasHex = valuesByLine.map((values) => values.some((v) => !v.rgb));
+  const hexNear = (index) => {
+    const last = Math.min(lines.length - 1, index + 3);
+    for (let i = Math.max(0, index - 3); i <= last; i += 1)
+      if (hasHex[i] && lines[i].section === lines[index].section) return true;
+    return false;
+  };
   lines.forEach((line, index) => {
-    const values = valuesOn(plain(line.text));
-    for (const value of values) {
-      if (value.rgb && hexNear(index)) continue;
+    let near = null;
+    for (const value of valuesByLine[index]) {
+      if (value.rgb && (near ??= hexNear(index))) continue;
       if (seen.has(value.hex)) continue;
       seen.add(value.hex);
       if (data.colours.length >= MAX_IMPORT_COLOURS) {
@@ -610,13 +643,19 @@ function weightsAfter(text) {
   return out;
 }
 
-function candidatesOn(line, typeSection) {
-  const text = plain(line.text);
+/** What a table header says about type: whether it names fonts, and the column of the family. */
+function typeHeaderOf(header) {
+  return {
+    context: header.some((c) => FONT_WORDS.test(c) || /famil/i.test(c)),
+    column: header.findIndex((c) =>
+      /\b(?:fonts?|typefaces?|famil(?:y|ies))\b/i.test(c),
+    ),
+  };
+}
+
+function candidatesOn(line, text, typeSection, column) {
   const runs = [];
   if (line.cells && line.tableHeader) {
-    const column = line.tableHeader.findIndex((c) =>
-      /\b(?:fonts?|typefaces?|famil(?:y|ies))\b/i.test(c),
-    );
     if (column >= 0 && line.cells[column])
       runs.push({ run: line.cells[column], at: 0 });
     if (runs.length) return runs;
@@ -643,18 +682,29 @@ function readType(lines, { data, check, problem }) {
   const families = new Set();
   let others = 0;
   let left = 0;
+  // A section's and a table header's words are tested once, not again on each of their lines.
+  let sections = null;
+  let typeSection = false;
+  let header = null;
+  let typeHeader = null;
   for (const line of lines) {
     if (line.fence) continue;
-    const typeSection = line.sections.some((h) => FONT_WORDS.test(h));
+    if (line.sections !== sections) {
+      sections = line.sections;
+      typeSection = sections.some((h) => FONT_WORDS.test(h));
+    }
+    if (line.tableHeader && line.tableHeader !== header) {
+      header = line.tableHeader;
+      typeHeader = typeHeaderOf(header);
+    }
     const text = plain(line.text);
     const context =
       FONT_WORDS.test(text) ||
       typeSection ||
-      (line.tableHeader ?? []).some(
-        (c) => FONT_WORDS.test(c) || /famil/i.test(c),
-      );
+      Boolean(line.tableHeader && typeHeader.context);
     if (!context || line.header) continue;
-    for (const { run } of candidatesOn(line, typeSection)) {
+    const column = line.tableHeader ? typeHeader.column : -1;
+    for (const { run } of candidatesOn(line, text, typeSection, column)) {
       const found = familyOf(run);
       if (!found || families.has(found.family.toLowerCase())) continue;
       if (data.type.length >= MAX_IMPORT_TYPE) {
@@ -711,9 +761,10 @@ function bytesOf(picture, max) {
   if (picture.bytes instanceof Uint8Array)
     return picture.bytes.length <= max ? picture.bytes : null;
   const text = picture.contentBase64;
-  if (typeof text !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(text))
+  // The length first: a picture referenced by many logo lines is not scanned again past `max`.
+  if (typeof text !== "string" || Math.floor((text.length * 3) / 4) > max + 2)
     return null;
-  if (Math.floor((text.length * 3) / 4) > max + 2) return null;
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return null;
   const bytes = Buffer.from(text, "base64");
   return bytes.length <= max ? bytes : null;
 }
@@ -725,23 +776,34 @@ function readLogos(lines, pictures, { data, check, problem, picture }) {
   let looked = 0;
   let left = 0;
   lines.forEach((line, index) => {
+    // The words around a picture (its line, the two above, its sections) once per line, not
+    // again for each picture on it; only the alt text differs between them.
+    if (!line.text.includes("](picture:")) return;
+    let near = null;
     for (const m of line.text.matchAll(PICTURE_REF)) {
       const [, alt, id] = m;
-      const around = [
-        alt,
-        plain(line.text),
-        ...lines.slice(Math.max(0, index - 2), index).map((l) => plain(l.text)),
-      ];
-      const isLogo =
-        around.some((t) => LOGO_WORDS.test(t)) ||
-        line.sections.some((h) => LOGO_WORDS.test(h));
+      if (!near) {
+        const around = [
+          plain(line.text),
+          ...lines
+            .slice(Math.max(0, index - 2), index)
+            .map((l) => plain(l.text)),
+        ];
+        near = {
+          logo:
+            around.some((t) => LOGO_WORDS.test(t)) ||
+            line.sections.some((h) => LOGO_WORDS.test(h)),
+          dark: around.some((t) => DARK_WORDS.test(t)),
+        };
+      }
+      const isLogo = LOGO_WORDS.test(alt) || near.logo;
       if (!isLogo) continue;
       if (looked >= MAX_LOGO_CANDIDATES) {
         left += 1;
         continue;
       }
       looked += 1;
-      const ground = around.some((t) => DARK_WORDS.test(t)) ? "dark" : "light";
+      const ground = DARK_WORDS.test(alt) || near.dark ? "dark" : "light";
       if (data.logos[ground]) {
         left += 1;
         continue;

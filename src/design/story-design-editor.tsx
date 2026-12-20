@@ -582,6 +582,10 @@ function SlideCanvas({
                 key={key}
                 className={cn(
                   "absolute overflow-hidden",
+                  // A region at the bottom or middle of its box (`valign`) sits there, as on a slide.
+                  zone.look?.valign && "flex flex-col",
+                  zone.look?.valign === "bottom" && "justify-end",
+                  zone.look?.valign === "middle" && "justify-center",
                   interactive &&
                     scope !== "master" &&
                     inMaster &&

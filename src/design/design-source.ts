@@ -311,7 +311,16 @@ export function storyModelOf(
             kind: regionKind(id, region),
             label: humanize(id),
             rect,
-            look: regionLook(manifest, name, id, { ...region, at: rect }),
+            look: {
+              ...regionLook(manifest, name, id, { ...region, at: rect }),
+              // DG-619: a region set to the bottom or middle of its box sits there on the
+              // canvas, as the slide engine places it (`regionTypeCss`).
+              ...(region.valign === "bottom"
+                ? { valign: "bottom" as const }
+                : region.valign === "middle"
+                  ? { valign: "middle" as const }
+                  : {}),
+            },
           });
       }
       const background = surfaceRoles(manifest, surface).background;

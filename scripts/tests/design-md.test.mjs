@@ -447,7 +447,7 @@ test("the parser caps rows and problems", () => {
   );
   assert.equal(parsed.colours.length, MAX_DESIGN_MD_ROWS);
   assert.equal(parsed.problems.length, 1);
-  const bad = Array.from({ length: MAX_DESIGN_MD_PROBLEMS + 20 }, (_, i) => `| r${i} | bad |`);
+  const bad = Array.from({ length: MAX_DESIGN_MD_PROBLEMS + 20 }, (_, i) => `| r${i} | not a colour |`);
   const noisy = parseDesignMd(
     ["# Noisy", "## Colours", "| Role | Light |", "| --- | --- |", ...bad].join("\n"),
   );

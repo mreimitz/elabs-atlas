@@ -29,12 +29,23 @@ Measured 2026-10-20 (DG-181 work, scratch timing on a throwaway database): one p
 
 ## Progress (2026-12-01)
 
-Status stays `active`: the local load test is built, the representative sizes and the 10-session run are not.
+Status stays `active`: the local load test is built, the representative sizes and the 10-session run are not (the 10-session run was done on 2026-12-20; see Milestones).
 
 - Done, local slice 1 (2026-11-24): `pnpm load:managed` records its environment and workload, and a deliberate slowdown fails the budget.
 - Done, local slice 2 (2026-12-01): each session also publishes, copies and downloads, the test walks history pages under a page-size guard, and it samples the database connections in use (`--ephemeral` only). Run on this machine, 3 sessions for 0.3 minutes, under a load of 50 to 60: passed, 0 leaks, 0 data-loss findings.
 - Left: step 1 (the owner's representative document sizes, reference depth and history volume, an owner step tracked in the pilot acceptance item [DG-456](../DG-456-pilot-acceptance/item.md)); the 10-session timing run; blob throughput, cold start and restart, browser responsiveness; Azure sizing, cost and regression gates (steps 3 to 5).
 - Next concrete step: once the owner's sizes are recorded, run `node scripts/load-managed.mjs --ephemeral --sessions 10` in the supervisor's proof window (never while the night proof runs) and record the p95 figures here.
+
+## Milestones
+
+Rewritten as checkboxes on 2026-12-20 (supervisor decision, option A): the plan below had none, so `okf status` could never offer the item. The owner-only and live parts are in the pilot acceptance item [DG-456](../DG-456-pilot-acceptance/item.md): the owner's workload sizes (step 1), and Azure region, tier and sizing with the ten-session three-person load test against the live installation's sign-in (steps 3 and 5 on Azure).
+
+- [x] Ten concurrent sessions complete without data loss, cross-user leaks, connection exhaustion or unbounded history queries: the proof run of `pnpm load:managed --ephemeral --json` on main `550dbc85e` (2026-12-20, recorded under [DG-339](../completed/DG-339-hosted-events-and-safety-nets/log.md)) exited 0: 7205 requests, every one of 40 routes under the proposed 1000 ms p95 (highest 791 ms), 0 leaks, 0 data-loss findings, 80 history walks within their page guard, database connections peaked at 13. A development server on this machine, not a release image and not Azure.
+- [x] A deliberate regression fails a selected budget, and the results do not equate account count with concurrent load: `--inject-delay GET:/api/v1/personal:1200` failed with `GET personal: p95 1222 ms is over 1000 ms` (exit 1) while the same run without it passed (2026-11-24, `bb3edebc9`); the summary's `workload` counts concurrent sessions and distinct people, never accounts.
+- [ ] The load test runs on a release-derived local image (the local image, built FROM the release web image): one person, up to 8 sessions, no leak probes (they need a second person); the summary records the image id and labels.
+- [ ] Blob throughput is measured: picture uploads and downloads in the load test, in MB/s and per-route p95, under a proposed budget.
+- [ ] Cold start and restart are timed on the same image: from container start until `/health/ready` answers 200, and again after a restart, under proposed budgets.
+- [ ] Browser responsiveness is measured: the key screens and interactions timed in a browser over several rounds, under proposed budgets.
 
 ## Steps and checks
 

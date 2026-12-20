@@ -56,9 +56,21 @@
  * `pg_stat_activity` of the throwaway database during the run (read only, with that database's
  * own credential) and reports the connections in use (`connections`).
  *
- * Options: --ephemeral or --origin http://localhost:<port> (one is required), --sessions (10) --minutes
- * (3) --users (bea,chris,dana) --p95-ms (1000) --think-ms (400, the mean pause between steps)
- * --stream-seconds (2) --history-revisions (60) --json <file> --keep
+ * DG-62 slice 3: each session also files pictures (a PNG of `--picture-kib`, 512 KiB by default,
+ * different every time) in a Markdown document of its own and reads each one back, comparing
+ * the bytes; the summary reports MB/s and p95 per direction (`pictures`) against proposed floors.
+ *
+ * `--image` runs on the release-derived local image instead (scripts/load-image-stack.mjs): it
+ * builds that image (FROM the release web image), starts compose.yaml's stack under a unique
+ * name with a random loopback port, times its cold start, signs in its one person (the local
+ * owner, automatically) in up to 8 sessions, runs the same mix (no leak probes: one person),
+ * reads the app's own request log, times `--restarts` restarts of the app container, and removes
+ * everything it created. The summary records both images' ids and labels.
+ *
+ * Options: --ephemeral, --image or --origin http://localhost:<port> (one is required), --sessions
+ * (10; 8 with --image) --minutes (3) --users (bea,chris,dana; not with --image) --p95-ms (1000)
+ * --think-ms (400, the mean pause between steps) --stream-seconds (2) --history-revisions (60)
+ * --picture-kib (512) --restarts (3, --image only) --json <file> --keep
  * --inject-delay METHOD:/api/path-prefix:ms.
  */
 import { execFileSync, spawn } from "node:child_process";
@@ -83,19 +95,29 @@ import {
   listedIds,
   loadTarget,
   parseInjectDelay,
+  pictureFindings,
+  PICTURE_BUDGETS,
+  pngOfSize,
+  requestLogEntries,
   routeTable,
   runPhases,
   SETUP_PREFIX,
   setUpAll,
   summarizeConnections,
+  summarizePictures,
   summarizeRoutes,
   summarizeServerLog,
   verdict,
   workloadRecord,
 } from "./load-managed-checks.mjs";
+import {
+  loadRefusal,
+  startImageStack,
+  startReport,
+} from "./load-image-stack.mjs";
 
 const USAGE =
-  "usage: node scripts/load-managed.mjs (--ephemeral | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--history-revisions 60] [--json <file>] [--keep] [--inject-delay METHOD:/api/path-prefix:ms]";
+  "usage: node scripts/load-managed.mjs (--ephemeral | --image | --origin http://localhost:<port>) [--sessions 10] [--minutes 3] [--users bea,chris,dana] [--p95-ms 1000] [--think-ms 400] [--stream-seconds 2] [--history-revisions 60] [--picture-kib 512] [--restarts 3] [--json <file>] [--keep] [--inject-delay METHOD:/api/path-prefix:ms]";
 
 function options(argv) {
   const { values } = parseArgs({
@@ -104,13 +126,17 @@ function options(argv) {
       // No default: one of --origin and --ephemeral is required (loadTarget).
       origin: { type: "string" },
       ephemeral: { type: "boolean", default: false },
-      sessions: { type: "string", default: "10" },
+      image: { type: "boolean", default: false },
+      // Defaults depend on the target (--image: 8 sessions of its one person).
+      sessions: { type: "string" },
       minutes: { type: "string", default: "3" },
-      users: { type: "string", default: "bea,chris,dana" },
+      users: { type: "string" },
       "p95-ms": { type: "string", default: "1000" },
       "think-ms": { type: "string", default: "400" },
       "stream-seconds": { type: "string", default: "2" },
       "history-revisions": { type: "string", default: "60" },
+      "picture-kib": { type: "string", default: "512" },
+      restarts: { type: "string" },
       json: { type: "string" },
       keep: { type: "boolean", default: false },
       "inject-delay": { type: "string" },
@@ -128,7 +154,21 @@ function options(argv) {
     return n;
   };
   const target = loadTarget(values);
-  const url = target.ephemeral ? null : new URL(target.origin);
+  if (target.image) {
+    // The local image signs in one person, its owner, automatically (start-local.mjs).
+    if (values.users !== undefined)
+      throw new Error(
+        "--image signs in the local image's one person: leave out --users",
+      );
+    values.users = "owner";
+    values.sessions ??= "8";
+    values.restarts ??= "3";
+  } else if (values.restarts !== undefined)
+    throw new Error("--restarts times the --image stack: use it with --image");
+  values.sessions ??= "10";
+  values.users ??= "bea,chris,dana";
+  values.restarts ??= "0";
+  const url = target.origin === null ? null : new URL(target.origin);
   if (
     url &&
     (url.protocol !== "http:" ||
@@ -147,6 +187,8 @@ function options(argv) {
     throw new Error("--users is a comma-separated list of first names");
   return {
     ephemeral: target.ephemeral,
+    image: target.image === true,
+    automatic: target.image === true,
     origin: url?.origin ?? null,
     sessions: Math.round(number("sessions", 1, 50)),
     minutes: number("minutes", 0.1, 120),
@@ -158,6 +200,9 @@ function options(argv) {
     historyRevisions: Math.round(
       number("history-revisions", HISTORY_PAGE_SIZE + 1, 500),
     ),
+    // Up to 8 MiB: under the upload's 12 MB closure limit with room to spare.
+    pictureBytes: Math.round(number("picture-kib", 1, 8192)) * 1024,
+    restarts: Math.round(number("restarts", 0, 10)),
     json: values.json,
     keep: values.keep,
     inject: parseInjectDelay(values["inject-delay"]),
@@ -210,8 +255,12 @@ function recorder() {
       publications: 0,
       copies: 0,
       downloads: 0,
+      pictures: 0,
+      pictureMismatches: 0,
     },
     historyWalks: [],
+    // DG-62 slice 3: `{ direction, bytes, ms }` per picture upload and read back.
+    transfers: [],
   };
 }
 
@@ -226,6 +275,8 @@ function session({
   rec,
   inject = null,
   historyRevisions = HISTORY_PAGE_SIZE + 1,
+  automatic = false,
+  pictureBytes = 512 * 1024,
 }) {
   const jar = cookieJar();
   let csrf = null;
@@ -293,6 +344,22 @@ function session({
     const login = await send("/api/auth/login?returnPath=%2F");
     const location = login.headers.get("location") ?? "";
     const target = location ? new URL(location, origin) : null;
+    // --image: the local image signs its one person in at once, straight to the callback.
+    if (automatic) {
+      if (
+        login.status !== 302 ||
+        !target ||
+        target.pathname === "/api/auth/dev/sign-in"
+      )
+        throw new SignInError(
+          `the local image did not sign in automatically (${login.status} ${location})`,
+        );
+      if (target.origin !== origin)
+        throw new SignInError(
+          `the local image's origin is ${target.origin}, not ${origin}`,
+        );
+      return finishSignIn(target);
+    }
     if (login.status !== 302 || target?.pathname !== "/api/auth/dev/sign-in")
       throw new SignInError(
         `sign-in did not reach the development sign-in page (${login.status} ${location}); is this \`pnpm dev\`?`,
@@ -330,7 +397,11 @@ function session({
         user: chosen[1],
       }).toString(),
     });
-    const callback = new URL(posted.headers.get("location") ?? "/", origin);
+    return finishSignIn(new URL(posted.headers.get("location") ?? "/", origin));
+  }
+
+  /** Follows the sign-in callback and reads the CSRF token. */
+  async function finishSignIn(callback) {
     const done = await send(callback.pathname + callback.search);
     if (done.status !== 303 || !jar.get("__Host-atlas_session"))
       throw new SignInError(
@@ -346,7 +417,13 @@ function session({
    * This session's folder and documents; `history` is the document seeded with a long history
    * for the paged walk (never saved during the mix), `copies` the copies the mix made.
    */
-  const own = { folder: null, documents: [], history: null, copies: [] };
+  const own = {
+    folder: null,
+    documents: [],
+    history: null,
+    copies: [],
+    pictures: null,
+  };
 
   async function setUp() {
     const personal = await call(
@@ -429,6 +506,127 @@ function session({
       });
     }
     await seedHistory();
+    await seedPictures();
+  }
+
+  /**
+   * DG-62 slice 3: the Markdown document whose Media receives this session's pictures (a kind
+   * that owns uploaded pictures). Never saved during the mix, so its head stays the expected one.
+   */
+  async function seedPictures() {
+    const title = `E2E load ${run} ${label} pictures`;
+    const created = await call(
+      `${SETUP_PREFIX}POST documents (pictures)`,
+      "/api/v1/documents",
+      {
+        method: "POST",
+        unsafe: true,
+        expect: [201],
+        body: {
+          folderId: own.folder,
+          title,
+          kind: "doc",
+          yaml: `# ${title}\n`,
+          schemaVersion: "1",
+          dependencySelections: [],
+        },
+      },
+    );
+    if (created.status !== 201)
+      throw new SignInError(
+        `${label}: creating its pictures document answered ${created.status}`,
+      );
+    const id = created.json.id;
+    rec.owners.set(id, person);
+    rec.created.documents.push({ id, session: label });
+    own.pictures = {
+      id,
+      title,
+      head: created.json.headRevisionId,
+      etag: created.headers.get("etag"),
+    };
+  }
+
+  /** One timed request outside `call`: records it and returns the response, or null. */
+  async function timed(route, path, init, expect) {
+    const started = performance.now();
+    const delay = injectedDelay(inject, init.method ?? "GET", path);
+    if (delay) await sleep(delay);
+    try {
+      const response = await send(path, init);
+      const body = Buffer.from(await response.arrayBuffer());
+      const ms = performance.now() - started;
+      rec.records.push({
+        route,
+        ms,
+        status: response.status,
+        expected: expect.includes(response.status),
+      });
+      return { response, body, ms };
+    } catch {
+      rec.records.push({
+        route,
+        ms: performance.now() - started,
+        status: 0,
+        expected: false,
+      });
+      return null;
+    }
+  }
+
+  /**
+   * DG-62 slice 3: uploads a new picture into the pictures document's Media and reads it back
+   * through the content route, comparing the bytes. Each direction's bytes and time feed the
+   * throughput summary.
+   */
+  async function picture() {
+    const doc = own.pictures;
+    if (!doc) return navigate();
+    if (!doc.etag) {
+      const read = await send(`/api/v1/documents/${doc.id}`);
+      doc.etag = read.headers.get("etag");
+      doc.head = (await read.json())?.headRevisionId ?? doc.head;
+    }
+    const bytes = pngOfSize(pictureBytes);
+    const form = new FormData();
+    form.set("expectedRevisionId", doc.head);
+    form.set("contentType", "image/png");
+    form.set(
+      "file",
+      new Blob([bytes], { type: "image/png" }),
+      `load-${label}.png`,
+    );
+    const up = await timed(
+      "POST documents/{id}/assets (picture)",
+      `/api/v1/documents/${doc.id}/assets`,
+      {
+        method: "POST",
+        headers: { origin, "x-csrf-token": csrf, "if-match": doc.etag },
+        body: form,
+      },
+      [201],
+    );
+    if (up?.response.status !== 201) {
+      doc.etag = null;
+      return;
+    }
+    doc.etag = up.response.headers.get("etag") ?? null;
+    rec.counts.pictures++;
+    rec.transfers.push({ direction: "upload", bytes: bytes.length, ms: up.ms });
+    const assetId = JSON.parse(up.body.toString()).id;
+    const down = await timed(
+      "GET assets/{id}/content (picture)",
+      `/api/v1/assets/${assetId}/content`,
+      {},
+      [200],
+    );
+    if (down?.response.status !== 200) return;
+    rec.transfers.push({
+      direction: "download",
+      bytes: down.body.length,
+      ms: down.ms,
+    });
+    if (hash(down.body) !== hash(bytes)) rec.counts.pictureMismatches++;
   }
 
   /**
@@ -1026,7 +1224,7 @@ function session({
 
   /** The weighted mix, as a share of 100 steps. */
   const MIX = [
-    [21, "navigate", () => navigate()],
+    [18, "navigate", () => navigate()],
     [16, "read", () => read()],
     [8, "history", () => history()],
     [12, "save", () => save()],
@@ -1039,6 +1237,7 @@ function session({
     [3, "copy", () => copy()],
     [4, "download", () => download()],
     [2, "historyWalk", () => historyWalk()],
+    [3, "picture", () => picture()],
   ];
 
   /**
@@ -1050,6 +1249,7 @@ function session({
     ["copy", () => copy()],
     ["download", () => download()],
     ["historyWalk", () => historyWalk()],
+    ["picture", () => picture()],
     ["save", () => save()],
     ["staleSave", () => staleSave()],
   ];
@@ -1117,6 +1317,7 @@ function session({
     const all = [
       ...own.copies.map((c) => ({ id: c.id, title: `copy ${c.id}` })),
       ...(own.history ? [own.history] : []),
+      ...(own.pictures ? [own.pictures] : []),
       ...own.documents,
     ];
     for (const doc of all) {
@@ -1368,6 +1569,7 @@ async function main() {
     console.error(`${error.message}\n${USAGE}`);
     return 2;
   }
+  if (o.image) return runOnImage(o);
   if (!o.ephemeral) return runLoad(o);
   console.error(
     "Starting a throwaway hosted Atlas (its own database and ports)...",
@@ -1400,6 +1602,62 @@ async function main() {
   }
 }
 
+/**
+ * `--image`: the run on a throwaway stack of the release-derived local image. The stack is
+ * removed afterwards, also when the run fails or is interrupted (only what it created).
+ */
+async function runOnImage(o) {
+  // Build, cold start and restarts are timed: on a busy machine they mean little.
+  const refusal = loadRefusal(os.loadavg()[0]);
+  if (refusal) {
+    console.error(refusal);
+    return 2;
+  }
+  console.error(
+    "Starting a throwaway Atlas on the release-derived local image (its own containers, network, volumes and port)...",
+  );
+  let stack = null;
+  let stopStack = null;
+  let stopping = null;
+  const stop = () => (stopping ??= stopStack?.() ?? Promise.resolve([]));
+  // DG-62: a second Ctrl+C while the stack is removed only says so; the removal finishes.
+  let interrupted = false;
+  const interrupt = () => {
+    if (interrupted) {
+      console.error(
+        "Still removing this run's throwaway stack; it ends by itself when done.",
+      );
+      return;
+    }
+    interrupted = true;
+    stop().finally(() => process.exit(130));
+  };
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
+  try {
+    try {
+      stack = await startImageStack({
+        onStop: (fn) => {
+          stopStack = fn;
+        },
+      });
+    } catch (error) {
+      console.error(`Could not start: ${error.message}`);
+      return 2;
+    }
+    return await runLoad({ ...o, origin: stack.origin, stack });
+  } finally {
+    console.error(
+      "Removing this run's throwaway stack (only what it created)...",
+    );
+    // The handlers stay until the removal ends: a Ctrl+C now waits for it instead of killing node.
+    const removed = await stop();
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+    console.error(`Removed: ${removed.join(", ") || "nothing"}`);
+  }
+}
+
 async function runLoad(o) {
   const run =
     new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "") +
@@ -1422,6 +1680,8 @@ async function runLoad(o) {
       rec,
       inject: o.inject,
       historyRevisions: o.historyRevisions,
+      automatic: o.automatic,
+      pictureBytes: o.pictureBytes,
     }),
   );
   /** Cleans every session up, also when one cleanup fails; returns what was left behind. */
@@ -1442,8 +1702,10 @@ async function runLoad(o) {
     );
   // Requests made before the measured run (sign-in) are not part of the server's view.
   const serverLogStart = o.serverLog?.length ?? 0;
+  let stackLogSince = null;
   try {
     for (const s of sessions) await s.signIn();
+    stackLogSince = new Date().toISOString();
   } catch (error) {
     if (error.cause?.code === "ECONNREFUSED")
       console.error(
@@ -1525,6 +1787,34 @@ async function runLoad(o) {
     downloads: rec.counts.downloads,
   };
   const history = historyWalkFindings(rec.historyWalks);
+  const pictures = summarizePictures(rec.transfers);
+  // --image: the app's own request log, then the restarts (after the run: a database with data).
+  let stackServerLog = null;
+  let start = null;
+  if (o.stack) {
+    try {
+      stackServerLog = requestLogEntries(
+        await o.stack.serverLog(stackLogSince),
+      );
+    } catch (error) {
+      stackServerLog = `not read: ${error.message}`;
+    }
+    const restartsMs = [];
+    let restartError = null;
+    for (let i = 0; i < o.restarts; i++) {
+      console.error(`Restart ${i + 1} of ${o.restarts}...`);
+      try {
+        restartsMs.push(await o.stack.restart());
+      } catch (error) {
+        restartError = error.message;
+        break;
+      }
+    }
+    start = startReport(
+      { ...o.stack.timings, restartsMs, restartError },
+      o.restarts,
+    );
+  }
   const failures = verdict({
     routes,
     leaks,
@@ -1538,6 +1828,8 @@ async function runLoad(o) {
     operations,
     history,
   });
+  failures.push(...pictureFindings(pictures, rec.counts.pictureMismatches));
+  if (start) failures.push(...start.failures);
   if (fatal) {
     failures.push(`the run ended early: ${fatal.message ?? fatal}`);
     console.error(fatal);
@@ -1546,7 +1838,7 @@ async function runLoad(o) {
   const summary = {
     run,
     commit: commit(),
-    server: o.ephemeral ? "ephemeral" : "running",
+    server: o.stack ? "image" : o.ephemeral ? "ephemeral" : "running",
     origin: o.origin,
     sessions: o.sessions,
     people: o.users,
@@ -1566,8 +1858,20 @@ async function runLoad(o) {
       cpuModel: os.cpus()[0]?.model ?? null,
       memoryGiB: Math.round(os.totalmem() / 2 ** 30),
       node: process.version,
-      image: "a source checkout at `commit`, not a release image",
+      image: o.stack
+        ? {
+            kind: "the release-derived local image: built FROM the release web image, plus the local sign-in layer (one person, automatic)",
+            project: o.stack.names.project,
+            local: o.stack.image,
+            release: o.stack.runtimeImage,
+            note: "The local image runs with NODE_ENV=development (its sign-in layer refuses production); the release image itself signs in only through a real identity provider, so the three-person run on it is a pilot step (DG-456).",
+          }
+        : "a source checkout at `commit`, not a release image",
     },
+    // --image: build, cold start and restart timings of the stack, against proposed budgets.
+    start: start
+      ? start.record
+      : "not timed: only an --image run starts the image",
     workload: workloadRecord({
       documents: rec.documents,
       sessions: o.sessions,
@@ -1580,19 +1884,24 @@ async function runLoad(o) {
     }),
     serverRoutes: o.serverLog
       ? summarizeServerLog(o.serverLog.slice(serverLogStart))
-      : "not read: only an --ephemeral run reads the server's log",
+      : Array.isArray(stackServerLog)
+        ? summarizeServerLog(stackServerLog)
+        : (stackServerLog ??
+          "not read: only an --ephemeral or --image run reads the server's log"),
     // DG-62 slice 2: the database connections in use during the mix and the read back.
-    connections: !readout
-      ? "not read: only an --ephemeral run samples its own database"
-      : readout.error && !readout.samples.length
-        ? `not read: ${readout.error}`
-        : {
-            ...summarizeConnections(readout.samples, {
-              intervalMs: readout.intervalMs,
-            }),
-            ...(readout.error ? { stoppedEarly: readout.error } : {}),
-            note: "Connections to the run's own database in pg_stat_activity, the readout's own left out; atlas-managed is the server's pool (10 at most unless ATLAS_DATABASE_POOL_MAX says otherwise).",
-          },
+    connections: o.stack
+      ? "not read: the image stack's database publishes no port"
+      : !readout
+        ? "not read: only an --ephemeral run samples its own database"
+        : readout.error && !readout.samples.length
+          ? `not read: ${readout.error}`
+          : {
+              ...summarizeConnections(readout.samples, {
+                intervalMs: readout.intervalMs,
+              }),
+              ...(readout.error ? { stoppedEarly: readout.error } : {}),
+              note: "Connections to the run's own database in pg_stat_activity, the readout's own left out; atlas-managed is the server's pool (10 at most unless ATLAS_DATABASE_POOL_MAX says otherwise).",
+            },
     history: {
       walks: history.walks,
       pagesRead: history.pagesRead,
@@ -1607,7 +1916,20 @@ async function runLoad(o) {
     races: rec.counts.races,
     racesWithoutWinner: rec.counts.racesWithoutWinner,
     leakProbes: rec.counts.leakProbes,
+    ...(o.users.length === 1
+      ? {
+          leakProbesNote:
+            "none: one person signs in, so there is no other person's item to probe; the three-person leak check on the live installation is a pilot step (DG-456)",
+        }
+      : {}),
     ...operations,
+    // DG-62 slice 3: picture uploads and read backs, per direction, against proposed floors.
+    pictures: {
+      ...pictures,
+      pictureBytes: o.pictureBytes,
+      mismatches: rec.counts.pictureMismatches,
+      budgets: PICTURE_BUDGETS,
+    },
     stream: rec.counts.streamsDisabled
       ? "off (503 events-disabled)"
       : { opened: rec.counts.streamsOpened, frames: rec.counts.streamFrames },
@@ -1625,8 +1947,17 @@ async function runLoad(o) {
   if (o.json) writeFileSync(o.json, `${json}\n`);
   console.log(`\n${routeTable(routes)}\n`);
   console.log(
-    `${summary.requests} requests, ${summary.saves} saves, ${summary.conflicts} conflicts, ${summary.publications} publications, ${summary.copies} copies, ${summary.downloads} downloads, ${history.pagesRead} history pages, ${summary.leakProbes} leak probes, ${leaks.length} leaks, ${losses.length} data-loss findings.`,
+    `${summary.requests} requests, ${summary.saves} saves, ${summary.conflicts} conflicts, ${summary.publications} publications, ${summary.copies} copies, ${summary.downloads} downloads, ${rec.counts.pictures} pictures, ${history.pagesRead} history pages, ${summary.leakProbes} leak probes, ${leaks.length} leaks, ${losses.length} data-loss findings.`,
   );
+  for (const direction of ["upload", "download"])
+    if (pictures[direction])
+      console.log(
+        `Pictures ${direction}: ${pictures[direction].count} x ${o.pictureBytes / 1024} KiB, ${pictures[direction].mbPerSecond} MB/s, p95 ${pictures[direction].p95Ms} ms.`,
+      );
+  if (start)
+    console.log(
+      `Image: build ${start.record.buildMs} ms, cold start ${start.record.coldStartMs} ms, restarts ${start.record.restartsMs.join(", ") || "none"} ms.`,
+    );
   if (o.inject)
     console.log(
       `Injected slowdown on ${o.inject.method} ${o.inject.prefix}… (${o.inject.ms} ms): this run proves the budget check and is not a measurement.`,

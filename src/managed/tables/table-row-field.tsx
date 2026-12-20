@@ -1,0 +1,205 @@
+/**
+ * DG-585: one value of the opened row, editable in place (decision 9, "edit there").
+ *
+ * Someone who may change the table edits each editable column of the opened row by its type:
+ * text, number and date in a text field (the grid's own reading of typed text, `parseCellText`,
+ * so a value that does not fit stays as typed and is marked, as in the grid); a check as a
+ * checkbox; a choice or a person in the grid's picker (`table-cell-picker.tsx`), opened from a
+ * field-like trigger by a click, Enter, F2 or typing. Every change is the grid's one write for one
+ * cell (`setCell`): the same write, the same version check and one step of the person's own undo
+ * history, never spread to the ticked rows.
+ *
+ * A text field writes when it is left or on Enter, only when its text changed; Escape puts the
+ * stored text back (the opened row stays open: `data-dirty` tells the panel's Escape to wait). A
+ * reader, and a column no one types into (worked out, links), shows the value only.
+ */
+import { Checkbox, Input, cn } from "@elabs-ai/components-ui";
+import { useRef, useState, type KeyboardEvent } from "react";
+import {
+  CellView,
+  cellText,
+  isEditableColumn,
+  pickerSeed,
+  type PersonName,
+} from "./table-cell-editors";
+import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
+import type { TableColumn, TablePerson } from "./table-client";
+import { isMarkedCell, parseCellText } from "./table-paste";
+
+/** What the opened row needs to write: the grid's own one-cell write and its person search. */
+export interface RowFieldEditing {
+  /** One cell of one row: one write, one step of undo; null clears. */
+  readonly setCell: (rowId: string, key: string, value: unknown) => void;
+  readonly searchPeople?: (
+    q: string,
+    signal: AbortSignal,
+  ) => Promise<readonly TablePerson[]>;
+  /** A person picked: the page names them from now on. */
+  readonly onPersonPicked?: (person: TablePerson) => void;
+}
+
+export interface RowFieldProps {
+  readonly rowId: string;
+  readonly column: TableColumn;
+  readonly raw: unknown;
+  readonly personName: PersonName;
+  /** Absent for a reader: the value only. */
+  readonly editing?: RowFieldEditing;
+}
+
+export function RowField({
+  rowId,
+  column,
+  raw,
+  personName,
+  editing,
+}: RowFieldProps) {
+  if (!editing || !isEditableColumn(column))
+    return <CellView column={column} raw={raw} personName={personName} />;
+  if (column.type === "check")
+    return (
+      <Checkbox
+        data-slot="table-row-field"
+        aria-label={column.label}
+        // A value that is not Yes or No shows unticked; ticking stores Yes.
+        checked={raw === true}
+        onCheckedChange={(value) =>
+          editing.setCell(rowId, column.key, value === true)
+        }
+      />
+    );
+  if (column.type === "choice" || column.type === "person")
+    return (
+      <PickerField
+        rowId={rowId}
+        column={column}
+        raw={raw}
+        personName={personName}
+        editing={editing}
+      />
+    );
+  return (
+    <TextField rowId={rowId} column={column} raw={raw} editing={editing} />
+  );
+}
+
+function TextField({
+  rowId,
+  column,
+  raw,
+  editing,
+}: {
+  readonly rowId: string;
+  readonly column: TableColumn;
+  readonly raw: unknown;
+  readonly editing: RowFieldEditing;
+}) {
+  const stored = cellText(raw);
+  const [draft, setDraft] = useState(stored);
+  const [shown, setShown] = useState(stored);
+  const focused = useRef(false);
+  // The stored value changed (a write came back, someone else changed it, another row opened):
+  // the field follows it unless the person is typing in it.
+  if (stored !== shown) {
+    setShown(stored);
+    if (!focused.current) setDraft(stored);
+  }
+  const write = () => {
+    if (draft === stored) return;
+    editing.setCell(rowId, column.key, parseCellText(column, draft, "typed"));
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      write();
+    } else if (event.key === "Escape" && draft !== stored) {
+      setDraft(stored);
+    }
+  };
+  return (
+    <Input
+      data-slot="table-row-field"
+      data-dirty={draft !== stored ? "" : undefined}
+      aria-label={column.label}
+      aria-invalid={isMarkedCell(raw) || undefined}
+      inputMode={column.type === "number" ? "decimal" : undefined}
+      // A date is typed as the grid takes it: 2026-12-20 or 20.12.2026.
+      placeholder={column.type === "date" ? "YYYY-MM-DD" : undefined}
+      className={cn(column.type === "number" && "tabular-nums")}
+      value={draft}
+      onChange={(event) => setDraft(event.target.value)}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onBlur={() => {
+        focused.current = false;
+        write();
+      }}
+      onKeyDown={onKeyDown}
+    />
+  );
+}
+
+function PickerField({
+  rowId,
+  column,
+  raw,
+  personName,
+  editing,
+}: {
+  readonly rowId: string;
+  readonly column: TableColumn;
+  readonly raw: unknown;
+  readonly personName: PersonName;
+  readonly editing: RowFieldEditing;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [seed, setSeed] = useState<string | null>(null);
+  const done = (outcome: PickerOutcome) => {
+    setSeed(null);
+    if (outcome.picked) {
+      if (outcome.person) editing.onPersonPicked?.(outcome.person);
+      editing.setCell(rowId, column.key, outcome.value);
+    }
+    if (outcome.refocus) trigger.current?.focus();
+  };
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        data-slot="table-row-field"
+        aria-haspopup="listbox"
+        aria-expanded={seed !== null}
+        aria-label={`${column.label}: ${
+          column.type === "person" && typeof raw === "string" && raw !== ""
+            ? (personName(raw) ?? cellText(raw))
+            : cellText(raw)
+        }`}
+        // A field, not a button (ui-controls: fields keep their own style).
+        className="flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-transparent px-3 text-start text-body outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        onClick={() => setSeed("")}
+        onKeyDown={(event) => {
+          const opened = pickerSeed(event);
+          if (opened === null) return;
+          event.preventDefault();
+          setSeed(opened);
+        }}
+      >
+        <span className="truncate">
+          <CellView column={column} raw={raw} personName={personName} />
+        </span>
+      </button>
+      {seed !== null && trigger.current ? (
+        <TableCellPicker
+          column={column}
+          value={raw}
+          seed={seed}
+          anchor={trigger.current}
+          search={column.type === "person" ? editing.searchPeople : undefined}
+          onDone={done}
+        />
+      ) : null}
+    </>
+  );
+}

@@ -68,6 +68,9 @@
  *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
  *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
  *      footer counts every row and the line is gone
+ *  W80 the opened row edits in place: walk-2's Hours typed as 4545 in the opened row and left
+ *      with Tab is written (raw 4545) and shown in the grid; Ctrl/Cmd+Z in the grid takes it back
+ *      (raw as before); the reader's opened row (W20) shows the values with no field
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -1259,6 +1262,43 @@ export async function tableEditorWalk(
       },
     );
 
+    // ----- W80: the opened row edits in place, as the grid does -----
+    const walk2Hours = (await rawByName("walk-2")).cells.hours;
+    await cell("walk-2", "hours").click();
+    await page.keyboard.press("Space");
+    await expect(rowTitle).toHaveText("walk-2");
+    const hoursField = rowPanel.locator(
+      '[data-slot="table-row-values"] [data-column="hours"] [data-slot="table-row-field"]',
+    );
+    await verify(
+      `W80 ${who}: the opened row shows Hours as a field holding the stored value`,
+      () => expect(hoursField).toHaveValue(String(walk2Hours ?? "")),
+    );
+    await hoursField.fill("4545");
+    await hoursField.press("Tab");
+    await expectRaw(
+      `W80 ${who}: leaving the field writes Hours (raw 4545)`,
+      async () => (await rawRow(walk2Id)).cells.hours,
+      4545,
+    );
+    await verify(`W80 ${who}: the grid shows 4545 for walk-2`, () =>
+      expect(cell("walk-2", "hours")).toHaveText("4545"),
+    );
+    await shot(page, "table-editor-row-edit");
+    await cell("walk-2", "hours").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W80 ${who}: Ctrl/Cmd+Z in the grid takes it back (raw as before)`,
+      async () => (await rawRow(walk2Id)).cells.hours ?? null,
+      walk2Hours ?? null,
+    );
+    await verify(`W80 ${who}: the opened row's field follows the undo`, () =>
+      expect(hoursField).toHaveValue(String(walk2Hours ?? "")),
+    );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
+
     // ----- W18: a cell's restore lists first, then writes -----
     const seven = await rawByName("walk-7");
     const patched = await api(admin, "PATCH", rowsPath, {
@@ -1953,6 +1993,17 @@ export async function tableEditorWalk(
         ).toBeVisible();
         await expect(
           reader.locator('[data-slot^="table-restore"]'),
+        ).toHaveCount(0);
+      },
+    );
+    await verify(
+      `W80 ${readerWho}: the reader's opened row shows the values with no field`,
+      async () => {
+        await expect(
+          readerPanel.locator('[data-slot="table-row-values"] dd').first(),
+        ).toBeVisible();
+        await expect(
+          readerPanel.locator('[data-slot="table-row-field"]'),
         ).toHaveCount(0);
       },
     );

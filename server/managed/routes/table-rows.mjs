@@ -449,8 +449,10 @@ const version = (value) => {
 // compares two ids (a row moved after itself, a row named twice) needs no
 // case folding of its own.
 const rowId = (value) => {
-  if (typeof value !== "string" || !UUID.test(value)) throw invalid();
-  return value.toLowerCase();
+  if (typeof value !== "string") throw invalid();
+  const id = value.toLowerCase();
+  if (!UUID.test(id)) throw invalid();
+  return id;
 };
 
 /** `[{key, op, value?}]`, at most 20; the row store checks ops and values. */

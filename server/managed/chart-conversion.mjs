@@ -1378,7 +1378,7 @@ function chartAssetPlacement(id, attributes) {
  * The charts of one Markdown document (`kind: doc`). `blocks`: the chart blocks of its Blocks
  * folder, `[{ id, title, definition }]` with `definition` the block revision's YAML text.
  */
-function inventoryDocument(text, blocks, documentTitle, chartId) {
+function inventoryDocument(text, blocks, documentTitle, chartId, withDrawing) {
   const bodyStart = documentBodyStart(text);
   const parsed = parseDocumentBody(text, bodyStart);
   const lines = lineIndex(text);
@@ -1436,6 +1436,7 @@ function inventoryDocument(text, blocks, documentTitle, chartId) {
         title: attributes.title,
         content: writtenContent(attributes, body),
       });
+      if (withDrawing) entry.drawing = { attributes, body };
       converted = convertOldChart({
         type: attributes.type,
         title: attributes.title ?? null,
@@ -1500,6 +1501,7 @@ function inventoryDocument(text, blocks, documentTitle, chartId) {
     let source = null;
     let converted;
     let type = null;
+    let drawing = null;
     let placementAttributes = [];
     if (!checked.ok) converted = unreadable("block", checked.problems);
     else {
@@ -1510,11 +1512,16 @@ function inventoryDocument(text, blocks, documentTitle, chartId) {
         content: ["block", block.definition],
       });
       const inline = parseDocumentBody(checked.markdown, 0).directives[0];
+      const body = checked.markdown.slice(
+        inline.bodyRange[0],
+        inline.bodyRange[1],
+      );
+      if (withDrawing) drawing = { attributes: decoded(inline), body };
       converted = convertOldChart({
         type,
         title: definition.title ?? null,
         fallbackTitle: block.title || fallback(n),
-        body: checked.markdown.slice(inline.bodyRange[0], inline.bodyRange[1]),
+        body,
       });
       const untitled = converted.warnings.findIndex((warning) =>
         warning.startsWith("The chart has no title"),
@@ -1569,6 +1576,7 @@ function inventoryDocument(text, blocks, documentTitle, chartId) {
       },
       type,
       source,
+      ...(drawing ? { drawing } : {}),
       ...converted,
       chartId: converted.asset ? id : null,
       placements,
@@ -1608,7 +1616,7 @@ function inventoryDocument(text, blocks, documentTitle, chartId) {
 }
 
 /** The charts of one story (`kind: story`): `:::chart` containers on its slides. */
-function inventoryStory(text, documentTitle, chartId) {
+function inventoryStory(text, documentTitle, chartId, withDrawing) {
   const story = parsePresentation(text);
   const lines = text.split("\n");
   const lineStart = [];
@@ -1639,6 +1647,7 @@ function inventoryStory(text, documentTitle, chartId) {
           }
       }
       let source = null;
+      let drawing = null;
       let converted;
       if (!node.closed || node.problems.length)
         converted = unreadable(
@@ -1652,6 +1661,7 @@ function inventoryStory(text, documentTitle, chartId) {
           title: attributes.title,
           content: writtenContent(attributes, body),
         });
+        if (withDrawing) drawing = { attributes, body };
         converted = convertOldChart({
           type: attributes.type,
           title: attributes.title ?? null,
@@ -1697,6 +1707,7 @@ function inventoryStory(text, documentTitle, chartId) {
         internal: false,
         type: attributes.type ?? null,
         source,
+        ...(drawing ? { drawing } : {}),
         ...converted,
         chartId: converted.asset ? id : null,
         placements: placement
@@ -1747,6 +1758,10 @@ function inventoryStory(text, documentTitle, chartId) {
  *
  * A chart's `source` is null when its text cannot be read, else `{ name, title, hash,
  * occurrence }` (`sourceOf`); `occurrence` counts the charts of equal content before it.
+ *
+ * With `withDrawing`, every readable chart also carries `drawing: { attributes, body }`: its
+ * decoded attributes and its text, as the old chart block of a document draws them. Only the
+ * before-and-after comparison asks for it (`scripts/chart-conversion-compare.mjs`).
  */
 export function inventoryCharts({
   kind,
@@ -1754,16 +1769,20 @@ export function inventoryCharts({
   blocks = [],
   documentTitle = "",
   chartId = placeholderChartId,
+  withDrawing = false,
 }) {
   if (typeof text !== "string") throw new TypeError("text is a string.");
   if (!Array.isArray(blocks)) throw new TypeError("blocks is a list.");
   if (kind === "doc")
     return {
       kind,
-      ...inventoryDocument(text, blocks, documentTitle, chartId),
+      ...inventoryDocument(text, blocks, documentTitle, chartId, withDrawing),
     };
   if (kind === "story")
-    return { kind, ...inventoryStory(text, documentTitle, chartId) };
+    return {
+      kind,
+      ...inventoryStory(text, documentTitle, chartId, withDrawing),
+    };
   return { kind, charts: [], rewritten: null, changes: [], problems: [] };
 }
 

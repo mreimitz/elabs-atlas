@@ -3,7 +3,7 @@
 // draws the gray badge and the bare Confirm button, and a row without one (or after the confirm
 // removed it) draws neither.
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import { act, createElement } from "react";
@@ -185,53 +185,8 @@ const ROWS = [
   ["artwork card", 'data-artwork="hero"', "artwork:hero", "Hero"],
 ];
 
-// Clicking needs a DOM: the same page mounted in jsdom (the buttons' handlers are React's).
-const dom = new JSDOM("<!doctype html><html><body></body></html>", {
-  pretendToBeVisual: true,
-  url: "http://localhost/",
-});
-const { window } = dom;
-globalThis.window = window;
-globalThis.document = window.document;
-for (const name of Object.getOwnPropertyNames(window))
-  if (/^[A-Z]/.test(name) && !(name in globalThis))
-    globalThis[name] = window[name];
-// Node's AbortSignal is not the DOM's: listeners given one would throw.
-globalThis.AbortController = window.AbortController;
-globalThis.AbortSignal = window.AbortSignal;
-globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
-globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);
-globalThis.getComputedStyle = window.getComputedStyle.bind(window);
-globalThis.ResizeObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
-window.matchMedia = () => ({
-  matches: false,
-  addEventListener() {},
-  removeEventListener() {},
-});
-globalThis.matchMedia = window.matchMedia;
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = await import("react-dom/client");
-
-function mountedPage(value) {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const reactRoot = createRoot(host);
-  act(() => reactRoot.render(editorElement(value)));
-  return {
-    host,
-    done() {
-      act(() => reactRoot.unmount());
-      host.remove();
-    },
-  };
-}
-
 for (const [label, attribute, id, name] of ROWS) {
-  test(`the ${label} row draws its mark and a Confirm that confirms that mark`, () => {
+  test(`the ${label} row draws its mark and a Confirm button`, () => {
     const confirmed = [];
     const html = editorPage({
       marks: PAGE_MARKS,
@@ -243,25 +198,6 @@ for (const [label, attribute, id, name] of ROWS) {
     assert.match(row, />Check this</);
     assert.match(row, /data-slot="row-check-confirm"/);
     assert.match(row, new RegExp(`aria-label="Confirm ${name}"`));
-
-    const page = mountedPage({
-      marks: PAGE_MARKS,
-      confirm: (mark) => confirmed.push(mark),
-      busy: false,
-    });
-    try {
-      const mounted = page.host.querySelector(`[data-row-check="${id}"]`);
-      assert.ok(mounted, "the mounted row draws its mark");
-      const button = mounted.querySelector(
-        `[data-slot="row-check-confirm"][aria-label="Confirm ${name}"]`,
-      );
-      assert.ok(button, "the mounted row draws its Confirm button");
-      act(() => button.click());
-      assert.equal(confirmed.length, 1);
-      assert.equal(`${confirmed[0].part}:${confirmed[0].key}`, id);
-    } finally {
-      page.done();
-    }
   });
 
   test(`the ${label} row shows the mark without a button when the person may not confirm`, () => {
@@ -283,3 +219,94 @@ for (const [label, attribute, id, name] of ROWS) {
       );
   });
 }
+
+// Clicking needs a DOM: the same page mounted in jsdom (the buttons' handlers are React's).
+// The DOM globals live only inside this suite, so the server-rendered cases above run as on
+// the server, without window or document.
+describe("a mounted row's Confirm", () => {
+  const installed = new Map();
+  let createRoot;
+  const install = (name, value) => {
+    if (!installed.has(name))
+      installed.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
+    globalThis[name] = value;
+  };
+
+  before(async () => {
+    const dom = new JSDOM("<!doctype html><html><body></body></html>", {
+      pretendToBeVisual: true,
+      url: "http://localhost/",
+    });
+    const { window } = dom;
+    install("window", window);
+    install("document", window.document);
+    for (const name of Object.getOwnPropertyNames(window))
+      if (/^[A-Z]/.test(name) && !(name in globalThis))
+        install(name, window[name]);
+    // Node's AbortSignal is not the DOM's: listeners given one would throw.
+    install("AbortController", window.AbortController);
+    install("AbortSignal", window.AbortSignal);
+    install("requestAnimationFrame", window.requestAnimationFrame.bind(window));
+    install("cancelAnimationFrame", window.cancelAnimationFrame.bind(window));
+    install("getComputedStyle", window.getComputedStyle.bind(window));
+    install(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    window.matchMedia = () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    install("matchMedia", window.matchMedia);
+    install("IS_REACT_ACT_ENVIRONMENT", true);
+    ({ createRoot } = await import("react-dom/client"));
+  });
+
+  after(() => {
+    for (const [name, descriptor] of installed)
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+  });
+
+  function mountedPage(value) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const reactRoot = createRoot(host);
+    act(() => reactRoot.render(editorElement(value)));
+    return {
+      host,
+      done() {
+        act(() => reactRoot.unmount());
+        host.remove();
+      },
+    };
+  }
+
+  for (const [label, , id, name] of ROWS)
+    test(`the ${label} row's Confirm confirms that mark`, () => {
+      const confirmed = [];
+      const page = mountedPage({
+        marks: PAGE_MARKS,
+        confirm: (mark) => confirmed.push(mark),
+        busy: false,
+      });
+      try {
+        const mounted = page.host.querySelector(`[data-row-check="${id}"]`);
+        assert.ok(mounted, "the mounted row draws its mark");
+        const button = mounted.querySelector(
+          `[data-slot="row-check-confirm"][aria-label="Confirm ${name}"]`,
+        );
+        assert.ok(button, "the mounted row draws its Confirm button");
+        act(() => button.click());
+        assert.equal(confirmed.length, 1);
+        assert.equal(`${confirmed[0].part}:${confirmed[0].key}`, id);
+      } finally {
+        page.done();
+      }
+    });
+});

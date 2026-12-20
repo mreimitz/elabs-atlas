@@ -57,6 +57,11 @@ export const TABLE_LABELS = Object.freeze({
   conditionLabel: "Condition",
   onlyYou: "Only you see this",
   backToSaved: "Back to the saved view",
+  /** L27: a row the person worked in no longer matches the view's conditions, or Find. */
+  movedOutOfView: (view: string) => `Moved out of “${view}”`,
+  movedOutOfSearch: "Moved out of this search",
+  /** Drops the person's conditions and Find, so the row shows again. */
+  showMoved: "Show",
   loadMore: "Load more",
   cannotSort: "Too large to sort",
   yes: "Yes",

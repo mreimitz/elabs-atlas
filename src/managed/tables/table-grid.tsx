@@ -87,6 +87,7 @@ import {
   storedCell,
   type BatchKind,
 } from "./table-paste";
+import { NO_HELD, placeCells, type HeldCells } from "./table-row-hold";
 import {
   createUndoStack,
   entryOf,
@@ -842,6 +843,11 @@ export interface TableGridProps {
   readonly sort?: ViewSort | null;
   readonly onSort?: (sort: ViewSort | null) => void;
   readonly unsortable?: readonly string[];
+  /**
+   * DG-585 (L27): the rows being worked in, by the cells they had before: each keeps its group
+   * heading until the person leaves it (`table-row-hold.ts`).
+   */
+  readonly held?: HeldCells;
 }
 
 /**
@@ -924,12 +930,14 @@ export function withGroupHeading<D extends { id?: string }>(
   def: D,
   group: string | null,
   headings: ReadonlyMap<string | null, string>,
+  held: HeldCells = NO_HELD,
 ): D {
   if (group === null || def.id !== group) return def;
   return {
     ...def,
+    // A row being worked in stays under its heading until the person leaves it (L27).
     getGroupingValue: (row: TableRow) =>
-      headings.get(groupValue(row.cells[group])) ?? "",
+      headings.get(groupValue(placeCells(row, held)[group])) ?? "",
   };
 }
 
@@ -972,6 +980,7 @@ export function TableGrid({
   sort = null,
   onSort,
   unsortable = NO_KEYS,
+  held = NO_HELD,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -981,7 +990,9 @@ export function TableGrid({
       group === null
         ? new Map<string | null, string>()
         : buildHeadings(
-            rows,
+            held.size === 0
+              ? rows
+              : rows.map((r) => ({ cells: placeCells(r, held) })),
             group,
             String(columns.find((c) => c.key === group)?.label ?? group),
             { none: noGroupLabel, heading: groupHeading },
@@ -991,7 +1002,7 @@ export function TableGrid({
               personName,
             ),
           ),
-    [columns, group, groupTotals, rows, personName],
+    [columns, group, groupTotals, rows, personName, held],
   );
   const defs = useMemo(
     () =>
@@ -1023,7 +1034,7 @@ export function TableGrid({
           },
           columns,
         );
-        const shown = withGroupHeading(plain, group, headings);
+        const shown = withGroupHeading(plain, group, headings, held);
         // The open icon goes into the first column after the tick boxes.
         const first = all.findIndex((d) => d.id !== "select");
         return onOpenRow && at === first
@@ -1042,6 +1053,7 @@ export function TableGrid({
       onOpenRow,
       onToggleInternal,
       unsortable,
+      held,
     ],
   );
   const columnMenuItems = useMemo(

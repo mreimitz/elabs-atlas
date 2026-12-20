@@ -43,12 +43,22 @@ import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowList } from "./table-row-list";
 import { TableRowPanel } from "./table-row-panel";
+import {
+  arrangeWithHeld,
+  KEEPS_HOLD,
+  noteChanges,
+  NO_HELD,
+  placeCells,
+  placeLetGo,
+  releaseOf,
+  rowMatchesConditions,
+  type HeldCells,
+} from "./table-row-hold";
 import { useInternalToggle } from "./table-column-internal";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
   applyRefusal,
-  arrangeRows,
   DEFAULT_ROW_HEIGHT,
   browserStorage,
   filterParam,
@@ -67,6 +77,8 @@ import {
 } from "./table-view-state";
 
 export { cellText, gridColumns } from "./table-cell-editors";
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 export type TableAssetViewState =
   | { readonly status: "loading" }
@@ -221,6 +233,9 @@ function TableReady({
     readonly result: GroupCountResult;
   } | null>(null);
   const inflight = useRef<AbortController | null>(null);
+  // L27: rows a person let go of that no longer match the view's conditions; the next read of the
+  // view forgets them (it does not return them).
+  const [outOfView, setOutOfView] = useState<ReadonlySet<string>>(NO_IDS);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The first page of the shown view, again after a tab or a retry; the server counts the rows.
@@ -233,6 +248,7 @@ function TableReady({
     setCursor(null);
     setTotal(null);
     setUnsortable([]);
+    setOutOfView(NO_IDS);
     fetchRowsPage(tableId, {
       view: sendView,
       filter: filterText,
@@ -411,15 +427,149 @@ function TableReady({
       return found;
     },
   };
+
+  // DG-585 (L27): a row being worked in stays in place until the person leaves it. A change of
+  // tab, look or Find lets every row go (the rows are then read or arranged again); a change of a
+  // row's cells holds it by the cells it had (`table-row-hold.ts`).
+  const holdKey = JSON.stringify([
+    viewKey,
+    filterText,
+    sortText,
+    groupKey,
+    find,
+  ]);
+  const [hold, setHold] = useState<{
+    readonly key: string;
+    readonly rows: readonly TableRow[];
+    readonly workedIn: HeldCells;
+  }>(() => ({ key: holdKey, rows, workedIn: NO_HELD }));
+  const [movedOut, setMovedOut] = useState<string | null>(null);
+  let workedIn = hold.workedIn;
+  if (hold.key !== holdKey) {
+    // A change of Find keeps the loaded rows: a held row out of the view's conditions leaves now
+    // (a change of tab or look reads the rows again, which forgets this).
+    if (hold.workedIn.size > 0) {
+      const gone = releaseOf(
+        rows,
+        hold.workedIn,
+        toApiFilter(look.filters, columns),
+        columns,
+        "",
+        cellText,
+      ).outOfView;
+      if (gone.length > 0) setOutOfView((ids) => new Set([...ids, ...gone]));
+    }
+    workedIn = NO_HELD;
+    setHold({ key: holdKey, rows, workedIn });
+    if (movedOut !== null) setMovedOut(null);
+  } else if (hold.rows !== rows) {
+    workedIn = noteChanges(hold.workedIn, hold.rows, rows);
+    // The next change of a row ends what the bar said about the last one.
+    if (workedIn !== hold.workedIn && movedOut !== null) setMovedOut(null);
+    setHold({ key: holdKey, rows, workedIn });
+  }
+  const conditions = useMemo(
+    () => toApiFilter(look.filters, columns),
+    [look.filters, columns],
+  );
+  const viewName = definition.views.find((v) => v.id === view)?.name ?? "";
+  const holdNow = useRef({ workedIn, rows, look, conditions, find, viewName });
+  holdNow.current = { workedIn, rows, look, conditions, find, viewName };
+  // Letting go: the rows are arranged by their new values; a row that no longer matches leaves the
+  // list, and the tools bar says where it went.
+  const letGo = useCallback(() => {
+    const now = holdNow.current;
+    if (now.workedIn.size === 0) return;
+    const release = releaseOf(
+      now.rows,
+      now.workedIn,
+      now.conditions,
+      columns,
+      now.find,
+      cellText,
+    );
+    setHold((h) => ({ ...h, workedIn: NO_HELD }));
+    if (release.outOfView.length > 0)
+      setOutOfView((ids) => new Set([...ids, ...release.outOfView]));
+    const placed = placeLetGo(
+      now.rows,
+      new Set(now.workedIn.keys()),
+      now.look,
+      columns,
+    );
+    if (placed !== now.rows) setRows(placed);
+    setMovedOut(
+      release.outOfView.length > 0
+        ? TABLE_LABELS.movedOutOfView(now.viewName)
+        : release.outOfSearch
+          ? TABLE_LABELS.movedOutOfSearch
+          : null,
+    );
+  }, [columns]);
+  // Show: the person's conditions and Find are dropped, so the row that went shows again.
+  const showMoved = useCallback(() => {
+    dispatchLook({
+      type: "reset",
+      to: { ...holdNow.current.look, filters: [] },
+    });
+    setFind("");
+    setMovedOut(null);
+  }, [dispatchLook]);
+  // Leaving the rows: a press or focus outside them (not in a picker, menu, dialog or toast).
+  const body = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const outside = (event: Event) => {
+      if (holdNow.current.workedIn.size === 0) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (body.current?.contains(target) || target.closest(KEEPS_HOLD)) return;
+      letGo();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [letGo]);
+  // Leaving the row: a cell of a row not held is selected.
+  const onCellSelectionChange = useCallback(
+    (ranges: Parameters<typeof tableEditing.onCellSelectionChange>[0]) => {
+      tableEditing.onCellSelectionChange(ranges);
+      const last = ranges[ranges.length - 1];
+      const now = holdNow.current.workedIn;
+      if (
+        last &&
+        now.size > 0 &&
+        (!now.has(last.anchorRowId) || !now.has(last.focusRowId))
+      )
+        letGo();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tableEditing.onCellSelectionChange, letGo],
+  );
+  // The grid's editing, with the selection that lets a held row go.
+  const gridEditing = { ...editing, onCellSelectionChange };
+
   // The rows as shown: the person's sort inside groups, then only those that hold the Find text.
+  // A held row is placed and found by the cells it had; a row let go out of the view is not shown
+  // (unless an undo brought it back into the view).
   const shown = useMemo(() => {
-    const arranged = arrangeRows(rows, look, columns);
+    const kept =
+      outOfView.size === 0
+        ? rows
+        : rows.filter(
+            (r) =>
+              !outOfView.has(r.id) ||
+              rowMatchesConditions(r.cells, conditions, columns),
+          );
+    const arranged = arrangeWithHeld(kept, look, columns, workedIn);
     if (find.trim() === "") return arranged;
     // Find looks at every column's text, the hidden ones too.
     return arranged.filter((r) =>
-      rowMatchesFind(r.cells, columns, find, cellText),
+      rowMatchesFind(placeCells(r, workedIn), columns, find, cellText),
     );
-  }, [rows, look, columns, find]);
+  }, [rows, look, columns, find, workedIn, outOfView, conditions]);
   if (status === "failed")
     return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
 
@@ -450,6 +600,9 @@ function TableReady({
               hasMore={cursor !== null}
               onLoadMore={fetchMore}
               showRowHeight={gridView && !narrow}
+              movedOut={
+                movedOut === null ? null : { text: movedOut, onShow: showMoved }
+              }
             />
           </TableToolbar>
         </div>
@@ -463,7 +616,10 @@ function TableReady({
           {COUNTS_OFF_LABEL}
         </p>
       ) : null}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2">
+      <div
+        ref={body}
+        className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2"
+      >
         {narrow ? (
           // A phone shows the rows as a list; one tap opens the row full width (RS-45 phone).
           <TableRowList
@@ -487,7 +643,8 @@ function TableReady({
             groupTotals={groupTotals}
             rowHeight={gridView ? look.rowHeight : DEFAULT_ROW_HEIGHT}
             canEdit={canEdit}
-            editing={editing}
+            editing={gridEditing}
+            held={workedIn}
             personName={personName}
             onPersonPicked={onPersonPicked}
             loading={status === "loading"}

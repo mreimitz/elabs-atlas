@@ -53,6 +53,10 @@
  *  W29 the reader sees the eye icon on Hours and no column menu
  *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
  *      header's mark, rows in descending order); Clear sort takes it off again
+ *  W44 a row being worked in stays in place: with Filter Status is Open, a row's Status picked
+ *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
+ *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
+ *      footer counts every row and the line is gone
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -121,6 +125,8 @@ const WORDS = {
   clearSort: "Clear sort",
   undo: "Undo",
   markedToast: (name) => `${name} is left out of everything made for customers`,
+  movedOutOf: (view) => `Moved out of \u201c${view}\u201d`,
+  showMoved: "Show",
 };
 const TOOLS = [
   WORDS.find,
@@ -1481,6 +1487,82 @@ export async function tableEditorWalk(
         await expect(hoursHeader).toHaveAttribute("aria-sort", "none");
       },
     );
+
+    // ----- W44: a row being worked in stays in place, then moves out -----
+    await addOpenFilter();
+    await expect(chip("Status is Open")).toBeVisible();
+    await scrollGrid("top");
+    const openShown = (await bodyOrder()).filter(
+      (entry) => entry.status === "Open",
+    );
+    const [worked, other] = openShown.map((entry) => entry.name);
+    check(
+      `W44 ${who}: two Open rows are drawn under Filter Status is Open`,
+      typeof worked === "string" && typeof other === "string",
+      `${openShown.length} drawn`,
+    );
+    const workedId = (await rawByName(worked)).id;
+    const movedOut = page.locator('[data-slot="table-moved-out"]');
+    await cell(worked, "status").click();
+    await page.keyboard.press("Enter");
+    await pickerOption("Done").click();
+    await expectRaw(
+      `W44 ${who}: ${worked}'s Status is picked to Done (raw)`,
+      () => statusOf(workedId),
+      "Done",
+    );
+    await verify(
+      `W44 ${who}: while worked in, ${worked} stays on screen out of the filter, and nothing is said`,
+      async () => {
+        await expect(cell(worked, "status")).toHaveText("Done");
+        await expect(movedOut).toHaveCount(0);
+      },
+    );
+    await cell(other, "name").click();
+    await verify(
+      `W44 ${who}: a click on another row lets ${worked} go: it leaves, and the bar says "${WORDS.movedOutOf("All tasks")}" with ${WORDS.showMoved}`,
+      async () => {
+        await expect(nameCell(worked)).toHaveCount(0, { timeout: 30000 });
+        await expect(movedOut).toContainText(WORDS.movedOutOf("All tasks"));
+        await expect(
+          movedOut.getByRole("button", { name: WORDS.showMoved, exact: true }),
+        ).toBeVisible();
+      },
+    );
+    const everyRow = (await rawRows()).length;
+    await movedOut
+      .getByRole("button", { name: WORDS.showMoved, exact: true })
+      .click();
+    await verify(
+      `W44 ${who}: ${WORDS.showMoved} drops the filter: no chip, the footer counts all ${everyRow} rows, the line is gone`,
+      async () => {
+        await expect(chip("Status is Open")).toHaveCount(0);
+        await expect(footerCount).toHaveText(countLabel(everyRow), {
+          timeout: 30000,
+        });
+        await expect(movedOut).toHaveCount(0);
+      },
+    );
+    const workedNow = await rawRow(workedId);
+    const putBack = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        {
+          rowId: workedId,
+          version: workedNow.version,
+          cells: { status: "Open" },
+        },
+      ],
+    });
+    check(
+      `W44 ${who}: ${worked} is put back to Open (API)`,
+      putBack.status === 200,
+      `${putBack.status} ${putBack.body?.code ?? ""}`,
+    );
+    // The person's own look (no filter now) is put back to the saved view for the steps after.
+    const backToSaved = page
+      .locator('[data-slot="table-only-you"]')
+      .getByRole("button", { name: WORDS.backToSaved });
+    if (await backToSaved.count()) await backToSaved.click();
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

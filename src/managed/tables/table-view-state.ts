@@ -659,6 +659,22 @@ export function arrangeRows<
     }
     return appeared.get(v) ?? 0;
   };
+  const within = compareWithin(state, columns);
+  // Array.prototype.sort is stable: rows the order does not tell apart keep the server's order.
+  return [...rows].sort((a, b) => groupRank(a) - groupRank(b) || within(a, b));
+}
+
+/**
+ * The person's sort as the order of two rows (0 without a sort): empty values go last, a choice
+ * sorts by the order of its options.
+ */
+export function compareWithin(
+  state: ViewState,
+  columns: readonly TableColumn[],
+): (
+  a: { readonly cells: Readonly<Record<string, unknown>> },
+  b: { readonly cells: Readonly<Record<string, unknown>> },
+) => number {
   const sort = state.sort;
   const sortColumn = sort ? columns.find((c) => c.key === sort.key) : undefined;
   const rank = (v: unknown): number | string | null => {
@@ -669,7 +685,7 @@ export function arrangeRows<
     if (typeof v === "boolean") return v ? 1 : 0;
     return String(v).toLowerCase();
   };
-  const within = (a: R, b: R): number => {
+  return (a, b) => {
     if (!sort || !sortColumn) return 0;
     const x = rank(a.cells[sort.key]);
     const y = rank(b.cells[sort.key]);
@@ -677,6 +693,4 @@ export function arrangeRows<
     const order = x < y ? -1 : x > y ? 1 : 0;
     return sort.desc ? -order : order;
   };
-  // Array.prototype.sort is stable: rows the order does not tell apart keep the server's order.
-  return [...rows].sort((a, b) => groupRank(a) - groupRank(b) || within(a, b));
 }

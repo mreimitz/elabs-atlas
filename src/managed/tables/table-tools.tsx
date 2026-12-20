@@ -67,6 +67,14 @@ export interface TableToolsProps {
   readonly colourSlot?: ReactNode;
   /** Row height is offered in a grid view on a screen that is not narrow (as the prototype). */
   readonly showRowHeight?: boolean;
+  /**
+   * DG-585 (L27): where a row the person worked in went when they left it ("Moved out of …"),
+   * with Show, which drops the person's conditions and Find, so the row shows again.
+   */
+  readonly movedOut?: {
+    readonly text: string;
+    readonly onShow: () => void;
+  } | null;
 }
 
 function Chip({
@@ -155,6 +163,7 @@ export function TableTools({
   onLoadMore,
   colourSlot,
   showRowHeight = true,
+  movedOut = null,
 }: TableToolsProps) {
   const [open, setOpen] = useState<ToolName | null>(null);
   const [finding, setFinding] = useState(find !== "");
@@ -418,6 +427,18 @@ export function TableTools({
             icon={<RotateCcw />}
             onClick={() => dispatch({ type: "reset", to: saved })}
           />
+        </span>
+      ) : null}
+      {movedOut ? (
+        <span
+          data-slot="table-moved-out"
+          role="status"
+          className="inline-flex items-center gap-2 text-caption text-muted-foreground"
+        >
+          {movedOut.text}
+          <Button size="sm" variant="secondary" onClick={movedOut.onShow}>
+            {TABLE_LABELS.showMoved}
+          </Button>
         </span>
       ) : null}
       {find.trim() !== "" && hasMore ? (

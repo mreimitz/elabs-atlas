@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T13:06:41Z"
+timestamp: "2026-12-20T16:21:19Z"
 status: "active"
 ---
 
@@ -71,9 +71,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
-* [DG-607-design-system-usage-design-md](DG-607-design-system-usage-design-md/item.md) — Design system: usage, health and DESIGN.md export · `planned`
+* [DG-607-design-system-usage-design-md](DG-607-design-system-usage-design-md/item.md) — Design system: usage, health and DESIGN.md export · `active`
 * [DG-608-design-system-editor](DG-608-design-system-editor/item.md) — Design system editor with live preview · `planned`
-* [DG-609-design-system-import](DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `planned`
+* [DG-609-design-system-import](DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `active`
 * [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
 * [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
 * [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
@@ -81,6 +81,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
 * [DG-627-long-offline-editing-of](DG-627-long-offline-editing-of/item.md) — Long offline editing of shared drafts · `planned`
+* [DG-628-design-system-export-formats](DG-628-design-system-export-formats/item.md) — Design system export formats · `planned`
+* [DG-629-design-system-copy-source](DG-629-design-system-copy-source/item.md) — Design system copy source · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
 ## Completed Roadmap Items

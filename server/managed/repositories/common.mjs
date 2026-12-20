@@ -105,7 +105,7 @@ export function precondition(document, expectedVersion, expectedHead) {
  * email choice (`notificationEmail`, `notification_settings.email_mode`).
  * DG-400: before 162 no directory blocks (`directoryBlocks`).
  * DG-611: before 167 no folder design systems (`folderDesignSystems`).
- * DG-TBD: before 169 no copied design sources (`designCopySources`).
+ * DG-629: before 169 no copied design sources (`designCopySources`).
  * DG-610: before 170 no brand settings (`brandSettings`).
  *
  * DG-337: a store hands every transaction an object of its own

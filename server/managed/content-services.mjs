@@ -2355,7 +2355,7 @@ export function createContentServices(config) {
             if (earlier) return replayed(tx, actor, state, retry, earlier);
           }
           const result = await execute(tx, { actor, prepared: handle });
-          // DG-TBD: what the caller records with the created document, in its transaction.
+          // DG-629: what the caller records with the created document, in its transaction.
           if (after) await after(tx, result);
           if (retry) await storeBinding(tx, state, retry, result);
           if (!dryRun) return result;
@@ -2889,7 +2889,7 @@ export function createContentServices(config) {
   }
   /**
    * The `DesignDraft` of a design that was never published: no source and no version yet.
-   * DG-TBD: a copy's draft also names the publication it was copied from (`copiedFrom`).
+   * DG-629: a copy's draft also names the publication it was copied from (`copiedFrom`).
    */
   const firstDraftAnswer = (
     actor,
@@ -2913,7 +2913,7 @@ export function createContentServices(config) {
     etag: created.etag,
   });
   /**
-   * DG-TBD (migration 169): records the source of each copied design draft in `rows`
+   * DG-629 (migration 169): records the source of each copied design draft in `rows`
    * `[{ documentId, publicationId, sourceDocumentId }]` (the draft, the publication it was copied
    * from and that publication's document), inside the transaction that created the drafts. A
    * copy of a copied design keeps the first source: the one recorded for the copied document, or
@@ -3474,7 +3474,7 @@ export function createContentServices(config) {
                 byteLength: bytes.length,
               },
             });
-          // DG-TBD: a copy records the publication each draft was copied from.
+          // DG-629: a copy records the publication each draft was copied from.
           const recorded = copiedFrom
             ? await recordCopySources(
                 tx,
@@ -3549,7 +3549,7 @@ export function createContentServices(config) {
         return {
           kind: f.documents[p.documentId].kind,
           revision: p.revisionId,
-          // DG-TBD: what the copy records as its source.
+          // DG-629: what the copy records as its source.
           from: { publicationId: id, sourceDocumentId: p.documentId },
         };
       };

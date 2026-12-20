@@ -46,5 +46,7 @@
 * [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.
 * [Design overview: ready under 1 s from fewer reads in fewer stages](DG-625-design-overview-ready-under/) - Browse design overview: ready under 1 s from fewer reads in fewer stages.
 * [Long offline editing of shared drafts](DG-627-long-offline-editing-of/) - Browse long offline editing of shared drafts.
+* [Design system export formats](DG-628-design-system-export-formats/) - Browse design system export formats.
+* [Design system copy source](DG-629-design-system-copy-source/) - Browse design system copy source.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

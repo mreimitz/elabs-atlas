@@ -261,7 +261,7 @@ export interface ManagedDocument {
   /** The document, story or whiteboard a chart belongs to (DG-574); absent in the library. */
   parentDocumentId?: string;
   /**
-   * DG-TBD: on the single read of a design draft copied as a new design and never published, the
+   * DG-629: on the single read of a design draft copied as a new design and never published, the
    * publication it was copied from. Absent everywhere else.
    */
   copiedFromPublicationId?: string;
@@ -823,7 +823,7 @@ export const PLANNED_OPTIONAL = {
     "publishedAs",
     // DG-574: the document, story or whiteboard an owned chart belongs to.
     "parentDocumentId",
-    // DG-TBD: the publication a copied design draft came from.
+    // DG-629: the publication a copied design draft came from.
     "copiedFromPublicationId",
     "createdAt",
     "updatedAt",
@@ -7390,7 +7390,7 @@ export interface DesignDraft extends Omit<ManagedCopy, "lineage"> {
   /** DG-547: of a draft of a design in a theme package, the package draft it is proposed with. */
   packageDraftId: string | null;
   /**
-   * DG-TBD: of a copied design's or package's draft, the publication it was copied from (the first
+   * DG-629: of a copied design's or package's draft, the publication it was copied from (the first
    * one when that was itself a copy). Absent for every other draft.
    */
   copiedFromPublicationId?: string;

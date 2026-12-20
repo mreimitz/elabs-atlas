@@ -1,5 +1,5 @@
 /**
- * DG-TBD (RS-50 exports, after DG-607's DESIGN.md): a design system as CSS variables, as design
+ * DG-628 (RS-50 exports, after DG-607's DESIGN.md): a design system as CSS variables, as design
  * tokens JSON and as a brand pack archive. Pure: no I/O, no clock, no network. Every writer
  * starts from the same `DesignSystem` body (`systemDetail`, design-systems.mjs) and reads it
  * through design-md.mjs `designMdData`, so the four exports name the same roles, families and

@@ -518,7 +518,7 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
   );
 
   await t.test(
-    "DG-TBD: an original goes although a kept copy records its publication; the copy stays and names no source",
+    "DG-629: an original goes although a kept copy records its publication; the copy stays and names no source",
     async () => {
       const original = await doc(team.id, "Original");
       const copy = await doc(team.id, "Copy");

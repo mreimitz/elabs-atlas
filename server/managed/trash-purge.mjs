@@ -299,7 +299,7 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
     "reference",
   "design_package_members.design_package_members_package_fk": "owner",
   "design_package_members.design_package_members_member_fk": "reference",
-  // DG-TBD: a copied design draft's recorded source goes with the draft, and
+  // DG-629: a copied design draft's recorded source goes with the draft, and
   // with the source publication. Both cascade: as an owner key, the kept copy
   // would make the row shared and hold the original's purge back.
   "design_copy_sources.design_copy_sources_document_fk": "cascade",

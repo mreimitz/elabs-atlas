@@ -60,7 +60,7 @@ test("a theme never published is added; a text that is no theme reads as nothing
   assert.equal(draft.themesWithDraft([base], "label: no name\n", "x"), null);
 });
 
-test("DG-TBD: a copied theme compares with its source under the copy's name", () => {
+test("DG-629: a copied theme compares with its source under the copy's name", () => {
   const source =
     'theme: corporate\nlabel: Corporate\nextends: base\nbrand:\n  accent: "#009845"\n';
   const compared = draft.copiedBaseline([base, corporate], source, "winter");
@@ -85,7 +85,7 @@ test("DG-TBD: a copied theme compares with its source under the copy's name", ()
   assert.equal(draft.copiedBaseline([base], "theme: [", "winter"), null);
 });
 
-test("DG-TBD: a copied theme draft's page passes the source text it may read, else nothing", async () => {
+test("DG-629: a copied theme draft's page passes the source text it may read, else nothing", async () => {
   const { readFile } = await import("node:fs/promises");
   const page = await readFile(
     `${root}src/managed/profile/design-draft-page.tsx`,

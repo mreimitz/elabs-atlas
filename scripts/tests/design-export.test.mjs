@@ -1,4 +1,4 @@
-// DG-TBD: a design system as CSS variables, W3C design tokens JSON and a brand pack
+// DG-628: a design system as CSS variables, W3C design tokens JSON and a brand pack
 // (server/managed/design-export.mjs): the writers' exact output for one fixture system, the
 // tokens round trip through the DG-609 importer's tokens-json extractor, the brand pack read
 // back as a zip with its size bound, and the export route's formats, headers and refusals.

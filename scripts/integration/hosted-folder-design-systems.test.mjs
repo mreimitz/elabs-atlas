@@ -1548,11 +1548,11 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     },
   );
 
-  // DG-TBD: the CSS, tokens and brand pack exports hold the design read's rights. A reader of
+  // DG-628: the CSS, tokens and brand pack exports hold the design read's rights. A reader of
   // the folder gets each format; a person who cannot read the folder gets the refusal the
   // design system's own read gives, over HTTP and over MCP; an unknown format is 400.
   await t.test(
-    "DG-TBD the CSS, tokens and brand pack exports answer readers only",
+    "DG-628 the CSS, tokens and brand pack exports answer readers only",
     async () => {
       const { design } = mcpFacade(w, {
         store: w.store,
@@ -1947,7 +1947,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   );
 });
 
-// DG-TBD (review N2 of reviewer 17): the brand pack's early stop inside the read. The composed
+// DG-628 (review N2 of reviewer 17): the brand pack's early stop inside the read. The composed
 // read services carry a 32 KiB `brandPackLimit`; the design system's logo is stored at more than
 // that, but deflates to a small part of it. So the stored bytes alone pass the bound and the read
 // stops before it builds the pack: the export route answers 413 `request-too-large` and MCP read
@@ -1955,7 +1955,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
 // read-services.mjs `designSystemExport` always holding the file), the pack is built from the
 // deflated entries, stays under the bound, and both answer the pack (200, ok), so both
 // assertions fail.
-test("DG-TBD a brand pack whose stored files pass the bound stops in the read: 413 over HTTP and MCP", async (t) => {
+test("DG-628 a brand pack whose stored files pass the bound stops in the read: 413 over HTTP and MCP", async (t) => {
   const LIMIT = 32 * 1024;
   const d = await packageWorld(t, {
     seams: {

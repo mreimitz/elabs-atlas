@@ -142,7 +142,7 @@ test("guards accept schema-valid bodies unchanged", () => {
   );
 });
 
-test("DG-TBD: a copied design draft's source passes both guards; a bad one is refused", () => {
+test("DG-629: a copied design draft's source passes both guards; a bad one is refused", () => {
   const source = uuid();
   const d = documentBody({ kind: "theme", copiedFromPublicationId: source });
   assert.deepEqual(valid("Document", d, guards.parseDocument), d);

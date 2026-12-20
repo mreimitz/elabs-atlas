@@ -330,7 +330,7 @@ export function personalAdapter({
       return readServices.designSystem({ actor, system });
     },
     /**
-     * DG-607: one design system as DESIGN.md; DG-TBD: or as `format` css, tokens-json or
+     * DG-607: one design system as DESIGN.md; DG-628: or as `format` css, tokens-json or
      * brand-pack. 503 without the read service.
      */
     async designSystemExport({ actor, system, format }) {
@@ -561,7 +561,7 @@ const getDesignSystem = (context) =>
   })({ ...context, params: {} });
 
 /**
- * DG-607, DG-TBD: the export formats this route answers (`DESIGN_EXPORT_FORMATS`: design-md,
+ * DG-607, DG-628: the export formats this route answers (`DESIGN_EXPORT_FORMATS`: design-md,
  * css, tokens-json, brand-pack). A missing `format`, or any other value, is 400
  * `invalid-request` naming them, after the session check.
  */
@@ -573,7 +573,7 @@ const unsupportedFormat = () =>
   );
 
 /**
- * DG-TBD: a brand pack past `MAX_BRAND_PACK_BYTES` (design-export.mjs `BrandPackTooLargeError`)
+ * DG-628: a brand pack past `MAX_BRAND_PACK_BYTES` (design-export.mjs `BrandPackTooLargeError`)
  * is 413 `request-too-large`, never a part of the archive; everything else maps as every
  * domain read does. The MCP design facade's read verb maps its errors through this too.
  */
@@ -605,7 +605,7 @@ function sendDesignExport(req, res, { format, text, archive }) {
 
 /**
  * GET /api/v1/design-systems/{system}/export?format=<format>: one design system as DESIGN.md
- * (DG-607, `getDesignSystemExport`), or (DG-TBD) as CSS variables (`css`, design-system.css),
+ * (DG-607, `getDesignSystemExport`), or (DG-628) as CSS variables (`css`, design-system.css),
  * W3C design tokens JSON (`tokens-json`, design.tokens.json) or a brand pack (`brand-pack`,
  * brand-pack.zip), written from the same read as `getDesignSystem` with the same permissions:
  * `system` is a package document ID or `base` (else 400 after the session check), and an

@@ -604,7 +604,7 @@ GRANT SELECT, INSERT ON public.design_defaults TO atlas_runtime;
 -- deletes the row. Every resolution reads it. The backup role has no access
 -- yet (content-coverage.mjs: open).
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.folder_design_systems TO atlas_runtime;
--- DG-TBD (schema 169): a copied design draft's recorded source, written
+-- DG-629 (schema 169): a copied design draft's recorded source, written
 -- once in the transaction that creates the draft and read with the draft. The
 -- backup role has no access (content-coverage.mjs: excluded).
 GRANT SELECT, INSERT ON public.design_copy_sources TO atlas_runtime;

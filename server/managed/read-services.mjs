@@ -338,7 +338,7 @@ const subject = (s) => ({ id: s.id, displayName: s.displayName });
 const pick = (s, keys) => Object.fromEntries(keys.map((k) => [k, s[k]]));
 // `canEdit: false` marks a draft the caller reads only as a reader of a
 // Personal folder (owner decision 2026-10-24); authors get no flag.
-/** DG-TBD: the kinds whose draft may be a copy that records its source. */
+/** DG-629: the kinds whose draft may be a copy that records its source. */
 const COPYABLE_KINDS = new Set([...DESIGN_KINDS, "design-package"]);
 const documentModel = (d, facts, view = "author") => ({
   ...documentFields(d, facts),
@@ -637,7 +637,7 @@ export function createManagedReadServices(config) {
     roleMaps = roleMapsFor(config.store),
     // DG-510: where a failed sharing names read is logged.
     logger = (entry) => console.log(JSON.stringify(entry)),
-    // DG-TBD: the brand pack's byte bound (tests pass a small one).
+    // DG-628: the brand pack's byte bound (tests pass a small one).
     brandPackLimit = MAX_BRAND_PACK_BYTES,
     // DG-624: `searchSteps(step, ms)`, given only by the timing script
     // (scripts/search-timing.mjs), is told how long each step of a ranked
@@ -1483,7 +1483,7 @@ export function createManagedReadServices(config) {
           );
         const view = authoringExists(facts, actor, now, facts.documents[id]);
         const model = documentModel(facts.documents[id], facts, view);
-        // DG-TBD (migration 169): a copied design draft names the publication it was copied
+        // DG-629 (migration 169): a copied design draft names the publication it was copied
         // from, so the editor compares the copy with it. Only the id: reading it still needs
         // publication.read.
         if (
@@ -2219,7 +2219,7 @@ export function createManagedReadServices(config) {
      * same read as `designSystem` (same permissions: an unknown or unreadable package is
      * `not-found`, never forbidden; `base` allowed), written from that body alone.
      *
-     * DG-TBD: `format` (default `design-md`) also takes `css` and `tokens-json` (the same
+     * DG-628: `format` (default `design-md`) also takes `css` and `tokens-json` (the same
      * `{ name, version, text }`, design-export.mjs) and `brand-pack`, `{ name, version, files,
      * notCarried, archive }` (the zip bytes). The pack's font and picture files are read in the
      * same transaction as the reading person, from the tenant's content-addressed stores, so it

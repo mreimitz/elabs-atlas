@@ -820,7 +820,7 @@ export function designRecordRepositories(tx) {
         );
       },
       /**
-       * DG-TBD (migration 169): records, in the transaction that creates them, the publication
+       * DG-629 (migration 169): records, in the transaction that creates them, the publication
        * each copied design draft was taken from: `rows` `[{ documentId, sourcePublicationId }]`,
        * in one statement. Written once per draft; an older schema has no table and records none.
        */
@@ -839,7 +839,7 @@ export function designRecordRepositories(tx) {
         );
       },
       /**
-       * DG-TBD: the recorded source of each of `documentIds` that is a copied design draft, as a
+       * DG-629: the recorded source of each of `documentIds` that is a copied design draft, as a
        * Map of document id to source publication id. With `published: true` a document also
        * answers the source of the draft it was published from (its `published_as`), so a copy
        * of a copied design finds the first source. Empty on an older schema.

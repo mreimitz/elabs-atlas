@@ -115,7 +115,7 @@ function DesignDraftPage({
     kind === "theme" && mayEdit ? (documentId ?? null) : null,
     headId,
   );
-  // DG-TBD: a theme draft copied as a new theme marks its changes against the copied source.
+  // DG-629: a theme draft copied as a new theme marks its changes against the copied source.
   const sourceText = useCopiedSourceText(
     kind === "theme" ? (shown?.copiedFromPublicationId ?? null) : null,
   );
@@ -263,7 +263,7 @@ export function DocumentDesignDraftPage(props: ProfilePageProps) {
 }
 
 /**
- * DG-TBD: the text of the publication a copied theme draft came from, read once per publication:
+ * DG-629: the text of the publication a copied theme draft came from, read once per publication:
  * what its changes are marked against. `null` while it is read, and when it cannot be (a source
  * the person may no longer read marks nothing and says nothing).
  */

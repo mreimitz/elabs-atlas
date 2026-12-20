@@ -2,6 +2,7 @@
 
 ## 2026-12-20
 
+* **Orchestrator call on question 1 (2026-12-20)**: live table changes ship behind `ATLAS_TABLE_LIVE`, off by default; switching it on is a pilot acceptance step in [DG-456](../DG-456-pilot-acceptance/item.md), the same as `ATLAS_TABLE_ERASURE`.
 * **Slice plan written (planning only, no code)**: the plan below, on `c6eb98922`. It needs nothing from [DG-530](../DG-530-real-time-asset-collaboration/item.md) and is built without it (section "Relation to DG-530"). Product calls on tables were delegated to the planner and are recorded under "Product calls"; one point goes to the orchestrator (question Q1).
 
 ### Relation to DG-530 (real-time co-editing)

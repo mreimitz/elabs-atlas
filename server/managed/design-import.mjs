@@ -81,7 +81,7 @@ import {
 
 /**
  * The import formats; `pptx` and `pdf` read through deliverable D2's extractors; `tokens-json`
- * (DG-TBD) reads design tokens JSON, as design-export.mjs writes it.
+ * (DG-628) reads design tokens JSON, as design-export.mjs writes it.
  */
 export const IMPORT_FORMATS = Object.freeze([
   "design-md",
@@ -513,7 +513,7 @@ const isBase64 = (file) => {
 
 /**
  * The file of import request `input` for its `format`: the DESIGN.md or design tokens JSON text
- * as it is (DG-TBD: tokens-json too, under the same `MAX_DESIGN_MD_CHARS`), or the
+ * as it is (DG-628: tokens-json too, under the same `MAX_DESIGN_MD_CHARS`), or the
  * PowerPoint or PDF bytes decoded from `file`. The wrong field for the format, an empty file, a
  * text past `MAX_DESIGN_MD_CHARS`, a file that is not canonical base64 or past
  * `MAX_IMPORT_FILE_BYTES` decoded are `invalid-input`.
@@ -756,7 +756,7 @@ function designMdExtractor(text) {
 }
 
 /**
- * DG-TBD: design tokens JSON through design-export.mjs `parseDesignTokens`; like DESIGN.md its
+ * DG-628: design tokens JSON through design-export.mjs `parseDesignTokens`; like DESIGN.md its
  * values map directly and carry no mark. Text that is not JSON, or whose top is not a group, is
  * refused (422 validation-failed, `DesignImportError`); anything else unread is a problem.
  */
@@ -769,7 +769,7 @@ function tokensJsonExtractor(text) {
  * DG-609 format table: `format` -> `(file, context) => { data, checks, problems, pictures }`
  * (sync or async), `file` the text or bytes `importFile` answers: DESIGN.md (design-md.mjs),
  * PowerPoint (design-import-pptx.mjs `extractPresentation`, in process) and PDF (`pdfExtractor`,
- * through `context.convert`), and DG-TBD design tokens JSON (design-export.mjs). A format mapped to `null` (a caller's own table) is refused,
+ * through `context.convert`), and DG-628 design tokens JSON (design-export.mjs). A format mapped to `null` (a caller's own table) is refused,
  * `import-format-unavailable`.
  */
 export const IMPORT_EXTRACTORS = Object.freeze({

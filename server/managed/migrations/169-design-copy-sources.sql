@@ -1,5 +1,5 @@
 -- rollback: add-only
--- DG-TBD (RS-50; drafted in DG-608's hand-off, lead call 2026-12-20): a copied
+-- DG-629 (RS-50; drafted in DG-608's hand-off, lead call 2026-12-20): a copied
 -- design system draft records its source. A copy of a design or theme package
 -- ("A copy of", `POST /api/v1/design-drafts` with `asNew`) is a new design
 -- with no lineage, so its proposal never leads back to the original. This

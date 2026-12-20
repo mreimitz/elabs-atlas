@@ -1115,7 +1115,7 @@ test("DG-548: a design owner's key starts packages and designs empty or as a cop
     assert.equal(held.name, (input.asNew ?? input.newStoryDesign).name);
     assert.equal(held.version, "1.0.0");
   }
-  // DG-TBD: the same copy sent twice under one idempotencyKey answers the first copy again, its
+  // DG-629: the same copy sent twice under one idempotencyKey answers the first copy again, its
   // source among the kept pins, and records one source. The route takes no key, so a retry is
   // only this: the replay keeps the first answer's ids (mcp-retry-binding.mjs).
   const retried = {

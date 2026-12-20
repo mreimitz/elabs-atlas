@@ -64,7 +64,7 @@ export interface DesignDraftSource {
    */
   samples?: (scheme: "light" | "dark" | "both") => ReactNode;
   /**
-   * DG-TBD: of a theme draft copied as a new theme, the text of the publication it was copied
+   * DG-629: of a theme draft copied as a new theme, the text of the publication it was copied
    * from (the document's `copiedFromPublicationId`), so changed colours are marked against it as
    * a next version's are against its published version. Absent for any other draft, and when the
    * person may not read that publication (nothing is marked then, and nothing is said).
@@ -107,7 +107,7 @@ export function themesWithDraft(
 }
 
 /**
- * DG-TBD: what a copied theme draft compares with: the published themes with the copied source's
+ * DG-629: what a copied theme draft compares with: the published themes with the copied source's
  * layer under the copy's own name `name` (replacing a published layer of that name, or added), so
  * "Changed in this draft" and "was" read against the source. `null` when the source text is no
  * theme.

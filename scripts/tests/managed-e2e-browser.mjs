@@ -114493,7 +114493,7 @@ async function designPackageWalk(origin, { admin }) {
  * Colours page opens it; the search finds a role, a changed colour carries "was #…" and is all
  * "Only changed" lists, the picker shows contrast and offers the system's own colours first, the
  * bar has Propose as its one accent, and the samples panel draws the saved head (or says there
- * are no samples and offers the chooser). Light and dark at 1440; a phone only reads. DG-TBD: a
+ * are no samples and offers the chooser). Light and dark at 1440; a phone only reads. DG-629: a
  * copy of the corporate package names its source, and its theme draft marks a changed colour
  * "was #…" against that source, with "Only changed" offered, as a next version's does.
  */
@@ -114507,7 +114507,7 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
   const holdsColour = (text) => text.toUpperCase().includes(colour);
   const kept = await keepTheme(admin);
   let edited = null;
-  // DG-TBD: the walk's copy of the corporate package: its theme draft, then its package draft
+  // DG-629: the walk's copy of the corporate package: its theme draft, then its package draft
   // last. The finally deletes these and the copy's other member drafts.
   const copied = [];
   try {
@@ -114707,7 +114707,7 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
       expect(row("brand.accent").locator("[data-role-was]")).toHaveCount(0),
     );
 
-    // DG-TBD: a copy of the package as a new one names its source; its theme draft marks a
+    // DG-629: a copy of the package as a new one names its source; its theme draft marks a
     // changed colour against that source and offers "Only changed".
     const copyName = `walk-copy-${randomUUID().slice(0, 6)}`;
     const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
@@ -114798,7 +114798,7 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
   } finally {
     await admin.setViewportSize(VIEWPORT);
     await restoreTheme(admin, kept);
-    // DG-TBD: every member draft of the copy (theme, story and document designs), then its
+    // DG-629: every member draft of the copy (theme, story and document designs), then its
     // package draft, so the walk leaves nothing behind.
     if (copied.length) {
       const packageDraft = copied.at(-1);
@@ -118874,7 +118874,7 @@ async function designAreaWalk(
           timeout: 30000,
         })
         .toBe(text);
-      // DG-TBD: the other three formats each save their own file with real content.
+      // DG-628: the other three formats each save their own file with real content.
       const saveAs = async (format, name) => {
         const [file] = await Promise.all([
           admin.waitForEvent("download", { timeout: 30000 }),

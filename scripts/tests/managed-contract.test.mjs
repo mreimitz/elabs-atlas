@@ -4120,7 +4120,7 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-567 (contract 1.120.0): a stale whiteboard proposal is combined in the browser only;
       // MCP keeps refusing it and names the combine (owner decision 2026-12-04, DG-533 K10).
       "whiteboard-combine": "2026-12-04",
-      // DG-609 (contract 1.999.0, placeholder): only a person confirms an imported design
+      // DG-609 (contract 1.137.0, placeholder): only a person confirms an imported design
       // system's "check this" marks, on its page (owner decision 2026-12-05).
       "design-checks-confirm": "2026-12-05",
     },

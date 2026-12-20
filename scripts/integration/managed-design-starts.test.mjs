@@ -18,7 +18,7 @@ import { call } from "./template-versions-fixture.mjs";
  * - S5: who may not change every section a start needs gets nothing.
  * - DG-552: whoever decides on a new package sees every design in it first, and no one else does.
  * - DG-551: an open package draft takes a further new design, or stays as it was.
- * - DG-TBD: a copy records the publication each of its drafts came from; a copy of a copied
+ * - DG-629: a copy records the publication each of its drafts came from; a copy of a copied
  *   package, or of a copied single design, keeps the first source.
  */
 function refused(response, status, code) {
@@ -77,7 +77,7 @@ async function startsWorld(t) {
     );
   };
   /**
-   * DG-TBD: the recorded sources of package draft `id` and its member drafts:
+   * DG-629: the recorded sources of package draft `id` and its member drafts:
    * `[{ document_id, draft_kind, source_publication_id, source_document_id, source_kind }]`.
    */
   const copySources = async (id) =>
@@ -354,7 +354,7 @@ test("S2: an empty story design is published on its own and a story uses it", as
   assert.deepEqual((await d.versions(story)).slice(0, 2), [null, "1.0.0"]);
 });
 
-test("DG-TBD: a copy as a new design records its source; a copy of that copy keeps the first", async (t) => {
+test("DG-629: a copy as a new design records its source; a copy of that copy keeps the first", async (t) => {
   const d = await startsWorld(t);
   const { w, erin, paula } = d;
   const house = (await w.record(d.ids.house)).publicationId;
@@ -435,7 +435,7 @@ test("S3, S4: a copy is the same package's next version, or a package of its own
   );
   const copy = await d.draftOf(paula, { packageId: corporate.id, asNew });
   assert.equal(copy.lineage, null);
-  // DG-TBD: the copy names its source, and every draft it made records its own.
+  // DG-629: the copy names its source, and every draft it made records its own.
   assert.equal(copy.copiedFromPublicationId, corporate.publicationId);
   const sources = await d.copySources(copy.documentId);
   assert.equal(sources.length, 6, "the package and its five designs");
@@ -490,7 +490,7 @@ test("S3, S4: a copy is the same package's next version, or a package of its own
     await d.versions(await d.story("On winter", { template: name })),
     ["1.0.0", "1.0.0", "1.0.0"],
   );
-  // DG-TBD: a copy of the copy keeps the first source, for the package and each design.
+  // DG-629: a copy of the copy keeps the first source, for the package and each design.
   const again = await d.draftOf(paula, {
     packageId: both.winter.id,
     asNew: { name: "frost", label: "Frost" },

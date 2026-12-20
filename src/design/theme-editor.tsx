@@ -431,7 +431,7 @@ export function ThemeEditor({
    */
   const sourceText = draftSource?.sourceText;
   /**
-   * DG-TBD: a theme draft copied as a new theme, never published itself, compares with the
+   * DG-629: a theme draft copied as a new theme, never published itself, compares with the
    * publication it was copied from, the same as a next version with its published one.
    */
   const compared = useMemo(
@@ -1098,7 +1098,7 @@ export function ThemeEditor({
             </TabsList>
             {draftEditable ? <UndoRedoButtons controls={textHistory} /> : null}
           </div>
-          {/* Without a published version (or, DG-TBD, a copy's readable source) there is nothing
+          {/* Without a published version (or, DG-629, a copy's readable source) there is nothing
               to have changed against, so no switch (C4): it would only ever say "Only changed (0)". */}
           {draftTab === "colours" && baseline ? (
             <div className="mt-3 flex items-center gap-2" data-only-changed="">

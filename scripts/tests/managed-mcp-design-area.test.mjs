@@ -226,7 +226,7 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         // DG-607: the Usage part.
         usage: { total: 0, byVersion: [], byKind: [] },
       })),
-      // DG-TBD: the export read behind read part brand-pack.
+      // DG-628: the export read behind read part brand-pack.
       designSystemExport: record("designSystemExport", () => ({
         name: "Harbour",
         version: "1.2.0",
@@ -1218,7 +1218,7 @@ test("import calls the import service with the file as the route takes it", asyn
     kind: "design-package",
   });
   assert.equal(imported.report.brought.colours, 2);
-  // DG-TBD: a design tokens JSON text goes as text with format tokens-json.
+  // DG-628: a design tokens JSON text goes as text with format tokens-json.
   await run(tool, {
     verb: "import",
     newPackage: { name: "harbour", label: "Harbour" },
@@ -1243,7 +1243,7 @@ test("import refuses both or neither file, and basedOn alone, before the service
       file: { format: "pdf", data: PNG_BASE64 },
     },
     { newPackage, designMd: "# Harbour\n", basedOn: "base" },
-    // DG-TBD: tokensJson is one of the three, never beside another.
+    // DG-628: tokensJson is one of the three, never beside another.
     { newPackage, designMd: "# Harbour\n", tokensJson: "{}" },
     {
       newPackage,
@@ -1745,7 +1745,7 @@ test("DG-547: area lists the packages and draft opens one by its packageId", asy
   );
 });
 
-test("DG-TBD: a copy's draft answers the publication it was copied from", async () => {
+test("DG-629: a copy's draft answers the publication it was copied from", async () => {
   const { tool } = await facadeOf({
     answers: {
       createDesignDraft: {
@@ -2383,7 +2383,7 @@ test("read part usage and part design-md map an unreadable design system to not-
     );
 });
 
-// DG-TBD: the design system exports over MCP. css and tokens-json are the export module's text
+// DG-628: the design system exports over MCP. css and tokens-json are the export module's text
 // for the same read; brand-pack lists the pack the export read builds, and names the GET path.
 test("read part css and part tokens-json write exactly what the export module writes", async () => {
   const { designCssOf, designTokensOf } =

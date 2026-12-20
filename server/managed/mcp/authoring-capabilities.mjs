@@ -98,7 +98,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.21.0: DG-594 (tables: the table verbs history, a row's changes, and restore, a cell, a row or the table at a moment, with dryRun answering what changes).
 // 5.22.0: DG-343 2a (diagram_render takes picture, width and theme: a saved diagram drawn by the render service, answered as a short-lived link for the person's signed-in browser).
 // 5.23.0: DG-294 S3 (story verb used-by: getStoryConsumers, the stories that use a story's shared sections; the planned list is empty).
-// 5.24.0: DG-567 (exclusion whiteboard-combine; proposal reconcile of a whiteboard refused with rule whiteboard-combine; placeholder, set at landing).
+// 5.24.0: DG-567 (exclusion whiteboard-combine; proposal reconcile of a whiteboard refused with rule whiteboard-combine).
 // 5.25.0: DG-613 S4 (find verb parts gives a story's scenes and routes another story may show live their link; the story guide inserts one with insertSectionInstance).
 // 5.26.0: DG-603 (design read part overview: a design system overview, or the list of them).
 // 5.27.0: DG-622 (story setSceneEntry open: a demo scene opens in a new tab).
@@ -114,20 +114,21 @@ import { inputObject } from "./schemas.mjs";
 // 5.37.0: DG-585 (table verbs read and query answer people, the names of the person ids in a page's person cells or a person groupBy's groups).
 // 5.38.0: DG-585 (table define: add, change, remove and hide columns and views; a removed column's key is never used again; read answers a view's group and hidden).
 // 5.39.0: DG-615 milestone 3 (table verbs my-answers and erase-my-answers: your own form answers, erased for good with dryRun counts, not-own-answer, erasure-off while switched off).
-// 5.40.0: DG-611 (design publish, folder-get, folder-set, folder-clear and draft folderId; DG-611-c folder-get counts, draft basedOn and asNew folderId, design system usage.chosen, folder_list and document_list design); placeholder, set at landing.
-// 5.41.0: DG-607 (design read parts usage and design-md); placeholder, set at landing.
+// 5.40.0: DG-611 (design publish, folder-get, folder-set, folder-clear and draft folderId; DG-611-c folder-get counts, draft basedOn and asNew folderId, design system usage.chosen, folder_list and document_list design).
+// 5.41.0: DG-607 (design read parts usage and design-md).
 // 5.42.0: DG-608 (design verb draft takes colours by role; verb impact takes documentId, a draft's counts before it is proposed).
-// 5.999.0: DG-609 (design verb import: a design system from DESIGN.md, PowerPoint or PDF; read without part answers a package's checks; confirming stays in the browser; placeholder, set at landing).
-// 5.999.0 (placeholder, renumbered at landing): DG-585 (table define: addColumn takes after, the column the new one goes right after).
-// 5.999.0 (placeholder; the lander sets the real number): DG-585 parity (table write add.position is the decimal string read answers, a plain number still taken).
-// 5.998.0: DG-585 (table write: set takes after, a row id or null for the top, and moves the row in the table's own order; cells optional when after is given). Placeholder: the real number is set at landing.
-// 5.996.0: design export formats css, tokens-json, brand-pack and import tokens-json; placeholder, set at landing
-// 5.997.0: DG-TBD (a copied design system draft records its source: design verb draft and read answer copiedFromPublicationId, and draft colours with asNew report was against it); placeholder, set at landing.
-// 5.995.0 (placeholder, renumbered at landing): DG-585 "is me" (table read and query filters take "@me" on a person column with is or is-not: the person calling; API contract 1.995.0).
-// 5.994.0 (placeholder, renumbered at landing): DG-585 (table define: moveColumn {key, after} and setColumn width, the grid's column order and widths saved for everyone).
-// 5.992.0 (placeholder, renumbered at landing; API contract placeholder 1.992.0): DG-585 gap G1 (table verb read takes ids, just those rows, alone, at most 100). It carries the 5.995.0 and 5.999.0 changes above too.
-// 5.993.0 (placeholder, renumbered at landing; API contract 1.993.0): table write op undelete (deleted rows back by id with the same ids, cells and positions, all or none, not-deleted with a reason per refused id). It carries the 5.992.0, 5.995.0 and 5.999.0 changes above too.
-export const MCP_CONTRACT_VERSION = "5.999.0";
+// 5.43.0: DG-609 (design verb import: a design system from DESIGN.md, PowerPoint or PDF; read without part answers a package's checks; confirming stays in the browser).
+// 5.44.0: DG-585 (table define: addColumn takes after, the column the new one goes right after).
+// 5.44.0 (placeholder; the lander sets the real number): DG-585 parity (table write add.position is the decimal string read answers, a plain number still taken).
+// 5.45.0: DG-585 (table write: set takes after, a row id or null for the top, and moves the row in the table's own order; cells optional when after is given). Placeholder: the real number is set at landing.
+// 5.46.0: DG-628, design export formats css, tokens-json, brand-pack and import tokens-json
+// 5.47.0: DG-629 (a copied design system draft records its source: design verb draft and read answer copiedFromPublicationId, and draft colours with asNew report was against it).
+// 5.48.0: DG-585 "is me" (table read and query filters take "@me" on a person column with is or is-not: the person calling; API contract 1.142.0).
+// 5.49.0: DG-585 (table define: moveColumn {key, after} and setColumn width, the grid's column order and widths saved for everyone).
+// 5.50.0 (API contract 1.144.0): DG-585 gap G1 (table verb read takes ids, just those rows, alone, at most 100).
+// 5.51.0 (API contract 1.145.0): table write op undelete (deleted rows back by id with the same ids, cells and positions, all or none, not-deleted with a reason per refused id).
+// 5.52.0 (API contract 1.147.0): DG-610 (design verb brand-settings reads the workspace brand settings; changing them stays in the browser, owner decision 2026-12-20).
+export const MCP_CONTRACT_VERSION = "5.52.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

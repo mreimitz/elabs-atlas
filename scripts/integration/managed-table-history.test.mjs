@@ -2138,7 +2138,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       assert.equal(await threadsOn([keptTalk, twinTalk]), 2);
     },
   );
-  // The undelete of rows by id (API contract 1.993.0, a placeholder).
+  // The undelete of rows by id (API contract 1.145.0, a placeholder).
   // Revert notes: without the route every call below is 404 and the first
   // subtest fails on its 200; without the same ids (a re-create) the comment
   // and history checks fail; with the rights after the reasons or the limits

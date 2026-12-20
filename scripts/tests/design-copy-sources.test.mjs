@@ -1,5 +1,5 @@
 /**
- * DG-TBD (migration 169): a copied design draft records the publication it was copied from. The
+ * DG-629 (migration 169): a copied design draft records the publication it was copied from. The
  * repository writes one row per draft, reads them back, finds the first source of a copy of a
  * copy (through the draft a document was published from), and on an older schema writes and
  * finds nothing.
@@ -30,7 +30,7 @@ function fakeTx(present, rows = []) {
   };
 }
 
-test("DG-TBD: each copied draft's source is written in one statement", async () => {
+test("DG-629: each copied draft's source is written in one statement", async () => {
   const tx = fakeTx(true);
   const [a, b, pa, pb] = [
     randomUUID(),
@@ -62,7 +62,7 @@ test("DG-TBD: each copied draft's source is written in one statement", async () 
   );
 });
 
-test("DG-TBD: a source is read for the draft, or with published also for what it was published from", async () => {
+test("DG-629: a source is read for the draft, or with published also for what it was published from", async () => {
   const [draft, source] = [randomUUID(), randomUUID()];
   const row = { document_id: draft, source_publication_id: source };
   const own = fakeTx(true, [row]);
@@ -82,7 +82,7 @@ test("DG-TBD: a source is read for the draft, or with published also for what it
   assert.match(first.calls[0].text, /ORDER BY k\.id,s\.created_at/);
 });
 
-test("DG-TBD: before migration 169 a copy records nothing and finds no source", async () => {
+test("DG-629: before migration 169 a copy records nothing and finds no source", async () => {
   const tx = fakeTx(false);
   const records = designRecordRepositories(tx).designRecords;
   await records.insertCopySources([

@@ -8,6 +8,7 @@ import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
   PRIVATE_KEY,
+  CREATOR_KEY,
   ROWS_PER_CALL,
   TABLE_LIMIT_DEFAULTS,
   TableRowsError,
@@ -50,8 +51,9 @@ import {
  *   a row changed and changed back is not touched;
  * - a row added since: deleted;
  * - a row deleted since: added back with its id, position and plain cells of
- *   then, with who first added it (when its add is still in the log) as its
- *   creator;
+ *   then, with who added it as its creator, read as undelete reads it (its
+ *   last delete's `"@by"`, else its first add), the restorer only when the
+ *   log names no one;
  * - a private form answer: never touched and never listed, and one deleted
  *   since stays deleted. A row is a private answer when it is one now
  *   (`private_answer`) or when any of its changes read carries
@@ -85,6 +87,28 @@ import {
  * at most `rowsPerRestore` rows, else `capacity-exceeded` naming the limit.
  * Finding the change at a moment reads at most `changesPerRestore` + 1
  * changes, by change number on the log's primary key.
+ *
+ * Undelete. Brings rows deleted from the table back by their ids (`POST
+ * /tables/{id}/rows/undelete`), each with the same id, plain cells and
+ * position its delete recorded, so its comments, its history and the links
+ * other tables hold to it find it again. All or nothing, in one transaction:
+ * when any id cannot come back, nothing is written and the answer is
+ * `not-deleted` with a reason per refused id: `live` (the row exists now),
+ * `expired` (its delete is older than the 90 days the log keeps) or
+ * `unknown` (never in this table, erased, its last change no delete, or a
+ * private form answer, which is never told apart from a row that does not
+ * exist). Rights as deleting rows: `table.rows.write`, a reader is
+ * `forbidden`; with `rows.own` only rows the person added (`not-own-row`,
+ * failing closed when the log names no creator). Who added a row is the
+ * creator its delete recorded (`"@by"`, `CREATOR_KEY`), else the first add
+ * the log holds; the row comes back with that creator, whoever restores it.
+ * Both rights checks come before any limit or reason, so a reader over the
+ * limit is still `forbidden`, and someone limited to their own rows never
+ * learns whether another person's row is live, expired or unknown. Limits: at most `rowsPerRestore` ids and `bytesPerRestore` bytes of the
+ * deletes' recorded cells (summed in the database before any is read), and
+ * the table's own capacity (`restoreRows`). Not brought back: cells of
+ * columns removed since, the row's form origin, and its own outgoing links
+ * (link columns are not plain columns yet).
  */
 
 export const HISTORY_DAYS = 90;
@@ -307,6 +331,33 @@ function pick(cells, keys) {
   return out;
 }
 
+/**
+ * Who added each of `ids` (a Map, row id to person id): the creator the row's
+ * last delete recorded (`"@by"`, `CREATOR_KEY`), else, for a delete written
+ * before deletes recorded it, the first add the log holds. A row the log
+ * names no creator for is absent. Undelete and table restore both give a row
+ * back to this person, so a restorer never becomes its creator.
+ */
+async function creatorsOf(tx, store, ids) {
+  if (!ids.length) return new Map();
+  const { rows } = await tx.query(
+    `SELECT row_id,
+            (array_agg(before->>'${CREATOR_KEY}' ORDER BY seq DESC)
+               FILTER (WHERE jsonb_typeof(before->'${CREATOR_KEY}') = 'string'))[1] AS recorded,
+            (array_agg(actor ORDER BY seq) FILTER (WHERE before IS NULL))[1] AS added
+       FROM table_row_changes
+      WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[])
+      GROUP BY row_id`,
+    [store, ids],
+  );
+  const out = new Map();
+  for (const r of rows) {
+    const who = r.recorded ?? r.added ?? null;
+    if (who !== null) out.set(r.row_id, who);
+  }
+  return out;
+}
+
 const chunks = (items, size = ROWS_PER_CALL) => {
   const out = [];
   for (let i = 0; i < items.length; i += size)
@@ -393,6 +444,39 @@ export async function restoreRow(tx, { store, rowId, seq, scope, row }) {
 }
 
 // --- services ---------------------------------------------------------------------
+
+/**
+ * Why an id cannot be undeleted, else null. `live` is the row now (`{
+ * private }`) or null; `last` its last change in the log, described without
+ * its values (`{ deleted, private, placed, kept }`: a delete, a private
+ * answer's, its position recorded, within the 90 days), or null.
+ */
+export function undeleteRefusal({ live, last }) {
+  if (live?.private) return "unknown";
+  if (live) return "live";
+  if (!last?.deleted || last.private || !last.placed) return "unknown";
+  if (!last.kept) return "expired";
+  return null;
+}
+
+/** The ids of an undelete: 1 to `ROWS_PER_CALL` distinct lower-case row ids. */
+export function undeleteIds(ids) {
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > ROWS_PER_CALL)
+    throw new TableRowsError("invalid-input", { reason: "ids" });
+  const out = [];
+  for (const id of ids) {
+    let given;
+    try {
+      given = requireUuid(id);
+    } catch {
+      throw new TableRowsError("invalid-input", { reason: "ids" });
+    }
+    out.push(given);
+  }
+  if (new Set(out).size !== out.length)
+    throw new TableRowsError("invalid-input", { reason: "ids" });
+  return out;
+}
 
 export function createTableHistoryServices(config) {
   const c = config.context ?? createServiceContext(config);
@@ -525,6 +609,20 @@ export function createTableHistoryServices(config) {
     };
   }
   const viaOf = (actor) => (actor.credential === "api-key" ? "mcp" : "browser");
+
+  /**
+   * Locks the store's row (after the transaction's policy lock, the guarded
+   * statements' own order) and answers its last change number, or null when
+   * the table has no store yet.
+   */
+  async function lockStore(tx, store) {
+    if (!store) return null;
+    const { rows } = await tx.query(
+      "SELECT change_seq FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
+      [store],
+    );
+    return rows.length ? Number(rows[0].change_seq) : null;
+  }
 
   /** The row now: `{ cells, position, version, private }`, or null. */
   async function rowsNow(tx, store, ids) {
@@ -733,15 +831,7 @@ export function createTableHistoryServices(config) {
           // The store is locked first (after the transaction's policy lock,
           // the guarded statements' own order): the list and the writes see
           // one state, and no other write lands between them.
-          const locked = store
-            ? (
-                await tx.query(
-                  "SELECT change_seq FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
-                  [store],
-                )
-              ).rows[0]
-            : null;
-          const changeSeq = locked ? Number(locked.change_seq) : 0;
+          const changeSeq = (await lockStore(tx, store)) ?? 0;
           if (basedOn !== null && basedOn !== changeSeq)
             throw new TableRowsError("cell-changed", { rows: [] });
           if (!store) {
@@ -840,29 +930,24 @@ export function createTableHistoryServices(config) {
               limit: "rowsPerRestore",
               max: limits.rowsPerRestore,
             });
-          // Who first added each row that comes back: its first add still in
-          // the log. A restore's own add is logged with the restorer as its
-          // actor, so the latest add would name whoever last restored it.
-          const creators = new Map();
-          if (plan.add.length) {
-            const { rows } = await tx.query(
-              `SELECT DISTINCT ON (row_id) row_id, actor FROM table_row_changes
-                WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND seq <= $3::bigint AND before IS NULL
-                ORDER BY row_id, seq ASC`,
-              [store, plan.add.map((r) => r.id), seq],
-            );
-            for (const r of rows) creators.set(r.row_id, r.actor);
-            // DG-585: someone limited to their own rows brings back only a
-            // row they first added (its add in the log); the add path writes
-            // no other check, and without one the row would come back as
-            // theirs. Refused before any write, its dryRun too.
-            if (ownOnly) {
-              const foreign = plan.add.filter(
-                (r) => creators.get(r.id) !== actor.id,
-              ).length;
-              if (foreign)
-                throw new TableRowsError("not-own-row", { rows: foreign });
-            }
+          // Who added each row that comes back, as undelete reads it: its
+          // last delete's "@by", else its first add; the restorer only when
+          // the log names no one.
+          const creators = await creatorsOf(
+            tx,
+            store,
+            plan.add.map((r) => r.id),
+          );
+          // DG-585: someone limited to their own rows brings back only a
+          // row they added (as `creatorsOf` names it); the add path writes
+          // no other check, and without one the row would come back as
+          // theirs. Refused before any write, its dryRun too.
+          if (ownOnly) {
+            const foreign = plan.add.filter(
+              (r) => creators.get(r.id) !== actor.id,
+            ).length;
+            if (foreign)
+              throw new TableRowsError("not-own-row", { rows: foreign });
           }
           if (beforeWrite) await beforeWrite(tx, { actor, documentId });
           const guard = guardOf(tx, actor);
@@ -924,6 +1009,153 @@ export function createTableHistoryServices(config) {
           if (dryRun) {
             await tx.checkDeferredConstraints?.();
             // Nothing written: no change number to answer.
+            throw new DryRunDone({ ...result, changeSeq: null, dryRun: true });
+          }
+          return result;
+        });
+      } catch (error) {
+        const cause = historyCause(error);
+        if (cause instanceof DryRunDone) return cause.result;
+        throw cause;
+      }
+    },
+
+    /**
+     * Undelete: `{ actor, documentId, ids, dryRun? }`. Answers `{
+     * documentId, changeSeq, rows: [{ rowId, version, position }], dryRun?
+     * }`, the rows in the order of `ids`; refused as a whole with
+     * `not-deleted` (`rows: [{ rowId, reason }]`, only the refused ids).
+     */
+    async undelete(input) {
+      const documentId = requireUuid(input.documentId);
+      const ids = undeleteIds(input.ids);
+      const dryRun = input.dryRun === true;
+      try {
+        return await c.store.transaction(async (tx) => {
+          const { actor, state } = await enter(tx, input.actor);
+          const { f, d, table, columns } = await readable(
+            tx,
+            actor,
+            state,
+            documentId,
+          );
+          // Rights come before every limit and every reason: a reader is
+          // refused whatever they send, and someone limited to their own
+          // rows learns nothing about anyone else's (live, expired or
+          // unknown) before not-own-row refuses them.
+          const { ownOnly } = decideWrite(f, actor, state, d, table);
+          const store = await storeOf(tx, documentId);
+          // A table without a store never had a row: none is anyone's own.
+          if (!store) {
+            if (ownOnly)
+              throw new TableRowsError("not-own-row", { rows: ids.length });
+            throw new TableRowsError("not-deleted", {
+              rows: ids.map((rowId) => ({ rowId, reason: "unknown" })),
+            });
+          }
+          await lockStore(tx, store);
+          // Who added each row (`creatorsOf`). An undelete gives the row
+          // back to them. Someone limited to their own rows brings back only
+          // rows they added; a row whose creator the log no longer names, or
+          // one never in the table, counts as someone else's.
+          const creators = await creatorsOf(tx, store, ids);
+          if (ownOnly) {
+            const foreign = ids.filter(
+              (id) => (creators.get(id) ?? null) !== actor.id,
+            ).length;
+            if (foreign)
+              throw new TableRowsError("not-own-row", { rows: foreign });
+          }
+          if (ids.length > limits.rowsPerRestore)
+            throw new TableRowsError("capacity-exceeded", {
+              limit: "rowsPerRestore",
+              max: limits.rowsPerRestore,
+            });
+          const live = await rowsNow(tx, store, ids);
+          // Each id's last change, without its values: whether it is a
+          // delete still kept, a private answer's, and its size.
+          const { rows: lastRows } = await tx.query(
+            `SELECT DISTINCT ON (row_id) row_id, seq,
+                    (before IS NOT NULL AND after IS NULL) AS deleted,
+                    (before->'${PRIVATE_KEY}' = 'true'::jsonb OR after->'${PRIVATE_KEY}' = 'true'::jsonb) AS private,
+                    jsonb_typeof(before->'${POSITION_KEY}') = 'string' AS placed,
+                    at >= now() - make_interval(days => $3) AS kept,
+                    COALESCE(octet_length(before::text), 0) AS bytes
+               FROM table_row_changes
+              WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[])
+              ORDER BY row_id, seq DESC`,
+            [store, ids, HISTORY_DAYS],
+          );
+          const last = new Map(
+            lastRows.map((r) => [
+              r.row_id,
+              {
+                seq: r.seq,
+                deleted: r.deleted === true,
+                private: r.private === true,
+                placed: r.placed === true,
+                kept: r.kept === true,
+                bytes: Number(r.bytes),
+              },
+            ]),
+          );
+          const refusedRows = [];
+          for (const rowId of ids) {
+            const reason = undeleteRefusal({
+              live: live.get(rowId) ?? null,
+              last: last.get(rowId) ?? null,
+            });
+            if (reason) refusedRows.push({ rowId, reason });
+          }
+          if (refusedRows.length)
+            throw new TableRowsError("not-deleted", { rows: refusedRows });
+          const bytes = ids.reduce((sum, id) => sum + last.get(id).bytes, 0);
+          if (bytes > limits.bytesPerRestore)
+            throw new TableRowsError("capacity-exceeded", {
+              limit: "bytesPerRestore",
+              max: limits.bytesPerRestore,
+            });
+          const { rows: deletes } = await tx.query(
+            `SELECT row_id, before FROM table_row_changes
+              WHERE store_id=$1::uuid AND seq = ANY($2::bigint[])`,
+            [store, ids.map((id) => last.get(id).seq)],
+          );
+          const recorded = new Map(deletes.map((r) => [r.row_id, r.before]));
+          const keys = visibleKeys(columns);
+          const back = ids.map((id) => {
+            const before = recorded.get(id);
+            return {
+              id,
+              position: before[POSITION_KEY],
+              cells: only(before, keys),
+              createdBy: creators.get(id) ?? null,
+            };
+          });
+          if (beforeWrite) await beforeWrite(tx, { actor, documentId });
+          const guard = guardOf(tx, actor);
+          const via = viaOf(actor);
+          let changeSeq = null;
+          const rows = [];
+          for (const part of chunks(back)) {
+            const wrote = await restoreRows(tx, {
+              storeId: store,
+              guard,
+              columns,
+              rows: part,
+              via,
+              limits,
+            });
+            changeSeq = Math.max(changeSeq ?? 0, wrote.seq);
+            for (const r of wrote.rows)
+              rows.push({
+                rowId: r.id,
+                version: r.version,
+                position: r.position,
+              });
+          }
+          const result = { documentId, changeSeq, rows };
+          if (dryRun) {
+            await tx.checkDeferredConstraints?.();
             throw new DryRunDone({ ...result, changeSeq: null, dryRun: true });
           }
           return result;

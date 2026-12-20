@@ -302,6 +302,8 @@ const VALID_INPUT = Object.freeze({
   // DG-585: the deleted rows need no input; one page of one row, the
   // changes route's query, keeps the control's request minimal.
   "GET table-deleted-rows": { query: "limit=1" },
+  // An undelete names at least one row; dryRun keeps the control safe.
+  "POST table-rows-undelete": { body: { ids: [SOME_ID], dryRun: true } },
   "POST admin-announcements-send": { headers: ONE_TIME },
   "POST admin-announcements-home": { headers: ONE_TIME },
 });

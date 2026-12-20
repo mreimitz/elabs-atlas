@@ -852,7 +852,12 @@ test("the row store of tables", async (t) => {
           ["b"],
         );
         const last = (await changes(store)).slice(-2);
-        assert.deepEqual(last[0].before, { Name: "a", "@position": "1" });
+        // DG-585: it names who added the row ("@by"), for an undelete.
+        assert.deepEqual(last[0].before, {
+          Name: "a",
+          "@position": "1",
+          "@by": alice.id,
+        });
         assert.equal(last[0].after, null);
         assert.equal(
           (

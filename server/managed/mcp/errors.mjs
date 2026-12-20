@@ -355,6 +355,9 @@ export const ERROR_HINTS = Object.freeze({
   // the person's own answer in a table they may open.
   "not-own-answer":
     "One named row is not your own answer in a table you may open; nothing was erased. Read my-answers again and name only rows it lists.",
+  // Table write op undelete naming a row that cannot come back.
+  "not-deleted":
+    "One or more named rows cannot come back (rows names each, reason live, expired or unknown); nothing was saved. Leave those out and undelete the rest, or add them anew.",
   "directory-sign-in-required":
     "Looking people up needs this person's Microsoft sign-in. They must sign in to Atlas in a browser once more; then retry.",
 });

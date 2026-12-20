@@ -1519,6 +1519,19 @@ Status: built; every erase switched off as above. The version numbers are placeh
 - **Audit.** `table.answers.erase` (the own erase) and `admin.answers.erase` (the administrator's), one per erase, with counts, `erased`, `remaining` and store ids, never content or row ids. A dry run writes none.
 - **Assistants.** The MCP `table` verbs `my-answers` and `erase-my-answers`; the download and the admin routes are browser only (`x-managed-mcp.exclusions`).
 
+### Undeleting rows by id (API contract 1.993.0, MCP 5.993.0)
+
+Status: built on its branch for DG-585 (the table editor; it closes the gap that an undo of a row delete made new rows); both version numbers are placeholders until it lands. `POST /api/v1/tables/{tableId}/rows/undelete` (`undeleteTableRows`) brings deleted rows back from the change log with their own ids, so the comments anchored to them, their history and the link cells other tables hold to them find them again. Undoing a delete in the browser calls it first.
+
+- **Body.** `{ids: [rowId], dryRun?}`: 1 to 500 row ids, no duplicate. An unknown field, a malformed id or a duplicate is 400 `invalid-request`.
+- **Rights.** Exactly the delete's: `table.rows.write`. Someone who may not read the table gets 404; a reader gets 403 `forbidden`; under `rows.own` every id must be a row the person added, else 403 `forbidden` (the service's `not-own-row`, as for a delete) and nothing is written. Who added a row is the creator its delete recorded in the change log (`"@by"`, every delete since DG-585), or, for a delete recorded before that, the first add the log holds. The own check fails closed: an id whose creator the log no longer names, or one never in the table, counts as someone else's. Both rights checks come before every limit and every reason: a reader over the limit still gets 403, and an own-only writer never learns whether another person's row is live, expired or unknown.
+- **All or none.** One transaction, locking the table's store as `setRows` does. When any id cannot come back the answer is 409 `not-deleted` with `rows: [{rowId, reason}]`, only the refused ids, and nothing is written. `live`: the row exists now (a second undelete of the same rows answers this). `expired`: its delete is older than the 90 days the log keeps. `unknown`: never in this table, erased, its last change not a delete, or a private form answer, which is never told apart from a row that does not exist.
+- **Limits.** At most `rowsPerRestore` ids and `bytesPerRestore` bytes of the deletes' recorded cells (summed in the database before any is read), then the table's own capacity; over any, 429 `capacity-exceeded` with `limit` and `max`, nothing written.
+- **What comes back.** Each row with the id, the place and the plain cells its delete recorded, as a new change in the log (`via` the caller's channel), its creator the person who added it (as the rights read it), so `rows.own` still names them when someone else brings it back; only when the log names no one is it the person bringing it back. Not brought back: cells of columns removed since, the row's form origin, and the row's own outgoing links (link columns are not plain cells yet).
+- **Answer.** `{documentId, changeSeq, rows: [{rowId, version, position}]}`, in the order of `ids`. With `dryRun: true` everything is checked, nothing is written, and the answer is `{documentId, changeSeq: null, rows, dryRun: true}`.
+- **MCP.** `table` verb `write`, op `undelete` (`{rowId}` only), the same rules; the tool error `not-deleted` carries `rows`.
+- **Credentials.** As the rows routes: one session (with Origin and `X-CSRF-Token`) or one personal API key.
+
 ### Copying a table
 
 A table's private copy (`createPrivateCopy`, `POST /api/v1/copies`) takes `rows`, required when the publication is a table's and refused (400 `invalid-request`) for every other kind:

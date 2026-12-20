@@ -265,10 +265,29 @@ export class TableApiError extends ManagedApiError {
     readonly rows: readonly ConflictRow[] = [],
     /** The column a refusal names (`unknown-column`, `too-large-to-sort`, `hidden-source`). */
     readonly key: string | null = null,
+    /** An undelete's refused rows, each with its reason (`not-deleted`: live, expired, unknown). */
+    readonly refused: readonly RefusedRow[] = [],
   ) {
     super(status, code, message, requestId);
     this.name = "TableApiError";
   }
+}
+
+/** A row an undelete refused (`409 not-deleted`), with why. */
+export interface RefusedRow {
+  readonly rowId: string;
+  readonly reason: string;
+}
+
+function readRefused(body: unknown): RefusedRow[] {
+  const list = record(body)?.rows;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry: unknown) => {
+    const r = record(entry);
+    return r && typeof r.rowId === "string" && typeof r.reason === "string"
+      ? [{ rowId: r.rowId, reason: r.reason }]
+      : [];
+  });
 }
 
 /** A refusal of a table request, by its name (the same class may be loaded twice by a bundler). */
@@ -354,6 +373,7 @@ export function createTableTransport(
       typeof head?.requestId === "string" ? head.requestId : null,
       code === "cell-changed" ? readConflicts(body) : [],
       typeof head?.key === "string" ? head.key : null,
+      code === "not-deleted" ? readRefused(body) : [],
     );
     // A session that ended goes to the sign-in screen, once per page.
     noteAuthRefusal(error.status, error.code);
@@ -707,6 +727,47 @@ export async function deleteRows(
   transport: TableTransport = tableTransport(),
 ): Promise<void> {
   await transport.command("DELETE", rowsAddress(tableId), { rows });
+}
+
+/** One row an undelete brought back, with the id it had before its delete. */
+export interface UndeletedRow {
+  readonly rowId: string;
+  readonly version: number;
+  readonly position?: string;
+}
+
+/**
+ * `POST …/rows/undelete`: brings deleted rows back from the change log with the same ids, cells
+ * and places, so their comments, history and the links other tables hold to them return. All or
+ * none: a row that cannot come back refuses the call (409 `not-deleted`) and nothing is written.
+ * A refusal throws a `TableApiError`, a broken answer an `Error`.
+ */
+export async function undeleteRows(
+  tableId: string,
+  ids: readonly string[],
+  options: {
+    readonly dryRun?: boolean;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<readonly UndeletedRow[]> {
+  const transport = options.transport ?? tableTransport();
+  const answer = record(
+    await transport.command("POST", `${rowsAddress(tableId)}/undelete`, {
+      ids,
+      ...(options.dryRun === true ? { dryRun: true } : {}),
+    }),
+  );
+  if (!answer || !Array.isArray(answer.rows))
+    throw new Error("invalid-undelete");
+  return (answer.rows as unknown[]).map((item): UndeletedRow => {
+    const r = record(item);
+    if (!r || typeof r.rowId !== "string") throw new Error("invalid-undelete");
+    return {
+      rowId: r.rowId,
+      version: typeof r.version === "number" ? r.version : 1,
+      ...(typeof r.position === "string" ? { position: r.position } : {}),
+    };
+  });
 }
 
 /**

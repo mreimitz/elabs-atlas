@@ -37,6 +37,13 @@ import { HISTORY_PAGE_MAX } from "../table-history.mjs";
  *   time with its offset). `dryRun: true` answers the list of what would
  *   change; `basedOn` (the list's `basedOn`) refuses the restore with 409
  *   `cell-changed` if the table changed since.
+ * - `POST /api/v1/tables/{tableId}/rows/undelete`: `{ids, dryRun?}`, 1 to
+ *   500 distinct row ids: brings deleted rows back with the same ids, cells
+ *   and positions, all or none. Answers `{documentId, changeSeq, rows:
+ *   [{rowId, version, position}]}` (a dry run `changeSeq: null, dryRun:
+ *   true`). Refused as a whole with 409 `not-deleted`, `rows: [{rowId,
+ *   reason}]`, `reason` `live`, `expired` or `unknown`. Rights as deleting
+ *   rows.
  *
  * Credentials as the rows API takes them (routes/table-rows.mjs): the
  * browser session (the command with the exact Origin and the session's
@@ -47,15 +54,24 @@ import { HISTORY_PAGE_MAX } from "../table-history.mjs";
  * by someone limited to their own rows, and a row someone else added under
  * `rows.own`, a deleted row among them); a state older than the 90 days
  * kept, or a row that did not exist then, 409 `conflict` (a row restore of a
- * row that does not exist now and did not then is 404, as an unknown row); a
- * table changed since `basedOn` 409 `cell-changed`; a column the head does
- * not have 422 `unknown-column`; too much to restore at once 429
+ * row that does not exist now and did not then is 404, as an unknown row); an
+ * id an undelete cannot bring back 409 `not-deleted`; a table changed since
+ * `basedOn` 409 `cell-changed`; a column the head does not have 422
+ * `unknown-column`; too much to restore or undelete at once 429
  * `capacity-exceeded` (`limit`
  * `changesPerRestore`, `bytesPerRestore` or `rowsPerRestore`, each an
  * operator setting); then the rows API's mapping.
  */
-const ADAPTER_METHODS = Object.freeze(["changes", "restore", "deletedRows"]);
+const ADAPTER_METHODS = Object.freeze([
+  "changes",
+  "restore",
+  "deletedRows",
+  "undelete",
+]);
 export const RESTORE_BODY_BYTES = 4 * 1024;
+/** 500 ids of 36 characters with their quotes and commas, and the rest. */
+export const UNDELETE_BODY_BYTES = 32 * 1024;
+const UNDELETE_IDS_MAX = 500;
 const KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const SEQ = /^[1-9][0-9]{0,15}$/;
 
@@ -104,6 +120,18 @@ export function tableHistoryError(error) {
           "capacity-exceeded",
           "Too much changed since then to restore at once. Nothing was saved.",
           { limit: error.details.limit, max: error.details.max },
+        );
+      case "not-deleted":
+        return new DetailedError(
+          409,
+          "not-deleted",
+          "Some of these rows cannot be brought back. Nothing was saved.",
+          {
+            rows: (error.details.rows ?? []).map(({ rowId, reason }) => ({
+              rowId,
+              reason,
+            })),
+          },
         );
     }
   return tableRowsError(error);
@@ -158,6 +186,25 @@ export function restoreBody(body) {
   };
 }
 
+/** The undelete body (see the module comment). */
+export function undeleteBody(body) {
+  if (!plain(body)) throw invalid();
+  for (const key of Object.keys(body))
+    if (!["ids", "dryRun"].includes(key)) throw invalid();
+  const ids = body.ids;
+  if (
+    !Array.isArray(ids) ||
+    ids.length < 1 ||
+    ids.length > UNDELETE_IDS_MAX ||
+    ids.some((id) => typeof id !== "string" || !UUID.test(id))
+  )
+    throw invalid();
+  if (new Set(ids).size !== ids.length) throw invalid();
+  if (body.dryRun !== undefined && typeof body.dryRun !== "boolean")
+    throw invalid();
+  return { ids, dryRun: body.dryRun === true };
+}
+
 /** The changes query: `before` and `limit`. */
 export function changesQuery(target) {
   const query = parseQuery(target, {
@@ -178,7 +225,7 @@ export function changesQuery(target) {
  * routes/table-rows.mjs). `run({ actor, params, body, query, tableHistory })`
  * returns `{ status, body }`.
  */
-function historyRoute({ unsafe, body = false }, run) {
+function historyRoute({ unsafe, body = null }, run) {
   return async ({
     req,
     res,
@@ -227,7 +274,7 @@ function historyRoute({ unsafe, body = false }, run) {
           let input;
           if (body) {
             requireJsonContentType(req);
-            input = restoreBody(await readJsonBody(req, bodyLimit));
+            input = body(await readJsonBody(req, bodyLimit));
           }
           parsed = { params, body: input, query };
           result = await run({ actor, ...parsed, tableHistory });
@@ -321,13 +368,33 @@ export const tableHistoryRoutes = defineRoutes([
     path: "/api/v1/tables/{tableId}/restore",
     maxBodyBytes: RESTORE_BODY_BYTES,
     handler: historyRoute(
-      { unsafe: true, body: true },
+      { unsafe: true, body: restoreBody },
       async ({ actor, params, body, tableHistory }) => ({
         status: 200,
         body: await tableHistory.restore({
           actor,
           documentId: params.tableId,
           ...body,
+        }),
+      }),
+    ),
+  },
+  {
+    // Undoing a delete: the same rows back, so their comments, history and
+    // the links other tables hold to them find them again.
+    name: "table-rows-undelete",
+    method: "POST",
+    path: "/api/v1/tables/{tableId}/rows/undelete",
+    maxBodyBytes: UNDELETE_BODY_BYTES,
+    handler: historyRoute(
+      { unsafe: true, body: undeleteBody },
+      async ({ actor, params, body, tableHistory }) => ({
+        status: 200,
+        body: await tableHistory.undelete({
+          actor,
+          documentId: params.tableId,
+          ids: body.ids,
+          dryRun: body.dryRun,
         }),
       }),
     ),

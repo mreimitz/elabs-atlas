@@ -76,11 +76,16 @@ function png(mark) {
 /** Restore limits small enough to reach here, large enough for every other test. */
 const CHANGES_PER_RESTORE = 30;
 const BYTES_PER_RESTORE = 6000;
+// DG-585: an undelete brings back at most this many rows. A table restore
+// that passes the changes limit lists at most CHANGES_PER_RESTORE rows (each
+// listed row has a change since), so it never meets this one.
+const ROWS_PER_RESTORE = CHANGES_PER_RESTORE;
 
 test("DG-594 table history and restore over HTTP", async (t) => {
   const { tableLimits } = loadManagedConfig({
     ATLAS_TABLE_CHANGES_PER_RESTORE: String(CHANGES_PER_RESTORE),
     ATLAS_TABLE_BYTES_PER_RESTORE: String(BYTES_PER_RESTORE),
+    ATLAS_TABLE_ROWS_PER_RESTORE: String(ROWS_PER_RESTORE),
   }).services;
   const w = await templateWorld(t, { services: { tableLimits } });
   const { owner, author, stranger } = w;
@@ -386,6 +391,43 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       assert.equal(again.status, 200, again.body);
       assert.deepEqual(again.json.rows, []);
       assert.equal(again.json.changeSeq, null);
+    },
+  );
+
+  await t.test(
+    "a table restore gives a row deleted since back to who added it, also when the log no longer holds its add",
+    async () => {
+      const doc = await table("Restore by", { change: "contributors" });
+      const [row] = await add(author, doc, [{ no: "RB-1" }]);
+      const seq = Number((await storeOf(doc)).change_seq);
+      const del = await send(owner, "DELETE", rowsPath(doc), {
+        rows: [{ rowId: row }],
+      });
+      assert.equal(del.status, 200, del.body);
+      const store = await storeOf(doc);
+      const deleted = (await log(store.id)).at(-1);
+      assert.equal(deleted.row_id, row);
+      assert.equal(deleted.before["@by"], author.actor.id);
+      // Its add is older than the kept days and pruned; the change number
+      // is still in reach, since the delete right after it is kept.
+      await w.db.query(
+        "DELETE FROM table_row_changes WHERE store_id=$1 AND row_id=$2 AND before IS NULL",
+        [store.id, row],
+      );
+      const done = await restore(owner, doc, { scope: "table", seq });
+      assert.equal(done.status, 200, done.body);
+      assert.deepEqual(
+        done.json.rows.map((r) => [r.rowId, r.action]),
+        [[row, "add"]],
+      );
+      const back = await w.db.query(
+        "SELECT created_by, updated_by FROM table_rows WHERE store_id=$1 AND id=$2",
+        [store.id, row],
+      );
+      // The author, not the owner who restored the table.
+      assert.deepEqual(back.rows, [
+        { created_by: author.actor.id, updated_by: owner.actor.id },
+      ]);
     },
   );
 
@@ -2096,6 +2138,327 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       assert.equal(await threadsOn([keptTalk, twinTalk]), 2);
     },
   );
+  // The undelete of rows by id (API contract 1.993.0, a placeholder).
+  // Revert notes: without the route every call below is 404 and the first
+  // subtest fails on its 200; without the same ids (a re-create) the comment
+  // and history checks fail; with the rights after the reasons or the limits
+  // (the order the pre-review caught) the reader's call answers 429 and the
+  // own-only call 409 with reasons, and the last two subtests fail.
+  const undelete = (who, id, body) =>
+    send(who, "POST", `${rowsPath(id)}/undelete`, body);
+  const remove = async (who, id, rowIds) => {
+    const res = await send(who, "DELETE", rowsPath(id), {
+      rows: rowIds.map((rowId) => ({ rowId })),
+    });
+    assert.equal(res.status, 200, res.body);
+  };
+
+  await t.test(
+    "undelete brings deleted rows back with the same ids, cells and places; a comment and the history stay attached; a second undelete is refused live",
+    async () => {
+      const doc = await table("Undelete", { change: "contributors" });
+      const [a, b, c] = await add(author, doc, [
+        { no: "U-1", days: 1 },
+        { no: "U-2", days: 2 },
+        { no: "U-3", days: 3 },
+      ]);
+      await patch(author, doc, b, { days: 20 });
+      const talk = await send(
+        author,
+        "POST",
+        `/api/v1/documents/${doc}/comments`,
+        { anchor: { kind: "row", rowId: b }, body: "UNDELETE-TALK" },
+      );
+      assert.equal(talk.status, 201, talk.body);
+      const threadId = talk.json.thread.id;
+      const then = await rows(owner, doc);
+      await remove(author, doc, [a, b]);
+      assert.deepEqual([...(await rows(owner, doc)).keys()], [c]);
+      const store = await storeOf(doc);
+
+      // A dry run checks and writes nothing.
+      const dry = await undelete(author, doc, { ids: [b, a], dryRun: true });
+      assert.equal(dry.status, 200, dry.body);
+      assert.equal(dry.json.dryRun, true);
+      assert.equal(dry.json.changeSeq, null);
+      assert.deepEqual(
+        dry.json.rows.map((row) => row.rowId),
+        [b, a],
+      );
+      assert.deepEqual([...(await rows(owner, doc)).keys()], [c]);
+      assert.equal((await storeOf(doc)).change_seq, store.change_seq);
+
+      const done = await undelete(author, doc, { ids: [b, a] });
+      assert.equal(done.status, 200, done.body);
+      assert.equal(done.headers["cache-control"], "no-store");
+      assert.equal(done.json.documentId, doc);
+      // The answer names the table's change number after the undelete, read
+      // from the table, whatever number of changes the undelete wrote.
+      assert.ok(done.json.changeSeq > Number(store.change_seq));
+      assert.equal(
+        done.json.changeSeq,
+        Number((await storeOf(doc)).change_seq),
+      );
+      assert.deepEqual(
+        done.json.rows.map((row) => row.rowId),
+        [b, a],
+      );
+      const now = await rows(owner, doc);
+      assert.deepEqual([...now.keys()].sort(), [a, b, c].sort());
+      for (const id of [a, b]) {
+        assert.deepEqual(now.get(id).cells, then.get(id).cells, id);
+        assert.equal(now.get(id).position, then.get(id).position, id);
+      }
+      // Its comment thread is on the same row again.
+      const thread = (
+        await w.db.query(
+          "SELECT anchor FROM comment_threads WHERE id=$1 AND document_id=$2",
+          [threadId, doc],
+        )
+      ).rows[0];
+      assert.deepEqual(thread?.anchor, { kind: "row", rowId: b });
+      // Its history keeps the add, the change and the delete, then the
+      // row coming back.
+      const seen = await history(owner, doc, b);
+      assert.equal(seen.status, 200, seen.body);
+      assert.deepEqual(
+        seen.json.changes.map((change) => change.kind),
+        ["add", "delete", "change", "add"],
+      );
+      const added = (
+        await w.db.query(
+          "SELECT created_by FROM table_rows WHERE store_id=$1 AND id=$2",
+          [store.id, b],
+        )
+      ).rows[0];
+      assert.equal(added.created_by, author.actor.id);
+
+      // Twice: the rows are live now; nothing is written.
+      const again = await undelete(owner, doc, { ids: [a, randomUUID()] });
+      refused(again, 409, "not-deleted");
+      assert.deepEqual(
+        again.json.rows.map((row) => row.reason),
+        ["live", "unknown"],
+      );
+      assert.equal(
+        Number((await storeOf(doc)).change_seq),
+        done.json.changeSeq,
+      );
+    },
+  );
+
+  await t.test(
+    "undelete: a reader is refused before any limit, and a body past the ids is 400",
+    async () => {
+      // Two rows whose recorded cells together pass the bytes limit.
+      const big = "B".repeat(Math.ceil(BYTES_PER_RESTORE * 0.6));
+      const [x, y] = await add(owner, plain, [
+        { no: `X-${big}` },
+        { no: `Y-${big}` },
+      ]);
+      await remove(owner, plain, [x, y]);
+      // The reader is 403 whatever it sends: over the limit, dry run too.
+      for (const dryRun of [true, false])
+        refused(
+          await undelete(reader, plain, { ids: [x, y], dryRun }),
+          403,
+          "forbidden",
+        );
+      // The owner meets the limit, so the reader's 403 came first.
+      const over = await undelete(owner, plain, { ids: [x, y] });
+      refused(over, 429, "capacity-exceeded");
+      assert.equal(over.json.limit, "bytesPerRestore");
+      refused(await undelete(stranger, plain, { ids: [x] }), 404, "not-found");
+      for (const body of [
+        { ids: [] },
+        { ids: [x, x] },
+        { ids: [x], rows: [] },
+        { ids: [x.toUpperCase()] },
+      ])
+        refused(await undelete(owner, plain, body), 400, "invalid-request");
+      // One of them comes back alone.
+      const one = await undelete(owner, plain, { ids: [x] });
+      assert.equal(one.status, 200, one.body);
+    },
+  );
+
+  await t.test(
+    "undelete under rows.own: someone else's rows are 403 with no reasons; one's own come back",
+    async () => {
+      const [theirs] = await add(owner, ownRows, [{ no: "UO-1" }]);
+      const [theirsLive] = await add(owner, ownRows, [{ no: "UO-2" }]);
+      const [mine] = await add(author, ownRows, [{ no: "UA-1" }]);
+      await remove(owner, ownRows, [theirs]);
+      await remove(author, ownRows, [mine]);
+      const before = Number((await storeOf(ownRows)).change_seq);
+      for (const ids of [
+        [theirs],
+        [theirsLive],
+        [randomUUID()],
+        [mine, theirs],
+      ]) {
+        const res = await undelete(author, ownRows, { ids });
+        refused(res, 403, "forbidden");
+        // No reason, live, expired or unknown, about anyone else's row.
+        assert.equal(res.json.rows, undefined, res.body);
+        assert.doesNotMatch(res.body, /live|expired|unknown/);
+      }
+      assert.equal(Number((await storeOf(ownRows)).change_seq), before);
+      const done = await undelete(author, ownRows, { ids: [mine] });
+      assert.equal(done.status, 200, done.body);
+      assert.equal((await rows(owner, ownRows)).get(mine).cells.no, "UA-1");
+      // The owner is not limited to their own rows.
+      const back = await undelete(owner, ownRows, { ids: [theirs] });
+      assert.equal(back.status, 200, back.body);
+    },
+  );
+
+  // Revert note: without the creator in the delete's change ("@by") the
+  // owner's undelete below makes the owner the creator, the author's delete
+  // of the row is then 403 and this subtest fails; with every add required
+  // to be the caller's (the check before this fix) the author's own
+  // undelete after the owner's is 403.
+  await t.test(
+    "undelete gives a row back to who added it, also when the log no longer holds its add, and that person may undelete it again",
+    async () => {
+      const [row] = await add(author, ownRows, [{ no: "UB-1" }]);
+      const store = await storeOf(ownRows);
+      await remove(owner, ownRows, [row]);
+      const deleted = (await log(store.id)).at(-1);
+      assert.equal(deleted.row_id, row);
+      assert.equal(deleted.before["@by"], author.actor.id);
+      // Its add is older than the kept days and pruned.
+      await w.db.query(
+        "DELETE FROM table_row_changes WHERE store_id=$1 AND row_id=$2 AND before IS NULL",
+        [store.id, row],
+      );
+      const back = await undelete(owner, ownRows, { ids: [row] });
+      assert.equal(back.status, 200, back.body);
+      const creator = async () =>
+        (
+          await w.db.query(
+            "SELECT created_by FROM table_rows WHERE store_id=$1 AND id=$2",
+            [store.id, row],
+          )
+        ).rows[0].created_by;
+      // The author, not the owner who brought it back.
+      assert.equal(await creator(), author.actor.id);
+      // So the row is still the author's own: they change and delete it.
+      await patch(author, ownRows, row, { no: "UB-2" });
+      await remove(author, ownRows, [row]);
+      // The log's only add is now the owner's undelete; the delete names
+      // the author, so the author may bring it back.
+      const again = await undelete(author, ownRows, { ids: [row] });
+      assert.equal(again.status, 200, again.body);
+      assert.equal(await creator(), author.actor.id);
+      assert.equal((await rows(owner, ownRows)).get(row).cells.no, "UB-2");
+    },
+  );
+
+  await t.test(
+    "undelete is all or nothing: an expired delete or a private answer refuses the whole set, reasons only for the refused ids, nothing written",
+    async () => {
+      const doc = await table("Undelete refusals", { change: "contributors" });
+      const [fresh] = await add(owner, doc, [{ no: "FRESH", days: 1 }]);
+      await remove(owner, doc, [fresh]);
+      const store = await storeOf(doc);
+      let seq = Number(store.change_seq);
+      const change = async (rowId, before, after, at = null) => {
+        seq += 1;
+        await w.db.query(
+          `INSERT INTO table_row_changes (store_id, seq, row_id, actor, via, before, after, at)
+             VALUES ($1, $2, $3, $4, 'browser', $5::jsonb, $6::jsonb, COALESCE($7::timestamptz, now()))`,
+          [
+            store.id,
+            seq,
+            rowId,
+            owner.actor.id,
+            before && JSON.stringify(before),
+            after && JSON.stringify(after),
+            at,
+          ],
+        );
+      };
+      // Deleted 100 days ago, past the kept days.
+      const old = randomUUID();
+      const longAgo = new Date(Date.now() - 100 * 86400000).toISOString();
+      const oldCells = { no: "OLD", "@position": "50" };
+      await change(old, null, oldCells, longAgo);
+      await change(old, oldCells, null, longAgo);
+      // A private answer, deleted, and another still in the table.
+      const gone = randomUUID();
+      const goneCells = {
+        no: "SECRET-GONE",
+        "@position": "60",
+        "@private": true,
+      };
+      await change(gone, null, goneCells);
+      await change(gone, goneCells, null);
+      const kept = randomUUID();
+      await w.db.query(
+        `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
+           VALUES ($1, $2, 70, '{"no":"SECRET-KEPT"}'::jsonb, $3, $3, true)`,
+        [store.id, kept, owner.actor.id],
+      );
+      await w.db.query(
+        `UPDATE table_stores SET row_count=row_count+1, bytes=bytes+octet_length('{"no":"SECRET-KEPT"}'::jsonb::text) WHERE id=$1`,
+        [store.id],
+      );
+      await change(kept, null, {
+        no: "SECRET-KEPT",
+        "@position": "70",
+        "@private": true,
+      });
+      await w.db.query("UPDATE table_stores SET change_seq=$2 WHERE id=$1", [
+        store.id,
+        seq,
+      ]);
+
+      const res = await undelete(owner, doc, { ids: [fresh, old, gone, kept] });
+      refused(res, 409, "not-deleted");
+      // The restorable row is not named; each refused one is, with its
+      // reason, and a private answer reads as one the table never held.
+      assert.deepEqual(res.json.rows, [
+        { rowId: old, reason: "expired" },
+        { rowId: gone, reason: "unknown" },
+        { rowId: kept, reason: "unknown" },
+      ]);
+      assert.ok(!res.body.includes("SECRET"), res.body);
+      // Nothing was written: the fresh row is still deleted.
+      assert.equal(Number((await storeOf(doc)).change_seq), seq);
+      assert.ok(!(await rows(owner, doc)).has(fresh));
+      // Alone, the fresh row comes back.
+      const one = await undelete(owner, doc, { ids: [fresh] });
+      assert.equal(one.status, 200, one.body);
+    },
+  );
+
+  await t.test(
+    "undelete past the rows limit is 429 rowsPerRestore and writes nothing; at the limit it brings every row back",
+    async () => {
+      const doc = await table("Undelete many", { change: "contributors" });
+      const ids = await add(
+        owner,
+        doc,
+        Array.from({ length: ROWS_PER_RESTORE + 1 }, (_, i) => ({
+          no: `M-${i}`,
+        })),
+      );
+      await remove(owner, doc, ids);
+      const before = Number((await storeOf(doc)).change_seq);
+      const over = await undelete(owner, doc, { ids });
+      refused(over, 429, "capacity-exceeded");
+      assert.equal(over.json.limit, "rowsPerRestore");
+      assert.equal(over.json.max, ROWS_PER_RESTORE);
+      assert.equal(Number((await storeOf(doc)).change_seq), before);
+      const done = await undelete(owner, doc, {
+        ids: ids.slice(0, ROWS_PER_RESTORE),
+      });
+      assert.equal(done.status, 200, done.body);
+      assert.equal(done.json.rows.length, ROWS_PER_RESTORE);
+    },
+  );
+
   await t.test(
     "while erasure is switched off the erase route answers 409 erasure-off and changes nothing, its dryRun too (DG-615 S5)",
     async () => {

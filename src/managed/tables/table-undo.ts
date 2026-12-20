@@ -38,9 +38,10 @@ export type UndoEntry =
    */
   | { readonly kind: "rows"; readonly rows: readonly UndoRow[] }
   /**
-   * Rows the person deleted (DG-585): the mirror of `rows`. Undoing makes them again with their
-   * values and positions, in one step (the server has no undelete by id, so they come back under
-   * new ids); redoing deletes them again under the version this page wrote.
+   * Rows the person deleted (DG-585): the mirror of `rows`. Undoing brings the same rows back by id
+   * in one step (`POST …/rows/undelete`); only when the server refuses that for a reason other than
+   * rights are they made again from their values under new ids. Redoing deletes them again under
+   * the version this page wrote.
    */
   | { readonly kind: "deleted"; readonly rows: readonly UndoRow[] }
   /**
@@ -97,11 +98,11 @@ export function reverseEdits(entry: UndoEntry): CellEdit[] {
 
 /**
  * DG-585 (review A2): an entry with row ids renamed (`ids`: old id to new id). Rows made again (the
- * undo of a delete, the redo of made rows) come back under new ids, since the server has no
- * undelete by id; every entry that still names the old id, in either stack, names the new one, so a
- * later undo or redo finds the row. Cells, rows and deleted rows (their id and the row they
- * follow), a move (its row, and the rows it was and is put after) and the parts of a group; the
- * entry itself when nothing changes.
+ * redo of made rows, and the undo of a delete when the server refused to bring the same rows
+ * back) come back under new ids; every entry that still names the old id, in either stack, names
+ * the new one, so a later undo or redo finds the row. Cells, rows and deleted rows (their id and
+ * the row they follow), a move (its row, and the rows it was and is put after) and the parts of a
+ * group; the entry itself when nothing changes.
  */
 export function remapEntry(
   entry: UndoEntry,

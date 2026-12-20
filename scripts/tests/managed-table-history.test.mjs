@@ -25,6 +25,9 @@ import {
   tableHistoryError,
   tableHistoryRoutes,
 } from "../../server/managed/routes/table-history.mjs";
+// The undelete of rows by id is read through the namespace too, so its
+// revert fails these tests on an assertion, not the file on an import.
+import * as historyRoutes from "../../server/managed/routes/table-history.mjs";
 import {
   TABLE_LIMIT_DEFAULTS,
   TableRowsError,
@@ -36,6 +39,8 @@ const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
 const C = "00000000-0000-4000-8000-00000000000c";
 const D = "00000000-0000-4000-8000-00000000000d";
+const uuidOf = (n) =>
+  `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 
 test("rowsThen walks the log back: changes, adds and deletes undone", () => {
   const current = new Map([
@@ -324,10 +329,25 @@ test("tableHistoryError maps restore refusals to existing contract codes", () =>
 
 test("the adapter needs every service and the routes are the contract's", () => {
   assert.throws(() => tableHistoryAdapter({ tableHistory: { changes() {} } }));
-  // DG-585: the deleted rows are a service of their own.
+  // DG-585: the deleted rows and the undelete are services of their own.
+  // Revert: without deletedRows or undelete in ADAPTER_METHODS the adapter
+  // missing it is built and its line fails.
   assert.throws(() =>
     tableHistoryAdapter({
-      tableHistory: { changes: async (x) => x, restore: async (x) => x },
+      tableHistory: {
+        changes: async (x) => x,
+        restore: async (x) => x,
+        undelete: async (x) => x,
+      },
+    }),
+  );
+  assert.throws(() =>
+    tableHistoryAdapter({
+      tableHistory: {
+        changes: async (x) => x,
+        restore: async (x) => x,
+        deletedRows: async (x) => x,
+      },
     }),
   );
   const adapter = tableHistoryAdapter({
@@ -335,9 +355,15 @@ test("the adapter needs every service and the routes are the contract's", () => 
       changes: async (x) => x,
       restore: async (x) => x,
       deletedRows: async (x) => x,
+      undelete: async (x) => x,
     },
   });
-  assert.deepEqual(Object.keys(adapter), ["changes", "restore", "deletedRows"]);
+  assert.deepEqual(Object.keys(adapter), [
+    "changes",
+    "restore",
+    "deletedRows",
+    "undelete",
+  ]);
   assert.deepEqual(
     tableHistoryRoutes.map((r) => [r.name, r.method, r.path]),
     [
@@ -348,6 +374,7 @@ test("the adapter needs every service and the routes are the contract's", () => 
       ],
       ["table-deleted-rows", "GET", "/api/v1/tables/{tableId}/rows/deleted"],
       ["table-restore", "POST", "/api/v1/tables/{tableId}/restore"],
+      ["table-rows-undelete", "POST", "/api/v1/tables/{tableId}/rows/undelete"],
     ],
   );
 });
@@ -379,6 +406,116 @@ test("the deleted rows route is matched, parsed and mapped as the changes route"
     pick(tableHistoryError(new TableRowsError("not-own-row", { rows: 1 }))),
     [403, "forbidden"],
   );
+});
+
+// The undelete of rows by id. Revert notes: each test below fails on its
+// first assertion when its export is removed (they are read through the
+// namespaces); undeleteRefusal's cases fail one by one when a branch is
+// dropped (a private live row answering "live" tells a private answer apart
+// from a missing row; an unplaced or private delete answering null would
+// bring it back). The database proof (same ids, a comment kept, rights
+// before limits and reasons) is scripts/integration/managed-table-history.test.mjs.
+test("undeleteRefusal: live, expired, unknown, and a private answer never told apart", () => {
+  const refusal = history.undeleteRefusal;
+  assert.equal(typeof refusal, "function", "undeleteRefusal exported");
+  const kept = { deleted: true, private: false, placed: true, kept: true };
+  assert.equal(refusal({ live: null, last: kept }), null, "a kept delete");
+  assert.equal(refusal({ live: { id: A }, last: kept }), "live");
+  // A private answer reads as a row that is not there, live or deleted.
+  assert.equal(
+    refusal({ live: { id: A, private: true }, last: kept }),
+    "unknown",
+  );
+  assert.equal(
+    refusal({ live: null, last: { ...kept, private: true } }),
+    "unknown",
+  );
+  assert.equal(refusal({ live: null, last: null }), "unknown", "never here");
+  assert.equal(
+    refusal({ live: null, last: { ...kept, deleted: false } }),
+    "unknown",
+    "its last change is no delete",
+  );
+  assert.equal(
+    refusal({ live: null, last: { ...kept, placed: false } }),
+    "unknown",
+    "a delete without a recorded place cannot put the row back",
+  );
+  assert.equal(
+    refusal({ live: null, last: { ...kept, kept: false } }),
+    "expired",
+  );
+  // Unknown wins over expired: an old private delete says nothing more.
+  assert.equal(
+    refusal({ live: null, last: { ...kept, kept: false, private: true } }),
+    "unknown",
+  );
+});
+
+test("undeleteIds: 1 to the call's rows, lower-case UUIDs, no duplicate", () => {
+  const ids = history.undeleteIds;
+  assert.equal(typeof ids, "function", "undeleteIds exported");
+  assert.deepEqual(ids([A, B]), [A, B]);
+  for (const bad of [[], "x", [A, A], [A.toUpperCase()], ["not-a-uuid"], null])
+    assert.throws(
+      () => ids(bad),
+      (error) =>
+        error instanceof TableRowsError && error.code === "invalid-input",
+      JSON.stringify(bad),
+    );
+  assert.throws(() => ids(Array.from({ length: 501 }, (_, i) => uuidOf(i))));
+  assert.equal(
+    ids(Array.from({ length: 500 }, (_, i) => uuidOf(i))).length,
+    500,
+  );
+});
+
+test("undeleteBody takes ids and dryRun only", () => {
+  const body = historyRoutes.undeleteBody;
+  assert.equal(typeof body, "function", "undeleteBody exported");
+  assert.deepEqual(body({ ids: [B] }), {
+    ids: [B],
+    dryRun: false,
+  });
+  assert.deepEqual(body({ ids: [A], dryRun: true }), {
+    ids: [A],
+    dryRun: true,
+  });
+  for (const bad of [
+    null,
+    [],
+    {},
+    { ids: [] },
+    { ids: [A, A] },
+    { ids: ["x"] },
+    { ids: [A.toUpperCase()] },
+    { ids: [A], dryRun: "yes" },
+    { ids: [A], rows: [] },
+    { ids: Array.from({ length: 501 }, (_, i) => uuidOf(i)) },
+  ])
+    assert.throws(
+      () => body(bad),
+      (error) => error?.status === 400 && error?.code === "invalid-request",
+      JSON.stringify(bad),
+    );
+});
+
+test("tableHistoryError: not-deleted is 409 with each refused row's reason only", () => {
+  const error = tableHistoryError(
+    new TableRowsError("not-deleted", {
+      rows: [
+        { rowId: A, reason: "live", cells: { secret: 1 } },
+        { rowId: B, reason: "expired" },
+      ],
+    }),
+  );
+  assert.deepEqual(pick(error), [409, "not-deleted"]);
+  assert.deepEqual(error.details, {
+    rows: [
+      { rowId: A, reason: "live" },
+      { rowId: B, reason: "expired" },
+    ],
+  });
 });
 
 // The restore limits are operator settings read as the other table limits:

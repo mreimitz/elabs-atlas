@@ -18,6 +18,7 @@ import {
   systemDetail,
   typeRows,
   usageSummary,
+  visibleSystems,
 } from "../../server/managed/design-systems.mjs";
 import { CONTRAST_PAIRS } from "../../src/spec/colour-contrast.mjs";
 import { mergeThemeLayers } from "../../src/spec/theme-resolution.mjs";
@@ -297,7 +298,7 @@ test("a member's label: its manifest's authored label, else its humanized name",
 });
 
 /** `countUses` over `count` stories that each resolve through package `pkg` 1.0.0. */
-const usesOf = (count, readsContent) => {
+const usesOf = (count, readsContent, prepare) => {
   const pkg = {
     documentId: "pkg",
     publicationId: "pkg-1",
@@ -317,6 +318,7 @@ const usesOf = (count, readsContent) => {
     },
     wanted: new Set(["pkg"]),
     readsContent,
+    ...(prepare ? { prepare } : {}),
     resolve: async () => ({ package: { publicationId: "pkg-1" } }),
   });
 };
@@ -353,6 +355,115 @@ test("usage past the check bound is partial and says so", async () => {
     text: "Usage counts only part of the workspace: there was more content than one read counts.",
     action: null,
   });
+});
+
+test("usage reads the subjects it authorizes in one set, before the first decision", async () => {
+  // DG-603 (designAreaWalk timing): each decision answers from one set read of every subject
+  // it decides, instead of its own statements per subject.
+  const calls = [];
+  const uses = await usesOf(
+    MAX_USAGE_CHECKS + 2,
+    async (subject) => {
+      calls.push(["decide", subject.documentId]);
+      return true;
+    },
+    async (subjects) => {
+      calls.push(["prepare", subjects.map((s) => s.documentId)]);
+    },
+  );
+  const prepared = calls.filter(([what]) => what === "prepare");
+  assert.equal(prepared.length, 1, "one set read for the whole count");
+  assert.deepEqual(calls[0], [
+    "prepare",
+    Array.from({ length: MAX_USAGE_CHECKS }, (_, i) => `story-${i}`),
+  ]);
+  assert.equal(calls.length, MAX_USAGE_CHECKS + 1, "every decision after it");
+  assert.equal(uses.complete, false);
+  // Nothing to authorize reads nothing.
+  let asked = 0;
+  await usesOf(
+    0,
+    async () => true,
+    async () => (asked += 1),
+  );
+  assert.equal(asked, 0);
+});
+
+const overBudgetError = () =>
+  Object.assign(new Error("budget"), { code: "read-budget-exceeded" });
+
+test("a set read past the budget leaves usage to read each document, as before", async () => {
+  // DG-603: never a worse answer than without the set read: the first K decisions still count
+  // when the set read ran out of budget, and the count says it is partial.
+  const K = 3;
+  let asked = 0;
+  const uses = await usesOf(
+    5,
+    async () => {
+      asked += 1;
+      if (asked > K) throw overBudgetError();
+      return true;
+    },
+    async () => {
+      throw overBudgetError();
+    },
+  );
+  assert.equal(uses.of("pkg").length, K, "what was counted before it stopped");
+  assert.equal(uses.complete, false);
+  // Any other failure of the set read is thrown, not counted around.
+  await assert.rejects(
+    usesOf(
+      1,
+      async () => true,
+      async () => {
+        throw Object.assign(new Error("down"), { code: "unavailable" });
+      },
+    ),
+    { code: "unavailable" },
+  );
+});
+
+test("the systems are listed by their own decisions when their set read fails over budget", async () => {
+  const candidates = ["a", "b", "c"].map((id) => ({
+    documentId: `doc-${id}`,
+    publicationId: `pub-${id}`,
+  }));
+  const decided = [];
+  const visible = await visibleSystems(candidates, {
+    mayRead: async (publicationId) => {
+      decided.push(publicationId);
+      return publicationId !== "pub-b";
+    },
+    prepare: async (ids) => {
+      assert.deepEqual(ids, ["doc-a", "doc-b", "doc-c"]);
+      throw overBudgetError();
+    },
+  });
+  assert.deepEqual(decided, ["pub-a", "pub-b", "pub-c"]);
+  assert.deepEqual(
+    visible.map((entry) => entry.documentId),
+    ["doc-a", "doc-c"],
+  );
+  // A failed statement aborts the transaction, so any other failure is thrown.
+  await assert.rejects(
+    visibleSystems(candidates, {
+      mayRead: async () => true,
+      prepare: async () => {
+        throw Object.assign(new Error("down"), { code: "unavailable" });
+      },
+    }),
+    { code: "unavailable" },
+  );
+  // No candidates, no set read.
+  let prepared = 0;
+  assert.deepEqual(
+    await visibleSystems([], {
+      mayRead: async () => true,
+      prepare: async () => (prepared += 1),
+    }),
+    [],
+  );
+  assert.equal(prepared, 0);
 });
 
 test("usage that runs out of read budget is partial and says so", async () => {

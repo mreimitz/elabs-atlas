@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
+import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
+import { hidingStore } from "./per-item-store.mjs";
 import { assertError } from "./template-versions-fixture.mjs";
 
 /**
@@ -13,8 +16,8 @@ import { assertError } from "./template-versions-fixture.mjs";
  * Stranger only their Hidden folder, Nick nothing but what everyone signed in reads. A package
  * appears only to whoever may read its current publication; anyone else gets the same 404 as an
  * unknown ID. `base` is readable by everyone signed in. Usage counts only content the caller
- * may read. The MCP `design` read with part overview answers the route's body for the same
- * person.
+ * may read, and under a small read budget the set reads count as the per-document reads do.
+ * The MCP `design` read with part overview answers the route's body for the same person.
  *
  * Run: node scripts/test-managed-db.mjs --suite hosted-design-systems
  */
@@ -205,6 +208,129 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
       [1, 1, 0],
     );
   });
+
+  await t.test(
+    "under a small read budget usage counts as the per-document reads do",
+    async () => {
+      // DG-603 timing: the design system reads enter the packages and the following documents
+      // as one set read first (designSetReads). Locked here: under a request read budget
+      // smaller than that set, the answer (counts, `usage-partial`, or the refusal) is the one
+      // the per-document reads give, with the set reads hidden (hidingStore).
+      for (const title of [
+        "Budget story 1",
+        "Budget story 2",
+        "Budget story 3",
+      ])
+        await d.story(title);
+      for (const title of ["Hidden budget story 1", "Hidden budget story 2"])
+        await w.presentation(
+          w.stranger,
+          w.hidden.id,
+          title,
+          d.storyText(title),
+        );
+      // The Owner reads four of the seven following stories: the Brand ones.
+      const readable = 4;
+      // One counter lowered to `amount`, every other one at its full budget.
+      const budgetWith = (counter, amount) =>
+        counter
+          ? { ...FACTS_READ_BUDGET, [counter]: amount }
+          : FACTS_READ_BUDGET;
+      const services = (budget, perDocument) =>
+        createManagedReadServices({
+          store: perDocument
+            ? hidingStore(w.store, [
+                "documents.prefetchRecords",
+                "folders.prefetchTree",
+              ])
+            : w.store,
+          tenantId,
+          clock: Date.now,
+          administratorEvidence: w.administratorEvidence,
+          readBudget: budget,
+        });
+      const outcome = async (read) => {
+        try {
+          return { value: await read() };
+        } catch (error) {
+          if (!error?.code) throw error;
+          return { error: error.code };
+        }
+      };
+      const overview = (budget, perDocument) =>
+        outcome(async () => {
+          const body = await services(budget, perDocument).designSystem({
+            actor: w.owner.actor,
+            system: packageId,
+          });
+          return {
+            usage: body.usage,
+            partial: body.health.some((i) => i.id === "usage-partial"),
+          };
+        });
+      const listed = (budget, perDocument) =>
+        outcome(
+          async () =>
+            (
+              await services(budget, perDocument).designSystems({
+                actor: w.owner.actor,
+              })
+            ).systems.find((s) => s.id === packageId)?.usage ?? null,
+        );
+      // The set reads answer what the per-document reads answer, overview and list.
+      const same = async (counter, amount) => {
+        const budget = budgetWith(counter, amount);
+        const label = `${counter ?? "full budget"} ${amount ?? ""}`;
+        const one = await overview(budget, true);
+        assert.deepEqual(await overview(budget, false), one, label);
+        assert.deepEqual(
+          await listed(budget, false),
+          await listed(budget, true),
+          label,
+        );
+        return one;
+      };
+      const complete = (o) => o.value?.partial === false;
+
+      // The full budget counts every readable story, in both reads.
+      const full = await same(null);
+      assert.equal(full.value?.usage.total, readable, JSON.stringify(full));
+      assert.equal(full.value.partial, false);
+
+      const partway = [];
+      for (const counter of [
+        "nodes",
+        "edges",
+        "rawBytes",
+        "catalogMetadataBytes",
+        "metadataBytes",
+        "assetBytes",
+      ]) {
+        // The smallest amount of this counter at which the per-document reads count all.
+        let low = -1,
+          high = FACTS_READ_BUDGET[counter];
+        while (high - low > 1) {
+          const mid = Math.floor((low + high) / 2);
+          if (complete(await overview(budgetWith(counter, mid), true)))
+            high = mid;
+          else low = mid;
+        }
+        assert.ok(complete(await same(counter, high)), `${counter} ${high}`);
+        if (low < 0) continue; // this read charges nothing to the counter
+        // One below it the per-document reads stop partway (usage-partial) or refuse.
+        const below = await same(counter, low);
+        if (below.value?.partial) partway.push(below.value.usage.total);
+        // Further below, down to nothing, the two reads still answer the same.
+        for (const share of [0.9, 0.5, 0.1, 0])
+          await same(counter, Math.floor(low * share));
+      }
+      // At least one counter ends the count partway: some readable stories, not all.
+      assert.ok(
+        partway.some((total) => total > 0 && total < readable),
+        JSON.stringify(partway),
+      );
+    },
+  );
 
   await t.test("base, unknown IDs and malformed IDs", async () => {
     const base = await detail(nick, "base");

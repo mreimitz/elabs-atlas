@@ -516,6 +516,8 @@ function projectionFailure(e) {
 }
 /** DG-547: the most theme packages the Design area lists. */
 const MAX_AREA_PACKAGES = 100;
+/** DG-603: the most document IDs one set read (`documents.prefetchRecords`) takes. */
+const DESIGN_SET_IDS = 1000;
 /** DG-547: package version `publicationId`'s designs among `rows`, the theme first. */
 const releaseMembers = (rows, publicationId) =>
   rows
@@ -3845,9 +3847,35 @@ export function createManagedReadServices(config) {
       mayRead,
       defaultThemeId: defaults.theme,
       readsContent: followerReader(authorized),
+      prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
       place: async (entry) =>
         systemPlace(actor, now, entry, placed.get(entry.publicationId)),
     });
+  }
+  /**
+   * DG-603: the folder tree (`prefetchedTree`) and the records of `documentIds`
+   * (`documents.prefetchRecords`, with their publications), entered into this read
+   * transaction's shared reads, so each design system and usage decision after it answers from
+   * memory instead of its own statements, charged and refused exactly as its own reads would be.
+   * The policy still decides every document on its own. Nothing without the set reads (test
+   * doubles of `readModels`).
+   */
+  async function designSetReads(tx, ledger, documentIds) {
+    const ids = [...new Set(documentIds)];
+    if (!ids.length) return;
+    await prefetchedTree(tx);
+    const reads = tx.readModels?.withMetadataBudget?.({
+      maxBytes: budgetFor(tx).metadataBytes,
+      repeatable: true,
+      shared: true,
+    });
+    if (typeof reads?.documents?.prefetchRecords !== "function") return;
+    for (let i = 0; i < ids.length; i += DESIGN_SET_IDS)
+      await reads.documents.prefetchRecords({
+        tenantId: settings.tenantId,
+        ids: ids.slice(i, i + DESIGN_SET_IDS),
+        budget: prefetchBudget(ledger.remaining),
+      });
   }
   /** DG-603: where a package lives, its design owners and its last publication. */
   function systemPlace(actor, now, entry, facts) {

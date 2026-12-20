@@ -487,11 +487,21 @@ function baseSystem(isDefault) {
  * unreadable one answers `not-found`. Callbacks (read-services.mjs, charged to the request's
  * budget): `mayRead(publicationId)` → boolean; `defaultThemeId` the readable default theme's
  * document ID or null; `place(entry)` → `{ official, lives, owners, lastPublished }`;
- * `readsContent(subject)` → boolean (`followerReader`).
+ * `readsContent(subject)` → boolean (`followerReader`); `prepare(documentIds)` reads the records
+ * of the documents about to be decided in one set, so each decision after it answers from memory
+ * (it decides nothing itself).
  */
 export async function loadDesignSystems(
   tx,
-  { tenantId, only = null, mayRead, defaultThemeId, place, readsContent },
+  {
+    tenantId,
+    only = null,
+    mayRead,
+    defaultThemeId,
+    place,
+    readsContent,
+    prepare = async () => {},
+  },
 ) {
   const designs = await loadDesignEntries(tx, tenantId);
   const candidates = designs.packages
@@ -499,9 +509,7 @@ export async function loadDesignSystems(
     .filter((entry) => only === null || entry.documentId === only)
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .slice(0, MAX_SYSTEMS);
-  const visible = [];
-  for (const entry of candidates)
-    if (await mayRead(entry.publicationId)) visible.push(entry);
+  const visible = await visibleSystems(candidates, { mayRead, prepare });
   if (only !== null && only !== BASE_SYSTEM && !visible.length)
     throw new StoreError("not-found");
   const themeOf = (entry) => {
@@ -546,6 +554,7 @@ export async function loadDesignSystems(
       ...(only === null || only === BASE_SYSTEM ? [BASE_SYSTEM] : []),
     ]),
     readsContent,
+    prepare: (subjects) => prepare(subjects.map((s) => s.documentId)),
   });
   const out = [];
   for (const entry of visible) {
@@ -613,11 +622,33 @@ export async function loadDesignSystems(
 }
 
 /**
+ * The `candidates` (package entries) whose current publication `mayRead` allows, in order. Their
+ * records are first read in one set (`prepare`); a set read past the read budget only leaves
+ * each decision to read its own, as before (the budget is counted by the server, never by a
+ * failed statement, so the transaction goes on). Any other failure is thrown: a failed
+ * statement has aborted the transaction, and every decision after it would fail on that instead.
+ */
+export async function visibleSystems(candidates, { mayRead, prepare }) {
+  if (candidates.length)
+    try {
+      await prepare(candidates.map((entry) => entry.documentId));
+    } catch (error) {
+      if (!overBudget(error)) throw error;
+    }
+  const visible = [];
+  for (const entry of candidates)
+    if (await mayRead(entry.publicationId)) visible.push(entry);
+  return visible;
+}
+
+/**
  * The readable content drawn with each wanted system: a subject counts for the package version
  * its design resolved through, else for the package version that froze its theme, else for base
  * when it resolved to base. At most `MAX_USAGE_CHECKS` documents are authorized; past that, or
- * past the read budget, the counts are partial and `complete` is false. `resolve` is
- * `resolveSubject`; a unit test passes a stub.
+ * past the read budget, the counts are partial and `complete` is false. The subjects to
+ * authorize go to `prepare(subjects)` once, before the first `readsContent`, so the caller can
+ * read their records in one set; one past the read budget leaves each `readsContent` to read
+ * its own, as before, and any other failure is thrown. `resolve` is `resolveSubject`; a unit test passes a stub.
  */
 export async function countUses({
   designs,
@@ -625,6 +656,7 @@ export async function countUses({
   content,
   wanted,
   readsContent,
+  prepare = async () => {},
   resolve = resolveSubject,
 }) {
   const byPublication = new Map(
@@ -637,7 +669,9 @@ export async function countUses({
         freezing.set(m.publicationId, entry);
   const found = new Map();
   let complete = content.truncated.size === 0;
-  let checks = 0;
+  // What each subject counts for is decided in memory first; only then are the subjects to
+  // authorize read in one set (`prepare`), so each decision after it answers from memory.
+  const checks = [];
   try {
     for (const subject of content.subjects) {
       const resolution = await resolve(subject, loaded, {
@@ -654,11 +688,20 @@ export async function countUses({
           ? { id: BASE_SYSTEM, version: SHIPPED_BASE.version }
           : null;
       if (!use || !wanted.has(use.id)) continue;
-      if (checks >= MAX_USAGE_CHECKS) {
+      if (checks.length >= MAX_USAGE_CHECKS) {
         complete = false;
         break;
       }
-      checks += 1;
+      checks.push({ subject, use });
+    }
+    // A set read past the budget leaves each decision to read its own, as before.
+    if (checks.length)
+      try {
+        await prepare(checks.map((c) => c.subject));
+      } catch (error) {
+        if (!overBudget(error)) throw error;
+      }
+    for (const { subject, use } of checks) {
       if (!(await readsContent(subject))) continue;
       const list = found.get(use.id) ?? [];
       list.push({

@@ -116063,9 +116063,41 @@ async function folderDesignWalk(origin, { admin }) {
     document.status === 201,
     document.status,
   );
-  // 1. set the folder's design system through the UI
+  // The saved text of the document, read through the API (autosave may lag: poll for a match).
+  const savedText = async (accept) => {
+    let text = "";
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const head = await apiRaw(
+        admin,
+        "GET",
+        `/api/v1/documents/${document.body.id}`,
+      );
+      const revision = head.body?.headRevisionId;
+      const read = revision
+        ? await apiRaw(
+            admin,
+            "GET",
+            `/api/v1/documents/${document.body.id}/revisions/${revision}`,
+          )
+        : null;
+      text = read?.body?.yaml ?? "";
+      if (accept(text)) return text;
+      await admin.waitForTimeout(500);
+    }
+    return text;
+  };
+  // The radio's exact accessible name: an official system says so after its label.
+  const radioName = (system) =>
+    system.official ? `${system.label} · Official` : system.label;
+  // 1. set the folder's design system through the UI. Personal is opened deterministically from
+  // the sidebar: the shortcut alone reopens whatever folder an earlier step left the explorer on.
   await admin.goto(`${origin}/#home`);
-  await admin.keyboard.press("ControlOrMeta+Shift+E");
+  await expandSidebar(admin);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
   const item = explorerItem(admin, folderId);
   await item.waitFor({ timeout: 15_000 });
   await item.dblclick();
@@ -116075,7 +116107,9 @@ async function folderDesignWalk(origin, { admin }) {
   const dialog = admin.getByRole("dialog", {
     name: "Use this design system for the folder",
   });
-  await dialog.getByRole("radio", { name: new RegExp(picked.label) }).click();
+  await dialog
+    .getByRole("radio", { name: radioName(picked), exact: true })
+    .click();
   await dialog.locator('[data-slot="folder-design-choose-confirm"]').click();
   // 2. the banner shows what the API read says
   await admin
@@ -116101,7 +116135,9 @@ async function folderDesignWalk(origin, { admin }) {
   const choice = admin.locator('[data-slot="design-choice-panel"]');
   await choice.waitFor({ timeout: 15_000 });
   const own = systems.find((system) => system.id !== picked.id) ?? picked;
-  await choice.getByRole("radio", { name: new RegExp(own.label) }).click();
+  await choice
+    .getByRole("radio", { name: radioName(own), exact: true })
+    .click();
   // 4. the header badge shows an own choice only
   const badge = admin.locator('[data-slot="design-chosen-badge"]');
   await badge.waitFor({ timeout: 15_000 });
@@ -116109,21 +116145,35 @@ async function folderDesignWalk(origin, { admin }) {
     `${who}: the header badge says the choice was made`,
     (await badge.innerText()).endsWith("· chosen"),
   );
+  const ownText = await savedText((text) => /^design:\s*\S+/m.test(text));
+  check(
+    `${who}: the document's saved text names its own design`,
+    /^design:\s*(?!follow\b)\S+/m.test(ownText),
+    ownText.slice(0, 200),
+  );
   // 5. back to follow: the badge goes
   await choice.getByRole("radio", { name: "Follow the folder" }).click();
   await badge.waitFor({ state: "detached", timeout: 15_000 });
-  // 6. clear the folder setting
-  await admin.keyboard.press("Escape");
-  const cleared = await apiRaw(
-    admin,
-    "DELETE",
-    `/api/v1/folders/${folderId}/design-system`,
-  );
+  const followText = await savedText((text) => !/^design:/m.test(text));
   check(
-    `${who}: the setting is cleared`,
-    cleared.status === 200,
-    cleared.status,
+    `${who}: following saves the text with no design key`,
+    !/^design:/m.test(followText),
+    followText.slice(0, 200),
   );
+  // 6. clear the folder setting through the banner's own button
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#home`);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+  await explorerItem(admin, folderId).dblclick();
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Clear design system" }).click();
+  await admin
+    .locator('[data-slot="folder-design-banner"][data-design-system]')
+    .waitFor({ state: "detached", timeout: 15_000 });
   check(
     `${who}: the read has no own setting again`,
     (await state()).own === null,

@@ -650,8 +650,8 @@ try {
     await line.waitFor();
     // The cards name the design once: the line holds only version, theme and pin mode.
     const said = (await line.innerText()).replace(/\s+/g, " ").trim();
-    assert.equal(said, "Version 1.4 · Theme corporate 1.2 · following latest");
-    assert.doesNotMatch(said, /Corporate|Design/);
+    assert.equal(said, "Version 1.4 · Theme Corporate 1.2 · following latest");
+    assert.doesNotMatch(said, /Design|Corporate(?! 1\.2)/);
     assert.equal(await pinRadios(dialog).count(), 2);
     assert.equal(
       await dialog.getByRole("radio", { name: "Follow latest" }).count(),
@@ -675,7 +675,7 @@ try {
     const line = dialog.locator("[data-design-line]").first();
     await line.waitFor();
     const said = (await line.innerText()).replace(/\s+/g, " ").trim();
-    assert.equal(said, "Version 1.1 · Theme corporate 1.2 · following latest");
+    assert.equal(said, "Version 1.1 · Theme Corporate 1.2 · following latest");
     assert.doesNotMatch(said, /Plain|Design/);
     assert.equal(
       await dialog.getByRole("radio", { name: /Pin 1\.2/ }).count(),
@@ -889,7 +889,8 @@ try {
           .replace(/\s+/g, " ")
           .trim();
         assert.match(said, /version 9\.9\.9 not found$/);
-        assert.doesNotMatch(said, /Design|Corporate|Plain/);
+        assert.doesNotMatch(said, /Design|Plain/);
+        assert.equal(said, "Theme Corporate 1.2 · version 9.9.9 not found");
         // The cards still choose: a choice settles it.
         await expect(choiceRadio(dialog, "Summit 2026")).toBeEnabled();
       },
@@ -1422,13 +1423,15 @@ try {
       const open = dialog.locator("[data-slot=story-template-open]");
       await open.waitFor();
       const [width, left, edge] = await open.evaluate((node) => {
-        const line = node
-          .closest("[data-slot=story-template-source]")
-          .querySelector("[data-design-line]");
+        // The block's own edge: where its picture starts (the line stands right of the picture).
+        const block = node.closest("[data-slot=story-template-source]");
+        const style = getComputedStyle(block);
         return [
           getComputedStyle(node).borderTopWidth,
           node.getBoundingClientRect().left,
-          line.getBoundingClientRect().left,
+          block.getBoundingClientRect().left +
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(style.paddingLeft),
         ];
       });
       assert.equal(width, "1px");
@@ -2251,7 +2254,7 @@ try {
           );
           await tab.close();
           await open.close();
-          // Nothing kept: the first opening draws several designs' shape, as before.
+          // Nothing kept: the first opening draws the same shape (the cards hold the designs).
           const cold = await openPage({
             width,
             height: width < 500 ? 844 : 900,
@@ -2260,8 +2263,10 @@ try {
           await first.locator("[data-design-state=loading]").first().waitFor();
           await cold.page.waitForTimeout(200);
           const several = await contentHeight(cold.page);
+          // DG-611: the cards, not a Switch field, show the designs: the count the account kept
+          // no longer decides the window's size, and nothing kept draws the same shape.
           assert.ok(
-            several > one + 20,
+            Math.abs(several - one) < 1,
             `${what}: nothing kept draws ${several} against ${one}`,
           );
           await cold.close();
@@ -2316,7 +2321,7 @@ try {
       const line = dialog.locator("[data-design-line]").first();
       await line.waitFor();
       await expect(choiceRadio(dialog, "Corporate")).toBeChecked();
-      assert.doesNotMatch(await line.innerText(), /Design|Corporate/);
+      assert.doesNotMatch(await line.innerText(), /Design|Corporate(?! 1\.2)/);
       // Neither the stored title above the line: the design's name is said once.
       assert.equal(
         await dialog
@@ -2420,7 +2425,7 @@ try {
             const reached = await open.page.evaluate(() =>
               Boolean(
                 document.activeElement?.closest(
-                  "[data-slot=story-template-source]",
+                  "[data-slot=design-choice-panel]",
                 ),
               ),
             );
@@ -2958,11 +2963,14 @@ try {
           [
             ["story-props", "pinned&changes=8", true],
             ["story-props", "pinned&changes=10", true],
-            ["story-props", "pinned&changes=1&summary=long", false],
+            // DG-611: the design cards stand above the block, so this no longer fits 900 px.
+            ["story-props", "pinned&changes=1&summary=long", true],
             ["document-props", "pinned&changes=8", true],
             ["document-props", "pinned&changes=10", true],
           ],
         ],
+        // Tall enough for the cards and the block: nothing is hidden, so nothing fades.
+        [1280, 1300, [["story-props", "pinned&changes=1&summary=long", false]]],
         // The phone the critic saw end on half a line.
         [390, 844, [["story-props", "pinned&changes=1&summary=long", true]]],
       ]) {

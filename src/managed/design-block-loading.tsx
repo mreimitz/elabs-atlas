@@ -138,6 +138,12 @@ export function DesignBlockLoading({
                   <LineBar bar="w-1/3" />
                 </span>
               ) : null}
+              {/* Without the design's name the line is shorter, and still breaks once on a phone. */}
+              {hideChoice && (named || section === "document") ? (
+                <span className="sm:hidden">
+                  <LineBar bar="w-1/4" />
+                </span>
+              ) : null}
             </div>
             {chosenByKind ? (
               <Text variant="meta" tone="muted">
@@ -158,11 +164,15 @@ export function DesignBlockLoading({
         {/* What changed since the pin: its heading's row and the newest row, which is all it shows
             however far behind the pin is (P23). */}
         {pinned ? (
-          <SameSize>
-            <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-1">
+            {/* Its heading and its rows each stand under a bar of their own: the edge of a
+                window that ends in words then finds them where the read will put its lines. */}
+            <SameSize>
               <div className={NEWEST_HEADING_ROW}>
                 <span className="text-meta font-medium">{"\u00a0"}</span>
               </div>
+            </SameSize>
+            <SameSize>
               <div
                 className={cn(
                   "flex flex-col",
@@ -181,8 +191,8 @@ export function DesignBlockLoading({
                   </span>
                 ))}
               </div>
-            </div>
-          </SameSize>
+            </SameSize>
+          </div>
         ) : null}
         {!canWrite && readOnlyNote && !hideChoice ? (
           <Text variant="meta" tone="muted">

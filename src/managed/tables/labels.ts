@@ -57,6 +57,8 @@ export const TABLE_LABELS = Object.freeze({
   conditionLabel: "Condition",
   onlyYou: "Only you see this",
   backToSaved: "Back to the saved view",
+  /** V1: the person's filter, sort, group or hidden columns become the view's, for everyone. */
+  saveForEveryone: "Save for everyone",
   /** L27: a row the person worked in no longer matches the view's conditions, or Find. */
   movedOutOfView: (view: string) => `Moved out of “${view}”`,
   movedOutOfSearch: "Moved out of this search",
@@ -123,6 +125,16 @@ export const INTERNAL_LABELS = Object.freeze({
   summary: (column: string) => `${column}: only for us`,
   summaryOff: (column: string) => `${column}: shown to customers again`,
   failed: "The column could not be changed.",
+});
+/** The saved views (DG-585, Views slice): saving a look for everyone, new views, rename, delete. */
+export const VIEW_LABELS = Object.freeze({
+  savedForEveryone: (view: string) =>
+    `\u201c${view}\u201d now looks like this for everyone`,
+  saveFailed: "The view could not be saved.",
+  /** The table format has no "is not empty" in a saved view. */
+  notEmptyNotSaved:
+    "\u201cIs not empty\u201d cannot be saved in a view. Take that condition off first.",
+  summarySaved: (view: string) => `${view}: look saved for everyone`,
 });
 /** The toast after "Only for us" or "Show to customers again". */
 export const internalToast = (column: string, internal: boolean) =>

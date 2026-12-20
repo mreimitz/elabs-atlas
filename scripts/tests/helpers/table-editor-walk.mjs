@@ -53,6 +53,9 @@
  *  W29 the reader sees the eye icon on Hours and no column menu
  *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
  *      header's mark, rows in descending order); Clear sort takes it off again
+ *  W40 Filter Status is Open, then Save for everyone: the toast, "Only you see this" gone, the
+ *      saved head's view holds the condition; the reader, reloaded, sees the chip and the Open
+ *      count; the filter taken off and saved again leaves the view without conditions
  *  W44 a row being worked in stays in place: with Filter Status is Open, a row's Status picked
  *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
  *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
@@ -126,6 +129,10 @@ const WORDS = {
   undo: "Undo",
   markedToast: (name) => `${name} is left out of everything made for customers`,
   movedOutOf: (view) => `Moved out of \u201c${view}\u201d`,
+  saveForEveryone: "Save for everyone",
+  onlyYou: "Only you see this",
+  savedForEveryone: (view) =>
+    `\u201c${view}\u201d now looks like this for everyone`,
   showMoved: "Show",
 };
 const TOOLS = [
@@ -1563,6 +1570,83 @@ export async function tableEditorWalk(
       .locator('[data-slot="table-only-you"]')
       .getByRole("button", { name: WORDS.backToSaved });
     if (await backToSaved.count()) await backToSaved.click();
+
+    // ----- W40: Save for everyone, then the reader sees the saved view -----
+    const onlyYouLine = page.locator('[data-slot="table-only-you"]');
+    const saveForEveryone = onlyYouLine.getByRole("button", {
+      name: WORDS.saveForEveryone,
+      exact: true,
+    });
+    const savedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.savedForEveryone("All tasks") });
+    const viewLines = (text, pattern) =>
+      text
+        .split("\n")
+        .filter((l) => pattern.test(l))
+        .join(" | ");
+    await addOpenFilter();
+    await verify(
+      `W40 ${who}: with Filter Status is Open the bar says "${WORDS.onlyYou}" and offers ${WORDS.saveForEveryone}`,
+      async () => {
+        await expect(onlyYouLine).toContainText(WORDS.onlyYou);
+        await expect(saveForEveryone).toBeVisible();
+      },
+    );
+    await saveForEveryone.click();
+    await verify(
+      `W40 ${who}: the toast says "${WORDS.savedForEveryone("All tasks")}" and "${WORDS.onlyYou}" goes`,
+      async () => {
+        await expect(savedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(onlyYouLine).toHaveCount(0, { timeout: 30000 });
+      },
+    );
+    const savedView = await headYaml();
+    check(
+      `W40 ${who}: the saved head's view All tasks filters by Status is Open`,
+      /filters:[\s\S]*key: status[\s\S]*op: is[\s\S]*value: Open/.test(
+        savedView,
+      ),
+      viewLines(savedView, /filters|op:|value:/),
+    );
+    // The steps before changed some rows' Status: the Open count as the server holds it now.
+    const openNow = (await readAll(admin, onlyOpen)).length;
+    await reader.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `W40 ${readerWho}: reloaded, the reader sees the chip "Status is Open", ${openNow} rows and no ${WORDS.saveForEveryone}`,
+      async () => {
+        await expect(
+          reader
+            .locator('[data-slot="table-chip"]')
+            .getByRole("button", { name: "Status is Open", exact: true }),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(
+          reader.locator('[data-slot="table-row-count"]'),
+        ).toHaveText(countLabel(openNow), { timeout: 30000 });
+        await expect(
+          reader.getByRole("button", {
+            name: WORDS.saveForEveryone,
+            exact: true,
+          }),
+        ).toHaveCount(0);
+      },
+    );
+    // Put the view back: the filter off, saved for everyone again.
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await saveForEveryone.click();
+    await expect(onlyYouLine).toHaveCount(0, { timeout: 30000 });
+    const putBackView = await headYaml();
+    check(
+      `W40 ${who}: saved again without the filter, the view has no conditions`,
+      !/filters:/.test(putBackView),
+      viewLines(putBackView, /filters/),
+    );
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

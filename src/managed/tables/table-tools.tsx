@@ -75,6 +75,11 @@ export interface TableToolsProps {
     readonly text: string;
     readonly onShow: () => void;
   } | null;
+  /**
+   * DG-585 (V1): "Save for everyone" (gray plate), offered to an editor (not on a phone) while the look differs
+   * from the saved view in filter, sort, group or hidden columns; row height alone never offers it.
+   */
+  readonly onSaveForEveryone?: (() => void) | null;
 }
 
 function Chip({
@@ -164,6 +169,7 @@ export function TableTools({
   colourSlot,
   showRowHeight = true,
   movedOut = null,
+  onSaveForEveryone = null,
 }: TableToolsProps) {
   const [open, setOpen] = useState<ToolName | null>(null);
   const [finding, setFinding] = useState(find !== "");
@@ -420,6 +426,16 @@ export function TableTools({
           className="inline-flex items-center gap-0.5 text-caption text-muted-foreground"
         >
           {TABLE_LABELS.onlyYou}
+          {onSaveForEveryone ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="ml-1.5"
+              onClick={onSaveForEveryone}
+            >
+              {TABLE_LABELS.saveForEveryone}
+            </Button>
+          ) : null}
           <IconButton
             label={TABLE_LABELS.backToSaved}
             variant="ghost"

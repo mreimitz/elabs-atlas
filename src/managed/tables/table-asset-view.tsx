@@ -55,6 +55,7 @@ import {
   type HeldCells,
 } from "./table-row-hold";
 import { useInternalToggle } from "./table-column-internal";
+import { useSaveForEveryone } from "./table-view-save";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
@@ -68,6 +69,7 @@ import {
   reduceView,
   rowMatchesFind,
   savedViewState,
+  shapeDiffers,
   sortParam,
   storeView,
   toApiFilter,
@@ -203,6 +205,15 @@ function TableReady({
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
   }, [held.state, tableId, view, saved]);
+  // DG-585 (V1, V2): an editor's look becomes the view's for everyone; offered while the look differs
+  // in filter, sort, group or hidden columns, never on a phone (V1). Once saved, the saved view equals
+  // the look, so the look this browser kept is forgotten.
+  const saveLook = useSaveForEveryone(tableId, canEdit);
+  const viewTab = definition.views.find((v) => v.id === view);
+  const offerSave =
+    saveLook && viewTab && !narrow && shapeDiffers(look, saved)
+      ? () => saveLook(viewTab, look)
+      : null;
 
   // What the server is asked: the saved view as it is while the person has not changed it, else
   // the person's own conditions (the saved view then is not sent, it is already in them).
@@ -600,6 +611,7 @@ function TableReady({
               hasMore={cursor !== null}
               onLoadMore={fetchMore}
               showRowHeight={gridView && !narrow}
+              onSaveForEveryone={offerSave}
               movedOut={
                 movedOut === null ? null : { text: movedOut, onShow: showMoved }
               }

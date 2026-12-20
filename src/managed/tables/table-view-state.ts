@@ -168,6 +168,42 @@ export function newFilter(column: TableColumn): ViewFilter {
 export const isCompleteFilter = (f: ViewFilter): boolean =>
   f.op === "empty" || f.op === "notEmpty" || f.value !== "";
 
+/**
+ * DG-585 (Views slice, V1 and V2): what "Save for everyone" writes into the view, in the table
+ * text's words (docs/table-format.md, Views): the complete conditions, the sort, the group and the
+ * hidden columns. Row height is the person's own and never saved. An empty part is null, which
+ * takes the key off the view (`setView`).
+ */
+export interface SavedViewFields {
+  readonly filters: readonly {
+    readonly key: string;
+    readonly op: ViewOp;
+    readonly value?: string;
+  }[];
+  readonly sort: ViewSort | null;
+  readonly group: string | null;
+  readonly hidden: readonly string[];
+}
+
+export function viewFields(state: ViewState): SavedViewFields {
+  return {
+    filters: state.filters
+      .filter(isCompleteFilter)
+      .map((f) =>
+        f.op === "empty" || f.op === "notEmpty"
+          ? { key: f.key, op: f.op }
+          : { key: f.key, op: f.op, value: f.value },
+      ),
+    sort: state.sort ? { key: state.sort.key, desc: state.sort.desc } : null,
+    group: state.group,
+    hidden: [...state.hidden],
+  };
+}
+
+/** Whether the look differs from the saved view in what a save would write (never row height). */
+export const shapeDiffers = (current: ViewState, saved: ViewState): boolean =>
+  JSON.stringify(viewFields(current)) !== JSON.stringify(viewFields(saved));
+
 /** A date the server can read: yyyy-mm-dd naming a real day. */
 export function isValidDate(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;

@@ -221,7 +221,11 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
     );
     for (const [key, value] of Object.entries(summary))
       if (key !== "usage") assert.deepEqual(body[key], value, key);
-    assert.deepEqual(summary.usage, { total: body.usage.total });
+    // DG-611-c: the summary's usage carries `chosen` beside `total` (DesignSystemSummary).
+    assert.deepEqual(summary.usage, {
+      total: body.usage.total,
+      chosen: body.usage.chosen,
+    });
   });
 
   await t.test("usage counts only content the caller may read", async () => {

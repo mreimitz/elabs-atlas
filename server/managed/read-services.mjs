@@ -4167,8 +4167,15 @@ export function createManagedReadServices(config) {
       readsContent: followerReader(authorized),
       prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
       readsFolder,
-      place: async (entry) =>
-        systemPlace(actor, now, entry, placed.get(entry.publicationId)),
+      place: (entry) =>
+        systemPlace(
+          tx,
+          ledger,
+          actor,
+          now,
+          entry,
+          placed.get(entry.publicationId),
+        ),
     });
   }
   /**
@@ -4208,9 +4215,39 @@ export function createManagedReadServices(config) {
       mayRead,
       defaultThemeId: defaults.theme,
       prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
-      place: async (entry) =>
-        systemPlace(actor, now, entry, placed.get(entry.publicationId)),
+      place: (entry) =>
+        systemPlace(
+          tx,
+          ledger,
+          actor,
+          now,
+          entry,
+          placed.get(entry.publicationId),
+        ),
     });
+  }
+  /**
+   * DG-603 carry-over 2: the facts of folder `id` and its ancestry up to its own restricted
+   * boundary, for `systemPlace`'s walk past one; charged to `ledger`. Null when the folder is
+   * gone; any other failure, a spent budget included, propagates.
+   */
+  async function folderFactsFor(tx, actor, now, ledger, id) {
+    try {
+      const facts = await factsFor(
+        tx,
+        actor,
+        now,
+        "folder.read",
+        { kind: "folder", id },
+        {},
+        ledger.remaining,
+      );
+      ledger.charge(facts.readConsumption);
+      return facts;
+    } catch (e) {
+      if (e.code !== "not-found") throw e;
+      return null;
+    }
   }
   /** `mayRead(publicationId)` by `publication.read`, its facts kept in `placed` for `systemPlace`. */
   function systemReader(tx, actor, now, ledger) {
@@ -4226,25 +4263,25 @@ export function createManagedReadServices(config) {
     return { placed, mayRead };
   }
   /** DG-603: where a package lives, its design owners and its last publication. */
-  function systemPlace(actor, now, entry, facts) {
+  async function systemPlace(tx, ledger, actor, now, entry, facts) {
     const publication = facts?.publications?.[entry.publicationId];
     const folderId = facts?.documents?.[entry.documentId]?.folderId ?? null;
     // DG-603 reviewer carry-over 2: the path names only the folders the reader may read, from
     // the package's folder up to the first one they may not (as `visibleFolderPath`); whether
-    // the package is official still looks at the whole chain.
+    // the package is official still looks at the whole chain. A load's folders end at the
+    // first restricted folder (the policy needs nothing above it), so the chain above one is
+    // read as its parent's own facts, charged to the same ledger, and decided with them.
     const path = [];
     let area = "folder";
     let readable = true;
     let depth = 0;
-    for (
-      let folder = folderId ? facts.folders?.[folderId] : undefined;
-      folder && depth < 32;
-      folder = folder.parentId ? facts.folders?.[folder.parentId] : undefined
-    ) {
+    let held = facts;
+    let folder = folderId ? held?.folders?.[folderId] : undefined;
+    while (folder && depth < 32) {
       depth += 1;
       readable =
         readable &&
-        policyDecision(facts, actor, now, "folder.read", {
+        policyDecision(held, actor, now, "folder.read", {
           kind: "folder",
           id: folder.id,
         }).allowed;
@@ -4253,6 +4290,11 @@ export function createManagedReadServices(config) {
         area = "design";
         break;
       }
+      const parentId = folder.parentId;
+      if (!parentId) break;
+      if (!held.folders?.[parentId])
+        held = await folderFactsFor(tx, actor, now, ledger, parentId);
+      folder = held?.folders?.[parentId];
     }
     const shownFolderId =
       folderId &&

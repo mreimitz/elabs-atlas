@@ -5025,18 +5025,22 @@ export function createReviewServices(config) {
     const head = Buffer.from(
       (await tx.revisions.get(target.headRevisionId)).sourceBytes,
     ).toString("utf8");
-    // DG-585: the head removed or retyped a column since the publication the proposal was made
-    // against, and approving would publish the old one (`staleColumnProblems`).
-    const base =
+    // DG-585: the head removed, retyped or added a column since the publication the proposal
+    // was made against, and approving would publish the table without the head's change
+    // (`staleColumnProblems`). A publication that is gone skips the check (no base).
+    const basePublication =
       expectedPublicationId === null
         ? null
-        : Buffer.from(
-            (
-              await tx.revisions.get(
-                (await tx.publications.get(expectedPublicationId)).revisionId,
-              )
-            ).sourceBytes,
-          ).toString("utf8");
+        : await tx.publications.get(expectedPublicationId).catch((e) => {
+            if (e instanceof StoreError && e.code === "not-found") return null;
+            throw e;
+          });
+    const baseRevision = basePublication?.revisionId
+      ? await tx.revisions.get(basePublication.revisionId)
+      : null;
+    const base = baseRevision?.sourceBytes
+      ? Buffer.from(baseRevision.sourceBytes).toString("utf8")
+      : null;
     const changed = [
       ...tableKeyChanges(head, loadTable(text).source),
       ...staleColumnProblems(base, head, text),

@@ -41,9 +41,10 @@ views:
 - A column's key never changes and never comes back: a column removed in one save keeps its
   cells in the rows, so a later column needs another key (`key-removed`, whichever tool saves).
   Restoring an earlier revision brings the removed column back.
-- Approving a suggestion made before a column was removed or retyped in a table outside Public is
-  refused with `column-removed-since` or `column-retyped-since`; the author suggests again from the
-  current table (in Public the suggestion is out of date and refused as a conflict).
+- Approving a suggestion made before a column was removed, retyped or added in a table outside
+  Public is refused with `column-removed-since`, `column-retyped-since` or `column-added-since`; the
+  author suggests again from the current table (in Public the suggestion is out of date and refused
+  as a conflict).
 - Rename, move, Trash and restore with `diagram_rename`, `diagram_move`, `diagram_trash` and
   `deleted_restore`; tags and sharing (`asset_access_get`, `asset_access_set`) as for any document.
 - `document_copy` of a table needs `rows: "with"` (its rows too) or `rows: "empty"`; another kind

@@ -86,12 +86,26 @@ test("approval over a head that retyped a column the suggestion keeps in its old
   assert.deepEqual(staleColumnProblems(base, head, head), []);
 });
 
-test("an unchanged head, no base, or a column the head only added refuses nothing", () => {
+test("an unchanged head, or no base (none, or its publication gone), refuses nothing", () => {
   const base = typed(["a", "text"]);
   assert.deepEqual(staleColumnProblems(base, base, typed(["a", "number"])), []);
   assert.deepEqual(staleColumnProblems(null, base, base), []);
   assert.deepEqual(
-    staleColumnProblems(base, typed(["a", "text"], ["c", "text"]), base),
+    staleColumnProblems(null, typed(["a", "text"], ["c", "text"]), base),
     [],
   );
+});
+
+test("approval over a head that added a column the suggestion lacks is refused, in words; a suggestion that carries it is not", () => {
+  const base = typed(["a", "text"]);
+  const head = typed(["a", "text"], ["c", "number"]);
+  const problems = staleColumnProblems(base, head, base);
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].code, "column-added-since");
+  assert.equal(problems[0].path, "columns");
+  assert.match(
+    problems[0].message,
+    /The column c \(number\) was added to the table after this suggestion/,
+  );
+  assert.deepEqual(staleColumnProblems(base, head, head), []);
 });

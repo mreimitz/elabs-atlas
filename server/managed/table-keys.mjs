@@ -69,8 +69,10 @@ function columnTypes(text) {
  * refused already). Approving would publish the old column. Refused, one problem per column:
  * `column-removed-since` (the head removed a column the proposal still carries) and
  * `column-retyped-since` (the head gave a column another type than the base's, and the
- * proposal's type is not the head's). Pure: no base (a proposal made without one) or a text
- * that does not parse refuses nothing.
+ * proposal's type is not the head's) and `column-added-since` (the head added a column that
+ * neither the base nor the proposal has: approving would drop it, its cells unshown). Pure: no
+ * base (a proposal made without one, or one whose publication is gone) or a text that does not
+ * parse refuses nothing.
  */
 export function staleColumnProblems(baseText, headText, submittedText) {
   if (typeof baseText !== "string" || baseText === headText) return [];
@@ -97,5 +99,12 @@ export function staleColumnProblems(baseText, headText, submittedText) {
         message: `The column ${key} changed type from ${base.get(key)} to ${head.get(key)} after this suggestion was made, and the suggestion has ${submitted.get(key)}. Ask the author to make the suggestion again from the current table.`,
       });
   });
+  for (const [key, type] of head)
+    if (!base.has(key) && !submitted.has(key))
+      out.push({
+        code: "column-added-since",
+        path: "columns",
+        message: `The column ${key} (${type}) was added to the table after this suggestion was made, so approving it would remove the column again. Ask the author to make the suggestion again from the current table.`,
+      });
   return out;
 }

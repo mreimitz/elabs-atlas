@@ -91444,7 +91444,11 @@ async function storyStampWalk(origin, { admin }) {
   const plain = await make("unstamped", fixture);
   if (!stamped || !plain) return;
   const ZONE = '[data-zone="confidentiality"]';
+  // DG-597: each view loads from a blank page. A hash-only goto keeps the page that is open, so
+  // right after presentWalk (whose story has no stamp) the old slide's empty stamp place was read
+  // at once (the night walk of 2026-12-20 failed in 1 s).
   const presented = async ({ id, first }) => {
+    await admin.goto("about:blank");
     await admin.goto(`${origin}/#story/${id}/${first}&present`, {
       waitUntil: "domcontentloaded",
     });
@@ -91456,6 +91460,7 @@ async function storyStampWalk(origin, { admin }) {
     return (await zone.textContent())?.trim() ?? null;
   };
   const printed = async ({ id }) => {
+    await admin.goto("about:blank");
     await admin.goto(`${origin}/#story/${id}&print-pdf&draft`, {
       waitUntil: "domcontentloaded",
     });
@@ -100384,15 +100389,28 @@ async function wearTheme(page, origin, theme) {
 
 async function storyStudioWireWalk(origin, people) {
   // Both parts run, so a failure in one still leaves the other's pictures and checks.
+  // DG-597: the walk's slowest step (717 s on 2026-12-18); each part's seconds go to the log, so a
+  // night run shows which part holds the time.
   let failure = null;
+  const partsStarted = Date.now();
   try {
     await storyStudioWireParts(origin, people);
   } catch (error) {
     failure = error;
     console.log(`The studio parts stopped: ${error.message}`);
   }
+  const statesStarted = Date.now();
+  console.log(
+    `storyStudioWireWalk: the studio parts took ${Math.round((statesStarted - partsStarted) / 1000)} s`,
+  );
   await people.admin.setViewportSize(VIEWPORT);
-  await storyStudioWireStates(origin, people);
+  try {
+    await storyStudioWireStates(origin, people);
+  } finally {
+    console.log(
+      `storyStudioWireWalk: the wire states took ${Math.round((Date.now() - statesStarted) / 1000)} s`,
+    );
+  }
   if (failure) throw failure;
 }
 
@@ -108203,8 +108221,8 @@ async function homeAnnouncementDismissWalk(
  * DG-491: the new user's Home. The walk's named people all own documents, keys or recent reads
  * by the time these steps run, so the steps use Fay Newcomer, who no other step signs in as: she
  * is outside the employees group, so an administrator invites her here (the invitation walk,
- * later in the full walk, invites and cancels her again), and the last step cancels the
- * invitation again. The steps run in
+ * earlier in the full walk, invited her and cancelled it before she signed in), and the last step
+ * cancels the invitation if it is still open. The steps run in
  * this order in the full walk and each starts by checking what it needs of her, so an order
  * dependence shows as a setup failure.
  */
@@ -109113,10 +109131,18 @@ function walkSteps(origin) {
         }),
       ),
     ),
+    // Step 23 (DG-130): an administrator invites a colleague outside the group and cancels it.
+    // DG-597: before the new user's Home steps. inviteWalk needs Eve and Fay never signed in (their
+    // rows show Invited, then Not signed in yet); those steps sign Fay in, and once she has signed
+    // in her account is active and no cancellation makes her uninvited again (the night walk of
+    // 2026-12-20 failed here).
+    step(inviteWalk, async (w) =>
+      pages.push(await inviteWalk(browser, origin, await w.admin())),
+    ),
     // DG-491: the new user's Home, with Fay Newcomer, whom no other step signs in as and who owns
     // nothing. Before homeAnnouncementDismissWalk: an account first signed in after it still sees
-    // that announcement. No earlier step invites Fay; these steps invite her themselves (so a
-    // --only run works) and the last cancels it, so inviteWalk later finds her uninvited again.
+    // that announcement. After inviteWalk, which leaves Fay uninvited and never signed in; these
+    // steps invite her themselves (so a --only run works) and sign her in for good.
     // Hide runs before the document flips her to an author.
     ...[
       homeNewUserStartHereWalk,
@@ -109181,10 +109207,6 @@ function walkSteps(origin) {
     // Step 22b (DG-214): the compare review dialog.
     step(compareReviewWalk, async (w) =>
       compareReviewWalk(browser, origin, { name: await w.adminName() }),
-    ),
-    // Step 23 (DG-130): an administrator invites a colleague outside the group and cancels it.
-    step(inviteWalk, async (w) =>
-      pages.push(await inviteWalk(browser, origin, await w.admin())),
     ),
     // Step 24 (DG-186): Escape closes only the topmost layer; edit mode asks before leaving only
     // when a change could not be saved. Bea's seeded folder, or Alex's with --origin.

@@ -190,8 +190,8 @@ export function unfiledSummary(
 /**
  * The existing screen of a page: colours, type and diagrams show the theme's screen; logos and
  * artwork the artwork screen; slides the system's story design; documents its document design;
- * versions the theme's screen with its versions. `usage` is the overview scrolled to Health
- * (null: the overview draws it). A page whose member the system lacks shows that section's list.
+ * versions the theme's screen with its versions. `usage` is the system's own page (null: the
+ * page draws it from the system read). A page whose member the system lacks shows that section's list.
  */
 export function pageScreen(
   page: DesignPage,
@@ -423,6 +423,24 @@ const ACTION_LABELS = {
   open: "Open",
 } as const;
 
+/** One health item as a row, its action (one name per action) as a label and an address. */
+export function healthRow(
+  systemId: string,
+  item: DesignSystem["health"][number],
+): HealthRow {
+  return {
+    id: item.id,
+    status: item.status,
+    text: item.text,
+    action: item.action
+      ? {
+          label: ACTION_LABELS[item.action.kind],
+          href: `#m/design/${systemId}${item.action.page ? `/${item.action.page}` : ""}`,
+        }
+      : null,
+  };
+}
+
 export interface SystemOverview {
   id: string;
   label: string;
@@ -497,17 +515,7 @@ export function systemOverview(
       hex: swatch.light,
     })),
     allColours: `All ${rows.length} colours`,
-    health: system.health.map((item) => ({
-      id: item.id,
-      status: item.status,
-      text: item.text,
-      action: item.action
-        ? {
-            label: ACTION_LABELS[item.action.kind],
-            href: `#m/design/${system.id}${item.action.page ? `/${item.action.page}` : ""}`,
-          }
-        : null,
-    })),
+    health: system.health.map((item) => healthRow(system.id, item)),
     type: {
       heading: heading?.family ?? null,
       body: body?.family ?? null,

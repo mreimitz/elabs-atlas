@@ -54,6 +54,7 @@ import {
   systemDetail,
   systemSummary,
 } from "./design-systems.mjs";
+import { designMdOf } from "./design-md.mjs";
 import { withPackageMembers } from "./package-plan.mjs";
 import {
   documentSharing,
@@ -2140,24 +2141,23 @@ export function createManagedReadServices(config) {
      * or `base`. A package the actor may not read answers `not-found`, as an unknown one does.
      */
     designSystem(input) {
+      return execute(input, ["actor", "system"], (tx, actor, now) =>
+        designSystemDetail(tx, actor, now, input.system),
+      );
+    },
+    /**
+     * DG-607: one design system as DESIGN.md (`design-md.mjs`), `{ name, version, text }`: the
+     * same read as `designSystem` (same permissions: an unknown or unreadable package is
+     * `not-found`, never forbidden; `base` allowed), written from that body alone.
+     */
+    designSystemExport(input) {
       return execute(input, ["actor", "system"], async (tx, actor, now) => {
-        const only =
-          input.system === BASE_SYSTEM
-            ? BASE_SYSTEM
-            : requireUuid(input.system);
-        const [found] = await designSystemsOf(tx, actor, now, only);
-        if (!found) throw new ManagedReadError("not-found");
-        // DG-605: the artwork's usage, authors and colours, measured on this one-system read.
-        // DG-606: the members' stored manifests draw the Slides and Documents parts.
-        return systemDetail(
-          found.system,
-          found.effective,
-          found.usage,
-          found.pieces,
-          found.manifests,
-          // DG-623: the uses of each story design's layouts and each document design.
-          found.designUses,
-        );
+        const detail = await designSystemDetail(tx, actor, now, input.system);
+        return {
+          name: detail.name,
+          version: detail.version ?? null,
+          text: designMdOf(detail),
+        };
       });
     },
     /**
@@ -3865,6 +3865,26 @@ export function createManagedReadServices(config) {
       defaults: await readableDefaults(tx, actor, now, ledger),
       packages: await readablePackages(tx, actor, now, ledger),
     }))();
+  }
+  /**
+   * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID or
+   * `base`. Shared by `designSystem` and its DESIGN.md export (DG-607).
+   */
+  async function designSystemDetail(tx, actor, now, system) {
+    const only = system === BASE_SYSTEM ? BASE_SYSTEM : requireUuid(system);
+    const [found] = await designSystemsOf(tx, actor, now, only);
+    if (!found) throw new ManagedReadError("not-found");
+    // DG-605: the artwork's usage, authors and colours, measured on this one-system read.
+    // DG-606: the members' stored manifests draw the Slides and Documents parts.
+    return systemDetail(
+      found.system,
+      found.effective,
+      found.usage,
+      found.pieces,
+      found.manifests,
+      // DG-623: the uses of each story design's layouts and each document design.
+      found.designUses,
+    );
   }
   /**
    * DG-625: the overview's designs, read in the area read's own transaction

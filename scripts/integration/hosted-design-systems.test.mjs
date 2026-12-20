@@ -6,6 +6,7 @@ import { createManagedReadServices } from "../../server/managed/read-services.mj
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
 import { clearDesignResolutionCache } from "../../server/managed/design-resolution.mjs";
+import { parseDesignMd } from "../../server/managed/design-md.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
 import { hidingStore } from "./per-item-store.mjs";
@@ -406,6 +407,100 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
     assert.equal(unknown.value.code, "not-found");
   });
 
+  // DG-607: the same read written as DESIGN.md, over HTTP and as MCP read part design-md.
+  const exportOf = (who, id, query = "?format=design-md") =>
+    w.get(who, `/api/v1/design-systems/${id}/export${query}`);
+
+  await t.test(
+    "DG-607 the DESIGN.md export: the read's file, a download, one format",
+    async () => {
+      for (const who of [w.owner, nick]) {
+        const response = await exportOf(who, packageId);
+        assert.equal(response.status, 200, response.body);
+        assert.equal(
+          response.headers["content-type"],
+          "text/markdown; charset=utf-8",
+        );
+        assert.equal(response.headers["cache-control"], "no-store");
+        assert.equal(response.headers["x-content-type-options"], "nosniff");
+        assert.equal(
+          response.headers["content-disposition"],
+          "attachment; filename=\"DESIGN.md\"; filename*=UTF-8''DESIGN.md",
+        );
+        assert.equal(
+          response.headers["content-security-policy"],
+          "default-src 'none'; sandbox",
+        );
+        assert.equal(
+          Number(response.headers["content-length"]),
+          response.bytes.length,
+        );
+        assert.ok(response.headers["x-request-id"]);
+        const body = await detail(who, packageId);
+        const parsed = parseDesignMd(response.body);
+        assert.deepEqual(parsed.problems, []);
+        assert.equal(parsed.name, body.label);
+        assert.equal(parsed.packageName, "corporate");
+        assert.equal(parsed.version, "1.0.0");
+        assert.ok(parsed.colours.length > 0);
+        assert.ok(
+          parsed.colours.every((c) => c.light === null || HEX.test(c.light)),
+        );
+        // The type and rules sections are written from the real read too, not only colours.
+        assert.ok(parsed.type.length > 0, "corporate's typefaces are written");
+        const families = new Set(
+          body.type.families.map((family) => family.family),
+        );
+        assert.ok(
+          parsed.type.every((row) => families.has(row.family)),
+          JSON.stringify(parsed.type),
+        );
+        assert.ok(parsed.rules.length > 0, "corporate's rules are written");
+        assert.ok(
+          parsed.rules.some((rule) => rule.startsWith("Minimum contrast")),
+          parsed.rules.join("\n"),
+        );
+        // MCP read part design-md answers the same text.
+        const mcp = await design(who, {
+          verb: "read",
+          part: "design-md",
+          documentId: packageId,
+        });
+        assert.equal(mcp.ok, true, JSON.stringify(mcp.value));
+        assert.equal(mcp.value.text, response.body);
+        const usage = await design(who, {
+          verb: "read",
+          part: "usage",
+          documentId: packageId,
+        });
+        assert.equal(usage.ok, true, JSON.stringify(usage.value));
+        assert.deepEqual(usage.value.usage, body.usage);
+        assert.deepEqual(usage.value.health, body.health);
+      }
+      const base = await exportOf(nick, "base");
+      assert.equal(base.status, 200, base.body);
+      assert.equal(parseDesignMd(base.body).packageName, "base");
+      assertError(await exportOf(nick, randomUUID()), 404, "not-found");
+      assertError(await exportOf(nick, ids.theme), 404, "not-found");
+      assertError(await exportOf(nick, "themes"), 400, "invalid-request");
+      for (const query of [
+        "",
+        "?format=json",
+        "?format=design-md&format=design-md",
+      ])
+        assertError(
+          await exportOf(nick, packageId, query),
+          400,
+          "invalid-request",
+        );
+      assertError(
+        await exportOf(nick, packageId, "?format=design-md&extra=1"),
+        400,
+        "invalid-request",
+      );
+    },
+  );
+
   await t.test(
     "DG-623: layout and document usage name only what the caller may read",
     async () => {
@@ -622,6 +717,24 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
       assert.ok(
         (await list(w.stranger)).systems.some((s) => s.id === packageId),
       );
+      // DG-607: the export refuses exactly as the read does.
+      for (const who of [w.owner, nick]) {
+        const refused = await exportOf(who, packageId);
+        const unknown = await exportOf(who, randomUUID());
+        assertError(refused, 404, "not-found");
+        assertError(unknown, 404, "not-found");
+        assert.equal(refused.json.error, unknown.json.error);
+        for (const part of ["design-md", "usage"]) {
+          const mcp = await design(who, {
+            verb: "read",
+            part,
+            documentId: packageId,
+          });
+          assert.equal(mcp.ok, false);
+          assert.equal(mcp.value.code, "not-found");
+        }
+      }
+      assert.equal((await exportOf(w.stranger, packageId)).status, 200);
     },
   );
 

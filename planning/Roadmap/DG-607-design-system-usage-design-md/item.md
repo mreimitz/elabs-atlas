@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system: usage, health and DESIGN.md export"
 description: "A Usage and export page with adoption by version and kind, health items with one action each, and export of the design system as DESIGN.md, readable over MCP as part=design-md."
 tags: ["roadmap", "DG-607"]
-timestamp: "2026-12-19T11:37:39Z"
-status: "planned"
+timestamp: "2026-12-19T23:56:42Z"
+status: "active"
 depends_on: ["DG-603", "DG-604"]
 mcp: "in-item"
 ---

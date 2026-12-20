@@ -218,6 +218,8 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
           counts: { nodes: 0, flows: 0, zones: 0, infrastructure: 0 },
         },
         health: [],
+        // DG-607: the Usage part.
+        usage: { total: 0, byVersion: [], byKind: [] },
       })),
     },
     copies: {
@@ -1241,6 +1243,8 @@ test("the contract lists the facade with its operations, actions and version", (
     // DG-603: read part overview.
     "getDesignSystems",
     "getDesignSystem",
+    // DG-607: read part design-md is the export's text.
+    "getDesignSystemExport",
     // DG-611: publish and folder-get, folder-set, folder-clear.
     "publishFolderDesignSystem",
     "getFolderDesignSystem",
@@ -1780,10 +1784,19 @@ test("read refuses another part, base without part, and base on every other verb
     (error) =>
       error.name === "ToolArgumentError" &&
       error.issues.some((d) =>
-        /supported values are overview, colours, type, artwork, logos/.test(d),
+        /supported values are overview, colours, type, artwork, logos, slides, documents, diagrams, usage, design-md\./.test(
+          d,
+        ),
       ),
   );
-  for (const part of ["colours", "type", "artwork", "logos"])
+  for (const part of [
+    "colours",
+    "type",
+    "artwork",
+    "logos",
+    "usage",
+    "design-md",
+  ])
     await assert.rejects(
       run(tool, { verb: "read", part }),
       (error) =>
@@ -2016,6 +2029,107 @@ test("read part slides, documents and diagrams give that part of the design syst
   await assert.rejects(run(tool, { verb: "read", part: "diagrams" }), {
     name: "ToolArgumentError",
   });
+});
+
+// DG-607: read part usage answers the usage and health of the same design system read, and read
+// part design-md answers that read written as DESIGN.md, the text the export route downloads.
+test("read part usage and part design-md give the usage and health, and the DESIGN.md text", async () => {
+  const { tool, calls } = await facadeOf();
+  const output = compileInput(tool.outputSchema).validate;
+  const { DESIGN_SYSTEM_PARTS } = await facadeModule();
+  assert.deepEqual(
+    ["usage", "design-md"].filter((part) => DESIGN_SYSTEM_PARTS.includes(part)),
+    ["usage", "design-md"],
+  );
+  const usage = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "usage",
+  });
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: PUBLISHED },
+  ]);
+  assert.deepEqual(usage.usage, { total: 0, byVersion: [], byKind: [] });
+  assert.deepEqual(usage.health, []);
+  assert.equal(usage.label, "Harbour");
+  assert.equal(usage.version, "1.2.0");
+  assert.equal(usage.colours, undefined, "only the part asked for");
+  assert.equal(usage.text, undefined);
+  const designMd = await run(tool, {
+    verb: "read",
+    documentId: "base",
+    part: "design-md",
+  });
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: "base" },
+  ]);
+  assert.equal(designMd.id, "base");
+  assert.equal(designMd.label, "Harbour");
+  assert.equal(designMd.version, "1.2.0");
+  assert.equal(typeof designMd.text, "string");
+  assert.ok(designMd.text.startsWith("# Harbour (version 1.2.0)\n"));
+  assert.match(designMd.text, /\n## Colours\n/);
+  assert.match(designMd.text, /\n- Logo clear space: Half its height\n/);
+  assert.match(designMd.text, /\n- Logo minimum width: 80 px\.\n/);
+  assert.equal(designMd.usage, undefined, "only the part asked for");
+  assert.equal(designMd.logos, undefined);
+  for (const result of [usage, designMd])
+    assert.ok(output({ ...result, verb: "read" }));
+  assert.ok(!names(calls).includes("getDocument"));
+});
+
+test("read part design-md writes exactly what the export module writes for the same read", async () => {
+  const { designMdOf } = await import("../../server/managed/design-md.mjs");
+  const system = {
+    id: PUBLISHED,
+    name: "harbour",
+    label: "Harbour | Blue",
+    version: "2.0.0",
+    description: "Calm.",
+    colours: {
+      families: [
+        {
+          groups: [
+            {
+              rows: [
+                {
+                  role: "accent",
+                  label: "Accent",
+                  light: { hex: "#1a6fb0" },
+                  dark: { hex: "#5aa9e6" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const { tool } = await facadeOf({ answers: { designSystem: system } });
+  const result = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "design-md",
+  });
+  assert.equal(result.text, designMdOf(system));
+  assert.ok(
+    result.text.includes("| accent | Accent | \\#1a6fb0 | \\#5aa9e6 |"),
+  );
+  assert.ok(result.text.startsWith("# Harbour \\| Blue (version 2.0.0)\n"));
+});
+
+test("read part usage and part design-md map an unreadable design system to not-found", async () => {
+  const { tool } = await facadeOf({
+    answers: { designSystem: new StoreError("not-found") },
+  });
+  for (const part of ["usage", "design-md"])
+    await assert.rejects(
+      run(tool, { verb: "read", documentId: PUBLISHED, part }),
+      { code: "not-found" },
+      part,
+    );
 });
 
 // DG-611: a design system in a Personal or team folder.

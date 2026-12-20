@@ -371,7 +371,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { availableParallelism, constants, loadavg, tmpdir } from "node:os";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { layeredStarterRoot } from "../integration/helpers/active-pack.mjs";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -117947,6 +117947,90 @@ async function designAreaWalk(
       await expect(admin.locator('[data-surface="theme-editor"]')).toBeVisible({
         timeout: 15000,
       });
+    },
+  );
+  // DG-607: the Usage and export page: four cards, the DESIGN.md row's download and copy, and a
+  // Health badge that counts the warning items the read holds.
+  await verify(
+    "designAreaWalk: the Usage and export page has four cards, one DESIGN.md export row whose Download saves DESIGN.md and whose Copy fills the clipboard, and a Health badge counting the items to fix",
+    async () => {
+      const detail = await admin.evaluate(async (id) => {
+        const response = await fetch(`/api/v1/design-systems/${id}`, {
+          cache: "no-store",
+        });
+        return response.ok ? await response.json() : null;
+      }, corporatePack.documentId);
+      expect(detail?.health).toBeTruthy();
+      const view = await systemPageOf(admin, corporatePack.documentId, "usage");
+      for (const card of ["who", "health", "export", "mcp"])
+        await expect(view.locator(`[data-usage-card="${card}"]`)).toBeVisible({
+          timeout: 15000,
+        });
+      const open = detail.health.filter((item) => item.status !== "ok").length;
+      const badge = view.locator("[data-health-badge]");
+      if (open > 0) await expect(badge).toHaveText(`${open} to fix`);
+      else await expect(badge).toHaveCount(0);
+      await expect(view.locator("[data-health-item]")).toHaveCount(
+        detail.health.length,
+      );
+      // The Who uses it card equals the read: legend per version (current first), a row per
+      // kind in the read's order, and one bar segment per version that has uses.
+      expect(detail.usage?.byVersion).toBeTruthy();
+      const { byVersion, byKind, total } = detail.usage;
+      if (total === 0) {
+        await expect(view.locator("[data-usage-empty]")).toHaveCount(1);
+        await expect(view.locator("[data-usage-segment]")).toHaveCount(0);
+      } else {
+        const ordered = [
+          ...byVersion.filter((v) => v.current),
+          ...byVersion.filter((v) => !v.current),
+        ];
+        const legend = view.locator("[data-usage-legend] li");
+        await expect(legend).toHaveCount(ordered.length);
+        const legendText = (await legend.allInnerTexts()).map((t) =>
+          t.replace(/\s+/g, " ").trim(),
+        );
+        expect(legendText).toEqual(
+          ordered.map((v) => `${v.version} · ${v.count}`),
+        );
+        await expect(view.locator("[data-usage-segment]")).toHaveCount(
+          byVersion.filter((v) => v.count > 0).length,
+        );
+      }
+      const kindRows = view.locator("[data-usage-kind]");
+      await expect(kindRows).toHaveCount(byKind.length);
+      const shownKinds = await kindRows.evaluateAll((rows) =>
+        rows.map((row) => [
+          row.getAttribute("data-usage-kind"),
+          Number(row.querySelector(".tabular-nums")?.textContent),
+        ]),
+      );
+      expect(shownKinds).toEqual(byKind.map((k) => [k.kind, k.count]));
+      await expect(view.locator("[data-export-row]")).toHaveCount(1);
+      await expect(view.locator("[data-mcp-lines]")).toContainText(
+        `design read documentId=${corporatePack.documentId} part=design-md`,
+      );
+      await admin
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+      const [saved] = await Promise.all([
+        admin.waitForEvent("download", { timeout: 30000 }),
+        view.locator('[data-export-download="design-md"]').click(),
+      ]);
+      expect(saved.suggestedFilename()).toBe("DESIGN.md");
+      const path = await saved.path();
+      const text = path ? await readFile(path, "utf8") : "";
+      // The file opens with the system's title heading: its label (Markdown escapes removed).
+      const [title] = text.split("\n");
+      expect(title.startsWith("# ")).toBe(true);
+      expect(title.replace(/\\(.)/g, "$1")).toContain(detail.label);
+      await view.locator('[data-export-copy="design-md"]').click();
+      await expect
+        .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {
+          timeout: 30000,
+        })
+        .toBe(text);
+      await shot(admin, "design-system-usage");
     },
   );
   await verify(

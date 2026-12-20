@@ -192,6 +192,11 @@ export function readTagText(body) {
  * its first position instead of its value (`readTagText`): two answers that differ only in
  * those tokens share a tag, and a 304 leaves the reader with an equally valid earlier copy.
  * Every other byte of the body is in the tag.
+ *
+ * DG-607: `answer(req, res, result)`, when given, sends the authorized result instead of the
+ * JSON body (a download such as DESIGN.md). It runs at the same place the JSON answer would,
+ * after every check above, so a read that answers a file keeps this wrapper's whole order and
+ * error mapping; it must not throw after it started writing.
  */
 export function protectedRead(
   {
@@ -200,6 +205,7 @@ export function protectedRead(
     services = [],
     mapError = domainError,
     conditional = false,
+    answer = null,
   } = {},
   run,
 ) {
@@ -226,6 +232,7 @@ export function protectedRead(
         reads,
         ...(services.includes("writes") ? { writes: dependencies.writes } : {}),
       });
+      if (answer) return answer(req, res, result);
       if (conditional)
         return answerConditionally(
           req,

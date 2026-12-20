@@ -32,8 +32,8 @@ import {
   PersonLine,
   useDesignView,
 } from "./design-shared";
-import { downloadJson } from "./design-system-download";
-import { HealthIcon } from "./design-system-page";
+import { downloadFile, jsonBody } from "./design-system-download";
+import { HealthIcon } from "./design-health-list";
 import {
   homeHealth,
   systemCard,
@@ -419,7 +419,11 @@ export function DesignHome() {
               size="icon-sm"
               disabled={reading || failed}
               onClick={() =>
-                downloadJson("design-systems", { systems: data.systems ?? [] })
+                downloadFile(
+                  "design-systems.json",
+                  jsonBody({ systems: data.systems ?? [] }),
+                  "application/json",
+                )
               }
             />
             {canStart ? (

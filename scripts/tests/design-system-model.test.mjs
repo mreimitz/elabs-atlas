@@ -106,7 +106,11 @@ test("each list page draws its section list; the system's designs are filtered b
   assert.deepEqual(screen("artwork"), { surface: "artwork" });
   for (const page of ["diagrams", "versions"])
     assert.deepEqual(screen(page), { surface: "theme", name: "corporate" });
-  assert.equal(screen("usage"), null, "usage is the overview at Health");
+  assert.equal(
+    screen("usage"),
+    null,
+    "usage is its own page, drawn from the system read, with no existing screen",
+  );
   assert.equal(model.pageSection("type"), "themes");
   assert.equal(model.pageSection("slides"), "stories");
   assert.equal(model.pageSection("artwork"), null);

@@ -29,15 +29,12 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import {
-  CircleAlert,
-  CircleCheck,
   Copy,
   Download,
   History,
   MoreHorizontal,
   Pencil,
   Plus,
-  TriangleAlert,
 } from "lucide-react";
 import { isManagedApiError } from "../managed/client";
 import type { DesignSystem } from "../managed/guards";
@@ -59,14 +56,13 @@ import {
   useDesignView,
   type DesignRoute,
 } from "./design-shared";
-import { downloadJson } from "./design-system-download";
+import { downloadFile, jsonBody } from "./design-system-download";
 import {
   inSystem,
   LOCAL_NAVIGATION,
   pageScreen,
   pageSection,
   systemOverview,
-  type HealthRow,
   type SystemOverview,
 } from "./design-system-model";
 import { catalogArtworkGroup, type Ground } from "./system-artwork-logos-model";
@@ -94,7 +90,9 @@ import {
   OverviewDocumentsBlock,
 } from "./system-overview-documents-diagrams";
 import { SystemOverviewSlides } from "./system-overview-slides";
+import { HealthList } from "./design-health-list";
 import { SystemSlidesPage } from "./system-slides-page";
+import { SystemUsagePage } from "./system-usage-page";
 
 type Read =
   | { status: "none" }
@@ -200,29 +198,6 @@ function LocalNavigation({
   );
 }
 
-export function HealthIcon({ status }: { status: HealthRow["status"] }) {
-  if (status === "ok")
-    return (
-      <CircleCheck
-        aria-hidden="true"
-        className="size-4 shrink-0 text-success-text"
-      />
-    );
-  if (status === "warning")
-    return (
-      <TriangleAlert
-        aria-hidden="true"
-        className="size-4 shrink-0 text-warning-text"
-      />
-    );
-  return (
-    <CircleAlert
-      aria-hidden="true"
-      className="size-4 shrink-0 text-destructive"
-    />
-  );
-}
-
 function Block({
   title,
   link,
@@ -313,41 +288,7 @@ function OverviewBody({
           id="health"
           link={{ label: "Details", href: `${base}/usage` }}
         >
-          {overview.health.length === 0 ? (
-            <p className="text-caption text-muted-foreground">
-              Nothing to check yet.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2" data-health="">
-              {overview.health.map((item) => (
-                <li
-                  key={item.id}
-                  data-health-item={item.id}
-                  data-status={item.status}
-                  className="flex items-start gap-2 text-body"
-                >
-                  <HealthIcon status={item.status} />
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1",
-                      item.status === "warning" && "text-warning-text",
-                      item.status === "error" && "text-destructive",
-                    )}
-                  >
-                    {item.text}
-                  </span>
-                  {item.action ? (
-                    <a
-                      href={item.action.href}
-                      className="focus-ring shrink-0 rounded-sm text-caption underline"
-                    >
-                      {item.action.label}
-                    </a>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+          <HealthList rows={overview.health} />
         </Block>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -394,7 +335,13 @@ function SystemActions({ system }: { system: DesignSystem }) {
         icon={<Download />}
         variant="ghost"
         size="icon-sm"
-        onClick={() => downloadJson(system.name, system)}
+        onClick={() =>
+          downloadFile(
+            `${system.name}.json`,
+            jsonBody(system),
+            "application/json",
+          )
+        }
       />
       <IconButton
         label="Copy link"
@@ -506,6 +453,7 @@ const OWN_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "slides",
   "documents",
   "diagrams",
+  "usage",
 ]);
 /**
  * The own pages whose bar offers Edit of the theme (it holds their colours, logos, artwork and
@@ -517,6 +465,7 @@ const EDIT_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "logos",
   "artwork",
   "diagrams",
+  "usage",
 ]);
 
 /** Whether someone may change one kind of design here (the area's rules for its lists). */
@@ -768,7 +717,7 @@ export function DesignSystemPage({
         : system
           ? pageScreen(page, system)
           : null;
-  const showOverview = !unfiled && (!page || page === "usage");
+  const showOverview = !unfiled && !page;
   // DG-605 (lead decision 2026-12-19): the Logos page's per-ground upload and the Artwork page's
   // "+" add the picture to the person's draft of the system's theme; the same people as the
   // Colours page's create actions see them. A refusal throws, and the page shows its sentence.
@@ -832,11 +781,6 @@ export function DesignSystemPage({
       data.documentDesigns.filter((d) => d.isDefault).map((d) => d.name),
     ),
   };
-
-  useEffect(() => {
-    if (page === "usage" && overview)
-      document.getElementById("health")?.scrollIntoView({ block: "start" });
-  }, [page, overview]);
 
   const heading = unfiled ? (
     <div className="px-3 pb-2" data-system-heading="">
@@ -935,6 +879,8 @@ export function DesignSystemPage({
         />
       ) : page === "diagrams" ? (
         <SystemDiagramsPage diagrams={system.diagrams} />
+      ) : page === "usage" ? (
+        <SystemUsagePage system={system} />
       ) : page === "logos" ? (
         <SystemLogosPage
           part={system.logos}

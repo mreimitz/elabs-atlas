@@ -9,6 +9,13 @@ import {
   UUID,
 } from "./domain.mjs";
 import { AREA_COMPLETE } from "../read-services.mjs";
+import {
+  DESIGN_MD_FILENAME,
+  DESIGN_MD_FORMAT,
+  DESIGN_MD_MEDIA_TYPE,
+} from "../design-md.mjs";
+import { attachmentDisposition } from "./file-imports.mjs";
+import { TransportError } from "./transport.mjs";
 
 // The most areas the adapter remembers as complete before it starts over.
 const COMPLETE_AREAS = 10000;
@@ -316,6 +323,12 @@ export function personalAdapter({
         throw new StoreError("unavailable");
       return readServices.designSystem({ actor, system });
     },
+    /** DG-607: one design system as DESIGN.md; 503 without the read service. */
+    async designSystemExport({ actor, system }) {
+      if (typeof readServices.designSystemExport !== "function")
+        throw new StoreError("unavailable");
+      return readServices.designSystemExport({ actor, system });
+    },
   });
 }
 
@@ -526,6 +539,51 @@ const getDesignSystem = (context) =>
     return { body: await reads.designSystem({ actor, system }) };
   })({ ...context, params: {} });
 
+/**
+ * DG-607: the one export format this route answers (owner decision 3, 2026-12-19). A missing
+ * `format`, or any other value (css, tokens-json, brand-pack are later items), is 400
+ * `invalid-request` naming it, after the session check.
+ */
+const unsupportedFormat = () =>
+  new TransportError(
+    400,
+    "invalid-request",
+    `Unsupported export format; the one accepted format is ${DESIGN_MD_FORMAT}.`,
+  );
+
+/** DESIGN.md as an attachment the browser neither sniffs nor runs, never cached. */
+function sendDesignMd(req, res, { text }) {
+  const body = Buffer.from(text, "utf8");
+  res.writeHead(200, {
+    "Content-Type": DESIGN_MD_MEDIA_TYPE,
+    "Content-Length": String(body.length),
+    "Content-Disposition": attachmentDisposition(DESIGN_MD_FILENAME),
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cache-Control": "no-store",
+  });
+  res.end(req.method === "HEAD" ? undefined : body);
+}
+
+/**
+ * GET /api/v1/design-systems/{system}/export?format=design-md: one design system as DESIGN.md
+ * (DG-607, `getDesignSystemExport`), written from the same read as `getDesignSystem` with the
+ * same permissions: `system` is a package document ID or `base` (else 400 after the session
+ * check), and an unknown or unreadable package is 404, never 403. The answer is
+ * `text/markdown; charset=utf-8`, an attachment named DESIGN.md, `Cache-Control: no-store`.
+ */
+const getDesignSystemExport = (context) =>
+  protectedRead(
+    { query: { format: (value) => value }, answer: sendDesignMd },
+    async ({ actor, query, reads }) => {
+      const system = context.params?.system;
+      if (system !== "base" && !UUID.test(system ?? "")) throw invalid();
+      if (query.format !== DESIGN_MD_FORMAT) throw unsupportedFormat();
+      return reads.designSystemExport({ actor, system });
+    },
+  )({ ...context, params: {} });
+
 /** Personal, Shared, Public, Catalog and Design area reads (DG-75 step 2, DG-126, DG-299, DG-320). */
 export const personalRoutes = defineRoutes([
   {
@@ -569,5 +627,11 @@ export const personalRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/design-systems/{system}",
     handler: withPersonal(getDesignSystem),
+  },
+  {
+    name: "design-system-export",
+    method: "GET",
+    path: "/api/v1/design-systems/{system}/export",
+    handler: withPersonal(getDesignSystemExport),
   },
 ]);

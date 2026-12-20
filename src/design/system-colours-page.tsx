@@ -14,7 +14,7 @@ import {
   cn,
 } from "@elabs-ai/components-ui";
 import { Check, Copy, Download, TriangleAlert } from "lucide-react";
-import { downloadJson } from "./design-system-download";
+import { downloadFile, jsonBody } from "./design-system-download";
 import {
   baseNote,
   cellText,
@@ -463,7 +463,13 @@ export function SystemColoursPage({
               icon={<Download />}
               variant="ghost"
               size="icon-sm"
-              onClick={() => downloadJson(`${systemId}-colours`, colours)}
+              onClick={() =>
+                downloadFile(
+                  `${systemId}-colours.json`,
+                  jsonBody(colours),
+                  "application/json",
+                )
+              }
             />
           </div>
         </div>

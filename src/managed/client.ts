@@ -1620,6 +1620,11 @@ export interface ManagedClient {
   /** DG-611: `DELETE` the folder's own setting; the folder then follows the one above it. */
   clearFolderDesignSystem(folderId: string): Promise<FolderDesignSystem>;
   /**
+   * DG-607: `GET /api/v1/design-systems/{system}/export?format=design-md`, the system's DESIGN.md
+   * as text (the same file for Download and Copy).
+   */
+  getDesignSystemExport(system: string, signal?: AbortSignal): Promise<string>;
+  /**
    * DG-325: makes the published design of `kind` named `name` the tenant's default of its kind
    * (`PUT /api/v1/admin/design-defaults`, administrators only); the defaults after the change.
    */
@@ -3634,6 +3639,13 @@ export function createManagedClient(
         parseDesignSystem,
         signal,
       ),
+    getDesignSystemExport: async (system, signal) =>
+      (
+        await send(
+          `${V1}/design-systems/${encodeURIComponent(system)}/export?format=design-md`,
+          { signal, headers: { Accept: "text/markdown" } },
+        )
+      ).text(),
     getFolderDesignSystem: async (folderId, signal, withCounts) =>
       get(
         withCounts

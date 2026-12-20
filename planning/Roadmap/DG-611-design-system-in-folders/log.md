@@ -1,5 +1,10 @@
 # Design system as an asset kind in folders; the nearest design system Update Log
 
+## 2026-12-20 (bench run, known gaps)
+
+* **Progress**: the picker browser file ran whole at the stack's tip: 114 checks passed, 2 failed. "Arrival, 390: Properties keeps its size when the read comes" failed because the story design line's loading shape at phone width drew one row fewer than the real line, in every story state (201.6 px against 221.6, pinned 221.6 against 241.6); the check went red only when the window stayed below its height cap. Cause is in this item's loading shape (the cards above hide the design's name), not on main. Fixed: under the cards, a story's shape adds one phone-only row. The fix has not run yet; it waits for the next batch's picker run.
+* **Known gap**: "P4: a long name leaves the card's radio its size and place" fails at the earlier baseline too (39afe4c69), so this item did not cause it. Recorded with no fix now, by the orchestrator's call; a later item owns it.
+
 ## 2026-12-20 (folder screens, fix round 1)
 
 * **Progress**: list view rows now carry the design chip too (cards, list rows and column rows all do). The unfinished-count sentence is now "At least N assets follow it; at least K keep their own choice." with no total, because the total is a floor as well. A failed design-systems read is no longer kept, so the next mount tries again. Clearing the Where choice also unticks Use it for this folder again. The folder walk checks that the list row of an inheriting subfolder shows "<name> · from parent".

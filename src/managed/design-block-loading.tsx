@@ -144,6 +144,12 @@ export function DesignBlockLoading({
                   <LineBar bar="w-1/4" />
                 </span>
               ) : null}
+              {/* A story's line ("Version X · Theme L v · following latest") breaks once more on a phone. */}
+              {hideChoice && section === "story" ? (
+                <span className="sm:hidden">
+                  <LineBar bar="w-1/3" />
+                </span>
+              ) : null}
             </div>
             {chosenByKind ? (
               <Text variant="meta" tone="muted">

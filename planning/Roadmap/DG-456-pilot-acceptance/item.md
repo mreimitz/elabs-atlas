@@ -171,6 +171,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner's real folder of more than 50 documents publishes on production in batches (from DG-341)
 - [ ] A cold first call of the story verb render on the live server answers with renders, not timed-out, within the 45 s long-call budget, and the production proxy lets a 45 s answer through (from DG-465)
 - [ ] The production event stream is switched on: `ATLAS_EVENT_STREAM_ENABLED` is set at a release, and an idle page then issues no periodic API reads while the stream is up (from DG-339; DG-339 stays open)
+- [ ] Azure region, tier and sizing measured with the load test on the live installation, and the 10-session three-person load test against the live installation's sign-in (from DG-62)
 
 ### Other
 

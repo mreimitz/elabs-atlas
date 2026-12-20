@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { validateImageUpload } from "../../server/managed/asset-validation.mjs";
 import {
   assignPeople,
   BUDGET_STATUS,
@@ -18,10 +19,15 @@ import {
   loadTarget,
   parseInjectDelay,
   percentile,
+  PICTURE_BUDGETS,
+  pictureFindings,
+  pngOfSize,
+  requestLogEntries,
   routeTable,
   runPhases,
   SETUP_PREFIX,
   setUpAll,
+  summarizePictures,
   summarizeRoutes,
   summarizeServerLog,
   verdict,
@@ -447,6 +453,21 @@ test("the load test names its server: --ephemeral or --origin, never a default a
     loadTarget({ ephemeral: false, origin: "http://127.0.0.1:7000" }),
     { ephemeral: false, origin: "http://127.0.0.1:7000" },
   );
+  // DG-62: --image starts its own stack, so it takes no origin and excludes --ephemeral.
+  assert.deepEqual(loadTarget({ image: true }), {
+    ephemeral: false,
+    image: true,
+    origin: null,
+  });
+  assert.throws(
+    () => loadTarget({ image: true, ephemeral: true }),
+    /choose one/,
+  );
+  assert.throws(
+    () => loadTarget({ image: true, origin: "http://localhost:7000" }),
+    /--image starts its own server/,
+  );
+  assert.throws(() => loadTarget({ image: false }), /--image/);
 });
 
 test("--inject-delay reads METHOD:/api/path-prefix:ms and refuses anything else", () => {
@@ -566,5 +587,98 @@ test("the server log summary groups request-complete lines by server route", () 
       { event: "request-complete", method: "GET", route: "r", durationMs: 1 },
     ])["GET r"].dbStatementsP95,
     null,
+  );
+});
+
+test("the picture of a size is a PNG the server's upload check accepts, at least that large", () => {
+  for (const size of [1024, 300_000, 512 * 1024]) {
+    const png = pngOfSize(size);
+    assert.ok(png.length >= size * 0.95, `${png.length} for ${size}`);
+    const checked = validateImageUpload({
+      bytes: new Uint8Array(png),
+      declaredType: "image/png",
+    });
+    assert.equal(checked.ok, true, JSON.stringify(checked));
+    assert.equal(checked.byteLength, png.length);
+  }
+  // Random content: two pictures of one size differ, so a read-back cannot match by chance.
+  assert.notDeepEqual(pngOfSize(4096), pngOfSize(4096));
+  for (const size of [1023, 16 * 2 ** 20 + 1, 2048.5])
+    assert.throws(() => pngOfSize(size), /1 KiB to 16 MiB/);
+});
+
+test("picture transfers summarize per direction and fail under the floor or on a mismatch", () => {
+  const transfers = [
+    { direction: "upload", bytes: 2_000_000, ms: 1000 },
+    { direction: "upload", bytes: 2_000_000, ms: 3000 },
+    { direction: "download", bytes: 2_000_000, ms: 100 },
+    { direction: "download", bytes: 0, ms: 10 },
+  ];
+  const summary = summarizePictures(transfers);
+  assert.deepEqual(summary.upload, {
+    count: 2,
+    bytes: 4_000_000,
+    mbPerSecond: 1,
+    medianMBps: summary.upload.medianMBps,
+    p95Ms: 3000,
+  });
+  assert.equal(summary.download.count, 1);
+  assert.equal(summary.download.mbPerSecond, 20);
+  assert.deepEqual(pictureFindings(summary), []);
+  assert.deepEqual(summarizePictures([]), { upload: null, download: null });
+  assert.deepEqual(pictureFindings({ upload: null, download: null }), [
+    "no picture was uploaded",
+    "no picture was read back",
+  ]);
+  const slow = summarizePictures([
+    { direction: "upload", bytes: 500_000, ms: 1000 },
+    { direction: "download", bytes: 1_000_000, ms: 1000 },
+  ]);
+  assert.deepEqual(pictureFindings(slow, 2), [
+    `picture uploads: 0.5 MB/s is under ${PICTURE_BUDGETS.uploadMBps} MB/s`,
+    `picture downloads: 1 MB/s is under ${PICTURE_BUDGETS.downloadMBps} MB/s`,
+    "2 picture(s) read back with other bytes than were uploaded",
+  ]);
+});
+
+test("the image stack's log yields its request-complete entries and skips other lines", () => {
+  const line = (fields) => JSON.stringify({ level: "info", ...fields });
+  assert.deepEqual(
+    requestLogEntries([
+      line({
+        event: "request-complete",
+        method: "GET",
+        route: "/api/v1/assets/:id/content",
+        status: 200,
+        durationMs: 12,
+        dbStatements: 2,
+        dbMs: 3,
+        person: "never copied",
+      }),
+      `2026-12-20T10:00:00Z ${line({ event: "request-complete", method: "POST", route: "/x", status: 201, durationMs: 5 })}`,
+      line({ event: "server-ready" }),
+      'plain text with "request-complete" but no JSON',
+      "",
+    ]),
+    [
+      {
+        event: "request-complete",
+        method: "GET",
+        route: "/api/v1/assets/:id/content",
+        status: 200,
+        durationMs: 12,
+        dbStatements: 2,
+        dbMs: 3,
+      },
+      {
+        event: "request-complete",
+        method: "POST",
+        route: "/x",
+        status: 201,
+        durationMs: 5,
+        dbStatements: undefined,
+        dbMs: undefined,
+      },
+    ],
   );
 });

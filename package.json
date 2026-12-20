@@ -47,6 +47,7 @@
     "start:managed": "node scripts/start-managed-local.mjs",
     "image:managed": "node scripts/local-image.mjs managed",
     "load:managed": "node scripts/load-managed.mjs",
+    "timing:browser": "node scripts/browser-timing.mjs",
     "bench:tables": "node scripts/table-api-bench.mjs",
     "image:labels": "node scripts/image-labels.mjs",
     "smoke:managed": "node scripts/smoke-managed-image.mjs",

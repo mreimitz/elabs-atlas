@@ -2,6 +2,7 @@
 
 ## 2026-12-20
 
+* **Added from DG-62 (milestones rewritten, supervisor decision 2026-12-20, option A)**: Azure region, tier and sizing measured with the load test on the live installation, together with the ten-session three-person load test against the live installation's sign-in (Production readings section). The release web image signs in only through a real identity provider, so the three-person run on the release image needs the live installation; DG-62 times a local image built from it with one person.
 * **From DG-295 at its retirement**: journey 7 walked with the owner on the real app (DG-295's "Observed" verification) is owner-only and moves here as its own box, next to the live readiness check with a real external demo URL.
 * **Added from DG-617 (retirement)**: the owner confirms that revoking every provisioning token does not switch SCIM off once the identity provider has written; a lead recommendation until then.
 * **Added from DG-621 (retirement)**: the owner confirms the SCIM failed-authentication limit's numbers (20 a sliding minute per peer, 10000 peers remembered per replica), a lead recommendation until then. The proxy caveat is the existing trusted-proxy decision; no second box.

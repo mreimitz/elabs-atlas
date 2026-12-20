@@ -4,6 +4,8 @@
  * verdict over a run's recorded results, plus the small control helpers the script runs its
  * phases with. Unit-tested by scripts/tests/load-managed-checks.test.mjs.
  */
+import { randomBytes } from "node:crypto";
+import { crc32, deflateSync } from "node:zlib";
 
 /**
  * Route labels of the requests a session makes while setting itself up (signing in is not
@@ -329,15 +331,20 @@ export function devLifecycle(line) {
  * server. There is no default: the `pnpm dev` port is the server someone works in, and a run
  * writes into its database. Throws when neither or both are given.
  */
-export function loadTarget({ ephemeral, origin }) {
-  if (ephemeral && origin !== undefined)
+export function loadTarget({ ephemeral, origin, image = false }) {
+  if (ephemeral && image)
     throw new Error(
-      "--ephemeral starts its own server and takes its origin from it: leave out --origin",
+      "--ephemeral and --image each start their own server: choose one",
     );
-  if (!ephemeral && origin === undefined)
+  if ((ephemeral || image) && origin !== undefined)
     throw new Error(
-      "name the server: --ephemeral (a throwaway server of its own) or --origin http://localhost:<port> (a running server whose database the run writes into)",
+      `${image ? "--image" : "--ephemeral"} starts its own server and takes its origin from it: leave out --origin`,
     );
+  if (!ephemeral && !image && origin === undefined)
+    throw new Error(
+      "name the server: --ephemeral (a throwaway server of its own), --image (a throwaway stack on the release-derived local image) or --origin http://localhost:<port> (a running server whose database the run writes into)",
+    );
+  if (image) return { ephemeral: false, image: true, origin: null };
   return ephemeral
     ? { ephemeral: true, origin: null }
     : { ephemeral: false, origin };
@@ -554,4 +561,138 @@ export function summarizeConnections(samples, { intervalMs = null } = {}) {
       Object.entries(byApplication).sort(([a], [b]) => a.localeCompare(b)),
     ),
   };
+}
+
+/**
+ * DG-62 slice 3: a well-formed PNG of about `size` bytes (never less), an 8-bit greyscale image
+ * 1024 pixels wide whose rows are `fill` bytes (random by default, so no two uploads are the
+ * same picture and nothing compresses), stored in one IDAT chunk with real CRCs, as the upload's
+ * validation (server/managed/asset-validation.mjs) checks them.
+ */
+export function pngOfSize(size, fill = randomBytes) {
+  if (!Number.isSafeInteger(size) || size < 1024 || size > 16 * 2 ** 20)
+    throw new RangeError("a picture is 1 KiB to 16 MiB");
+  const width = 1024;
+  const rows = Math.max(1, Math.ceil(size / (width + 1)));
+  const raw = Buffer.alloc(rows * (width + 1));
+  for (let r = 0; r < rows; r++) {
+    // Filter byte 0 (none), then the row's pixels.
+    fill(width).copy(raw, r * (width + 1) + 1);
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(crc32(body));
+    return Buffer.concat([head, body, tail]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(rows, 4);
+  header[8] = 8; // bit depth
+  header[9] = 0; // greyscale
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw, { level: 1 })),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * DG-62 slice 3: proposed floors for picture transfers, per request (one session's upload or
+ * download: its bytes over its own time, the server's validation, storage and read included).
+ * Proposals until the owner names them; the summary says so.
+ */
+export const PICTURE_BUDGETS = Object.freeze({
+  uploadMBps: 1,
+  downloadMBps: 4,
+  status:
+    "proposed (DG-62): per request, at least 1 MB/s up and 4 MB/s down for a picture of --picture-kib, under the run's load, on this machine; each route's p95 also stays under --p95-ms",
+});
+
+/**
+ * Per direction (`upload`, `download`) of `transfers` (`{ direction, bytes, ms }`): count, bytes,
+ * MB/s over the summed request time (1 MB = 10^6 bytes), the median of the per-request rates and
+ * the p95 time. A direction without transfers is `null`.
+ */
+export function summarizePictures(transfers) {
+  const out = {};
+  for (const direction of ["upload", "download"]) {
+    const list = transfers.filter(
+      (t) => t.direction === direction && t.ms > 0 && t.bytes > 0,
+    );
+    if (!list.length) {
+      out[direction] = null;
+      continue;
+    }
+    const bytes = list.reduce((sum, t) => sum + t.bytes, 0);
+    const ms = list.reduce((sum, t) => sum + t.ms, 0);
+    const rates = list.map((t) => t.bytes / 1000 / t.ms);
+    out[direction] = {
+      count: list.length,
+      bytes,
+      mbPerSecond: Math.round((bytes / 1000 / ms) * 100) / 100,
+      medianMBps: Math.round(percentile(rates, 50) * 100) / 100,
+      p95Ms: Math.round(
+        percentile(
+          list.map((t) => t.ms),
+          95,
+        ),
+      ),
+    };
+  }
+  return out;
+}
+
+/** The run's failures from its picture transfers (`summarizePictures`) and read-back mismatches. */
+export function pictureFindings(
+  summary,
+  mismatches = 0,
+  budgets = PICTURE_BUDGETS,
+) {
+  const failures = [];
+  if (!summary.upload) failures.push("no picture was uploaded");
+  else if (summary.upload.mbPerSecond < budgets.uploadMBps)
+    failures.push(
+      `picture uploads: ${summary.upload.mbPerSecond} MB/s is under ${budgets.uploadMBps} MB/s`,
+    );
+  if (!summary.download) failures.push("no picture was read back");
+  else if (summary.download.mbPerSecond < budgets.downloadMBps)
+    failures.push(
+      `picture downloads: ${summary.download.mbPerSecond} MB/s is under ${budgets.downloadMBps} MB/s`,
+    );
+  if (mismatches)
+    failures.push(
+      `${mismatches} picture(s) read back with other bytes than were uploaded`,
+    );
+  return failures;
+}
+
+/**
+ * The server's `request-complete` entries among log lines (one JSON object per line; anything
+ * else is skipped), reduced to the fields `summarizeServerLog` reads.
+ */
+export function requestLogEntries(lines) {
+  const entries = [];
+  for (const line of lines) {
+    if (!line.includes('"request-complete"')) continue;
+    try {
+      const entry = JSON.parse(line.slice(line.indexOf("{")));
+      if (entry?.event === "request-complete")
+        entries.push({
+          event: entry.event,
+          method: entry.method,
+          route: entry.route,
+          status: entry.status,
+          durationMs: entry.durationMs,
+          dbStatements: entry.dbStatements,
+          dbMs: entry.dbMs,
+        });
+    } catch {
+      // Not JSON: a line the load test skips.
+    }
+  }
+  return entries;
 }

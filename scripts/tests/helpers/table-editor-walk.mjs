@@ -37,6 +37,18 @@
  *      matches the server's own dry run for that moment, and Cancel writes nothing
  *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
  *      restore 403
+ *  W21 redo from the keyboard: Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y bring the undone value back; with
+ *      nothing left the page says "Nothing to redo"
+ *  W22 undo never overwrites a newer value: the same cell changed elsewhere (by API, as the same
+ *      person) stays, and the page says it was changed by you elsewhere
+ *  W25 the Hours column's menu offers "Only for us"; choosing it says so in a toast and the
+ *      header shows the eye icon
+ *  W26 the saved head marks Hours (internal: true) and no other column
+ *  W27 the toast's Undo takes the mark off: no icon, the saved head has no mark
+ *  W28 marked again, the menu offers "Show to customers again"
+ *  W29 the reader sees the eye icon on Hours and no column menu
+ *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
+ *      header's mark, rows in descending order); Clear sort takes it off again
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -95,6 +107,16 @@ const WORDS = {
   showChanges: "Show what changes",
   restore: "Restore",
   cancel: "Cancel",
+  nothingToRedo: "Nothing to redo",
+  ownCellElsewhere:
+    "1 cell was changed by you elsewhere since and stays as it is.",
+  columnOptions: (name) => `Column options, ${name}`,
+  onlyForUs: "Only for us",
+  showAgain: "Show to customers again",
+  sortDescending: "Sort descending",
+  clearSort: "Clear sort",
+  undo: "Undo",
+  markedToast: (name) => `${name} is left out of everything made for customers`,
 };
 const TOOLS = [
   WORDS.find,
@@ -515,6 +537,82 @@ export async function tableEditorWalk(
       3,
     );
 
+    // ----- W21: redo from the keyboard, both keys, and nothing left to redo -----
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expectRaw(
+      `W21 ${who}: Ctrl/Cmd+Shift+Z does it again (raw 4242)`,
+      () => hoursOf(hours3),
+      4242,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W21 ${who}: undone again (raw 3)`,
+      () => hoursOf(hours3),
+      3,
+    );
+    await page.keyboard.press("ControlOrMeta+y");
+    await expectRaw(
+      `W21 ${who}: Ctrl/Cmd+Y does it again (raw 4242)`,
+      () => hoursOf(hours3),
+      4242,
+    );
+    await page.keyboard.press("ControlOrMeta+y");
+    await verify(`W21 ${who}: with nothing left it says Nothing to redo`, () =>
+      expect(page.getByText(WORDS.nothingToRedo).first()).toBeVisible(),
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W21 ${who}: back to the start (raw 3)`,
+      () => hoursOf(hours3),
+      3,
+    );
+
+    // ----- W22: an undo meets the same cell changed elsewhere and leaves it -----
+    await cell("walk-3", "hours").click();
+    await page.keyboard.type("4343");
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W22 ${who}: the server holds 4343`,
+      () => hoursOf(hours3),
+      4343,
+    );
+    const typedRow = await rawRow(hours3);
+    const elsewhere = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        { rowId: hours3, version: typedRow.version, cells: { hours: 5151 } },
+      ],
+    });
+    check(
+      `W22 ${who}: the same cell is set to 5151 elsewhere (API)`,
+      elsewhere.status === 200,
+      `${elsewhere.status} ${elsewhere.body?.code ?? ""}`,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W22 ${who}: the undo says the cell was changed by you elsewhere`,
+      () =>
+        expect(page.getByText(WORDS.ownCellElsewhere).first()).toBeVisible(),
+    );
+    await expectRaw(
+      `W22 ${who}: the newer value stays (raw 5151)`,
+      () => hoursOf(hours3),
+      5151,
+    );
+    await verify(`W22 ${who}: the cell shows the newer value`, () =>
+      expect(cell("walk-3", "hours")).toHaveText("5151"),
+    );
+    // Put walk-3 back for the later steps, and read the page again.
+    const after = await rawRow(hours3);
+    const back = await api(admin, "PATCH", rowsPath, {
+      rows: [{ rowId: hours3, version: after.version, cells: { hours: 3 } }],
+    });
+    check(
+      `W22 ${who}: walk-3 is put back to 3 (API)`,
+      back.status === 200,
+      `${back.status} ${back.body?.code ?? ""}`,
+    );
+    await open();
+
     // ----- W3: a choice by typing, then a click selects and Enter opens the picker -----
     // The item's interaction table: "Click a cell: selects it ... Enter opens the editor"; a
     // choice cell's editor is the picker.
@@ -829,8 +927,16 @@ export async function tableEditorWalk(
     await sortMenu.click();
     await sortMenu.click();
     await verify(`W10 ${who}: the arrow on Due says descending`, async () => {
-      await expect(page.getByLabel("descending")).toBeVisible();
+      await expect(
+        page.getByLabel("descending", { exact: true }),
+      ).toBeVisible();
       await expect(sortArrow).toBeVisible();
+      // The header shows the view's sort too (the header sorts the view, DG-585 W30).
+      await expect(
+        page
+          .locator('[data-slot="table-grid"] thead th')
+          .filter({ hasText: /^Due/ }),
+      ).toHaveAttribute("aria-sort", "descending");
     });
     await page.keyboard.press("Escape");
     const raw10 = (await readAll(admin, "&sort=-due"))
@@ -1241,6 +1347,137 @@ export async function tableEditorWalk(
       .click();
     await expect(rowPanel).toBeHidden();
 
+    // ----- W25 to W28: "Only for us" from the column menu, the toast's Undo, the saved head -----
+    const headYaml = async () => {
+      const doc = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+      const rev = await api(
+        admin,
+        "GET",
+        `/api/v1/documents/${tableId}/revisions/${doc.body?.headRevisionId}`,
+      );
+      return String(rev.body?.yaml ?? "");
+    };
+    const hoursHeader = page
+      .locator('[data-slot="table-grid"] thead th')
+      .filter({ hasText: /^Hours/ });
+    const eye = hoursHeader.getByRole("img", {
+      name: WORDS.onlyForUs,
+      exact: true,
+    });
+    const openHoursMenu = async () => {
+      await hoursHeader.hover();
+      await hoursHeader
+        .getByRole("button", {
+          name: WORDS.columnOptions("Hours"),
+          exact: true,
+        })
+        .click();
+    };
+    const markHours = async () => {
+      await openHoursMenu();
+      await page
+        .getByRole("menuitem", { name: WORDS.onlyForUs, exact: true })
+        .click();
+    };
+    const markedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.markedToast("Hours") });
+    await markHours();
+    await verify(
+      `W25 ${who}: "Only for us" on Hours says so in a toast and the header shows the eye icon`,
+      async () => {
+        await expect(markedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(eye).toBeVisible();
+      },
+    );
+    await shot(page, "table-editor-only-for-us");
+    const marked = await headYaml();
+    check(
+      `W26 ${who}: the saved head marks Hours (internal: true) and no other column`,
+      /key: hours[^}\n]*internal: true/.test(marked) &&
+        (marked.match(/internal:/g) ?? []).length === 1,
+      marked
+        .split("\n")
+        .filter((l) => l.includes("internal"))
+        .join(" | "),
+    );
+    await markedToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(`W27 ${who}: the toast's Undo takes the eye icon away`, () =>
+      expect(eye).toHaveCount(0, { timeout: 30000 }),
+    );
+    const unmarked = await headYaml();
+    check(
+      `W27 ${who}: the saved head has no mark after Undo`,
+      !/internal:/.test(unmarked),
+      unmarked
+        .split("\n")
+        .filter((l) => l.includes("internal"))
+        .join(" | "),
+    );
+    await markHours();
+    await expect(eye).toBeVisible({ timeout: 30000 });
+    await openHoursMenu();
+    await verify(
+      `W28 ${who}: marked again, the menu offers "Show to customers again"`,
+      () =>
+        expect(
+          page.getByRole("menuitem", { name: WORDS.showAgain, exact: true }),
+        ).toBeVisible(),
+    );
+    await page.keyboard.press("Escape");
+
+    // ----- W30: the header menu sorts the view, as the tools bar does -----
+    await openHoursMenu();
+    await page
+      .getByRole("menuitem", { name: WORDS.sortDescending, exact: true })
+      .click();
+    await verify(
+      `W30 ${who}: Sort descending from the Hours menu shows the view's sort chip and the header's mark`,
+      async () => {
+        await expect(sortArrow).toBeVisible({ timeout: 30000 });
+        await expect(hoursHeader).toHaveAttribute("aria-sort", "descending");
+      },
+    );
+    await verify(
+      `W30 ${who}: the rows on screen are in descending Hours order`,
+      () =>
+        expect
+          .poll(
+            async () => {
+              const shown = await page.evaluate(() =>
+                [
+                  ...document.querySelectorAll(
+                    '[data-slot="table-grid"] tbody td[data-column="hours"]',
+                  ),
+                ]
+                  .map((td) => td.textContent.replace(/[^0-9.-]/g, ""))
+                  .filter((t) => t !== "")
+                  .map(Number),
+              );
+              return (
+                shown.length > 1 &&
+                shown.every((h, i) => i === 0 || shown[i - 1] >= h)
+              );
+            },
+            { timeout: 30000 },
+          )
+          .toBe(true),
+    );
+    await openHoursMenu();
+    await page
+      .getByRole("menuitem", { name: WORDS.clearSort, exact: true })
+      .click();
+    await verify(
+      `W30 ${who}: Clear sort takes the view's sort off`,
+      async () => {
+        await expect(sortArrow).toHaveCount(0, { timeout: 30000 });
+        await expect(hoursHeader).toHaveAttribute("aria-sort", "none");
+      },
+    );
+
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
@@ -1308,6 +1545,23 @@ export async function tableEditorWalk(
     check(
       `W16 ${readerWho}: the server's rows are unchanged by the refused writes`,
       JSON.stringify(await rawRows()) === JSON.stringify(before),
+    );
+
+    // ----- W29: the reader sees the mark and has no column menu -----
+    const readerHours = reader
+      .locator('[data-slot="table-grid"] thead th')
+      .filter({ hasText: /^Hours/ });
+    await readerHours.hover();
+    await verify(
+      `W29 ${readerWho}: the eye icon shows on Hours and there is no column menu`,
+      async () => {
+        await expect(
+          readerHours.getByRole("img", { name: WORDS.onlyForUs, exact: true }),
+        ).toBeVisible();
+        await expect(
+          reader.locator('[data-slot="data-table-column-menu-trigger"]'),
+        ).toHaveCount(0);
+      },
     );
 
     // ----- W20: the reader opens a row and its changes, with no restore offer -----

@@ -42,6 +42,7 @@ import { useManagedSession } from "../session";
 import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowPanel } from "./table-row-panel";
+import { useInternalToggle } from "./table-column-internal";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
@@ -60,6 +61,7 @@ import {
   storeView,
   toApiFilter,
   type ViewAction,
+  type ViewSort,
   type ViewState,
 } from "./table-view-state";
 
@@ -105,6 +107,8 @@ function TableReady({
   readonly tableId: string;
   readonly canEdit: boolean;
 }) {
+  // DG-585 "Only for us": the column menu's mark, saved as a change of the definition.
+  const toggleInternal = useInternalToggle(tableId, canEdit);
   const [picked, setView] = useState<string | null>(
     definition.views[0]?.id ?? null,
   );
@@ -177,6 +181,11 @@ function TableReady({
         state: reduceView(h.state, action, columns),
       })),
     [columns],
+  );
+  // DG-585: the grid's header sorts the view, as the tools bar's Sort does.
+  const setSort = useCallback(
+    (sort: ViewSort | null) => dispatchLook({ type: "setSort", sort }),
+    [dispatchLook],
   );
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
@@ -399,6 +408,7 @@ function TableReady({
     canEdit,
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
+    me: me?.id ?? null,
   });
   // Everyone a person picker's search finds is named from then on: in cells and as the author of
   // a change in the opened row (the same people route; no other name source).
@@ -481,6 +491,10 @@ function TableReady({
           loadingMore={status === "more"}
           onLoadMore={loadMore}
           onOpenRow={setOpenRow}
+          onToggleInternal={toggleInternal}
+          sort={look.sort}
+          onSort={setSort}
+          unsortable={unsortable}
         />
       </div>
       <TableRowPanel

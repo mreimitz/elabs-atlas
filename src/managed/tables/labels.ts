@@ -26,6 +26,7 @@ export const TABLE_LABELS = Object.freeze({
   undone: "Undone",
   redone: "Done again",
   nothingToUndo: "Nothing to undo",
+  nothingToRedo: "Nothing to redo",
   newRowPlaceholder: "Type here to add a row",
   newRowLabel: "New row",
   rowsTicked: "ticked",
@@ -100,6 +101,26 @@ export const ROW_HEIGHT_CHOICES = Object.freeze([
 export const hiddenChipLabel = (count: number) => `${count} hidden`;
 /** The chip of a grouped table. */
 export const groupChipLabel = (column: string) => `By ${column}`;
+
+/**
+ * "Only for us" (owner decision 29, the prototype's words): the column menu entry, the header's
+ * eye icon and the toast after the change. Such a column is left out of everything made for a
+ * customer.
+ */
+export const INTERNAL_LABELS = Object.freeze({
+  mark: "Only for us",
+  unmark: "Show to customers again",
+  icon: "Only for us",
+  iconTitle: "Only for us: left out of everything made for customers",
+  summary: (column: string) => `${column}: only for us`,
+  summaryOff: (column: string) => `${column}: shown to customers again`,
+  failed: "The column could not be changed.",
+});
+/** The toast after "Only for us" or "Show to customers again". */
+export const internalToast = (column: string, internal: boolean) =>
+  internal
+    ? `${column} is left out of everything made for customers`
+    : `${column} goes to customers again`;
 /** Said under the bar while Find holds text and more pages wait on the server. */
 export const foundInFirstRows = (count: number) =>
   `Found in the first ${count.toLocaleString("en")} rows.`;
@@ -113,6 +134,24 @@ export function conflictMessage(count: number, who: string | null): string {
   return count === 1
     ? `1 cell was changed by ${person} since and stays theirs.`
     : `${count} cells were changed by ${person} since and stay theirs.`;
+}
+
+/** Said when an undo or redo met rows someone else changed since: they stay as they are. */
+export function rowConflictMessage(count: number, who: string | null): string {
+  const person = who ?? "someone else";
+  return count === 1
+    ? `1 row was changed by ${person} since and stays.`
+    : `${count} rows were changed by ${person} since and stay.`;
+}
+
+/**
+ * Said when an undo or redo met the person's own later change made outside this page's history
+ * (a restore in the opened row, another tab): the later change stays.
+ */
+export function ownChangeMessage(count: number, what: "cell" | "row"): string {
+  return count === 1
+    ? `1 ${what} was changed by you elsewhere since and stays as it is.`
+    : `${count} ${what}s were changed by you elsewhere since and stay as they are.`;
 }
 
 /** Said when a change reached a row the person may not change. */

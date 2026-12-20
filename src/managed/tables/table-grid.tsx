@@ -40,6 +40,8 @@ import {
   forbiddenMessage,
   groupHeading,
   noGroupLabel,
+  ownChangeMessage,
+  rowConflictMessage,
   rowsAddedBeforeRefusal,
   tickedLabel,
 } from "./labels";
@@ -52,12 +54,14 @@ import {
 } from "./table-cell-editors";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import { withOpenButton } from "./table-row-panel";
+import { internalMenuItem, withInternalMark } from "./table-column-internal";
 import {
   buildHeadings,
   collapsedFrom,
   expandedRecord,
   groupValue,
   shownColumns,
+  type ViewSort,
 } from "./table-view-state";
 import {
   createRows,
@@ -67,6 +71,7 @@ import {
   refuseOffline,
   searchTablePeople,
   tableTransport,
+  type ConflictRow,
   type TableColumn,
   type TablePerson,
   type TableRow,
@@ -114,6 +119,8 @@ export interface TableEditingOptions {
   readonly transport?: TableTransport;
   /** Says a subject id as a name; absent or null reads "someone else". */
   readonly nameOf?: (actor: string) => string | null;
+  /** The signed-in person's subject id: their own change made elsewhere is said as theirs. */
+  readonly me?: string | null;
   readonly notify?: (message: string, undo?: () => void) => void;
 }
 
@@ -137,6 +144,7 @@ export function outcomeMessages(
   gesture: BatchKind,
   nameOf: (actor: string) => string | null = () => null,
   extra: { readonly cells: number; readonly marked: number } | null = null,
+  me: string | null = null,
 ): string[] {
   const said: string[] = [];
   const type = new Map(columns.map((c) => [c.key, c]));
@@ -154,7 +162,11 @@ export function outcomeMessages(
   for (const c of outcome.conflicts)
     byAuthor.set(c.author, (byAuthor.get(c.author) ?? 0) + 1);
   for (const [author, count] of byAuthor)
-    said.push(conflictMessage(count, author === null ? null : nameOf(author)));
+    said.push(
+      author !== null && author === me
+        ? ownChangeMessage(count, "cell")
+        : conflictMessage(count, author === null ? null : nameOf(author)),
+    );
   if (outcome.forbidden.length > 0)
     said.push(forbiddenMessage(outcome.forbidden.length));
   if (outcome.gone.length > 0) said.push(TABLE_LABELS.rowGone);
@@ -195,9 +207,14 @@ export function useTableEditing(options: TableEditingOptions) {
   const transport = options.transport ?? tableTransport();
   const notify = options.notify ?? defaultNotify;
   const nameOf = options.nameOf ?? (() => null);
+  const me = options.me ?? null;
   const rowsRef = useRef(options.rows);
   rowsRef.current = options.rows;
   const stack = useRef(createUndoStack());
+  // The version each row had right after this page last wrote it. Undo and redo write under it,
+  // never under a later read: a colleague's change since then is a clash the server refuses, even
+  // when a re-read already shows it, and a row that is not loaded now is still found.
+  const written = useRef(new Map<string, number>());
   const gesture = useRef<BatchKind>("edit");
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   // Edits typed offline: shown, marked as not saved, sent when the browser is back or with the
@@ -241,9 +258,12 @@ export function useTableEditing(options: TableEditingOptions) {
   const sending = useRef(false);
   const sendHeldRef = useRef<() => Promise<void>>(async () => {});
 
-  /** Writes edits, shows them at once, settles on the answer, and returns what landed. */
+  /**
+   * Writes edits, shows them at once, settles on the answer, and returns what landed. `undoing`
+   * writes under the versions this page last wrote (an undo or redo), not under what is loaded.
+   */
   const perform = useCallback(
-    async (edits: readonly CellEdit[], kind: BatchKind) => {
+    async (edits: readonly CellEdit[], kind: BatchKind, undoing = false) => {
       if (edits.length === 0) return null;
       update(showEdits(rowsRef.current, edits, columnList));
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -260,10 +280,15 @@ export function useTableEditing(options: TableEditingOptions) {
         const index = new Map(rowsRef.current.map((r) => [r.id, r]));
         return writeEdits({
           edits,
-          rowOf: (id) => index.get(id),
+          rowOf: (id) => {
+            const version = undoing ? written.current.get(id) : undefined;
+            return version === undefined ? index.get(id) : { version };
+          },
           send: (rows) => patchRows(tableId, rows, transport),
         });
       });
+      for (const [id, version] of outcome.versions)
+        written.current.set(id, version);
       if (
         isTableApiError(outcome.error) &&
         outcome.error.code === "network" &&
@@ -310,6 +335,8 @@ export function useTableEditing(options: TableEditingOptions) {
         columnList,
         "edit",
         nameOf,
+        null,
+        me,
       ))
         notify(m);
     } catch (error) {
@@ -333,7 +360,10 @@ export function useTableEditing(options: TableEditingOptions) {
   }, []);
   const redo = useCallback(async () => {
     const entry = stack.current.takeRedo();
-    if (!entry) return;
+    if (!entry) {
+      (optionsRef.current.notify ?? defaultNotify)(TABLE_LABELS.nothingToRedo);
+      return;
+    }
     await reverseRef.current(entry, "redo");
   }, []);
 
@@ -352,22 +382,67 @@ export function useTableEditing(options: TableEditingOptions) {
   }> {
     if (entry.kind === "rows") {
       if (direction === "undo") {
+        // Each row goes under the version this page last wrote: a row someone changed since
+        // stays (the server refuses the whole delete and names it), and the rest go once more.
+        const versionOf = (id: string) =>
+          written.current.get(id) ??
+          rowsRef.current.find((r) => r.id === id)?.version;
+        let ids = entry.rows.map((r) => r.rowId);
+        const stayed: ConflictRow[] = [];
         try {
-          await queue.current.run(() =>
-            deleteRows(
-              tableId,
-              entry.rows.map((r) => ({ rowId: r.rowId })),
-              transport,
-            ),
-          );
+          await queue.current.run(async () => {
+            for (let tries = 0; ids.length > 0; tries++) {
+              try {
+                await deleteRows(
+                  tableId,
+                  ids.map((rowId) => {
+                    const version = versionOf(rowId);
+                    return version === undefined
+                      ? { rowId }
+                      : { rowId, version };
+                  }),
+                  transport,
+                );
+                return;
+              } catch (error) {
+                const clashed =
+                  isTableApiError(error) && error.code === "cell-changed"
+                    ? error.rows.filter((r) => r.found)
+                    : [];
+                if (tries > 0 || clashed.length === 0) throw error;
+                const out = new Set(clashed.map((r) => r.id));
+                stayed.push(...clashed);
+                ids = ids.filter((id) => !out.has(id));
+              }
+            }
+          });
         } catch (error) {
           notify(managedErrorMessage(error));
           return { kept: null, held: true, said: [], failed: true };
         }
-        const gone = new Set(entry.rows.map((r) => r.rowId));
-        update(rowsRef.current.filter((r) => !gone.has(r.id)));
-        optionsRef.current.onRowCount?.(-entry.rows.length);
-        return { kept: entry, held: false, said: [] };
+        const gone = new Set(ids);
+        for (const id of gone) written.current.delete(id);
+        if (gone.size > 0) {
+          update(rowsRef.current.filter((r) => !gone.has(r.id)));
+          optionsRef.current.onRowCount?.(-gone.size);
+        }
+        const byAuthor = new Map<string | null, number>();
+        for (const r of stayed)
+          byAuthor.set(r.updatedBy, (byAuthor.get(r.updatedBy) ?? 0) + 1);
+        const said = [...byAuthor].map(([author, count]) =>
+          author !== null && author === me
+            ? ownChangeMessage(count, "row")
+            : rowConflictMessage(
+                count,
+                author === null ? null : nameOf(author),
+              ),
+        );
+        const left = entry.rows.filter((r) => gone.has(r.rowId));
+        return {
+          kept: left.length > 0 ? { kind: "rows", rows: left } : null,
+          held: false,
+          said,
+        };
       }
       const made = await makeRows(entry.rows.map((r) => r.cells));
       return {
@@ -381,13 +456,20 @@ export function useTableEditing(options: TableEditingOptions) {
         said: [],
       };
     }
-    const result = await perform(reverseEdits(entry), "edit");
+    const result = await perform(reverseEdits(entry), "edit", true);
     // Offline: the typed value stays; keep the entry where it was.
     if (!result) return { kept: null, held: true, said: [], failed: true };
     return {
       kept: entryOf(result.outcome.applied),
       held: false,
-      said: outcomeMessages(result.outcome, columnList, "edit", nameOf),
+      said: outcomeMessages(
+        result.outcome,
+        columnList,
+        "edit",
+        nameOf,
+        null,
+        me,
+      ),
     };
   }
 
@@ -497,6 +579,7 @@ export function useTableEditing(options: TableEditingOptions) {
           kind,
           nameOf,
           extra,
+          me,
         );
         said.forEach((message, i) =>
           notify(
@@ -615,6 +698,7 @@ export function useTableEditing(options: TableEditingOptions) {
             .filter(([, value]) => value !== null),
         ),
       }));
+      for (const row of rows) written.current.set(row.id, row.version);
       if (rows.length > 0) {
         update([...rowsRef.current, ...rows]);
         optionsRef.current.onRowCount?.(rows.length);
@@ -696,6 +780,8 @@ export function useTableEditing(options: TableEditingOptions) {
           columnList,
           "edit",
           nameOf,
+          null,
+          me,
         ))
           notify(m);
       });
@@ -718,6 +804,8 @@ export function useTableEditing(options: TableEditingOptions) {
       searchTablePeople(tableId, q, { signal, transport }),
   };
 }
+
+const NO_KEYS: readonly string[] = Object.freeze([]);
 
 export interface TableGridProps {
   readonly columns: readonly TableColumn[];
@@ -743,6 +831,20 @@ export interface TableGridProps {
   readonly onPersonPicked?: (person: TablePerson) => void;
   /** Opens a row (Space on it, or the open icon in its first cell); readers too. */
   readonly onOpenRow?: (rowId: string) => void;
+  /**
+   * DG-585 "Only for us": marks a column (or takes the mark off) from its header menu. Given only
+   * to someone who may change the table; without it the header has no menu.
+   */
+  readonly onToggleInternal?: (column: TableColumn, internal: boolean) => void;
+  /**
+   * DG-585: the view's sort, which the server applies to the whole table. With `onSort` the
+   * header (a click, or its menu) sets that sort, as the tools bar does, instead of sorting only
+   * the rows loaded so far; a column in `unsortable` (a formula column of a table too large to
+   * sort) cannot be sorted there, and its menu says why.
+   */
+  readonly sort?: ViewSort | null;
+  readonly onSort?: (sort: ViewSort | null) => void;
+  readonly unsortable?: readonly string[];
 }
 
 /**
@@ -871,6 +973,10 @@ export function TableGrid({
   personName,
   onPersonPicked,
   onOpenRow,
+  onToggleInternal,
+  sort = null,
+  onSort,
+  unsortable = NO_KEYS,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -904,7 +1010,25 @@ export function TableGrid({
         () => (gesture.current === "paste" ? "pasted" : "typed"),
         personName,
       ).map((def, at, all) => {
-        const shown = withGroupHeading(def, group, headings);
+        // The header menu carries only "Only for us" next to sorting: hiding, pinning and grouping
+        // stay with the tools bar, which keeps the person's look.
+        const plain = withInternalMark(
+          {
+            ...def,
+            ...(onToggleInternal
+              ? {
+                  enableHiding: false,
+                  enablePinning: false,
+                  enableGrouping: false,
+                }
+              : {}),
+            ...(def.id !== undefined && unsortable.includes(def.id)
+              ? { enableSorting: false }
+              : {}),
+          },
+          columns,
+        );
+        const shown = withGroupHeading(plain, group, headings);
         // The open icon goes into the first column after the tick boxes.
         const first = all.findIndex((d) => d.id !== "select");
         return onOpenRow && at === first
@@ -921,8 +1045,54 @@ export function TableGrid({
       gesture,
       personName,
       onOpenRow,
+      onToggleInternal,
+      unsortable,
     ],
   );
+  const columnMenuItems = useMemo(
+    () =>
+      onToggleInternal
+        ? (column: { id: string }) => {
+            const found = columns.find((c) => c.key === column.id);
+            if (!found) return [];
+            const item = internalMenuItem(found, onToggleInternal);
+            // A column the server cannot sort here says so where sorting would be.
+            return unsortable.includes(found.key)
+              ? [
+                  {
+                    id: "cannot-sort",
+                    label: TABLE_LABELS.cannotSort,
+                    disabled: true,
+                    onSelect: () => {},
+                  },
+                  item,
+                ]
+              : [item];
+          }
+        : undefined,
+    [columns, onToggleInternal, unsortable],
+  );
+  const sorting = useMemo(
+    () => (sort ? [{ id: sort.key, desc: sort.desc }] : []),
+    [sort],
+  );
+  const sortProps = onSort
+    ? {
+        sorting,
+        manualSorting: true,
+        onSortingChange: (
+          next:
+            | readonly { id: string; desc: boolean }[]
+            | ((
+                old: { id: string; desc: boolean }[],
+              ) => readonly { id: string; desc: boolean }[]),
+        ) => {
+          const [first] =
+            typeof next === "function" ? next([...sorting]) : next;
+          onSort(first ? { key: first.id, desc: first.desc } : null);
+        },
+      }
+    : {};
 
   // The picker of a choice or person cell; only someone who may change rows ever opens it.
   const [picker, setPicker] = useState<PickerAt | null>(null);
@@ -1103,7 +1273,9 @@ export function TableGrid({
         enablePagination={false}
         enableFilterUI={false}
         showFilterChips={false}
-        enableColumnMenu={false}
+        {...sortProps}
+        enableColumnMenu={columnMenuItems !== undefined}
+        {...(columnMenuItems ? { columnMenuItems } : {})}
         enableColumnReorder={false}
         enableContextMenu={false}
         enableFind={false}

@@ -278,6 +278,8 @@ export type ViewAction =
   | { type: "cycleSort"; key: string }
   | { type: "turnSort" }
   | { type: "clearSort" }
+  /** DG-585: the header (a click or its menu) sets the sort as the tools bar does. */
+  | { type: "setSort"; sort: ViewSort | null }
   | { type: "setGroup"; key: string | null }
   | { type: "setHidden"; key: string; hidden: boolean }
   | { type: "setRowHeight"; height: number }
@@ -335,6 +337,8 @@ export function reduceView(
         : state;
     case "clearSort":
       return { ...state, sort: null };
+    case "setSort":
+      return { ...state, sort: action.sort };
     case "setGroup":
       return { ...state, group: action.key };
     case "setHidden": {

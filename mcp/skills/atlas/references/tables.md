@@ -93,6 +93,11 @@ overwrite someone else's change without saying so.
   list. Then send that `basedOn` back with the restore; `cell-changed` means the table changed in
   between, nothing was saved: run `dryRun` again.
 - A restore writes new changes in your name (`via: "mcp"`); earlier changes stay as they were.
+- Undo your own change, as the browser's Undo does: find it in `history` (your name, newest
+  first), then `restore` `scope: "cell"` (`rowId`, `key`) or `scope: "row"` with `seq` set to the
+  change before it, `dryRun` first. If someone changed the cell since, say so and leave it: it is
+  theirs now. A row you just added is undone by `write` `delete` with its `expectedVersion`; a row
+  you deleted comes back with `deleted`, then `restore` `scope: "row"`.
 - A Reader sees the history but may not restore, not even with `dryRun` (`forbidden`). Under
   `own: true` a person restores only the rows they added and never the whole table.
 - Older than 90 days, or a row that did not exist then: `conflict`. A future moment or a change
@@ -157,53 +162,58 @@ exists; after the permanent purge they stay text.
   does not help: write fewer or smaller rows, or delete rows first.
 - Not yet: link, lookup and rollup columns and publishing a table.
 
-## Formula columns
+## Views and columns
 
-The formula language (functions, empty cells, errors, dates) is in
-[formulas.md](formulas.md). In a table:
+`table` verb `define` changes the definition: at most 20 `changes`, applied in order, saved as a
+new revision exactly as `diagram_write` saves the table (the same right; `expectedRevisionId` and
+`etag` from `describe`; a table changed since is `conflict` or `precondition-failed`: read again).
+A table in Public needs `editLive: true`, only after the person confirmed.
 
-- `table` verb `define` adds a column (`{op: "addColumn", column: {key, label, type, unit?,
-options?, about?, formula?}, after?}`; `after` is the key of the column it goes right after,
-  else it goes last) or changes one (`{op: "setColumn", key, set: {...}}`; `null`
-  clears label, unit, options or about), at most 20 `changes` in order. A `setColumn` with a
-  `type` other than `formula` drops the column's formula, turning a formula column back into a
-  plain one. Write a formula with labels (`{Amount} * 1.2`); it is stored with keys, so
-  renaming a column changes no formula.
-- Always run `define` with `dryRun: true` first. It saves nothing and answers `diagnostics`
-  (`code`, `message`, `from` and `to` in the stored formula, `fix`) and `sample`, the new
-  values of one row (`sample: <rowId>`, default the first row). A formula reading a table the
-  person cannot open shows `hidden-source`, never a value.
-- A formula that uses itself (`circle`) or `RUNNING`, `PREVIOUS` or `FIRSTVALUE`
-  (`order-function`: table rows have no fixed order) is refused with `validation-failed` and its
-  diagnostics; nothing is saved.
-- `define` saves a new revision exactly as `diagram_write` does: the same right, and
-  `expectedRevisionId` and `etag` from `describe` (a table changed since is `conflict` or
-  `precondition-failed`: read again). A table in Public needs `editLive: true`, only after the
-  person confirmed.
-- Columns: `{op: "removeColumn", key}` takes a column out (its cells stay kept; the key never
-  comes back); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`;
-  `set: {internal: true}` marks it "Only for us", left out of everything made for a customer
-  (`internal: false` clears it).
+- Always run `define` with `dryRun: true` first. It saves nothing and answers the new
+  `definition` (columns and views), `changed`, `changedViews` and `stops`.
+- Columns: `{op: "addColumn", column: {key, label, type, unit?, options?, about?, formula?},
+  after?}` (`after`: the key of the column it goes right after, else last);
+  `{op: "setColumn", key, set: {...}}` (`null` clears label, unit, options or about);
+  `{op: "removeColumn", key}` (its cells stay kept; the key never comes back, so give a new
+  column a new key); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`.
+- `options` in `set` replaces the whole list. To add one choice, as the browser's "Add" in a
+  choice cell does, send every current option plus the new one, in the person's order.
+- "Only for us": `set: {internal: true}` leaves the column out of everything made for a
+  customer; `internal: false` shows it to customers again.
 - Removing a column, or changing its `type`, answers `stops`: each formula column that reads it,
   each view that filters, sorts or groups by it, each colour rule on it. Show them to the person
   before saving; to keep them working, hide the column instead. Removing drops it from views'
   filters, sort and hidden lists, from a grid view's group, and drops the colour rules on it; a
   formula or a board still using it is refused.
 - Views: `{op: "addView", view: {id, name, kind: "grid" | "board", filters?, sort?, group?,
-hidden?}}`, `{op: "setView", id, set: {...}}` (`null` clears filters, sort, group or hidden)
-  and `{op: "removeView", id}`. A board groups by a choice, person or link column; a table keeps
-  at least one view.
-- A new view is everyone's from the start: add one with filters, sort, group or hidden columns
-  only once the person agreed.
-- A saved view is everyone's: changing its filters, sort, group or hidden columns (and
-  `hideColumn`) needs `forEveryone: true`, sent only once the person agreed. For the person's
-  own look, give `filter`, `sort`, `group` or `hidden` to `read` (or `filter` and `groupBy` to
-  `query`) for the call. The person's own look stays kept in their browser; Atlas stores no
-  personal view for an assistant.
-- `dryRun` answers the new `definition` (columns and views), `changed`, `changedViews` and
-  `stops`; nothing is saved.
+  hidden?}}`, `{op: "setView", id, set: {...}}` (rename with `set: {name}`; `null` clears
+  filters, sort, group or hidden) and `{op: "removeView", id}`. A board groups by a choice,
+  person or link column; a table keeps at least one view.
+- Every saved view is everyone's, a new one from the start. Add one with filters, sort, group or
+  hidden columns, or change those of a view (and `hideColumn`) with `forEveryone: true`, only
+  once the person agreed.
+- The person's own look is not stored over MCP: give `filter`, `sort`, `group` or `hidden` to
+  `read` (or `filter` and `groupBy` to `query`) for the call. "Save for everyone" in the browser
+  is `setView` with the same values and `forEveryone: true`.
 - Not offered: colour rules (they come with conditional colours; use `diagram_write` meanwhile)
   and the browser-only settings column width, row height (density) and scrolling.
+
+## Formula columns
+
+The formula language (functions, empty cells, errors, dates) is in
+[formulas.md](formulas.md). The operations are those of "Views and columns" above. In a table:
+
+- A formula column is `addColumn` with `type: "formula"` and `formula`. A `setColumn` with a
+  `type` other than `formula` drops the column's formula, turning a formula column back into a
+  plain one. Write a formula with labels (`{Amount} * 1.2`); it is stored with keys, so
+  renaming a column changes no formula.
+- `define` with `dryRun: true` also answers `diagnostics` (`code`, `message`, `from` and `to` in
+  the stored formula, `fix`) and `sample`, the new values of one row (`sample: <rowId>`, default
+  the first row). A formula reading a table the person cannot open shows `hidden-source`, never
+  a value.
+- A formula that uses itself (`circle`) or `RUNNING`, `PREVIOUS` or `FIRSTVALUE`
+  (`order-function`: table rows have no fixed order) is refused with `validation-failed` and its
+  diagnostics; nothing is saved.
 - `describe` shows each formula column's `formula` with labels and its `kind` (number, text,
   date, boolean or list). `read`'s first page (no `cursor`) names `unsortableColumns`; a later
   page leaves it out.

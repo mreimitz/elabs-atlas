@@ -77,7 +77,13 @@ import {
   DOCUMENT_TYPE_STEPS,
   SLIDE_STEPS,
   SLIDE_WEIGHT,
+  coloursPart,
 } from "./design-system-colours-type.mjs";
+import { parse as parseYaml } from "yaml";
+import {
+  designLayer,
+  mergeThemeLayers,
+} from "../../src/spec/theme-resolution.mjs";
 
 /**
  * The import formats; `pptx` and `pdf` read through deliverable D2's extractors; `tokens-json`
@@ -113,6 +119,68 @@ const withoutControls = (value) =>
     .join("");
 const list = (value) => (Array.isArray(value) ? value : []);
 const clip = (value, max) => [...value].slice(0, max).join("");
+const hex = (value) => {
+  const match =
+    typeof value === "string"
+      ? /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim())
+      : null;
+  if (!match) return null;
+  const digits = match[1].toLowerCase();
+  return `#${digits.length === 3 ? [...digits].map((d) => d + d).join("") : digits}`;
+};
+
+/**
+ * DG-609 (owner decision 2026-12-20): the colours the start's theme `text` draws, by role, as the
+ * DESIGN.md export writes them (`coloursPart` rows: `{ light, dark }`, each "#rrggbb" or null for
+ * a colour that is no plain hex), so a colour the file gives that the start already draws is left
+ * as written: an export followed by an import changes nothing, while a file that sets a new
+ * accent still moves what follows it (a role that follows the accent, extension-defaults.mjs
+ * `ROLE_FOLLOWS`). Null when the start extends another theme, whose colours this pure module does
+ * not have: every colour given is then written, as before.
+ */
+function startColours(text, extendsTheme) {
+  if (extendsTheme) return null;
+  let manifest;
+  try {
+    manifest = parseYaml(text);
+  } catch {
+    return null;
+  }
+  const effective = mergeThemeLayers([
+    { origin: "theme:start", layer: designLayer("theme", manifest) },
+  ]);
+  const colours = new Map();
+  for (const family of coloursPart({ effective }).families)
+    for (const group of family.groups)
+      for (const row of group.rows)
+        colours.set(row.role, {
+          light: hex(row.light?.hex),
+          dark: hex(row.dark?.hex),
+        });
+  return colours;
+}
+
+/** The checked colour `edits` less what `start` (`startColours`) already draws. */
+function changedColours(edits, start) {
+  if (!start) return edits;
+  const out = [];
+  for (const edit of edits) {
+    const was = start.get(edit.role);
+    const now = hex(edit.value);
+    const same = (scheme) => now !== null && was?.[scheme] === now;
+    if (edit.scheme !== "both") {
+      if (!same(edit.scheme)) out.push(edit);
+      continue;
+    }
+    const light = same("light"),
+      dark = same("dark");
+    if (light && dark) continue;
+    if (light) out.push({ ...edit, scheme: "dark" });
+    else if (dark) out.push({ ...edit, scheme: "light" });
+    else out.push(edit);
+  }
+  return out;
+}
 const oneLine = (value) =>
   typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
 
@@ -136,9 +204,12 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
   const texts = new Map(start.members.map((m) => [m.kind, m.text]));
   let theme = texts.get("theme");
   let story = texts.get("story-template");
+  const drawn = startColours(theme, extendsTheme);
 
-  // Colours: each role checked on its own, so one unknown role leaves the others.
+  // Colours: each role checked on its own, so one unknown role leaves the others. A role whose
+  // colours the start already draws counts as brought in and writes nothing (`changedColours`).
   const edits = [];
+  const roles = new Set();
   for (const row of list(data.colours)) {
     const role = typeof row?.role === "string" ? row.role : "";
     const given = Object.fromEntries(
@@ -159,16 +230,19 @@ export function importedPackageTexts({ name, label, extendsTheme, imported }) {
       );
       continue;
     }
-    edits.push(...checked.edits);
+    roles.add(role);
+    edits.push(...changedColours(checked.edits, drawn));
   }
+  brought.colours = roles.size;
   if (edits.length) {
     const applied = applyColours(theme, edits);
-    if (applied.ok) {
-      theme = applied.text;
-      brought.colours = new Set(edits.map((e) => e.role)).size;
-    } else
-      for (const role of new Set(edits.map((e) => e.role)))
+    if (applied.ok) theme = applied.text;
+    else {
+      const refused = new Set(edits.map((e) => e.role));
+      brought.colours = roles.size - refused.size;
+      for (const role of refused)
         skip("colours", role, "The theme text could not take this colour.");
+    }
   }
 
   // Families: headings into fonts.display, text into fonts.body.

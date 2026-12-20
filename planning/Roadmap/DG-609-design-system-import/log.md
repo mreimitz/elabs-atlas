@@ -1,5 +1,9 @@
 # Start a design system from DESIGN.md, PowerPoint or PDF Update Log
 
+## 2026-12-20 — Decision (owner, colours equal to the start)
+
+- Owner decision 2026-12-20: colours in an imported file that already equal the starting design are left as written, so an export followed by an import changes nothing; a file that sets a new accent still moves the highlight with it. The round-trip database case now also expects the new system's slide steps as started: the built-in base has no story design, so its file names no slide step, while every new design system starts with one (DG-548).
+
 ## 2026-12-20
 
 * **Progress**: started stacked on DG-608 (wp/DG-608 fad1a8ae0, which holds DG-607 and DG-611), orchestrator's go of 2026-12-20; owner decision 2026-12-06 allows stacked dependents. Contract numbers are placeholders (tool contract 5.999.0, API contract 1.999.0); real numbers are set at landing.

@@ -18,6 +18,7 @@ import { createContentServices } from "../../server/managed/content-services.mjs
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { IMPORT_EXTRACTORS } from "../../server/managed/design-import.mjs";
 import { parseDesignMd } from "../../server/managed/design-md.mjs";
+import { SLIDE_STEPS } from "../../server/managed/design-system-colours-type.mjs";
 import { packageChecks } from "../../server/managed/design-packages.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
@@ -1544,7 +1545,19 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.deepEqual(families(now), families(was));
       const scale = (data) =>
         data.scale.map(({ label, size, unit }) => ({ label, size, unit }));
-      assert.deepEqual(scale(now), scale(was));
+      // The built-in base has no story design, so its file names no slide step; every new
+      // design system starts with one (DG-548), whose slide steps then come out as started.
+      const named = new Set(scale(was).map((s) => s.label));
+      assert.deepEqual(
+        scale(now).filter((s) => named.has(s.label)),
+        scale(was),
+      );
+      assert.deepEqual(
+        scale(now)
+          .filter((s) => !named.has(s.label))
+          .map((s) => s.label),
+        SLIDE_STEPS.map(([, label]) => label),
+      );
     },
   );
 

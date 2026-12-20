@@ -26,3 +26,11 @@
 ## 2026-12-20 — Known gap (orchestrator's call)
 
 - The import file stays at most 5 MiB decoded, carried as base64 in a JSON body (the 8 MiB JSON route bound). Larger decks need streaming uploads, which is a later item.
+
+## 2026-12-20 — Decision (builder, D1 continued)
+
+- MCP `design` verb `import` takes `newPackage {name, label}` (the draft verb's own argument), `folderId`, `basedOn`, `designMd` (the DESIGN.md text) and `file {format: pptx | pdf, data}`, not the route's flat `format`, `name`, `label` and `text`: those names are already the design tool's arguments with other schemas (preview's `format`, artwork-add's `name`, write's `text`), and one tool cannot hold one name twice. The tool builds the route's body from them.
+- A file past its bound answers `request-too-large` (413), not `payload-too-large`: the platform's other 413s (the app's body limit, template imports) and the MCP code set use that code, so HTTP and MCP answer the same known code. Supersedes the 413 code in the decisions above.
+- The import's picture store is a service option (`storeImportedPictures`, empty by default): deliverable D2's seam, and what lets a test prove a refused import stores nothing.
+- `import` is not a long call yet and uses the generic retry key, as `draft` does; the lead decides `longCall` when the PDF reader (convert service) is wired.
+- A personal API key's confirm is refused as not-found, as a key's other person-only requests are (Home, design transfers): `forbidden` has no route mapping and would have answered 503. The MCP hint and the contract text say the checks come on the read without part.

@@ -869,6 +869,9 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/admin/users/{subjectId}/suspension",
     "POST /api/v1/copies",
     "POST /api/v1/design-drafts",
+    // DG-609: a person confirms an import's "check this" marks; an import.
+    "POST /api/v1/design-drafts/{documentId}/checks/confirm",
+    "POST /api/v1/design-systems/imports",
     "POST /api/v1/design-systems/{systemId}/publish",
     "POST /api/v1/documents",
     "POST /api/v1/documents/{documentId}/access/email",
@@ -4027,6 +4030,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-567 (contract 1.120.0): a stale whiteboard proposal is combined in the browser only;
       // MCP keeps refusing it and names the combine (owner decision 2026-12-04, DG-533 K10).
       "whiteboard-combine": "2026-12-04",
+      // DG-609 (contract 1.999.0, placeholder): only a person confirms an imported design
+      // system's "check this" marks, on its page (owner decision 2026-12-05).
+      "design-checks-confirm": "2026-12-05",
     },
   );
   // DG-567: both combine operations are in the exclusion.
@@ -4216,6 +4222,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "clearFolderDesignSystem",
         // DG-608: impact with documentId.
         "getDesignDraftImpact",
+        // DG-609: verb import.
+        "importDesignSystem",
       ],
     ],
     [
@@ -4249,6 +4257,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "clearFolderDesignSystem",
         // DG-608: impact with documentId.
         "getDesignDraftImpact",
+        // DG-609: verb import.
+        "importDesignSystem",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.

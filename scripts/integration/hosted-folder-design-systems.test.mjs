@@ -12,6 +12,12 @@ import {
   resolvePublications,
 } from "../../server/managed/design-resolution.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
+import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
+import { createContentServices } from "../../server/managed/content-services.mjs";
+import { IMPORT_EXTRACTORS } from "../../server/managed/design-import.mjs";
+import { parseDesignMd } from "../../server/managed/design-md.mjs";
+import { packageChecks } from "../../server/managed/design-packages.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
 
@@ -1449,6 +1455,172 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal(nadiaHttp.status, 200, nadiaHttp.body);
       assert.equal(nadiaHttp.json.own.trashed, true);
       assert.equal(nadiaHttp.json.own.packageId, null);
+    },
+  );
+
+  // DG-609: a design system started from a file, its "check this" marks and their confirm.
+  const IMPORTS = "/api/v1/design-systems/imports";
+  const importedText = async (documentId) =>
+    d.revisionText((await w.record(documentId)).headRevisionId);
+  // The deck reader of deliverable D2 is not there yet: a stand-in that marks two values, over
+  // the real import service with spies for the reader and the picture store.
+  const asked = [];
+  const marking = createContentServices({
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+    contentCompatibility: createContentCompatibility(),
+    catalogCompatibility: createCatalogCompatibility(),
+    importExtractors: {
+      ...IMPORT_EXTRACTORS,
+      pptx: async () => {
+        asked.push("extract");
+        return {
+          data: { colours: [{ role: "accent", light: "#123456" }] },
+          checks: [
+            { part: "colours", key: "accent", from: "slide 1" },
+            { part: "type", key: "body", from: "slide 2" },
+          ],
+        };
+      },
+    },
+    storeImportedPictures: async ({ pictures }) => {
+      asked.push("pictures");
+      return pictures.length ? assert.fail("no pictures were read") : [];
+    },
+  });
+  const importDeck = (who, name, folderId) =>
+    marking.importDesignSystem({
+      actor: who.actor,
+      input: { format: "pptx", name, label: name, folderId, file: "AAAA" },
+      requestId: randomUUID(),
+    });
+
+  await t.test(
+    "DG-609 a DESIGN.md import into a folder keeps colours, type and scale",
+    async () => {
+      const exported = await w.get(
+        w.author,
+        "/api/v1/design-systems/base/export?format=design-md",
+      );
+      assert.equal(exported.status, 200, exported.body);
+      const response = await w.post(w.author, IMPORTS, {
+        format: "design-md",
+        name: "echo",
+        label: "Echo",
+        folderId: w.brand.id,
+        text: exported.body,
+      });
+      assert.equal(response.status, 201, response.body);
+      const documentId = response.json.system.documentId;
+      assert.equal((await w.record(documentId)).folderId, w.brand.id);
+      assert.equal(response.json.report.checks, 0);
+      assert.deepEqual(packageChecks(await importedText(documentId)), []);
+      // No mark, so it publishes; its DESIGN.md then reads as the file it came from.
+      await publishIn(
+        w.author,
+        documentId,
+        (await w.record(documentId)).headRevisionId,
+      );
+      const again = await w.get(
+        w.author,
+        `/api/v1/design-systems/${documentId}/export?format=design-md`,
+      );
+      assert.equal(again.status, 200, again.body);
+      const [was, now] = [
+        parseDesignMd(exported.body),
+        parseDesignMd(again.body),
+      ];
+      const colours = (data) =>
+        data.colours.map(({ role, light, dark }) => ({ role, light, dark }));
+      assert.deepEqual(colours(now), colours(was));
+      const families = (data) =>
+        data.type.map(({ use, family }) => ({ use, family }));
+      assert.deepEqual(families(now), families(was));
+      const scale = (data) =>
+        data.scale.map(({ label, size, unit }) => ({ label, size, unit }));
+      assert.deepEqual(scale(now), scale(was));
+    },
+  );
+
+  await t.test(
+    "DG-609 open marks block publishing until a person confirms them; a save keeps them",
+    async () => {
+      const started = await importDeck(w.author, "marked", w.brand.id);
+      const documentId = started.value.system.documentId;
+      assert.equal(started.value.report.checks, 2);
+      assert.deepEqual(asked, ["extract", "pictures"]);
+      assert.equal(
+        (await w.record(documentId)).folderId,
+        w.brand.id,
+        "made in the folder",
+      );
+      assert.equal(packageChecks(await importedText(documentId)).length, 2);
+      // Publishing with an open mark is refused by rule, and nothing is published.
+      await assert.rejects(
+        publishIn(
+          w.author,
+          documentId,
+          (await w.record(documentId)).headRevisionId,
+        ),
+        (error) => {
+          assert.equal(error?.code, "conflict", String(error));
+          assert.equal(error.rule, "import-unconfirmed");
+          return true;
+        },
+      );
+      assert.equal((await w.record(documentId)).publicationId, null);
+      // A save that drops a mark is refused; the head keeps both.
+      const dropped = YAML.parseDocument(await importedText(documentId));
+      dropped.deleteIn(["checks", 0]);
+      await assert.rejects(
+        d.saveDraft(w.author, documentId, dropped.toString()),
+        (error) => {
+          assert.equal(error?.code, "invalid-input", String(error));
+          assert.equal(error.rule, "import-checks-confirm-only");
+          return true;
+        },
+      );
+      assert.equal(packageChecks(await importedText(documentId)).length, 2);
+      // Confirming one mark removes that one only, audited with it.
+      const confirmPath = `/api/v1/design-drafts/${documentId}/checks/confirm`;
+      const one = await w.post(w.author, confirmPath, {
+        keys: [{ part: "colours", key: "accent" }],
+      });
+      assert.equal(one.status, 200, one.body);
+      assert.deepEqual(packageChecks(await importedText(documentId)), [
+        { part: "type", key: "body", from: "slide 2" },
+      ]);
+      const rows = (await audits("design.checks.confirm")).filter(
+        (row) => row.resourceId === documentId,
+      );
+      assert.equal(rows.length, 1);
+      // Someone who may not edit it is not-found; the mark stays.
+      const hidden = await w.post(nick, confirmPath, { keys: "all" });
+      assert.equal(hidden.status, 404, hidden.body);
+      assert.equal(packageChecks(await importedText(documentId)).length, 1);
+      // Confirm the rest; now it publishes.
+      const rest = await w.post(w.author, confirmPath, { keys: "all" });
+      assert.equal(rest.status, 200, rest.body);
+      assert.deepEqual(packageChecks(await importedText(documentId)), []);
+      const published = await publishIn(
+        w.author,
+        documentId,
+        (await w.record(documentId)).headRevisionId,
+      );
+      assert.equal(published.value.documentId, documentId);
+    },
+  );
+
+  await t.test(
+    "DG-609 an import into a folder the person may not use reads and stores nothing",
+    async () => {
+      asked.length = 0;
+      const before = await inFolder(w.brand.id);
+      await refused(importDeck(nick, "refused", w.brand.id), "not-found");
+      assert.deepEqual(asked, [], "no reader and no picture store was asked");
+      assert.deepEqual(await inFolder(w.brand.id), before);
     },
   );
 });

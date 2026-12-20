@@ -22,7 +22,12 @@ import { groupOf } from "../../server/managed/mcp/groups.mjs";
 import { GUIDE_TOPICS } from "../../server/managed/mcp/guide.mjs";
 import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
-import { copyError } from "../../server/managed/routes/copies.mjs";
+import { extractorRefusal } from "../../server/managed/design-import.mjs";
+import { toolFailure } from "../../server/managed/mcp/errors.mjs";
+import {
+  copyError,
+  designImportError,
+} from "../../server/managed/routes/copies.mjs";
 import {
   approvalError,
   domainError,
@@ -227,6 +232,20 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         value: { documentId: DRAFT, kind: "theme" },
         etag: ETAG,
       })),
+      // DG-609: a design system started from a file, with its import report.
+      importDesignSystem: record("importDesignSystem", () => ({
+        value: {
+          system: { documentId: DRAFT, kind: "design-package" },
+          report: {
+            brought: { colours: 2 },
+            notImported: [],
+            notImportedOmitted: 0,
+            problems: [],
+            checks: 0,
+          },
+        },
+        etag: ETAG,
+      })),
     },
     design: {
       impact: record("impact", ({ proposalId }) => ({
@@ -401,6 +420,7 @@ test("design follows the facade convention in group documents", async () => {
   assert.deepEqual(Object.keys(tool.facade.verbs), [
     "area",
     "draft",
+    "import",
     "read",
     "write",
     "impact",
@@ -430,6 +450,7 @@ test("design follows the facade convention in group documents", async () => {
   for (const verb of [
     "area",
     "draft",
+    "import",
     "write",
     "artwork-add",
     "artwork-replace",
@@ -441,6 +462,7 @@ test("design follows the facade convention in group documents", async () => {
     assert.equal(tool.writeFor({ verb }), true, verb);
   assert.equal(tool.costFor({ verb: "area" }), 2);
   assert.equal(tool.costFor({ verb: "draft" }), 3);
+  assert.equal(tool.costFor({ verb: "import" }), 4);
   assert.equal(tool.costFor({ verb: "artwork-add" }), 4);
   assert.equal(tool.costFor({ verb: "artwork-retire" }), 2);
   assert.equal(tool.costFor({ verb: "read" }), 2);
@@ -1131,12 +1153,135 @@ test("DG-552: without the preview services, preview and samples are unavailable"
     await assert.rejects(run(bare, args), { code: "unavailable" });
 });
 
+// DG-609: a design system's package text with two open "check this" marks.
+const MARKED_PACKAGE = `package: harbour
+label: Harbour
+version: 1.0.0
+theme: harbour
+checks:
+  - part: colours
+    key: slide.title
+    from: slide 1
+  - part: type
+    key: body
+    from: slide 2
+`;
+
+test("import calls the import service with the file as the route takes it", async () => {
+  const { tool, calls } = await facadeOf();
+  const imported = await run(tool, {
+    verb: "import",
+    newPackage: { name: "harbour", label: "Harbour" },
+    designMd: "# Harbour\n",
+  });
+  await run(tool, {
+    verb: "import",
+    newPackage: { name: "harbour", label: "Harbour" },
+    folderId: DRAFT,
+    basedOn: "base",
+    file: { format: "pptx", data: PNG_BASE64 },
+  });
+  assert.deepEqual(names(calls), ["importDesignSystem", "importDesignSystem"]);
+  assert.deepEqual(calls[0][1], {
+    actor: ACTOR,
+    input: {
+      format: "design-md",
+      name: "harbour",
+      label: "Harbour",
+      text: "# Harbour\n",
+    },
+    requestId: "req-1",
+  });
+  assert.deepEqual(calls[1][1].input, {
+    format: "pptx",
+    name: "harbour",
+    label: "Harbour",
+    folderId: DRAFT,
+    basedOn: "base",
+    file: PNG_BASE64,
+  });
+  assert.deepEqual(imported.system, {
+    documentId: DRAFT,
+    kind: "design-package",
+  });
+  assert.equal(imported.report.brought.colours, 2);
+});
+
+test("import refuses both or neither file, and basedOn alone, before the service", async () => {
+  const { tool, calls } = await facadeOf();
+  const newPackage = { name: "harbour", label: "Harbour" };
+  for (const args of [
+    { newPackage },
+    {
+      newPackage,
+      designMd: "# Harbour\n",
+      file: { format: "pdf", data: PNG_BASE64 },
+    },
+    { newPackage, designMd: "# Harbour\n", basedOn: "base" },
+  ])
+    await assert.rejects(run(tool, { verb: "import", ...args }), {
+      name: "ToolArgumentError",
+    });
+  assert.equal(calls.length, 0, "nothing reached the import service");
+});
+
+test("an import file past its bound is request-too-large over MCP, never internal", async () => {
+  const tooLarge = extractorRefusal({ status: 413 });
+  const { tool } = await facadeOf({
+    answers: { importDesignSystem: tooLarge },
+  });
+  const error = await run(tool, {
+    verb: "import",
+    newPackage: { name: "harbour", label: "Harbour" },
+    file: { format: "pptx", data: PNG_BASE64 },
+  }).then(
+    () => assert.fail("the import was refused"),
+    (failure) => failure,
+  );
+  const failure = toolFailure(error, tool.mapErrorFor({ verb: "import" }));
+  assert.equal(failure.status, 413);
+  assert.equal(failure.code, "request-too-large");
+  assert.ok(TOOL_ERROR_CODES.includes(failure.code), failure.code);
+  assert.ok(
+    tool.facade.verbs.import.errors.includes("request-too-large"),
+    "the verb lists the code",
+  );
+});
+
+test("read without part of a design system answers its open checks", async () => {
+  const pkg = {
+    id: DRAFT,
+    kind: "design-package",
+    visibility: "private",
+    ownerId: PERSON,
+    headRevisionId: HEAD,
+    publicationId: null,
+  };
+  const { tool } = await facadeOf({
+    text: MARKED_PACKAGE,
+    answers: { getDocument: { value: pkg, etag: ETAG } },
+  });
+  const read = await run(tool, { verb: "read", documentId: DRAFT });
+  assert.equal(read.kind, "design-package");
+  assert.deepEqual(read.checks, [
+    { part: "colours", key: "slide.title", from: "slide 1" },
+    { part: "type", key: "body", from: "slide 2" },
+  ]);
+  // A theme's read has no checks.
+  const { tool: themes } = await facadeOf();
+  const theme = await run(themes, { verb: "read", documentId: DRAFT });
+  assert.equal(theme.kind, "theme");
+  assert.equal("checks" in theme, false);
+});
+
 test("failures map through the routes' own mappers", async () => {
   const { uploadError } = await artworkRoutes();
   const { tool } = await facadeOf();
   assert.equal(tool.mapErrorFor({ verb: "area" }), domainError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-list" }), domainError);
   assert.equal(tool.mapErrorFor({ verb: "draft" }), copyError);
+  // DG-609: the import route's mapper, which answers a file's own refusal.
+  assert.equal(tool.mapErrorFor({ verb: "import" }), designImportError);
   assert.equal(tool.mapErrorFor({ verb: "impact" }), templateError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-add" }), uploadError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-replace" }), uploadError);
@@ -1287,6 +1432,8 @@ test("the contract lists the facade with its operations, actions and version", (
     "clearFolderDesignSystem",
     // DG-608: impact with documentId.
     "getDesignDraftImpact",
+    // DG-609: verb import.
+    "importDesignSystem",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",

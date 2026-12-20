@@ -3097,8 +3097,10 @@ export function createContentServices(config) {
     );
     commandAudit(actor, CHECKS_CONFIRM_ACTION, requestId);
     // Confirming an imported value is a person's act (owner decision 2026-12-05): never a key's.
+    // Refused as not-found, as a key's other person-only requests are (home-access.mjs,
+    // design-transfer-services.mjs); `forbidden` has no route mapping and would answer 503.
     if (actor?.credential === API_KEY_CREDENTIAL)
-      throw new StoreError("forbidden");
+      throw new StoreError("not-found");
     return c.store.transaction(async (tx) => {
       const state = await c.authenticate(tx, actor),
         h = await head(tx, actor, state, documentId);

@@ -294,7 +294,12 @@ test("mounted read routes serve only policy-authorized PostgreSQL data", async (
       // List and single read share one projection: the folder aggregate
       // version, never the global policy epoch.
       const single = await get(`/api/v1/folders/${shared.id}`, author);
-      assert.deepEqual(all.json.items[0], single.json);
+      // DG-611-c: a folder list item also carries its nearest design system, which the contract
+      // keeps off the single read (Folder.design: "absent on other responses").
+      const { design, ...listed } = all.json.items[0];
+      assert.equal(design, null);
+      assert.equal(Object.hasOwn(single.json, "design"), false);
+      assert.deepEqual(listed, single.json);
       assert.equal(single.json.policyRevision, String(shared.version));
     },
   );

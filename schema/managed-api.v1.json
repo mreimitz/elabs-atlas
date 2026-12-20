@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.122.0",
+    "version": "1.123.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -53351,7 +53351,7 @@
       },
       "DesignSystem": {
         "type": "object",
-        "description": "DG-603: one design system's overview: the summary plus members, colours, type, logos, contrast per mode, health and usage.",
+        "description": "DG-603: one design system's overview: the summary plus members, colours, type, logos, contrast per mode, health and usage. DG-604: colours and type are the Colours and Type parts; contrast holds the same measures as colours (one source).",
         "properties": {
           "id": {
             "anyOf": [
@@ -53658,67 +53658,686 @@
             }
           },
           "colours": {
-            "type": "array",
-            "maxItems": 500,
-            "items": {
-              "type": "object",
-              "properties": {
-                "role": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                },
-                "group": {
-                  "enum": ["surfaces", "text", "accents", "status", "other"]
-                },
-                "label": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                },
-                "light": {
-                  "type": "string",
-                  "maxLength": 200
-                },
-                "dark": {
-                  "type": "string",
-                  "maxLength": 200
+            "type": "object",
+            "description": "DG-604: the Colours part: roles by family and group with light and dark values, each role's contrast against the ground it is drawn on, used-by counts per kind, the contrast-pairs matrix (light and dark measures; the page shows light) and what differs from the base system (null for base itself).",
+            "properties": {
+              "families": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "enum": [
+                        "brand",
+                        "slide",
+                        "document",
+                        "diagram",
+                        "illustration"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "groups": {
+                      "type": "array",
+                      "maxItems": 5,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "enum": [
+                              "surfaces",
+                              "text",
+                              "accents",
+                              "status",
+                              "other"
+                            ]
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 64
+                          },
+                          "rows": {
+                            "type": "array",
+                            "maxItems": 500,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "role": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                },
+                                "purpose": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 256
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "light": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 2000
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "hex": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$",
+                                          "maxLength": 7
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "oklch": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["value", "hex", "oklch"],
+                                  "additionalProperties": false
+                                },
+                                "dark": {
+                                  "type": "object",
+                                  "properties": {
+                                    "value": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 2000
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "hex": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "pattern": "^#[0-9a-f]{6}$",
+                                          "maxLength": 7
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "oklch": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["value", "hex", "oklch"],
+                                  "additionalProperties": false
+                                },
+                                "drawnOn": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 128
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "contrast": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "on": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 128
+                                        },
+                                        "kind": {
+                                          "enum": ["text", "large", "graphic"]
+                                        },
+                                        "threshold": {
+                                          "type": "number",
+                                          "minimum": 0
+                                        },
+                                        "light": {
+                                          "type": "object",
+                                          "properties": {
+                                            "ratio": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number",
+                                                  "minimum": 0
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "passes": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "boolean"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": ["ratio", "passes"],
+                                          "additionalProperties": false
+                                        },
+                                        "dark": {
+                                          "type": "object",
+                                          "properties": {
+                                            "ratio": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "number",
+                                                  "minimum": 0
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "passes": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "boolean"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": ["ratio", "passes"],
+                                          "additionalProperties": false
+                                        },
+                                        "level": {
+                                          "anyOf": [
+                                            {
+                                              "enum": ["AAA", "AA", "graphics"]
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "on",
+                                        "kind",
+                                        "threshold",
+                                        "light",
+                                        "dark",
+                                        "level"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "usedBy": {
+                                  "type": "object",
+                                  "properties": {
+                                    "count": {
+                                      "type": "integer",
+                                      "minimum": 0
+                                    },
+                                    "everywhere": {
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": ["count", "everywhere"],
+                                  "additionalProperties": false
+                                },
+                                "differs": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "role",
+                                "label",
+                                "purpose",
+                                "light",
+                                "dark",
+                                "drawnOn",
+                                "contrast",
+                                "usedBy",
+                                "differs"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": ["id", "label", "rows"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["id", "label", "count", "groups"],
+                  "additionalProperties": false
                 }
               },
-              "required": ["role", "group", "label", "light", "dark"],
-              "additionalProperties": false
-            }
-          },
-          "type": {
-            "type": "array",
-            "maxItems": 3,
-            "items": {
-              "type": "object",
-              "properties": {
-                "role": {
-                  "enum": ["heading", "body", "mono"]
-                },
-                "family": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 256
-                },
-                "weights": {
-                  "type": "array",
-                  "maxItems": 20,
-                  "items": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000
+              "pairs": {
+                "type": "object",
+                "properties": {
+                  "inks": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "kind": {
+                          "enum": ["text", "large", "graphic"]
+                        }
+                      },
+                      "required": ["role", "label", "kind"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "grounds": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      },
+                      "required": ["role", "label"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "cells": {
+                    "type": "array",
+                    "maxItems": 200,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "ink": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "ground": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "light": {
+                          "type": "object",
+                          "properties": {
+                            "ratio": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "passes": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["ratio", "passes"],
+                          "additionalProperties": false
+                        },
+                        "dark": {
+                          "type": "object",
+                          "properties": {
+                            "ratio": {
+                              "anyOf": [
+                                {
+                                  "type": "number",
+                                  "minimum": 0
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "passes": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["ratio", "passes"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["ink", "ground", "light", "dark"],
+                      "additionalProperties": false
+                    }
                   }
                 },
-                "embedded": {
-                  "type": "boolean"
+                "required": ["inks", "grounds", "cells"],
+                "additionalProperties": false
+              },
+              "base": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "const": "base"
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000
+                      },
+                      "changed": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "total": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "unchanged": {
+                        "type": "array",
+                        "maxItems": 500,
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "changed",
+                      "total",
+                      "unchanged"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["families", "pairs", "base"],
+            "additionalProperties": false
+          },
+          "type": {
+            "type": "object",
+            "description": "DG-604: the Type part: heading and text families with weights, licence, source and font downloads, and the type scale for slides (from the system's first story design), documents and diagrams.",
+            "properties": {
+              "families": {
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "enum": ["heading", "body"]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "family": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "weights": {
+                      "type": "array",
+                      "maxItems": 40,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weight": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 32
+                          },
+                          "style": {
+                            "enum": ["normal", "italic"]
+                          }
+                        },
+                        "required": ["weight", "name", "style"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "embedded": {
+                      "type": "boolean"
+                    },
+                    "system": {
+                      "type": "boolean"
+                    },
+                    "licence": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "downloads": {
+                      "type": "array",
+                      "maxItems": 40,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weight": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000
+                          },
+                          "style": {
+                            "enum": ["normal", "italic"]
+                          },
+                          "url": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "pattern": "^/api/v1/theme-fonts\\?font=sha256:[0-9a-f]{64}$"
+                          }
+                        },
+                        "required": ["weight", "style", "url"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "label",
+                    "family",
+                    "weights",
+                    "embedded",
+                    "system",
+                    "licence",
+                    "source",
+                    "downloads"
+                  ],
+                  "additionalProperties": false
                 }
               },
-              "required": ["role", "family", "weights", "embedded"],
-              "additionalProperties": false
-            }
+              "surfaces": {
+                "type": "array",
+                "maxItems": 3,
+                "items": {
+                  "enum": ["slides", "documents", "diagrams"]
+                }
+              },
+              "scale": {
+                "type": "array",
+                "maxItems": 40,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "surface": {
+                      "enum": ["slides", "documents", "diagrams"]
+                    },
+                    "size": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 1000
+                    },
+                    "leading": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 2000
+                    },
+                    "unit": {
+                      "enum": ["px", "pt"]
+                    },
+                    "weight": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1000
+                    },
+                    "family": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 256
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "surface",
+                    "size",
+                    "leading",
+                    "unit",
+                    "weight",
+                    "family"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["families", "surfaces", "scale"],
+            "additionalProperties": false
           },
           "logos": {
             "type": "array",
@@ -62296,7 +62915,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.27.0"
+      "version": "5.28.0"
     },
     "limits": {
       "bodyBytes": 4259840,

@@ -3,7 +3,16 @@
  * unit tests and the prototype harness. Generic names only: the "Corporate" official default
  * system (16 colours, 2 fonts, one failing contrast pair, 2 owners) and the built-in base.
  */
-import type { DesignSystem, DesignSystemList } from "../managed/guards";
+import type {
+  DesignSystem,
+  DesignSystemColourGroup,
+  DesignSystemList,
+} from "../managed/guards";
+import type {
+  ColourRow,
+  ColoursPart,
+  TypePart,
+} from "./system-colours-type-model";
 
 export const FIXTURE_CORPORATE_ID = "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a";
 const ANNA = {
@@ -15,7 +24,16 @@ const LUCA = {
   displayName: "Luca Brunner",
 };
 
-const COLOURS: DesignSystem["colours"] = [
+/** One flat colour of the fixture; `coloursOf` shapes them as the server's Colours part. */
+interface FlatColour {
+  role: string;
+  group: DesignSystemColourGroup;
+  label: string;
+  light: string;
+  dark: string;
+}
+
+const FLAT_COLOURS: FlatColour[] = [
   {
     role: "brand.surface-dark",
     group: "surfaces",
@@ -130,6 +148,162 @@ const COLOURS: DesignSystem["colours"] = [
   },
 ];
 
+const FAMILY_LABELS = [
+  ["brand", "All"],
+  ["slide", "Slides"],
+  ["document", "Docs"],
+  ["diagram", "Diagrams"],
+  ["illustration", "Illustrations"],
+] as const;
+const GROUP_LABELS: [DesignSystemColourGroup, string][] = [
+  ["surfaces", "Surfaces"],
+  ["text", "Text"],
+  ["accents", "Accents"],
+  ["status", "Status"],
+  ["other", "Other"],
+];
+/** The fixture's measured pairs, as the server's Colours part words them. */
+const FIXTURE_CONTRAST: Record<string, ColourRow["contrast"]> = {
+  "brand.ink": {
+    on: "brand.surface",
+    kind: "text",
+    threshold: 4.5,
+    light: { ratio: 9.8, passes: true },
+    dark: { ratio: 12.1, passes: true },
+    level: "AAA",
+  },
+  "diagram.hero": {
+    on: "diagram.ground",
+    kind: "graphic",
+    threshold: 3,
+    light: { ratio: 2.8, passes: false },
+    dark: { ratio: 4.2, passes: true },
+    level: null,
+  },
+};
+
+/** DG-604: flat fixture colours as the Colours part `design-system-colours-type.mjs` answers. */
+function coloursOf(flat: FlatColour[], base: ColoursPart["base"]): ColoursPart {
+  const rowOf = (c: FlatColour): ColourRow => ({
+    role: c.role,
+    label: c.label,
+    purpose: null,
+    light: { value: c.light, hex: c.light, oklch: null },
+    dark: { value: c.dark, hex: c.dark, oklch: null },
+    drawnOn: FIXTURE_CONTRAST[c.role]?.on ?? null,
+    contrast: FIXTURE_CONTRAST[c.role] ?? null,
+    usedBy: { count: 0, everywhere: c.role === "brand.surface" },
+    differs: base !== null && c.group === "accents",
+  });
+  const families = FAMILY_LABELS.map(([id, label]) => {
+    const own = flat.filter((c) => c.role.startsWith(`${id}.`));
+    return {
+      id,
+      label,
+      count: own.length,
+      groups: GROUP_LABELS.map(([group, groupLabel]) => ({
+        id: group,
+        label: groupLabel,
+        rows: own.filter((c) => c.group === group).map(rowOf),
+      })).filter((g) => g.rows.length > 0),
+    };
+  }).filter((f) => f.count > 0);
+  const ground = (role: string, label: string) => ({ role, label });
+  return {
+    families,
+    pairs: {
+      inks: [{ role: "brand.ink", label: "Ink", kind: "text" }],
+      grounds: [
+        ground("brand.surface", "Surface"),
+        ground("brand.surface-dark", "Dark"),
+      ],
+      cells: [
+        {
+          ink: "brand.ink",
+          ground: "brand.surface",
+          light: { ratio: 9.8, passes: true },
+          dark: { ratio: 12.1, passes: true },
+        },
+        {
+          ink: "brand.ink",
+          ground: "brand.surface-dark",
+          light: { ratio: 1.2, passes: false },
+          dark: { ratio: 1.1, passes: false },
+        },
+      ],
+    },
+    base,
+  };
+}
+
+const COLOURS = coloursOf(FLAT_COLOURS, {
+  id: "base",
+  label: "Base",
+  changed: 4,
+  total: 11,
+  unchanged: ["Surface", "Ink"],
+});
+
+const TYPE: TypePart = {
+  families: [
+    {
+      role: "heading",
+      label: "Headings",
+      family: "Source Sans 3",
+      weights: [{ weight: 600, name: "SemiBold", style: "normal" }],
+      embedded: true,
+      system: false,
+      licence: "SIL Open Font License 1.1",
+      source: null,
+      downloads: [],
+    },
+    {
+      role: "body",
+      label: "Text",
+      family: "Source Sans 3",
+      weights: [{ weight: 400, name: "Regular", style: "normal" }],
+      embedded: true,
+      system: false,
+      licence: "SIL Open Font License 1.1",
+      source: null,
+      downloads: [],
+    },
+  ],
+  surfaces: ["slides", "documents", "diagrams"],
+  scale: [
+    {
+      id: "slide-title",
+      label: "Slide title",
+      surface: "slides",
+      size: 44,
+      leading: 51,
+      unit: "px",
+      weight: 600,
+      family: "Source Sans 3",
+    },
+    {
+      id: "document-body",
+      label: "Body",
+      surface: "documents",
+      size: 10,
+      leading: 14,
+      unit: "pt",
+      weight: 400,
+      family: "Source Sans 3",
+    },
+    {
+      id: "diagram-label",
+      label: "Diagram label",
+      surface: "diagrams",
+      size: 13,
+      leading: 18,
+      unit: "px",
+      weight: 500,
+      family: "Source Sans 3",
+    },
+  ],
+};
+
 export const FIXTURE_CORPORATE: DesignSystem = {
   id: FIXTURE_CORPORATE_ID,
   name: "corporate",
@@ -182,15 +356,7 @@ export const FIXTURE_CORPORATE: DesignSystem = {
     },
   ],
   colours: COLOURS,
-  type: [
-    {
-      role: "heading",
-      family: "Source Sans 3",
-      weights: [600],
-      embedded: true,
-    },
-    { role: "body", family: "Source Sans 3", weights: [400], embedded: true },
-  ],
+  type: TYPE,
   logos: [
     {
       id: "logo-light",
@@ -290,8 +456,16 @@ export const FIXTURE_BASE: DesignSystem = {
     counts: { colours: 5, fonts: 1, artwork: 0 },
   },
   members: [],
-  colours: [],
-  type: [],
+  colours: {
+    families: [],
+    pairs: { inks: [], grounds: [], cells: [] },
+    base: null,
+  },
+  type: {
+    families: [],
+    surfaces: ["slides", "documents", "diagrams"],
+    scale: [],
+  },
   logos: [],
   contrast: [],
   health: [],

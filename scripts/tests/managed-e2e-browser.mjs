@@ -109808,6 +109808,15 @@ function walkSteps(origin) {
 }
 
 /**
+ * DG-604: a package's Colours page keeps "New theme" and "New draft" in its bar's More menu.
+ * Opens that menu where the page has one (a reader's page has none).
+ */
+async function openColoursMore(page) {
+  const more = page.locator("[data-colours-more]");
+  if ((await more.count()) > 0) await more.click();
+}
+
+/**
  * DG-326: a theme's next version, from "New draft" to what a following story and document show.
  *
  * The walk seeds a theme with a story design, a document design, a story, a document, a diagram
@@ -109979,7 +109988,7 @@ async function designReviewWalk(
   };
   const newDrafts = (page) =>
     page.locator(
-      "[data-design-area] main [data-create-draft], [data-slot=page-toolbar-actions] [data-create-draft]",
+      "[data-design-area] main [data-create-draft], [data-slot=page-toolbar-actions] [data-create-draft], [role=menuitem][data-create-draft]",
     );
 
   /**
@@ -109994,6 +110003,7 @@ async function designReviewWalk(
     design = title,
   ) => {
     await openSection(page, section, design, expectation);
+    await openColoursMore(page);
     await newDrafts(page).first().click();
     const dialog = page.locator('[data-dialog="new-draft"]');
     const picker = dialog.locator('[data-slot="new-draft-design"]');
@@ -110759,16 +110769,19 @@ async function designReviewWalk(
     // New draft: where each person may draft, and nowhere else.
     for (const section of ["themes", "stories", "documents"]) {
       await openSection(admin, section, DESIGN_SUBJECT[section], "package");
+      await openColoursMore(admin);
       check(
         `${who}: the administrator sees New draft in ${section}`,
         (await newDrafts(admin).count()) > 0,
       );
       await openSection(reader, section, DESIGN_SUBJECT[section], "package");
+      await openColoursMore(reader);
       check(
         `${who}: ${readerName} sees no New draft in ${section}`,
         (await newDrafts(reader).count()) === 0,
       );
       await openSection(owner, section, DESIGN_SUBJECT[section], "package");
+      await openColoursMore(owner);
       const seen = await newDrafts(owner).count();
       check(
         `${who}: ${ownerName} sees New draft in ${section} only if it is Document designs`,
@@ -112206,7 +112219,12 @@ const SYSTEM_PAGE = {
  * page's cards must be exactly that kind's members by name, no more and no fewer). Last, its
  * overview heading must hold the package's label and exactly `Design system · <version>`.
  */
-async function systemShows(page, origin, name, { version, designs, members }) {
+async function systemShows(
+  page,
+  origin,
+  name,
+  { version, designs, members, edits = true },
+) {
   await page.goto(`${origin}/#m/design`, { waitUntil: "domcontentloaded" });
   const pack = await page.evaluate(async (wanted) => {
     const response = await fetch("/api/v1/design-area?limit=50", {
@@ -112225,17 +112243,39 @@ async function systemShows(page, origin, name, { version, designs, members }) {
   for (const [kind, listPage] of Object.entries(SYSTEM_PAGE)) {
     await page.goto(`${origin}/#m/design/${pack.documentId}/${listPage}`);
     await expect(shown(listPage)).toBeVisible({ timeout: 30000 });
-    const cards = [
-      ...new Set(
-        await page
-          .locator("[data-open]")
-          .evaluateAll((all) => all.map((card) => card.dataset.open)),
-      ),
-    ].sort();
+    // DG-604: the Colours page lists no theme cards; its Edit opens the package's theme, once
+    // the area's read has named it. The theme it opens stands where the card stood.
+    if (listPage === "colours")
+      await page
+        .locator("[data-design-hosted][data-design-ready]")
+        .waitFor({ timeout: 30000 });
+    // A reader may change nothing, so the Colours page shows a reader its colours and no Edit:
+    // the package's theme does not stand there for a reader, and no Edit may appear.
+    if (listPage === "colours" && !edits) {
+      await expect(page.locator('[data-surface="system-colours"]')).toBeVisible(
+        { timeout: 30000 },
+      );
+      await expect(page.locator("[data-colours-edit]")).toHaveCount(0);
+    }
+    const cards =
+      listPage === "colours"
+        ? await page
+            .locator("[data-colours-edit]")
+            .evaluateAll((all) =>
+              all.map((edit) => `theme-${edit.dataset.coloursEdit}`),
+            )
+        : [
+            ...new Set(
+              await page
+                .locator("[data-open]")
+                .evaluateAll((all) => all.map((card) => card.dataset.open)),
+            ),
+          ].sort();
     if (members)
       expect(cards).toEqual(
         pack.members
           .filter((member) => member.kind === kind)
+          .filter((member) => edits || SYSTEM_PAGE[member.kind] !== "colours")
           .map((member) => `${SYSTEM_CARD[member.kind]}-${member.name}`)
           .sort(),
       );
@@ -113344,10 +113384,10 @@ async function themeEditorWalk(
 
     // 1. New theme: the dialog, the derived id, the draft's page in Personal.
     await designSection(admin, origin, "themes", "corporate", "package");
-    await admin.locator('[data-open^="theme-"]').first().waitFor({
-      timeout: 30000,
-    });
-    const newTheme = admin.getByRole("button", {
+    // DG-604: the package's theme opens from the Colours page's Edit, not a card.
+    await admin.locator("[data-colours-edit]").waitFor({ timeout: 30000 });
+    await openColoursMore(admin);
+    const newTheme = admin.getByRole("menuitem", {
       name: "New theme",
       exact: true,
     });
@@ -113588,7 +113628,10 @@ async function themeEditorWalk(
     await shot(admin, "theme-editor-approved-in-themes");
 
     // 6. New draft of a packaged theme opens its package draft; Edit there the theme's editor.
-    await admin.getByRole("button", { name: "New draft", exact: true }).click();
+    await openColoursMore(admin);
+    await admin
+      .getByRole("menuitem", { name: "New draft", exact: true })
+      .click();
     const newDraft = admin.getByRole("dialog", {
       name: "New theme draft",
       exact: true,
@@ -113629,14 +113672,16 @@ async function themeEditorWalk(
 
     // 7. A reader who may not start themes sees no New theme.
     await designSection(reader, origin, "themes", "corporate", "package");
-    await reader.locator('[data-open^="theme-"]').first().waitFor({
-      timeout: 30000,
-    });
+    // DG-604: the Colours page lists no theme cards; a reader has no Edit, so wait for the page.
+    await reader
+      .locator('[data-surface="system-colours"]')
+      .waitFor({ timeout: 30000 });
     check(
       `${who}: ${readerName}, who may change no Design section, sees no New theme`,
-      (await reader
-        .getByRole("button", { name: "New theme", exact: true })
-        .count()) === 0,
+      (await reader.locator("[data-colours-more]").count()) === 0 &&
+        (await reader
+          .getByRole("menuitem", { name: "New theme", exact: true })
+          .count()) === 0,
     );
   } finally {
     const removed = await deleteDocuments(admin, made);
@@ -113858,7 +113903,10 @@ async function designStartsWalk(
 
     // S1. An empty theme package.
     await designSection(admin, origin, "themes", "corporate", "package");
-    await admin.getByRole("button", { name: "New theme", exact: true }).click();
+    await openColoursMore(admin);
+    await admin
+      .getByRole("menuitem", { name: "New theme", exact: true })
+      .click();
     const newTheme = dialogNamed("New theme");
     await expect(newTheme).toBeVisible({ timeout: 15000 });
     await verify(
@@ -114107,7 +114155,10 @@ async function designStartsWalk(
     };
     const before = await publications();
     await designSection(admin, origin, "themes", "corporate", "package");
-    await admin.getByRole("button", { name: "New draft", exact: true }).click();
+    await openColoursMore(admin);
+    await admin
+      .getByRole("menuitem", { name: "New draft", exact: true })
+      .click();
     const newDraft = dialogNamed("New theme draft");
     await expect(newDraft).toBeVisible({ timeout: 15000 });
     await newDraft
@@ -115691,11 +115742,15 @@ async function designAreaWalk(
       .locator("[data-design-hosted]")
       .waitFor({ state: "detached", timeout: 15_000 });
   };
-  const createActions = (page) =>
-    page
+  // DG-604: the Colours page's New theme and New draft are menu items of its open More menu.
+  const createActions = async (page) =>
+    (await page
       .locator("[data-design-area] main, [data-slot=page-toolbar-actions]")
       .getByRole("button", { name: CREATE })
-      .count();
+      .count()) +
+    (await page.getByRole("menuitem", { name: CREATE }).count()) +
+    // A visible More trigger of the Colours page is a create action: its items exist only open.
+    (await page.locator("[data-colours-more]").count());
   const hosted = (page) =>
     page.locator("[data-design-hosted]").getAttribute("data-design-changes");
 
@@ -115740,15 +115795,17 @@ async function designAreaWalk(
   );
   await ready(admin);
   // DG-326: creating a draft has landed, so the administrator sees New draft here.
+  await openColoursMore(admin);
   check(
     "designAreaWalk: the administrator sees New draft",
-    (await createActions(admin)) > 0,
+    (await admin.getByRole("menuitem", { name: CREATE }).count()) > 0,
   );
+  await admin.keyboard.press("Escape");
   // DG-547 (DG-603): a theme package is a design system. Its overview header names it with its
   // version, and its colours, slides and documents pages list its designs, each exactly its
   // members of that kind (they were a group on the Themes list).
   const packages = designArea?.packages ?? [];
-  const packageGroups = (page, name) =>
+  const packageGroups = (page, name, { edits = true } = {}) =>
     verify(
       `designAreaWalk: ${name} sees every theme package as a design system, its version and its designs on its pages`,
       async () => {
@@ -115756,14 +115813,143 @@ async function designAreaWalk(
         for (const pack of packages)
           await systemShows(page, origin, pack.name, {
             version: pack.version,
-            designs: pack.members.length,
+            designs: edits
+              ? pack.members.length
+              : pack.members.filter(
+                  (member) => SYSTEM_PAGE[member.kind] !== "colours",
+                ).length,
             members: true,
+            edits,
           });
       },
       JSON.stringify(packages.map((pack) => `${pack.name} ${pack.version}`)),
     );
   await packageGroups(admin, "the administrator");
   await shot(admin, "design-area-theme-packages");
+
+  // DG-604: the corporate system's Colours page carries the server's contrast chips and its light
+  // pairs matrix; its Type page the scale for slides, documents and diagrams; its overview the
+  // hero in the system's own colours, a Type block linking to the Type page, and icons on the
+  // local navigation.
+  const corporate = packages.find((pack) => pack.name === "corporate");
+  await verify(
+    "designAreaWalk: the Colours page measures contrast per row and in a pairs matrix, the Type page shows the scale for slides, documents and diagrams, and the overview has its hero and a Type block",
+    async () => {
+      expect(corporate, "the corporate theme package").toBeTruthy();
+      const id = corporate.documentId;
+      const read = await admin.evaluate(async (system) => {
+        const response = await fetch(`/api/v1/design-systems/${system}`, {
+          cache: "no-store",
+        });
+        return response.ok ? await response.json() : null;
+      }, id);
+      expect(read?.colours?.families?.length).toBeGreaterThan(0);
+      const rows = read.colours.families.flatMap((family) =>
+        family.groups.flatMap((group) => group.rows),
+      );
+      const measured = rows.filter((row) => row.contrast);
+
+      await admin.goto(`${origin}/#m/design/${id}/colours`);
+      const colours = admin.locator('[data-surface="system-colours"]');
+      await expect(colours).toBeVisible({ timeout: 30000 });
+      // Each family is one table; the chips across them are the rows the server measured.
+      let chips = 0;
+      for (const family of read.colours.families) {
+        await colours.locator(`[data-colour-family="${family.id}"]`).click();
+        chips += await colours
+          .locator("[data-colour-table] [data-contrast]")
+          .count();
+      }
+      expect(measured.length).toBeGreaterThan(0);
+      expect(chips).toBeGreaterThan(0);
+      expect(chips).toBeLessThanOrEqual(measured.length);
+      const matrix = colours.locator("[data-contrast-matrix]");
+      await expect(matrix).toBeVisible();
+      const cells = await matrix
+        .locator("[data-pair]")
+        .evaluateAll((all) => all.map((cell) => cell.dataset.passes));
+      expect(cells.length).toBeGreaterThan(0);
+      // Measured in light mode: a pass or a fail, or no attribute where it cannot be measured.
+      expect(cells.some((passes) => passes === "yes" || passes === "no")).toBe(
+        true,
+      );
+      // HEX by default, OKLCH on request; a value's copy action puts that value on the
+      // clipboard; the corporate system says which system it starts from.
+      const family = read.colours.families[0];
+      await colours.locator(`[data-colour-family="${family.id}"]`).click();
+      const sample = family.groups
+        .flatMap((group) => group.rows)
+        .find((row) => row.light.hex && row.light.oklch);
+      expect(sample, "a corporate colour with HEX and OKLCH").toBeTruthy();
+      const lightValue = colours.locator(
+        `[data-colour-role="${sample.role}"] [data-colour-value="light"]`,
+      );
+      const copyLight = lightValue.locator("button[data-copy-value]");
+      await expect(copyLight).toHaveAttribute(
+        "data-copy-value",
+        /^#[0-9a-f]{6}$/i,
+      );
+      await colours.getByRole("radio", { name: "OKLCH", exact: true }).click();
+      await expect(copyLight).toHaveAttribute("data-copy-value", /^oklch\(/);
+      const oklchText = await copyLight.getAttribute("data-copy-value");
+      await admin
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+      await copyLight.click();
+      await expect
+        .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {
+          timeout: 10000,
+        })
+        .toBe(oklchText);
+      await colours.getByRole("radio", { name: "HEX", exact: true }).click();
+      await expect(copyLight).toHaveAttribute("data-copy-value", /^#/);
+      const source = colours.locator('[data-block="Where colours come from"]');
+      await expect(source).toBeVisible();
+      await expect(source.locator('a[href="#m/design/base"]')).toHaveCount(
+        read.colours.base ? 1 : 0,
+      );
+
+      await admin.goto(`${origin}/#m/design/${id}/type`);
+      const type = admin.locator('[data-surface="system-type"]');
+      await expect(type).toBeVisible({ timeout: 30000 });
+      for (const surface of ["Slides", "Documents", "Diagrams"]) {
+        await type.getByRole("radio", { name: surface, exact: true }).click();
+        expect(
+          await type.locator("[data-type-scale] [data-type-step]").count(),
+          `${surface} type steps`,
+        ).toBeGreaterThan(0);
+      }
+
+      await admin.goto(`${origin}/#m/design/${id}`);
+      const hero = admin.locator("[data-system-hero]");
+      await expect(hero).toBeVisible({ timeout: 30000 });
+      // The corporate system's inverse ink passes on its dark ground under every pack the walk
+      // runs (neutral: oklch 0.95 on 0.3), so its hero is drawn on that ground, never the app's
+      // quiet surface. A pack that breaks this fails here, by name, rather than skipping.
+      const darkGround = rows.find((row) => row.role === "brand.surface-dark");
+      const inverseInk = rows.find((row) => row.role === "brand.ink-inverse");
+      expect(
+        darkGround?.light?.hex,
+        "corporate brand.surface-dark hex",
+      ).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(inverseInk?.contrast?.on).toBe("brand.surface-dark");
+      expect(inverseInk?.contrast?.light?.passes).toBe(true);
+      await expect(hero).toHaveAttribute("data-hero-brand", "");
+      const ground = await hero.evaluate(
+        (node) => getComputedStyle(node).backgroundColor,
+      );
+      const rgb = (hex) =>
+        `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+      expect(ground).toBe(rgb(darkGround.light.hex));
+      expect(
+        await admin.locator("[data-system-page-icon]").count(),
+      ).toBeGreaterThanOrEqual(5);
+      await admin.locator('[data-block="Type"] a[href$="/type"]').click();
+      await expect(admin).toHaveURL(new RegExp(`#m/design/${id}/type$`));
+      await expect(type).toBeVisible({ timeout: 30000 });
+    },
+    corporate?.documentId ?? "no corporate package",
+  );
 
   // Reader: every section, no edit control.
   for (const section of [null, ...SECTIONS]) {
@@ -115795,7 +115981,9 @@ async function designAreaWalk(
       `designAreaWalk: Chris reads ${where} without a "restricted" notice`,
       (await reader.locator('[data-design-notice="restricted"]').count()) === 0,
     );
-    if (section === "themes") await packageGroups(reader, "Chris");
+    // DG-604: Chris has no Edit on the Colours page, so its theme does not stand there.
+    if (section === "themes")
+      await packageGroups(reader, "Chris", { edits: false });
   }
   check(
     "designAreaWalk: Chris may change no section",
@@ -116119,7 +116307,19 @@ async function designAreaWalk(
     `${origin}/${await designAddress(reader, origin, "themes", "corporate", "package")}`,
   );
   await ready(reader);
-  await reader.locator('[data-open^="theme-"]').first().click();
+  // DG-604: the Colours page lists no theme cards, and a reader has no Edit; the theme's own
+  // address under the Colours page opens it read-only, as the card did.
+  const corporateTheme = (designArea?.packages ?? [])
+    .find((pack) => pack.name === "corporate")
+    ?.members.find((member) => member.kind === "theme");
+  expect(corporateTheme, "the corporate package's theme").toBeTruthy();
+  const corporatePackage = (designArea?.packages ?? []).find(
+    (pack) => pack.name === "corporate",
+  );
+  expect(corporatePackage, "the corporate package").toBeTruthy();
+  await reader.goto(
+    `${reader.url().replace(/#.*$/, "")}#m/design/${corporatePackage.documentId}/colours/${corporateTheme.documentId}`,
+  );
   const themeEditor = reader.locator('[data-surface="theme-editor"]');
   await themeEditor.waitFor({ timeout: 15_000 });
   const themeHash = await reader.evaluate(() => location.hash);

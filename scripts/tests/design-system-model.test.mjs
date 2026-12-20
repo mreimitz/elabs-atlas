@@ -199,7 +199,8 @@ test("the overview maps hero colours, health, type and links", () => {
     new Date("2026-12-19T12:00:00Z"),
   );
   assert.equal(overview.chip, "Published 1.4.0");
-  assert.equal(overview.published, "Published 1.4.0, 17 Dec");
+  // The bar's chip says Published; the hero's line keeps the version and date as facts.
+  assert.equal(overview.published, "Version 1.4.0 · 17 Dec");
   assert.equal(overview.usage, "Used by 142 assets");
   assert.equal(overview.hero.length, 6);
   assert.deepEqual(overview.hero[0], {

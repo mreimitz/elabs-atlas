@@ -191,7 +191,10 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
       designSystem: record("designSystem", ({ system }) => ({
         id: system,
         name: "harbour",
-        colours: [],
+        label: "Harbour",
+        version: "1.2.0",
+        colours: { families: [], pairs: {}, base: null },
+        type: { families: [], surfaces: ["slides"], scale: [] },
         health: [],
       })),
     },
@@ -1709,11 +1712,21 @@ test("read part overview gives a design system's overview or the list, through t
 test("read refuses another part, base without part, and base on every other verb", async () => {
   const { tool, calls } = await facadeOf();
   await assert.rejects(
-    run(tool, { verb: "read", documentId: PUBLISHED, part: "colours" }),
+    run(tool, { verb: "read", documentId: PUBLISHED, part: "swatches" }),
     (error) =>
       error.name === "ToolArgumentError" &&
-      error.issues.some((d) => /supported value is overview/.test(d)),
+      error.issues.some((d) =>
+        /supported values are overview, colours, type/.test(d),
+      ),
   );
+  for (const part of ["colours", "type"])
+    await assert.rejects(
+      run(tool, { verb: "read", part }),
+      (error) =>
+        error.name === "ToolArgumentError" &&
+        error.issues.some((d) => /reads one design system/.test(d)),
+      `part ${part} without documentId is refused before any read`,
+    );
   await assert.rejects(run(tool, { verb: "read", documentId: "base" }), {
     name: "ToolArgumentError",
   });
@@ -1731,6 +1744,51 @@ test("read refuses another part, base without part, and base on every other verb
     new RegExp(tool.inputSchema.properties.documentId.pattern),
   );
   assert.deepEqual(read.then.required, []);
+});
+
+// DG-604: read part colours or type answers that one part of the same design system read.
+test("read part colours and part type give that part of the design system, through the route's service", async () => {
+  const { tool, calls } = await facadeOf();
+  const colours = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "colours",
+  });
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: PUBLISHED },
+  ]);
+  assert.equal(colours.id, PUBLISHED);
+  assert.equal(colours.label, "Harbour");
+  assert.equal(colours.version, "1.2.0");
+  assert.deepEqual(colours.colours, { families: [], pairs: {}, base: null });
+  assert.equal(colours.type, undefined, "only the part asked for");
+  assert.equal(colours.health, undefined);
+  const type = await run(tool, {
+    verb: "read",
+    documentId: "base",
+    part: "type",
+  });
+  assert.equal(type.id, "base");
+  assert.deepEqual(type.type.surfaces, ["slides"]);
+  assert.equal(type.colours, undefined);
+  assert.ok(!names(calls).includes("getDocument"));
+});
+
+// DG-604: every design system read (overview, colours or type) matches the tool's declared
+// output schema, which a client may check structuredContent against (the parts are objects,
+// and a single-part answer is its own branch).
+test("every design system read, whole and each part, matches the declared output schema", async () => {
+  const { tool } = await facadeOf();
+  const output = compileInput(tool.outputSchema).validate;
+  for (const documentId of [PUBLISHED, "base"])
+    for (const part of ["overview", "colours", "type"]) {
+      const result = await run(tool, { verb: "read", documentId, part });
+      assert.ok(
+        output({ ...result, verb: "read" }),
+        `${documentId} part ${part} matches the declared output schema`,
+      );
+    }
 });
 
 test("read part overview maps an unreadable design system to not-found", async () => {

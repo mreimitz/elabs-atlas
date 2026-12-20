@@ -429,13 +429,16 @@ export function systemOverview(
   now?: Date,
 ): SystemOverview {
   const base = system.id === BASE_DESIGN_SYSTEM;
-  const labels = new Map(system.colours.map((c) => [c.role, c.label]));
+  const rows = system.colours.families.flatMap((f) =>
+    f.groups.flatMap((g) => g.rows),
+  );
+  const labels = new Map(rows.map((row) => [row.role, row.label]));
   const family = (role: "heading" | "body") =>
-    system.type.find((entry) => entry.role === role) ?? null;
+    system.type.families.find((entry) => entry.role === role) ?? null;
   const heading = family("heading");
   const body = family("body");
   const weights = (entry: NonNullable<ReturnType<typeof family>>) =>
-    entry.weights.join(" / ");
+    [...new Set(entry.weights.map((w) => w.weight))].join(" / ");
   const caption = [heading, body]
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
     .map((entry) =>
@@ -457,7 +460,7 @@ export function systemOverview(
       system.owners.length > 0 ? plural(system.owners.length, "owner") : null,
     published:
       system.version !== null && system.lastPublished
-        ? `Published ${system.version}, ${shortDate(system.lastPublished.at, now)}`
+        ? `Version ${system.version} · ${shortDate(system.lastPublished.at, now)}`
         : null,
     usage: usedByLabel(system.usage.total),
     hero: system.board.swatches.slice(0, 6).map((swatch) => ({
@@ -465,7 +468,7 @@ export function systemOverview(
       label: labels.get(swatch.role) ?? swatch.role,
       hex: swatch.light,
     })),
-    allColours: `All ${system.colours.length} colours`,
+    allColours: `All ${rows.length} colours`,
     health: system.health.map((item) => ({
       id: item.id,
       status: item.status,

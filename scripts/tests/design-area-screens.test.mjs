@@ -196,6 +196,109 @@ test("New design system (DG-603): on Design home only given a handler and on a w
   );
 });
 
+test("DG-604: the Colours page's Edit opens the package's theme, for someone who may change themes, never for base, unfiled or on a phone", () => {
+  const packages = [
+    {
+      documentId: "package",
+      name: "corporate",
+      label: "Corporate kit",
+      version: "1.2.0",
+      publicationId: "publication-package",
+      members: [
+        {
+          documentId: "theme-corporate",
+          kind: "theme",
+          name: "corporate",
+          version: "1.0.0",
+          publicationId: "publication-theme-corporate",
+        },
+      ],
+    },
+  ];
+  const areaData = (themes) => ({
+    themes: [],
+    themeSummaries: [{ name: "loose" }, { name: "corporate" }],
+    storyDesigns: [],
+    documentDesigns: [],
+    packages,
+    entryIds: new Map([
+      ["themes:loose", "theme-loose"],
+      ["themes:corporate", "theme-corporate"],
+    ]),
+    changes: { themes, stories: false, documents: false },
+  });
+  const edit = systemPage.colourEditTheme;
+  const wide = { canEdit: true, phone: false };
+  assert.equal(edit(areaData(true), "package", wide), "corporate");
+  assert.equal(
+    edit(areaData(false), "package", wide),
+    null,
+    "a reader, or an owner of other kinds only, has no Edit",
+  );
+  assert.equal(
+    edit(areaData(true), "package", { ...wide, state: "readonly" }),
+    null,
+    "no Edit in a read-only or restricted state",
+  );
+  assert.equal(
+    edit(areaData(true), "package", { ...wide, state: "restricted" }),
+    null,
+  );
+  assert.equal(edit(areaData(true), "base", wide), null);
+  assert.equal(edit(areaData(true), "unfiled", wide), null);
+  assert.equal(
+    edit(areaData(true), "package", { canEdit: true, phone: true }),
+    null,
+  );
+  assert.equal(
+    edit({ ...areaData(true), entryIds: undefined }, "package", wide),
+    null,
+    "no Edit before the area's read names the package's theme",
+  );
+});
+
+test("DG-604: the Colours page's More menu offers New theme and New draft to those who may change themes", () => {
+  const started = [];
+  const data = (themes, extra = {}) => ({
+    themes: [],
+    themeSummaries: [],
+    storyDesigns: [],
+    documentDesigns: [],
+    packages: [],
+    changes: { themes, stories: false, documents: false },
+    createTheme: () => started.push("theme"),
+    createDraft: (section) => started.push(`draft:${section}`),
+    ...extra,
+  });
+  const create = systemPage.colourCreateActions;
+  const wide = { canEdit: true, phone: false, state: "filled" };
+  const editor = create(data(true), "package", wide);
+  assert.equal(typeof editor.newTheme, "function", "an editor sees New theme");
+  assert.equal(typeof editor.newDraft, "function", "an editor sees New draft");
+  editor.newTheme();
+  editor.newDraft();
+  assert.deepEqual(started, ["theme", "draft:themes"]);
+  const none = { newTheme: null, newDraft: null };
+  assert.deepEqual(create(data(false), "package", wide), none, "a reader");
+  assert.deepEqual(create(data(true), "base", wide), none, "base");
+  assert.deepEqual(create(data(true), "unfiled", wide), none);
+  assert.deepEqual(
+    create(data(true), "package", { ...wide, phone: true }),
+    none,
+    "never on a phone",
+  );
+  assert.deepEqual(
+    create(data(true), "package", { ...wide, state: "readonly" }),
+    none,
+  );
+  const noDraft = create(
+    data(true, { draftable: () => false, createTheme: undefined }),
+    "package",
+    wide,
+  );
+  assert.deepEqual(noDraft, none, "a draft only where one can start");
+});
+
 test("DG-547: the Themes page groups a theme package's designs under its name and version", () => {
   const member = (kind, name) => ({
     documentId: `${kind}-${name}`,
@@ -1006,12 +1109,38 @@ test("a system page still reading its system is busy and not ready", () => {
 test("pages that wait for no system read are ready at once: unfiled and the built-in lists", () => {
   for (const [id, page] of [
     ["unfiled", "documents"],
-    ["base", "colours"],
+    ["base", "slides"],
   ]) {
     const markup = systemMarkup(id, page);
     assert.match(markup, /data-system-ready=""/, id);
     assert.doesNotMatch(markup, /aria-busy/, id);
   }
+});
+
+// DG-604: Colours and Type are pages of the system's own read, base's too: they wait for it and
+// never draw the area's lists; every local navigation entry carries its icon.
+test("the Colours and Type pages wait for the system's read, base's too, and never draw a list screen", () => {
+  for (const id of ["base", "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a"])
+    for (const page of ["colours", "type"]) {
+      const markup = render(
+        createElement(systemPage.DesignSystemPage, {
+          id,
+          page,
+          renderScreen: () => createElement("p", null, "screen"),
+        }),
+        { ...hosted(), loadSystem: () => new Promise(() => {}) },
+        { state: "loading" },
+      );
+      assert.match(markup, /Reading the design system/, `${id}/${page}`);
+      assert.doesNotMatch(markup, /The built-in design can/, `${id}/${page}`);
+      assert.doesNotMatch(markup, />screen</, `${id}/${page}`);
+      for (const entry of ["overview", "colours", "type", "slides", "usage"])
+        assert.match(
+          markup,
+          new RegExp(`data-system-page-icon="${entry}"`),
+          `${id}/${page}: ${entry} has its icon`,
+        );
+    }
 });
 
 test("a system's colours page lists only its theme members: no package group, no story or document cards", () => {

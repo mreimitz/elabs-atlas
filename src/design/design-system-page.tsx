@@ -1,7 +1,9 @@
 /**
  * DG-603: one design system (`#m/design/<system>[/<page>]`): the overview with its Health block,
- * and a local navigation to the pages. Until the pages are built (DG-604 to DG-607) each page
- * draws the existing screen that holds its content (`pageScreen`), never a "coming soon".
+ * and a local navigation to the pages. DG-604: Colours and Type are pages of their own
+ * (`SystemColoursPage`, `SystemTypePage`), and the overview's hero and Type block come from
+ * `system-overview-brand.tsx`. Until the other pages are built (DG-605 to DG-607) each draws the
+ * existing screen that holds its content (`pageScreen`), never a "coming soon".
  * Read-only: nothing here changes a design; Edit opens the existing draft start.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -15,10 +17,8 @@ import {
   DropdownMenuTrigger,
   EmptyState,
   ErrorState,
-  Heading,
   IconButton,
   LoadingState,
-  Text,
   cn,
 } from "@elabs-ai/components-ui";
 import {
@@ -29,6 +29,7 @@ import {
   History,
   MoreHorizontal,
   Pencil,
+  Plus,
   TriangleAlert,
 } from "lucide-react";
 import { isManagedApiError } from "../managed/client";
@@ -40,7 +41,6 @@ import {
   useDesignData,
   type DesignData,
 } from "./design-data";
-import { OwnerFaces } from "./design-home";
 import {
   DesignBar,
   DesignViewProvider,
@@ -57,6 +57,13 @@ import {
   type HealthRow,
   type SystemOverview,
 } from "./design-system-model";
+import { SystemColoursPage } from "./system-colours-page";
+import {
+  SystemHero,
+  SystemPageIcon,
+  SystemTypeBlock,
+} from "./system-overview-brand";
+import { SystemTypePage } from "./system-type-page";
 
 type Read =
   | { status: "none" }
@@ -147,10 +154,11 @@ function LocalNavigation({
                 aria-current={active ? "page" : undefined}
                 data-system-page={item.id}
                 className={cn(
-                  "focus-ring flex items-center rounded-md px-3 py-2 text-body whitespace-nowrap hover:bg-accent",
+                  "focus-ring flex items-center gap-2 rounded-md px-3 py-2 text-body whitespace-nowrap hover:bg-accent",
                   active && "bg-accent font-medium",
                 )}
               >
+                <SystemPageIcon page={item.id as "overview" | DesignPage} />
                 {item.label}
               </a>
             </li>
@@ -215,31 +223,28 @@ function Block({
   );
 }
 
-function OverviewBody({ overview }: { overview: SystemOverview }) {
+function OverviewBody({
+  overview,
+  system,
+}: {
+  overview: SystemOverview;
+  system: DesignSystem;
+}) {
   const base = `#m/design/${overview.id}`;
   return (
     <div
       className="flex flex-col gap-4 p-4 md:p-6"
       data-surface="system-overview"
     >
-      <section
-        className="flex flex-col gap-3 rounded-lg bg-muted p-6"
-        data-system-hero=""
-      >
-        <Heading level={1} className="text-title">
-          {overview.label}
-        </Heading>
-        {overview.description ? (
-          <Text className="max-w-prose text-muted-foreground">
-            {overview.description}
-          </Text>
-        ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-          <OwnerFaces owners={overview.owners} label={overview.ownersLabel} />
-          {overview.published ? <span>{overview.published}</span> : null}
-          <span>{overview.usage}</span>
-        </div>
-      </section>
+      <SystemHero
+        label={overview.label}
+        description={overview.description}
+        owners={overview.owners}
+        ownersLabel={overview.ownersLabel}
+        published={overview.published}
+        usage={overview.usage}
+        colours={system.colours}
+      />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Block
           title="Colours"
@@ -312,38 +317,7 @@ function OverviewBody({ overview }: { overview: SystemOverview }) {
         </Block>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <Block
-          title="Type"
-          link={{ label: overview.links.type, href: `${base}/type` }}
-        >
-          {overview.type.heading ? (
-            <>
-              <p
-                className="text-title"
-                style={{ fontFamily: `"${overview.type.heading}", sans-serif` }}
-              >
-                What changed this quarter
-              </p>
-              <p
-                className="text-body text-muted-foreground"
-                style={
-                  overview.type.body
-                    ? { fontFamily: `"${overview.type.body}", sans-serif` }
-                    : {}
-                }
-              >
-                Every release goes through review before it reaches readers.
-              </p>
-              <p className="text-caption text-muted-foreground">
-                {overview.type.caption}
-              </p>
-            </>
-          ) : (
-            <p className="text-caption text-muted-foreground">
-              No fonts are set. Atlas draws with its standard type.
-            </p>
-          )}
-        </Block>
+        <SystemTypeBlock type={system.type} href={`${base}/type`} />
         <Block
           title="Logos"
           link={{ label: overview.links.logos, href: `${base}/logos` }}
@@ -532,6 +506,52 @@ export function BuiltInDesignPage({
 
 const UNFILED_PAGES: readonly DesignPage[] = ["colours", "slides", "documents"];
 
+/**
+ * DG-604: the theme the Colours page's Edit opens (the RS-50 after-colours bar), by name, or null
+ * where Edit does not show: for base and unfiled designs, on a phone (like every change action of
+ * the area), for someone who may not change themes, and while the system's theme is not known.
+ * The page lists no theme cards any more; Edit opens the theme as its card did.
+ */
+export function colourEditTheme(
+  data: DesignData,
+  system: string,
+  view: { canEdit: boolean; phone?: boolean; state?: string },
+): string | null {
+  if (system === "base" || system === UNFILED_DESIGN_SYSTEM || view.phone)
+    return null;
+  if (view.state === "restricted" || view.state === "readonly") return null;
+  if (!(data.changes ? data.changes.themes : view.canEdit)) return null;
+  if (!data.entryIds) return null;
+  const theme = listedFor(data, system, "themes").themeSummaries[0];
+  return theme ? theme.name : null;
+}
+
+/**
+ * DG-604: the Colours page's "New theme" and "New draft" (the theme list page's create actions),
+ * now in the bar's More menu. The same rule as that page: who may change themes, not on a phone,
+ * not in a restricted or read-only state, "New draft" only where a draft can start and a handler
+ * is given, "New theme" only with its handler. Never for base or unfiled designs.
+ */
+export function colourCreateActions(
+  data: DesignData,
+  system: string,
+  view: { canEdit: boolean; phone?: boolean; state?: string },
+): { newTheme: (() => void) | null; newDraft: (() => void) | null } {
+  const none = { newTheme: null, newDraft: null };
+  if (system === "base" || system === UNFILED_DESIGN_SYSTEM || view.phone)
+    return none;
+  if (view.state === "restricted" || view.state === "readonly") return none;
+  if (!(data.changes ? data.changes.themes : view.canEdit)) return none;
+  const { createTheme, createDraft, draftable } = data;
+  return {
+    newTheme: createTheme ?? null,
+    newDraft:
+      createDraft && (draftable?.("themes") ?? true)
+        ? () => createDraft("themes")
+        : null,
+  };
+}
+
 export function DesignSystemPage({
   id,
   page,
@@ -579,6 +599,9 @@ export function DesignSystemPage({
           ? pageScreen(page, system)
           : null;
   const showOverview = !unfiled && (!page || page === "usage");
+  // DG-604: Colours and Type are the system's own pages (base's too), drawn from its read.
+  const ownPage =
+    !unfiled && !member && (page === "colours" || page === "type");
 
   useEffect(() => {
     if (page === "usage" && overview)
@@ -604,16 +627,16 @@ export function DesignSystemPage({
   // Ready once the system read has settled (answered, refused or failed), or at once where no
   // read is waited for (`unfiled`, the built-in design's list pages): a page that shows its
   // lists, and a test that counts them, wait on this and not on the area's own read.
-  const builtIn = id === "base" && section !== null && !member;
+  const builtIn = id === "base" && section !== null && !member && !ownPage;
   // A page that lists or opens designs also waits for the area's own read: until it lands the
   // lists have no designs to cut, and a page drawn then would read as empty.
-  const areaReading = section !== null && !builtIn && view.state === "loading";
+  const areaReading =
+    section !== null && !builtIn && !ownPage && view.state === "loading";
   const settled =
     !areaReading && (unfiled || builtIn || read.status !== "loading");
 
   let body: ReactNode;
-  if (id === "base" && section && !member)
-    body = <BuiltInDesignPage section={section} />;
+  if (builtIn && section) body = <BuiltInDesignPage section={section} />;
   else if (areaReading && member && section && renderSkeleton)
     body = renderSkeleton({ surface: ENTRY_SURFACE[section], name: "" });
   else if (areaReading) body = <LoadingState label="Reading the design area" />;
@@ -643,8 +666,19 @@ export function DesignSystemPage({
         }
       />
     );
-  else if (showOverview && overview)
-    body = <OverviewBody overview={overview} />;
+  else if (showOverview && overview && system)
+    body = <OverviewBody overview={overview} system={system} />;
+  else if (ownPage && system)
+    body =
+      page === "colours" ? (
+        <SystemColoursPage
+          systemId={system.id}
+          systemLabel={system.label}
+          colours={system.colours}
+        />
+      ) : (
+        <SystemTypePage type={system.type} />
+      );
   else if (screen) {
     const editor = EDITOR_SURFACES.has(screen.surface);
     const listed = !member && section ? listedFor(data, id, section) : data;
@@ -694,16 +728,78 @@ export function DesignSystemPage({
     );
   }
 
+  const editTheme =
+    ownPage && page === "colours" ? colourEditTheme(data, id, view) : null;
+
+  const create =
+    ownPage && page === "colours"
+      ? colourCreateActions(data, id, view)
+      : { newTheme: null, newDraft: null };
+
   // The overview draws its own bar; a page's existing screen draws the bar it has.
   const bar =
-    builtIn && page ? (
+    (builtIn || ownPage) && page ? (
       // The built-in design's list pages: the trail alone. Its "can't be edited" state is the
-      // page's own, so no chip repeats it here.
+      // page's own, so no chip repeats it here. The Colours page's one accent is Edit.
       <DesignBar
+        actions={
+          editTheme || create.newTheme || create.newDraft ? (
+            <>
+              {create.newTheme || create.newDraft ? (
+                <DropdownMenu>
+                  <WithTooltip label="More">
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        data-colours-more=""
+                      >
+                        <MoreHorizontal aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </WithTooltip>
+                  <DropdownMenuContent align="end">
+                    {create.newTheme ? (
+                      <DropdownMenuItem
+                        data-create-theme=""
+                        onSelect={create.newTheme}
+                      >
+                        <Plus aria-hidden="true" />
+                        New theme
+                      </DropdownMenuItem>
+                    ) : null}
+                    {create.newDraft ? (
+                      <DropdownMenuItem
+                        data-create-draft="themes"
+                        onSelect={create.newDraft}
+                      >
+                        <Plus aria-hidden="true" />
+                        New draft
+                      </DropdownMenuItem>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+              {editTheme ? (
+                <Button
+                  size="sm"
+                  data-colours-edit={editTheme}
+                  onClick={() =>
+                    view.navigate({ surface: "theme", name: editTheme })
+                  }
+                >
+                  <Pencil aria-hidden="true" />
+                  Edit
+                </Button>
+              ) : null}
+            </>
+          ) : undefined
+        }
         trail={[
           { label: "Design", route: { surface: "overview" } },
           {
-            label: overview?.label ?? "Base",
+            label:
+              overview?.label ?? (id === "base" ? "Base" : "Design system"),
             route: { surface: "system", id },
           },
           {

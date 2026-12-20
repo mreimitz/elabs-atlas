@@ -22,6 +22,11 @@ import { assertError } from "./template-versions-fixture.mjs";
  * Run: node scripts/test-managed-db.mjs --suite hosted-design-systems
  */
 const HEX = /^#[0-9a-f]{6}$/;
+/** DG-604: every role row of a Colours part, across its families and groups. */
+const colourRows = (part) =>
+  part.families.flatMap((family) =>
+    family.groups.flatMap((group) => group.rows),
+  );
 const names = (people) => people.map((p) => p.displayName).sort();
 
 test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
@@ -108,14 +113,18 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
     });
     assert.ok(body.counts.slideLayouts > 0, "the story designs have layouts");
 
-    // Colours in both modes, resolved.
-    assert.ok(body.colours.length > 0);
-    for (const row of body.colours) {
-      assert.equal(typeof row.light, "string", row.role);
-      assert.equal(typeof row.dark, "string", row.role);
+    // Colours in both modes, resolved (DG-604: the Colours part, rows by family and group).
+    const rows = colourRows(body.colours);
+    assert.ok(rows.length > 0);
+    for (const row of rows) {
+      assert.equal(typeof row.light, "object", row.role);
+      assert.equal(typeof row.dark, "object", row.role);
     }
     assert.ok(
-      body.colours.some((row) => HEX.test(row.light) && HEX.test(row.dark)),
+      rows.some(
+        (row) =>
+          HEX.test(row.light?.hex ?? "") && HEX.test(row.dark?.hex ?? ""),
+      ),
     );
     // Every contrast pair once per scheme.
     assert.ok(body.contrast.length > 0);
@@ -336,7 +345,7 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
     const base = await detail(nick, "base");
     assert.equal(base.id, "base");
     assert.deepEqual(base.members, []);
-    assert.ok(base.colours.length > 0);
+    assert.ok(colourRows(base.colours).length > 0);
     assert.ok(base.health.some((item) => item.id === "contrast"));
     assertError(
       await w.get(nick, `/api/v1/design-systems/${randomUUID()}`),

@@ -102,7 +102,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.25.0: DG-613 S4 (find verb parts gives a story's scenes and routes another story may show live their link; the story guide inserts one with insertSectionInstance).
 // 5.26.0: DG-603 (design read part overview: a design system overview, or the list of them).
 // 5.27.0: DG-622 (story setSceneEntry open: a demo scene opens in a new tab).
-export const MCP_CONTRACT_VERSION = "5.27.0";
+// 5.28.0: DG-604 (design read parts colours and type: a design system's Colours and Type parts).
+export const MCP_CONTRACT_VERSION = "5.28.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

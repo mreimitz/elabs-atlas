@@ -1,5 +1,12 @@
 import type { CatalogRefEntry } from "../spec/dialect/catalog-refs";
 import type { EffectiveTheme } from "../spec/theme-resolution.mjs";
+import type {
+  ColourRow,
+  ColoursPart,
+  ColourValue,
+  ContrastMeasure,
+  TypePart,
+} from "../design/system-colours-type-model";
 /**
  * Strict response guards for the managed API (schema/managed-api.v1.json).
  *
@@ -443,6 +450,8 @@ type Obj = Record<string, unknown>;
 const STRING_MAX = 4096;
 // Canonical lowercase only: one rule with the client and the route (uuid.ts).
 const UUID = CANONICAL_UUID;
+/** A font download of a design system's Type part: only the server's own font route, never any href. */
+const THEME_FONT_URL = /^\/api\/v1\/theme-fonts\?font=sha256:[0-9a-f]{64}$/;
 // ajv-formats full `date-time` (time zone required).
 const DATE_TIME =
   /^\d\d\d\d-[0-1]\d-[0-3]\d[t\s](?:[0-2]\d:[0-5]\d:[0-5]\d|23:59:60)(?:\.\d+)?(?:z|[+-]\d\d(?::?\d\d)?)$/i;
@@ -2303,19 +2312,10 @@ export interface DesignSystem extends DesignSystemSummary {
     version: string;
     publicationId: string;
   }[];
-  colours: {
-    role: string;
-    group: DesignSystemColourGroup;
-    label: string;
-    light: string;
-    dark: string;
-  }[];
-  type: {
-    role: "heading" | "body" | "mono";
-    family: string;
-    weights: number[];
-    embedded: boolean;
-  }[];
+  /** DG-604: the Colours part (`design-system-colours-type.mjs`). */
+  colours: ColoursPart;
+  /** DG-604: the Type part. */
+  type: TypePart;
   logos: {
     id: string;
     ground: "light" | "dark" | "any";
@@ -2371,6 +2371,236 @@ function systemText(value: unknown, where: string): string {
 
 function count(value: unknown, where: string): number {
   return integer(value, where, 0, 1_000_000_000);
+}
+
+// ── DG-604: the Colours and Type parts ──────────────────────────────────────────────────
+
+const CONTRAST_KINDS = ["text", "large", "graphic"] as const;
+const COLOUR_FAMILY_IDS = [
+  "brand",
+  "slide",
+  "document",
+  "diagram",
+  "illustration",
+] as const;
+const TYPE_SURFACES = ["slides", "documents", "diagrams"] as const;
+const FONT_STYLES = ["normal", "italic"] as const;
+const HEX_COLOUR = /^#[0-9a-f]{6}$/;
+
+function ratioNumber(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    fail(where);
+  return value;
+}
+
+function parseMeasure(value: unknown, where: string): ContrastMeasure {
+  const m = shape(value, where, ["ratio", "passes"]);
+  return {
+    ratio: nullable(m.ratio, `${where}.ratio`, ratioNumber),
+    passes: nullable(m.passes, `${where}.passes`, boolean),
+  };
+}
+
+function parseColourValue(value: unknown, where: string): ColourValue {
+  const c = shape(value, where, ["value", "hex", "oklch"]);
+  return {
+    value: nullable(c.value, `${where}.value`, systemText),
+    hex: nullable(c.hex, `${where}.hex`, (h, w) =>
+      string(h, w, { max: 7, pattern: HEX_COLOUR }),
+    ),
+    oklch: nullable(c.oklch, `${where}.oklch`, (o, w) =>
+      string(o, w, { min: 1, max: 64 }),
+    ),
+  };
+}
+
+function parseColourRow(value: unknown, where: string): ColourRow {
+  const r = shape(value, where, [
+    "role",
+    "label",
+    "purpose",
+    "light",
+    "dark",
+    "drawnOn",
+    "contrast",
+    "usedBy",
+    "differs",
+  ]);
+  const usedBy = shape(r.usedBy, `${where}.usedBy`, ["count", "everywhere"]);
+  return {
+    role: systemText(r.role, `${where}.role`),
+    label: systemText(r.label, `${where}.label`),
+    purpose: nullable(r.purpose, `${where}.purpose`, systemText),
+    light: parseColourValue(r.light, `${where}.light`),
+    dark: parseColourValue(r.dark, `${where}.dark`),
+    drawnOn: nullable(r.drawnOn, `${where}.drawnOn`, systemText),
+    contrast: nullable(r.contrast, `${where}.contrast`, (c, w) => {
+      const k = shape(c, w, [
+        "on",
+        "kind",
+        "threshold",
+        "light",
+        "dark",
+        "level",
+      ]);
+      return {
+        on: systemText(k.on, `${w}.on`),
+        kind: oneOf(k.kind, `${w}.kind`, CONTRAST_KINDS),
+        threshold: ratioNumber(k.threshold, `${w}.threshold`),
+        light: parseMeasure(k.light, `${w}.light`),
+        dark: parseMeasure(k.dark, `${w}.dark`),
+        level: nullable(k.level, `${w}.level`, (l, lw) =>
+          oneOf(l, lw, ["AAA", "AA", "graphics"] as const),
+        ),
+      };
+    }),
+    usedBy: {
+      count: count(usedBy.count, `${where}.usedBy.count`),
+      everywhere: boolean(usedBy.everywhere, `${where}.usedBy.everywhere`),
+    },
+    differs: boolean(r.differs, `${where}.differs`),
+  };
+}
+
+/** DG-604: the Colours part of a design system. */
+export function parseColoursPart(value: unknown, where: string): ColoursPart {
+  const v = shape(value, where, ["families", "pairs", "base"]);
+  const pairs = shape(v.pairs, `${where}.pairs`, ["inks", "grounds", "cells"]);
+  return {
+    families: array(v.families, `${where}.families`, 5, (x, w) => {
+      const f = shape(x, w, ["id", "label", "count", "groups"]);
+      return {
+        id: oneOf(f.id, `${w}.id`, COLOUR_FAMILY_IDS),
+        label: systemText(f.label, `${w}.label`),
+        count: count(f.count, `${w}.count`),
+        groups: array(f.groups, `${w}.groups`, 5, (g, gw) => {
+          const group = shape(g, gw, ["id", "label", "rows"]);
+          return {
+            id: oneOf(group.id, `${gw}.id`, DESIGN_SYSTEM_COLOUR_GROUPS),
+            label: systemText(group.label, `${gw}.label`),
+            rows: array(group.rows, `${gw}.rows`, 500, parseColourRow),
+          };
+        }),
+      };
+    }),
+    pairs: {
+      inks: array(pairs.inks, `${where}.pairs.inks`, 20, (x, w) => {
+        const i = shape(x, w, ["role", "label", "kind"]);
+        return {
+          role: systemText(i.role, `${w}.role`),
+          label: systemText(i.label, `${w}.label`),
+          kind: oneOf(i.kind, `${w}.kind`, CONTRAST_KINDS),
+        };
+      }),
+      grounds: array(pairs.grounds, `${where}.pairs.grounds`, 10, (x, w) => {
+        const g = shape(x, w, ["role", "label"]);
+        return {
+          role: systemText(g.role, `${w}.role`),
+          label: systemText(g.label, `${w}.label`),
+        };
+      }),
+      cells: array(pairs.cells, `${where}.pairs.cells`, 200, (x, w) => {
+        const c = shape(x, w, ["ink", "ground", "light", "dark"]);
+        return {
+          ink: systemText(c.ink, `${w}.ink`),
+          ground: systemText(c.ground, `${w}.ground`),
+          light: parseMeasure(c.light, `${w}.light`),
+          dark: parseMeasure(c.dark, `${w}.dark`),
+        };
+      }),
+    },
+    base: nullable(v.base, `${where}.base`, (b, w) => {
+      const base = shape(b, w, [
+        "id",
+        "label",
+        "changed",
+        "total",
+        "unchanged",
+      ]);
+      return {
+        id: oneOf(base.id, `${w}.id`, ["base"] as const),
+        label: systemText(base.label, `${w}.label`),
+        changed: count(base.changed, `${w}.changed`),
+        total: count(base.total, `${w}.total`),
+        unchanged: array(base.unchanged, `${w}.unchanged`, 500, systemText),
+      };
+    }),
+  };
+}
+
+/** DG-604: the Type part of a design system. */
+export function parseTypePart(value: unknown, where: string): TypePart {
+  const v = shape(value, where, ["families", "surfaces", "scale"]);
+  const weight = (n: unknown, w: string) => integer(n, w, 1, 1000);
+  return {
+    families: array(v.families, `${where}.families`, 2, (x, w) => {
+      const f = shape(x, w, [
+        "role",
+        "label",
+        "family",
+        "weights",
+        "embedded",
+        "system",
+        "licence",
+        "source",
+        "downloads",
+      ]);
+      return {
+        role: oneOf(f.role, `${w}.role`, ["heading", "body"] as const),
+        label: systemText(f.label, `${w}.label`),
+        family: systemText(f.family, `${w}.family`),
+        weights: array(f.weights, `${w}.weights`, 40, (n, nw) => {
+          const one = shape(n, nw, ["weight", "name", "style"]);
+          return {
+            weight: weight(one.weight, `${nw}.weight`),
+            name: systemText(one.name, `${nw}.name`),
+            style: oneOf(one.style, `${nw}.style`, FONT_STYLES),
+          };
+        }),
+        embedded: boolean(f.embedded, `${w}.embedded`),
+        system: boolean(f.system, `${w}.system`),
+        licence: nullable(f.licence, `${w}.licence`, systemText),
+        source: nullable(f.source, `${w}.source`, systemText),
+        downloads: array(f.downloads, `${w}.downloads`, 40, (d, dw) => {
+          const one = shape(d, dw, ["weight", "style", "url"]);
+          return {
+            weight: weight(one.weight, `${dw}.weight`),
+            style: oneOf(one.style, `${dw}.style`, FONT_STYLES),
+            url: string(one.url, `${dw}.url`, {
+              min: 1,
+              max: 2000,
+              pattern: THEME_FONT_URL,
+            }),
+          };
+        }),
+      };
+    }),
+    surfaces: array(v.surfaces, `${where}.surfaces`, 3, (x, w) =>
+      oneOf(x, w, TYPE_SURFACES),
+    ),
+    scale: array(v.scale, `${where}.scale`, 40, (x, w) => {
+      const t = shape(x, w, [
+        "id",
+        "label",
+        "surface",
+        "size",
+        "leading",
+        "unit",
+        "weight",
+        "family",
+      ]);
+      return {
+        id: systemText(t.id, `${w}.id`),
+        label: systemText(t.label, `${w}.label`),
+        surface: oneOf(t.surface, `${w}.surface`, TYPE_SURFACES),
+        size: ratioNumber(t.size, `${w}.size`),
+        leading: ratioNumber(t.leading, `${w}.leading`),
+        unit: oneOf(t.unit, `${w}.unit`, ["px", "pt"] as const),
+        weight: weight(t.weight, `${w}.weight`),
+        family: nullable(t.family, `${w}.family`, systemText),
+      };
+    }),
+  };
 }
 
 function parseSystemSummaryFields(
@@ -2528,27 +2758,8 @@ export function parseDesignSystem(
         publicationId: uuid(m.publicationId, `${w}.publicationId`, 36),
       };
     }),
-    colours: array(v.colours, `${where}.colours`, 500, (x, w) => {
-      const c = shape(x, w, ["role", "group", "label", "light", "dark"]);
-      return {
-        role: systemText(c.role, `${w}.role`),
-        group: oneOf(c.group, `${w}.group`, DESIGN_SYSTEM_COLOUR_GROUPS),
-        label: systemText(c.label, `${w}.label`),
-        light: systemText(c.light, `${w}.light`),
-        dark: systemText(c.dark, `${w}.dark`),
-      };
-    }),
-    type: array(v.type, `${where}.type`, 10, (x, w) => {
-      const t = shape(x, w, ["role", "family", "weights", "embedded"]);
-      return {
-        role: oneOf(t.role, `${w}.role`, ["heading", "body", "mono"]),
-        family: systemText(t.family, `${w}.family`),
-        weights: array(t.weights, `${w}.weights`, 20, (n, nw) =>
-          integer(n, nw, 1, 1000),
-        ),
-        embedded: boolean(t.embedded, `${w}.embedded`),
-      };
-    }),
+    colours: parseColoursPart(v.colours, `${where}.colours`),
+    type: parseTypePart(v.type, `${where}.type`),
     logos: array(v.logos, `${where}.logos`, 100, (x, w) => {
       const l = shape(x, w, ["id", "ground", "label", "url"]);
       return {

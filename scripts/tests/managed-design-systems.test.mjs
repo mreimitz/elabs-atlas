@@ -1,6 +1,8 @@
 // DG-603: the design system read model's pure shaping (server/managed/design-systems.mjs).
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import Ajv2020 from "ajv/dist/2020.js";
 import {
   boardOf,
   colourRows,
@@ -241,7 +243,16 @@ test("detail: the built-in base resolves without a database and counts its membe
     { ...usageSummary([], "1.0.0"), complete: true },
   );
   assert.equal(detail.board.swatches.length, 6);
-  assert.ok(detail.colours.length > 50);
+  assert.ok(
+    detail.colours.families.reduce((sum, family) => sum + family.count, 0) > 50,
+  );
+  assert.equal(detail.colours.base, null, "base has no base to differ from");
+  assert.deepEqual(detail.type.surfaces, ["slides", "documents", "diagrams"]);
+  assert.equal(
+    detail.type.scale.filter((step) => step.surface === "slides").length,
+    0,
+    "base has no story design, so no slide steps",
+  );
   assert.deepEqual(detail.counts, {
     slideLayouts: 0,
     documentDesigns: 0,
@@ -576,4 +587,165 @@ test("Base: its shipped role values pass every contrast pair in light and dark",
     builtIn: true,
   });
   assert.equal(health.find((item) => item.id === "contrast").status, "ok");
+});
+
+/** A package system's fields, as `loadDesignSystems` builds them. */
+const packageSystem = (extra = {}) => ({
+  id: "11111111-1111-4111-8111-111111111111",
+  name: "house",
+  label: "House",
+  official: true,
+  lives: { area: "design", folderId: null, path: [] },
+  isDefault: false,
+  members: [],
+  ...extra,
+});
+
+/** The failing measures the Colours part shows, once per row and scheme. */
+const failingOnColoursPage = (colours) =>
+  colours.families
+    .flatMap((family) => family.groups.flatMap((group) => group.rows))
+    .filter((row) => row.contrast)
+    .flatMap((row) => [row.contrast.light, row.contrast.dark])
+    .filter((measure) => measure.passes === false).length;
+
+test("DG-604: Health counts the contrast pairs the Colours page measured, var() roles read through their tokens", () => {
+  const effective = mergeThemeLayers([
+    {
+      origin: "theme",
+      layer: {
+        brand: {
+          surface: { light: "#ffffff", dark: "#11151a" },
+          muted: { light: "#d0d0d0", dark: "#3a3a3a" },
+        },
+      },
+    },
+  ]);
+  // A role authored as a token: the measure reads the token's colour, not "unmeasurable".
+  effective.light.tokens = {
+    ...effective.light.tokens,
+    "--ink-test": "#eeeeee",
+  };
+  effective.light.roles = {
+    ...effective.light.roles,
+    "brand.ink": "var(--ink-test)",
+  };
+  const usage = { ...usageSummary([], "1.0.0"), complete: true };
+  const detail = systemDetail(packageSystem(), effective, usage);
+  const failing = failingOnColoursPage(detail.colours);
+  assert.ok(failing >= 3, "muted in both schemes and the token ink fail");
+  const ink = detail.contrast.find(
+    (r) => r.role === "brand.ink" && r.scheme === "light",
+  );
+  assert.equal(
+    ink.passes,
+    false,
+    "the var() ink is measured through its token",
+  );
+  assert.equal(
+    detail.contrast.filter((r) => r.passes === false).length,
+    failing,
+    "Health and the Colours page count the same failing pairs",
+  );
+  const health = detail.health.find((item) => item.id === "contrast");
+  assert.match(health.text, new RegExp(`^${failing} of `));
+  assert.equal(
+    detail.health.filter((item) => item.id.startsWith("contrast:")).length,
+    failing,
+  );
+  assert.deepEqual(contrastRows(effective, detail.colours), detail.contrast);
+});
+
+test("DG-604: a package system's detail notes what differs from base and takes its story design's slide scale", () => {
+  const effective = mergeThemeLayers([
+    {
+      origin: "theme",
+      layer: { brand: { accent: { light: "#cc3300", dark: "#ff6633" } } },
+    },
+  ]);
+  const detail = systemDetail(
+    packageSystem({
+      slides: { scale: { title: 44, body: 18 }, fonts: { weights: {} } },
+    }),
+    effective,
+    { ...usageSummary([], "1.0.0"), complete: true },
+  );
+  assert.equal(detail.colours.base.id, "base");
+  assert.ok(detail.colours.base.changed >= 1);
+  assert.ok(detail.colours.base.total > detail.colours.base.changed);
+  assert.deepEqual(
+    detail.type.scale
+      .filter((step) => step.surface === "slides")
+      .map((step) => [step.id, step.size]),
+    [
+      ["slide-title", 44],
+      ["slide-body", 18],
+    ],
+  );
+});
+
+test("DG-604: the detail with its Colours and Type parts matches the API contract's DesignSystem", async () => {
+  const contract = JSON.parse(
+    await readFile(
+      new URL("../../schema/managed-api.v1.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const validate = ajv.compile({
+    $ref: "#/components/schemas/DesignSystem",
+    components: contract.components,
+  });
+  const usage = { ...usageSummary([], "1.0.0"), complete: true };
+  const base = systemDetail(
+    {
+      id: "base",
+      name: "base",
+      label: "Base",
+      official: true,
+      lives: { area: "built-in", folderId: null, path: [] },
+      isDefault: true,
+      members: [],
+    },
+    mergeThemeLayers([]),
+    usage,
+  );
+  const house = systemDetail(
+    packageSystem({
+      slides: { scale: { display: 88, title: 44, body: 18 }, fonts: {} },
+    }),
+    mergeThemeLayers([
+      {
+        origin: "theme",
+        layer: { brand: { accent: { light: "#cc3300", dark: "#ff6633" } } },
+      },
+    ]),
+    usage,
+  );
+  for (const detail of [base, house])
+    assert.ok(validate(detail), JSON.stringify(validate.errors?.slice(0, 3)));
+  // The new shape itself: a contract without the parts, or a read without them, fails here.
+  const parts = contract.components.schemas.DesignSystem.properties;
+  assert.equal(parts.colours?.type, "object");
+  assert.equal(parts.colours.properties?.families?.type, "array");
+  assert.equal(parts.type?.type, "object");
+  assert.equal(parts.type.properties?.scale?.type, "array");
+  for (const detail of [base, house]) {
+    assert.ok(Array.isArray(detail.colours?.families), "colours.families");
+    assert.ok(detail.colours.families.length > 0, "colours has families");
+    assert.ok(Array.isArray(detail.colours.pairs.inks), "the pairs matrix");
+    assert.ok(Array.isArray(detail.type?.families), "type.families");
+    assert.ok(Array.isArray(detail.type.scale), "type.scale");
+  }
+  // Base has no story design, so only the house system's scale carries the slide rows.
+  for (const surface of ["documents", "diagrams"])
+    assert.ok(
+      base.type.scale.some((row) => row.surface === surface),
+      `the ${surface} type scale`,
+    );
+  for (const surface of ["slides", "documents", "diagrams"])
+    assert.ok(
+      house.type.scale.some((row) => row.surface === surface),
+      `the ${surface} type scale of the house system`,
+    );
 });

@@ -14,8 +14,6 @@ import { StoreError } from "./store-errors.mjs";
 import {
   CONTRAST_PAIRS,
   CONTRAST_THRESHOLD,
-  contrastRatio,
-  parseColour,
 } from "../../src/spec/colour-contrast.mjs";
 import {
   BASE_THEME,
@@ -24,6 +22,14 @@ import {
   SHIPPED_BASE,
 } from "../../src/spec/theme-resolution.mjs";
 import { contentSubjects } from "./design-impact.mjs";
+import { coloursPart, typePart } from "./design-system-colours-type.mjs";
+import {
+  capital,
+  firstFamily,
+  hexOf,
+  roleGroup,
+  roleLabel,
+} from "./design-system-roles.mjs";
 import {
   followerIndex,
   loadDesignEntries,
@@ -59,57 +65,7 @@ const USAGE_KIND = Object.freeze({
   illustrations: "illustration",
 });
 
-const GROUP_WORDS = Object.freeze([
-  ["surfaces", ["surface", "paper", "ground", "band", "wash", "zone"]],
-  ["text", ["ink", "muted", "typography", "heading", "title", "link"]],
-  [
-    "accents",
-    [
-      "accent",
-      "highlight",
-      "hero",
-      "contrast",
-      "bullet",
-      "other",
-      "pill",
-      "shade",
-      "infra",
-      "rule",
-      "table-header",
-    ],
-  ],
-  ["status", ["success", "warning", "danger", "error", "info"]],
-]);
-const WORD_LABEL = Object.freeze({ infra: "Infrastructure" });
-
-const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-const roleName = (role) => String(role).split(".").slice(1).join(".") || role;
-
-/** `brand.surface-dark` → "Surface dark"; `diagram.infra` → "Infrastructure". */
-export function roleLabel(role) {
-  const name = roleName(role);
-  return WORD_LABEL[name] ?? capital(name.replace(/[-_.]+/g, " "));
-}
-
-/** The swatch group of a colour role, by the words its name starts with. */
-export function roleGroup(role) {
-  const name = roleName(role);
-  for (const [group, words] of GROUP_WORDS)
-    if (words.some((w) => name === w || name.startsWith(`${w}-`))) return group;
-  return "other";
-}
-
-const byte = (unit) =>
-  Math.round(Math.min(1, Math.max(0, unit)) * 255)
-    .toString(16)
-    .padStart(2, "0");
-
-/** An opaque colour as `#rrggbb`; anything else (alpha, a variable, a word) as authored. */
-export function hexOf(text) {
-  const parsed = parseColour(text);
-  if (!parsed || parsed.alpha < 1) return String(text ?? "");
-  return `#${byte(parsed.r)}${byte(parsed.g)}${byte(parsed.b)}`;
-}
+export { firstFamily, hexOf, roleGroup, roleLabel };
 
 /** Every resolved colour role of an effective theme, both modes, in role order. */
 export function colourRows(effective) {
@@ -125,35 +81,36 @@ export function colourRows(effective) {
   }));
 }
 
-/** Every contrast pair (`CONTRAST_PAIRS`) of an effective theme, once per scheme. */
-export function contrastRows(effective) {
+/**
+ * Every contrast pair (`CONTRAST_PAIRS`) of an effective theme, once per scheme, as the Colours
+ * part (`coloursPart`) measured it: one measurement, so the Health block and the Colours page
+ * never disagree (DG-604). A role written as `var(--token)` is read through the scheme's tokens; a
+ * pair whose role the part has no row for is unmeasured (ratio and passes null). `colours` is the
+ * Colours part when the caller already built it.
+ */
+export function contrastRows(effective, colours = coloursPart({ effective })) {
+  const measured = new Map();
+  for (const family of colours.families)
+    for (const group of family.groups)
+      for (const row of group.rows)
+        if (row.contrast) measured.set(`${row.role} ${row.contrast.on}`, row);
   const rows = [];
   for (const scheme of SCHEMES)
     for (const { role, on, kind } of CONTRAST_PAIRS) {
-      const roles = effective?.[scheme]?.roles ?? {};
-      const measured = contrastRatio(roles[role], roles[on]);
-      const ratio = measured === null ? null : Math.round(measured * 100) / 100;
       const threshold = CONTRAST_THRESHOLD[kind];
+      const row = measured.get(`${role} ${on}`);
+      const measure = row?.contrast?.[scheme] ?? { ratio: null, passes: null };
       rows.push({
         role,
         on,
         kind,
         scheme,
-        ratio,
+        ratio: measure.ratio,
         threshold,
-        passes: measured === null ? null : measured >= threshold,
+        passes: measure.passes,
       });
     }
   return rows;
-}
-
-/** The first family of a CSS font stack, unquoted, or null. */
-export function firstFamily(stack) {
-  const first = String(stack ?? "")
-    .split(",")[0]
-    .trim()
-    .replace(/^["']|["']$/g, "");
-  return first || null;
 }
 
 const GENERIC_FAMILIES = new Set([
@@ -406,18 +363,28 @@ export function systemSummary(system, effective, usage) {
   };
 }
 
-/** One system's whole overview (`DesignSystem`). */
+/**
+ * One system's whole overview (`DesignSystem`). DG-604: `colours` and `type` are the Colours and
+ * Type parts (`design-system-colours-type.mjs`); a system other than base notes what differs from
+ * base (`mergeThemeLayers([])`), and its slide type steps come from `system.slides`, its first
+ * story design's `{ scale, fonts }`.
+ */
 export function systemDetail(system, effective, usage) {
-  const contrast = contrastRows(effective);
+  const builtIn = system.id === BASE_SYSTEM;
+  const colours = coloursPart({
+    effective,
+    baseEffective: builtIn ? null : mergeThemeLayers([]),
+    usage,
+  });
+  const contrast = contrastRows(effective, colours);
   const type = typeRows(effective);
   const logos = logoRows(effective);
   const members = system.members ?? [];
-  const builtIn = system.id === BASE_SYSTEM;
   return {
     ...systemSummary(system, effective, usage),
     members,
-    colours: colourRows(effective),
-    type,
+    colours,
+    type: typePart({ effective, slides: system.slides ?? null }),
     logos,
     contrast,
     health: healthItems({ contrast, type, logos, usage, builtIn }),
@@ -461,6 +428,12 @@ export const memberLabel = (member, manifest) =>
 const overBudget = (error) =>
   ["read-budget-exceeded", "capacity-exceeded"].includes(error?.code);
 
+/** A story design manifest's type fields (`scale`, `fonts`) for the Type part, or null. */
+const slidesOf = (manifest) =>
+  manifest && typeof manifest === "object"
+    ? { scale: manifest.scale ?? null, fonts: manifest.fonts ?? null }
+    : null;
+
 /** The base system's own fields. */
 function baseSystem(isDefault) {
   return {
@@ -477,6 +450,7 @@ function baseSystem(isDefault) {
     lastPublished: null,
     members: [],
     slideLayouts: 0,
+    slides: null,
   };
 }
 
@@ -559,6 +533,11 @@ export async function loadDesignSystems(
   const out = [];
   for (const entry of visible) {
     const theme = entry.members.find((m) => m.kind === "theme");
+    const storyDesigns = entry.members
+      .filter((m) => m.kind === "story-template")
+      .map((m) =>
+        designs.entries.find((e) => e.publicationId === m.publicationId),
+      );
     const placed = await place(entry);
     const system = {
       id: entry.documentId,
@@ -581,19 +560,15 @@ export async function loadDesignSystems(
         version: m.version,
         publicationId: m.publicationId,
       })),
-      slideLayouts: entry.members
-        .filter((m) => m.kind === "story-template")
-        .map((m) =>
-          designs.entries.find((e) => e.publicationId === m.publicationId),
-        )
-        .reduce(
-          (sum, e) =>
-            sum +
-            (e?.manifest?.layouts && typeof e.manifest.layouts === "object"
-              ? Object.keys(e.manifest.layouts).length
-              : 0),
-          0,
-        ),
+      slides: slidesOf(storyDesigns.find(Boolean)?.manifest),
+      slideLayouts: storyDesigns.reduce(
+        (sum, e) =>
+          sum +
+          (e?.manifest?.layouts && typeof e.manifest.layouts === "object"
+            ? Object.keys(e.manifest.layouts).length
+            : 0),
+        0,
+      ),
     };
     out.push({
       system,

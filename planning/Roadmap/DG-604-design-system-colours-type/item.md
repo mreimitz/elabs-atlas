@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system: Colours and Type pages"
 description: "Colours grouped by role with light and dark side by side, HEX values with copy (OKLCH on request), measured contrast against the real background, used-by counts and a contrast-pairs matrix; Type as specimens with the scale per surface."
 tags: ["roadmap", "DG-604"]
-timestamp: "2026-12-19T20:07:30Z"
-status: "planned"
+timestamp: "2026-12-19T21:08:00Z"
+status: "active"
 depends_on: ["DG-603"]
 mcp: "in-item"
 ---

@@ -161,7 +161,7 @@ export const ARTWORK_DIAGNOSTICS = 20;
 
 const THEME = {
   ...uuid(
-    "The document ID of a design or theme package: for write a published one or your own draft; for bundle-export a theme package or your own package draft; for artwork a theme (artwork-list) or your own theme draft (every artwork change); for preview and samples your own draft of a design or theme package. DG-603: read with part overview also takes base, the built-in design system; every other use is a UUID.",
+    "The document ID of a design or theme package: for write a published one or your own draft; for bundle-export a theme package or your own package draft; for artwork a theme (artwork-list) or your own theme draft (every artwork change); for preview and samples your own draft of a design or theme package. DG-603 / DG-604: read with part overview, colours or type also takes base, the built-in design system; every other use is a UUID.",
   ),
   pattern: `^(?:${DESIGN_SYSTEM_BASE}|${UUID_PATTERN.slice(1, -1)})$`,
 };
@@ -178,14 +178,20 @@ const uuidDocumentIds = (verbs) =>
         : { ...spec, bounds: { ...spec.bounds, documentId: THEME_UUID } },
     ]),
   );
-/** DG-603: the parts of a design system read answers; only the overview so far. */
-export const DESIGN_SYSTEM_PARTS = Object.freeze(["overview"]);
+/** DG-603 / DG-604: the parts of a design system read answers. */
+export const DESIGN_SYSTEM_PARTS = Object.freeze([
+  "overview",
+  "colours",
+  "type",
+]);
+/** DG-604: the parts that answer one system's part (never the list); `overview` answers it whole. */
+const SYSTEM_PART_FIELDS = Object.freeze(["colours", "type"]);
 const PART = {
   type: "string",
   minLength: 1,
   maxLength: 32,
   description:
-    "read only. overview: the design system's overview (DesignSystem, as GET /api/v1/design-systems/{system}) of the theme package documentId, or of base, the built-in system; without documentId, the design systems you may read (DesignSystemList, as GET /api/v1/design-systems). Without part, read gives the design's whole text.",
+    "read only. overview: the design system's overview (DesignSystem, as GET /api/v1/design-systems/{system}) of the theme package documentId, or of base, the built-in system; without documentId, the design systems you may read (DesignSystemList, as GET /api/v1/design-systems). colours: that system's Colours part (roles by family with light and dark HEX and OKLCH, contrast against their ground, used-by counts, the contrast-pairs matrix and what differs from base); type: its Type part (families, weights, licence, downloads, the type scale for slides, documents and diagrams); both need documentId. Without part, read gives the design's whole text.",
 };
 const PROPOSAL = uuid(
   "The proposal to a theme, story design, document design or theme package (proposalId from proposal_list or proposal_submit).",
@@ -674,34 +680,49 @@ export function designFacade({
   /**
    * DG-603: read. Without part, a design's whole text (a UUID only); part overview, the
    * design system overview through the same read service as GET /api/v1/design-systems.
+   * DG-604: part colours or type, that one part of the same overview, with the system's id,
+   * label and version.
    */
   async function readDesign(actor, args) {
     if (args.part === undefined) {
       if (typeof args.documentId !== "string" || !UUID.test(args.documentId))
         throw new ToolArgumentError([
-          "documentId: give a design's document ID (base is only for part overview).",
+          "documentId: give a design's document ID (base is only for part overview, colours or type).",
         ]);
       return writer.read({ actor, documentId: args.documentId });
     }
     if (!DESIGN_SYSTEM_PARTS.includes(args.part))
       throw new ToolArgumentError([
-        `part: the supported value is ${DESIGN_SYSTEM_PARTS.join(", ")}.`,
+        `part: the supported values are ${DESIGN_SYSTEM_PARTS.join(", ")}.`,
+      ]);
+    if (SYSTEM_PART_FIELDS.includes(args.part) && args.documentId === undefined)
+      throw new ToolArgumentError([
+        `documentId: part ${args.part} reads one design system; give its theme package or base.`,
       ]);
     if (
       typeof personal?.designSystems !== "function" ||
       typeof personal?.designSystem !== "function"
     )
       throw new StoreError("unavailable");
-    return args.documentId === undefined
-      ? personal.designSystems({ actor })
-      : personal.designSystem({ actor, system: args.documentId });
+    if (args.documentId === undefined) return personal.designSystems({ actor });
+    const system = await personal.designSystem({
+      actor,
+      system: args.documentId,
+    });
+    if (!SYSTEM_PART_FIELDS.includes(args.part)) return system;
+    return {
+      id: system.id,
+      label: system.label,
+      version: system.version ?? null,
+      [args.part]: system[args.part],
+    };
   }
 
   const tool = facade({
     name: "design",
     whenNot: "applying a design to a document; use story or document_write.",
     result:
-      "`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems}` (no documentId); `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`",
+      "`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems}` (no documentId), with part colours or type `{verb, id, label, version, colours}` or `{verb, id, label, version, type}`; `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`",
     operation:
       "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDesignPreview`, `getDesignDraftPreview`, `setDesignSamples`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `uploadThemeFont`, `saveRevision`, `putDesignTransferFile`, `getDesignTransferFile`, `getDesignSystems`, `getDesignSystem`",
     arguments:
@@ -891,7 +912,7 @@ export function designFacade({
       read: {
         hint: "read",
         summary:
-          "A theme, story design, document design or theme package with its whole YAML text, for whoever reads it (another kind is not-found): the current publication's text for a published design, else the head's (your own draft). Returns {document, etag, kind, name, version, text, revisionId (pass it to write as expectedRevision), publicationId, draft (true for your own draft)}. Find a design with find (kind theme, story-template or document-design) or document_list on a section, a package in area's packages. DG-603: part overview with documentId (a theme package or base) gives that design system's overview instead: {id, name, label, version, members, colours, type, logos, contrast, health, usage, counts, ...}, the same as Atlas's design system page and as readable (a package you may not read is not-found); part overview without documentId lists the design systems you may read: {systems}.",
+          "A theme, story design, document design or theme package with its whole YAML text, for whoever reads it (another kind is not-found): the current publication's text for a published design, else the head's (your own draft). Returns {document, etag, kind, name, version, text, revisionId (pass it to write as expectedRevision), publicationId, draft (true for your own draft)}. Find a design with find (kind theme, story-template or document-design) or document_list on a section, a package in area's packages. DG-603: part overview with documentId (a theme package or base) gives that design system's overview instead: {id, name, label, version, members, colours, type, logos, contrast, health, usage, counts, ...}, the same as Atlas's design system page and as readable (a package you may not read is not-found); part overview without documentId lists the design systems you may read: {systems}. DG-604: part colours or part type with documentId gives only that page's part, {id, label, version, colours} or {id, label, version, type}: colours by family and role group with light and dark values (HEX, OKLCH), each role's contrast against the ground it is drawn on with its level, used-by counts per kind, the contrast-pairs matrix (light mode) and what differs from base; type as families with weights, licence and download links, and the type scale for slides, documents and diagrams.",
         properties: { documentId: THEME, part: PART },
         example: { documentId: SAMPLE_THEME },
         errors: READ_ERRORS,
@@ -909,14 +930,19 @@ export function designFacade({
             draft: { type: "boolean" },
             systems: { type: "array" },
             id: { type: "string" },
-            colours: { type: "array" },
+            label: { type: "string" },
+            // DG-604: the parts are objects (colours was a list before DG-604).
+            colours: { type: "object" },
+            type: { type: "object" },
             health: { type: "array" },
           },
-          // DG-603: the text, a design system list or one overview.
+          // DG-603: the text, a design system list or one overview; DG-604: or one part of
+          // a system, its id, label and version with that part alone.
           anyOf: [
             ["document", "kind", "text", "revisionId", "draft"],
             ["systems"],
             ["id", "colours", "health"],
+            ...SYSTEM_PART_FIELDS.map((part) => ["id", "label", part]),
           ].map((keys) => ({
             type: "object",
             properties: Object.fromEntries(keys.map((key) => [key, true])),

@@ -157,6 +157,8 @@ function world(kind, yaml) {
             "metadata",
             {
               metadataConsumption: () => ({ total: 0 }),
+              // DG-610: the Public brand check asks where the folder sits; outside Public here.
+              folders: { areaSlots: async () => [] },
               subjects: {
                 get: async ({ id }) => ({
                   id,
@@ -298,9 +300,10 @@ test("an in-bound approval goes on past the bound check, as before", async () =>
     assert.notEqual(error?.yamlLimit, true, label);
     assert.notEqual(error?.code, "invalid-content", label);
     // It stops in the publication core (`publishDocumentProposal`), which an approval reaches
-    // only after every check that reads the submitted text (the project slug, the catalog
-    // binding, the drafts published along, a product's defaults): on a member this double does
-    // not answer, or on the retained-compatibility check this fixture's catalog entry fails.
+    // only after every check that reads the submitted text (the Public brand check, the project
+    // slug, the catalog binding, the drafts published along, a product's defaults): on a member
+    // this double does not answer, or on the retained-compatibility check this fixture's catalog
+    // entry fails.
     assert.match(error?.stack ?? "", /publishDocumentProposal/, label);
   }
 });

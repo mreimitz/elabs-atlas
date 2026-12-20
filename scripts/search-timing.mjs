@@ -800,7 +800,13 @@ function statementLabel(text) {
  * program work before it (since the connection's previous statement
  * answered, or since the round started), the work after its last
  * statement, and the statements of the other connections (the comment
- * search, DG-216) as one span.
+ * search, DG-216) as one span. The case's legs and each run of the
+ * service's own bounded legs stand in the list as one marker each (their
+ * statements counted, their time left out), so the steps between them are
+ * placed: before the case's legs the transaction's start; between them and
+ * the service's first own leg the session check, the index check and the
+ * role map; between the ladder's legs and the evidence's the policy step;
+ * after the evidence the page's hits, their tags and the commit.
  */
 function restOf(entries, start, end) {
   const own = entries.find((e) => e.phase === "case")?.client;
@@ -815,6 +821,11 @@ function restOf(entries, start, end) {
         ms: e.end - e.start,
         before: e.start - previous,
       });
+    else {
+      const last = steps.at(-1);
+      if (last?.marker === e.phase) last.count += 1;
+      else steps.push({ marker: e.phase, count: 1, label: `[${e.phase}]` });
+    }
     previous = e.end;
   }
   return {
@@ -830,6 +841,12 @@ function restOf(entries, start, end) {
   };
 }
 
+/** What a marker of `restOf` stands for, as the profile prints it. */
+const MARKERS = {
+  case: "the case's ladder and evidence (timed apart)",
+  own: "the service's own bounded leg over the 25 documents (left out)",
+};
+
 /** The medians of the timed rounds' rests (`restOf`), printed as a table. */
 function printRest(label, rounds) {
   const median = (values) =>
@@ -841,12 +858,19 @@ function printRest(label, rounds) {
   const alike = rounds.filter(
     (r) => r.steps.map((s) => s.label).join("\n") === shape,
   );
+  const counted = rounds[0].steps.filter((s) => !s.marker).length;
   console.log(
-    `  profile of "${label}": the rest, ${rounds[0].steps.length} statements on the search's connection, medians of ${alike.length} of ${rounds.length} rounds with the same statements`,
+    `  profile of "${label}": the rest, ${counted} statements on the search's connection, medians of ${alike.length} of ${rounds.length} rounds with the same statements`,
   );
   let statementsMs = 0,
     workMs = 0;
   rounds[0].steps.forEach((step, i) => {
+    if (step.marker) {
+      console.log(
+        `    --  ${MARKERS[step.marker] ?? step.marker}: ${step.count} statements`,
+      );
+      return;
+    }
     const ms = median(alike.map((r) => r.steps[i].ms));
     const before = median(alike.map((r) => r.steps[i].before));
     statementsMs += ms;

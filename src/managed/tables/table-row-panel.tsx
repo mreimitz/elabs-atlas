@@ -822,6 +822,7 @@ export function RestoreDialog({
                   type="datetime-local"
                   step={1}
                   value={when}
+                  disabled={state.status === "writing"}
                   min={localInput(
                     new Date(now().getTime() - RESTORE_DAYS * DAY_MS),
                   )}
@@ -838,7 +839,11 @@ export function RestoreDialog({
               <Button
                 type="submit"
                 variant="secondary"
-                disabled={chosen === null || problem !== null}
+                disabled={
+                  chosen === null ||
+                  problem !== null ||
+                  state.status === "writing"
+                }
               >
                 {ROW_LABELS.showChanges}
               </Button>

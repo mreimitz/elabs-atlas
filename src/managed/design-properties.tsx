@@ -265,7 +265,7 @@ export interface DesignBlockProps {
   status: "ready" | "loading" | "failed";
   failure?: string | null | undefined;
   chosenByKind?: boolean | undefined;
-  /** DG-611: the design card panel above chooses and names the design; keep only pin and versions. */
+  /** DG-611: the design cards above choose the design: no picker, no default or none note. The status line, pin and versions stay. */
   hideChoice?: boolean | undefined;
   canWrite: boolean;
   readOnlyNote?: string | null | undefined;
@@ -419,13 +419,7 @@ export function DesignBlock({
       data-design-state={state}
       className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3"
     >
-      {known && hideChoice ? (
-        latestNote && !conflict ? (
-          <Text variant="meta" tone="muted">
-            {latestNote}
-          </Text>
-        ) : null
-      ) : known ? (
+      {known ? (
         <div
           className={cn(
             "grid items-start gap-3",

@@ -495,9 +495,11 @@ const isDelimiterRow = (cells) =>
   cells.length > 0 && cells.every((value) => /^:?-+:?$/.test(value));
 const headerKey = (value) => value.toLowerCase().replace(/[^a-z]/g, "");
 
-// The line readers below scan by hand rather than with a backtracking pattern: a regular
-// expression such as /^(#+)\s+(.*?)(?:\s+#+)?$/ is quadratic on a long run of inner spaces, and
-// DG-609 feeds this parser uploaded files. Each reader is linear in the line's length.
+// The line readers below scan by hand rather than with a backtracking pattern. The former heading
+// pattern /^(#+)\s+(.*?)(?:\s+#+)?$/ and title pattern /^(.*?)\s*\(version ([^()]+)\)$/ were
+// quadratic on a long run of inner spaces, and DG-609 feeds this parser uploaded files. The bullet
+// and Brand pair readers were already linear; they are written the same way for one style. Each
+// reader is linear in the line's length.
 
 const isSpace = (c) => c === " " || c === "\t" || /\s/.test(c);
 

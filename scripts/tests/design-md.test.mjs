@@ -455,7 +455,8 @@ test("the parser caps rows and problems", () => {
 });
 
 test("a heading with a long run of inner spaces parses in linear time, with the right text", () => {
-  const spaces = " ".repeat(200_000);
+  // Six runs of 100k spaces keep the document near 600k characters, under the parser's size cap.
+  const spaces = " ".repeat(100_000);
   const started = performance.now();
   const parsed = parseDesignMd(
     [
@@ -472,6 +473,7 @@ test("a heading with a long run of inner spaces parses in linear time, with the 
   );
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 1000, `parsed in ${Math.round(elapsed)} ms`);
+  assert.ok(!parsed.problems.some((p) => /longer than/.test(p.message)));
   assert.equal(parsed.name, "a b");
   assert.equal(parsed.version, "1.0");
   assert.deepEqual(parsed.colours, [

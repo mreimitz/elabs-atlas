@@ -485,6 +485,8 @@ async function startEphemeral({ profile = false } = {}) {
   const lines = createInterface({ input: child.stdout });
   const serverLog = [];
   serverLog.problems = [];
+  serverLog.access = [];
+  serverLog.accessFailed = [];
   let ready = null;
   lines.on("line", (line) => {
     if (line.includes('"request-complete"')) {
@@ -500,10 +502,38 @@ async function startEphemeral({ profile = false } = {}) {
             durationMs: entry.durationMs,
             dbMs: entry.dbMs,
           });
+        // TRACE (sharing PUT): the sharing routes' lines, with when this
+        // process read them (the same clock as the edit run's t0).
+        else if (
+          entry?.event === "request-complete" &&
+          /^document-access-(get|set)$/.test(entry.route ?? "")
+        )
+          serverLog.access.push({
+            route: entry.route,
+            status: entry.status,
+            durationMs: entry.durationMs,
+            dbMs: entry.dbMs,
+            dbStatements: entry.dbStatements,
+            readAt: performance.now(),
+          });
       } catch {
         // Not a log line this reads.
       }
       return;
+    }
+    // TRACE (sharing PUT): a failed sharing request's cause chain.
+    if (line.includes('"request-failed"') && line.includes('"document-access')) {
+      try {
+        const entry = JSON.parse(line);
+        serverLog.accessFailed.push({
+          route: entry.route,
+          status: entry.status,
+          cause: entry.cause,
+          readAt: performance.now(),
+        });
+      } catch {
+        // Not a log line this reads.
+      }
     }
     // The server's own warnings and errors, for a setup problem's report.
     if (/"level":"(warn|error)"|"error"/.test(line)) {
@@ -648,6 +678,7 @@ function sampleWaits(db) {
   const bySecond = [];
   const started = Date.now();
   let samples = 0;
+  let policyWriterLongestMs = 0;
   let stopped = false;
   let failed = null;
   const done = (async () => {
@@ -659,6 +690,21 @@ function sampleWaits(db) {
           GROUP BY 1`,
       );
       samples++;
+      // TRACE (sharing PUT): the policy writer (FOR UPDATE on policy_state, or
+      // the epoch bump), counted apart from the edits' shared lock.
+      const writer = await db.query(
+        `SELECT coalesce(wait_event_type || ':' || wait_event, 'CPU') AS wait,
+                count(*)::int AS n,
+                max(extract(epoch FROM now() - query_start) * 1000)::int AS ms
+           FROM pg_stat_activity
+          WHERE state <> 'idle' AND backend_type = 'client backend' AND pid <> pg_backend_pid()
+            AND (query ~* 'policy_state.*for update' OR query ~* 'epoch=epoch\\+1')
+          GROUP BY 1`,
+      );
+      for (const r of writer.rows) {
+        rows.push({ wait: `policyWriter ${r.wait}`, n: r.n });
+        policyWriterLongestMs = Math.max(policyWriterLongestMs, r.ms ?? 0);
+      }
       const second = Math.floor((Date.now() - started) / 1000);
       const at = (bySecond[second] ??= {});
       for (const r of rows) {
@@ -676,6 +722,7 @@ function sampleWaits(db) {
     return {
       samples,
       everyMs: 200,
+      policyWriterLongestMs,
       failed,
       total,
       maxBySecond: Array.from(bySecond, (x) => x ?? {}),
@@ -1017,19 +1064,46 @@ async function readTable(s, tableId, rows, deepFraction, collect) {
 }
 
 /** One sharing change on `tableId`: grant `reader` (or revoke all) under the access ETag. */
-async function shareOnce(s, tableId, grants, errors) {
+/** TRACE (sharing PUT): requests this process's agent holds unsent, for every host. */
+const agentQueued = () =>
+  Object.values(agent.requests).reduce((n, list) => n + list.length, 0);
+async function shareOnce(s, tableId, grants, errors, trace) {
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    const getAt = performance.now();
+    const getQueued = agentQueued();
     const access = await s.call("GET", `/api/v1/documents/${tableId}/access`);
+    trace?.push({
+      kind: "get",
+      attempt,
+      atMs: Math.round(getAt - trace.t0),
+      agentQueued: getQueued,
+      inFlight: trace.inFlight(),
+      status: access.status,
+      ms: Math.round(access.ms * 10) / 10,
+    });
     if (access.status !== 200) {
       count(errors.first, access.status);
       continue;
     }
+    const putAt = performance.now();
+    const putQueued = agentQueued();
     const put = await s.call(
       "PUT",
       `/api/v1/documents/${tableId}/access`,
       { grants },
       { "if-match": access.headers.etag },
     );
+    trace?.push({
+      kind: "put",
+      attempt,
+      atMs: Math.round(putAt - trace.t0),
+      agentQueued: putQueued,
+      inFlight: trace.inFlight(),
+      status: put.status,
+      code: put.json?.code ?? null,
+      ms: Math.round(put.ms * 10) / 10,
+      answeredAtMs: Math.round(performance.now() - trace.t0),
+    });
     if (attempt === 0) count(errors.first, put.status);
     if (put.status === 200)
       return { ok: true, ms: put.ms, attempts: attempt + 1 };
@@ -1140,6 +1214,7 @@ async function editRun({
     first: {},
     final: {},
   };
+  const trace = Object.assign([], { t0, inFlight: () => inFlight });
   const sharingRun = (async () => {
     const gap = 60_000 / Math.max(perMinute, 1);
     for (let k = 0; k < sharingCount; k++) {
@@ -1154,7 +1229,7 @@ async function editRun({
               },
             ]
           : [];
-      const result = await shareOnce(sharer, tableId, grants, sharing);
+      const result = await shareOnce(sharer, tableId, grants, sharing, trace);
       sharing.attempts.push(result.attempts);
       if (result.ms !== undefined) sharing.ms.push(result.ms);
       if (result.ok) sharing.succeeded++;
@@ -1207,6 +1282,8 @@ async function editRun({
       putMs: stats(sharing.ms),
       firstAnswers: sharing.first,
       finalAnswers: sharing.final,
+      trace: [...trace],
+      t0,
     },
   };
 }
@@ -1391,6 +1468,22 @@ async function run(o, server, summary) {
     });
     summary.edits = edited.edits;
     summary.sharing = edited.sharing;
+    // TRACE (sharing PUT): each sharing request as the server saw it; startedAtMs
+    // is when it began on the server, on the edit run's clock (read time minus
+    // its duration; the log line's own delay makes it a little late).
+    summary.sharing.server = server.serverLog.access
+      .filter((e) => e.readAt >= edited.sharing.t0 - 1000)
+      .map(({ readAt, ...e }) => ({
+        ...e,
+        startedAtMs: Math.round(readAt - e.durationMs - edited.sharing.t0),
+        readAtMs: Math.round(readAt - edited.sharing.t0),
+      }));
+    summary.sharing.serverFailed = server.serverLog.accessFailed.map(
+      ({ readAt, ...e }) => ({
+        ...e,
+        readAtMs: Math.round(readAt - edited.sharing.t0),
+      }),
+    );
     summary.serverSide = {
       edits: serverSide(server.serverLog.slice(logFrom)),
     };

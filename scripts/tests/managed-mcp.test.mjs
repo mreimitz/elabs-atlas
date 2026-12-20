@@ -1559,9 +1559,9 @@ const VALID = {
   document_block_get: { documentId: ID(2), blockId: ID(80) },
   document_block_put: {
     documentId: ID(2),
-    kind: "chart",
+    kind: "datatable",
     title: "Sales",
-    definition: "type: bar\ndata: |\n  a,b\n  1,2\n",
+    definition: "data: |\n  a,b\n  1,2\n",
   },
   document_block_delete: { documentId: ID(2), blockId: ID(80), etag: ETAG },
   diagram_read: { documentId: ID(2) },

@@ -64506,7 +64506,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.35.0"
+      "version": "5.36.0"
     },
     "limits": {
       "bodyBytes": 4259840,

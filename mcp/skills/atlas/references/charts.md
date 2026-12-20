@@ -19,13 +19,13 @@ chart per question (or one card chart with a few measures that answer one questi
 
 Pick the asset by what the reader needs:
 
-| The reader needs                                                    | Make                                                                                                   |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| One answer from numbers, reusable, with history and a walkthrough   | a **chart** (this page)                                                                                |
-| Structure, flows, systems or a process, not quantities              | a diagram (the `atlas-diagrams` skill)                                                                 |
-| A quick figure inside one Markdown document, never reused elsewhere | a document chart block (`document_block_put` kind `chart`, [documents](documents.md)), an older format |
-| To look up exact values row by row, not to see a pattern            | a data table block in the document (`document_block_put` kind `datatable`)                             |
-| A sequence of scenes with branches                                  | a story (the `atlas-stories` skill)                                                                    |
+| The reader needs                                                    | Make                                                                       |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| One answer from numbers, reusable, with history and a walkthrough   | a **chart** (this page)                                                    |
+| Structure, flows, systems or a process, not quantities              | a diagram (the `atlas-diagrams` skill)                                     |
+| A quick figure inside one Markdown document, never reused elsewhere | a **chart** of that document ("A chart of one document" below)             |
+| To look up exact values row by row, not to see a pattern            | a data table block in the document (`document_block_put` kind `datatable`) |
+| A sequence of scenes with branches                                  | a story (the `atlas-stories` skill)                                        |
 
 ## Choose the form by the reader's question
 
@@ -681,8 +681,9 @@ layer the server does not load). The colours are checked against the light schem
 - A Markdown document and a story's slide place a saved chart with
   `::chart-asset{ref=ws/<chart id>}`, pinned to its revision at save ([documents](documents.md),
   "Charts in a document"). On a slide the chart is drawn static; its steps play in a story's chart
-  scene. A document's own chart block (`document_block_put` kind `chart`) is a separate, older
-  format that does not reference a chart asset.
+  scene. This is the only way to show a chart in a document or story: `document_block_put` refuses
+  kind `chart`. Charts written in an older form are converted into chart assets; leave them as they
+  are.
 
 ## A chart of one document
 

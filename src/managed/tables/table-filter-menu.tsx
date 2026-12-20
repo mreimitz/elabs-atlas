@@ -17,6 +17,7 @@ import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CONDITION_WORDS, TABLE_LABELS } from "./labels";
 import type { TableColumn } from "./table-client";
+import { PersonFilterValue, type FilterPeople } from "./table-filter-person";
 import {
   MAX_CONDITIONS,
   MAX_VALUE_LENGTH,
@@ -55,12 +56,15 @@ export interface TableFilterMenuProps {
   readonly columns: readonly TableColumn[];
   readonly state: ViewState;
   readonly dispatch: (action: ViewAction) => void;
+  /** The people a person condition picks from; without it a person is asked for as empty or not. */
+  readonly people?: FilterPeople;
 }
 
 export function TableFilterMenu({
   columns,
   state,
   dispatch,
+  people,
 }: TableFilterMenuProps) {
   const usable = filterableColumns(columns);
   return (
@@ -69,7 +73,7 @@ export function TableFilterMenu({
         const column = columns.find((c) => c.key === filter.key);
         if (!column) return null;
         return (
-          <div key={index} className="flex items-center gap-1.5">
+          <div key={index} className="flex items-start gap-1.5">
             <Pick
               label={TABLE_LABELS.columnLabel}
               className="w-32"
@@ -113,6 +117,19 @@ export function TableFilterMenu({
                   dispatch({ type: "setFilter", index, patch: { value } })
                 }
               />
+            ) : column.type === "person" ? (
+              people ? (
+                <PersonFilterValue
+                  key={`${index}-${filter.key}`}
+                  value={filter.value}
+                  people={people}
+                  onPick={(value) =>
+                    dispatch({ type: "setFilter", index, patch: { value } })
+                  }
+                />
+              ) : (
+                <span className="flex-1" />
+              )
             ) : column.type === "check" ? (
               <Pick
                 label={TABLE_LABELS.valueLabel}

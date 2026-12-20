@@ -30,7 +30,9 @@ views:
 - A `person` cell holds an Atlas person id. Find it with `people` verb `table` (`tableId`, `q`
   of 2 to 100 characters): at most 20 people, each `{id, displayName, email}`, for someone who
   may change the table's rows. Reading rows needs no search: `read` names the people its page's
-  person cells hold.
+  person cells hold. A filter on a person column (in `read`, `query` or a view's `filters`) names
+  the person by the same id: `is` or `isNot` with it, or `empty`. The browser's filter picker
+  writes the same id, and its chip shows the name.
 
 ## Create, change, copy
 

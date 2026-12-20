@@ -43,6 +43,7 @@ import {
 } from "./labels";
 import type { TableColumn } from "./table-client";
 import { TableFilterMenu } from "./table-filter-menu";
+import type { FilterPeople } from "./table-filter-person";
 import {
   boardColumns,
   boardGroupFor,
@@ -88,6 +89,8 @@ export interface TableToolsProps {
   readonly onSaveForEveryone?: (() => void) | null;
   /** V11: the view is a board; Group picks its lanes' column. */
   readonly board?: boolean;
+  /** The people a person condition picks from, and the names its chip shows. */
+  readonly people?: FilterPeople;
 }
 
 function Chip({
@@ -179,13 +182,18 @@ export function TableTools({
   movedOut = null,
   onSaveForEveryone = null,
   board = false,
+  people,
 }: TableToolsProps) {
   const [open, setOpen] = useState<ToolName | null>(null);
   const [finding, setFinding] = useState(find !== "");
   const groupable = board ? boardColumns(columns) : groupableColumns(columns);
   const group = board ? boardGroupFor(state.group, columns) : state.group;
   const labelOf = (key: string) => columns.find((c) => c.key === key)?.label;
-  const words = { yes: TABLE_LABELS.yes, no: TABLE_LABELS.no };
+  const words = {
+    yes: TABLE_LABELS.yes,
+    no: TABLE_LABELS.no,
+    unknownPerson: TABLE_LABELS.unknownPerson,
+  };
   const tool = (
     name: ToolName,
     label: string,
@@ -219,7 +227,7 @@ export function TableTools({
   const close = () => setOpen(null);
 
   const filterChips = state.filters.map((filter, index) => {
-    const text = filterChipText(filter, columns, words);
+    const text = filterChipText(filter, columns, words, people?.nameOf);
     return text === null ? null : (
       <Chip
         key={`${filter.key}-${index}`}
@@ -305,7 +313,12 @@ export function TableTools({
         "filter",
         TABLE_LABELS.filter,
         <ListFilter />,
-        <TableFilterMenu columns={columns} state={state} dispatch={dispatch} />,
+        <TableFilterMenu
+          columns={columns}
+          state={state}
+          dispatch={dispatch}
+          people={people}
+        />,
         filterChips,
         true,
       )}

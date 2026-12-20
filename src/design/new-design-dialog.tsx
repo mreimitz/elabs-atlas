@@ -46,6 +46,13 @@ interface NewDesignBodyProps extends Omit<NewDesignDialogProps, "open"> {
   create: (design: { name: string; label: string }) => Promise<DesignDraft>;
   /** DG-611: runs after the draft is made, before the dialog closes; may throw to stay open. */
   onCreated?: (draft: DesignDraft) => Promise<void> | void;
+  /**
+   * DG-609: the one-off result when this start has more to say than `labels.started` (an
+   * import's report); the toast then shows it in place of that sentence.
+   */
+  started?: (draft: DesignDraft) => { title: string; description?: string };
+  /** DG-609: the start cannot go yet (an import with no usable file). */
+  blocked?: boolean;
   /** Asked above and below the name. */
   before?: ReactNode;
   after?: ReactNode;
@@ -72,6 +79,8 @@ export function NewDesignBody({
   noun,
   create,
   onCreated,
+  started,
+  blocked,
   before,
   after,
 }: NewDesignBodyProps) {
@@ -88,7 +97,10 @@ export function NewDesignBody({
       async (draft) => {
         // The draft exists; a refusal of the follow-up step is the caller's to show.
         await Promise.resolve(onCreated?.(draft)).catch(() => undefined);
-        toast.success(labels.started);
+        const result = started?.(draft);
+        if (result)
+          toast.success(result.title, { description: result.description });
+        else toast.success(labels.started);
         onClose();
         navigate({ kind: "managed", view: "document", id: draft.id });
       },
@@ -117,7 +129,7 @@ export function NewDesignBody({
       primary={{
         label: busy ? labels.starting : labels.start,
         busy,
-        disabled: !design || busy,
+        disabled: !design || busy || blocked === true,
         slot: `${slot}-start`,
       }}
     >

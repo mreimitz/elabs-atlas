@@ -141,6 +141,8 @@ import {
   type ManagedRevision,
   type Page,
   parseDesignDraft,
+  parseDesignChecksConfirmation,
+  parseDesignSystemImport,
   parseDesignDraftImpact,
   parseDesignDraftPackage,
   parseDesignImpact,
@@ -148,6 +150,8 @@ import {
   parseDesignPreview,
   parseDesignSamples,
   type DesignDraft,
+  type DesignChecksConfirmation,
+  type DesignSystemImport,
   type DesignDraftImpact,
   type DesignDraftPackage,
   type DesignImpact,
@@ -377,6 +381,7 @@ export const MANAGED_ERROR_MESSAGES = {
   "directory-sign-in-required":
     "Atlas needs you to sign in again before it can look people up in the Microsoft directory.",
   "request-too-large": "This is too large to send.",
+  "payload-too-large": "This file is larger than Atlas takes (5 MB).",
   "invalid-request": "Atlas refused this request.",
   "validation-failed": "Atlas could not accept this because it is not valid.",
   "invalid-response": "The Atlas service returned an unexpected response.",
@@ -414,6 +419,13 @@ export const MANAGED_RULE_MESSAGES = {
     "This document's title is longer than Atlas allows (512 characters). Rename it, then propose it again.",
   "design-package-member":
     "This design belongs to a theme package. Propose the theme package, and your change goes with it.",
+  // DG-609: a design system started from a file.
+  "import-unconfirmed":
+    "This design system has imported values still marked Check this. Confirm them, then send it again.",
+  "import-checks-confirm-only":
+    "A Check this mark leaves only when you confirm it. Use Confirm on the value.",
+  "import-format-unavailable":
+    "Atlas cannot read this kind of file here yet. Import a DESIGN.md file instead.",
 } as const;
 
 /** A contract error code: lowercase words joined by hyphens. */
@@ -1531,6 +1543,27 @@ export interface ManagedClient {
         },
   ): Promise<DesignDraft>;
   /**
+   * DG-609: `POST /api/v1/design-systems/imports` (`importDesignSystem`): a new design system
+   * started from a DESIGN.md (`text`) or a PowerPoint or PDF (`file`, base64, at most 5 MiB), as
+   * "Empty, from Base" starts one. Answers the started system and the report (201). A file over
+   * the bound is a 413, an unreadable one or a format not available yet a 422.
+   */
+  importDesignSystem(
+    input: ImportDesignSystemInput,
+  ): Promise<DesignSystemImport>;
+  /**
+   * DG-609: `POST /api/v1/design-drafts/{documentId}/checks/confirm` (`confirmDesignChecks`):
+   * removes the named "check this" marks (or all) from a design system's text and saves the next
+   * revision. A person's act: a personal API key is refused.
+   */
+  confirmDesignChecks(
+    documentId: string,
+    input: {
+      keys: readonly { part: string; key: string }[] | "all";
+      expectedRevisionId?: string;
+    },
+  ): Promise<DesignChecksConfirmation>;
+  /**
    * DG-547: `GET /api/v1/design-drafts/{documentId}/package` (`getDesignDraftPackage`): the theme
    * package of a design draft, and what submitting the saved package draft would publish.
    */
@@ -2401,6 +2434,18 @@ function invalid(): ManagedApiError {
   );
 }
 
+/** DG-609: the body of `importDesignSystem`: a DESIGN.md as `text`, a PowerPoint or PDF as `file` (base64). */
+export type ImportDesignSystemInput = {
+  name: string;
+  label: string;
+  folderId?: string;
+  /** An official design system the new one starts from; needs `folderId`. */
+  basedOn?: string;
+} & (
+  | { format: "design-md"; text: string }
+  | { format: "pptx" | "pdf"; file: string }
+);
+
 /** Exactly one way to start, and only its own fields: the server refuses any other mix. */
 function designDraftBody(
   input: Parameters<ManagedClient["createDesignDraft"]>[0],
@@ -3265,6 +3310,39 @@ export function createManagedClient(
           body: designDraftBody(input),
         }),
         parseDesignDraft,
+      ),
+    importDesignSystem: async (input) =>
+      json(
+        await command("POST", `${V1}/design-systems/imports`, {
+          body: {
+            format: input.format,
+            name: input.name,
+            label: input.label,
+            ...(input.folderId ? { folderId: id(input.folderId) } : {}),
+            ...(input.basedOn ? { basedOn: id(input.basedOn) } : {}),
+            ...("text" in input ? { text: input.text } : { file: input.file }),
+          },
+        }),
+        parseDesignSystemImport,
+      ),
+    confirmDesignChecks: async (documentId, input) =>
+      json(
+        await command(
+          "POST",
+          `${V1}/design-drafts/${id(documentId)}/checks/confirm`,
+          {
+            body: {
+              keys:
+                input.keys === "all"
+                  ? "all"
+                  : input.keys.map(({ part, key }) => ({ part, key })),
+              ...(input.expectedRevisionId
+                ? { expectedRevisionId: id(input.expectedRevisionId) }
+                : {}),
+            },
+          },
+        ),
+        parseDesignChecksConfirmation,
       ),
     createCopy: async (input) =>
       json(

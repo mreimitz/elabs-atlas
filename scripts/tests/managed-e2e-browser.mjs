@@ -110585,6 +110585,11 @@ function walkSteps(origin) {
       await w.ensureStarterContent();
       return designSystemEditorWalk(origin, await w.admin());
     }),
+    // DG-609: a design system started from a DESIGN.md file through the New design system dialog.
+    step(designImportWalk, async (w) => {
+      await w.ensureStarterContent();
+      return designImportWalk(origin, await w.admin());
+    }),
     step(storyDesignEditorWalk, async (w) => {
       await w.ensureStarterContent();
       return storyDesignEditorWalk(origin, await w.admin());
@@ -115752,6 +115757,140 @@ async function designStartsWalk(
         rest.every((result) => result === "204"),
       `${ofDrafts.join(" ")} | ${rest.join(" ")}`,
     );
+  }
+  const fresh = admin.errors.slice(errorsBefore);
+  check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${who}: no server error (5xx)`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
+ * designImportWalk (DG-609): the New design system dialog's "Import a file" start. A file that is
+ * not a DESIGN.md, PowerPoint or PDF, and one over 5 MB, are refused in the dialog before anything
+ * is sent; a small DESIGN.md creates the system (the page of its draft opens, the toast reports the
+ * values brought in), and a DESIGN.md carries no "Check this" marks, so the page shows none.
+ * Not walked: a PowerPoint (no way to build one here), so the mark and its Confirm are covered by
+ * unit tests of the marks' model only. Calls its own setup; it deletes what it made.
+ */
+async function designImportWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: design system import (DG-609)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const stamp = randomUUID().slice(0, 6);
+  const label = `Walk Import ${stamp}`;
+  const made = [];
+  const dialog = admin.getByRole("dialog", {
+    name: "New design system",
+    exact: true,
+  });
+  const markdown = [
+    "# Walk import",
+    "",
+    "## Colours",
+    "",
+    "| Role | Name | Light | Dark |",
+    "| --- | --- | --- | --- |",
+    "| brand.accent | Accent | #7A3EF0 | #A98BFF |",
+    "",
+  ].join("\n");
+  try {
+    await starterPackages(admin, who);
+    await designSection(admin, origin, "themes", "corporate", "package");
+    await openPageMore(admin);
+    await admin
+      .getByRole("menuitem", { name: "New design system", exact: true })
+      .click();
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await dialog.locator('[data-slot="new-system-where"]').click();
+    await admin
+      .getByRole("option", { name: "Workspace (your own area)", exact: true })
+      .click();
+    await verify(`${who}: Start from offers Import a file`, () =>
+      expect(dialog.getByRole("radio", { name: /^Import a file/ })).toBeVisible(
+        { timeout: 15000 },
+      ),
+    );
+    await dialog.getByRole("radio", { name: /^Import a file/ }).click();
+    const file = dialog.locator('[data-slot="new-system-import-file"]');
+    const start = dialog.getByRole("button", {
+      name: "Create and edit",
+      exact: true,
+    });
+    await dialog
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(label);
+    await verify(`${who}: no file chosen, the one action waits`, () =>
+      expect(start).toBeDisabled(),
+    );
+    await file.setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("x"),
+    });
+    await verify(
+      `${who}: another kind of file is refused in the dialog`,
+      async () => {
+        await expect(
+          dialog.locator('[data-slot="new-system-import-problem"]'),
+        ).toContainText("Choose one of those");
+        await expect(start).toBeDisabled();
+      },
+    );
+    await file.setInputFiles({
+      name: "big.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+    });
+    await verify(
+      `${who}: a file over 5 MB is refused before it is sent`,
+      async () => {
+        await expect(
+          dialog.locator('[data-slot="new-system-import-problem"]'),
+        ).toContainText("larger than 5 MB");
+        await expect(start).toBeDisabled();
+      },
+    );
+    await file.setInputFiles({
+      name: "DESIGN.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(markdown),
+    });
+    await expect(start).toBeEnabled();
+    await shot(admin, "design-import-dialog");
+    await start.click();
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    made.push(
+      await admin.evaluate(
+        () => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1] ?? "",
+      ),
+    );
+    await verify(`${who}: the system is created and its page opens`, () =>
+      expect(admin.locator('[data-slot="package-draft"]')).toBeVisible({
+        timeout: 30000,
+      }),
+    );
+    await verify(`${who}: the toast says how many values came in, once`, () =>
+      expect(
+        admin.getByText(/Design system created\. \d+ values? brought in\./),
+      ).toHaveCount(1, { timeout: 15000 }),
+    );
+    check(
+      `${who}: a DESIGN.md carries no Check this marks`,
+      (await admin.locator('[data-slot="package-checks"]').count()) === 0,
+    );
+    await shot(admin, "design-import-created");
+  } finally {
+    for (const id of made.filter(Boolean)) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      if (current.status === 404) continue;
+      await api(admin, "DELETE", `/api/v1/documents/${id}`, undefined, {
+        "If-Match": current.etag ?? "",
+      });
+    }
   }
   const fresh = admin.errors.slice(errorsBefore);
   check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));

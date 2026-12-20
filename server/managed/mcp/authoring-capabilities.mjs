@@ -110,7 +110,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.33.0: DG-606 (design read parts slides, documents and diagrams).
 // 5.34.0: DG-623 (design read parts slides and documents count usage: slides per layout, stories and documents per design, theme per story design).
 // 5.999.0: DG-611 (design publish, folder-get, folder-set, folder-clear and draft folderId); placeholder, set at landing.
-export const MCP_CONTRACT_VERSION = "5.34.0";
+export const MCP_CONTRACT_VERSION = "5.999.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

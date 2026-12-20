@@ -317,7 +317,7 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "restored",
   },
-  // DG-611: a folder's design system (migration 163).
+  // DG-611: a folder's design system (migration 167).
   folder_design_systems: {
     backup: "excluded",
     reason:

@@ -104,7 +104,7 @@ export function precondition(document, expectedVersion, expectedHead) {
  * before 158 no part change queue (`partChangeNotices`), before 159 no
  * email choice (`notificationEmail`, `notification_settings.email_mode`).
  * DG-400: before 162 no directory blocks (`directoryBlocks`).
- * DG-611: before 163 no folder design systems (`folderDesignSystems`).
+ * DG-611: before 167 no folder design systems (`folderDesignSystems`).
  *
  * DG-337: a store hands every transaction an object of its own
  * (`tx[STORE_SCHEMA]`, one per store and so per pool, never a global).

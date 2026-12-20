@@ -42,10 +42,10 @@ const NEAREST = `WITH RECURSIVE walk AS (
    ORDER BY walk.start_id, walk.depth`;
 
 /**
- * DG-611 (RS-50 output 2026-12-19 §3; migration 163): a folder's design system, one row per
+ * DG-611 (RS-50 output 2026-12-19 §3; migration 167): a folder's design system, one row per
  * folder that names one. Nothing here decides who may read or set what
  * (folder-design-system-services.mjs does); every write takes the caller's audit row and
- * appends it in the same transaction. On an older schema (an upgrade suite's, before 163)
+ * appends it in the same transaction. On an older schema (an upgrade suite's, before 167)
  * every read answers as if no folder named a design system, and every write is
  * `unavailable`.
  */

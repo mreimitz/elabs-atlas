@@ -254,7 +254,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // change queue) adds part_change_notices (160, DG-594's table change
   // pruning, adds none); 161 (DG-400, SCIM provisioning) adds
   // provisioning_tokens; 164 (DG-615, table erasure) adds table_erasures;
-  // 166 (DG-615, row comments) adds table_erasure_runs; 163 (DG-611, folder
+  // 166 (DG-615, row comments) adds table_erasure_runs; 167 (DG-611, folder
   // design systems) adds folder_design_systems.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",

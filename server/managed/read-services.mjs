@@ -1,4 +1,4 @@
-import { StoreError } from "./store-errors.mjs";
+import { isRefusal, StoreError } from "./store-errors.mjs";
 import {
   normalizeTag,
   SEARCH_TAG_TERMS,
@@ -50,7 +50,7 @@ import { MAX_DESIGN_PUBLICATIONS } from "./design-resolution.mjs";
 import { followerReader } from "./design-impact.mjs";
 import {
   BASE_SYSTEM,
-  loadDesignSystems,
+  loadDesignHome,
   systemDetail,
   systemSummary,
 } from "./design-systems.mjs";
@@ -2102,12 +2102,16 @@ export function createManagedReadServices(config) {
      * actor may read.
      */
     designSystems(input) {
-      return execute(input, ["actor"], async (tx, actor, now) => ({
-        systems: (await designSystemsOf(tx, actor, now, null)).map(
-          ({ system, effective, usage }) =>
+      return execute(input, ["actor"], async (tx, actor, now) => {
+        const home = await designHomeOf(tx, actor, now, null);
+        return {
+          systems: home.systems.map(({ system, effective, usage }) =>
             systemSummary(system, effective, usage),
-        ),
-      }));
+          ),
+          // DG-611-c (milestone 5): the workspace health of the Design home.
+          ...(home.health ? { health: home.health } : {}),
+        };
+      });
     },
     /**
      * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID
@@ -2164,68 +2168,71 @@ export function createManagedReadServices(config) {
             ledger,
             "folder",
             await withFolderProfiles(
-            tx,
-            actor,
-            await policyScan(tx, {
-              ledger,
-              limit,
-              position,
-              fetch: (reads, after, n) =>
-                reads.folders.listGrantedCandidates({
-                  tenantId: settings.tenantId,
-                  subjectId: requireUuid(actor.id),
-                  objectId: requireUuid(actor.objectId),
-                  groupIds: Array.isArray(actor.groupIds) ? actor.groupIds : [],
-                  after,
-                  limit: n,
-                }),
-              load: (c) => folderFacts(tx, actor, now, ledger, c.id),
-              decide: (f, r) => policyDecision(f, actor, now, "folder.read", r),
-              toItem: async (c, f) => {
-                const dto = folderDto(f.folders[c.id], f, actor, now);
-                // Only top-most readable folders; a readable parent lists it.
-                if (dto.parentId !== null) return undefined;
-                if (f.folders[c.id].personalOwnerId === actor.id)
-                  return undefined;
-                // The Public and Catalog roots are read through GET
-                // /api/v1/public and GET /api/v1/catalog-area (DG-299).
-                if (curatedRootSlot(f.folders[c.id].slot)) return undefined;
-                const reads = tx.readModels.withMetadataBudget({
-                  maxBytes: ledger.remaining.metadataBytes,
-                });
-                const area = await reads.folders.personalArea({
-                  tenantId: settings.tenantId,
-                  id: c.id,
-                  maxDepth: settings.limits.maxFolderDepth - 1,
-                });
-                if (area === actor.id) {
+              tx,
+              actor,
+              await policyScan(tx, {
+                ledger,
+                limit,
+                position,
+                fetch: (reads, after, n) =>
+                  reads.folders.listGrantedCandidates({
+                    tenantId: settings.tenantId,
+                    subjectId: requireUuid(actor.id),
+                    objectId: requireUuid(actor.objectId),
+                    groupIds: Array.isArray(actor.groupIds)
+                      ? actor.groupIds
+                      : [],
+                    after,
+                    limit: n,
+                  }),
+                load: (c) => folderFacts(tx, actor, now, ledger, c.id),
+                decide: (f, r) =>
+                  policyDecision(f, actor, now, "folder.read", r),
+                toItem: async (c, f) => {
+                  const dto = folderDto(f.folders[c.id], f, actor, now);
+                  // Only top-most readable folders; a readable parent lists it.
+                  if (dto.parentId !== null) return undefined;
+                  if (f.folders[c.id].personalOwnerId === actor.id)
+                    return undefined;
+                  // The Public and Catalog roots are read through GET
+                  // /api/v1/public and GET /api/v1/catalog-area (DG-299).
+                  if (curatedRootSlot(f.folders[c.id].slot)) return undefined;
+                  const reads = tx.readModels.withMetadataBudget({
+                    maxBytes: ledger.remaining.metadataBytes,
+                  });
+                  const area = await reads.folders.personalArea({
+                    tenantId: settings.tenantId,
+                    id: c.id,
+                    maxDepth: settings.limits.maxFolderDepth - 1,
+                  });
+                  if (area === actor.id) {
+                    ledger.charge({
+                      metadataBytes: reads.metadataConsumption().total,
+                    });
+                    return undefined;
+                  }
+                  // A colleague's Personal folder carries the area owner's
+                  // display name as its label. It is added only here, to a
+                  // folder this page has just authorized for `folder.read`;
+                  // team folders (no area owner) carry none.
+                  const owner =
+                    area === null
+                      ? null
+                      : await reads.subjects.get({
+                          tenantId: settings.tenantId,
+                          id: area,
+                        });
                   ledger.charge({
                     metadataBytes: reads.metadataConsumption().total,
                   });
-                  return undefined;
-                }
-                // A colleague's Personal folder carries the area owner's
-                // display name as its label. It is added only here, to a
-                // folder this page has just authorized for `folder.read`;
-                // team folders (no area owner) carry none.
-                const owner =
-                  area === null
-                    ? null
-                    : await reads.subjects.get({
-                        tenantId: settings.tenantId,
-                        id: area,
+                  return owner === null
+                    ? dto
+                    : project.validateManagedModel("Folder", {
+                        ...dto,
+                        ownerDisplay: owner.displayName,
                       });
-                ledger.charge({
-                  metadataBytes: reads.metadataConsumption().total,
-                });
-                return owner === null
-                  ? dto
-                  : project.validateManagedModel("Folder", {
-                      ...dto,
-                      ownerDisplay: owner.displayName,
-                    });
-              },
-            }),
+                },
+              }),
             ),
           );
         },
@@ -3843,6 +3850,14 @@ export function createManagedReadServices(config) {
    * by `followerReader`.
    */
   async function designSystemsOf(tx, actor, now, only) {
+    return (await designHomeOf(tx, actor, now, only)).systems;
+  }
+  /**
+   * DG-611-c (milestone 5): `designSystemsOf` with the Design home's health (`loadDesignHome`).
+   * A folder counts there only when the actor may read it (`folder.read`), an asset only when
+   * `followerReader` admits it, the rule of `usage.total`.
+   */
+  async function designHomeOf(tx, actor, now, only) {
     const ledger = scanLedger(tx);
     const placed = new Map();
     const mayRead = async (publicationId) => {
@@ -3867,13 +3882,23 @@ export function createManagedReadServices(config) {
       requireAllowed(policyDecision(facts, actor, now, action, resource));
     };
     const defaults = await readableDefaults(tx, actor, now, ledger);
-    return loadDesignSystems(tx, {
+    const readsFolder = async (folderId) => {
+      try {
+        await authorized("folder.read", { kind: "folder", id: folderId });
+        return true;
+      } catch (error) {
+        if (isRefusal(error)) return false;
+        throw error;
+      }
+    };
+    return loadDesignHome(tx, {
       tenantId: settings.tenantId,
       only,
       mayRead,
       defaultThemeId: defaults.theme,
       readsContent: followerReader(authorized),
       prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
+      readsFolder,
       place: async (entry) =>
         systemPlace(actor, now, entry, placed.get(entry.publicationId)),
     });

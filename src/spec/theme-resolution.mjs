@@ -379,6 +379,19 @@ export function followsFolder(kind, data) {
 }
 
 /**
+ * DG-611-c: the design content of resolver kind `kind` (front matter `data`) names itself:
+ * `{ kind, name }`, the package member kind such a name stands for and the name, or null when
+ * it names none (it follows, or the kind takes no choice).
+ */
+export function ownChoice(kind, data) {
+  const key = CHOICE_KEY[kind];
+  const memberKind = FOLDER_MEMBER_KIND[kind];
+  if (!key || !memberKind || !isObject(data)) return null;
+  const name = named(data[key]);
+  return name === null ? null : { kind: memberKind, name };
+}
+
+/**
  * DG-611: what a folder's design system `system` supplies to content of resolver kind `kind`:
  * `{ key, kind, name }` (the front-matter key it stands for, the member kind and the member's
  * name), or null when the system holds no member of that kind. `system` is `{ name, members:

@@ -267,8 +267,15 @@ export function createFolderDesignSystemServices(config) {
     }
     return {
       folderId,
+      // DG-611-c (milestone 5): `trashed` says the folder still names a design system that is
+      // in the Trash; resolution passes over it (`nearest` is the next setting up), and a
+      // restore brings it back. Its `packageId` is null then (the package reads not-found).
       own: own
-        ? { ...setting(own), packageId: await shown(own.packageId) }
+        ? {
+            ...setting(own),
+            packageId: await shown(own.packageId),
+            trashed: own.trashed === true,
+          }
         : null,
       nearest: from,
       // DG-611-c: what in the folder follows it and what names its own design, on request.

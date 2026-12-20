@@ -37429,6 +37429,10 @@
               "setAt": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "trashed": {
+                "type": "boolean",
+                "description": "DG-611-c (milestone 5): true when the design system this folder names is in the Trash. Resolution passes over such a setting (nearest is the next live setting up, or null), the setting stays and takes effect again when the system is restored, and packageId is null then."
               }
             },
             "required": ["packageId", "setBy", "setAt"],
@@ -54034,6 +54038,60 @@
             "maxItems": 101,
             "items": {
               "$ref": "#/components/schemas/DesignSystemSummary"
+            }
+          },
+          "health": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "DG-611-c (milestone 5): the Design home's workspace health, each check once, ok ones too. trashed-choice: how many folders whose own setting names a design system in the Trash, and stories, documents and diagrams whose own choice (template, design or theme) names a design only such a system holds, the caller may read (folder.read for a folder; the usage.total rule for an asset); warning with action open trash when there are any, the text starting with At least when the count was cut short.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "status": {
+                  "enum": ["ok", "warning", "error"]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "action": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "enum": ["fix-in-draft", "upload", "open"]
+                        },
+                        "page": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["kind", "page"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "status", "text", "action"],
+              "additionalProperties": false
             }
           }
         },

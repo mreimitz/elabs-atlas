@@ -23,6 +23,10 @@ const setting = (row) =>
         packageId: row.package_id,
         setBy: row.set_by,
         setAt: new Date(row.set_at).toISOString(),
+        // DG-611-c (milestone 5): `get` also says whether the package is in the Trash.
+        ...(row.package_trashed === undefined
+          ? {}
+          : { trashed: row.package_trashed === true }),
       }
     : null;
 // The nearest live setting of each start folder: the walk goes up `parent_id` from every start
@@ -81,6 +85,11 @@ export const SUBTREE_CONTENT = Object.freeze({
  * every read answers as if no folder named a design system, and every write is
  * `unavailable`.
  */
+const bounded = (limit) => {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000)
+    throw new StoreError("invalid-input");
+};
+
 export function folderDesignSystemRepositories(tx) {
   const present = async () => (await historySchema(tx)).folderDesignSystems;
   const requireAudit = (audit) => {
@@ -88,14 +97,17 @@ export function folderDesignSystemRepositories(tx) {
       throw new StoreError("invalid-input");
   };
   const repository = {
-    /** Folder `folderId`'s own setting `{ folderId, packageId, setBy, setAt }`, or null. */
+    /**
+     * Folder `folderId`'s own setting `{ folderId, packageId, setBy, setAt, trashed }`, or
+     * null. DG-611-c (milestone 5): `trashed` is true when the package it names is in the Trash.
+     */
     async get(folderId) {
       uuid(folderId);
       if (!(await present())) return null;
       return setting(
         (
           await tx.query(
-            "SELECT folder_id,package_id,set_by,set_at FROM folder_design_systems WHERE folder_id=$1",
+            "SELECT s.folder_id,s.package_id,s.set_by,s.set_at,(d.deleted_at IS NOT NULL) AS package_trashed FROM folder_design_systems s LEFT JOIN documents d ON d.id=s.package_id WHERE s.folder_id=$1",
             [folderId],
           )
         ).rows[0],
@@ -242,6 +254,43 @@ export function folderDesignSystemRepositories(tx) {
           [packageId, limit + 1],
         )
       ).rows.map((row) => row.folder_id);
+    },
+    /**
+     * DG-611-c (milestone 5): the live folders whose own setting names a design system in the
+     * Trash, `[{ folderId, packageId }]` in folder order, at most `limit` (+1). One statement.
+     */
+    async trashedSettings({ limit = 500 } = {}) {
+      bounded(limit);
+      if (!(await present())) return [];
+      return (
+        await tx.query(
+          "SELECT s.folder_id,s.package_id FROM folder_design_systems s JOIN folders f ON f.id=s.folder_id AND f.deleted_at IS NULL JOIN documents d ON d.id=s.package_id AND d.deleted_at IS NOT NULL ORDER BY s.folder_id LIMIT $1",
+          [limit + 1],
+        )
+      ).rows.map((row) => ({
+        folderId: row.folder_id,
+        packageId: row.package_id,
+      }));
+    },
+    /**
+     * DG-611-c (milestone 5): the designs the current publication of each design system in the
+     * Trash holds, `[{ packageId, kind, name }]`, at most `limit` (+1). Empty before migration
+     * 163 (no folder can choose a system there, and the Design home asks for both together).
+     * One statement.
+     */
+    async trashedPackageMembers({ limit = 2000 } = {}) {
+      bounded(limit);
+      if (!(await present())) return [];
+      return (
+        await tx.query(
+          "SELECT d.id AS package_id,m.kind,m.name FROM documents d JOIN design_package_members m ON m.publication_id=d.publication_id WHERE d.kind='design-package' AND d.deleted_at IS NOT NULL ORDER BY d.id,m.kind,m.name LIMIT $1",
+          [limit + 1],
+        )
+      ).rows.map((row) => ({
+        packageId: row.package_id,
+        kind: row.kind,
+        name: row.name,
+      }));
     },
   };
   return { folderDesignSystems: repository };

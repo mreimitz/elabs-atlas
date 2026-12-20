@@ -1301,4 +1301,61 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       });
     },
   );
+
+  // DG-611 milestone 5 (DG-611-c): the Design home's trashed-choice health item counts the
+  // folders whose own setting names a design system in the Trash and the assets whose own
+  // choice names a design only such a system holds, each only for a reader of it; the folder
+  // read says the setting is trashed.
+  await t.test(
+    "DG-611-c: the Design home counts what still chooses a trashed design system, for its readers only",
+    async () => {
+      const stranger = await w.employee("Stranger");
+      const nadia = await w.employee("Nadia");
+      await w.grant(w.brand, nadia, "reader");
+      const trashedChoice = async (who) => {
+        const listed = await w.get(who, "/api/v1/design-systems");
+        assert.equal(listed.status, 200, listed.body);
+        const item = listed.json.health?.find((h) => h.id === "trashed-choice");
+        assert.ok(item, "the Design home answers the trashed-choice check");
+        const counted = /^(?:At least )?(\d+) /.exec(item.text);
+        return { item, count: counted ? Number(counted[1]) : 0 };
+      };
+      const before = {
+        owner: (await trashedChoice(w.owner)).count,
+        nadia: (await trashedChoice(nadia)).count,
+      };
+      const picks = await folderUnder(w.brand.id, "Picks");
+      const doomed = await publishedSystem("trashpick", w.brand.id);
+      await set(w.owner, picks.id, { packageId: doomed });
+      // The Owner's own draft chooses the system's document design; Nadia may not read it.
+      await docIn(w.owner, picks.id, "Picks trashpick", "design: trashpick\n");
+      assert.equal((await get(w.owner, picks.id)).own.trashed, false);
+      assert.equal((await trashedChoice(w.owner)).count, before.owner);
+      await trashDocument(w.owner, doomed);
+      const owner = await trashedChoice(w.owner);
+      assert.equal(owner.count - before.owner, 2, owner.item.text);
+      assert.equal(owner.item.status, "warning");
+      assert.deepEqual(owner.item.action, { kind: "open", page: "trash" });
+      assert.match(
+        owner.item.text,
+        /^\d+ folders or assets still choose a trashed design system\.$/,
+      );
+      // Nadia reads the folder, never the Owner's draft.
+      assert.equal((await trashedChoice(nadia)).count - before.nadia, 1);
+      // A person with no right on Brand sees none of it.
+      const outside = await trashedChoice(stranger);
+      assert.equal(outside.count, 0, outside.item.text);
+      assert.equal(outside.item.status, "ok");
+      // The folder read says its setting names a trashed system, whose id it no longer shows.
+      const own = (await get(w.owner, picks.id)).own;
+      assert.equal(own.trashed, true);
+      assert.equal(own.packageId, null);
+      const http = await w.get(
+        w.owner,
+        `/api/v1/folders/${picks.id}/design-system`,
+      );
+      assert.equal(http.status, 200, http.body);
+      assert.equal(http.json.own.trashed, true);
+    },
+  );
 });

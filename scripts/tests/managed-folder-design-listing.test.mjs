@@ -13,9 +13,14 @@ import {
 } from "../../server/managed/listing-designs.mjs";
 import {
   MAX_USAGE_CHECKS,
+  TRASHED_CHOICE_HEALTH,
   countUses,
+  trashedChoiceHealth,
+  trashedChoices,
+  trashedChoosers,
   usageSummary,
 } from "../../server/managed/design-systems.mjs";
+import { ownChoice } from "../../src/spec/theme-resolution.mjs";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const FOLLOWS = "---\ntitle: Follows\n---\n\n# Follows\n";
@@ -296,4 +301,132 @@ test("DG-611-c (d): document list items carry their design system's name and cho
     assert.equal(items[2].design, null, "an image takes no design");
     assert.deepEqual(items[3].design, { name: null, chosen: false });
   }
+});
+
+test("DG-611-c (milestone 5): ownChoice names the design a subject's own key chooses", () => {
+  assert.deepEqual(ownChoice("document", { design: "whitepaper" }), {
+    kind: "document-design",
+    name: "whitepaper",
+  });
+  assert.deepEqual(ownChoice("story", { template: "pitch" }), {
+    kind: "story-template",
+    name: "pitch",
+  });
+  assert.deepEqual(ownChoice("diagram", { theme: "dusk" }), {
+    kind: "theme",
+    name: "dusk",
+  });
+  assert.equal(ownChoice("document", { design: "follow" }), null);
+  assert.equal(ownChoice("document", {}), null);
+  assert.equal(ownChoice("document", null), null);
+  assert.equal(ownChoice("theme", { theme: "dusk" }), null);
+});
+
+test("DG-611-c (milestone 5): trashedChoosers takes content naming a design only a trashed system holds", () => {
+  const subjects = [
+    { kind: "doc", documentId: id(1), data: { design: "gone" } },
+    { kind: "doc", documentId: id(2), data: { design: "kept" } },
+    { kind: "doc", documentId: id(3), data: { design: "both" } },
+    { kind: "doc", documentId: id(4), data: {} },
+    { kind: "story", documentId: id(5), data: { template: "gone" } },
+    { kind: "diagram", documentId: id(6), data: { theme: "gone" } },
+    { kind: "story", documentId: id(7), data: { template: "gone-story" } },
+  ];
+  const found = trashedChoosers(subjects, {
+    trashed: [
+      { kind: "document-design", name: "gone" },
+      { kind: "document-design", name: "both" },
+      { kind: "story-template", name: "gone-story" },
+    ],
+    live: [
+      { kind: "document-design", name: "kept" },
+      { kind: "document-design", name: "both" },
+    ],
+  }).map((subject) => subject.documentId);
+  // `both` is still held by a live system; a story's `gone` is a story design no trashed
+  // system holds (only its document design is gone); a diagram's theme likewise.
+  assert.deepEqual(found, [id(1), id(7)]);
+  assert.deepEqual(trashedChoosers(subjects, { trashed: [], live: [] }), []);
+});
+
+test("DG-611-c (milestone 5): the trashed-choice health item counts, words and links", () => {
+  assert.deepEqual(
+    trashedChoiceHealth({ folders: 2, assets: 3, complete: true }),
+    {
+      id: TRASHED_CHOICE_HEALTH,
+      status: "warning",
+      text: "5 folders or assets still choose a trashed design system.",
+      action: { kind: "open", page: "trash" },
+    },
+  );
+  assert.equal(
+    trashedChoiceHealth({ folders: 0, assets: 1, complete: true }).text,
+    "1 folder or asset still chooses a trashed design system.",
+  );
+  assert.equal(
+    trashedChoiceHealth({ folders: 4, assets: 0, complete: false }).text,
+    "At least 4 folders or assets still choose a trashed design system.",
+  );
+  const ok = trashedChoiceHealth({ folders: 0, assets: 0, complete: true });
+  assert.equal(ok.status, "ok");
+  assert.equal(ok.action, null);
+  assert.equal(ok.id, TRASHED_CHOICE_HEALTH);
+});
+
+test("DG-611-c (milestone 5): trashedChoices counts only readable folders and assets, in two statements", async () => {
+  const { tx, calls } = recording({
+    folderDesignSystems: {
+      trashedSettings: async () => [
+        { folderId: id(11), packageId: id(90) },
+        { folderId: id(12), packageId: id(90) },
+      ],
+      trashedPackageMembers: async () => [
+        { packageId: id(90), kind: "document-design", name: "gone" },
+      ],
+    },
+  });
+  const content = {
+    truncated: new Set(),
+    subjects: [
+      { kind: "doc", documentId: id(1), data: { design: "gone" } },
+      { kind: "doc", documentId: id(2), data: { design: "gone" } },
+      { kind: "doc", documentId: id(3), data: {} },
+    ],
+  };
+  const counted = await trashedChoices(tx, {
+    designs: { packages: [] },
+    content,
+    readsFolder: async (folderId) => folderId === id(11),
+    readsContent: async (subject) => subject.documentId === id(1),
+  });
+  assert.deepEqual(counted, { folders: 1, assets: 1, complete: true });
+  assert.equal(calls.length, 2, "one statement for settings, one for members");
+  const none = await trashedChoices(tx, {
+    designs: { packages: [] },
+    content,
+    readsFolder: async () => false,
+    readsContent: async () => false,
+  });
+  assert.deepEqual(none, { folders: 0, assets: 0, complete: true });
+  const live = await trashedChoices(tx, {
+    designs: {
+      packages: [
+        {
+          current: true,
+          members: [{ kind: "document-design", name: "gone" }],
+        },
+      ],
+    },
+    content,
+    readsFolder: async () => true,
+    readsContent: async () => true,
+  });
+  assert.equal(live.assets, 0, "a design a live system still holds is not gone");
+  const partial = await trashedChoices(tx, {
+    designs: { packages: [] },
+    content: { ...content, truncated: new Set(["doc"]) },
+    readsFolder: async () => true,
+    readsContent: async () => true,
+  });
+  assert.equal(partial.complete, false);
 });

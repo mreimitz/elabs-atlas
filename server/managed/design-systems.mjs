@@ -18,6 +18,7 @@ import {
 import {
   BASE_THEME,
   mergeThemeLayers,
+  ownChoice,
   SCHEMES,
   SHIPPED_BASE,
 } from "../../src/spec/theme-resolution.mjs";
@@ -48,6 +49,7 @@ import {
 import {
   followerIndex,
   loadDesignEntries,
+  RESOLVER_KIND,
   resolveSubject,
 } from "./design-resolution.mjs";
 
@@ -518,7 +520,17 @@ export async function readableMembers(members, mayRead) {
  * of the documents about to be decided in one set, so each decision after it answers from memory
  * (it decides nothing itself).
  */
-export async function loadDesignSystems(
+export async function loadDesignSystems(tx, options) {
+  return (await loadDesignHome(tx, options)).systems;
+}
+
+/**
+ * DG-611-c (milestone 5): `loadDesignSystems` with the Design home's workspace health:
+ * `{ systems, health }`. `health` is null unless the whole list is read (`only` null) and
+ * `readsFolder(folderId)` → boolean (`folder.read`) is given; then it is
+ * `[trashedChoiceHealth(...)]`, counted over the same content the usage read loaded.
+ */
+export async function loadDesignHome(
   tx,
   {
     tenantId,
@@ -528,6 +540,7 @@ export async function loadDesignSystems(
     place,
     readsContent,
     prepare = async () => {},
+    readsFolder = null,
   },
 ) {
   const designs = await loadDesignEntries(tx, tenantId);
@@ -695,12 +708,141 @@ export async function loadDesignSystems(
         : {}),
     });
   }
-  return out.sort(
+  const systems = out.sort(
     (a, b) =>
       Number(b.system.official) - Number(a.system.official) ||
       Number(b.system.isDefault) - Number(a.system.isDefault) ||
       a.system.label.localeCompare(b.system.label),
   );
+  const health =
+    only === null && typeof readsFolder === "function"
+      ? [
+          trashedChoiceHealth(
+            await trashedChoices(tx, {
+              designs,
+              content,
+              readsContent,
+              readsFolder,
+            }),
+          ),
+        ]
+      : null;
+  return { systems, health };
+}
+
+/** DG-611-c (milestone 5): the Design home's health item for choices of a trashed system. */
+export const TRASHED_CHOICE_HEALTH = "trashed-choice";
+/** DG-611-c: the most trashed design-system members one Design home read takes. */
+const MAX_TRASHED_MEMBERS = 2000;
+
+/**
+ * DG-611-c (milestone 5): of content `subjects` (`contentSubjects`), the ones whose own choice
+ * (`ownChoice`: the front-matter key of their kind) names a design that a trashed design
+ * system holds (`trashed`, `[{ kind, name }]`, the members of each trashed package's current
+ * publication) and no live one does (`live`, the members of every live package's current
+ * publication): such content chose a design system that is now in the Trash. Content that
+ * follows a folder or the default is never one of them (a folder's setting counts separately).
+ * Pure.
+ */
+export function trashedChoosers(subjects, { trashed, live }) {
+  const key = (kind, name) => `${kind}\u0000${name}`;
+  const gone = new Set(trashed.map((m) => key(m.kind, m.name)));
+  for (const m of live) gone.delete(key(m.kind, m.name));
+  if (!gone.size) return [];
+  return subjects.filter((subject) => {
+    const choice = ownChoice(RESOLVER_KIND[subject.kind], subject.data);
+    return choice !== null && gone.has(key(choice.kind, choice.name));
+  });
+}
+
+/**
+ * DG-611-c (milestone 5): the Design home's health item from `trashedChoices`' counts
+ * `{ folders, assets, complete }`: a warning naming how many readable folders and assets still
+ * choose a design system in the Trash, linked to the Trash (`action { kind: "open", page:
+ * "trash" }`), else an ok item. Pure.
+ */
+export function trashedChoiceHealth({ folders, assets, complete }) {
+  const count = folders + assets;
+  if (!count)
+    return {
+      id: TRASHED_CHOICE_HEALTH,
+      status: "ok",
+      text: complete
+        ? "No folder or asset chooses a design system in the Trash."
+        : "No folder or asset found so far chooses a design system in the Trash; there was more content than one read counts.",
+      action: null,
+    };
+  const many =
+    count === 1
+      ? "folder or asset still chooses"
+      : "folders or assets still choose";
+  return {
+    id: TRASHED_CHOICE_HEALTH,
+    status: "warning",
+    text: `${complete ? "" : "At least "}${count} ${many} a trashed design system.`,
+    action: { kind: "open", page: "trash" },
+  };
+}
+
+/**
+ * DG-611-c (milestone 5): what still chooses a design system in the Trash, counting only what
+ * the reader may read: `folders`, the live folders whose own setting names a trashed package
+ * and that `readsFolder` admits (`folder.read`; resolution passes over such a setting, so the
+ * folder draws with the next one up, but the choice stays and comes back with a restore), and
+ * `assets`, the content of `content` (`contentSubjects`, the usage read's) that
+ * `trashedChoosers` finds and `readsContent` admits (`followerReader`, the rule of
+ * `usage.total`). `designs` is `loadDesignEntries`' answer. At most `MAX_USAGE_CHECKS` folders
+ * and as many assets are decided; past that, past the content the usage read took, or past the
+ * read budget, `complete` is false. Two statements (the trashed settings, the trashed members).
+ */
+export async function trashedChoices(
+  tx,
+  { designs, content, readsContent, readsFolder },
+) {
+  const out = { folders: 0, assets: 0, complete: content.truncated.size === 0 };
+  const repository = tx.folderDesignSystems;
+  if (
+    typeof repository?.trashedSettings !== "function" ||
+    typeof repository?.trashedPackageMembers !== "function"
+  )
+    return out;
+  try {
+    const settings = await repository.trashedSettings({
+      limit: MAX_USAGE_CHECKS,
+    });
+    if (settings.length > MAX_USAGE_CHECKS) {
+      out.complete = false;
+      settings.length = MAX_USAGE_CHECKS;
+    }
+    for (const setting of settings)
+      if (await readsFolder(setting.folderId)) out.folders += 1;
+    const trashed = await repository.trashedPackageMembers({
+      limit: MAX_TRASHED_MEMBERS,
+    });
+    if (trashed.length > MAX_TRASHED_MEMBERS) {
+      out.complete = false;
+      trashed.length = MAX_TRASHED_MEMBERS;
+    }
+    const live = designs.packages
+      .filter((entry) => entry.current)
+      .flatMap((entry) => entry.members);
+    let checks = 0;
+    for (const subject of trashedChoosers(content.subjects, {
+      trashed,
+      live,
+    })) {
+      if (checks >= MAX_USAGE_CHECKS) {
+        out.complete = false;
+        break;
+      }
+      checks += 1;
+      if (await readsContent(subject)) out.assets += 1;
+    }
+  } catch (error) {
+    if (!overBudget(error)) throw error;
+    out.complete = false;
+  }
+  return out;
 }
 
 /**

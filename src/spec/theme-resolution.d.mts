@@ -294,6 +294,10 @@ export const FOLLOW: "follow";
 export type ChoiceKind = "story" | "document" | "diagram" | "illustration";
 export const CHOICE_KEY: Readonly<Record<ChoiceKind, string>>;
 export function followsFolder(kind: ChoiceKind, data: unknown): boolean;
+export function ownChoice(
+  kind: ChoiceKind,
+  data: unknown,
+): { kind: DesignKind; name: string } | null;
 export function folderChoice(
   kind: ChoiceKind,
   system: { name: string; members: readonly { kind: string; name: string }[] },

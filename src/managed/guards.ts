@@ -2341,8 +2341,21 @@ export interface DesignSystemSummary {
   };
 }
 
+/** One design health check (`DesignSystem.health`, `DesignSystemList.health`). */
+export interface DesignHealthItem {
+  id: string;
+  status: "ok" | "warning" | "error";
+  text: string;
+  action: DesignSystemHealthAction | null;
+}
+
 export interface DesignSystemList {
   systems: DesignSystemSummary[];
+  /**
+   * DG-611-c (optional): the Design home's workspace health, each check once; `trashed-choice`
+   * counts the readable folders and assets still choosing a design system in the Trash.
+   */
+  health?: DesignHealthItem[];
 }
 
 export const DESIGN_SYSTEM_COLOUR_GROUPS = [
@@ -3364,7 +3377,7 @@ export function parseDesignSystemList(
   value: unknown,
   where = "DesignSystemList",
 ): DesignSystemList {
-  const v = shape(value, where, ["systems"]);
+  const v = shape(value, where, ["systems"], ["health"]);
   return {
     systems: array(
       v.systems,
@@ -3372,6 +3385,37 @@ export function parseDesignSystemList(
       200,
       parseDesignSystemSummary,
     ),
+    ...("health" in v
+      ? {
+          health: array(
+            v.health,
+            `${where}.health`,
+            20,
+            parseDesignHealthItem,
+          ),
+        }
+      : {}),
+  };
+}
+
+/** One design health check: `{ id, status, text, action }`, `action` `{ kind, page }` or null. */
+function parseDesignHealthItem(x: unknown, w: string): DesignHealthItem {
+  const h = shape(x, w, ["id", "status", "text", "action"]);
+  return {
+    id: systemText(h.id, `${w}.id`),
+    status: oneOf(h.status, `${w}.status`, ["ok", "warning", "error"]),
+    text: systemText(h.text, `${w}.text`),
+    action: nullable(h.action, `${w}.action`, (a, aw) => {
+      const action = shape(a, aw, ["kind", "page"]);
+      return {
+        kind: oneOf(action.kind, `${aw}.kind`, [
+          "fix-in-draft",
+          "upload",
+          "open",
+        ]),
+        page: nullable(action.page, `${aw}.page`, systemText),
+      };
+    }),
   };
 }
 
@@ -3381,7 +3425,13 @@ export function parseDesignSystemList(
  */
 export interface FolderDesignSystem {
   folderId: string;
-  own: { packageId: string | null; setBy: string; setAt: string } | null;
+  /** DG-611-c: `trashed` (optional) when the design system the folder names is in the Trash. */
+  own: {
+    packageId: string | null;
+    setBy: string;
+    setAt: string;
+    trashed?: boolean;
+  } | null;
   nearest: {
     packageId: string | null;
     folderId: string | null;
@@ -3419,13 +3469,16 @@ export function parseFolderDesignSystem(
       : {}),
     folderId: uuid(v.folderId, `${where}.folderId`, 36),
     own: nullable(v.own, `${where}.own`, (x, w) => {
-      const o = shape(x, w, ["packageId", "setBy", "setAt"]);
+      const o = shape(x, w, ["packageId", "setBy", "setAt"], ["trashed"]);
       return {
         packageId: nullable(o.packageId, `${w}.packageId`, (p, pw) =>
           uuid(p, pw, 36),
         ),
         setBy: uuid(o.setBy, `${w}.setBy`, 36),
         setAt: dateTime(o.setAt, `${w}.setAt`),
+        ...("trashed" in o
+          ? { trashed: boolean(o.trashed, `${w}.trashed`) }
+          : {}),
       };
     }),
     nearest: nullable(v.nearest, `${where}.nearest`, (x, w) => {
@@ -3530,25 +3583,7 @@ export function parseDesignSystem(
         passes: nullable(c.passes, `${w}.passes`, boolean),
       };
     }),
-    health: array(v.health, `${where}.health`, 500, (x, w) => {
-      const h = shape(x, w, ["id", "status", "text", "action"]);
-      return {
-        id: systemText(h.id, `${w}.id`),
-        status: oneOf(h.status, `${w}.status`, ["ok", "warning", "error"]),
-        text: systemText(h.text, `${w}.text`),
-        action: nullable(h.action, `${w}.action`, (a, aw) => {
-          const action = shape(a, aw, ["kind", "page"]);
-          return {
-            kind: oneOf(action.kind, `${aw}.kind`, [
-              "fix-in-draft",
-              "upload",
-              "open",
-            ]),
-            page: nullable(action.page, `${aw}.page`, systemText),
-          };
-        }),
-      };
-    }),
+    health: array(v.health, `${where}.health`, 500, parseDesignHealthItem),
     usage: {
       total: count(usage.total, `${where}.usage.total`),
       ...("chosen" in usage

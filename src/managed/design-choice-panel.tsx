@@ -13,6 +13,7 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
+  Skeleton,
   Text,
   toast,
 } from "@elabs-ai/components-ui";
@@ -27,6 +28,7 @@ import {
   selectedChoice,
 } from "./folder-design-model";
 import type { DesignSystemSummary, FolderDesignSystem } from "./guards";
+import { lastChoiceCards, rememberChoiceCards } from "./design-count";
 import { managedClient } from "./store";
 
 const L = FOLDER_DESIGN_LABELS;
@@ -151,12 +153,15 @@ export function DesignChoicePanel({
   designKey,
   folderId,
   canWrite,
+  reason = null,
   onChange,
 }: {
   text: string;
   designKey: ChoiceKey;
   folderId: string;
   canWrite: boolean;
+  /** Why the cards cannot change: who may, or what to switch to. */
+  reason?: string | null;
   onChange: (next: string) => void;
 }) {
   const [folder, setFolder] = useState<FolderDesignSystem | null>(null);
@@ -190,6 +195,17 @@ export function DesignChoicePanel({
       ),
     [systems, query],
   );
+  // The read has not come: draw the cards the last read found, as bars, so nothing moves.
+  const reading = state === null && !failed;
+  const [shape] = useState(lastChoiceCards);
+  useEffect(() => {
+    if (!state) return;
+    rememberChoiceCards({
+      official: official.length,
+      others: systems.filter((s) => !s.official).length,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
   const folderSystem = systems.find((s) => s.id === folder?.nearest?.packageId);
   const value =
     current.kind === "follow" ? FOLLOW_VALUE : (current.id ?? ANOTHER);
@@ -259,6 +275,11 @@ export function DesignChoicePanel({
           {L.choice.readOnly}
         </Text>
       ) : null}
+      {!canWrite && reason ? (
+        <Text variant="caption" tone="muted" data-slot="design-choice-reason">
+          {reason}
+        </Text>
+      ) : null}
       <RadioGroup
         value={value}
         onValueChange={(pick) => void choose(pick)}
@@ -276,11 +297,17 @@ export function DesignChoicePanel({
               : L.choice.followNone}
           </Text>
         </Card>
-        {official.map((system) => (
-          <Card key={system.id} id={system.id} label={system.label}>
-            <Badge variant="secondary">{L.choice.official}</Badge>
-          </Card>
-        ))}
+        {reading
+          ? Array.from({ length: shape.official }, (_, at) => (
+              <Card key={`wait-${at}`} id={`wait-${at}`} label={null}>
+                <Badge variant="secondary">{L.choice.official}</Badge>
+              </Card>
+            ))
+          : official.map((system) => (
+              <Card key={system.id} id={system.id} label={system.label}>
+                <Badge variant="secondary">{L.choice.official}</Badge>
+              </Card>
+            ))}
         <Card id={ANOTHER} label={L.choice.another} disabled>
           <Input
             type="search"
@@ -290,7 +317,18 @@ export function DesignChoicePanel({
             disabled={!canWrite}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {others.length === 0 ? (
+          {reading ? (
+            <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
+              {Array.from({ length: Math.min(shape.others, 5) }, (_, at) => (
+                <li key={at} className="flex items-center gap-2">
+                  <RadioGroupItem id={`dc-wait-o${at}`} value={`wait-o${at}`} />
+                  <Label className="font-normal">
+                    <Skeleton className="h-4 w-24" />
+                  </Label>
+                </li>
+              ))}
+            </ul>
+          ) : others.length === 0 ? (
             <Text variant="caption" tone="muted">
               {L.choice.none}
             </Text>
@@ -329,7 +367,8 @@ function Card({
   children,
 }: {
   id: string;
-  label: string;
+  /** Null while the read is out: a bar stands for the name. */
+  label: string | null;
   /** The card holds a list: its own radios choose, the card itself does not. */
   disabled?: boolean;
   children?: React.ReactNode;
@@ -342,7 +381,7 @@ function Card({
       <div className="flex items-center gap-2">
         {disabled ? null : <RadioGroupItem id={`dc-${id}`} value={id} />}
         <Label htmlFor={`dc-${id}`} className="font-medium">
-          {label}
+          {label ?? <Skeleton className="h-4 w-28" />}
         </Label>
       </div>
       {children}

@@ -126,9 +126,11 @@ const FADE_MIDDLE = 10;
 const NEAR_ROOM = 4;
 /**
  * How far short of its room a body may end to land in words: the furthest two labels stand apart
- * where a phone stacks two controls (40 px each, 8 px between them), from glyphs to glyphs.
+ * where a phone stacks two controls (40 px each, 8 px between them), from glyphs to glyphs, or a
+ * design's picture on a phone stands between the heading above it and the line under it (DG-611:
+ * the cards above it push the picture under the fold of a short phone).
  */
-const BODY_SHORT_MOST = 40;
+const BODY_SHORT_MOST = 60;
 
 /**
  * What a scroller's edge lands in. `rows`: its rows' descriptions, each row one of its children,

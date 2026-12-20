@@ -25,6 +25,7 @@ import {
 } from "../home/more-below";
 import { focusFileMenu } from "../io/document-controls";
 import { DesignChoicePanel } from "./design-choice-panel";
+import { DESIGN_PROPERTIES_LABELS } from "./design-properties-labels";
 import { DesignNoticeSlot } from "./design-notice-slot";
 import { PropertiesPanelLoading } from "./design-block-loading";
 import { DocumentFieldsPanel } from "./document-fields-panel";
@@ -261,6 +262,15 @@ export function DocumentPropertiesDialog({
             designKey={storyId ? "template" : isDocument ? "design" : "theme"}
             folderId={shown?.folderId ?? ""}
             canWrite={editing && !readOnly}
+            reason={
+              storyId || isDocument
+                ? readOnly
+                  ? DESIGN_PROPERTIES_LABELS.readOnly(
+                      storyId ? "story" : "document",
+                    )
+                  : DESIGN_PROPERTIES_LABELS.notEditing
+                : null
+            }
             onChange={onChange}
           />
         ) : null}

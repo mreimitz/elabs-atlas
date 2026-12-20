@@ -532,14 +532,16 @@ export function DesignBlock({
         // are the way forward and this says nothing. Only with none readable does it say who
         // to ask.
         list.length > 0 ? null : (
-          <Text variant="meta" tone="muted" data-slot="design-none-ask">
-            {labels.noneAsk}
+          <div data-slot="design-none-ask" className="flex flex-col">
+            <Text variant="meta" tone="muted">
+              {labels.noneAsk}
+            </Text>
             {data ? (
               <Suspense fallback={null}>
                 <DesignOwners data={data} />
               </Suspense>
             ) : null}
-          </Text>
+          </div>
         )
       ) : hideChoice && defaulted ? null : !known ? (
         <Alert variant="info" data-slot="design-none">

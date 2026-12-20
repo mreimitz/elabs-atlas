@@ -228,6 +228,59 @@ test("held offline edits go as their own write and undo step, are held again on 
   assert.match(source, /gesture\.current === "paste" \? "pasted" : "typed"/);
 });
 
+test("a group heading row is as tall as every row at each row height, and fits its words inside that height", () => {
+  // DG-585 walk carry-over (2), reviewer FIX: the grid scrolls by the fixed rowHeight and never
+  // measures a row, so a heading of its own height shifts every row below it (scroll jumps, a blank
+  // band at the end). The heading takes the chosen height; its cells and expander shrink to fit.
+  // The library hands rowClassName each row, the heading included.
+  const body = { getIsGrouped: () => false };
+  const heading = { getIsGrouped: () => true };
+  const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };
+  for (const height of [30, 36, 52]) {
+    const props = grid.rowHeightProps(height);
+    assert.equal(
+      props.rowHeight,
+      height,
+      `the scroll estimate stays ${height}`,
+    );
+    assert.equal(props.rowClassName(body), expected[height], `body ${height}`);
+    const classes = props.rowClassName(heading).split(" ");
+    assert.equal(
+      classes[0],
+      expected[height],
+      `heading ${height} takes the row height`,
+    );
+    assert.deepEqual(
+      classes.filter((name) => name.startsWith("h-")),
+      [expected[height]],
+      `heading ${height} carries one height`,
+    );
+  }
+  // Short: no cell padding, a 20 px expander and caption words (4 + 24 + 4 px overflowed 30).
+  const short = grid.rowHeightProps(30).rowClassName(heading).split(" ");
+  assert.ok(short.includes("[&>td]:py-0"), "Short drops the cell padding");
+  assert.ok(
+    short.includes("[&_[data-slot=data-table-row-expander]]:size-5"),
+    "Short expander",
+  );
+  assert.ok(
+    short.includes("[&_[data-slot=data-table-group-label]]:text-caption"),
+    "Short words",
+  );
+  // Medium: 4 px padding (8 + 24 + 8 px overflowed 36).
+  assert.ok(
+    grid
+      .rowHeightProps(36)
+      .rowClassName(heading)
+      .split(" ")
+      .includes("[&>td]:py-1"),
+  );
+  // Tall fits as drawn: only the height.
+  assert.equal(grid.rowHeightProps(52).rowClassName(heading), "h-13");
+  // The heading's own height is gone.
+  assert.equal(grid.GROUP_HEADING_CLASS, undefined);
+});
+
 test("Row height sizes the drawn rows: Short, Medium and Tall each set their height class (and Short the compact cells), not only the scroll estimate", async () => {
   const labels = await load("src/managed/tables/labels.ts");
   const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };

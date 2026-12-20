@@ -532,8 +532,24 @@ async function openThemes(page, origin) {
     .waitFor({ state: "detached", timeout: 30000 });
 }
 
-/** Opens New theme from the keyboard: focus on the button, Enter. */
+/**
+ * DG-604: a system's Colours page holds New theme and New draft in its More menu
+ * (`[data-colours-more]`); the unfiled list keeps them as bar buttons. Opens the menu from the
+ * keyboard where there is one; answers whether it did.
+ */
+async function openColoursMore(page) {
+  // The hosted area draws its bar's actions into the shell's toolbar, never a `[data-design-bar]`.
+  const more = page.locator("[data-colours-more]");
+  if ((await more.count()) === 0) return false;
+  await more.first().focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menu").waitFor({ timeout: 10000 });
+  return true;
+}
+
+/** Opens New theme from the keyboard: focus on the button (or its menu item), Enter. */
 async function openNewTheme(page) {
+  await openColoursMore(page);
   await page.locator("[data-create-theme]").first().focus();
   await page.keyboard.press("Enter");
   await expect(newThemeDialog(page)).toBeVisible();
@@ -597,13 +613,19 @@ async function newThemeChecks(page, browser, context, origin) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await setTheme(page, LIGHT_THEME);
   await openThemes(page, origin);
+  const inMenu = await openColoursMore(page);
+  const offers = inMenu
+    ? page.getByRole("menu")
+    : page.locator('[data-slot="page-toolbar-actions"]');
   check(
     "New theme: the Themes page offers New theme beside New draft",
-    (await page.locator("[data-design-bar] [data-create-theme]").count()) ===
-      1 &&
-      (await page.locator("[data-design-bar] [data-create-draft]").count()) ===
-        1,
+    (await offers.locator("[data-create-theme]").count()) === 1 &&
+      (await offers.locator("[data-create-draft]").count()) === 1,
   );
+  if (inMenu) {
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached", timeout: 10000 });
+  }
   await openNewTheme(page);
   check(
     "New theme: the dialog opens by keyboard with the Name field focused",
@@ -621,8 +643,11 @@ async function newThemeChecks(page, browser, context, origin) {
     .poll(
       () =>
         page.evaluate(
+          // From the More menu (DG-604), focus goes back to the menu's trigger.
           () =>
-            document.activeElement?.hasAttribute("data-create-theme") ?? false,
+            (document.activeElement?.hasAttribute("data-create-theme") ||
+              document.activeElement?.hasAttribute("data-colours-more")) ??
+            false,
         ),
       { timeout: 3000 },
     )
@@ -1094,7 +1119,9 @@ async function newThemeChecks(page, browser, context, origin) {
     await openThemes(page, origin);
     check(
       `New theme phone ${tone}: no New theme on a phone`,
-      (await page.locator("[data-create-theme]").count()) === 0,
+      (await page
+        .locator("[data-create-theme], [data-colours-more]")
+        .count()) === 0,
     );
     await settled(page);
     await page.screenshot({
@@ -1127,7 +1154,8 @@ async function newThemeChecks(page, browser, context, origin) {
   await openThemes(bea, origin);
   check(
     "New theme: a reader of Themes sees no New theme",
-    (await bea.locator("[data-create-theme]").count()) === 0,
+    (await bea.locator("[data-create-theme], [data-colours-more]").count()) ===
+      0,
   );
   const refused = await api(bea, "POST", "/api/v1/design-drafts", {
     newTheme: { name: "bea-brand", label: "Bea brand" },

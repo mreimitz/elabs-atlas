@@ -106,6 +106,9 @@
  *      table, W92 the opened row, W93 the "Only for us" eye, W94 the column menu, W95 Save for
  *      everyone, W96 the board, W97 the phone list, W98 the opened row on a phone.
  *  W99 after each screen's captures the page is back in its own theme
+ *  W100 grouped and Tall (after W13): every heading and row measures 52 px, no blank band while
+ *      scrolling to the end, and arrow Down to the last row keeps it in view; at Short and Medium
+ *      every heading is drawn 30 and 36 px with its words and count inside the row
  *  W110 to W115, the column card's screens and the totals row, checked as W91 to W98 (the same
  *      three themes, contrast, crossing, no colour kept from light, screenshots, W99 after
  *      each): W110 the formula card with its first-row sample, W111 asking before a type change,
@@ -1651,6 +1654,185 @@ export async function tableEditorWalk(
         )
         .toBe(52),
     );
+
+    // ----- W100: grouped and Tall, the headings keep the rows' height (DG-585 carry-over) -----
+    // The grid scrolls by the fixed row height and measures no row, so a heading drawn at any
+    // other height shifts every row below it: a blank band under the drawn rows, and a row moved
+    // to by the keyboard placed out of view.
+    /** The grid's scroll box, its visible rectangle, and every drawn row's index and height. */
+    const gridView = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('[data-slot="table-grid"]');
+        const box = [...(root?.querySelectorAll("*") ?? [])].find(
+          (el) =>
+            /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+            el.scrollHeight > el.clientHeight + 4,
+        );
+        if (!box) return null;
+        const at = box.getBoundingClientRect();
+        const rows = [...box.querySelectorAll("tbody tr[data-index]")].map(
+          (tr) => {
+            const r = tr.getBoundingClientRect();
+            return {
+              index: Number(tr.dataset.index),
+              heading:
+                tr.querySelector('[data-slot="data-table-group-label"]') !==
+                null,
+              height: Math.round(r.height),
+              top: r.top,
+              bottom: r.bottom,
+            };
+          },
+        );
+        // What is drawn 4 px above the box's visible bottom, in the name column: a row, never
+        // the spacer the virtualizer puts where it expects rows.
+        const nameCell = box.querySelector('td[data-column="name"]');
+        const x = nameCell
+          ? nameCell.getBoundingClientRect().left + 8
+          : at.left + 40;
+        const hit = document.elementFromPoint(x, at.top + box.clientHeight - 4);
+        const hitRow = hit?.closest("tr");
+        return {
+          top: at.top,
+          bottom: at.top + box.clientHeight,
+          end: box.scrollTop + box.clientHeight >= box.scrollHeight - 1,
+          rows,
+          blank:
+            hit === box ||
+            hit?.tagName === "TABLE" ||
+            hit?.tagName === "TBODY" ||
+            (hitRow != null &&
+              hitRow.closest("tbody") != null &&
+              !hitRow.hasAttribute("data-index")),
+        };
+      });
+    await verify(
+      `W100 ${who}: grouped and Tall, every heading and row drawn measures 52 px, and no blank band shows while scrolling to the end`,
+      async () => {
+        await scrollGrid("top");
+        await page.waitForTimeout(200);
+        let headings = 0;
+        for (let step = 0; step < 80; step += 1) {
+          const view = await gridView();
+          expect(view).not.toBeNull();
+          for (const row of view.rows) {
+            if (row.heading) headings += 1;
+            expect(row.height, `row ${row.index}`).toBe(52);
+          }
+          expect(view.blank, `blank band at scroll step ${step}`).toBe(false);
+          if (view.end) break;
+          await scrollDown();
+          await page.waitForTimeout(150);
+        }
+        expect(headings).toBeGreaterThan(0);
+        const last = await gridView();
+        expect(last.end).toBe(true);
+        const end = last.rows.at(-1);
+        expect(end.bottom).toBeLessThanOrEqual(last.bottom + 1);
+        expect(end.bottom).toBeGreaterThanOrEqual(last.bottom - 2);
+      },
+    );
+    await verify(
+      `W100 ${who}: arrow Down from ten rows above the end to the last row keeps the focused row in view`,
+      async () => {
+        await scrollGrid("bottom");
+        await page.waitForTimeout(300);
+        const view = await gridView();
+        const bodyRows = view.rows.filter((row) => !row.heading);
+        const lastIndex = Math.max(...view.rows.map((row) => row.index));
+        const start = bodyRows.find((row) => row.index >= lastIndex - 10);
+        expect(start).toBeDefined();
+        await page
+          .locator(
+            `[data-slot="table-grid"] tr[data-index="${start.index}"] td[data-column="name"]`,
+          )
+          .click();
+        let reached = -1;
+        for (let press = 0; press < 20 && reached < lastIndex; press += 1) {
+          await page.keyboard.press("ArrowDown");
+          await page.waitForTimeout(120);
+          const focused = await page.evaluate(() => {
+            const tr = document.activeElement?.closest("tr[data-index]");
+            if (!tr) return null;
+            const r = tr.getBoundingClientRect();
+            return {
+              index: Number(tr.dataset.index),
+              top: r.top,
+              bottom: r.bottom,
+            };
+          });
+          expect(
+            focused,
+            `focus in a row after ${press + 1} presses`,
+          ).not.toBeNull();
+          const now = await gridView();
+          expect(focused.top).toBeGreaterThanOrEqual(now.top - 1);
+          expect(focused.bottom).toBeLessThanOrEqual(now.bottom + 1);
+          reached = focused.index;
+        }
+        expect(reached).toBe(lastIndex);
+      },
+    );
+    await page.keyboard.press("Escape");
+    // Short and Medium, where the heading's expander and words were crowded: each heading drawn
+    // at the row height, its words and count inside the row, nothing cut off.
+    /** Every heading drawn: its row's height, and whether its label, words and count fit in it. */
+    const headingFit = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '[data-slot="table-grid"] [data-slot="data-table-group-label"]',
+          ),
+        ].map((el) => {
+          const td = el.closest("td");
+          const row = el.closest("tr").getBoundingClientRect();
+          const inside = (r) =>
+            r.top >= row.top - 0.5 &&
+            r.bottom <= row.bottom + 0.5 &&
+            r.left >= row.left - 0.5 &&
+            r.right <= row.right + 0.5;
+          return {
+            height: Math.round(row.height),
+            fits:
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight &&
+              td.scrollHeight <= td.clientHeight &&
+              inside(el.getBoundingClientRect()) &&
+              [...el.children].every((part) =>
+                inside(part.getBoundingClientRect()),
+              ),
+          };
+        }),
+      );
+    for (const [label, height] of [
+      ["Short", 30],
+      ["Medium", 36],
+    ]) {
+      await tool(WORDS.rowHeight).click();
+      await page.getByRole("button", { name: label, exact: true }).click();
+      await verify(
+        `W100 ${who}: grouped and ${label}, every heading is drawn ${height} px and its words and count fit inside it`,
+        async () => {
+          await scrollGrid("top");
+          await expect
+            .poll(async () => {
+              // An empty list is not "every heading redrawn": wait for the headings too.
+              const drawn = await headingFit();
+              return (
+                drawn.length > 0 && drawn.every((h) => h.height === height)
+              );
+            })
+            .toBe(true);
+          const headings = await headingFit();
+          expect(headings.length).toBeGreaterThan(0);
+          for (const [i, heading] of headings.entries())
+            expect(heading, `heading ${i}`).toEqual({ height, fits: true });
+        },
+      );
+    }
+    // W15 expects the Tall rows W13 set.
+    await tool(WORDS.rowHeight).click();
+    await page.getByRole("button", { name: "Tall", exact: true }).click();
 
     // ----- W14: Filter from the keyboard, Escape gives the focus back -----
     await tool(WORDS.filter).focus();

@@ -265,6 +265,11 @@ export interface ManagedDocument {
    * publication it was copied from. Absent everywhere else.
    */
   copiedFromPublicationId?: string;
+  /**
+   * DG-610: on the single read of a story, document or diagram, its brand mode (off when its
+   * front matter holds `brand: off`). Absent for every other kind and on listings.
+   */
+  brand?: "on" | "off";
   deletedAt: null;
   version: string;
   /**
@@ -825,6 +830,8 @@ export const PLANNED_OPTIONAL = {
     "parentDocumentId",
     // DG-629: the publication a copied design draft came from.
     "copiedFromPublicationId",
+    // DG-610: the brand mode on the single read of a story, document or diagram.
+    "brand",
     "createdAt",
     "updatedAt",
     "owner",
@@ -1298,6 +1305,8 @@ export function parseDocument(
       `${where}.copiedFromPublicationId`,
       36,
     );
+  if ("brand" in v)
+    document.brand = oneOf(v.brand, `${where}.brand`, ["on", "off"] as const);
   if ("canEdit" in v) {
     if (v.canEdit !== false) fail(`${where}.canEdit`);
     document.canEdit = false;

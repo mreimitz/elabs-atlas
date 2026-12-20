@@ -175,6 +175,18 @@ test("DG-629: a copied design draft's source passes both guards; a bad one is re
   );
 });
 
+// DG-610: the single read of a story, document or diagram carries its brand mode. Fails without
+// the guard change: the exact key check refuses a document read that names brand, so the browser
+// could not open any story, document or diagram.
+test("DG-610: a document read's brand mode passes the guard; any other value is refused", () => {
+  for (const brand of ["on", "off"]) {
+    const d = documentBody({ kind: "doc", brand });
+    assert.deepEqual(valid("Document", d, guards.parseDocument), d);
+  }
+  refused("Document", documentBody({ brand: "maybe" }), guards.parseDocument);
+  refused("Document", documentBody({ brand: false }), guards.parseDocument);
+});
+
 test("guards refuse what the schema refuses", () => {
   refused("Folder", { ...folder(), extra: 1 }, guards.parseFolder);
   refused("Folder", { ...folder(), ownerIds: [] }, guards.parseFolder);
@@ -415,6 +427,10 @@ test("guards pin each object's exact key set to the contract", () => {
     Document: [
       "publishedAs",
       "parentDocumentId",
+      // DG-629: the publication a copied design draft came from (its single read).
+      "copiedFromPublicationId",
+      // DG-610: the brand mode on the single read of a story, document or diagram.
+      "brand",
       "createdAt",
       "updatedAt",
       "owner",

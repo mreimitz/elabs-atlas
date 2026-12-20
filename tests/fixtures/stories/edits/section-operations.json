@@ -269,10 +269,11 @@
         "title": "Why governance",
         "exits": [
           "done"
-        ]
+        ],
+        "kind": "scene"
       }
     },
-    "preview": "Inserts the shared section “Why governance” after “Opening”. When it ends, the story continues to “Between the sections”."
+    "preview": "Inserts the scene “Why governance” of another story after “Opening”. When it ends, the story continues to “Between the sections”."
   },
   {
     "description": "DG-613: insert a whole route of another story live where no connection continues; the next stop becomes its done destination.",
@@ -288,9 +289,10 @@
         "title": "All",
         "exits": [
           "done"
-        ]
+        ],
+        "kind": "route"
       }
     },
-    "preview": "Inserts the shared section “All” after “Between the sections”. When it ends, the story continues to “Close”."
+    "preview": "Inserts the route “All” of another story after “Between the sections”. When it ends, the story continues to “Close”."
   }
 ]

@@ -933,7 +933,12 @@ test("find parts: a scene and a route of another story carry the link and title 
     const { operation } = replay.find((entry) => entry.operation.id === id);
     const part = value.parts.find((p) => p.link === operation.link);
     assert.ok(part, operation.link);
-    assert.deepEqual(operation.source, { title: part.title, exits: ["done"] });
+    // DG-626: the source names the part's kind, as the studio's Other story passes it.
+    assert.deepEqual(operation.source, {
+      title: part.title,
+      exits: ["done"],
+      kind: part.type === "slide" ? "scene" : part.type,
+    });
   }
   // A route that plays no scene of its story has no link, as Other story leaves it out.
   const EMPTY = ID(614);

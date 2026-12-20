@@ -234,7 +234,7 @@ function TableReady({
             onRename: (tab: (typeof views)[number], name: string) =>
               viewActions.rename(tab, name),
             onDelete: (tab: (typeof views)[number]) =>
-              void viewActions.remove(tab, views),
+              viewActions.remove(tab, views),
           }
         : null,
     [viewActions, views, columns, look],

@@ -5,7 +5,8 @@
  * not empty, not hidden and not the lane's own; a click or Enter opens the row. An editor moves a
  * card with Left and Right (one write, the focus stays on the card); a reader's cards only open.
  * On a board Group reads "Board columns", offers only choice and person columns and cannot be
- * taken off. Under jsdom with the real components.
+ * taken off. On a phone a board view shows the list and the views cannot be changed. Under jsdom
+ * with the real components.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-board.test.mjs
  */
@@ -324,4 +325,118 @@ test('on a board Group reads "Board columns" and cannot be taken off', () => {
     vs.boardColumns(COLUMNS).map((c) => c.key),
     ["status", "owner"],
   );
+});
+
+// --- The page on a phone (review F2) -----------------------------------------------------------
+
+const page = await load("scripts/tests/helpers/table-row-panel-entry.ts");
+const BOARD_PAGE = `
+title: Orders
+columns:
+  - { key: name, label: Order, type: text }
+  - { key: status, label: Status, type: choice, options: [Open, Doing, Done] }
+views:
+  - { id: lanes, name: Lanes, kind: board, group: status }
+  - { id: all, name: All orders, kind: grid }
+`;
+
+/** The table page on a board view, at phone width or not, for an editor. */
+async function mountPage(phone) {
+  const original = { fetch: globalThis.fetch, media: window.matchMedia };
+  const media = (query) => ({
+    matches: phone && query === "(max-width: 767px)",
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  });
+  window.matchMedia = media;
+  globalThis.matchMedia = media;
+  const json = (body) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  globalThis.fetch = async (path) => {
+    if (path === "/api/auth/csrf") return json({ token: "t".repeat(40) });
+    if (String(path).includes("/rows/query")) return json({ count: 2 });
+    return json({
+      rows: [
+        { id: "r-1", version: 1, cells: { name: "First", status: "Open" } },
+        { id: "r-2", version: 1, cells: { name: "Second", status: "Done" } },
+      ],
+      nextCursor: null,
+      marked: 0,
+    });
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () =>
+    reactRoot.render(
+      h(
+        page.GateSessionProvider,
+        { value: null },
+        h(page.TableAssetView, {
+          state: { status: "ready", text: BOARD_PAGE },
+          tableId: "t-1",
+          canEdit: true,
+        }),
+      ),
+    ),
+  );
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 60));
+  });
+  return {
+    host,
+    unmount: async () => {
+      await act(async () => reactRoot.unmount());
+      host.remove();
+      globalThis.fetch = original.fetch;
+      window.matchMedia = original.media;
+      globalThis.matchMedia = original.media;
+    },
+  };
+}
+
+test("a board view on a phone shows the list; a phone gets no New view, no name field and no tab menu, while a wide screen gets the board and New view", async () => {
+  const phone = await mountPage(true);
+  try {
+    const { host } = phone;
+    assert.equal(
+      host.querySelector("[data-slot='table-board']"),
+      null,
+      "no board on a phone",
+    );
+    assert.ok(
+      host.querySelector("[data-slot='table-row-list']"),
+      "the list instead",
+    );
+    assert.equal(host.querySelector("[data-slot='table-new-view']"), null);
+    assert.equal(
+      host.querySelector("[data-slot='table-tab']"),
+      null,
+      "no tab carries a menu",
+    );
+    const tab = host.querySelector("[data-view-tab='lanes']");
+    assert.ok(tab, "the tabs still switch views");
+    await act(async () => {
+      tab.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "F2", bubbles: true }),
+      );
+      tab.dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+    });
+    assert.equal(host.querySelector("[data-slot='table-view-name']"), null);
+  } finally {
+    await phone.unmount();
+  }
+  const wide = await mountPage(false);
+  try {
+    assert.ok(wide.host.querySelector("[data-slot='table-board']"));
+    assert.ok(wide.host.querySelector("[data-slot='table-new-view']"));
+    assert.ok(wide.host.querySelector("[data-slot='table-tab']"));
+  } finally {
+    await wide.unmount();
+  }
 });

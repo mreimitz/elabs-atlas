@@ -48,8 +48,8 @@ export interface TableViewEditing {
   readonly onAdd: (kind: "grid" | "board") => Promise<string | null>;
   /** V6: resolves when the save is over. */
   readonly onRename: (view: TableViewTab, name: string) => Promise<unknown>;
-  /** V7. */
-  readonly onDelete: (view: TableViewTab) => void;
+  /** V7: resolves when the save is over. */
+  readonly onDelete: (view: TableViewTab) => Promise<unknown> | void;
 }
 
 export interface TableTabsProps {
@@ -70,12 +70,36 @@ export function TableTabs({
   const list = useRef<HTMLDivElement>(null);
   // After a name is saved or kept, the focus goes back to its tab.
   const refocus = useRef<string | null>(null);
+  // A view deleted from a tab's menu took the menu's own focus target with it: once its tab is
+  // gone (or the delete is over and it stayed), the focus goes to the selected tab, else the first.
+  const deleting = useRef<{ id: string; over: boolean } | null>(null);
+  const [, setDeleteOver] = useState(0);
+  // A menu's Rename opens the name field: the menu, closing, must not take the focus back from it.
+  const keepFocus = useRef(false);
+  const closeAutoFocus = (event: Event) => {
+    if (!keepFocus.current) return;
+    keepFocus.current = false;
+    event.preventDefault();
+  };
   useLayoutEffect(() => {
+    const box = list.current;
+    const tabOf = (id: string) =>
+      box?.querySelector<HTMLElement>(`[data-view-tab="${CSS.escape(id)}"]`) ??
+      null;
+    const gone = deleting.current;
+    if (gone !== null && (gone.over || tabOf(gone.id) === null)) {
+      deleting.current = null;
+      const target =
+        tabOf(gone.id) ??
+        tabOf(selected) ??
+        box?.querySelector<HTMLElement>("[data-view-tab]") ??
+        null;
+      target?.focus();
+      return;
+    }
     const id = refocus.current;
     if (id === null || renaming !== null) return;
-    const tab = list.current?.querySelector<HTMLElement>(
-      `[data-view-tab="${CSS.escape(id)}"]`,
-    );
+    const tab = tabOf(id);
     if (tab) {
       refocus.current = null;
       tab.focus();
@@ -97,6 +121,20 @@ export function TableTabs({
       if (id === null) return;
       onSelect(id);
       setRenaming(id);
+    });
+  };
+  const renameFromMenu = (id: string) => {
+    keepFocus.current = true;
+    setRenaming(id);
+  };
+  const removeFromMenu = (view: TableViewTab) => {
+    if (!editing) return;
+    keepFocus.current = true;
+    deleting.current = { id: view.id, over: false };
+    void Promise.resolve(editing.onDelete(view)).finally(() => {
+      if (deleting.current?.id !== view.id) return;
+      deleting.current = { id: view.id, over: true };
+      setDeleteOver((n) => n + 1);
     });
   };
   const tabKeys = (event: KeyboardEvent<HTMLElement>, view: TableViewTab) => {
@@ -133,14 +171,14 @@ export function TableTabs({
             {trigger}
           </span>
         </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem onSelect={() => setRenaming(view.id)}>
+        <ContextMenuContent onCloseAutoFocus={closeAutoFocus}>
+          <ContextMenuItem onSelect={() => renameFromMenu(view.id)}>
             <Pencil aria-hidden />
             {VIEW_LABELS.renameView}
           </ContextMenuItem>
           <ContextMenuItem
             disabled={lastOne}
-            onSelect={() => editing.onDelete(view)}
+            onSelect={() => removeFromMenu(view)}
           >
             <Trash2 aria-hidden />
             <Reasoned reason={lastOne ? VIEW_LABELS.lastView : null}>
@@ -176,7 +214,7 @@ export function TableTabs({
               data-slot="table-new-view"
             />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
+          <DropdownMenuContent align="start" onCloseAutoFocus={closeAutoFocus}>
             <DropdownMenuItem
               disabled={tableRefusal !== null}
               onSelect={() => add("grid")}
@@ -192,13 +230,13 @@ export function TableTabs({
               <Reasoned reason={boardRefusal}>{VIEW_LABELS.board}</Reasoned>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setRenaming(current.id)}>
+            <DropdownMenuItem onSelect={() => renameFromMenu(current.id)}>
               <Pencil aria-hidden />
               {VIEW_LABELS.renameView}
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={lastOne}
-              onSelect={() => editing.onDelete(current)}
+              onSelect={() => removeFromMenu(current)}
             >
               <Trash2 aria-hidden />
               <Reasoned reason={lastOne ? VIEW_LABELS.lastView : null}>

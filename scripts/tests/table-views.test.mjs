@@ -615,3 +615,220 @@ test("an editor renames a tab with F2 and Enter, Escape keeps the name, double-c
   assert.equal(page.field(), null);
   await page.unmount();
 });
+
+// --- The tab menus (review F1, F3, nit d) -----------------------------------------------------
+
+const TWO_VIEWS = client.readTableDefinition(`${BLOCK}  - id: board
+    name: Lanes
+    kind: board
+    group: status
+`).views;
+
+/** The open menu's entry with these words (menus are drawn in a portal on the body). */
+const menuItem = (words) =>
+  [...document.querySelectorAll("[role='menuitem']")].find((item) =>
+    item.textContent.trim().startsWith(words),
+  ) ?? null;
+
+/** Right-click on a tab: the press, then the browser's `contextmenu`. */
+const rightClick = (el) =>
+  act(async () => {
+    el.dispatchEvent(
+      new window.MouseEvent("pointerdown", { bubbles: true, button: 2 }),
+    );
+    el.dispatchEvent(
+      new window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+      }),
+    );
+  });
+const choose = (item) =>
+  act(async () => {
+    item.click();
+  });
+
+test("the tab menu's Rename keeps the name field open and focused; Shift+F10 opens the same menu; after saving, the focus is on the tab", async () => {
+  const renamed = [];
+  const page = await mountTabs({
+    refusal: () => null,
+    onAdd: async () => null,
+    onRename: async (v, name) => renamed.push([v.id, name]),
+    onDelete() {},
+  });
+  try {
+    await rightClick(page.tab("all"));
+    const rename = menuItem("Rename");
+    assert.ok(rename, "right-click opens the tab's menu");
+    await choose(rename);
+    await settle();
+    const field = page.field();
+    assert.ok(field, "Rename opened the name field");
+    await settle();
+    assert.ok(page.field(), "the menu, closing, did not close the field");
+    assert.equal(
+      document.activeElement,
+      page.field(),
+      "the field keeps the focus",
+    );
+    assert.deepEqual(renamed, [], "nothing was saved by a lost focus");
+    await key(page.field(), "Escape");
+    await settle();
+    assert.equal(
+      document.activeElement,
+      page.tab("all"),
+      "the focus is back on the tab",
+    );
+
+    // Shift+F10 on the tab opens the same menu.
+    page.tab("all").focus();
+    await act(async () => {
+      page.tab("all").dispatchEvent(
+        new window.KeyboardEvent("keydown", {
+          key: "F10",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await choose(menuItem("Rename"));
+    await settle();
+    await settle();
+    assert.equal(document.activeElement, page.field());
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set;
+      set.call(page.field(), "Walk board");
+      page.field().dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await key(page.field(), "Enter");
+    await settle();
+    assert.deepEqual(renamed, [["all", "Walk board"]]);
+    assert.equal(
+      document.activeElement,
+      page.tab("all"),
+      "after a save the focus is on the tab (nit d)",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("New view's Rename this view keeps the name field open and focused", async () => {
+  const page = await mountTabs({
+    refusal: () => null,
+    onAdd: async () => null,
+    onRename: async () => {},
+    onDelete() {},
+  });
+  try {
+    const button = page.host.querySelector("[data-slot='table-new-view']");
+    await act(async () => {
+      button.dispatchEvent(
+        new window.MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+    });
+    const rename = menuItem("Rename this view");
+    assert.ok(rename, "New view opens its menu");
+    await choose(rename);
+    await settle();
+    await settle();
+    assert.ok(page.field(), "the field stays open");
+    assert.equal(document.activeElement, page.field());
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("Delete from a tab's menu puts the focus on the selected tab once the tab is gone, not on the page", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  let views = TWO_VIEWS;
+  let selected = "board";
+  let finish = () => {};
+  const deleted = [];
+  const editing = {
+    refusal: () => null,
+    onAdd: async () => null,
+    onRename: async () => {},
+    onDelete: (v) => {
+      deleted.push(v.id);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  };
+  const render = () =>
+    reactRoot.render(
+      h(tabs.TableTabs, {
+        views,
+        selected,
+        onSelect: (id) => {
+          selected = id;
+        },
+        editing,
+      }),
+    );
+  await act(async () => render());
+  try {
+    const tab = host.querySelector("[data-view-tab='board']");
+    await rightClick(tab);
+    await choose(menuItem("Delete"));
+    assert.deepEqual(deleted, ["board"]);
+    // The save is over: the view is gone and the page selects the one left.
+    views = TWO_VIEWS.filter((v) => v.id !== "board");
+    selected = "all";
+    await act(async () => render());
+    await act(async () => finish(true));
+    await settle();
+    assert.equal(host.querySelector("[data-view-tab='board']"), null);
+    assert.equal(
+      document.activeElement?.getAttribute("data-view-tab"),
+      "all",
+      "a keyboard person is on the tab now selected",
+    );
+  } finally {
+    await act(async () => reactRoot.unmount());
+    host.remove();
+  }
+});
+
+test("a refused Delete from the menu leaves the focus on the tab it was asked for", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  const editing = {
+    refusal: () => null,
+    onAdd: async () => null,
+    onRename: async () => {},
+    onDelete: async () => false,
+  };
+  await act(async () =>
+    reactRoot.render(
+      h(tabs.TableTabs, {
+        views: TWO_VIEWS,
+        selected: "all",
+        onSelect() {},
+        editing,
+      }),
+    ),
+  );
+  try {
+    await rightClick(host.querySelector("[data-view-tab='board']"));
+    await choose(menuItem("Delete"));
+    await settle();
+    await settle();
+    assert.equal(
+      document.activeElement?.getAttribute("data-view-tab"),
+      "board",
+    );
+  } finally {
+    await act(async () => reactRoot.unmount());
+    host.remove();
+  }
+});

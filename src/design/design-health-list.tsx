@@ -29,13 +29,18 @@ function HealthIcon({ status }: { status: HealthRow["status"] }) {
   );
 }
 
-export function HealthList({ rows }: { rows: readonly HealthRow[] }) {
+/** What an empty health list says. */
+export const HEALTH_EMPTY = "Nothing to check yet.";
+
+export function HealthList({
+  rows,
+  empty = HEALTH_EMPTY,
+}: {
+  rows: readonly HealthRow[];
+  empty?: string;
+}) {
   if (rows.length === 0)
-    return (
-      <p className="text-caption text-muted-foreground">
-        Nothing to check yet.
-      </p>
-    );
+    return <p className="text-caption text-muted-foreground">{empty}</p>;
   return (
     <ul className="flex flex-col gap-2" data-health="">
       {rows.map((item) => (

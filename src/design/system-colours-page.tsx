@@ -463,11 +463,13 @@ export function SystemColoursPage({
               icon={<Download />}
               variant="ghost"
               size="icon-sm"
-              onClick={() => downloadFile(
+              onClick={() =>
+                downloadFile(
                   `${systemId}-colours.json`,
                   jsonBody(colours),
                   "application/json",
-                )}
+                )
+              }
             />
           </div>
         </div>

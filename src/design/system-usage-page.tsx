@@ -17,7 +17,7 @@ import type { ComponentType } from "react";
 import { managedErrorMessage } from "../managed/client";
 import type { DesignSystem } from "../managed/guards";
 import { managedClient } from "../managed/store";
-import { HealthList } from "./design-health-list";
+import { HEALTH_EMPTY, HealthList } from "./design-health-list";
 import { downloadFile } from "./design-system-download";
 import {
   DESIGN_MD_NAME,
@@ -49,7 +49,7 @@ const toneClass = (tone: number) => TONES[Math.min(tone, TONES.length - 1)];
 export const USAGE_LABELS = {
   who: "Who uses it",
   health: "Health",
-  nothingToCheck: "Nothing to check yet.",
+  nothingToCheck: HEALTH_EMPTY,
   exportTitle: "Export",
   designMd: DESIGN_MD_NAME,
   designMdLine:
@@ -59,6 +59,7 @@ export const USAGE_LABELS = {
   copyMcp: "Copy MCP lines",
   notUsed: "Not used yet",
   copied: "DESIGN.md copied",
+  copyFailed: "Could not copy",
   mcp: "For assistants (MCP)",
   mcpCopied: "Lines copied",
   mcpNote:
@@ -70,7 +71,7 @@ async function copyText(text: string, done: string) {
     await navigator.clipboard.writeText(text);
     toast.success(done);
   } catch {
-    toast.error("Could not copy");
+    toast.error(USAGE_LABELS.copyFailed);
   }
 }
 
@@ -128,18 +129,23 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
   };
   // The clipboard write starts inside the click (WebKit refuses one made after an await): the
   // item's text is the pending fetch, or the plain write where ClipboardItem is missing.
+  // A failed read says why (the server's message); a refused clipboard says
+  // the same thing on both paths.
   const copy = () => {
+    let readFailed = false;
     const pending = exportText();
-    const done = () => toast.success(USAGE_LABELS.copied);
-    const failed = (error: unknown) =>
+    pending.catch((error: unknown) => {
+      readFailed = true;
       toast.error(managedErrorMessage(error));
+    });
+    const done = () => toast.success(USAGE_LABELS.copied);
+    const refused = () => {
+      if (!readFailed) toast.error(USAGE_LABELS.copyFailed);
+    };
     if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
       pending.then(
-        (text) =>
-          navigator.clipboard.writeText(text).then(done, () =>
-            toast.error("Could not copy"),
-          ),
-        failed,
+        (text) => navigator.clipboard.writeText(text).then(done, refused),
+        () => undefined,
       );
       return;
     }
@@ -151,7 +157,7 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
           ),
         }),
       ])
-      .then(done, failed);
+      .then(done, refused);
   };
 
   return (
@@ -201,7 +207,7 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
             </Badge>
           ) : null}
         </div>
-        <HealthList rows={healthRows} />
+        <HealthList rows={healthRows} empty={USAGE_LABELS.nothingToCheck} />
       </Card>
 
       <Card className="gap-3 p-4" data-usage-card="export">

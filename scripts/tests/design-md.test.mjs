@@ -453,3 +453,59 @@ test("the parser caps rows and problems", () => {
   );
   assert.equal(noisy.problems.length, MAX_DESIGN_MD_PROBLEMS);
 });
+
+test("a heading with a long run of inner spaces parses in linear time, with the right text", () => {
+  const spaces = " ".repeat(200_000);
+  const started = performance.now();
+  const parsed = parseDesignMd(
+    [
+      `# a${spaces}b`,
+      `## Colours${spaces}#`,
+      "| Role | Light |",
+      "| --- | --- |",
+      "| ink | #000000 |",
+      "## Rules",
+      `-${spaces}x${spaces} `,
+      "## Brand",
+      `- Version:${spaces}1.0${spaces}`,
+    ].join("\n"),
+  );
+  const elapsed = performance.now() - started;
+  assert.ok(elapsed < 1000, `parsed in ${Math.round(elapsed)} ms`);
+  assert.equal(parsed.name, "a b");
+  assert.equal(parsed.version, "1.0");
+  assert.deepEqual(parsed.colours, [
+    { role: "ink", label: "ink", light: "#000000", dark: null },
+  ]);
+  assert.deepEqual(parsed.rules, ["x"]);
+  // A title ending in a long run of spaces before its version reads in linear time too.
+  const titled = parseDesignMd(`# a${spaces}(version 2.1)`);
+  assert.equal(titled.name, "a");
+  assert.equal(titled.version, "2.1");
+});
+
+test("a closing run of # ends a heading only after whitespace", () => {
+  const nameOf = (line) => parseDesignMd(line).name;
+  assert.equal(nameOf("# Title #"), "Title");
+  assert.equal(nameOf("# Title ###   "), "Title");
+  assert.equal(nameOf("# C#"), "C#");
+  assert.equal(nameOf("# C\\#"), "C#");
+  assert.equal(nameOf("# #"), null);
+  assert.equal(nameOf("#"), null);
+  assert.equal(nameOf("####### Seven"), null);
+  assert.equal(nameOf("#Tight"), null);
+  // A section heading with a closing run is still that section.
+  const parsed = parseDesignMd(
+    [
+      "# Coast",
+      "## Colours ##",
+      "| Role | Light |",
+      "| --- | --- |",
+      "| ink | #000 |",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    parsed.colours.map((c) => c.role),
+    ["ink"],
+  );
+});

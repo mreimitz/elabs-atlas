@@ -335,7 +335,13 @@ function SystemActions({ system }: { system: DesignSystem }) {
         icon={<Download />}
         variant="ghost"
         size="icon-sm"
-        onClick={() => downloadFile(`${system.name}.json`, jsonBody(system), "application/json")}
+        onClick={() =>
+          downloadFile(
+            `${system.name}.json`,
+            jsonBody(system),
+            "application/json",
+          )
+        }
       />
       <IconButton
         label="Copy link"

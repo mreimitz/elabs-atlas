@@ -495,6 +495,62 @@ const isDelimiterRow = (cells) =>
   cells.length > 0 && cells.every((value) => /^:?-+:?$/.test(value));
 const headerKey = (value) => value.toLowerCase().replace(/[^a-z]/g, "");
 
+// The line readers below scan by hand rather than with a backtracking pattern: a regular
+// expression such as /^(#+)\s+(.*?)(?:\s+#+)?$/ is quadratic on a long run of inner spaces, and
+// DG-609 feeds this parser uploaded files. Each reader is linear in the line's length.
+
+const isSpace = (c) => c === " " || c === "\t" || /\s/.test(c);
+
+/**
+ * An ATX heading of a trimmed line, `{ level, words }`, or null: one to six `#`, then whitespace
+ * or the end of the line. A closing run of `#` is dropped when whitespace stands before it, or
+ * when the heading is nothing but `#` (`# Title #` is Title, `# C#` stays C#, `# #` is empty).
+ */
+function headingOf(line) {
+  let level = 0;
+  while (level < line.length && level < 7 && line[level] === "#") level += 1;
+  if (level < 1 || level > 6) return null;
+  if (level < line.length && !isSpace(line[level])) return null;
+  const words = line.slice(level).trim();
+  let end = words.length;
+  while (end > 0 && words[end - 1] === "#") end -= 1;
+  if (end < words.length && (end === 0 || isSpace(words[end - 1])))
+    return { level, words: words.slice(0, end).trimEnd() };
+  return { level, words };
+}
+
+/** A list item's text of a trimmed line (`-`, `*`, `+`, `1.` or `1)` and whitespace), or null. */
+function bulletOf(line) {
+  let at = 0;
+  if ("-*+".includes(line[0] ?? "x")) at = 1;
+  else {
+    while (at < line.length && line[at] >= "0" && line[at] <= "9") at += 1;
+    if (at === 0 || (line[at] !== "." && line[at] !== ")")) return null;
+    at += 1;
+  }
+  if (at >= line.length || !isSpace(line[at])) return null;
+  return line.slice(at).trimStart();
+}
+
+/** `key: value` split at the first colon (at least one character before it), or null. */
+function pairOf(item) {
+  const colon = item.indexOf(":");
+  if (colon <= 0) return null;
+  return [item.slice(0, colon), item.slice(colon + 1).trimStart()];
+}
+
+/** A title's name and version when it ends in `(version <v>)`, `<v>` without parentheses. */
+function titleOf(title) {
+  const marker = "(version ";
+  if (!title.endsWith(")")) return null;
+  const at = title.lastIndexOf(marker);
+  if (at < 0) return null;
+  const version = title.slice(at + marker.length, -1);
+  if (version === "" || version.includes("(") || version.includes(")"))
+    return null;
+  return [title.slice(0, at).trimEnd(), version];
+}
+
 /** A measure such as `40 px` or `12pt`, or null. */
 function measureOf(value) {
   const match = /^(\d+(?:\.\d+)?)\s*(px|pt)$/i.exec(value);
@@ -566,15 +622,15 @@ export function parseDesignMd(source) {
       item = null;
       continue;
     }
-    const heading = /^(#{1,6})\s+(.*?)(?:\s+#+)?$/.exec(line);
+    const heading = headingOf(line);
     if (heading) {
       item = null;
-      const words = unescape(heading[2]).trim();
-      if (heading[1].length === 1) {
+      const words = unescape(heading.words).trim();
+      if (heading.level === 1) {
         if (title === null) title = words;
         section = null;
-      } else if (heading[1].length === 2) section = sectionOf(words);
-      subsection = heading[1].length >= 3 ? headerKey(words) : null;
+      } else if (heading.level === 2) section = sectionOf(words);
+      subsection = heading.level >= 3 ? headerKey(words) : null;
       continue;
     }
     if (line.startsWith("|")) {
@@ -588,18 +644,21 @@ export function parseDesignMd(source) {
       readTable(block, number);
       continue;
     }
-    const bullet = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
-    if (bullet) {
+    const bullet = bulletOf(line);
+    if (bullet !== null) {
       item = null;
       if (section === "brand") {
-        const pair = /^([^:]+):\s*(.*)$/.exec(bullet[1]);
+        const pair = pairOf(bullet);
         if (!pair) continue;
-        const key = headerKey(unescape(pair[1]));
+        const key = headerKey(unescape(pair[0]));
         if (Object.hasOwn(brand, key)) {
-          problem(number, `Brand names ${pair[1].trim()} twice; the first was kept.`);
+          problem(
+            number,
+            `Brand names ${clip(pair[0].trim(), 40)} twice; the first was kept.`,
+          );
           continue;
         }
-        brand[key] = unescape(pair[2]);
+        brand[key] = unescape(pair[1]);
         item = { target: brand, key };
       } else if (section === "rules") {
         if (data.rules.length >= MAX_DESIGN_MD_ROWS) {
@@ -609,7 +668,7 @@ export function parseDesignMd(source) {
           }
           continue;
         }
-        data.rules.push(unescape(bullet[1]));
+        data.rules.push(unescape(bullet));
         item = { target: data.rules, key: data.rules.length - 1 };
       }
       continue;
@@ -626,17 +685,16 @@ export function parseDesignMd(source) {
     data.rules[index] = text(rule, MAX_DESCRIPTION);
   data.rules = data.rules.filter(Boolean);
 
-  const titleMatch =
-    title === null ? null : /^(.*?)\s*\(version ([^()]+)\)$/.exec(title);
+  const titleMatch = title === null ? null : titleOf(title);
   data.name =
-    text(brand.name) ?? text(titleMatch ? titleMatch[1] : (title ?? undefined));
+    text(brand.name) ?? text(titleMatch ? titleMatch[0] : (title ?? undefined));
   data.packageName = text(
     brand.packagename ?? brand.package ?? brand.key ?? brand.slug,
     MAX_SLUG,
   );
   data.version =
     text(brand.version, MAX_VERSION) ??
-    text(titleMatch?.[2], MAX_VERSION);
+    text(titleMatch?.[1], MAX_VERSION);
   data.description = text(brand.description, MAX_DESCRIPTION);
   if (data.name === null)
     problem(null, "No name: give the file a title or a Name line under Brand.");

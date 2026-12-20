@@ -47,6 +47,7 @@ import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
 import { designSrc } from "../../server/managed/design-files.mjs";
 import { documentsPart } from "../../server/managed/design-system-documents-diagrams.mjs";
+import { MAX_LABEL as MAX_SLIDES_LABEL } from "../../server/managed/design-system-slides.mjs";
 import { measureContrast } from "../../src/spec/colour-contrast.mjs";
 import { buildPreview } from "../../server/managed/story-preview.mjs";
 import { presentationStylesheet } from "../../server/managed/story-render.mjs";
@@ -401,7 +402,9 @@ async function serve(page, { role, scenario = "filled" }) {
             ...design,
             documentId: story.id,
             name: story.name,
-            label: story.title,
+            // The server clips a part's label to 80 characters (design-system-slides.mjs), and
+            // the client refuses a longer one: the long-name scenario's title is clipped here too.
+            label: [...story.title].slice(0, MAX_SLIDES_LABEL).join(""),
           })),
         };
         // The Whitepaper part is read from the stored design by the server's own reader, so its

@@ -161,6 +161,33 @@ test("each row is one button with its name in bold and its values; a tap opens t
   }
 });
 
+test('a value from an "Only for us" column carries the eye mark, as the grid\'s header does', async () => {
+  const page = await mount({
+    columns: COLUMNS.map((c) =>
+      c.key === "status" ? { ...c, internal: true } : c,
+    ),
+  });
+  try {
+    const first = page.host.querySelector("button[data-row-id='r-1']");
+    const status = first.querySelector("[data-column='status']");
+    const mark = status.querySelector("[data-slot='table-row-list-internal']");
+    assert.ok(mark, "the internal column's value is marked");
+    assert.equal(mark.getAttribute("role"), "img");
+    assert.equal(mark.getAttribute("aria-label"), labels.INTERNAL_LABELS.icon);
+    assert.equal(
+      mark.parentElement.getAttribute("title"),
+      labels.INTERNAL_LABELS.iconTitle,
+    );
+    assert.equal(
+      first.querySelectorAll("[data-slot='table-row-list-internal']").length,
+      1,
+      "only that column's value is marked",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
 test("loading shows grey bars, an empty list says so, and more rows are read near the end", async () => {
   const asked = [];
   const page = await mount({ loading: true });
@@ -292,6 +319,12 @@ views:
     await click(panel.querySelector("[data-slot='sheet-close']"));
     await settle();
     assert.equal(document.querySelector("[data-slot='table-row-panel']"), null);
+    // Radix runs onCloseAutoFocus under jsdom too: the focus goes back to the row in the list.
+    assert.equal(
+      document.activeElement?.getAttribute("data-row-id"),
+      "r-2",
+      "Close gives the focus back to the row it opened",
+    );
   } finally {
     globalThis.fetch = original.fetch;
     window.matchMedia = original.media;

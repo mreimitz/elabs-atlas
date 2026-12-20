@@ -11,8 +11,9 @@
  * tools bar.
  */
 import { Skeleton } from "@elabs-ai/components-ui";
+import { EyeOff } from "lucide-react";
 import { useEffect, useRef, type UIEvent } from "react";
-import { TABLE_LABELS } from "./labels";
+import { INTERNAL_LABELS, TABLE_LABELS } from "./labels";
 import { CellView, type PersonName } from "./table-cell-editors";
 import type { TableColumn, TableRow } from "./table-client";
 import { rowTitle } from "./table-row-panel";
@@ -197,6 +198,20 @@ function RowValues({
             raw={row.cells[column.key]}
             personName={personName}
           />
+          {column.internal ? (
+            // "Only for us", marked as the grid's header marks the column.
+            <span
+              title={INTERNAL_LABELS.iconTitle}
+              className="ms-1 inline-flex align-middle"
+            >
+              <EyeOff
+                role="img"
+                aria-label={INTERNAL_LABELS.icon}
+                data-slot="table-row-list-internal"
+                className="size-3 shrink-0"
+              />
+            </span>
+          ) : null}
         </span>
       ))}
     </span>

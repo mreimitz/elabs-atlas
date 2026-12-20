@@ -231,3 +231,37 @@ export function pasteOverflow(
   }
   return cellsList.length === 0 ? null : { cellsList, cells, marked };
 }
+
+/**
+ * DG-585 (prototype check P8): how many pasted values no column takes, so the person hears that
+ * they were dropped. The paste starts at the selected cell, over the columns as shown (`shown`, in
+ * the grid's order). On a loaded row a value goes to the shown column at its place: it is counted
+ * when that place is past the last column or is a column that takes no typing (a formula). On a
+ * line below the last loaded row the values fill the editable columns from the selected one, as
+ * `pasteOverflow` does: a value past the last of them is counted. Empty values are never counted.
+ */
+export function pasteWithoutColumn(
+  text: string,
+  rows: readonly { readonly id: string }[],
+  shown: readonly TableColumn[],
+  anchor: { readonly rowId: string; readonly columnId: string } | null,
+  editable: (column: TableColumn) => boolean,
+): number {
+  if (!anchor) return 0;
+  const start = rows.findIndex((row) => row.id === anchor.rowId);
+  const from = shown.findIndex((c) => c.key === anchor.columnId);
+  if (start < 0 || from < 0) return 0;
+  const room = shown.slice(from).filter(editable).length;
+  let lost = 0;
+  splitPasted(text).forEach((line, i) => {
+    const loaded = start + i < rows.length;
+    line.forEach((cell, c) => {
+      if (cell.trim() === "") return;
+      if (loaded) {
+        const column = shown[from + c];
+        if (!column || !editable(column)) lost += 1;
+      } else if (c >= room) lost += 1;
+    });
+  });
+  return lost;
+}

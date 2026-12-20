@@ -249,6 +249,16 @@ export function tableFormulaKinds(columns, options = {}) {
   return out;
 }
 
+/**
+ * DG-585 (column card): the names a formula of this table may read, `{key, label, type}` for each
+ * column, as the checker reads them; the card's formula field offers them.
+ * @param {object[]} columns
+ * @param {{ lookupKind?: (column: object) => string|undefined }} [options]
+ */
+export function tableFormulaNames(columns, options = {}) {
+  return namesOf(columns, options);
+}
+
 /** The names a formula of this table may read: every column, with the kind it gives. */
 function namesOf(columns, options = {}) {
   const list = (Array.isArray(columns) ? columns : []).filter(

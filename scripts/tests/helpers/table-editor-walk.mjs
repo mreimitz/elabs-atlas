@@ -37,6 +37,131 @@
  *      matches the server's own dry run for that moment, and Cancel writes nothing
  *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
  *      restore 403
+ *  W21 redo from the keyboard: Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y bring the undone value back; with
+ *      nothing left the page says "Nothing to redo"
+ *  W22 undo never overwrites a newer value: the same cell changed elsewhere (by API, as the same
+ *      person) stays, and the page says it was changed by you elsewhere
+ *  W23 at phone width (390 px) the reader sees the rows as a list, not the grid: each row's name
+ *      and the Status the server holds, every row at least 44 px high
+ *  W24 one tap opens walk-7 full width; Close, Previous row and Next row are 44 px targets; Close
+ *      gives the focus back to the row in the list
+ *  W25 the Hours column's menu offers "Only for us"; choosing it says so in a toast and the
+ *      header shows the eye icon
+ *  W26 the saved head marks Hours (internal: true) and no other column
+ *  W27 the toast's Undo takes the mark off: no icon, the saved head has no mark
+ *  W28 marked again, the menu offers "Show to customers again"
+ *  W29 the reader sees the eye icon on Hours and no column menu
+ *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
+ *      header's mark, rows in descending order); Clear sort takes it off again
+ *  W40 Filter Status is Open, then Save for everyone: the toast, "Only you see this" gone, the
+ *      saved head's view holds the condition; the reader, reloaded, sees the chip and the Open
+ *      count; the filter taken off and saved again leaves the view without conditions
+ *  W41 New view, Board: the name field opens on "New board"; named "Walk board" it is the selected
+ *      tab, the saved head holds it (kind board, group status), the page shows lanes Open, Doing,
+ *      Done and No status with the server's counts, and the tools bar's Group reads "Board columns"
+ *      with no Row height
+ *  W42 Right on an Open card moves it to Doing with the focus on it; the server row holds Doing;
+ *      Ctrl/Cmd+Z puts it back in Open, on the server too
+ *  W43 F2 on the tab renames the board to "Walk lanes"; its menu's Delete removes it with the toast
+ *      "Deleted the view “Walk lanes”"; the toast's Undo puts it back with its id and definition
+ *  W44 a row being worked in stays in place: with Filter Status is Open, a row's Status picked
+ *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
+ *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
+ *      footer counts every row and the line is gone
+ *  W50 the editor's column menu on Hours offers Edit column, Add column after and Delete; the
+ *      reader has none of them and no column card
+ *  W51 Add column after Hours, "Größe" as Text: the card closes, a toast says it was added, the
+ *      header and the saved head put it right after Hours under the key grosse
+ *  W52 Edit Größe, rename it to Size: the saved head has the new label and the same key; the
+ *      toast's Undo brings Größe back in the header and the saved head
+ *  W53 the formula card: "Double hours" as Formula `{Hours} * 2` shows the first row's result as
+ *      its sample (light and dark screenshots); saved, the head reads the key and the first row's
+ *      cell shows the result
+ *  W54 Edit Hours as Text asks first and names Double hours; Cancel keeps the card open with
+ *      Text still chosen; closing it saves nothing (Hours stays a number)
+ *  W55 Delete on Hours is refused in words (no "Delete anyway", Hide it instead and Cancel); the
+ *      two columns nothing uses are deleted at once with a toast and leave the saved head
+ *  W56 a Status cell's picker offers Add for a new word: it is saved as a new choice and set in
+ *      the cell; putting the cell back and removing the choice leaves Status as it was
+ *  W57a adding a column named "Due date" chooses Date by itself; after Add the new column's
+ *      first cell has the focus and is the grid's active cell (ArrowDown goes to Due date in the
+ *      second row); Delete takes the column away again
+ *  W58 rename a choice keeps the rows: a saved view filtering on Doing is added by API; the
+ *      card renames Doing to Started, a toast says so and the saved head's options follow
+ *  W59 the row shows Started (screen and raw), the view's filter reads Started and the view still
+ *      shows the row
+ *  W59a the toast's Undo brings Doing back in the row, the options and the filter; the view
+ *      still shows the row; the walk's view is then removed again
+ *  W60 Hours saved with `total: sum`: the totals row under the grid shows the sum of every row
+ *      the server holds (more rows wait, so the server sums it), named "Sum" in muted words before
+ *      it; no word shows in the narrow tick column (the library's word stays for a screen reader
+ *      only), every cell's words fit inside the cell, and the footer says "Totals over all N
+ *      rows"; light and dark screenshots
+ *  W61 Shift+arrows from walk-10's Hours down four rows: the status bar shows their sum once
+ *  W62 a drag from walk-10's Hours to walk-14's: the same sum once
+ *  W63 a range from walk-10's Status to walk-12's Hours (text, a person, dates and numbers): the
+ *      sum counts the Hours only
+ *  W64 Edit Hours: the card has At the bottom, showing Sum
+ *  W65 Average chosen and Done: the card closes and a toast says Hours changed
+ *  W66 the saved head has Hours with total: average
+ *  W67 the totals row shows the average of every row's Hours, named "Average" before it
+ *  W68 the toast's Undo brings Sum back: the saved head has total: sum, the totals row the sum
+ *  W69 a Text column's card (Name) has no At the bottom
+ *  W70 a drag of the Paid header onto Status puts Paid before Status: "Only you see this" with no
+ *      Save for everyone, and the table text keeps its column order
+ *  W71 Shift+Right on the focused Paid header moves it back after Status, the focus kept on it
+ *  W72 the narrow Paid header's resize grip (at most 8 px) covers none of its text, sort mark or
+ *      menu button
+ *  W73 Paid sized to about 140 px by its edge stays after a reload, kept in this browser for this
+ *      view; the table text has no width
+ *  W74 Escape from the Status column menu (Alt+Down from its header) puts the focus on the Status
+ *      header; the cell stays selected and the grid does not scroll
+ *  W75 the second person sees Paid at its start width in the authored order, sizes it for
+ *      themselves only ("Only you see this", no Save for everyone), and the first person's width
+ *      and the table text are unchanged
+ *      (No row-grip step: rows have no position the page can write yet; see the item's log.)
+ *  W80 the opened row edits in place: walk-2's Hours typed as 4545 in the opened row and left
+ *      with Tab is written (raw 4545) and shown in the grid; Ctrl/Cmd+Z in the grid takes it back
+ *      (raw as before); the reader's opened row (W20) shows the values with no field
+ *  W90 the second brand theme: the pack's own further theme, or else "walk-brand", laid over
+ *      light by the walk alone; most of light's colour tokens differ in it, the accent among
+ *      them, and walk-brand's corners are wider
+ *  W91 to W98, each screen worn in light, dark and the second theme in place, with a screenshot
+ *      of each: the header text is at least 4.5:1 against what is drawn behind it; the screen's
+ *      parts and its headers' text do not cross; in the second theme no element keeps a colour
+ *      it had in light (a colour of its own, not the theme's). The screens: W91 the grouped
+ *      table, W92 the opened row, W93 the "Only for us" eye, W94 the column menu, W95 Save for
+ *      everyone, W96 the board, W97 the phone list, W98 the opened row on a phone.
+ *  W99 after each screen's captures the page is back in its own theme
+ *  W100 grouped and Tall (after W13): every heading and row measures 52 px, no blank band while
+ *      scrolling to the end, and arrow Down to the last row keeps it in view; at Short and Medium
+ *      every heading is drawn 30 and 36 px with its words and count inside the row
+ *  W110 to W115, the column card's screens and the totals row, checked as W91 to W98 (the same
+ *      three themes, contrast, crossing, no colour kept from light, screenshots, W99 after
+ *      each): W110 the formula card with its first-row sample, W111 asking before a type change,
+ *      W112 the refused delete, W113 the choice picker's Add, W114 the totals row with the
+ *      footer's note, W115 the column card with At the bottom
+ *  W120 a Status cell's right-click menu offers Show only “<value>”; choosing it adds the chip
+ *      "Status is <value>" and the footer equals the server's raw count; removed again
+ *  W121 Shift+Enter on a Name cell makes an empty row right below it (the server's order puts it
+ *      next after the source), its Name cell has the focus and is the grid's active cell, and a
+ *      paste names the new row, not walk-5; undo removes it
+ *  W122 two ticked rows and Duplicate: the toast "2 rows duplicated", a copy of each right below
+ *      its source on the server, the ticks clear; the toast's Undo removes the copies
+ *  W123 a paste with a value past the last drawn column says "1 value had no column to go to"
+ *      (this table has no computed column, so only the past-the-last-column case is walked);
+ *      with Name moved right by the keyboard, the open icon sits in the first drawn column, and
+ *      Name moved back holds it again
+ *  W140 (after W9) an Owner condition asks for a person, not text: the field opens on the
+ *      people the page knows and typing "Ch" lists the second person by name
+ *  W141 the pick shows the name in the field; the chip reads "Owner is <name>" with no address
+ *      or id, and the footer equals the raw count of the condition on the person's id
+ *  W142 a reload keeps the condition and the name
+ *  W143 "is not" keeps the person; chip "Owner is not <name>", footer equal to the raw count
+ *  W144 Remove filter brings every row back
+ *  W145 (after W19) the reader adds an Owner condition: the field lists the reader by name with
+ *      no address, the page never asks the people search, the chip names the reader and the
+ *      footer equals the raw count; Remove filter brings every row back
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -44,7 +169,9 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
+import { parse as parseYaml } from "yaml";
 import { loadOrganizationPack } from "../../../server/organization-pack.mjs";
+import { defineTable } from "../../../src/spec/table-define.mjs";
 
 const PACK = loadOrganizationPack({ log: null });
 const LIGHT = PACK.manifest.theme.schemes.light;
@@ -68,6 +195,328 @@ const EXTRA_THEMES = [
   ),
 ];
 
+/**
+ * W90 to W99, the second brand theme. A pack that declares a further theme (EXTRA_THEMES) is that
+ * theme. The neutral pack declares none, so the walk lays its own "walk-brand" over light, inside
+ * the page under test only (no app or pack file): every colour literal of light's tokens turned
+ * 150 degrees in hue (a grey gains a tint, white and black stay) and wider corners. A colour drawn
+ * the same in light and in that theme did not come from the theme (RS-44: no hard-coded colour).
+ */
+const WALK_BRAND = "walk-brand";
+const BRAND = EXTRA_THEMES[0] ?? WALK_BRAND;
+const THEMES = [
+  [LIGHT, "light"],
+  [DARK, "dark"],
+  [BRAND, BRAND === WALK_BRAND ? WALK_BRAND : `theme-${BRAND}`],
+];
+
+/**
+ * Puts theme `name` on the page's root in place (no reload, the preference untouched), and gives
+ * the root the light or dark marker its colour scheme asks for (the app marks only its own two).
+ * Worn as the second theme, it answers how the colour tokens of light compare with that theme's.
+ */
+async function wearTheme(target, name) {
+  return target.evaluate(
+    async ([name, light, brand, walkBrand]) => {
+      const html = document.documentElement;
+      window.__walkRgba ??= (() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const ink = canvas.getContext("2d", { willReadFrequently: true });
+        return (colour) => {
+          ink.clearRect(0, 0, 1, 1);
+          ink.fillStyle = "rgba(0, 0, 0, 0)";
+          ink.fillStyle = colour;
+          ink.fillRect(0, 0, 1, 1);
+          return [...ink.getImageData(0, 0, 1, 1).data];
+        };
+      })();
+      const settle = () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        );
+      let compared = null;
+      if (name === brand) {
+        const was = html.getAttribute("data-theme");
+        // Light's tokens, as declared (a var() keeps pointing at the theme worn).
+        const declared = new Map();
+        const own = (selector) =>
+          selector
+            .split(",")
+            .some(
+              (part) =>
+                part.trim().replace(/^(:root|html)/, "") ===
+                `[data-theme="${light}"]`,
+            );
+        const visit = (rules) => {
+          for (const rule of rules) {
+            if (rule.cssRules) visit(rule.cssRules);
+            if (rule.selectorText && own(rule.selectorText))
+              for (const property of rule.style)
+                if (property.startsWith("--"))
+                  declared.set(
+                    property,
+                    rule.style.getPropertyValue(property).trim(),
+                  );
+          }
+        };
+        for (const sheet of document.styleSheets) {
+          try {
+            visit(sheet.cssRules);
+          } catch {
+            // A sheet of another origin: not the theme's.
+          }
+        }
+        if (brand === walkBrand && !document.getElementById(walkBrand)) {
+          const turn = (value) =>
+            value.replace(
+              /oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+|none)(\s*\/\s*[^)]+)?\)/g,
+              (all, l, percent, c, h, alpha = "") => {
+                const lightness = percent ? Number(l) / 100 : Number(l);
+                if (lightness >= 0.995 || lightness <= 0.005) return all;
+                const hue = ((h === "none" ? 0 : Number(h)) + 150) % 360;
+                return `oklch(${lightness} ${Math.max(Number(c), 0.04)} ${hue}${alpha})`;
+              },
+            );
+          const lines = [...declared]
+            .filter(([, value]) => value !== "")
+            .map(([property, value]) => `  ${property}: ${turn(value)};`);
+          const sheet = document.createElement("style");
+          sheet.id = walkBrand;
+          sheet.textContent = `[data-theme="${walkBrand}"] {\n  color-scheme: light;\n${lines.join("\n")}\n  --radius-base: 0.75rem;\n}`;
+          document.head.append(sheet);
+        }
+        // Each colour token resolved in light, then in the second theme.
+        const resolve = (theme) => {
+          html.setAttribute("data-theme", theme);
+          const holder = document.createElement("div");
+          holder.style.color = "rgb(1, 2, 3)";
+          const probe = document.createElement("div");
+          holder.append(probe);
+          document.body.append(holder);
+          const out = {};
+          for (const property of declared.keys()) {
+            probe.style.color = "";
+            probe.style.color = `var(${property})`;
+            const colour = getComputedStyle(probe).color;
+            if (colour !== "rgb(1, 2, 3)")
+              out[property] = window.__walkRgba(colour).join(",");
+          }
+          const radius = getComputedStyle(probe).getPropertyValue("--radius");
+          holder.remove();
+          return { colours: out, radius: radius.trim() };
+        };
+        const before = resolve(light);
+        const after = resolve(brand);
+        const tokens = Object.keys(before.colours);
+        const turned = tokens.filter(
+          (property) => before.colours[property] !== after.colours[property],
+        );
+        // A colour token the second theme leaves as it is may be drawn the same in both.
+        window.__walkSame = tokens
+          .filter((property) => !turned.includes(property))
+          .map((property) => before.colours[property]);
+        compared = {
+          tokens: tokens.length,
+          turned: turned.length,
+          primary: [before.colours["--primary"], after.colours["--primary"]],
+          radius: [before.radius, after.radius],
+        };
+        html.setAttribute("data-theme", was ?? light);
+        await settle();
+      }
+      html.setAttribute("data-theme", name);
+      await settle();
+      if (!html.hasAttribute("data-color-scheme"))
+        html.setAttribute(
+          "data-color-scheme",
+          /dark/.test(getComputedStyle(html).colorScheme) ? "dark" : "light",
+        );
+      return compared;
+    },
+    [name, LIGHT, BRAND, WALK_BRAND],
+  );
+}
+
+/**
+ * Reads one screen in the theme worn: the weakest contrast of the text in `headers` against what
+ * is drawn behind it, the boxes that cross (the parts in `apart` with each other, the headers'
+ * text with each other and with those parts), and, worn as the second theme, every element whose
+ * text, background or border colour is the one it had in light.
+ */
+async function readScreen(
+  target,
+  { scope, headers, apart = [], label, brand },
+) {
+  return target.evaluate(
+    ([scope, headers, apart, label, brand]) => {
+      const rgba = window.__walkRgba;
+      const html = document.documentElement;
+      const root = document.querySelector(scope);
+      if (!root) return { missing: scope };
+      const shown = (el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          r.bottom > 0 &&
+          r.right > 0 &&
+          r.top < innerHeight &&
+          r.left < innerWidth &&
+          getComputedStyle(el).visibility !== "hidden"
+        );
+      };
+      const describe = (el) =>
+        `${el.tagName.toLowerCase()}${el.dataset?.slot ? `[${el.dataset.slot}]` : ""} "${(el.textContent ?? "").trim().slice(0, 24)}"`;
+
+      // Contrast: each header's text over the colours behind it (white below everything).
+      const behind = (el) => {
+        const layers = [];
+        for (let at = el; at; at = at.parentElement) {
+          const colour = rgba(getComputedStyle(at).backgroundColor);
+          if (colour[3] > 0) layers.push(colour);
+          if (colour[3] === 255) break;
+        }
+        let base = [255, 255, 255];
+        for (const colour of layers.reverse()) {
+          const a = colour[3] / 255;
+          base = base.map((v, i) => colour[i] * a + v * (1 - a));
+        }
+        return base;
+      };
+      const luminance = (rgb) => {
+        const [r, g, b] = rgb.map((v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const heads = [...root.querySelectorAll(headers)]
+        .filter(shown)
+        .filter((el) => !el.closest('[aria-disabled="true"], [data-disabled]'))
+        .slice(0, 40);
+      let weakest = null;
+      for (const head of heads) {
+        const walker = document.createTreeWalker(head, NodeFilter.SHOW_TEXT);
+        const seen = new Set();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const el = node.parentElement;
+          if (!node.textContent.trim() || seen.has(el) || !shown(el)) continue;
+          seen.add(el);
+          const ink = rgba(getComputedStyle(el).color);
+          const back = behind(el);
+          const a = ink[3] / 255;
+          const text = back.map((v, i) => ink[i] * a + v * (1 - a));
+          const [hi, lo] = [luminance(text), luminance(back)].sort(
+            (x, y) => y - x,
+          );
+          const value = Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+          if (!weakest || value < weakest.value)
+            weakest = { value, text: el.textContent.trim().slice(0, 24) };
+          if (seen.size >= 3) break;
+        }
+      }
+
+      // Overlap: parts by their boxes, headers by their text (within their own box).
+      const crossing = (a, b) =>
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+      const inkBox = (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const own = el.getBoundingClientRect();
+        if (text.width === 0 || text.height === 0) return own;
+        return {
+          left: Math.max(text.left, own.left),
+          right: Math.min(text.right, own.right),
+          top: Math.max(text.top, own.top),
+          bottom: Math.min(text.bottom, own.bottom),
+        };
+      };
+      const parts = apart.map((selector) => [
+        selector,
+        [...root.querySelectorAll(selector)].find(shown),
+      ]);
+      const missingParts = parts.filter(([, el]) => !el).map(([s]) => s);
+      const placed = parts.filter(([, el]) => el);
+      const overlaps = [];
+      placed.forEach(([s, a], i) =>
+        placed.slice(i + 1).forEach(([t, b]) => {
+          if (!a.contains(b) && !b.contains(a))
+            if (crossing(a.getBoundingClientRect(), b.getBoundingClientRect()))
+              overlaps.push(`${s} x ${t}`);
+        }),
+      );
+      heads.forEach((a, i) => {
+        heads.slice(i + 1).forEach((b) => {
+          if (
+            !a.contains(b) &&
+            !b.contains(a) &&
+            crossing(inkBox(a), inkBox(b))
+          )
+            overlaps.push(`${describe(a)} x ${describe(b)}`);
+        });
+        for (const [s, part] of placed)
+          if (!a.contains(part) && !part.contains(a))
+            if (crossing(inkBox(a), part.getBoundingClientRect()))
+              overlaps.push(`${describe(a)} x ${s}`);
+      });
+
+      // Colours: kept per element in light; in the second theme, any colour still the same.
+      const drawn = new Map();
+      for (const el of [root, ...root.querySelectorAll("*")]
+        .filter(shown)
+        .slice(0, 1500)) {
+        const style = getComputedStyle(el);
+        const list = [
+          ["text", style.color],
+          ["background", style.backgroundColor],
+        ];
+        for (const side of ["Top", "Right", "Bottom", "Left"])
+          if (parseFloat(style[`border${side}Width`]) > 0)
+            list.push(["border", style[`border${side}Color`]]);
+        drawn.set(
+          el,
+          list.map(([what, colour]) => [what, rgba(colour).join(",")]),
+        );
+      }
+      const kept = [];
+      let compared = 0;
+      if (brand) {
+        const same = new Set(window.__walkSame ?? []);
+        for (const [el, now] of drawn) {
+          const was = window.__walkLight?.get(el);
+          if (!was) continue;
+          compared += 1;
+          now.forEach(([what, colour], i) => {
+            if (was[i]?.[1] !== colour || same.has(colour)) return;
+            const [r, g, b, a] = colour.split(",").map(Number);
+            // Transparent, or white or black at any strength (a scrim, a shadow): no brand ink.
+            if (a === 0 || (r === g && g === b && (r === 0 || r === 255)))
+              return;
+            kept.push(`${describe(el)} ${what} rgba(${colour})`);
+          });
+        }
+      }
+      if (label === "light") window.__walkLight = drawn;
+      return {
+        theme: html.getAttribute("data-theme"),
+        scheme: html.getAttribute("data-color-scheme"),
+        heads: heads.length,
+        weakest,
+        overlaps: overlaps.slice(0, 8),
+        missingParts,
+        compared,
+        kept: kept.length,
+        keptFirst: kept.slice(0, 8),
+      };
+    },
+    [scope, headers, apart, label, brand],
+  );
+}
+
 // The words (src/managed/tables/labels.ts).
 const WORDS = {
   find: "Find",
@@ -87,6 +536,9 @@ const WORDS = {
   saved: "Saved",
   valueLabel: "Value",
   columnLabel: "Column",
+  conditionLabel: "Condition",
+  isNot: "is not",
+  findPerson: "Find a person",
   openRow: "Open row (Space)",
   previousRow: "Previous row",
   nextRow: "Next row",
@@ -95,6 +547,58 @@ const WORDS = {
   showChanges: "Show what changes",
   restore: "Restore",
   cancel: "Cancel",
+  nothingToRedo: "Nothing to redo",
+  ownCellElsewhere:
+    "1 cell was changed by you elsewhere since and stays as it is.",
+  columnOptions: (name) => `Column options, ${name}`,
+  editColumn: "Edit column",
+  addColumnAfter: "Add column after",
+  deleteColumn: "Delete",
+  addColumn: "Add column",
+  done: "Done",
+  hideInstead: "Hide it instead",
+  removeChoice: "Remove choice",
+  blockedDelete:
+    "These would break, so it cannot be deleted. Change them first, or hide the column.",
+  typeLabel: (type) =>
+    ({ text: "Text", number: "Number", formula: "Formula", date: "Date" })[
+      type
+    ],
+  askTitle: (verb, column) => `${verb} “${column}”?`,
+  addedToast: (column) => `${column} added`,
+  changedToast: (column) => `${column} changed`,
+  deletedToast: (column) => `${column} deleted`,
+  pickerAdd: (word) => `Add ${word}`,
+  choiceInput: (n) => `Choice ${n}`,
+  renamedToast: (from, to) => `“${from}” is now “${to}”`,
+  onlyForUs: "Only for us",
+  showAgain: "Show to customers again",
+  sortDescending: "Sort descending",
+  clearSort: "Clear sort",
+  undo: "Undo",
+  atBottom: "At the bottom",
+  totals: { sum: "Sum", average: "Average" },
+  markedToast: (name) => `${name} is left out of everything made for customers`,
+  movedOutOf: (view) => `Moved out of \u201c${view}\u201d`,
+  saveForEveryone: "Save for everyone",
+  onlyYou: "Only you see this",
+  savedForEveryone: (view) =>
+    `\u201c${view}\u201d now looks like this for everyone`,
+  showMoved: "Show",
+  newView: "New view",
+  board: "Board",
+  boardColumns: "Board columns",
+  viewName: "View name",
+  newBoardName: "New board",
+  renameView: "Rename",
+  deleteView: "Delete",
+  deletedView: (view) => `Deleted the view \u201c${view}\u201d`,
+  showOnly: (value) => `Show only \u201c${value}\u201d`,
+  duplicate: "Duplicate",
+  rowsDuplicated: (count) =>
+    `${count} ${count === 1 ? "row" : "rows"} duplicated`,
+  noColumn: (count) =>
+    `${count} ${count === 1 ? "value" : "values"} had no column to go to`,
 };
 const TOOLS = [
   WORDS.find,
@@ -390,6 +894,94 @@ export async function tableEditorWalk(
     verify(name, () =>
       expect.poll(read, { timeout: 30000, intervals: [300] }).toEqual(expected),
     );
+  /**
+   * W91 to W99: the screen on `target` as it stands, worn in light, dark and the second theme in
+   * turn: its header text at least 4.5:1, nothing crossing, in the second theme no colour kept
+   * from light, and a screenshot of each; then the theme the page had is put back.
+   */
+  const themeChecks = async (target, id, whom, screen, slug, layout) => {
+    const had = await target.evaluate(() =>
+      document.documentElement.getAttribute("data-theme"),
+    );
+    try {
+      for (const [theme, label] of THEMES) {
+        await wearTheme(target, theme);
+        // Colours ease in over 150 ms or so: read them settled.
+        await target.waitForTimeout(400);
+        const seen = await readScreen(target, {
+          ...layout,
+          label,
+          brand: theme === BRAND,
+        });
+        record(
+          `${id} ${whom}: ${screen} in ${label}: the header text is at least 4.5:1 and nothing crosses`,
+          !seen.missing &&
+            seen.theme === theme &&
+            seen.heads > 0 &&
+            seen.weakest !== null &&
+            seen.weakest.value >= 4.5 &&
+            seen.overlaps.length === 0 &&
+            seen.missingParts.length === 0,
+          JSON.stringify({
+            missing: seen.missing,
+            theme: seen.theme,
+            heads: seen.heads,
+            weakest: seen.weakest,
+            overlaps: seen.overlaps,
+            missingParts: seen.missingParts,
+          }),
+        );
+        if (theme === BRAND)
+          record(
+            `${id} ${whom}: ${screen} in ${label}: every colour drawn comes from the theme (none kept from light)`,
+            !seen.missing && seen.compared > 0 && seen.kept === 0,
+            `${seen.compared} elements compared, ${seen.kept} kept: ${(seen.keptFirst ?? []).join("; ")}`,
+          );
+        await shot(target, `table-${slug}-${label}`);
+      }
+    } finally {
+      await wearTheme(target, had ?? LIGHT);
+    }
+    const back = await target.evaluate(() => [
+      document.documentElement.getAttribute("data-theme"),
+      document.documentElement.getAttribute("data-color-scheme"),
+    ]);
+    record(
+      `W99 ${whom}: after the ${screen} captures the page is back in its own theme (${had})`,
+      back[0] === had &&
+        back[1] === (had === DARK ? "dark" : had === LIGHT ? "light" : back[1]),
+      JSON.stringify(back),
+    );
+  };
+  const GRID_PARTS = [
+    '[data-slot="table-tabs"]',
+    '[data-slot="table-toolbar"]',
+    '[data-slot="table-grid"] [data-slot="data-grid"]',
+    '[data-slot="table-new-row"]',
+    '[data-slot="table-footer"]',
+  ];
+  // The column card: its title and field names are its headers; the header, the given parts of
+  // its body and its buttons must not cross.
+  const CARD_LAYOUT = (...body) => ({
+    scope: '[data-slot="table-column-card"]',
+    headers:
+      '[data-slot="dialog-title"], [data-slot="table-column-card"] label',
+    apart: [
+      '[data-slot="dialog-header"]',
+      ...body,
+      '[data-slot="dialog-footer"]',
+    ],
+  });
+  // A question before a change (table-column-ask): its title and its words, apart from its buttons.
+  const ASK_LAYOUT = {
+    scope: '[data-slot="table-column-ask"]',
+    headers:
+      '[data-slot="alert-dialog-title"], [data-slot="alert-dialog-description"]',
+    apart: [
+      '[data-slot="alert-dialog-header"]',
+      '[data-slot="alert-dialog-footer"]',
+    ],
+  };
 
   try {
     await open();
@@ -490,6 +1082,21 @@ export async function tableEditorWalk(
     );
     await open();
 
+    // ----- W90: the second brand theme differs from light -----
+    const brandLabel = THEMES[2][1];
+    const second = await wearTheme(page, BRAND);
+    record(
+      `W90 ${who}: ${brandLabel} is a second theme: most colour tokens of light differ in it, the accent among them${BRAND === WALK_BRAND ? ", and its corners are wider" : ""}`,
+      second !== null &&
+        second.tokens > 20 &&
+        second.turned * 2 > second.tokens &&
+        Boolean(second.primary[0]) &&
+        second.primary[0] !== second.primary[1] &&
+        (BRAND !== WALK_BRAND || second.radius[0] !== second.radius[1]),
+      JSON.stringify(second),
+    );
+    await wearTheme(page, LIGHT);
+
     // ----- W2: type over a number, then undo from the keyboard -----
     const hours3 = (await rawByName("walk-3")).id;
     await cell("walk-3", "hours").click();
@@ -514,6 +1121,82 @@ export async function tableEditorWalk(
       () => hoursOf(hours3),
       3,
     );
+
+    // ----- W21: redo from the keyboard, both keys, and nothing left to redo -----
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expectRaw(
+      `W21 ${who}: Ctrl/Cmd+Shift+Z does it again (raw 4242)`,
+      () => hoursOf(hours3),
+      4242,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W21 ${who}: undone again (raw 3)`,
+      () => hoursOf(hours3),
+      3,
+    );
+    await page.keyboard.press("ControlOrMeta+y");
+    await expectRaw(
+      `W21 ${who}: Ctrl/Cmd+Y does it again (raw 4242)`,
+      () => hoursOf(hours3),
+      4242,
+    );
+    await page.keyboard.press("ControlOrMeta+y");
+    await verify(`W21 ${who}: with nothing left it says Nothing to redo`, () =>
+      expect(page.getByText(WORDS.nothingToRedo).first()).toBeVisible(),
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W21 ${who}: back to the start (raw 3)`,
+      () => hoursOf(hours3),
+      3,
+    );
+
+    // ----- W22: an undo meets the same cell changed elsewhere and leaves it -----
+    await cell("walk-3", "hours").click();
+    await page.keyboard.type("4343");
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W22 ${who}: the server holds 4343`,
+      () => hoursOf(hours3),
+      4343,
+    );
+    const typedRow = await rawRow(hours3);
+    const elsewhere = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        { rowId: hours3, version: typedRow.version, cells: { hours: 5151 } },
+      ],
+    });
+    check(
+      `W22 ${who}: the same cell is set to 5151 elsewhere (API)`,
+      elsewhere.status === 200,
+      `${elsewhere.status} ${elsewhere.body?.code ?? ""}`,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W22 ${who}: the undo says the cell was changed by you elsewhere`,
+      () =>
+        expect(page.getByText(WORDS.ownCellElsewhere).first()).toBeVisible(),
+    );
+    await expectRaw(
+      `W22 ${who}: the newer value stays (raw 5151)`,
+      () => hoursOf(hours3),
+      5151,
+    );
+    await verify(`W22 ${who}: the cell shows the newer value`, () =>
+      expect(cell("walk-3", "hours")).toHaveText("5151"),
+    );
+    // Put walk-3 back for the later steps, and read the page again.
+    const after = await rawRow(hours3);
+    const back = await api(admin, "PATCH", rowsPath, {
+      rows: [{ rowId: hours3, version: after.version, cells: { hours: 3 } }],
+    });
+    check(
+      `W22 ${who}: walk-3 is put back to 3 (API)`,
+      back.status === 200,
+      `${back.status} ${back.body?.code ?? ""}`,
+    );
+    await open();
 
     // ----- W3: a choice by typing, then a click selects and Enter opens the picker -----
     // The item's interaction table: "Click a cell: selects it ... Enter opens the editor"; a
@@ -821,6 +1504,355 @@ export async function tableEditorWalk(
       }),
     );
 
+    // ----- W120: a cell's menu: Show only its value -----
+    // Every value here is short (under 24 characters), so the label is not cut.
+    const showValue = (await rawByName("walk-5")).cells.status;
+    const showQuery = filterQuery([
+      { key: "status", op: "is", value: showValue },
+    ]);
+    const showCount = (await readAll(admin, showQuery)).length;
+    await scrollGrid("top");
+    await cell("walk-5", "status").click({ button: "right" });
+    await verify(
+      `W120 ${who}: the cell's menu offers "${WORDS.showOnly(showValue)}"`,
+      () =>
+        expect(
+          page.getByRole("menuitem", {
+            name: WORDS.showOnly(showValue),
+            exact: true,
+          }),
+        ).toBeVisible(),
+    );
+    await page
+      .getByRole("menuitem", { name: WORDS.showOnly(showValue), exact: true })
+      .click();
+    await verify(
+      `W120 ${who}: chip "Status is ${showValue}", footer ${showCount} rows (the server's raw count)`,
+      async () => {
+        await expect(chip(`Status is ${showValue}`)).toBeVisible();
+        await expect(footerCount).toHaveText(countLabel(showCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W120 ${who}: Remove filter brings every row back`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+
+    // ----- W121: Shift+Enter makes a row right below -----
+    await scrollGrid("top");
+    const idsBefore = (await rawRows()).map((r) => r.id);
+    const sourceAt = idsBefore.indexOf((await rawByName("walk-5")).id);
+    const belowName = `below-${stamp}`;
+    await cell("walk-5", "name").click();
+    await page.keyboard.press("Shift+Enter");
+    await verify(
+      `W121 ${who}: Shift+Enter makes one row (${total0 + 4}) and the server puts it right after walk-5`,
+      async () => {
+        await expect(footerCount).toHaveText(countLabel(total0 + 4), {
+          timeout: 30000,
+        });
+        await expect
+          .poll(
+            async () => {
+              const ids = (await rawRows()).map((r) => r.id);
+              return (
+                ids.length === idsBefore.length + 1 &&
+                !idsBefore.includes(ids[sourceAt + 1]) &&
+                ids[sourceAt] === idsBefore[sourceAt]
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    const madeBelow = (await rawRows())[sourceAt + 1].id;
+    await verify(`W121 ${who}: the focus is on the new row's Name cell`, () =>
+      expect(
+        page.locator(`[data-grid-row="${madeBelow}"][data-grid-col="name"]`),
+      ).toBeFocused({ timeout: 10000 }),
+    );
+    // Focus alone left the grid's active cell on walk-5, where a paste then landed.
+    await verify(
+      `W121 ${who}: the new row's Name cell is the active cell`,
+      () =>
+        expect(
+          page.locator(`[data-grid-row="${madeBelow}"][data-grid-col="name"]`),
+        ).toHaveAttribute("data-active", "true", { timeout: 10000 }),
+    );
+    await clipboard(belowName);
+    await page.keyboard.press("ControlOrMeta+v");
+    await expectRaw(
+      `W121 ${who}: a paste names the new row on the server`,
+      async () => (await rawRow(madeBelow)).cells.name,
+      belowName,
+    );
+    check(
+      `W121 ${who}: the paste left walk-5 as it was`,
+      (await rawRow(idsBefore[sourceAt])).cells.name === "walk-5",
+    );
+    await verify(
+      `W121 ${who}: the grid draws it right below walk-5`,
+      async () => {
+        const names = (await bodyOrder()).map((e) => e.name);
+        expect(names[names.indexOf("walk-5") + 1]).toBe(belowName);
+      },
+    );
+    // The pasted name and the made row are two steps of the history.
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(`W121 ${who}: Undo takes the made row away again`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+    await expectRaw(
+      `W121 ${who}: raw, the made row is gone`,
+      async () => (await rawRows()).length,
+      total0 + 3,
+    );
+
+    // ----- W122: Duplicate in the ticked-rows bar -----
+    await scrollGrid("top");
+    const dupNames = ["walk-10", "walk-11"];
+    for (const name of dupNames)
+      await nameCell(name).getByRole("checkbox").click();
+    const dupBar = page.locator('[data-slot="table-ticked-bar"]');
+    await expect(dupBar.locator('[data-slot="table-ticked-count"]')).toHaveText(
+      "2 rows ticked",
+    );
+    await dupBar
+      .getByRole("button", { name: WORDS.duplicate, exact: true })
+      .click();
+    const dupToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.rowsDuplicated(2) });
+    await verify(
+      `W122 ${who}: the toast says "${WORDS.rowsDuplicated(2)}"`,
+      () => expect(dupToast.first()).toBeVisible({ timeout: 30000 }),
+    );
+    await expectRaw(
+      `W122 ${who}: a copy of each ticked row sits right below its source on the server`,
+      async () => {
+        const names = (await rawRows()).map((r) => r.cells.name);
+        const at = names.indexOf("walk-10");
+        return names.slice(at, at + 4);
+      },
+      ["walk-10", "walk-10", "walk-11", "walk-11"],
+    );
+    await verify(`W122 ${who}: the ticks clear`, () =>
+      expect(dupBar).toHaveCount(0, { timeout: 30000 }),
+    );
+    await dupToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await expectRaw(
+      `W122 ${who}: the toast's Undo removes the copies`,
+      async () => (await rawRows()).length,
+      total0 + 3,
+    );
+    await expectRaw(
+      `W122 ${who}: raw, one row of each name is left`,
+      async () =>
+        (await rawRows()).filter((r) => dupNames.includes(r.cells.name)).length,
+      2,
+    );
+
+    // ----- W123: a paste past the last column says so (P8) -----
+    // This table has no computed column, so only the past-the-last-column case is walked.
+    // walk-13 has Paid unchecked; "x" checks it, "extra" has no column (Paid is the last one).
+    await scrollGrid("top");
+    const paidRow = (await rawByName("walk-13")).id;
+    await cell("walk-13", "paid").click();
+    await clipboard("x\textra");
+    await page.keyboard.press("ControlOrMeta+v");
+    await verify(`W123 ${who}: the toast says "${WORDS.noColumn(1)}"`, () =>
+      expect(
+        page
+          .locator("[data-sonner-toast]")
+          .filter({ hasText: WORDS.noColumn(1) })
+          .first(),
+      ).toBeVisible({ timeout: 30000 }),
+    );
+    await expectRaw(
+      `W123 ${who}: the value that had a column is stored (Paid true)`,
+      async () => (await rawRow(paidRow)).cells.paid,
+      true,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W123 ${who}: Undo puts Paid back to false`,
+      async () => (await rawRow(paidRow)).cells.paid,
+      false,
+    );
+    // The open icon follows the first drawn column (orchestrator's call, 2026-12-20): Name moved
+    // right by the keyboard (Shift+Right on its header, as W71 moves Paid), the icon sits in the
+    // column now drawn first, not in Name. Shift+Left puts Name back, the authored order again.
+    const firstDrawn = () =>
+      page.evaluate(
+        () =>
+          [
+            ...document.querySelectorAll(
+              '[data-slot="table-grid"] thead th[data-column]',
+            ),
+          ]
+            .map((th) => th.getAttribute("data-column"))
+            .find((key) => key !== "select") ?? null,
+      );
+    const nameHeader = page.locator(
+      '[data-slot="table-grid"] thead th[data-column="name"]',
+    );
+    const openIn = (column) =>
+      cell("walk-13", column).getByRole("button", {
+        name: WORDS.openRow,
+        exact: true,
+      });
+    await nameHeader.focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await verify(
+      `W123 ${who}: with Name moved right, the open icon sits in the first drawn column, not in Name`,
+      async () => {
+        await expect
+          .poll(firstDrawn, { timeout: 30000, intervals: [300] })
+          .not.toBe("name");
+        await expect(openIn(await firstDrawn())).toHaveCount(1);
+        await expect(openIn("name")).toHaveCount(0);
+      },
+    );
+    await nameHeader.focus();
+    await page.keyboard.press("Shift+ArrowLeft");
+    await verify(
+      `W123 ${who}: Name moved back is drawn first again and holds the open icon`,
+      async () => {
+        await expect
+          .poll(firstDrawn, { timeout: 30000, intervals: [300] })
+          .toBe("name");
+        await expect(openIn("name")).toHaveCount(1);
+      },
+    );
+
+    // ----- W140–W144: a person condition, picked from people, never typed -----
+    const filterMenu = page.locator('[data-slot="table-filter-menu"]');
+    const personField = filterMenu.locator(
+      'input[data-slot="table-filter-person"]',
+    );
+    const personOptions = page
+      .locator('[data-slot="table-filter-person-option"]')
+      .filter({ visible: true });
+    /** Closes the Filter popover: an Escape may first close the person list. */
+    const closeFilterMenu = (p, menu) =>
+      expect(async () => {
+        if (await menu.isVisible()) await p.keyboard.press("Escape");
+        await expect(menu).toBeHidden({ timeout: 1000 });
+      }).toPass({ timeout: 10000 });
+    const ownerIs = filterQuery([
+      { key: "owner", op: "is", value: person?.id },
+    ]);
+    const ownerIsNot = filterQuery([
+      { key: "owner", op: "is-not", value: person?.id },
+    ]);
+    const ownerIsCount = (await readAll(admin, ownerIs)).length;
+    const ownerIsNotCount = (await readAll(admin, ownerIsNot)).length;
+    check(
+      `W141 ${who}: the raw rows owned by ${readerWho} include walk-12`,
+      ownerIsCount >= 1,
+      `${ownerIsCount}`,
+    );
+    await tool(WORDS.filter).click();
+    await filterMenu.getByRole("button", { name: WORDS.addCondition }).click();
+    await filterMenu.getByRole("combobox", { name: WORDS.columnLabel }).click();
+    await page.getByRole("option", { name: "Owner", exact: true }).click();
+    await verify(
+      `W140 ${who}: an Owner condition asks for a person, with no free-text box`,
+      async () => {
+        await expect(personField).toBeVisible();
+        await expect(personField).toHaveAttribute(
+          "placeholder",
+          WORDS.findPerson,
+        );
+        await expect(
+          filterMenu.locator('input:not([data-slot="table-filter-person"])'),
+        ).toHaveCount(0);
+      },
+    );
+    await personField.click();
+    await verify(
+      `W140 ${who}: the person field opens on the people the page knows`,
+      () => expect(personOptions.first()).toBeVisible({ timeout: 15000 }),
+    );
+    await personField.fill("Ch");
+    const readerOption = personOptions.filter({ hasText: readerName });
+    await verify(`W140 ${who}: typing "Ch" lists ${readerWho} by name`, () =>
+      expect(readerOption.first()).toBeVisible({ timeout: 15000 }),
+    );
+    await readerOption.first().click();
+    await verify(
+      `W141 ${who}: the field shows ${readerWho}'s name after the pick`,
+      () => expect(personField).toHaveValue(readerName),
+    );
+    await closeFilterMenu(page, filterMenu);
+    await verify(
+      `W141 ${who}: chip "Owner is ${readerName}" (no address, no id), footer ${ownerIsCount} rows`,
+      async () => {
+        await expect(chip(`Owner is ${readerName}`)).toBeVisible();
+        const chips = await page
+          .locator('[data-slot="table-chip"]')
+          .allInnerTexts();
+        expect(chips.join(" ")).not.toMatch(/@/);
+        if (person?.id) expect(chips.join(" ")).not.toContain(person.id);
+        await expect(footerCount).toHaveText(countLabel(ownerIsCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await open();
+    await verify(
+      `W142 ${who}: after a reload the condition and the name are still there`,
+      async () => {
+        await expect(chip(`Owner is ${readerName}`)).toBeVisible({
+          timeout: 30000,
+        });
+        await expect(footerCount).toHaveText(countLabel(ownerIsCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await tool(WORDS.filter).click();
+    await filterMenu
+      .getByRole("combobox", { name: WORDS.conditionLabel })
+      .click();
+    await page.getByRole("option", { name: WORDS.isNot, exact: true }).click();
+    await verify(`W143 ${who}: "is not" keeps the person in the field`, () =>
+      expect(personField).toHaveValue(readerName),
+    );
+    await closeFilterMenu(page, filterMenu);
+    await verify(
+      `W143 ${who}: chip "Owner is not ${readerName}", footer ${ownerIsNotCount} rows`,
+      async () => {
+        await expect(chip(`Owner is not ${readerName}`)).toBeVisible();
+        await expect(footerCount).toHaveText(countLabel(ownerIsNotCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W144 ${who}: Remove filter brings every row back`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+
     // ----- W10: Sort by Due, descending -----
     await tool(WORDS.sort).click();
     const sortMenu = page
@@ -829,8 +1861,16 @@ export async function tableEditorWalk(
     await sortMenu.click();
     await sortMenu.click();
     await verify(`W10 ${who}: the arrow on Due says descending`, async () => {
-      await expect(page.getByLabel("descending")).toBeVisible();
+      await expect(
+        page.getByLabel("descending", { exact: true }),
+      ).toBeVisible();
       await expect(sortArrow).toBeVisible();
+      // The header shows the view's sort too (the header sorts the view, DG-585 W30).
+      await expect(
+        page
+          .locator('[data-slot="table-grid"] thead th')
+          .filter({ hasText: /^Due/ }),
+      ).toHaveAttribute("aria-sort", "descending");
     });
     await page.keyboard.press("Escape");
     const raw10 = (await readAll(admin, "&sort=-due"))
@@ -926,6 +1966,13 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-editor-grouped");
+    // ----- W91: the grouped table, in every theme -----
+    await themeChecks(page, "W91", who, "the grouped table", "editor-grouped", {
+      scope: '[data-slot="table-asset-view"]',
+      headers:
+        '[data-slot="table-grid"] thead th, [data-slot="data-table-group-label"]',
+      apart: GRID_PARTS,
+    });
 
     // ----- W12: copy, editor and fill down in the grouped view -----
     const order = await bodyOrder();
@@ -1019,6 +2066,185 @@ export async function tableEditorWalk(
         .toBe(52),
     );
 
+    // ----- W100: grouped and Tall, the headings keep the rows' height (DG-585 carry-over) -----
+    // The grid scrolls by the fixed row height and measures no row, so a heading drawn at any
+    // other height shifts every row below it: a blank band under the drawn rows, and a row moved
+    // to by the keyboard placed out of view.
+    /** The grid's scroll box, its visible rectangle, and every drawn row's index and height. */
+    const gridView = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('[data-slot="table-grid"]');
+        const box = [...(root?.querySelectorAll("*") ?? [])].find(
+          (el) =>
+            /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+            el.scrollHeight > el.clientHeight + 4,
+        );
+        if (!box) return null;
+        const at = box.getBoundingClientRect();
+        const rows = [...box.querySelectorAll("tbody tr[data-index]")].map(
+          (tr) => {
+            const r = tr.getBoundingClientRect();
+            return {
+              index: Number(tr.dataset.index),
+              heading:
+                tr.querySelector('[data-slot="data-table-group-label"]') !==
+                null,
+              height: Math.round(r.height),
+              top: r.top,
+              bottom: r.bottom,
+            };
+          },
+        );
+        // What is drawn 4 px above the box's visible bottom, in the name column: a row, never
+        // the spacer the virtualizer puts where it expects rows.
+        const nameCell = box.querySelector('td[data-column="name"]');
+        const x = nameCell
+          ? nameCell.getBoundingClientRect().left + 8
+          : at.left + 40;
+        const hit = document.elementFromPoint(x, at.top + box.clientHeight - 4);
+        const hitRow = hit?.closest("tr");
+        return {
+          top: at.top,
+          bottom: at.top + box.clientHeight,
+          end: box.scrollTop + box.clientHeight >= box.scrollHeight - 1,
+          rows,
+          blank:
+            hit === box ||
+            hit?.tagName === "TABLE" ||
+            hit?.tagName === "TBODY" ||
+            (hitRow != null &&
+              hitRow.closest("tbody") != null &&
+              !hitRow.hasAttribute("data-index")),
+        };
+      });
+    await verify(
+      `W100 ${who}: grouped and Tall, every heading and row drawn measures 52 px, and no blank band shows while scrolling to the end`,
+      async () => {
+        await scrollGrid("top");
+        await page.waitForTimeout(200);
+        let headings = 0;
+        for (let step = 0; step < 80; step += 1) {
+          const view = await gridView();
+          expect(view).not.toBeNull();
+          for (const row of view.rows) {
+            if (row.heading) headings += 1;
+            expect(row.height, `row ${row.index}`).toBe(52);
+          }
+          expect(view.blank, `blank band at scroll step ${step}`).toBe(false);
+          if (view.end) break;
+          await scrollDown();
+          await page.waitForTimeout(150);
+        }
+        expect(headings).toBeGreaterThan(0);
+        const last = await gridView();
+        expect(last.end).toBe(true);
+        const end = last.rows.at(-1);
+        expect(end.bottom).toBeLessThanOrEqual(last.bottom + 1);
+        expect(end.bottom).toBeGreaterThanOrEqual(last.bottom - 2);
+      },
+    );
+    await verify(
+      `W100 ${who}: arrow Down from ten rows above the end to the last row keeps the focused row in view`,
+      async () => {
+        await scrollGrid("bottom");
+        await page.waitForTimeout(300);
+        const view = await gridView();
+        const bodyRows = view.rows.filter((row) => !row.heading);
+        const lastIndex = Math.max(...view.rows.map((row) => row.index));
+        const start = bodyRows.find((row) => row.index >= lastIndex - 10);
+        expect(start).toBeDefined();
+        await page
+          .locator(
+            `[data-slot="table-grid"] tr[data-index="${start.index}"] td[data-column="name"]`,
+          )
+          .click();
+        let reached = -1;
+        for (let press = 0; press < 20 && reached < lastIndex; press += 1) {
+          await page.keyboard.press("ArrowDown");
+          await page.waitForTimeout(120);
+          const focused = await page.evaluate(() => {
+            const tr = document.activeElement?.closest("tr[data-index]");
+            if (!tr) return null;
+            const r = tr.getBoundingClientRect();
+            return {
+              index: Number(tr.dataset.index),
+              top: r.top,
+              bottom: r.bottom,
+            };
+          });
+          expect(
+            focused,
+            `focus in a row after ${press + 1} presses`,
+          ).not.toBeNull();
+          const now = await gridView();
+          expect(focused.top).toBeGreaterThanOrEqual(now.top - 1);
+          expect(focused.bottom).toBeLessThanOrEqual(now.bottom + 1);
+          reached = focused.index;
+        }
+        expect(reached).toBe(lastIndex);
+      },
+    );
+    await page.keyboard.press("Escape");
+    // Short and Medium, where the heading's expander and words were crowded: each heading drawn
+    // at the row height, its words and count inside the row, nothing cut off.
+    /** Every heading drawn: its row's height, and whether its label, words and count fit in it. */
+    const headingFit = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '[data-slot="table-grid"] [data-slot="data-table-group-label"]',
+          ),
+        ].map((el) => {
+          const td = el.closest("td");
+          const row = el.closest("tr").getBoundingClientRect();
+          const inside = (r) =>
+            r.top >= row.top - 0.5 &&
+            r.bottom <= row.bottom + 0.5 &&
+            r.left >= row.left - 0.5 &&
+            r.right <= row.right + 0.5;
+          return {
+            height: Math.round(row.height),
+            fits:
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight &&
+              td.scrollHeight <= td.clientHeight &&
+              inside(el.getBoundingClientRect()) &&
+              [...el.children].every((part) =>
+                inside(part.getBoundingClientRect()),
+              ),
+          };
+        }),
+      );
+    for (const [label, height] of [
+      ["Short", 30],
+      ["Medium", 36],
+    ]) {
+      await tool(WORDS.rowHeight).click();
+      await page.getByRole("button", { name: label, exact: true }).click();
+      await verify(
+        `W100 ${who}: grouped and ${label}, every heading is drawn ${height} px and its words and count fit inside it`,
+        async () => {
+          await scrollGrid("top");
+          await expect
+            .poll(async () => {
+              // An empty list is not "every heading redrawn": wait for the headings too.
+              const drawn = await headingFit();
+              return (
+                drawn.length > 0 && drawn.every((h) => h.height === height)
+              );
+            })
+            .toBe(true);
+          const headings = await headingFit();
+          expect(headings.length).toBeGreaterThan(0);
+          for (const [i, heading] of headings.entries())
+            expect(heading, `heading ${i}`).toEqual({ height, fits: true });
+        },
+      );
+    }
+    // W15 expects the Tall rows W13 set.
+    await tool(WORDS.rowHeight).click();
+    await page.getByRole("button", { name: "Tall", exact: true }).click();
+
     // ----- W14: Filter from the keyboard, Escape gives the focus back -----
     await tool(WORDS.filter).focus();
     await page.keyboard.press("Enter");
@@ -1083,6 +2309,18 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-editor-row-open");
+    // ----- W92: the opened row in every theme -----
+    await themeChecks(page, "W92", who, "the opened row", "editor-row-open", {
+      scope: '[data-slot="table-row-panel"]',
+      headers:
+        '[data-slot="table-row-title"], [data-slot="table-row-values"] dt',
+      apart: [
+        '[data-slot="sheet-close"]',
+        '[data-slot="table-row-previous"]',
+        '[data-slot="table-row-next"]',
+        '[data-slot="table-row-values"]',
+      ],
+    });
     await verify(
       `W17 ${who}: Next row and Previous row follow the grid's order`,
       async () => {
@@ -1119,6 +2357,43 @@ export async function tableEditorWalk(
           .toBe(walk2Id);
       },
     );
+
+    // ----- W80: the opened row edits in place, as the grid does -----
+    const walk2Hours = (await rawByName("walk-2")).cells.hours;
+    await cell("walk-2", "hours").click();
+    await page.keyboard.press("Space");
+    await expect(rowTitle).toHaveText("walk-2");
+    const hoursField = rowPanel.locator(
+      '[data-slot="table-row-values"] [data-column="hours"] [data-slot="table-row-field"]',
+    );
+    await verify(
+      `W80 ${who}: the opened row shows Hours as a field holding the stored value`,
+      () => expect(hoursField).toHaveValue(String(walk2Hours ?? "")),
+    );
+    await hoursField.fill("4545");
+    await hoursField.press("Tab");
+    await expectRaw(
+      `W80 ${who}: leaving the field writes Hours (raw 4545)`,
+      async () => (await rawRow(walk2Id)).cells.hours,
+      4545,
+    );
+    await verify(`W80 ${who}: the grid shows 4545 for walk-2`, () =>
+      expect(cell("walk-2", "hours")).toHaveText("4545"),
+    );
+    await shot(page, "table-editor-row-edit");
+    await cell("walk-2", "hours").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W80 ${who}: Ctrl/Cmd+Z in the grid takes it back (raw as before)`,
+      async () => (await rawRow(walk2Id)).cells.hours ?? null,
+      walk2Hours ?? null,
+    );
+    await verify(`W80 ${who}: the opened row's field follows the undo`, () =>
+      expect(hoursField).toHaveValue(String(walk2Hours ?? "")),
+    );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
 
     // ----- W18: a cell's restore lists first, then writes -----
     const seven = await rawByName("walk-7");
@@ -1241,6 +2516,1759 @@ export async function tableEditorWalk(
       .click();
     await expect(rowPanel).toBeHidden();
 
+    // ----- W25 to W28: "Only for us" from the column menu, the toast's Undo, the saved head -----
+    const headYaml = async () => {
+      const doc = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+      const rev = await api(
+        admin,
+        "GET",
+        `/api/v1/documents/${tableId}/revisions/${doc.body?.headRevisionId}`,
+      );
+      return String(rev.body?.yaml ?? "");
+    };
+    const hoursHeader = page
+      .locator('[data-slot="table-grid"] thead th')
+      .filter({ hasText: /^Hours/ });
+    const eye = hoursHeader.getByRole("img", {
+      name: WORDS.onlyForUs,
+      exact: true,
+    });
+    const openHoursMenu = async () => {
+      await hoursHeader.hover();
+      await hoursHeader
+        .getByRole("button", {
+          name: WORDS.columnOptions("Hours"),
+          exact: true,
+        })
+        .click();
+    };
+    const markHours = async () => {
+      await openHoursMenu();
+      await page
+        .getByRole("menuitem", { name: WORDS.onlyForUs, exact: true })
+        .click();
+    };
+    const markedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.markedToast("Hours") });
+    await markHours();
+    await verify(
+      `W25 ${who}: "Only for us" on Hours says so in a toast and the header shows the eye icon`,
+      async () => {
+        await expect(markedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(eye).toBeVisible();
+      },
+    );
+    await shot(page, "table-editor-only-for-us");
+    // ----- W93: the "Only for us" eye in every theme -----
+    await themeChecks(
+      page,
+      "W93",
+      who,
+      'the "Only for us" eye',
+      "editor-only-for-us",
+      {
+        scope: '[data-slot="table-asset-view"]',
+        headers: '[data-slot="table-grid"] thead th',
+        apart: [
+          '[data-slot="table-header-internal"] > .truncate',
+          '[data-slot="table-header-internal"] [role="img"]',
+        ],
+      },
+    );
+    const marked = await headYaml();
+    check(
+      `W26 ${who}: the saved head marks Hours (internal: true) and no other column`,
+      /key: hours[^}\n]*internal: true/.test(marked) &&
+        (marked.match(/internal:/g) ?? []).length === 1,
+      marked
+        .split("\n")
+        .filter((l) => l.includes("internal"))
+        .join(" | "),
+    );
+    await markedToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(`W27 ${who}: the toast's Undo takes the eye icon away`, () =>
+      expect(eye).toHaveCount(0, { timeout: 30000 }),
+    );
+    const unmarked = await headYaml();
+    check(
+      `W27 ${who}: the saved head has no mark after Undo`,
+      !/internal:/.test(unmarked),
+      unmarked
+        .split("\n")
+        .filter((l) => l.includes("internal"))
+        .join(" | "),
+    );
+    await markHours();
+    await expect(eye).toBeVisible({ timeout: 30000 });
+    await openHoursMenu();
+    await verify(
+      `W28 ${who}: marked again, the menu offers "Show to customers again"`,
+      () =>
+        expect(
+          page.getByRole("menuitem", { name: WORDS.showAgain, exact: true }),
+        ).toBeVisible(),
+    );
+    // ----- W94: the column menu in every theme -----
+    await themeChecks(
+      page,
+      "W94",
+      who,
+      "the column menu",
+      "editor-column-menu",
+      {
+        scope: '[role="menu"]',
+        headers: '[role="menuitem"]',
+      },
+    );
+    await page.keyboard.press("Escape");
+
+    // ----- W30: the header menu sorts the view, as the tools bar does -----
+    await openHoursMenu();
+    await page
+      .getByRole("menuitem", { name: WORDS.sortDescending, exact: true })
+      .click();
+    await verify(
+      `W30 ${who}: Sort descending from the Hours menu shows the view's sort chip and the header's mark`,
+      async () => {
+        await expect(sortArrow).toBeVisible({ timeout: 30000 });
+        await expect(hoursHeader).toHaveAttribute("aria-sort", "descending");
+      },
+    );
+    await verify(
+      `W30 ${who}: the rows on screen are in descending Hours order`,
+      () =>
+        expect
+          .poll(
+            async () => {
+              const shown = await page.evaluate(() =>
+                [
+                  ...document.querySelectorAll(
+                    '[data-slot="table-grid"] tbody td[data-column="hours"]',
+                  ),
+                ]
+                  .map((td) => td.textContent.replace(/[^0-9.-]/g, ""))
+                  .filter((t) => t !== "")
+                  .map(Number),
+              );
+              return (
+                shown.length > 1 &&
+                shown.every((h, i) => i === 0 || shown[i - 1] >= h)
+              );
+            },
+            { timeout: 30000 },
+          )
+          .toBe(true),
+    );
+    await openHoursMenu();
+    await page
+      .getByRole("menuitem", { name: WORDS.clearSort, exact: true })
+      .click();
+    await verify(
+      `W30 ${who}: Clear sort takes the view's sort off`,
+      async () => {
+        await expect(sortArrow).toHaveCount(0, { timeout: 30000 });
+        await expect(hoursHeader).toHaveAttribute("aria-sort", "none");
+      },
+    );
+
+    // ----- W50 to W56: the column card (add, edit, formula, type change, delete, choice Add) -----
+    const headColumns = async () => parseYaml(await headYaml()).columns ?? [];
+    const keysOf = (columns) => columns.map((c) => c.key);
+    const headerOf = (label) =>
+      page
+        .locator('[data-slot="table-grid"] thead th')
+        .filter({ hasText: new RegExp(`^${label}`) });
+    const headerTexts = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('[data-slot="table-grid"] thead th')].map(
+          (th) => th.textContent.trim(),
+        ),
+      );
+    const openColumnMenu = async (label) => {
+      const header = headerOf(label);
+      await header.hover();
+      await header
+        .getByRole("button", {
+          name: WORDS.columnOptions(label),
+          exact: true,
+        })
+        .click();
+    };
+    const menuItem = (name) =>
+      page.getByRole("menuitem", { name, exact: true });
+    const columnToast = (text) =>
+      page.locator("[data-sonner-toast]").filter({ hasText: text });
+    const card = page.locator('[data-slot="table-column-card"]');
+    const ask = page.locator('[data-slot="table-column-ask"]');
+    const formulaField = card.locator('[data-slot="table-column-formula"]');
+    const cardButton = (name) =>
+      card.getByRole("button", { name, exact: true });
+    const askButton = (name) => ask.getByRole("button", { name, exact: true });
+    const numberOf = (text) => Number(String(text).replace(/[^0-9.-]/g, ""));
+    const firstHours = async () =>
+      numberOf(
+        await page
+          .locator('[data-slot="table-grid"] tbody td[data-column="hours"]')
+          .first()
+          .innerText(),
+      );
+
+    // W50 (editor): the menu of Hours offers the three entries of the card.
+    await openColumnMenu("Hours");
+    await verify(
+      `W50 ${who}: the Hours menu offers Edit column, Add column after and Delete`,
+      async () => {
+        for (const name of [
+          WORDS.editColumn,
+          WORDS.addColumnAfter,
+          WORDS.deleteColumn,
+        ])
+          await expect(menuItem(name)).toBeVisible();
+      },
+    );
+    await page.keyboard.press("Escape");
+    await expect(menuItem(WORDS.editColumn)).toHaveCount(0);
+
+    // W51: Add column after Hours: Größe, Text.
+    const keysBefore = keysOf(await headColumns());
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.addColumnAfter).click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Größe");
+    await card
+      .getByRole("radio", { name: WORDS.typeLabel("text"), exact: true })
+      .click();
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W51 ${who}: the card closes and a toast says Größe was added`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.addedToast("Größe")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    await verify(`W51 ${who}: the header shows Größe right after Hours`, () =>
+      expect
+        .poll(
+          async () => {
+            const texts = await headerTexts();
+            const at = texts.findIndex((t) => /^Hours/.test(t));
+            return at >= 0 && /^Größe/.test(texts[at + 1] ?? "");
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true),
+    );
+    const afterAdd = await headColumns();
+    const hoursAt = keysOf(afterAdd).indexOf("hours");
+    check(
+      `W51 ${who}: the saved head has key grosse (Text) right after hours`,
+      hoursAt >= 0 &&
+        afterAdd[hoursAt + 1]?.key === "grosse" &&
+        afterAdd[hoursAt + 1]?.label === "Größe" &&
+        afterAdd[hoursAt + 1]?.type === "text" &&
+        afterAdd.length === keysBefore.length + 1,
+      JSON.stringify(afterAdd[hoursAt + 1]),
+    );
+
+    // W52: rename Größe to Size; the key stays; the toast's Undo brings Größe back.
+    await openColumnMenu("Größe");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Size");
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W52 ${who}: the header shows Size and a toast says so`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(headerOf("Size")).toHaveCount(1, { timeout: 30000 });
+        await expect(
+          columnToast(WORDS.changedToast("Size")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    const renamed = (await headColumns()).find((c) => c.key === "grosse");
+    check(
+      `W52 ${who}: the saved head has label Size and the key is still grosse`,
+      renamed?.label === "Size",
+      JSON.stringify(renamed),
+    );
+    await columnToast(WORDS.changedToast("Size"))
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W52 ${who}: the toast's Undo brings Größe back in the header`,
+      async () => {
+        await expect(headerOf("Größe")).toHaveCount(1, { timeout: 30000 });
+        await expect(headerOf("Size")).toHaveCount(0);
+      },
+    );
+    const undone = (await headColumns()).find((c) => c.key === "grosse");
+    check(
+      `W52 ${who}: the saved head has label Größe again under the same key`,
+      undone?.label === "Größe",
+      JSON.stringify(undone),
+    );
+
+    // W53: the formula card: sample for the first row, light and dark, then saved.
+    const doubled = String((await firstHours()) * 2);
+    const openFormulaCard = async () => {
+      await openColumnMenu("Hours");
+      await menuItem(WORDS.addColumnAfter).click();
+      await expect(card).toBeVisible();
+      await card.getByLabel("Name", { exact: true }).fill("Double hours");
+      await card
+        .getByRole("radio", { name: WORDS.typeLabel("formula"), exact: true })
+        .click();
+      // The editor loads when the field first opens: wait for it before typing.
+      await expect(
+        formulaField.locator(".monaco-editor textarea"),
+      ).toBeAttached({ timeout: 30000 });
+      await formulaField.locator(".view-lines").click();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.press("Delete");
+      await page.keyboard.insertText("{Hours} * 2");
+      await expect
+        .poll(
+          async () =>
+            ((await formulaField.locator(".view-lines").textContent()) ?? "")
+              .replace(/[^\S ]/g, " ")
+              .trim(),
+          { timeout: 10000 },
+        )
+        .toBe("{Hours} * 2");
+      await expect(
+        formulaField.locator('[data-slot="formula-value"] b'),
+      ).toHaveText(doubled, { timeout: 30000 });
+    };
+    for (const [theme, label] of [
+      [DARK, "dark"],
+      [LIGHT, "light"],
+    ]) {
+      await page.evaluate(
+        ([keys, value]) =>
+          keys.forEach((key) => localStorage.setItem(key, value)),
+        [THEME_KEYS, theme],
+      );
+      await open();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() =>
+              document.documentElement.getAttribute("data-theme"),
+            ),
+          { timeout: 15000 },
+        )
+        .toBe(theme);
+      await openFormulaCard();
+      if (label === "light")
+        await verify(
+          `W53 ${who}: the formula card's sample shows the first row's result (${doubled})`,
+          async () => {
+            await expect(
+              formulaField.locator('[data-slot="formula-value"]'),
+            ).toContainText("First row");
+            await expect(
+              formulaField.locator('[data-slot="formula-value"] b'),
+            ).toHaveText(doubled);
+          },
+        );
+      await shot(page, `table-column-formula-card-${label}`);
+      if (label === "dark") {
+        await cardButton(WORDS.cancel).click();
+        await expect(card).toHaveCount(0);
+      }
+    }
+    // ----- W110: the formula card in every theme (the page is back in light) -----
+    await themeChecks(
+      page,
+      "W110",
+      who,
+      "the formula card",
+      "column-formula-card",
+      CARD_LAYOUT('[data-slot="table-column-formula"]'),
+    );
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W53 ${who}: the card closes, a toast says Double hours was added, the header shows it after Hours`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.addedToast("Double hours")).first(),
+        ).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(
+            async () => {
+              const texts = await headerTexts();
+              const at = texts.findIndex((t) => /^Hours/.test(t));
+              return at >= 0 && /^Double hours/.test(texts[at + 1] ?? "");
+            },
+            { timeout: 30000 },
+          )
+          .toBe(true);
+      },
+    );
+    const withFormula = (await headColumns()).find(
+      (c) => c.key === "double_hours",
+    );
+    check(
+      `W53 ${who}: the saved head has the formula reading the key ({hours} * 2)`,
+      withFormula?.type === "formula" &&
+        String(withFormula.formula).replace(/\s+/g, " ").trim() ===
+          "{hours} * 2",
+      JSON.stringify(withFormula),
+    );
+    await verify(
+      `W53 ${who}: the first row's Double hours cell shows ${doubled}`,
+      () =>
+        expect
+          .poll(
+            async () =>
+              numberOf(
+                await page
+                  .locator(
+                    '[data-slot="table-grid"] tbody td[data-column="double_hours"]',
+                  )
+                  .first()
+                  .innerText(),
+              ),
+            { timeout: 30000 },
+          )
+          .toBe(Number(doubled)),
+    );
+
+    // W54: Edit Hours as Text asks first; Cancel keeps the card open; nothing is saved.
+    const headBefore = await headYaml();
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    const textRadio = card.getByRole("radio", {
+      name: WORDS.typeLabel("text"),
+      exact: true,
+    });
+    await textRadio.click();
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W54 ${who}: changing Hours to Text asks first and names Double hours`,
+      async () => {
+        await expect(ask).toBeVisible({ timeout: 30000 });
+        await expect(ask).toContainText(WORDS.askTitle("Change", "Hours"));
+        await expect(ask).toContainText("Double hours");
+      },
+    );
+    await shot(page, "table-column-ask-change");
+    // ----- W111: asking before a type change, in every theme -----
+    await themeChecks(
+      page,
+      "W111",
+      who,
+      "the question before a type change",
+      "column-ask-change",
+      ASK_LAYOUT,
+    );
+    await askButton(WORDS.cancel).click();
+    await verify(
+      `W54 ${who}: Cancel closes the question and the card is still open with Text chosen`,
+      async () => {
+        await expect(ask).toHaveCount(0);
+        await expect(card).toBeVisible();
+        await expect(textRadio).toHaveAttribute("data-state", "checked");
+      },
+    );
+    await cardButton(WORDS.cancel).click();
+    await expect(card).toHaveCount(0);
+    const hoursAfter = (await headColumns()).find((c) => c.key === "hours");
+    check(
+      `W54 ${who}: nothing was saved (the head is unchanged and Hours is still a number)`,
+      (await headYaml()) === headBefore && hoursAfter?.type === "number",
+      JSON.stringify(hoursAfter),
+    );
+
+    // W55: Delete on Hours is refused in words; unused columns go at once.
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.deleteColumn).click();
+    await verify(
+      `W55 ${who}: deleting Hours (Double hours reads it) says it would break: no "Delete anyway"`,
+      async () => {
+        await expect(ask).toBeVisible({ timeout: 30000 });
+        await expect(ask).toContainText(WORDS.askTitle("Delete", "Hours"));
+        await expect(ask).toContainText("Double hours");
+        await expect(ask).toContainText(WORDS.blockedDelete);
+        await expect(askButton("Delete anyway")).toHaveCount(0);
+        await expect(askButton(WORDS.hideInstead)).toBeVisible();
+        await expect(askButton(WORDS.cancel)).toBeVisible();
+      },
+    );
+    await shot(page, "table-column-ask-delete");
+    // ----- W112: the refused delete, in every theme -----
+    await themeChecks(
+      page,
+      "W112",
+      who,
+      "the refused delete",
+      "column-ask-delete",
+      ASK_LAYOUT,
+    );
+    await askButton(WORDS.cancel).click();
+    await expect(ask).toHaveCount(0);
+    check(
+      `W55 ${who}: Cancel deleted nothing (hours is still in the saved head)`,
+      keysOf(await headColumns()).includes("hours"),
+    );
+    for (const [label, key] of [
+      ["Double hours", "double_hours"],
+      ["Größe", "grosse"],
+    ]) {
+      await openColumnMenu(label);
+      await menuItem(WORDS.deleteColumn).click();
+      await verify(
+        `W55 ${who}: deleting ${label} (nothing uses it) removes it at once with a toast`,
+        async () => {
+          await expect(headerOf(label)).toHaveCount(0, { timeout: 30000 });
+          await expect(
+            columnToast(WORDS.deletedToast(label)).first(),
+          ).toBeVisible({ timeout: 30000 });
+          await expect(ask).toHaveCount(0);
+        },
+      );
+      check(
+        `W55 ${who}: the saved head no longer has ${key}`,
+        !keysOf(await headColumns()).includes(key),
+      );
+    }
+    check(
+      `W55 ${who}: the table ends with its six seeded columns`,
+      JSON.stringify(keysOf(await headColumns())) ===
+        JSON.stringify(["name", "status", "owner", "due", "hours", "paid"]),
+      keysOf(await headColumns()).join(", "),
+    );
+
+    // W56: the choice picker's Add: a new word becomes a choice and is set in the cell.
+    const word = "Waiting";
+    const rowAdd = await rawByName("walk-9");
+    const keptStatus = rowAdd?.cells.status;
+    if (!keptStatus)
+      throw new Error("W56: walk-9 has no Status to put back after the check");
+    await cell("walk-9", "status").click();
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await pickerInput.fill(word);
+    await verify(`W56 ${who}: a new word is offered as Add ${word}`, () =>
+      expect(pickerOption(WORDS.pickerAdd(word))).toBeVisible(),
+    );
+    // ----- W113: the choice picker offering Add, in every theme -----
+    await themeChecks(
+      page,
+      "W113",
+      who,
+      "the choice picker's Add",
+      "editor-picker-add",
+      {
+        scope: '[data-slot="table-cell-picker"]',
+        headers: '[data-slot="table-cell-picker-option"]',
+        apart: [
+          '[data-slot="table-cell-picker-input"]',
+          '[data-slot="table-cell-picker-list"]',
+        ],
+      },
+    );
+    await pickerOption(WORDS.pickerAdd(word)).click();
+    await verify(
+      `W56 ${who}: the picker closes and the cell shows ${word}`,
+      async () => {
+        await expect(picker).toHaveCount(0);
+        await expect(cell("walk-9", "status")).toHaveText(word, {
+          timeout: 30000,
+        });
+      },
+    );
+    await expectRaw(
+      `W56 ${who}: the saved head's Status options end with ${word}`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      [...OPTIONS, word],
+    );
+    await expectRaw(
+      `W56 ${who}: the row holds ${word} (raw)`,
+      async () => (await rawRow(rowAdd.id)).cells.status,
+      word,
+    );
+    // Put the cell back, then remove the extra choice through the card.
+    await cell("walk-9", "status").click();
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await pickerOption(keptStatus).click();
+    await expectRaw(
+      `W56 ${who}: the cell is back to ${keptStatus} (raw)`,
+      async () => (await rawRow(rowAdd.id)).cells.status,
+      keptStatus,
+    );
+    await openColumnMenu("Status");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await card
+      .getByRole("button", { name: WORDS.removeChoice, exact: true })
+      .nth(OPTIONS.length)
+      .click();
+    await cardButton(WORDS.done).click();
+    await expect(card).toHaveCount(0);
+    await expectRaw(
+      `W56 ${who}: removing the extra choice leaves Status options as ${OPTIONS.join(", ")}`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      OPTIONS,
+    );
+
+    // W57a: adding a column, the name guesses its type until a type is picked; after Add the new
+    // column's first cell has the focus and is the grid's active cell, so an arrow key starts
+    // there. Nothing uses the column, so Delete takes it away again.
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.addColumnAfter).click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Due date");
+    await verify(
+      `W57a ${who}: naming the new column "Due date" chooses Date`,
+      () =>
+        expect(
+          card.getByRole("radio", {
+            name: WORDS.typeLabel("date"),
+            exact: true,
+          }),
+        ).toHaveAttribute("data-state", "checked"),
+    );
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W57a ${who}: the card closes and the focus is in Due date's first cell`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                const first = document.querySelector(
+                  '[data-slot="table-grid"] tbody [data-grid-col="due_date"]',
+                );
+                return Boolean(first) && document.activeElement === first;
+              }),
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    const dueCells = page.locator(
+      '[data-slot="table-grid"] tbody [data-grid-col="due_date"]',
+    );
+    await verify(`W57a ${who}: Due date's first cell is the active cell`, () =>
+      expect(dueCells.first()).toHaveAttribute("data-active", "true", {
+        timeout: 10000,
+      }),
+    );
+    await page.keyboard.press("ArrowDown");
+    await verify(
+      `W57a ${who}: ArrowDown goes to Due date in the second row`,
+      () => expect(dueCells.nth(1)).toBeFocused({ timeout: 10000 }),
+    );
+    const dueDate = (await headColumns()).find((c) => c.key === "due_date");
+    check(
+      `W57a ${who}: the saved head has due_date as a date`,
+      dueDate?.type === "date" && dueDate?.label === "Due date",
+      JSON.stringify(dueDate),
+    );
+    await openColumnMenu("Due date");
+    await menuItem(WORDS.deleteColumn).click();
+    await expect(headerOf("Due date")).toHaveCount(0, { timeout: 30000 });
+    check(
+      `W57a ${who}: deleting Due date leaves the saved head without due_date`,
+      !keysOf(await headColumns()).includes("due_date"),
+    );
+
+    // ----- W58 to W59a: rename a choice keeps the rows (DG-585) -----
+    // A saved view filtering on Doing, added by API so the rename has a filter to carry.
+    const saveHead = async (yaml, summary) => {
+      const doc = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+      return api(
+        admin,
+        "POST",
+        `/api/v1/documents/${tableId}/revisions`,
+        {
+          expectedRevisionId: doc.body?.headRevisionId,
+          yaml,
+          schemaVersion: "1",
+          summary,
+        },
+        { "If-Match": doc.etag },
+      );
+    };
+    const DOING_VIEW =
+      "  - { id: doing, name: Doing, kind: grid, filters: [{ key: status, op: is, value: Doing }] }\n";
+    const withView = await saveHead(
+      (await headYaml()).replace(/\nviews:\n/, `\nviews:\n${DOING_VIEW}`),
+      "Walk: a view on Doing",
+    );
+    if (withView.status !== 201 && withView.status !== 200)
+      throw new Error(
+        `W58: the Doing view was not saved (${withView.status} ${withView.body?.code ?? ""})`,
+      );
+    const doingRow = (await rawRows())
+      .filter((r) => r.cells.status === "Doing")
+      .sort(
+        (a, b) =>
+          Number(a.cells.name.replace(/\D/g, "")) -
+          Number(b.cells.name.replace(/\D/g, "")),
+      )[0];
+    if (!doingRow) throw new Error("W58: no row holds Doing");
+    const viewIds = async () =>
+      (await readAll(admin, "&view=doing")).map((r) => r.id);
+    const doingFilter = async () =>
+      parseYaml(await headYaml()).views?.find((v) => v.id === "doing")
+        ?.filters?.[0]?.value;
+
+    // W58: rename Doing to Started in the card.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(view).toBeVisible({ timeout: 60000 });
+    await openColumnMenu("Status");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await card
+      .getByLabel(WORDS.choiceInput(OPTIONS.indexOf("Doing") + 1), {
+        exact: true,
+      })
+      .fill("Started");
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W58 ${who}: rename a choice keeps the rows: the card closes and a toast says Doing is now Started`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.renamedToast("Doing", "Started")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    await expectRaw(
+      `W58 ${who}: the saved head's Status options read Started in Doing's place`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      OPTIONS.map((o) => (o === "Doing" ? "Started" : o)),
+    );
+
+    // W59: the row shows the new word; the saved view's filter follows and still shows it.
+    await verify(
+      `W59 ${who}: rename a choice keeps the rows: ${doingRow.cells.name} shows Started`,
+      () =>
+        expect(cell(doingRow.cells.name, "status")).toHaveText("Started", {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W59 ${who}: the row holds Started (raw)`,
+      async () => (await rawRow(doingRow.id)).cells.status,
+      "Started",
+    );
+    await expectRaw(
+      `W59 ${who}: the Doing view's filter now reads Started`,
+      doingFilter,
+      "Started",
+    );
+    await expectRaw(
+      `W59 ${who}: the Doing view still shows ${doingRow.cells.name}`,
+      async () => (await viewIds()).includes(doingRow.id),
+      true,
+    );
+
+    // W59a: the toast's Undo brings the old word back, in the rows and the filter.
+    await columnToast(WORDS.renamedToast("Doing", "Started"))
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W59a ${who}: rename a choice keeps the rows: the toast's Undo shows Doing again`,
+      () =>
+        expect(cell(doingRow.cells.name, "status")).toHaveText("Doing", {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W59a ${who}: the row holds Doing again (raw)`,
+      async () => (await rawRow(doingRow.id)).cells.status,
+      "Doing",
+    );
+    await expectRaw(
+      `W59a ${who}: Status options are ${OPTIONS.join(", ")} and the view's filter reads Doing`,
+      async () => [
+        (await headColumns()).find((c) => c.key === "status")?.options,
+        await doingFilter(),
+      ],
+      [OPTIONS, "Doing"],
+    );
+    await expectRaw(
+      `W59a ${who}: the Doing view still shows ${doingRow.cells.name}`,
+      async () => (await viewIds()).includes(doingRow.id),
+      true,
+    );
+    // Take the walk's view off again so the later steps see the table as seeded.
+    const withoutView = await saveHead(
+      (await headYaml()).replace(DOING_VIEW, ""),
+      "Walk: the Doing view removed",
+    );
+    if (withoutView.status !== 201 && withoutView.status !== 200)
+      throw new Error(
+        `W59a: the Doing view was not removed (${withoutView.status})`,
+      );
+
+    // ----- W60 to W63: totals at the bottom and the range sum -----
+    const totalsRow = page.locator('[data-slot="data-table-totals"]');
+    const totalsNote = page.locator('[data-slot="table-totals-note"]');
+    const withTotal = defineTable(await headYaml(), [
+      { op: "setColumn", key: "hours", set: { total: "sum" } },
+    ]).yaml;
+    const headNow = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+    const totalSaved = await api(
+      admin,
+      "POST",
+      `/api/v1/documents/${tableId}/revisions`,
+      {
+        expectedRevisionId: headNow.body?.headRevisionId,
+        yaml: withTotal,
+        schemaVersion: "1",
+        summary: "Hours shows its sum at the bottom.",
+      },
+      { "If-Match": headNow.etag },
+    );
+    check(
+      `W60 ${who}: Hours is saved with total: sum`,
+      totalSaved.status === 201 &&
+        (await headColumns()).find((c) => c.key === "hours")?.total === "sum",
+      `${totalSaved.status} ${totalSaved.body?.code ?? ""}`,
+    );
+    const rowsNow = await rawRows();
+    const hoursSum = rowsNow
+      .map((r) => r.cells.hours)
+      .filter((v) => typeof v === "number" && Number.isFinite(v))
+      .reduce((a, b) => a + b, 0);
+    for (const [theme, label] of [
+      [DARK, "dark"],
+      [LIGHT, "light"],
+    ]) {
+      await page.evaluate(
+        ([keys, value]) =>
+          keys.forEach((key) => localStorage.setItem(key, value)),
+        [THEME_KEYS, theme],
+      );
+      await open();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() =>
+              document.documentElement.getAttribute("data-theme"),
+            ),
+          { timeout: 15000 },
+        )
+        .toBe(theme);
+      await verify(
+        `W60 ${who} (${label}): the totals row shows the sum of all ${rowsNow.length} rows' Hours (${hoursSum})`,
+        async () => {
+          await expect(totalsRow).toBeVisible({ timeout: 30000 });
+          await expect
+            .poll(
+              async () =>
+                numberOf(
+                  await totalsRow
+                    .locator('td[data-column="hours"]')
+                    .innerText(),
+                ),
+              { timeout: 30000, intervals: [300] },
+            )
+            .toBe(hoursSum);
+        },
+      );
+      await verify(
+        `W60 ${who} (${label}): the footer says the totals are over all ${rowsNow.length} rows`,
+        () =>
+          expect(totalsNote).toHaveText(
+            new RegExp(
+              `^Totals over all (?:${rowsNow.length.toLocaleString("en")} rows|rows)$`,
+            ),
+            { timeout: 30000 },
+          ),
+      );
+      await shot(page, `table-editor-totals-${label}`);
+    }
+    // Reviewer finding C1: the library wrote its word for the row into the first cell, the narrow
+    // tick column for an editor, where it was cut off, and a clipped word is still "visible" to
+    // Playwright. Each cell of the line is measured instead: its content (the kind word before a
+    // total included) does not overflow it, its words' own box (a Range over its letters) lies
+    // inside it, and they do not reach the next cell. The old word in the tick column fails this.
+    const footCells = await totalsRow.evaluate((row) =>
+      [...row.querySelectorAll("td")].map((td) => {
+        const box = td.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(td);
+        const words = range.getBoundingClientRect();
+        const next = td.nextElementSibling?.getBoundingClientRect() ?? null;
+        return {
+          column: td.getAttribute("data-column"),
+          text: td.textContent.trim(),
+          kind: getComputedStyle(td, "::before").content,
+          fontSize: getComputedStyle(td).fontSize,
+          scrollWidth: td.scrollWidth,
+          clientWidth: td.clientWidth,
+          box: { left: box.left, right: box.right },
+          words:
+            words.width > 0 ? { left: words.left, right: words.right } : null,
+          next: next ? next.left : null,
+        };
+      }),
+    );
+    const overflowing = footCells.filter(
+      (c) =>
+        c.scrollWidth > c.clientWidth ||
+        (c.words &&
+          (c.words.left < c.box.left - 0.5 ||
+            c.words.right > c.box.right + 0.5 ||
+            (c.next !== null && c.words.right > c.next + 0.5))),
+    );
+    check(
+      `W60 ${who}: every cell of the totals row holds its words: none overflows its cell or reaches the next one`,
+      footCells.length > 0 && overflowing.length === 0,
+      JSON.stringify(overflowing.length ? overflowing : footCells),
+    );
+    const hoursFoot = footCells.find((c) => c.column === "hours");
+    check(
+      `W60 ${who}: the Hours total is named "Sum" before its value`,
+      hoursFoot?.kind === '"Sum"' && numberOf(hoursFoot.text) === hoursSum,
+      JSON.stringify(hoursFoot),
+    );
+    const rowWord = footCells.find((c) => c.text === "Total");
+    check(
+      `W60 ${who}: no word shows in the tick column; the row's word stays for a screen reader only`,
+      footCells[0]?.column === null &&
+        rowWord?.column === null &&
+        rowWord.fontSize === "0px" &&
+        rowWord.words === null,
+      JSON.stringify(footCells.slice(0, 2)),
+    );
+    await verify(
+      `W60 ${who}: the totals row sits inside the grid, above the new-row line`,
+      async () => {
+        const foot = await totalsRow.boundingBox();
+        const newRow = await page
+          .locator('[data-slot="table-new-row"]')
+          .first()
+          .boundingBox();
+        expect(foot.y + foot.height).toBeLessThanOrEqual(newRow.y + 0.5);
+      },
+    );
+    // ----- W114: the totals row and the footer's note, in every theme -----
+    await themeChecks(page, "W114", who, "the totals row", "editor-totals", {
+      scope: '[data-slot="table-asset-view"]',
+      headers:
+        '[data-slot="data-table-totals"] td, [data-slot="table-totals-note"]',
+      apart: [
+        '[data-slot="table-toolbar"]',
+        '[data-slot="data-table-totals"]',
+        '[data-slot="table-new-row"]',
+        '[data-slot="table-footer"]',
+      ],
+    });
+
+    const rangeSum = async (names) => {
+      let sum = 0;
+      for (const name of names) {
+        const value = (await rawByName(name))?.cells.hours;
+        if (typeof value === "number") sum += value;
+      }
+      return sum;
+    };
+    const fiveSum = await rangeSum([
+      "walk-10",
+      "walk-11",
+      "walk-12",
+      "walk-13",
+      "walk-14",
+    ]);
+    const showsOnce = (value) => async () => {
+      await expect(statusBar).toContainText(value.toLocaleString("en"));
+      const text = (await statusBar.innerText()).replace(/\s+/g, " ");
+      const plain = value.toLocaleString("en").replace(/[.,]/g, "\\$&");
+      expect(
+        text.match(new RegExp(`(?<![\\d,.])${plain}(?![\\d,.])`, "g"))?.length,
+      ).toBe(1);
+    };
+    // W61: Shift+arrows.
+    await cell("walk-10", "hours").click();
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press("Shift+ArrowDown");
+    await verify(
+      `W61 ${who}: Shift+ArrowDown four times from walk-10's Hours shows their sum ${fiveSum} once`,
+      showsOnce(fiveSum),
+    );
+    // W62: a drag over the same cells.
+    await page.keyboard.press("Escape");
+    const from = await cell("walk-10", "hours").boundingBox();
+    const to = await cell("walk-14", "hours").boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    await verify(
+      `W62 ${who}: a drag from walk-10's Hours to walk-14's shows their sum ${fiveSum} once`,
+      showsOnce(fiveSum),
+    );
+    // W63: a range over text, a person, dates and numbers sums the numbers only.
+    const threeSum = await rangeSum(["walk-10", "walk-11", "walk-12"]);
+    await cell("walk-10", "status").click();
+    await cell("walk-12", "hours").click({ modifiers: ["Shift"] });
+    await verify(
+      `W63 ${who}: Status to Hours over three rows sums the Hours only (${threeSum})`,
+      showsOnce(threeSum),
+    );
+    await page.keyboard.press("Escape");
+
+    // ----- W64 to W69: At the bottom in the column card -----
+    const totalField = card.locator('[data-slot="table-column-total"]');
+    const totalsHours = async () =>
+      numberOf(await totalsRow.locator('td[data-column="hours"]').innerText());
+    const hoursValues = rowsNow
+      .map((r) => r.cells.hours)
+      .filter((v) => typeof v === "number" && Number.isFinite(v));
+    const hoursAverage = hoursValues.length ? hoursSum / hoursValues.length : 0;
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await verify(
+      `W64 ${who}: the Hours card has At the bottom, showing Sum`,
+      async () => {
+        await expect(totalField).toBeVisible();
+        await expect(totalField).toContainText(WORDS.atBottom);
+        await expect(totalField.getByRole("combobox")).toHaveText(
+          WORDS.totals.sum,
+        );
+      },
+    );
+    // ----- W115: the column card with At the bottom, in every theme -----
+    await themeChecks(
+      page,
+      "W115",
+      who,
+      "the column card",
+      "column-card",
+      CARD_LAYOUT(
+        '[data-slot="dialog-body"] input',
+        '[data-slot="table-column-total"] label',
+        '[data-slot="table-column-total"] [role="combobox"]',
+      ),
+    );
+    await totalField.getByRole("combobox").click();
+    await page
+      .getByRole("option", { name: WORDS.totals.average, exact: true })
+      .click();
+    await expect(totalField.getByRole("combobox")).toHaveText(
+      WORDS.totals.average,
+    );
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W65 ${who}: the card closes and a toast says Hours changed`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.changedToast("Hours")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    const averaged = (await headColumns()).find((c) => c.key === "hours");
+    check(
+      `W66 ${who}: the saved head has Hours with total: average`,
+      averaged?.total === "average",
+      JSON.stringify(averaged),
+    );
+    await verify(
+      `W67 ${who}: the totals row shows the average of all ${rowsNow.length} rows' Hours (${hoursAverage.toFixed(2)})`,
+      // Within the precision the cell shows: half a unit of its last digit.
+      () =>
+        expect
+          .poll(
+            async () => {
+              const text = await totalsRow
+                .locator('td[data-column="hours"]')
+                .innerText();
+              const digits = /[.](\d+)/.exec(text)?.[1]?.length ?? 0;
+              return (
+                Math.abs(numberOf(text) - hoursAverage) <=
+                0.5 * 10 ** -digits + 1e-9
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true),
+    );
+    const averageKind = await totalsRow
+      .locator('td[data-column="hours"]')
+      .evaluate((td) => getComputedStyle(td, "::before").content);
+    check(
+      `W67 ${who}: the Hours total is named "Average" before its value`,
+      averageKind === '"Average"',
+      averageKind,
+    );
+    await columnToast(WORDS.changedToast("Hours"))
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await expect
+      .poll(
+        async () =>
+          (await headColumns()).find((c) => c.key === "hours")?.total ?? null,
+        { timeout: 30000, intervals: [300] },
+      )
+      .toBe("sum")
+      .catch(() => undefined);
+    const backToSum = (await headColumns()).find((c) => c.key === "hours");
+    check(
+      `W68 ${who}: the toast's Undo brings total: sum back in the saved head`,
+      backToSum?.total === "sum",
+      JSON.stringify(backToSum),
+    );
+    await verify(
+      `W68 ${who}: the totals row shows the sum again (${hoursSum})`,
+      () =>
+        expect
+          .poll(totalsHours, { timeout: 30000, intervals: [300] })
+          .toBe(hoursSum),
+    );
+    await openColumnMenu("Name");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await verify(
+      `W69 ${who}: the card of Name (Text) has no At the bottom`,
+      () => expect(totalField).toHaveCount(0),
+    );
+    await cardButton(WORDS.cancel).click();
+    await expect(card).toHaveCount(0);
+
+    // ----- W44: a row being worked in stays in place, then moves out -----
+    await addOpenFilter();
+    await expect(chip("Status is Open")).toBeVisible();
+    await scrollGrid("top");
+    const openShown = (await bodyOrder()).filter(
+      (entry) => entry.status === "Open",
+    );
+    const [worked, other] = openShown.map((entry) => entry.name);
+    check(
+      `W44 ${who}: two Open rows are drawn under Filter Status is Open`,
+      typeof worked === "string" && typeof other === "string",
+      `${openShown.length} drawn`,
+    );
+    const workedId = (await rawByName(worked)).id;
+    const movedOut = page.locator('[data-slot="table-moved-out"]');
+    await cell(worked, "status").click();
+    await page.keyboard.press("Enter");
+    await pickerOption("Done").click();
+    await expectRaw(
+      `W44 ${who}: ${worked}'s Status is picked to Done (raw)`,
+      () => statusOf(workedId),
+      "Done",
+    );
+    await verify(
+      `W44 ${who}: while worked in, ${worked} stays on screen out of the filter, and nothing is said`,
+      async () => {
+        await expect(cell(worked, "status")).toHaveText("Done");
+        await expect(movedOut).toHaveCount(0);
+      },
+    );
+    await cell(other, "name").click();
+    await verify(
+      `W44 ${who}: a click on another row lets ${worked} go: it leaves, and the bar says "${WORDS.movedOutOf("All tasks")}" with ${WORDS.showMoved}`,
+      async () => {
+        await expect(nameCell(worked)).toHaveCount(0, { timeout: 30000 });
+        await expect(movedOut).toContainText(WORDS.movedOutOf("All tasks"));
+        await expect(
+          movedOut.getByRole("button", { name: WORDS.showMoved, exact: true }),
+        ).toBeVisible();
+      },
+    );
+    const everyRow = (await rawRows()).length;
+    await movedOut
+      .getByRole("button", { name: WORDS.showMoved, exact: true })
+      .click();
+    await verify(
+      `W44 ${who}: ${WORDS.showMoved} drops the filter: no chip, the footer counts all ${everyRow} rows, the line is gone`,
+      async () => {
+        await expect(chip("Status is Open")).toHaveCount(0);
+        await expect(footerCount).toHaveText(countLabel(everyRow), {
+          timeout: 30000,
+        });
+        await expect(movedOut).toHaveCount(0);
+      },
+    );
+    const workedNow = await rawRow(workedId);
+    const putBack = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        {
+          rowId: workedId,
+          version: workedNow.version,
+          cells: { status: "Open" },
+        },
+      ],
+    });
+    check(
+      `W44 ${who}: ${worked} is put back to Open (API)`,
+      putBack.status === 200,
+      `${putBack.status} ${putBack.body?.code ?? ""}`,
+    );
+    // The person's own look (no filter now) is put back to the saved view for the steps after.
+    const backToSaved = page
+      .locator('[data-slot="table-only-you"]')
+      .getByRole("button", { name: WORDS.backToSaved });
+    if (await backToSaved.count()) await backToSaved.click();
+
+    // ----- W40: Save for everyone, then the reader sees the saved view -----
+    const onlyYouLine = page.locator('[data-slot="table-only-you"]');
+    const saveForEveryone = onlyYouLine.getByRole("button", {
+      name: WORDS.saveForEveryone,
+      exact: true,
+    });
+    const savedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.savedForEveryone("All tasks") });
+    const viewLines = (text, pattern) =>
+      text
+        .split("\n")
+        .filter((l) => pattern.test(l))
+        .join(" | ");
+    await addOpenFilter();
+    await verify(
+      `W40 ${who}: with Filter Status is Open the bar says "${WORDS.onlyYou}" and offers ${WORDS.saveForEveryone}`,
+      async () => {
+        await expect(onlyYouLine).toContainText(WORDS.onlyYou);
+        await expect(saveForEveryone).toBeVisible();
+      },
+    );
+    // ----- W95: Save for everyone in every theme -----
+    await themeChecks(
+      page,
+      "W95",
+      who,
+      "Save for everyone",
+      "editor-save-for-everyone",
+      {
+        scope: '[data-slot="table-asset-view"]',
+        headers: '[data-slot="table-only-you"], [data-slot="table-chip"]',
+        apart: [
+          '[data-slot="table-tabs"]',
+          '[data-slot="table-only-you"]',
+          '[data-slot="table-grid"] [data-slot="data-grid"]',
+          '[data-slot="table-footer"]',
+        ],
+      },
+    );
+    await saveForEveryone.click();
+    await verify(
+      `W40 ${who}: the toast says "${WORDS.savedForEveryone("All tasks")}" and "${WORDS.onlyYou}" goes`,
+      async () => {
+        await expect(savedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(onlyYouLine).toHaveCount(0, { timeout: 30000 });
+      },
+    );
+    const savedView = await headYaml();
+    check(
+      `W40 ${who}: the saved head's view All tasks filters by Status is Open`,
+      /filters:[\s\S]*key: status[\s\S]*op: is[\s\S]*value: Open/.test(
+        savedView,
+      ),
+      viewLines(savedView, /filters|op:|value:/),
+    );
+    // The steps before changed some rows' Status: the Open count as the server holds it now.
+    const openNow = (await readAll(admin, onlyOpen)).length;
+    await reader.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `W40 ${readerWho}: reloaded, the reader sees the chip "Status is Open", ${openNow} rows and no ${WORDS.saveForEveryone}`,
+      async () => {
+        await expect(
+          reader
+            .locator('[data-slot="table-chip"]')
+            .getByRole("button", { name: "Status is Open", exact: true }),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(
+          reader.locator('[data-slot="table-row-count"]'),
+        ).toHaveText(countLabel(openNow), { timeout: 30000 });
+        await expect(
+          reader.getByRole("button", {
+            name: WORDS.saveForEveryone,
+            exact: true,
+          }),
+        ).toHaveCount(0);
+      },
+    );
+    // Put the view back: the filter off, saved for everyone again.
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await saveForEveryone.click();
+    await expect(onlyYouLine).toHaveCount(0, { timeout: 30000 });
+    const putBackView = await headYaml();
+    check(
+      `W40 ${who}: saved again without the filter, the view has no conditions`,
+      !/filters:/.test(putBackView),
+      viewLines(putBackView, /filters/),
+    );
+
+    // ----- W41: a new board view, named, with lanes by Status -----
+    const tabNamed = (name) =>
+      page
+        .locator('[data-slot="table-tabs"]')
+        .getByRole("tab", { name, exact: true });
+    const nameField = page.locator('[data-slot="table-view-name"]');
+    const boardEl = page.locator(
+      '[data-slot="table-board"][data-state="ready"]',
+    );
+    const laneOf = (value) =>
+      page.locator(`[data-slot="table-board-lane"][data-lane="${value}"]`);
+    await page.locator('[data-slot="table-new-view"]').click();
+    await page
+      .getByRole("menuitem", { name: WORDS.board, exact: true })
+      .click();
+    await verify(
+      `W41 ${who}: New view, Board opens the name field on "${WORDS.newBoardName}"`,
+      () =>
+        expect(nameField).toHaveValue(WORDS.newBoardName, { timeout: 30000 }),
+    );
+    await nameField.fill("Walk board");
+    await nameField.press("Enter");
+    const boardView = (text) =>
+      /- id: board\b[\s\S]*?kind: board/.test(text) ||
+      /id: board,[^}]*kind: board/.test(text);
+    await verify(`W41 ${who}: "Walk board" is the selected tab`, () =>
+      expect(tabNamed("Walk board")).toHaveAttribute("aria-selected", "true", {
+        timeout: 30000,
+      }),
+    );
+    let boardHead = "";
+    await verify(
+      `W41 ${who}: the saved head holds the board (kind board, group status)`,
+      () =>
+        expect
+          .poll(
+            async () => {
+              boardHead = await headYaml();
+              return (
+                boardView(boardHead) &&
+                /Walk board/.test(boardHead) &&
+                /group: status/.test(boardHead)
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true),
+    );
+    const everyRow = await rawRows();
+    const countOf = (value) =>
+      everyRow.filter((r) => (r.cells.status ?? null) === value).length;
+    await verify(
+      `W41 ${who}: lanes Open, Doing, Done and No status with the server's counts`,
+      async () => {
+        await expect(boardEl).toHaveAttribute("data-group", "status", {
+          timeout: 60000,
+        });
+        for (const [value, label] of [
+          ["Open", "Open"],
+          ["Doing", "Doing"],
+          ["Done", "Done"],
+          ["", "No status"],
+        ]) {
+          const heading = laneOf(value).locator(
+            '[data-slot="table-board-lane-heading"]',
+          );
+          await expect(heading).toContainText(label);
+          await expect(
+            heading.locator('[data-slot="table-board-lane-count"]'),
+          ).toHaveText(String(countOf(value || null)), { timeout: 30000 });
+        }
+      },
+    );
+    await verify(
+      `W41 ${who}: on the board Group reads "${WORDS.boardColumns}" and Row height is gone`,
+      async () => {
+        await expect(tool(WORDS.boardColumns)).toBeVisible();
+        await expect(tool(WORDS.group)).toHaveCount(0);
+        await expect(tool(WORDS.rowHeight)).toHaveCount(0);
+      },
+    );
+    await shot(page, "table-editor-board");
+    // ----- W96: the board in every theme -----
+    await themeChecks(page, "W96", who, "the board", "editor-board", {
+      scope: '[data-slot="table-asset-view"]',
+      headers:
+        '[data-slot="table-board-lane-heading"], [data-slot="table-board-card-title"]',
+      apart: [
+        '[data-slot="table-tabs"]',
+        '[data-slot="table-toolbar"]',
+        '[data-slot="table-board"]',
+        '[data-slot="table-footer"]',
+      ],
+    });
+
+    // ----- W42: a card moved by arrow, then undone -----
+    const firstOpen = laneOf("Open").locator("[data-card-id]").first();
+    const cardId = await firstOpen.getAttribute("data-card-id");
+    const cardIn = (value) =>
+      laneOf(value).locator(`[data-card-id="${cardId}"]`);
+    const serverStatus = async () =>
+      (await rawRow(cardId))?.cells.status ?? null;
+    await firstOpen.focus();
+    await page.keyboard.press("ArrowRight");
+    await verify(
+      `W42 ${who}: Right moves the card to Doing and the focus stays on it`,
+      async () => {
+        await expect(cardIn("Doing")).toBeVisible({ timeout: 30000 });
+        await expect(cardIn("Doing")).toBeFocused();
+      },
+    );
+    await verify(`W42 ${who}: the server row holds Doing`, () =>
+      expect
+        .poll(serverStatus, { timeout: 30000, intervals: [300] })
+        .toBe("Doing"),
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W42 ${who}: Ctrl/Cmd+Z puts the card back in Open, on the server too`,
+      async () => {
+        await expect(cardIn("Open")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(serverStatus, { timeout: 30000, intervals: [300] })
+          .toBe("Open");
+      },
+    );
+
+    // ----- W43: rename from the tab, delete, Undo -----
+    await tabNamed("Walk board").focus();
+    await page.keyboard.press("F2");
+    await expect(nameField).toBeVisible({ timeout: 30000 });
+    await nameField.fill("Walk lanes");
+    await nameField.press("Enter");
+    await verify(
+      `W43 ${who}: F2 renames the board to "Walk lanes"`,
+      async () => {
+        await expect(tabNamed("Walk lanes")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(async () => /Walk lanes/.test(await headYaml()), {
+            timeout: 30000,
+            intervals: [300],
+          })
+          .toBe(true);
+      },
+    );
+    await tabNamed("Walk lanes").click({ button: "right" });
+    await page
+      .getByRole("menuitem", { name: WORDS.deleteView, exact: true })
+      .click();
+    const deletedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.deletedView("Walk lanes") });
+    await verify(
+      `W43 ${who}: Delete removes the tab with the toast "${WORDS.deletedView("Walk lanes")}"`,
+      async () => {
+        await expect(deletedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(tabNamed("Walk lanes")).toHaveCount(0);
+        await expect
+          .poll(async () => boardView(await headYaml()), {
+            timeout: 30000,
+            intervals: [300],
+          })
+          .toBe(false);
+      },
+    );
+    await deletedToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W43 ${who}: Undo puts the board back with its id and definition`,
+      async () => {
+        await expect(tabNamed("Walk lanes")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(
+            async () => {
+              const text = await headYaml();
+              return (
+                boardView(text) &&
+                /Walk lanes/.test(text) &&
+                /group: status/.test(text)
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    // The steps after work in the grid.
+    await tabNamed("All tasks").click();
+    await expect(page.locator('[data-slot="table-grid"]')).toBeVisible({
+      timeout: 30000,
+    });
+
+    // ----- W70 to W75: columns moved and sized, the person's own; Escape from a column menu -----
+    const onlyYouNow = page.locator('[data-slot="table-only-you"]');
+    if (await onlyYouNow.count())
+      await onlyYouNow.getByRole("button", { name: WORDS.backToSaved }).click();
+    await expect(onlyYouNow).toHaveCount(0, { timeout: 30000 });
+    /** The drawn columns, left to right (never the tick boxes). */
+    const headerOrder = (at) =>
+      at.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '[data-slot="table-grid"] thead th[data-column]',
+          ),
+        ]
+          .map((th) => th.getAttribute("data-column"))
+          .filter((key) => key !== "select"),
+      );
+    const headerAt = (at, label) =>
+      at
+        .locator('[data-slot="table-grid"] thead th')
+        .filter({ hasText: new RegExp(`^${label}`) });
+    const widthOf = async (at, label) =>
+      Math.round((await headerAt(at, label).boundingBox())?.width ?? 0);
+    /** Whether `a` is drawn right before `b`. */
+    const adjacent = (order, a, b) => order.indexOf(a) === order.indexOf(b) - 1;
+    const columnsAsAuthored = (text) =>
+      text.indexOf("key: status") < text.indexOf("key: paid") &&
+      !/width:/.test(text);
+    // W70: a drag of the Paid header onto the left half of Status.
+    const paidBox = await headerAt(page, "Paid").boundingBox();
+    const statusBox = await headerAt(page, "Status").boundingBox();
+    await page.mouse.move(paidBox.x + 16, paidBox.y + paidBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(statusBox.x + 8, statusBox.y + statusBox.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await verify(
+      `W70 ${who}: a drag of the Paid header puts Paid before Status; "${WORDS.onlyYou}" with no ${WORDS.saveForEveryone}, and the table text is unchanged`,
+      async () => {
+        await expect
+          .poll(
+            async () => adjacent(await headerOrder(page), "paid", "status"),
+            {
+              timeout: 30000,
+              intervals: [300],
+            },
+          )
+          .toBe(true);
+        await expect(onlyYouNow).toContainText(WORDS.onlyYou);
+        await expect(
+          onlyYouNow.getByRole("button", {
+            name: WORDS.saveForEveryone,
+            exact: true,
+          }),
+        ).toHaveCount(0);
+        expect(columnsAsAuthored(await headYaml())).toBe(true);
+      },
+    );
+    // W71: the keyboard moves it back: Shift+Right on the focused Paid header.
+    // The header cell itself is the grid's focus stop (`data-grid-header`).
+    await headerAt(page, "Paid").focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await verify(
+      `W71 ${who}: Shift+Right on the Paid header moves it after Status and keeps the focus on it`,
+      async () => {
+        await expect
+          .poll(
+            async () => adjacent(await headerOrder(page), "status", "paid"),
+            {
+              timeout: 30000,
+              intervals: [300],
+            },
+          )
+          .toBe(true);
+        expect(
+          await page.evaluate(
+            () =>
+              document.activeElement
+                ?.closest("th")
+                ?.getAttribute("data-column") ?? null,
+          ),
+        ).toBe("paid");
+      },
+    );
+    // W72: on the narrow Paid column (a yes/no column starts at 96 px) the resize grip lies
+    // over nothing of the header: not its text, its sort mark or its menu button.
+    await headerAt(page, "Paid").hover();
+    await verify(
+      `W72 ${who}: the narrow Paid header's resize grip is at most 8 px and covers none of its text, sort mark or menu button`,
+      async () => {
+        const seen = await headerAt(page, "Paid").evaluate((th) => {
+          const grip = th.querySelector(
+            '[data-slot="data-table-resize-handle"]',
+          );
+          if (!grip) return { grip: false };
+          const at = grip.getBoundingClientRect();
+          // What a person reads or presses: text, the sort mark (an icon), the menu button.
+          const covered = [...th.querySelectorAll("*")]
+            .filter(
+              (el) =>
+                el.tagName.toLowerCase() === "svg" ||
+                el.matches('[data-slot="data-table-column-menu-trigger"]') ||
+                [...el.childNodes].some(
+                  (n) => n.nodeType === 3 && n.textContent.trim() !== "",
+                ),
+            )
+            .filter((el) => !grip.contains(el) && el.getClientRects().length)
+            .filter((el) => el.getBoundingClientRect().right > at.left + 0.5)
+            .map((el) => el.getAttribute("data-slot") ?? el.tagName);
+          return {
+            grip: true,
+            width: Math.round(at.width),
+            covered,
+            menu: Boolean(
+              th.querySelector('[data-slot="data-table-column-menu-trigger"]'),
+            ),
+          };
+        });
+        expect(seen.grip).toBe(true);
+        expect(seen.menu).toBe(true);
+        expect(seen.width).toBeLessThanOrEqual(8);
+        expect(seen.covered).toEqual([]);
+      },
+    );
+    // W73: the Paid column's edge dragged to about 140 px stays after a reload; nothing is written.
+    const paidWide = await headerAt(page, "Paid").boundingBox();
+    const gripX = paidWide.x + paidWide.width - 3;
+    await page.mouse.move(gripX, paidWide.y + paidWide.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      gripX + (140 - paidWide.width),
+      paidWide.y + paidWide.height / 2,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+    const sized = await widthOf(page, "Paid");
+    check(
+      `W73 ${who}: the Paid column's edge sizes it to about 140 px`,
+      Math.abs(sized - 140) <= 4,
+      `${sized} px`,
+    );
+    await open();
+    await verify(
+      `W73 ${who}: reloaded, Paid is still ${sized} px, this browser keeps it for this view, and the table text has no width`,
+      async () => {
+        await expect
+          .poll(() => widthOf(page, "Paid"), { timeout: 30000 })
+          .toBe(sized);
+        expect(
+          await page.evaluate(
+            (key) => localStorage.getItem(key) ?? "",
+            `atlas.table-view.${tableId}.all`,
+          ),
+        ).toContain('"widths"');
+        expect(columnsAsAuthored(await headYaml())).toBe(true);
+      },
+    );
+    // W74: Escape from a column menu keeps the place: the header has the focus, the cell stays
+    // selected and the grid does not scroll.
+    await scrollGrid("top");
+    const firstStatus = page.locator(
+      '[data-slot="table-grid"] tbody tr[data-index="0"] td[data-column="status"]',
+    );
+    await firstStatus.click();
+    const scrolled = () =>
+      page.evaluate(() => {
+        const box = [
+          ...(document
+            .querySelector('[data-slot="table-grid"]')
+            ?.querySelectorAll("*") ?? []),
+        ].find(
+          (el) =>
+            /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+            el.scrollHeight > el.clientHeight + 4,
+        );
+        return box ? [box.scrollTop, box.scrollLeft] : null;
+      });
+    const scrollBefore = await scrolled();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(page.getByRole("menu")).toBeVisible({ timeout: 30000 });
+    await page.keyboard.press("Escape");
+    await verify(
+      `W74 ${who}: Escape closes the Status column menu; the focus is on the Status header, the cell stays selected and the grid did not scroll`,
+      async () => {
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                () =>
+                  document.activeElement
+                    ?.closest("th")
+                    ?.getAttribute("data-column") ?? null,
+              ),
+            { timeout: 10000, intervals: [100] },
+          )
+          .toBe("status");
+        await expect(firstStatus).toHaveAttribute("aria-selected", "true");
+        expect(await scrolled()).toEqual(scrollBefore);
+      },
+    );
+    // W75: the second person sees the authored order and widths, and sizes a column for
+    // themselves only.
+    await reader.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      reader.locator('[data-slot="table-asset-view"][data-state="ready"]'),
+    ).toBeVisible({ timeout: 60000 });
+    await verify(
+      `W75 ${readerWho}: Paid is drawn at its start (96 px) after Status, not as ${who} sized it`,
+      async () => {
+        await expect.poll(() => widthOf(reader, "Paid")).toBe(96);
+        expect(adjacent(await headerOrder(reader), "status", "paid")).toBe(
+          true,
+        );
+      },
+    );
+    const readerPaid = await headerAt(reader, "Paid").boundingBox();
+    const readerGrip = readerPaid.x + readerPaid.width - 3;
+    await reader.mouse.move(readerGrip, readerPaid.y + readerPaid.height / 2);
+    await reader.mouse.down();
+    await reader.mouse.move(
+      readerGrip + 60,
+      readerPaid.y + readerPaid.height / 2,
+      { steps: 8 },
+    );
+    await reader.mouse.up();
+    const readerOnlyYou = reader.locator('[data-slot="table-only-you"]');
+    await verify(
+      `W75 ${readerWho}: the reader sizes Paid wider for themselves ("${WORDS.onlyYou}", no ${WORDS.saveForEveryone}); the table text and ${who}'s width are unchanged`,
+      async () => {
+        await expect.poll(() => widthOf(reader, "Paid")).toBeGreaterThan(130);
+        await expect(readerOnlyYou).toContainText(WORDS.onlyYou);
+        await expect(
+          reader.getByRole("button", {
+            name: WORDS.saveForEveryone,
+            exact: true,
+          }),
+        ).toHaveCount(0);
+        expect(columnsAsAuthored(await headYaml())).toBe(true);
+        expect(await widthOf(page, "Paid")).toBe(sized);
+      },
+    );
+    // Both looks back to the saved view for the steps after.
+    await readerOnlyYou
+      .getByRole("button", { name: WORDS.backToSaved })
+      .click();
+    await onlyYouNow.getByRole("button", { name: WORDS.backToSaved }).click();
+    await expect(onlyYouNow).toHaveCount(0, { timeout: 30000 });
+
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
@@ -1310,6 +4338,110 @@ export async function tableEditorWalk(
       JSON.stringify(await rawRows()) === JSON.stringify(before),
     );
 
+    // ----- W29: the reader sees the mark and has no column menu -----
+    const readerHours = reader
+      .locator('[data-slot="table-grid"] thead th')
+      .filter({ hasText: /^Hours/ });
+    await readerHours.hover();
+    await verify(
+      `W29 ${readerWho}: the eye icon shows on Hours and there is no column menu`,
+      async () => {
+        await expect(
+          readerHours.getByRole("img", { name: WORDS.onlyForUs, exact: true }),
+        ).toBeVisible();
+        await expect(
+          reader.locator('[data-slot="data-table-column-menu-trigger"]'),
+        ).toHaveCount(0);
+      },
+    );
+
+    await verify(
+      `W50 ${readerWho}: no column options button, no Edit column, Add column after or Delete, and no column card`,
+      async () => {
+        await expect(
+          reader.getByRole("button", { name: /^Column options/ }),
+        ).toHaveCount(0);
+        for (const name of [
+          WORDS.editColumn,
+          WORDS.addColumnAfter,
+          WORDS.deleteColumn,
+        ])
+          await expect(
+            reader.getByRole("menuitem", { name, exact: true }),
+          ).toHaveCount(0);
+        await expect(
+          reader.locator(
+            '[data-slot="table-column-card"], [data-slot="table-column-ask"]',
+          ),
+        ).toHaveCount(0);
+      },
+    );
+
+    // ----- W145: the reader filters by a person the table shows, with no search -----
+    const readerAsks = [];
+    const onReaderAsk = (request) => {
+      if (request.url().includes("/people?")) readerAsks.push(request.url());
+    };
+    reader.on("request", onReaderAsk);
+    const readerMenu = reader.locator('[data-slot="table-filter-menu"]');
+    const readerField = readerMenu.locator(
+      'input[data-slot="table-filter-person"]',
+    );
+    const readerFooter = reader.locator('[data-slot="table-row-count"]');
+    const readerOwnedCount = (await readAll(reader, ownerIs)).length;
+    const readerTotal = (await readAll(reader)).length;
+    await reader
+      .locator('[data-slot="table-toolbar"]')
+      .getByRole("button", { name: WORDS.filter, exact: true })
+      .click();
+    await readerMenu.getByRole("button", { name: WORDS.addCondition }).click();
+    await readerMenu.getByRole("combobox", { name: WORDS.columnLabel }).click();
+    await reader.getByRole("option", { name: "Owner", exact: true }).click();
+    await readerField.click();
+    await readerField.fill(readerWho.slice(0, 2));
+    const readerSelf = reader
+      .locator('[data-slot="table-filter-person-option"]')
+      .filter({ visible: true })
+      .filter({ hasText: readerName });
+    await verify(
+      `W145 ${readerWho}: the person field lists ${readerWho} by name, with no address`,
+      async () => {
+        await expect(readerSelf.first()).toBeVisible({ timeout: 15000 });
+        await expect(readerSelf.first()).not.toContainText("@");
+      },
+    );
+    await readerSelf.first().click();
+    await closeFilterMenu(reader, readerMenu);
+    await verify(
+      `W145 ${readerWho}: chip "Owner is ${readerName}", footer ${readerOwnedCount} rows`,
+      async () => {
+        await expect(
+          reader.locator('[data-slot="table-chip"]').getByRole("button", {
+            name: `Owner is ${readerName}`,
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(readerFooter).toHaveText(countLabel(readerOwnedCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    check(
+      `W145 ${readerWho}: the reader's page never asked the people search`,
+      readerAsks.length === 0,
+      readerAsks.join(" "),
+    );
+    reader.off("request", onReaderAsk);
+    await reader
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W145 ${readerWho}: Remove filter brings every row back`, () =>
+      expect(readerFooter).toHaveText(countLabel(readerTotal), {
+        timeout: 30000,
+      }),
+    );
+
     // ----- W20: the reader opens a row and its changes, with no restore offer -----
     const readerPanel = reader.locator('[data-slot="table-row-panel"]');
     await reader
@@ -1334,6 +4466,17 @@ export async function tableEditorWalk(
         ).toHaveCount(0);
       },
     );
+    await verify(
+      `W80 ${readerWho}: the reader's opened row shows the values with no field`,
+      async () => {
+        await expect(
+          readerPanel.locator('[data-slot="table-row-values"] dd').first(),
+        ).toBeVisible();
+        await expect(
+          readerPanel.locator('[data-slot="table-row-field"]'),
+        ).toHaveCount(0);
+      },
+    );
     const readerRestore = await api(
       reader,
       "POST",
@@ -1345,6 +4488,296 @@ export async function tableEditorWalk(
       readerRestore.status === 403 && readerRestore.body?.code === "forbidden",
       `${readerRestore.status} ${readerRestore.body?.code ?? ""}`,
     );
+
+    // ----- W23 and W24: on a phone the rows are a list, and one tap opens a row -----
+    const wide = reader.viewportSize();
+    await reader.setViewportSize({ width: 390, height: 844 });
+    try {
+      await reader.reload({ waitUntil: "domcontentloaded" });
+      const rowList = reader.locator('[data-slot="table-row-list"]');
+      const listRow = (name) =>
+        rowList.locator("button[data-row-id]").filter({
+          has: reader.locator('[data-slot="table-row-list-title"]', {
+            hasText: new RegExp(`^${name}$`),
+          }),
+        });
+      await verify(
+        `W23 ${readerWho}: at phone width the rows are a list and the grid is gone`,
+        async () => {
+          await expect(rowList).toHaveAttribute("data-state", "ready", {
+            timeout: 60000,
+          });
+          await expect(reader.locator('[data-slot="table-grid"]')).toHaveCount(
+            0,
+          );
+          await expect(listRow("walk-7")).toHaveCount(1);
+        },
+      );
+      const walk7 = await rawByName("walk-7");
+      const status7 = walk7?.cells.status ?? "";
+      await verify(
+        `W23 ${readerWho}: walk-7 shows its name and the Status the server holds (${status7 || "none"})`,
+        async () => {
+          const values = listRow("walk-7").locator('[data-column="status"]');
+          if (status7) await expect(values).toContainText(status7);
+          else await expect(values).toHaveCount(0);
+        },
+      );
+      const heights = await rowList
+        .locator("button[data-row-id]")
+        .evaluateAll((buttons) =>
+          buttons
+            .slice(0, 20)
+            .map((b) => Math.round(b.getBoundingClientRect().height)),
+        );
+      check(
+        `W23 ${readerWho}: every row in the list is at least 44 px high`,
+        heights.length > 0 && heights.every((px) => px >= 44),
+        heights.join(", "),
+      );
+      await shot(reader, "table-phone-list");
+      // ----- W97: the phone list in every theme -----
+      await themeChecks(
+        reader,
+        "W97",
+        readerWho,
+        "the phone list",
+        "phone-list",
+        {
+          scope: '[data-slot="table-asset-view"]',
+          headers: '[data-slot="table-row-list-title"]',
+          apart: [
+            '[data-slot="table-toolbar"]',
+            '[data-slot="table-row-list"]',
+            '[data-slot="table-footer"]',
+          ],
+        },
+      );
+
+      const phonePanel = reader.locator('[data-slot="table-row-panel"]');
+      await listRow("walk-7").click();
+      await verify(
+        `W24 ${readerWho}: one tap opens walk-7 full width`,
+        async () => {
+          await expect(
+            phonePanel.locator('[data-slot="table-row-title"]'),
+          ).toHaveText("walk-7");
+          const box = await phonePanel.boundingBox();
+          if (!box || box.width < 380)
+            throw new Error(`panel width ${box?.width ?? "none"}`);
+        },
+      );
+      const targets = await phonePanel.evaluate((panel) =>
+        [
+          '[data-slot="sheet-close"]',
+          '[data-slot="table-row-previous"]',
+          '[data-slot="table-row-next"]',
+        ].map((selector) => {
+          const r = panel.querySelector(selector)?.getBoundingClientRect() ?? {
+            width: 0,
+            height: 0,
+          };
+          return [selector, Math.round(r.width), Math.round(r.height)];
+        }),
+      );
+      check(
+        `W24 ${readerWho}: Close, Previous row and Next row are 44 px targets`,
+        targets.every(([, w, hgt]) => w >= 44 && hgt >= 44),
+        JSON.stringify(targets),
+      );
+      await shot(reader, "table-phone-row");
+      // ----- W98: the opened row on a phone in every theme -----
+      await themeChecks(
+        reader,
+        "W98",
+        readerWho,
+        "the opened row on a phone",
+        "phone-row",
+        {
+          scope: '[data-slot="table-row-panel"]',
+          headers:
+            '[data-slot="table-row-title"], [data-slot="table-row-values"] dt',
+          apart: [
+            '[data-slot="sheet-close"]',
+            '[data-slot="table-row-previous"]',
+            '[data-slot="table-row-next"]',
+            '[data-slot="table-row-values"]',
+          ],
+        },
+      );
+      await phonePanel
+        .getByRole("button", { name: WORDS.close, exact: true })
+        .click();
+      await verify(
+        `W24 ${readerWho}: Close gives the focus back to walk-7 in the list`,
+        async () => {
+          await expect(phonePanel).toHaveCount(0);
+          await expect(listRow("walk-7")).toBeFocused();
+        },
+      );
+    } finally {
+      if (wide) await reader.setViewportSize(wide);
+    }
+
+    // ----- W31–W33: a deleted row comes back from the Restore table window's Deleted rows -----
+    //  W31 a row deleted by API is listed first under Deleted rows, with who deleted it; light
+    //      and dark, each with a screenshot
+    //  W32 its Restore lists the row coming back (the server's own dry run) and writes nothing
+    //  W33 Restore brings it back: the server holds it, the grid draws it, the list no longer has it
+    const thirteen = await rawByName("walk-13");
+    const deletedAnswer = await api(admin, "DELETE", rowsPath, {
+      rows: [{ rowId: thirteen.id, version: thirteen.version }],
+    });
+    check(
+      `W31 ${who}: walk-13 is deleted by API`,
+      deletedAnswer.status === 200 && !(await rawByName("walk-13")),
+      `${deletedAnswer.status} ${deletedAnswer.body?.code ?? ""}`,
+    );
+    const deletedTab = restoreWindow.getByRole("tab", {
+      name: "Deleted rows",
+      exact: true,
+    });
+    const deletedItems = restoreWindow.locator(
+      '[data-slot="table-deleted-row"]',
+    );
+    const openDeletedRows = async () => {
+      await cell("walk-2", "hours").click();
+      await page.keyboard.press("Space");
+      await expect(rowTitle).toHaveText("walk-2");
+      await rowPanel
+        .getByRole("button", { name: WORDS.restoreTable, exact: true })
+        .click();
+      await deletedTab.click();
+    };
+    for (const [theme, label] of [
+      [LIGHT, "light"],
+      [DARK, "dark"],
+    ]) {
+      await page.evaluate(
+        ([keys, value]) =>
+          keys.forEach((key) => localStorage.setItem(key, value)),
+        [THEME_KEYS, theme],
+      );
+      await open();
+      await openDeletedRows();
+      await verify(
+        `W31 ${who} (${label}): Deleted rows lists walk-13 first, with who deleted it`,
+        async () => {
+          await expect(deletedItems.first()).toHaveAttribute(
+            "data-row",
+            thirteen.id,
+            { timeout: 30000 },
+          );
+          await expect(deletedItems.first()).toContainText("walk-13");
+          await expect(deletedItems.first()).toContainText(who);
+          await expect(
+            restoreWindow.locator('[data-slot="table-restore-moment"]'),
+          ).toHaveCount(0);
+        },
+      );
+      await shot(page, `table-editor-deleted-rows-${label}`);
+      if (theme === LIGHT) {
+        await restoreWindow
+          .getByRole("button", { name: WORDS.cancel, exact: true })
+          .click();
+        await expect(restoreWindow).toBeHidden();
+        await rowPanel
+          .getByRole("button", { name: WORDS.close, exact: true })
+          .click();
+        await expect(rowPanel).toBeHidden();
+      }
+    }
+    await deletedItems
+      .first()
+      .getByRole("button", { name: "Restore “walk-13”", exact: true })
+      .click();
+    const comesBack = restoreWindow.locator(
+      '[data-slot="table-restore-list"] li',
+    );
+    await verify(
+      `W32 ${who}: Restore lists walk-13 coming back before writing`,
+      async () => {
+        await expect(comesBack).toHaveCount(1, { timeout: 30000 });
+        await expect(comesBack.first()).toHaveAttribute("data-action", "add");
+        await expect(comesBack.first()).toHaveAttribute(
+          "data-row",
+          thirteen.id,
+        );
+        await expect(comesBack.first()).toContainText(
+          /walk-13[\s\S]*Comes back/,
+        );
+      },
+    );
+    const deletedList = await api(admin, "GET", `${rowsPath}/deleted?limit=20`);
+    const deletedSeq = deletedList.body?.rows?.find(
+      (r) => r.rowId === thirteen.id,
+    )?.seq;
+    const deletedDry = await api(
+      admin,
+      "POST",
+      `/api/v1/tables/${tableId}/restore`,
+      {
+        scope: "row",
+        rowId: thirteen.id,
+        seq: (deletedSeq ?? 0) - 1,
+        dryRun: true,
+      },
+    );
+    check(
+      `W32 ${who}: the list on screen is the server's dry run for the delete (one row, added back)`,
+      deletedList.status === 200 &&
+        typeof deletedSeq === "number" &&
+        deletedDry.status === 200 &&
+        deletedDry.body.rows.length === 1 &&
+        deletedDry.body.rows[0]?.action === "add" &&
+        deletedDry.body.rows[0]?.rowId === thirteen.id,
+      `deleted ${deletedList.status} seq ${deletedSeq}; dry ${deletedDry.status} ${deletedDry.body?.code ?? ""} rows ${deletedDry.body?.rows?.length} first ${deletedDry.body?.rows?.[0]?.action}`,
+    );
+    await shot(page, "table-editor-deleted-row-restore");
+    check(
+      `W32 ${who}: the list wrote nothing (walk-13 still deleted)`,
+      !(await rawByName("walk-13")),
+    );
+    await restoreWindow
+      .getByRole("button", { name: WORDS.restore, exact: true })
+      .click();
+    await expectRaw(
+      `W33 ${who}: Restore brings walk-13 back on the server`,
+      async () => (await rawByName("walk-13"))?.cells ?? null,
+      thirteen.cells,
+    );
+    await verify(
+      `W33 ${who}: the window closes and the grid draws walk-13`,
+      async () => {
+        await expect(restoreWindow).toBeHidden();
+        await scrollGrid("top");
+        await expect(cell("walk-13", "hours")).toHaveText(
+          String(thirteen.cells.hours),
+        );
+      },
+    );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
+    await expect(rowPanel).toBeHidden();
+    await openDeletedRows();
+    await verify(
+      `W33 ${who}: Deleted rows no longer lists walk-13`,
+      async () => {
+        // Read first: an unread list would hold no walk-13 either.
+        await expect(
+          restoreWindow.getByRole("status").filter({ hasText: "Loading" }),
+        ).toHaveCount(0, { timeout: 30000 });
+        await expect(
+          restoreWindow.locator(
+            `[data-slot="table-deleted-row"][data-row="${thirteen.id}"]`,
+          ),
+        ).toHaveCount(0);
+      },
+    );
+    await restoreWindow
+      .getByRole("button", { name: WORDS.cancel, exact: true })
+      .click();
   } finally {
     await page.evaluate(
       ([keys, values]) =>

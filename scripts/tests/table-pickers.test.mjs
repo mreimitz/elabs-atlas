@@ -1229,3 +1229,141 @@ test("the people picker's onEmptyEnter: an empty field highlights nothing and En
     await p.unmount();
   }
 });
+
+// ---- DG-585: the choice picker's "Add" ----
+
+const choiceAdd = await load("src/managed/tables/table-choice-add.ts");
+const { ManagedApiError } = await load("src/managed/client.ts");
+
+const ADD_YAML = `# the table
+columns:
+  - key: status
+    label: Status
+    type: choice
+    options: [Open, Blocked] # kept
+  - key: cost
+    label: Cost
+    type: number
+`;
+
+function addDeps(yaml) {
+  const saves = [];
+  let loaded = {
+    document: { id: "t-1", kind: "table", headRevisionId: "rev-1" },
+    etag: '"e1"',
+    head: { id: "rev-1", yaml },
+  };
+  let refuse = null;
+  const editing = {
+    settle: async () => null,
+    store: { get: () => ({ documentId: "t-1", loaded }) },
+    reviewBase: () => undefined,
+    open: (next) => {
+      loaded = next;
+    },
+  };
+  const api = {
+    saveRevision: async (id, input, etag) => {
+      if (refuse) throw refuse;
+      saves.push({ id, input, etag });
+      return { value: { id: "rev-2", yaml: input.yaml }, etag: '"e2"' };
+    },
+  };
+  return {
+    saves,
+    refuseWith: (e) => {
+      refuse = e;
+    },
+    deps: { client: () => api, editing: () => editing },
+  };
+}
+
+test("Add is listed last for a word that is no option, only when the picker may add, and never for a word matching an option in another case", () => {
+  const withAdd = (text) =>
+    picker.pickerEntries(STATUS, text, null, [], true).map((e) => e.kind);
+  // Fails without the change: no "add" kind exists.
+  assert.deepEqual(withAdd("zzz"), ["add"]);
+  assert.deepEqual(withAdd("open"), ["choice"]);
+  assert.ok(
+    !withAdd("OPEN").includes("add"),
+    "a match in another case gets no Add",
+  );
+  assert.ok(!withAdd("").includes("add"), "nothing typed, no Add");
+  assert.ok(!withAdd("   ").includes("add"));
+  // Without the callback: today's behaviour.
+  assert.deepEqual(
+    picker.pickerEntries(STATUS, "zzz", null, [], false).map((e) => e.kind),
+    [],
+  );
+  assert.deepEqual(picker.pickerEntries(STATUS, "Rea", null, [], true).at(-1), {
+    kind: "add",
+    word: "Rea",
+  });
+});
+
+test("the helper adds the option at the end and keeps comments and other columns", () => {
+  const out = choiceAdd.addChoiceToText(ADD_YAML, "status", "Later");
+  assert.match(out, /# the table/);
+  assert.match(out, /# kept/);
+  assert.match(out, /key: cost/);
+  assert.match(out, /Open, Blocked, Later|- Later/);
+  assert.equal(choiceAdd.addChoiceToText(ADD_YAML, "nope", "x"), null);
+  assert.equal(choiceAdd.addChoiceToText(ADD_YAML, "cost", "x"), null);
+});
+
+test("a saved Add sets the cell to the word once; a refused save sets no cell and says why", async () => {
+  const set = [];
+  const said = [];
+  const notify = { done: () => {}, failed: (m) => said.push(m) };
+  const ok = addDeps(ADD_YAML);
+  await choiceAdd.addChoice(
+    "t-1",
+    STATUS,
+    "Later",
+    "row-1",
+    (...a) => set.push(a),
+    ok.deps,
+    notify,
+  );
+  assert.equal(ok.saves.length, 1);
+  assert.equal(
+    ok.saves[0].input.summary,
+    labels.CHOICE_ADD_LABELS.summary("Later", "Status"),
+  );
+  assert.deepEqual(set, [["row-1", "status", "Later"]]);
+
+  const refused = addDeps(ADD_YAML);
+  refused.refuseWith(new Error("The table changed since you opened it"));
+  await choiceAdd.addChoice(
+    "t-1",
+    STATUS,
+    "Later",
+    "row-1",
+    (...a) => set.push(a),
+    refused.deps,
+    notify,
+  );
+  // Fails if the cell is set before or despite the refusal: set would hold a second entry.
+  assert.equal(set.length, 1);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /changed since/);
+
+  // A table changed since (409 conflict) says it in the words of every definition change, not the
+  // generic "changed while you were working": fails with managedErrorMessage in addChoice.
+  const conflict = addDeps(ADD_YAML);
+  conflict.refuseWith(
+    new ManagedApiError(409, "conflict", "conflict", null),
+  );
+  await choiceAdd.addChoice(
+    "t-1",
+    STATUS,
+    "Later",
+    "row-1",
+    (...a) => set.push(a),
+    conflict.deps,
+    notify,
+  );
+  assert.equal(set.length, 1);
+  assert.equal(said.length, 2);
+  assert.equal(said[1], labels.INTERNAL_LABELS.changedSince);
+});

@@ -4,6 +4,9 @@
  * is a bare icon button with a tooltip; a tool that is on shows its state beside it as chips. The
  * state is the person's own and read-only people have every tool (they change what they see only).
  * The state itself and its rules are in table-view-state.ts.
+ *
+ * On a board (V11) Group reads "Board columns": it offers the choice and person columns only, and a
+ * board always has one, so the chip has no remove and choosing the current column keeps it.
  */
 import {
   Button,
@@ -32,6 +35,7 @@ import { useState, type ReactNode } from "react";
 import {
   ROW_HEIGHT_CHOICES,
   TABLE_LABELS,
+  VIEW_LABELS,
   foundInFirstRows,
   groupChipLabel,
   GROUPED_COLUMN_REASON,
@@ -39,7 +43,10 @@ import {
 } from "./labels";
 import type { TableColumn } from "./table-client";
 import { TableFilterMenu } from "./table-filter-menu";
+import type { FilterPeople } from "./table-filter-person";
 import {
+  boardColumns,
+  boardGroupFor,
   filterChipText,
   groupableColumns,
   isDirty,
@@ -67,6 +74,23 @@ export interface TableToolsProps {
   readonly colourSlot?: ReactNode;
   /** Row height is offered in a grid view on a screen that is not narrow (as the prototype). */
   readonly showRowHeight?: boolean;
+  /**
+   * DG-585 (L27): where a row the person worked in went when they left it ("Moved out of …"),
+   * with Show, which drops the person's conditions and Find, so the row shows again.
+   */
+  readonly movedOut?: {
+    readonly text: string;
+    readonly onShow: () => void;
+  } | null;
+  /**
+   * DG-585 (V1): "Save for everyone" (gray plate), offered to an editor (not on a phone) while the look differs
+   * from the saved view in filter, sort, group or hidden columns; row height alone never offers it.
+   */
+  readonly onSaveForEveryone?: (() => void) | null;
+  /** V11: the view is a board; Group picks its lanes' column. */
+  readonly board?: boolean;
+  /** The people a person condition picks from, and the names its chip shows. */
+  readonly people?: FilterPeople;
 }
 
 function Chip({
@@ -155,12 +179,21 @@ export function TableTools({
   onLoadMore,
   colourSlot,
   showRowHeight = true,
+  movedOut = null,
+  onSaveForEveryone = null,
+  board = false,
+  people,
 }: TableToolsProps) {
   const [open, setOpen] = useState<ToolName | null>(null);
   const [finding, setFinding] = useState(find !== "");
-  const groupable = groupableColumns(columns);
+  const groupable = board ? boardColumns(columns) : groupableColumns(columns);
+  const group = board ? boardGroupFor(state.group, columns) : state.group;
   const labelOf = (key: string) => columns.find((c) => c.key === key)?.label;
-  const words = { yes: TABLE_LABELS.yes, no: TABLE_LABELS.no };
+  const words = {
+    yes: TABLE_LABELS.yes,
+    no: TABLE_LABELS.no,
+    unknownPerson: TABLE_LABELS.unknownPerson,
+  };
   const tool = (
     name: ToolName,
     label: string,
@@ -194,7 +227,7 @@ export function TableTools({
   const close = () => setOpen(null);
 
   const filterChips = state.filters.map((filter, index) => {
-    const text = filterChipText(filter, columns, words);
+    const text = filterChipText(filter, columns, words, people?.nameOf);
     return text === null ? null : (
       <Chip
         key={`${filter.key}-${index}`}
@@ -223,14 +256,18 @@ export function TableTools({
         {sortLabel}
       </Chip>
     ) : null;
-  const groupLabel = state.group ? labelOf(state.group) : undefined;
+  const groupLabel = group ? labelOf(group) : undefined;
   const groupChip = groupLabel ? (
     <Chip
       onOpen={() => setOpen("group")}
-      remove={TABLE_LABELS.removeGrouping}
-      onRemove={() => dispatch({ type: "setGroup", key: null })}
+      {...(board
+        ? {}
+        : {
+            remove: TABLE_LABELS.removeGrouping,
+            onRemove: () => dispatch({ type: "setGroup", key: null }),
+          })}
     >
-      {groupChipLabel(groupLabel)}
+      {board ? groupLabel : groupChipLabel(groupLabel)}
     </Chip>
   ) : null;
   const hiddenChip =
@@ -276,7 +313,12 @@ export function TableTools({
         "filter",
         TABLE_LABELS.filter,
         <ListFilter />,
-        <TableFilterMenu columns={columns} state={state} dispatch={dispatch} />,
+        <TableFilterMenu
+          columns={columns}
+          state={state}
+          dispatch={dispatch}
+          people={people}
+        />,
         filterChips,
         true,
       )}
@@ -314,21 +356,22 @@ export function TableTools({
       {groupable.length > 0
         ? tool(
             "group",
-            TABLE_LABELS.group,
+            board ? VIEW_LABELS.boardColumns : TABLE_LABELS.group,
             <Group />,
             <>
               {groupable.map((column) => {
-                const on = state.group === column.key;
+                const on = group === column.key;
                 return (
                   <Option
                     key={column.key}
                     on={on}
                     trailing={on ? <Check aria-hidden /> : null}
                     onClick={() => {
-                      dispatch({
-                        type: "setGroup",
-                        key: on ? null : column.key,
-                      });
+                      if (!(board && on))
+                        dispatch({
+                          type: "setGroup",
+                          key: on ? null : column.key,
+                        });
                       close();
                     }}
                   >
@@ -353,8 +396,8 @@ export function TableTools({
               {column.label}
               <Switch
                 className="ms-auto"
-                disabled={index === 0 || state.group === column.key}
-                {...(state.group === column.key
+                disabled={index === 0 || group === column.key}
+                {...(group === column.key
                   ? {
                       "aria-description": GROUPED_COLUMN_REASON,
                       title: GROUPED_COLUMN_REASON,
@@ -362,7 +405,7 @@ export function TableTools({
                   : {})}
                 checked={
                   index === 0 ||
-                  state.group === column.key ||
+                  group === column.key ||
                   !state.hidden.includes(column.key)
                 }
                 onCheckedChange={(shown) =>
@@ -411,6 +454,16 @@ export function TableTools({
           className="inline-flex items-center gap-0.5 text-caption text-muted-foreground"
         >
           {TABLE_LABELS.onlyYou}
+          {onSaveForEveryone ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="ml-1.5"
+              onClick={onSaveForEveryone}
+            >
+              {TABLE_LABELS.saveForEveryone}
+            </Button>
+          ) : null}
           <IconButton
             label={TABLE_LABELS.backToSaved}
             variant="ghost"
@@ -418,6 +471,18 @@ export function TableTools({
             icon={<RotateCcw />}
             onClick={() => dispatch({ type: "reset", to: saved })}
           />
+        </span>
+      ) : null}
+      {movedOut ? (
+        <span
+          data-slot="table-moved-out"
+          role="status"
+          className="inline-flex items-center gap-2 text-caption text-muted-foreground"
+        >
+          {movedOut.text}
+          <Button size="sm" variant="secondary" onClick={movedOut.onShow}>
+            {TABLE_LABELS.showMoved}
+          </Button>
         </span>
       ) : null}
       {find.trim() !== "" && hasMore ? (

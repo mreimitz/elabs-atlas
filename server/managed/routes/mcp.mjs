@@ -726,7 +726,7 @@ export function mcpAdapter({
         "hiddenColumns",
       ])) ||
     (tableHistory !== undefined &&
-      !hasMethods(tableHistory, ["changes", "restore"])) ||
+      !hasMethods(tableHistory, ["changes", "restore", "deletedRows"])) ||
     (fileImports !== undefined &&
       !hasMethods(fileImports, ["start", "status"])) ||
     (skills !== undefined &&

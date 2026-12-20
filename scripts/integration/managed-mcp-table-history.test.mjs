@@ -378,6 +378,119 @@ test("DG-594 table history and restore over MCP, as the key's person", async (t)
     },
   );
   await t.test(
+    "deleted lists a table's deleted rows; restore scope row to the delete's seq minus 1 brings one back, under rows.own only one's own (DG-585)",
+    async () => {
+      const doc = await table("Deleted over MCP", {
+        change: "contributors",
+        own: true,
+      });
+      await assetReader(doc, reader);
+      const [theirs] = await add(owner, doc, [{ no: "D-1", days: 1 }]);
+      const [mine] = await add(author, doc, [{ no: "D-2", days: 2 }]);
+      for (const [who, rowId] of [
+        [owner, theirs],
+        [author, mine],
+      ]) {
+        const res = await send(who, "DELETE", rowsPath(doc), {
+          rows: [{ rowId }],
+        });
+        assert.equal(res.status, 200, res.body);
+      }
+      const deleteSeq = new Map(
+        (
+          await w.db.query(
+            `SELECT c.row_id, c.seq FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id
+              WHERE s.document_id=$1 AND c.after IS NULL`,
+            [doc],
+          )
+        ).rows.map((r) => [r.row_id, Number(r.seq)]),
+      );
+
+      // A reader lists them over MCP, newest delete first, paged.
+      const listed = await tool(reader, { verb: "deleted", table: doc });
+      assert.equal(listed.ok, true, JSON.stringify(listed.value));
+      assert.equal(listed.value.verb, "deleted");
+      assert.equal(listed.value.table.id, doc);
+      assert.equal(typeof listed.value.asOf, "string");
+      assert.equal(listed.value.nextBefore, null);
+      assert.deepEqual(
+        listed.value.rows.map((r) => [r.rowId, r.seq, r.actor, r.cells]),
+        [
+          [mine, deleteSeq.get(mine), author.actor.id, { no: "D-2", days: 2 }],
+          [
+            theirs,
+            deleteSeq.get(theirs),
+            owner.actor.id,
+            { no: "D-1", days: 1 },
+          ],
+        ],
+      );
+      const first = await tool(reader, {
+        verb: "deleted",
+        table: doc,
+        limit: 1,
+      });
+      assert.deepEqual(
+        first.value.rows.map((r) => r.rowId),
+        [mine],
+      );
+      assert.equal(first.value.nextBefore, deleteSeq.get(mine));
+      const rest = await tool(reader, {
+        verb: "deleted",
+        table: doc,
+        before: first.value.nextBefore,
+      });
+      assert.deepEqual(
+        rest.value.rows.map((r) => r.rowId),
+        [theirs],
+      );
+      refused(
+        await tool(stranger, { verb: "deleted", table: doc }),
+        "not-found",
+      );
+
+      // rows.own: the contributor may not bring back the owner's row.
+      const seq = await changeSeq(doc);
+      for (const dryRun of [true, false])
+        refused(
+          await tool(author, {
+            verb: "restore",
+            table: doc,
+            scope: "row",
+            rowId: theirs,
+            seq: deleteSeq.get(theirs) - 1,
+            dryRun,
+          }),
+          "forbidden",
+        );
+      assert.equal(await changeSeq(doc), seq);
+      // Their own comes back, with its id and cells, through mcp.
+      const own = await tool(author, {
+        verb: "restore",
+        table: doc,
+        scope: "row",
+        rowId: mine,
+        seq: deleteSeq.get(mine) - 1,
+      });
+      assert.equal(own.ok, true, JSON.stringify(own.value));
+      assert.deepEqual(
+        own.value.rows.map((r) => [r.rowId, r.action]),
+        [[mine, "add"]],
+      );
+      const now = await rows(owner, doc);
+      assert.deepEqual(now.get(mine).cells, { no: "D-2", days: 2 });
+      assert.equal(now.has(theirs), false);
+      const last = (await log(doc)).at(-1);
+      assert.equal(last.actor, author.actor.id);
+      assert.equal(last.via, "mcp");
+      const after = await tool(reader, { verb: "deleted", table: doc });
+      assert.deepEqual(
+        after.value.rows.map((r) => r.rowId),
+        [theirs],
+      );
+    },
+  );
+  await t.test(
     "while erasure is switched off the verb erase answers erasure-off and changes nothing, its dryRun too (DG-615 S5)",
     async () => {
       const doc = await table("Erase off over MCP", { change: "contributors" });

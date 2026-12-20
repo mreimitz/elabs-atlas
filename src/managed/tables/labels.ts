@@ -11,6 +11,9 @@ export const rowsAddedBeforeRefusal = (count: number) =>
 export const TABLE_LABELS = Object.freeze({
   /** The empty table. */
   empty: "No rows yet. Type below, or paste from a spreadsheet.",
+  /** The phone's list of rows: its name, and the words when no row is shown. */
+  rowList: "Rows",
+  listEmpty: "No rows to show.",
   saving: "Saving",
   saved: "Saved",
   viewsLabel: "Views",
@@ -26,11 +29,14 @@ export const TABLE_LABELS = Object.freeze({
   undone: "Undone",
   redone: "Done again",
   nothingToUndo: "Nothing to undo",
+  nothingToRedo: "Nothing to redo",
   newRowPlaceholder: "Type here to add a row",
   newRowLabel: "New row",
   rowsTicked: "ticked",
   clearTicks: "Clear ticks",
   setForTicked: "Set for ticked rows",
+  /** The ticked-row bar: a copy of each ticked row, right below it. */
+  duplicateTicked: "Duplicate",
   valueLabel: "Value",
   columnLabel: "Column",
   loadMoreFailed: "More rows could not be loaded.",
@@ -53,6 +59,13 @@ export const TABLE_LABELS = Object.freeze({
   conditionLabel: "Condition",
   onlyYou: "Only you see this",
   backToSaved: "Back to the saved view",
+  /** V1: the person's filter, sort, group or hidden columns become the view's, for everyone. */
+  saveForEveryone: "Save for everyone",
+  /** L27: a row the person worked in no longer matches the view's conditions, or Find. */
+  movedOutOfView: (view: string) => `Moved out of “${view}”`,
+  movedOutOfSearch: "Moved out of this search",
+  /** Drops the person's conditions and Find, so the row shows again. */
+  showMoved: "Show",
   loadMore: "Load more",
   cannotSort: "Too large to sort",
   yes: "Yes",
@@ -100,6 +113,140 @@ export const ROW_HEIGHT_CHOICES = Object.freeze([
 export const hiddenChipLabel = (count: number) => `${count} hidden`;
 /** The chip of a grouped table. */
 export const groupChipLabel = (column: string) => `By ${column}`;
+
+/**
+ * "Only for us" (owner decision 29, the prototype's words): the column menu entry, the header's
+ * eye icon and the toast after the change. Such a column is left out of everything made for a
+ * customer.
+ */
+export const INTERNAL_LABELS = Object.freeze({
+  mark: "Only for us",
+  unmark: "Show to customers again",
+  icon: "Only for us",
+  iconTitle: "Only for us: left out of everything made for customers",
+  summary: (column: string) => `${column}: only for us`,
+  summaryOff: (column: string) => `${column}: shown to customers again`,
+  failed: "The column could not be changed.",
+  changedSince:
+    "The table changed since, so nothing was saved. Try again, or open its history.",
+  keyRemoved: "Atlas could not add this column. Try again with another name.",
+});
+/** The saved views (DG-585, Views slice): saving a look for everyone, new views, rename, delete. */
+export const VIEW_LABELS = Object.freeze({
+  savedForEveryone: (view: string) =>
+    `\u201c${view}\u201d now looks like this for everyone`,
+  saveFailed: "The view could not be saved.",
+  /** The table format has no "is not empty" in a saved view. */
+  notEmptyNotSaved:
+    "\u201cIs not empty\u201d cannot be saved in a view. Take that condition off first.",
+  summarySaved: (view: string) => `${view}: look saved for everyone`,
+  /** V4: the bare button after the tabs, and its menu. */
+  newView: "New view",
+  table: "Table",
+  board: "Board",
+  boardNeedsColumn: "A board needs a choice or person column.",
+  tooManyViews: "A table has at most 50 views.",
+  renameView: "Rename this view",
+  deleteView: "Delete this view",
+  lastView: "The last view cannot be deleted.",
+  /** V5: the names a new view starts with (" 2", " 3" when taken). */
+  newViewName: "New view",
+  newBoardName: "New board",
+  /** V6: the tab's name field. */
+  viewName: "View name",
+  nameEmpty: "A view needs a name.",
+  /** V7. */
+  deleted: (view: string) => `Deleted the view “${view}”`,
+  /** V11: the Group tool on a board. */
+  boardColumns: "Board columns",
+  /** V9, V10: a board's lanes and cards. */
+  lanes: "Board",
+  moveHint: "Left and right arrows move the card to the next lane",
+  summaryAdded: (view: string) => `${view}: view added`,
+  summaryRenamed: (from: string, to: string) => `${from}: renamed to ${to}`,
+  summaryDeleted: (view: string) => `${view}: view deleted`,
+  summaryRestored: (view: string) => `${view}: view restored`,
+});
+/** The toast after "Only for us" or "Show to customers again". */
+export const internalToast = (column: string, internal: boolean) =>
+  internal
+    ? `${column} is left out of everything made for customers`
+    : `${column} goes to customers again`;
+/**
+ * DG-585: the column card (add and edit a column) and the questions before a type change or a
+ * delete that stops something working. The prototype's words (RS-45).
+ */
+export const COLUMN_LABELS = Object.freeze({
+  edit: "Edit column",
+  insert: "Add column after",
+  remove: "Delete",
+  addTitle: "Add column",
+  editTitle: (column: string) => `Edit “${column}”`,
+  name: "Name",
+  namePlaceholder: "For example: Cost",
+  nameTaken: "There is a column with this name already.",
+  nameMissing: "Give the column a name.",
+  type: "Type",
+  choices: "Choices",
+  choice: (n: number) => `Choice ${n}`,
+  addChoice: "Choice",
+  removeChoice: "Remove choice",
+  formula: "Formula",
+  formulaPlaceholder: "For example: {Days} * {Day rate}",
+  firstRow: "First row",
+  formulaMissing: "Write the formula.",
+  atBottom: "At the bottom",
+  totalNone: "Nothing",
+  totals: Object.freeze({ sum: "Sum", average: "Average" }),
+  calculated: "Its value is worked out from other columns.",
+  keepsType: "This column keeps its type; change its name here.",
+  cancel: "Cancel",
+  add: "Add column",
+  done: "Done",
+  askTitle: (verb: "Change" | "Delete", column: string) =>
+    `${verb} “${column}”?`,
+  uses: (count: number) =>
+    count === 1
+      ? "This uses it and stops working."
+      : "These use it and stop working.",
+  anyway: (verb: "Change" | "Delete") => `${verb} anyway`,
+  blocked: (verb: "Change" | "Delete") =>
+    verb === "Delete"
+      ? "These would break, so it cannot be deleted. Change them first, or hide the column."
+      : "These would break, so its type cannot change. Change them first.",
+  hideInstead: "Hide it instead",
+  added: (column: string) => `${column} added`,
+  changed: (column: string) => `${column} changed`,
+  removed: (column: string) => `${column} deleted`,
+  summaryAdd: (column: string) => `Column ${column} added`,
+  summarySet: (column: string) => `Column ${column} changed`,
+  summaryRemove: (column: string) => `Column ${column} deleted`,
+  summaryBack: (column: string) => `Column ${column} brought back`,
+  /** DG-585: a choice renamed in the card; its rows and saved views follow. */
+  renamed: (from: string, to: string) => `“${from}” is now “${to}”`,
+  summaryRename: (column: string) => `Choices of ${column} renamed`,
+  summaryRenameBack: (column: string) =>
+    `Choices of ${column} renamed back`,
+});
+/** The card's type choices, in the prototype's order and words. */
+export const COLUMN_TYPE_LABELS = Object.freeze({
+  text: "Text",
+  number: "Number",
+  choice: "Choice",
+  person: "Person",
+  date: "Date",
+  check: "Yes or no",
+  formula: "Formula",
+});
+/** One line of what stops working: "Weight reads it", "View “Open” filters by it". */
+export function useLine(use: {
+  readonly what: string;
+  readonly name: string;
+  readonly how: string;
+}): string {
+  if (use.what === "view") return `View “${use.name}” ${use.how}`;
+  return `${use.name} ${use.how}`;
+}
 /** Said under the bar while Find holds text and more pages wait on the server. */
 export const foundInFirstRows = (count: number) =>
   `Found in the first ${count.toLocaleString("en")} rows.`;
@@ -115,12 +262,45 @@ export function conflictMessage(count: number, who: string | null): string {
     : `${count} cells were changed by ${person} since and stay theirs.`;
 }
 
+/** Said when an undo or redo met rows someone else changed since: they stay as they are. */
+export function rowConflictMessage(count: number, who: string | null): string {
+  const person = who ?? "someone else";
+  return count === 1
+    ? `1 row was changed by ${person} since and stays.`
+    : `${count} rows were changed by ${person} since and stay.`;
+}
+
+/**
+ * Said when an undo or redo met the person's own later change made outside this page's history
+ * (a restore in the opened row, another tab): the later change stays.
+ */
+export function ownChangeMessage(count: number, what: "cell" | "row"): string {
+  return count === 1
+    ? `1 ${what} was changed by you elsewhere since and stays as it is.`
+    : `${count} ${what}s were changed by you elsewhere since and stay as they are.`;
+}
+
 /** Said when a change reached a row the person may not change. */
 export function forbiddenMessage(count: number): string {
   return count === 1
     ? "1 cell is in a row you did not add, so it was not changed."
     : `${count} cells are in rows you did not add, so they were not changed.`;
 }
+
+/** A cell's menu: only rows holding this value are shown (a long value is cut to 24 characters). */
+export const showOnlyLabel = (value: string) =>
+  `Show only “${value.length > 24 ? `${value.slice(0, 24)}…` : value}”`;
+
+/** A cell's menu: why Show only is off while the person holds the most conditions (10). */
+export const showOnlyFull = "Up to 10 conditions";
+
+/** After Duplicate in the ticked-row bar. */
+export const rowsDuplicated = (count: number) =>
+  `${plural(count, "row", "rows")} duplicated`;
+
+/** After a paste whose values ran past the last column or onto a column that takes none. */
+export const noColumnMessage = (count: number) =>
+  `${plural(count, "value", "values")} had no column to go to`;
 
 /** The bar over ticked rows. */
 export function tickedLabel(count: number): string {
@@ -219,7 +399,24 @@ export const ROW_LABELS = Object.freeze({
   rowComesBack: "Comes back",
   rowGoes: "Is removed again",
   rowMovesBack: "Moves back to where it was",
+  /** The restore window's two views: the table at a moment, and the deleted rows. */
+  restoreViews: "What to restore",
+  momentTab: "A moment",
+  deletedTab: "Deleted rows",
+  restoreDeletedTitle: "Restore a deleted row",
+  deletedRowsKept: "Rows deleted in the last 90 days",
+  noDeletedRows: "No rows deleted in the last 90 days",
+  loadingDeleted: "Loading deleted rows",
+  deletedFailed: "The deleted rows could not be loaded.",
+  loadMore: "Load more",
+  /** A deleted row picked from the list was brought back or emptied by someone else meanwhile. */
+  noLongerDeleted: "This row is no longer deleted",
+  /** A person limited to their own rows picked someone else's. */
+  onlyOwnRows: "You can bring back only rows you added",
 } as const);
+
+/** A deleted row's own restore offer: "Restore “Second”". */
+export const restoreDeletedLabel = (name: string) => `Restore “${name}”`;
 
 /** A cell's own restore offer in a change: "Restore Status to “Open”". */
 export const restoreCellLabel = (column: string, value: string) =>
@@ -238,3 +435,10 @@ export const moreRowsLabel = (count: number) =>
   count === 1
     ? "And 1 more row"
     : `And ${count.toLocaleString("en")} more rows`;
+
+/** DG-585: the choice picker's "Add" entry and the save it makes. */
+export const CHOICE_ADD_LABELS = Object.freeze({
+  add: "Add",
+  summary: (word: string, column: string) =>
+    `Choice “${word}” added to ${column}`,
+} as const);

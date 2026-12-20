@@ -20,7 +20,7 @@
  * through other formula columns, is a `circle`. A reference to no column is `unknown-column`
  * (the contract's code, section 10); every other problem keeps DG-596's code.
  */
-import { parse } from "yaml";
+import { isMap as isYamlMap, isSeq as isYamlSeq, parse } from "yaml";
 import {
   COLOUR_SCOPES,
   COLOUR_TONES,
@@ -39,7 +39,8 @@ import {
   TOTALS,
   VIEW_KINDS,
 } from "./table-schema.mjs";
-import { tableFormulaChecks } from "./table-formula.mjs";
+import { parse as parseFormula } from "./formula/parse.mjs";
+import { formulaReads, tableFormulaChecks } from "./table-formula.mjs";
 
 const isMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -529,7 +530,7 @@ function tableRules(src, out) {
           `Only a link column can hold several rows; ${c.key} is not one.`,
         ),
       );
-    if (c.total && !["number", "formula", "rollup"].includes(c.type))
+    if (c.total && !totalChoices(c.type).length)
       out.push(
         rule(
           "total-needs-number",
@@ -669,4 +670,107 @@ export function loadTable(text) {
     kind,
     diagnostics,
   };
+}
+
+/** The `{key}` names a stored formula reads, or none when it does not parse. */
+function readsOf(formula) {
+  if (typeof formula !== "string") return [];
+  try {
+    const { ast } = parseFormula(formula);
+    return ast ? formulaReads(ast) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** DG-585: the column types that may carry a total (`total: sum | average`). */
+const TOTALLED_TYPES = new Set(["number", "formula", "rollup"]);
+
+/**
+ * DG-585: the totals a column of `type` may show at the bottom of the grid, as the column card's
+ * "At the bottom" field offers them and the `total-needs-number` rule allows them: sum and average
+ * for a number, formula or rollup column, none for any other type. A formula of another kind than
+ * number is allowed by the format; the grid then totals only the numbers it holds.
+ */
+export function totalChoices(type) {
+  return TOTALLED_TYPES.has(type) ? TOTALS : [];
+}
+
+/**
+ * DG-585: what stops working when the column `key` goes or changes its type, as the column card
+ * lists it ("This uses it and stops working") and MCP `table define` answers it (`stops`): each
+ * formula column reading it, each view filtering, sorting or grouping by it, and each colour rule
+ * on it. A view that only hides it is not listed. `source` is the table as plain data (a parsed
+ * source). `{column, what: "column"|"view"|"colour", id, name, how}`.
+ */
+export function columnUses(source, key) {
+  const out = [];
+  const js = isMap(source) ? source : {};
+  for (const c of Array.isArray(js.columns) ? js.columns : [])
+    if (
+      c?.key !== key &&
+      c?.type === "formula" &&
+      readsOf(c.formula).includes(key)
+    )
+      out.push({
+        column: key,
+        what: "column",
+        id: c.key,
+        name: c.label ?? c.key,
+        how: "reads it",
+      });
+  for (const v of Array.isArray(js.views) ? js.views : []) {
+    const at = { column: key, what: "view", id: v?.id, name: v?.name ?? v?.id };
+    if ((v?.filters ?? []).some((f) => f?.key === key))
+      out.push({ ...at, how: "filters by it" });
+    if (v?.sort?.key === key) out.push({ ...at, how: "sorts by it" });
+    if (v?.group === key) out.push({ ...at, how: "groups by it" });
+  }
+  (Array.isArray(js.colours) ? js.colours : []).forEach((r, i) => {
+    if (r?.key === key)
+      out.push({
+        column: key,
+        what: "colour",
+        id: i,
+        name: `Colour rule ${i + 1}`,
+        how: "colours by it",
+      });
+  });
+  return out;
+}
+
+/**
+ * DG-585: drops the column `key` from every view and colour rule of the YAML document `doc`, so the
+ * definition stays loadable where it can: a view's hidden entry, filter,
+ * sort and a grid's group by it, and a colour rule on it. A board keeps its
+ * group (a board must group by a column: `board-needs-choice` until the same
+ * call changes or removes the board), and a formula column reading it keeps
+ * its formula (`unknown-column`); both are in the column's `stops`.
+ */
+export function dropColumnMentions(doc, key) {
+  const views = doc.get("views", true);
+  for (const view of isYamlSeq(views) ? views.items : []) {
+    if (!isYamlMap(view)) continue;
+    for (const field of ["hidden", "filters"]) {
+      const list = view.get(field, true);
+      if (!isYamlSeq(list)) continue;
+      list.items = list.items.filter((item) =>
+        field === "hidden"
+          ? (item?.value ?? item) !== key
+          : !(isYamlMap(item) && item.get("key") === key),
+      );
+      if (!list.items.length) view.delete(field);
+    }
+    const sort = view.get("sort", true);
+    if (isYamlMap(sort) && sort.get("key") === key) view.delete("sort");
+    if (view.get("group") === key && view.get("kind") !== "board")
+      view.delete("group");
+  }
+  const colours = doc.get("colours", true);
+  if (isYamlSeq(colours)) {
+    colours.items = colours.items.filter(
+      (item) => !(isYamlMap(item) && item.get("key") === key),
+    );
+    if (!colours.items.length) doc.delete("colours");
+  }
 }

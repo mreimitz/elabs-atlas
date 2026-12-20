@@ -221,6 +221,9 @@ const LOCK_SITES = {
   // DG-594: a restore locks its table's store before it lists what changes,
   // so the list and its writes see one state.
   "table-history.mjs": ["table_stores"],
+  // DG-585: a choice rename locks its table's store before it lists the
+  // rows holding the old word, inside the definition save's transaction.
+  "table-row-services.mjs": ["table_stores"],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
   // DG-397 B3: an open email invitation, locked by the sign-in that

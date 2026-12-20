@@ -64,13 +64,19 @@ const FOLDERS = new Map([
 const CANONICAL_ID =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
-function world({ list, query, hidden, inPublic = false } = {}) {
+function world({
+  list,
+  query,
+  hidden,
+  inPublic = false,
+  yaml = TABLE_YAML,
+} = {}) {
   const author = actorFor(ID(100));
   // Reads the table, may not change it (the content services decide).
   const reader = actorFor(ID(102));
   const calls = [];
   const saved = [];
-  let head = { id: ID(610), yaml: TABLE_YAML };
+  let head = { id: ID(610), yaml };
   const readable = (actor) => actor.id === author.id || actor.id === reader.id;
   const notFound = () => new StoreError("not-found");
   // A shared table, in Public (inPublic) or in a team folder.
@@ -773,6 +779,45 @@ test("define dryRun of removeColumn answers the new definition and what would st
   assert.equal(w.of("saveRevision")[0].dryRun, true);
 });
 
+test("define addColumn takes after: the dry run answers the column in its place; an unknown after is refused naming it", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      {
+        op: "addColumn",
+        column: { key: "note", label: "Note", type: "text" },
+        after: "name",
+      },
+    ],
+    dryRun: true,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(
+    answer.value.definition.columns.map((column) => column.key).slice(0, 2),
+    ["name", "note"],
+  );
+  const refused = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      {
+        op: "addColumn",
+        column: { key: "note", label: "Note", type: "text" },
+        after: "nothing",
+      },
+    ],
+    dryRun: true,
+  });
+  assert.equal(refused.ok, false, JSON.stringify(refused.value));
+  assert.match(
+    JSON.stringify(refused.value),
+    /the table has no column nothing to add after/,
+  );
+  assert.equal(w.saved.length, 0);
+});
+
 test("changing a saved view's look or hiding a column needs forEveryone: true; nothing reaches the save without it", async () => {
   const w = world();
   const cases = [
@@ -834,4 +879,164 @@ test("read takes the person's own group and hidden columns for the call", async 
   assert.equal(both.ok, false);
   assert.match(JSON.stringify(both.value), /give group or sort, not both/);
   assert.equal(w.of("list").length, 1);
+});
+
+// DG-585: renameOption, the choice rename whose rows follow in the save.
+const STAGES_YAML = `table: 1
+title: Suppliers
+one: supplier
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: stage, label: Stage, type: choice, options: [Open, In progress, Done] }
+views:
+  - { id: all, name: All, kind: grid }
+  - { id: doing, name: Doing, kind: grid, filters: [{ key: stage, op: is, value: In progress }] }
+`;
+const RENAME = {
+  op: "renameOption",
+  key: "stage",
+  from: "In progress",
+  to: "Doing",
+};
+
+// Revert note: drop the `renameOptions` spread from the define tool's saveRevision input
+// (server/managed/mcp/table-tools.mjs) and the renameOptions assertions fail; drop the dry run's
+// `renamed` (renamedRows) and the rows count assertion fails.
+test("define renameOption: the dry run names the rename with the rows holding the old word, the save carries renameOptions", async () => {
+  const w = world({
+    yaml: STAGES_YAML,
+    query: (input) =>
+      input.filter?.[0]?.value === "In progress"
+        ? { count: 3, marked: 0 }
+        : { count: 0, marked: 0 },
+  });
+  const dry = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [RENAME],
+    dryRun: true,
+  });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.deepEqual(dry.value.renamed, [
+    { key: "stage", from: "In progress", to: "Doing", rows: 3 },
+  ]);
+  assert.deepEqual(dry.value.changedViews, ["doing"]);
+  const [query] = w.of("query");
+  assert.deepEqual(query.filter, [
+    { key: "stage", op: "is", value: "In progress" },
+  ]);
+  const [drySave] = w.of("saveRevision");
+  assert.equal(drySave.dryRun, true);
+  assert.deepEqual(drySave.input.renameOptions, [
+    { key: "stage", from: "In progress", to: "Doing" },
+  ]);
+  assert.equal(w.saved.length, 0);
+
+  const done = await w.call({ verb: "define", table: TABLE, changes: [RENAME] });
+  assert.equal(done.ok, true, JSON.stringify(done.value));
+  const save = w.of("saveRevision")[1];
+  assert.equal(save.dryRun, undefined);
+  assert.deepEqual(save.input.renameOptions, [
+    { key: "stage", from: "In progress", to: "Doing" },
+  ]);
+  assert.match(w.saved[0], /options: \[ ?Open, Doing, Done ?\]/);
+  assert.match(w.saved[0], /value: Doing/);
+  assert.deepEqual(done.value.renamed, [
+    { key: "stage", from: "In progress", to: "Doing" },
+  ]);
+});
+
+// Revert note: drop the shared-list refusal from renameRefusal (src/spec/table-define.mjs) and
+// this fails: the define renames nothing it can find (no options) and throws a TypeError, or
+// saves. Drop "renameOption" from OPERATION_NEEDS (table-tools.mjs) and the missing-`to` case
+// reaches the engine instead of naming the field.
+test("define renameOption refuses a shared list and a missing field in words; nothing is saved", async () => {
+  // A choice column naming a workbook's shared list (docs/table-format.md, Workbook).
+  const w = world({
+    yaml: STAGES_YAML.replace(
+      "views:",
+      "  - { key: team, label: Team, type: choice, list: teams }\nviews:",
+    ),
+  });
+  const list = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [{ op: "renameOption", key: "team", from: "Red", to: "Blue" }],
+    dryRun: true,
+  });
+  assert.equal(list.ok, false);
+  assert.match(JSON.stringify(list.value), /shared list teams/);
+  const missing = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [{ op: "renameOption", key: "stage", from: "Open" }],
+  });
+  assert.equal(missing.ok, false);
+  assert.match(JSON.stringify(missing.value), /changes\[0\]\.to: required/);
+  assert.equal(w.of("saveRevision").length, 0);
+  assert.equal(w.saved.length, 0);
+});
+
+// Revert note: none needed beyond the define path: a reader's rename reaches saveRevision, which
+// refuses it as every define (not-found); remove the actor check in the fake and this fails.
+test("a reader's renameOption is refused and nothing is saved", async () => {
+  const w = world({ yaml: STAGES_YAML });
+  const answer = await w.call(
+    { verb: "define", table: TABLE, changes: [RENAME] },
+    w.reader,
+  );
+  assert.equal(answer.ok, false);
+  assert.equal(answer.value.code, "not-found");
+  assert.equal(w.saved.length, 0);
+});
+
+// DG-585 follow-up (the person picker for person filters): a condition on a person column names the
+// person by the id the people verb and the browser's filter picker use, in a saved view and on read.
+const PEOPLE_YAML = `table: 1
+title: Suppliers
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: owner, label: Owner, type: person }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+const ADA = ID(700);
+
+test("a view filter on a person column keeps the person id; read sends the same id to the rows", async () => {
+  const w = world({ yaml: PEOPLE_YAML });
+  const define = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      {
+        op: "addView",
+        view: {
+          id: "not-ada",
+          name: "Not Ada",
+          kind: "grid",
+          filters: [{ key: "owner", op: "isNot", value: ADA }],
+        },
+      },
+    ],
+  });
+  assert.equal(define.ok, true, JSON.stringify(define.value));
+  assert.equal(w.saved.length, 1);
+  const view = loadTable(w.saved[0]).source.views.find(
+    (v) => v.id === "not-ada",
+  );
+  assert.deepEqual(view.filters, [{ key: "owner", op: "isNot", value: ADA }]);
+  for (const [op, sent] of [
+    ["is", "is"],
+    ["isNot", "is-not"],
+  ]) {
+    const read = await w.call({
+      verb: "read",
+      table: TABLE,
+      filter: [{ key: "owner", op, value: ADA }],
+    });
+    assert.equal(read.ok, true, JSON.stringify(read.value));
+    assert.deepEqual(w.of("list").at(-1).filter, [
+      { key: "owner", op: sent, value: ADA },
+    ]);
+  }
 });

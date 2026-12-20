@@ -879,6 +879,11 @@ export interface SaveRevisionInput {
    * back after a saved delete. Sent only when present.
    */
   returnedFromRevisionIds?: string[];
+  /**
+   * DG-585: a table save renaming choice options, in order: the rows holding each old word get
+   * the new one in the save's own transaction. Sent only when present.
+   */
+  renameOptions?: { key: string; from: string; to: string }[];
 }
 
 export interface UploadOptions {
@@ -3196,6 +3201,13 @@ export function createManagedClient(
               : {
                   returnedFromRevisionIds:
                     input.returnedFromRevisionIds.map(id),
+                }),
+            ...(input.renameOptions === undefined
+              ? {}
+              : {
+                  renameOptions: input.renameOptions.map(
+                    ({ key, from, to }) => ({ key, from, to }),
+                  ),
                 }),
           },
           etag,

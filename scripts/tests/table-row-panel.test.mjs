@@ -91,13 +91,19 @@ const CHANGES = {
  * A scripted server: the CSRF token, a row's changes, and the restore. Every request is kept;
  * `restore(body, n)` answers the nth restore call (a status and a body).
  */
-function fakeServer({ restore } = {}) {
+function fakeServer({ restore, deleted } = {}) {
   const calls = [];
   let restores = 0;
+  let deletedReads = 0;
   const fetcher = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
     const body = init.body ? JSON.parse(init.body) : null;
     calls.push({ method: init.method ?? "GET", path, body });
+    if (deleted && /\/rows\/deleted\?/.test(path)) {
+      deletedReads += 1;
+      const [status, answer] = await deleted(path, deletedReads);
+      return reply(status, answer);
+    }
     if (/\/rows\/r-\d\/changes\?/.test(path)) return reply(200, CHANGES);
     if (path === "/api/v1/tables/t-1/restore") {
       restores += 1;
@@ -132,16 +138,42 @@ const LIST = (basedOn = 50) => ({
 });
 
 /** The panel inside a page that keeps the opened row; every move it asks for is kept. */
-async function mountPanel({ canEdit, start = "r-2", server }) {
+async function mountPanel({
+  canEdit,
+  start = "r-2",
+  server,
+  editing,
+  columns = COLUMNS,
+  rows: startRows = ROWS,
+  live = false,
+}) {
   const moves = [];
   const restored = [];
   function Page() {
     const [rowId, setRowId] = useState(start);
+    const [rows, setRows] = useState(startRows);
+    // `live`: a write comes back into the rows, as the grid's own write does.
+    const given =
+      live && editing
+        ? {
+            ...editing,
+            setCell: (id, key, value) => {
+              editing.setCell(id, key, value);
+              setRows((all) =>
+                all.map((row) =>
+                  row.id === id
+                    ? { ...row, cells: { ...row.cells, [key]: value } }
+                    : row,
+                ),
+              );
+            },
+          }
+        : editing;
     return h(panel.TableRowPanel, {
       tableId: "t-1",
       tableTitle: "Orders",
-      columns: COLUMNS,
-      rows: ROWS,
+      columns,
+      rows,
       rowId,
       onRowChange: (next) => {
         moves.push(next);
@@ -151,6 +183,7 @@ async function mountPanel({ canEdit, start = "r-2", server }) {
       personName,
       onRestored: () => restored.push(true),
       transport: server.transport,
+      editing: given,
     });
   }
   const host = document.createElement("div");
@@ -677,15 +710,88 @@ test("the table to a moment: the moment, then the list, then Restore; an old mom
   host.remove();
 });
 
+test("while the table's restore is being written, the moment cannot change under it", async () => {
+  const now = new Date(2026, 11, 20, 12, 0);
+  let finish;
+  const written = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const server = fakeServer({
+    restore: (body) =>
+      body.dryRun
+        ? [200, { ...LIST(70), scope: "table" }]
+        : written.then(() => [
+            200,
+            { ...LIST(70), scope: "table", dryRun: false },
+          ]),
+  });
+  const done = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () =>
+    reactRoot.render(
+      h(panel.RestoreDialog, {
+        tableId: "t-1",
+        target: null,
+        moment: true,
+        columns: COLUMNS,
+        rows: ROWS,
+        personName,
+        transport: server.transport,
+        onClose: () => {},
+        onRestored: () => done.push(true),
+        now: () => now,
+      }),
+    ),
+  );
+  await settle();
+  const input = q("[data-slot='table-restore-moment'] input");
+  const show = () =>
+    [
+      ...q("[data-slot='table-restore-moment']").querySelectorAll("button"),
+    ].find((b) => b.textContent.trim() === "Show what changes");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, "2026-12-01T09:15");
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await click(show());
+  await settle();
+  assert.ok(!input.disabled, "the moment can change while the list shows");
+  await click(q("[data-slot='table-restore-confirm']"));
+  await settle();
+  assert.equal(done.length, 0, "the write has not answered yet");
+  assert.ok(input.disabled, "the moment is fixed while the write runs");
+  assert.ok(show().disabled, "no new list while the write runs");
+  await act(async () => finish());
+  await settle();
+  assert.equal(done.length, 1);
+  await act(async () => reactRoot.unmount());
+  host.remove();
+});
+
 // --- On the page --------------------------------------------------------------------------------
 
 /** The table page with a fetch stub, drawn in a 600 x 800 px box so the grid draws its rows. */
 async function mountPage(canEdit, { session = null, found = [] } = {}) {
   const original = globalThis.fetch;
   const asked = [];
+  const writes = [];
   globalThis.fetch = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
     asked.push({ method: init.method ?? "GET", path });
+    if (init.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      writes.push(body);
+      return reply(200, {
+        seq: 1,
+        marked: 0,
+        rows: body.rows.map((r) => ({ id: r.rowId, version: r.version + 1 })),
+      });
+    }
     if (/\/changes\?/.test(path)) return reply(200, CHANGES);
     if (/\/people\?/.test(path)) return reply(200, { people: found });
     return reply(200, { rows: ROWS, nextCursor: null, marked: 0, people: {} });
@@ -735,6 +841,7 @@ views:
   return {
     host,
     asked,
+    writes,
     unmount: async () => {
       globalThis.fetch = original;
       await act(async () => reactRoot.unmount());
@@ -992,5 +1099,715 @@ test("the row's changes name a person the person picker found", async () => {
     assert.match(entries[0].textContent, /^Ann Example through an assistant/);
   } finally {
     await page.unmount();
+  }
+});
+
+
+// --- Editing in the opened row ("edit there") -----------------------------------------------------
+
+/** Types into a field as a person does: the new text, then the input event React listens for. */
+async function type(input, text) {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    setter.call(input, text);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+const field = (key) =>
+  q(
+    `[data-slot='table-row-values'] [data-column='${key}'] [data-slot='table-row-field']`,
+  );
+
+/** The one-cell write the opened row is given; every call is kept. */
+function recordingEditing() {
+  const calls = [];
+  return {
+    calls,
+    editing: {
+      setCell: (rowId, key, value) => calls.push([rowId, key, value]),
+      searchPeople: async () => [],
+    },
+  };
+}
+
+test("an editor edits the opened row in place by type: text on leaving or Enter, a check at once, a choice in the picker", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-1",
+    server,
+    editing,
+  });
+  try {
+    const name = field("name");
+    assert.equal(name?.tagName, "INPUT", "a text column is a text field");
+    assert.equal(name.value, "First");
+    assert.equal(name.getAttribute("aria-label"), "Order");
+    // Leaving a field whose text did not change writes nothing.
+    await act(async () => name.focus());
+    await act(async () => name.blur());
+    assert.deepEqual(calls, []);
+    // A changed text is written once, when the field is left.
+    await act(async () => name.focus());
+    await type(name, "First order");
+    assert.deepEqual(calls, [], "nothing is written while typing");
+    await act(async () => name.blur());
+    assert.deepEqual(calls, [["r-1", "name", "First order"]]);
+    // Enter writes too, and the focus stays in the field.
+    await act(async () => name.focus());
+    await type(name, "Order one");
+    await press(name, "Enter");
+    assert.deepEqual(calls.at(-1), ["r-1", "name", "Order one"]);
+    assert.equal(document.activeElement, name);
+    // A check is a checkbox and writes at once.
+    const paid = field("paid");
+    assert.equal(paid?.getAttribute("role"), "checkbox");
+    assert.equal(paid.getAttribute("aria-label"), "Paid");
+    await click(paid);
+    assert.deepEqual(calls.at(-1), ["r-1", "paid", true]);
+    // A choice opens the grid's picker from its field: a typed letter seeds it, Enter takes.
+    const status = field("status");
+    assert.equal(status?.getAttribute("aria-haspopup"), "listbox");
+    await press(status, "D");
+    await settle();
+    const input = q("[data-slot='table-cell-picker-input']");
+    assert.ok(input, "the picker opened");
+    assert.equal(input.value, "D");
+    await press(input, "Enter");
+    await settle();
+    assert.deepEqual(calls.at(-1), ["r-1", "status", "Done"]);
+    assert.equal(
+      q("[data-slot='table-cell-picker']"),
+      null,
+      "the picker closed",
+    );
+    assert.equal(
+      document.activeElement,
+      field("status"),
+      "the focus is back on the field",
+    );
+    assert.equal(calls.length, 4, "one write per change");
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("Escape in a changed field puts the stored text back and keeps the row open; a second Escape closes it", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+  });
+  try {
+    const name = field("name");
+    await act(async () => name.focus());
+    await type(name, "Changed");
+    assert.equal(name.getAttribute("data-dirty"), "");
+    await press(name, "Escape");
+    await settle();
+    assert.ok(q("[data-slot='table-row-panel']"), "the row stays open");
+    assert.deepEqual(opened.moves, []);
+    assert.equal(field("name").value, "Second", "the stored text is back");
+    await act(async () => field("name").blur());
+    assert.deepEqual(calls, [], "nothing was written");
+    await act(async () => field("name").focus());
+    await press(field("name"), "Escape");
+    await settle();
+    assert.deepEqual(
+      opened.moves,
+      [null],
+      "a field with nothing changed lets Escape close the row",
+    );
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("a value written in its normalised form shows that form, is not left changed, and one Escape closes the row", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+    live: true,
+    columns: [
+      ...COLUMNS,
+      { key: "due", label: "Due", type: "date" },
+      { key: "qty", label: "Quantity", type: "number" },
+    ],
+  });
+  try {
+    const due = field("due");
+    await act(async () => due.focus());
+    await type(due, "20.12.2026");
+    await press(due, "Enter");
+    await settle();
+    assert.deepEqual(calls, [["r-2", "due", "2026-12-20"]]);
+    assert.equal(
+      field("due").value,
+      "2026-12-20",
+      "the field shows what was written",
+    );
+    assert.equal(field("due").getAttribute("data-dirty"), null);
+    const qty = field("qty");
+    await act(async () => qty.focus());
+    await type(qty, "1e3");
+    await press(qty, "Enter");
+    await settle();
+    assert.deepEqual(calls.at(-1), ["r-2", "qty", 1000]);
+    assert.equal(field("qty").value, "1000");
+    assert.equal(field("qty").getAttribute("data-dirty"), null);
+    await press(field("qty"), "Escape");
+    await settle();
+    assert.deepEqual(
+      opened.moves,
+      [null],
+      "nothing is left changed, so the first Escape closes the row",
+    );
+    assert.equal(calls.length, 2, "one write per change");
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("a reader sees the values only, where an editor gets a field for each editable column", async () => {
+  const server = fakeServer();
+  const { editing } = recordingEditing();
+  const reader = await mountPanel({ canEdit: false, server, editing });
+  try {
+    assert.equal(
+      qa("[data-slot='table-row-field']").length,
+      0,
+      "a reader gets no field",
+    );
+    assert.equal(
+      q("[data-slot='table-row-values'] [data-column='name'] dd")?.textContent,
+      "Second",
+    );
+    assert.equal(qa("[data-slot='table-row-panel'] input").length, 0);
+  } finally {
+    await reader.unmount();
+  }
+  const editor = await mountPanel({ canEdit: true, server, editing });
+  try {
+    assert.deepEqual(
+      qa("[data-slot='table-row-values'] [data-column]")
+        .filter((c) => c.querySelector("[data-slot='table-row-field']"))
+        .map((c) => c.getAttribute("data-column")),
+      ["name", "status", "paid"],
+    );
+  } finally {
+    await editor.unmount();
+  }
+});
+
+test("on the page a value typed in the opened row is the grid's write: one PATCH with the row's version, and the grid shows it", async () => {
+  const page = await mountPage(true);
+  try {
+    const cell = page.host.querySelector(
+      "[data-grid-row='r-2'][data-grid-col='name']",
+    );
+    assert.ok(cell, "the grid drew the second row");
+    await press(cell, " ");
+    await settle();
+    assert.equal(q("[data-slot='table-row-title']")?.textContent, "Second");
+    const name = field("name");
+    assert.ok(name, "the editor's opened row has a field");
+    await act(async () => name.focus());
+    await type(name, "Second order");
+    await act(async () => name.blur());
+    await settle(60);
+    assert.equal(page.writes.length, 1, "one write");
+    assert.equal(page.writes[0].rows.length, 1, "one row, not the ticked ones");
+    assert.equal(page.writes[0].rows[0].rowId, "r-2");
+    assert.equal(page.writes[0].rows[0].version, 3);
+    assert.deepEqual(page.writes[0].rows[0].cells, { name: "Second order" });
+    assert.match(
+      page.host.querySelector("[data-grid-row='r-2'][data-grid-col='name']")
+        ?.textContent ?? "",
+      /Second order/,
+      "the grid shows the new value",
+    );
+    assert.equal(
+      q("[data-slot='table-row-title']")?.textContent,
+      "Second order",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
+// --- Deleted rows: the Restore table window's second view ---------------------------------------
+
+/** Rows deleted in the last 90 days, newest delete first: Ann deleted Ninth, someone Eighth. */
+const DELETED = {
+  documentId: "t-1",
+  rows: [
+    {
+      rowId: "r-9",
+      seq: 60,
+      at: "2026-12-19T10:00:00.000Z",
+      actor: ANN,
+      via: "browser",
+      cells: { name: "Ninth", status: "Open" },
+    },
+    {
+      rowId: "r-8",
+      seq: 55,
+      at: "2026-12-10T08:30:00.000Z",
+      actor: "99999999-9999-4999-8999-999999999999",
+      via: "mcp",
+      cells: { name: "Eighth" },
+    },
+  ],
+  nextBefore: 55,
+};
+const DELETED_OLDER = {
+  documentId: "t-1",
+  rows: [
+    {
+      rowId: "r-7",
+      seq: 30,
+      at: "2026-11-30T08:00:00.000Z",
+      actor: ANN,
+      via: "browser",
+      cells: { name: "Seventh" },
+    },
+  ],
+  nextBefore: null,
+};
+/** A dry run bringing Ninth back. */
+const COMES_BACK = (basedOn = 61) => ({
+  documentId: "t-1",
+  scope: "row",
+  toSeq: 59,
+  basedOn,
+  changeSeq: null,
+  rows: [
+    {
+      rowId: "r-9",
+      action: "add",
+      cells: {
+        name: { now: null, then: "Ninth" },
+        status: { now: null, then: "Open" },
+      },
+    },
+  ],
+  dryRun: true,
+});
+
+/** The Restore table window alone, open; closing it closes it. */
+async function mountRestoreTable(server) {
+  const done = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  function Page() {
+    const [open, setOpen] = useState(true);
+    return h(panel.RestoreDialog, {
+      tableId: "t-1",
+      target: null,
+      moment: open,
+      columns: COLUMNS,
+      rows: ROWS,
+      personName,
+      transport: server.transport,
+      onClose: () => setOpen(false),
+      onRestored: () => done.push(true),
+      now: () => new Date(2026, 11, 20, 12, 0),
+    });
+  }
+  await act(async () => reactRoot.render(h(Page)));
+  await settle();
+  return {
+    done,
+    unmount: async () => {
+      await act(async () => reactRoot.unmount());
+      host.remove();
+    },
+  };
+}
+
+/** A tab of the window by its words; Radix tabs follow the pointer going down. */
+const tab = (name) =>
+  qa("[data-slot='table-restore'] [role='tab']").find(
+    (t) => t.textContent.trim() === name,
+  );
+const pickTab = (name) =>
+  act(async () => {
+    tab(name).dispatchEvent(
+      new window.MouseEvent("mousedown", { bubbles: true, button: 0 }),
+    );
+  });
+const deletedItems = () => qa("[data-slot='table-deleted-row']");
+const restoreOf = (rowId) =>
+  q(
+    `[data-slot='table-deleted-row'][data-row='${rowId}'] [data-slot='table-restore-deleted']`,
+  );
+const DELETED_PATH = /\/rows\/deleted\?/;
+const deletedReads = (server) =>
+  server.calls.filter((call) => DELETED_PATH.test(call.path));
+const loadMore = () =>
+  [...document.querySelectorAll("button")].find(
+    (b) => b.textContent.trim() === "Load more",
+  );
+
+test("the deleted rows reader asks for a page and reads the answer like the changes reader", async () => {
+  const asked = [];
+  const transport = {
+    read: async (path) => {
+      asked.push(path);
+      return DELETED;
+    },
+    command: async () => {
+      throw new Error("no write");
+    },
+  };
+  const page = await client.listDeletedRows("t 1", { transport });
+  assert.deepEqual(asked, ["/api/v1/tables/t%201/rows/deleted?limit=20"]);
+  assert.equal(page.nextBefore, 55);
+  assert.deepEqual(page.rows[0], {
+    rowId: "r-9",
+    seq: 60,
+    at: "2026-12-19T10:00:00.000Z",
+    actor: ANN,
+    via: "browser",
+    cells: { name: "Ninth", status: "Open" },
+  });
+  assert.equal(page.rows[1].via, "mcp");
+  await client.listDeletedRows("t-1", { before: 55, limit: 5, transport });
+  assert.equal(asked[1], "/api/v1/tables/t-1/rows/deleted?limit=5&before=55");
+});
+
+test("a broken deleted rows answer is refused, never shown half", async () => {
+  const answering = (body) => ({
+    read: async () => body,
+    command: async () => body,
+  });
+  const good = DELETED.rows[0];
+  const broken = [
+    null,
+    [],
+    { documentId: "t-1" },
+    { rows: "none" },
+    { rows: [null] },
+    { rows: [{ ...good, rowId: 9 }] },
+    { rows: [{ ...good, seq: "60" }] },
+    { rows: [{ ...good, at: null }] },
+    { rows: [{ ...good, actor: undefined }] },
+    { rows: [{ ...good, cells: null }] },
+    { rows: [{ ...good, cells: "Ninth" }] },
+  ];
+  for (const body of broken)
+    await assert.rejects(
+      client.listDeletedRows("t-1", { transport: answering(body) }),
+      /invalid-deleted-rows/,
+      JSON.stringify(body),
+    );
+});
+
+test("Restore table has two views, A moment and Deleted rows; Deleted rows lists name, when and who, newest first, and loads more", async () => {
+  const server = fakeServer({
+    deleted: (path) =>
+      /before=55/.test(path) ? [200, DELETED_OLDER] : [200, DELETED],
+    restore: () => [500, { code: "unexpected", error: "No restore here." }],
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    assert.deepEqual(
+      qa("[data-slot='table-restore'] [role='tab']").map((t) =>
+        t.textContent.trim(),
+      ),
+      ["A moment", "Deleted rows"],
+    );
+    assert.equal(tab("A moment").getAttribute("aria-selected"), "true");
+    assert.ok(
+      q("[data-slot='table-restore-moment'] input"),
+      "A moment is the window as it was",
+    );
+    assert.equal(deletedReads(server).length, 0, "nothing read before the tab");
+
+    await pickTab("Deleted rows");
+    await settle();
+    assert.equal(tab("Deleted rows").getAttribute("aria-selected"), "true");
+    assert.equal(
+      q("[data-slot='table-restore'] h2")?.textContent,
+      "Restore a deleted row",
+    );
+    assert.equal(q("[data-slot='table-restore-moment']"), null);
+    assert.deepEqual(
+      deletedReads(server).map((c) => c.path),
+      ["/api/v1/tables/t-1/rows/deleted?limit=20"],
+    );
+    assert.deepEqual(
+      deletedItems().map((li) => li.getAttribute("data-row")),
+      ["r-9", "r-8"],
+      "newest delete first",
+    );
+    const [ninth, eighth] = deletedItems();
+    assert.match(ninth.textContent, /Ninth/);
+    assert.match(ninth.textContent, /Ann Example/);
+    assert.ok(
+      ninth.textContent.includes(panel.changeTime("2026-12-19T10:00:00.000Z")),
+      "when it was deleted",
+    );
+    assert.match(eighth.textContent, /Eighth/);
+    assert.match(eighth.textContent, /Someone/, "an unnamed person");
+    assert.equal(
+      restoreOf("r-9").getAttribute("aria-label"),
+      "Restore “Ninth”",
+    );
+    assert.equal(server.restores().length, 0, "listing restores nothing");
+
+    assert.ok(loadMore(), "Load more while older deletes wait");
+    await click(loadMore());
+    await settle();
+    assert.equal(
+      deletedReads(server).at(-1).path,
+      "/api/v1/tables/t-1/rows/deleted?limit=20&before=55",
+    );
+    assert.deepEqual(
+      deletedItems().map((li) => li.getAttribute("data-row")),
+      ["r-9", "r-8", "r-7"],
+    );
+    assert.equal(loadMore(), undefined, "no Load more at the end");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("no deleted rows: one plain line", async () => {
+  const server = fakeServer({
+    deleted: () => [200, { documentId: "t-1", rows: [], nextBefore: null }],
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    assert.equal(deletedItems().length, 0);
+    assert.equal(
+      q("[data-slot='table-deleted-empty']")?.textContent,
+      "No rows deleted in the last 90 days",
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("restoring a deleted row lists first (the row comes back), then writes with the list's basedOn; nothing moves while it writes", async () => {
+  let finish;
+  const written = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const server = fakeServer({
+    deleted: () => [200, DELETED],
+    restore: (body) =>
+      body.dryRun
+        ? [200, COMES_BACK(61)]
+        : written.then(() => [200, { ...COMES_BACK(61), dryRun: false }]),
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    await click(restoreOf("r-9"));
+    await settle();
+    assert.deepEqual(
+      server.restores().map((c) => c.body),
+      [{ scope: "row", rowId: "r-9", seq: 59, dryRun: true }],
+      "the list first, back to the state before the delete",
+    );
+    const listed = qa("[data-slot='table-restore-list'] li");
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0].getAttribute("data-action"), "add");
+    assert.match(listed[0].textContent, /Ninth[\s\S]*Comes back/);
+
+    await click(q("[data-slot='table-restore-confirm']"));
+    await settle();
+    assert.deepEqual(server.restores().at(-1).body, {
+      scope: "row",
+      rowId: "r-9",
+      seq: 59,
+      basedOn: 61,
+      dryRun: false,
+    });
+    assert.equal(view.done.length, 0, "the write has not answered yet");
+    assert.ok(tab("A moment").disabled, "no other view while it writes");
+    assert.ok(restoreOf("r-8").disabled, "no other row while it writes");
+    assert.ok(restoreOf("r-9").disabled);
+    assert.ok(loadMore().disabled, "no more pages while it writes");
+    await act(async () => finish());
+    await settle();
+    assert.equal(view.done.length, 1, "the page reads its rows again");
+    assert.equal(q("[data-slot='table-restore']"), null, "the window closes");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a deleted row of someone else's, for a person limited to their own rows, says so in plain words", async () => {
+  const server = fakeServer({
+    deleted: () => [200, DELETED],
+    restore: () => [
+      403,
+      { code: "forbidden", error: "You may change only your own rows." },
+    ],
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    await click(restoreOf("r-8"));
+    await settle();
+    assert.equal(
+      q("[data-slot='table-restore-failed']")?.textContent,
+      "You can bring back only rows you added",
+    );
+    assert.equal(q("[data-slot='table-restore-confirm']"), null);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a deleted row that came back meanwhile: the list is read again and says so", async () => {
+  const server = fakeServer({
+    deleted: (_path, n) =>
+      n === 1
+        ? [200, DELETED]
+        : [200, { ...DELETED, rows: DELETED.rows.slice(1), nextBefore: null }],
+    restore: () => [404, { code: "not-found", error: "Not found." }],
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    await click(restoreOf("r-9"));
+    await settle();
+    assert.equal(deletedReads(server).length, 2, "the list is read again");
+    assert.deepEqual(
+      deletedItems().map((li) => li.getAttribute("data-row")),
+      ["r-8"],
+    );
+    assert.match(
+      q("[data-slot='table-restore']").textContent,
+      /This row is no longer deleted/,
+    );
+    assert.equal(q("[data-slot='table-restore-failed']"), null);
+    assert.equal(q("[data-slot='table-restore-confirm']"), null);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("deleted rows that cannot be read, first or on Load more, say so in the window's error place", async () => {
+  const unread = fakeServer({
+    deleted: () => [500, { code: "unexpected", error: "Broken." }],
+  });
+  let view = await mountRestoreTable(unread);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    assert.equal(deletedItems().length, 0);
+    assert.equal(
+      q("[data-slot='table-restore-failed']")?.textContent,
+      "The deleted rows could not be loaded.",
+    );
+  } finally {
+    await view.unmount();
+  }
+
+  const olderUnread = fakeServer({
+    deleted: (path) =>
+      /before=55/.test(path)
+        ? [500, { code: "unexpected", error: "Broken." }]
+        : [200, DELETED],
+  });
+  view = await mountRestoreTable(olderUnread);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    assert.equal(q("[data-slot='table-restore-failed']"), null);
+    await click(loadMore());
+    await settle();
+    assert.equal(
+      q("[data-slot='table-restore-failed']")?.textContent,
+      "The deleted rows could not be loaded.",
+    );
+    assert.deepEqual(
+      deletedItems().map((li) => li.getAttribute("data-row")),
+      ["r-9", "r-8"],
+      "the rows already read stay",
+    );
+    assert.ok(
+      loadMore() && !loadMore().disabled,
+      "Load more can be tried again",
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a deleted row whose table changed since its list gets the list again, never a blind write", async () => {
+  const server = fakeServer({
+    deleted: () => [200, DELETED],
+    restore: (body, n) => {
+      if (body.dryRun) return [200, COMES_BACK(n === 1 ? 61 : 63)];
+      if (n === 2)
+        return [
+          409,
+          { code: "cell-changed", error: "The table changed since basedOn." },
+        ];
+      return [200, { ...COMES_BACK(63), dryRun: false }];
+    },
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    await click(restoreOf("r-9"));
+    await settle();
+    await click(q("[data-slot='table-restore-confirm']"));
+    await settle();
+    const back = { scope: "row", rowId: "r-9", seq: 59 };
+    assert.deepEqual(
+      server.restores().map((c) => c.body),
+      [
+        { ...back, dryRun: true },
+        { ...back, basedOn: 61, dryRun: false },
+        { ...back, dryRun: true },
+      ],
+      "the refused write asks for the list again, for the same row",
+    );
+    assert.match(
+      q("[data-slot='table-restore']").textContent,
+      /The table changed since this list was made\. Here is the list again\./,
+    );
+    assert.equal(q("[data-slot='table-restore-failed']"), null);
+    assert.equal(tab("Deleted rows").getAttribute("aria-selected"), "true");
+    assert.equal(
+      qa("[data-slot='table-restore-list'] li[data-action='add']").length,
+      1,
+    );
+    assert.equal(view.done.length, 0, "nothing was written");
+    await click(q("[data-slot='table-restore-confirm']"));
+    await settle();
+    assert.deepEqual(server.restores().at(-1).body, {
+      ...back,
+      basedOn: 63,
+      dryRun: false,
+    });
+    assert.equal(view.done.length, 1);
+  } finally {
+    await view.unmount();
   }
 });

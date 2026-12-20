@@ -23,6 +23,7 @@ import {
   TABLE_LABELS,
 } from "./labels";
 import {
+  fetchColumnSum,
   fetchRowCount,
   fetchGroupCounts,
   fetchRowsPage,
@@ -37,33 +38,71 @@ import {
   scheduleGroupCounts,
   type GroupCountResult,
 } from "./table-group-counts";
+import {
+  loadedTotal,
+  scheduleColumnTotals,
+  serverSummable,
+  serverTotal,
+  shownTotalsNote,
+  totalledColumns,
+  totalsNote,
+  type ColumnSum,
+  type TotalValue,
+} from "./table-totals";
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
-import { TableGrid, useTableEditing } from "./table-grid";
+import { TableBoard } from "./table-board";
+import { activateCell, TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
+import { TableRowList } from "./table-row-list";
 import { TableRowPanel } from "./table-row-panel";
+import { useColumnCard } from "./table-column-card";
+import { useInternalToggle } from "./table-column-internal";
+import { useAddChoice } from "./table-choice-add";
+import {
+  arrangeWithHeld,
+  KEEPS_HOLD,
+  noteChanges,
+  NO_HELD,
+  placeCells,
+  placeLetGo,
+  releaseOf,
+  rowMatchesConditions,
+  type HeldCells,
+} from "./table-row-hold";
+import {
+  boardGroupFor,
+  newViewRefusal,
+  useSaveForEveryone,
+  useViewActions,
+} from "./table-view-save";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
   applyRefusal,
-  arrangeRows,
   DEFAULT_ROW_HEIGHT,
   browserStorage,
   filterParam,
   groupValue,
+  MAX_CONDITIONS,
   queryDirty,
   loadView,
   reduceView,
   rowMatchesFind,
   savedViewState,
+  shapeDiffers,
   sortParam,
   storeView,
   toApiFilter,
   type ViewAction,
+  type ViewFilter,
+  type ViewSort,
   type ViewState,
 } from "./table-view-state";
 
 export { cellText, gridColumns } from "./table-cell-editors";
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 export type TableAssetViewState =
   | { readonly status: "loading" }
@@ -105,6 +144,8 @@ function TableReady({
   readonly tableId: string;
   readonly canEdit: boolean;
 }) {
+  // DG-585 "Only for us": the column menu's mark, saved as a change of the definition.
+  const toggleInternal = useInternalToggle(tableId, canEdit);
   const [picked, setView] = useState<string | null>(
     definition.views[0]?.id ?? null,
   );
@@ -122,10 +163,12 @@ function TableReady({
   const [openRow, setOpenRow] = useState<string | null>(null);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   const [saving, setSaving] = useState<SavingState>("idle");
+  // DG-585: counts the saved changes, so the server's totals are asked again after each.
+  const [savedChanges, setSavedChanges] = useState(0);
   const [find, setFind] = useState("");
   const narrow = useNarrow();
-  const gridView =
-    (definition.views.find((v) => v.id === view)?.kind ?? "grid") === "grid";
+  const viewKind = definition.views.find((v) => v.id === view)?.kind ?? "grid";
+  const gridView = viewKind === "grid";
   const [unsortable, setUnsortable] = useState<readonly string[]>([]);
   // The names of the people in the person cells read so far, from every page (never an email).
   const [people, setPeople] = useState<Readonly<Record<string, string>>>({});
@@ -144,6 +187,13 @@ function TableReady({
           : null,
     [people, me],
   );
+  // Everyone the page knows by name: what a person condition of the Filter picks from.
+  const knownPeople = useMemo(() => {
+    const known = new Map<string, string>(Object.entries(people));
+    if (me !== null && me.displayName !== "" && !known.has(me.id))
+      known.set(me.id, me.displayName);
+    return [...known].map(([id, name]) => ({ id, name }));
+  }, [people, me]);
   const onPersonPicked = useCallback(
     (person: TablePerson) => learnPeople({ [person.id]: person.displayName }),
     [learnPeople],
@@ -178,9 +228,97 @@ function TableReady({
       })),
     [columns],
   );
+  // DG-585: the grid's header sorts the view, as the tools bar's Sort does.
+  const setSort = useCallback(
+    (sort: ViewSort | null) => dispatchLook({ type: "setSort", sort }),
+    [dispatchLook],
+  );
+  // DG-585 column card: add, edit and delete a column from its header menu; "Hide it instead"
+  // hides the column in the person's own look only.
+  const hideColumn = useCallback(
+    (key: string) => dispatchLook({ type: "setHidden", key, hidden: true }),
+    [dispatchLook],
+  );
+  // After Add the focus goes into the new column's first cell, once the grid has drawn it.
+  const [addedKey, setAddedKey] = useState<string | null>(null);
+  const columnCard = useColumnCard(tableId, canEdit, columns, {
+    onHide: hideColumn,
+    onRowsChanged: reload,
+    // A formula's result in the card is shown for the first row the page holds.
+    firstRow: rows[0] ?? null,
+    onAdded: setAddedKey,
+  });
+  // DG-585 (grips and widths): a moved or sized column is the person's own look too.
+  const setOrder = useCallback(
+    (order: readonly string[]) => dispatchLook({ type: "setOrder", order }),
+    [dispatchLook],
+  );
+  const setWidths = useCallback(
+    (widths: Readonly<Record<string, number>>) =>
+      dispatchLook({ type: "setWidths", widths }),
+    [dispatchLook],
+  );
+  useEffect(() => {
+    if (addedKey === null) return;
+    // The new column reaches the grid with the reloaded definition: look again for a few seconds.
+    let tries = 0;
+    let timer = 0;
+    const look = () => {
+      const cell = document.querySelector<HTMLElement>(
+        `[data-slot="table-grid"] tbody [data-grid-col="${CSS.escape(addedKey)}"]`,
+      );
+      if (cell) {
+        // The grid's active cell, not focus alone: its ring shows, and an arrow key or a paste
+        // starts from it.
+        activateCell(cell, true);
+        setAddedKey(null);
+      } else if (++tries < 50) timer = window.setTimeout(look, 100);
+      else setAddedKey(null);
+    };
+    look();
+    return () => window.clearTimeout(timer);
+  }, [addedKey, columns]);
+  // DG-585: "Show only" in a cell's context menu narrows the view to that value.
+  const showOnly = useCallback(
+    (filter: ViewFilter) => dispatchLook({ type: "showOnly", filter }),
+    [dispatchLook],
+  );
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
   }, [held.state, tableId, view, saved]);
+  // DG-585 (V1, V2): an editor's look becomes the view's for everyone; offered while the look differs
+  // in filter, sort, group or hidden columns, never on a phone (V1). Once saved, the saved view equals
+  // the look, so the look this browser kept is forgotten.
+  const saveLook = useSaveForEveryone(tableId, canEdit);
+  const viewTab = definition.views.find((v) => v.id === view);
+  const offerSave =
+    saveLook && viewTab && !narrow && shapeDiffers(look, saved)
+      ? () => saveLook(viewTab, look)
+      : null;
+  // DG-585 (V4 to V8): an editor makes, renames and deletes views from the tabs, not on a phone.
+  const viewActions = useViewActions(tableId, canEdit && !narrow);
+  const views = definition.views;
+  const tabsEditing = useMemo(
+    () =>
+      viewActions
+        ? {
+            refusal: (kind: "grid" | "board") =>
+              newViewRefusal(kind, views, columns),
+            onAdd: (kind: "grid" | "board") =>
+              viewActions.add(kind, look, views, columns),
+            onRename: (tab: (typeof views)[number], name: string) =>
+              viewActions.rename(tab, name),
+            onDelete: (tab: (typeof views)[number]) =>
+              viewActions.remove(tab, views),
+          }
+        : null,
+    [viewActions, views, columns, look],
+  );
+  // V9, V11: a board lays its rows out by its choice or person column (the look's, when a board can
+  // use it). On a phone a board shows the list, like every view.
+  const boardGroup =
+    viewKind === "board" ? boardGroupFor(look.group, columns) : null;
+  const showBoard = boardGroup !== null && !narrow;
 
   // What the server is asked: the saved view as it is while the person has not changed it, else
   // the person's own conditions (the saved view then is not sent, it is already in them).
@@ -194,7 +332,7 @@ function TableReady({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filterText],
   );
-  const groupKey = look.group;
+  const groupKey = viewKind === "board" ? boardGroup : look.group;
   const countsKey = JSON.stringify([
     tableId,
     sendView,
@@ -211,6 +349,9 @@ function TableReady({
     readonly result: GroupCountResult;
   } | null>(null);
   const inflight = useRef<AbortController | null>(null);
+  // L27: rows a person let go of that no longer match the view's conditions; the next read of the
+  // view forgets them (it does not return them).
+  const [outOfView, setOutOfView] = useState<ReadonlySet<string>>(NO_IDS);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The first page of the shown view, again after a tab or a retry; the server counts the rows.
@@ -223,6 +364,7 @@ function TableReady({
     setCursor(null);
     setTotal(null);
     setUnsortable([]);
+    setOutOfView(NO_IDS);
     fetchRowsPage(tableId, {
       view: sendView,
       filter: filterText,
@@ -331,6 +473,42 @@ function TableReady({
   const countsOff =
     groupKey !== null && cursor !== null && current?.kind === "off";
 
+  // DG-585 totals: while more rows wait on the server, each totalled number column (or number
+  // formula) is summed over the whole view by the server, once per change of the view and again
+  // after a saved change; until the answer comes (or when it fails) the loaded rows' total shows.
+  // The previous answer stays shown while a saved change is asked again.
+  const totalled = useMemo(
+    () => totalledColumns(columns, look.hidden),
+    [columns, look.hidden],
+  );
+  const summable = useMemo(
+    () => serverSummable(columns, totalled),
+    [columns, totalled],
+  );
+  const totalsKey = JSON.stringify([tableId, sendView, filterText, attempt]);
+  const moreWaiting =
+    cursor !== null && status !== "loading" && status !== "failed";
+  const [sums, setSums] = useState<{
+    readonly key: string;
+    readonly values: ReadonlyMap<string, ColumnSum>;
+  } | null>(null);
+  useEffect(() => {
+    if (!moreWaiting || summable.length === 0) return;
+    return scheduleColumnTotals({
+      keys: summable,
+      load: (key, signal) =>
+        fetchColumnSum(tableId, {
+          view: sendView,
+          filter: apiFilter,
+          sum: key,
+          signal,
+        }),
+      onResult: (values) => setSums({ key: totalsKey, values }),
+    });
+    // The view, the columns summed and each saved change ask again; a later page never does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalsKey, moreWaiting, summable.join(","), savedChanges]);
+
   const fetchMore = useCallback(() => {
     if (cursor === null || status !== "ready") return;
     const controller = inflight.current;
@@ -360,8 +538,11 @@ function TableReady({
   // The grid asks for more as the end comes into view; after a failure only the footer's retry
   // asks again, so a broken page is not requested in a loop. While Find has text the short list
   // always shows its end, so the grid would read every page by itself: then only the note's
-  // "Load more" reads a page.
+  // "Load more" reads a page, and the grid is told there is no more (`gridHasMore`), so clearing
+  // Find tells it again and its end-of-list watch re-arms even when every loaded row matched and
+  // the row count did not change (DG-585 walk carry-over).
   const finding = find.trim() !== "";
+  const gridHasMore = cursor !== null && !finding;
   const loadMore = useCallback(() => {
     if (!moreFailed && !finding) fetchMore();
   }, [fetchMore, moreFailed, finding]);
@@ -369,6 +550,7 @@ function TableReady({
   const onSaving = useCallback((phase: SavingState) => {
     if (savedTimer.current) clearTimeout(savedTimer.current);
     setSaving(phase);
+    if (phase === "saved") setSavedChanges((n) => n + 1);
     if (phase === "saved")
       savedTimer.current = setTimeout(() => setSaving("idle"), 2000);
   }, []);
@@ -387,7 +569,10 @@ function TableReady({
     canEdit,
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
+    me: me?.id ?? null,
   });
+  // DG-585: the choice picker's "Add" (a definition change, then the cell through the grid's write).
+  const addChoice = useAddChoice(tableId, canEdit, tableEditing.pickCell);
   // Everyone a person picker's search finds is named from then on: in cells and as the author of
   // a change in the opened row (the same people route; no other name source).
   const editing = {
@@ -400,15 +585,201 @@ function TableReady({
       return found;
     },
   };
+  // The opened row edits through the grid's one-cell write (DG-585, "edit there"); its picker
+  // names the people it finds as the grid's does.
+  const rowFieldEditing = {
+    setCell: tableEditing.setCell,
+    searchPeople: editing.searchPeople,
+    onPersonPicked,
+  };
+
+  // DG-585 (L27): a row being worked in stays in place until the person leaves it. A change of
+  // tab, look or Find lets every row go (the rows are then read or arranged again); a change of a
+  // row's cells holds it by the cells it had (`table-row-hold.ts`).
+  const holdKey = JSON.stringify([
+    viewKey,
+    filterText,
+    sortText,
+    groupKey,
+    find,
+  ]);
+  const [hold, setHold] = useState<{
+    readonly key: string;
+    readonly rows: readonly TableRow[];
+    readonly workedIn: HeldCells;
+  }>(() => ({ key: holdKey, rows, workedIn: NO_HELD }));
+  const [movedOut, setMovedOut] = useState<string | null>(null);
+  let workedIn = hold.workedIn;
+  if (hold.key !== holdKey) {
+    // A change of Find keeps the loaded rows: a held row out of the view's conditions leaves now
+    // (a change of tab or look reads the rows again, which forgets this).
+    if (hold.workedIn.size > 0) {
+      const gone = releaseOf(
+        rows,
+        hold.workedIn,
+        toApiFilter(look.filters, columns),
+        columns,
+        "",
+        cellText,
+      ).outOfView;
+      if (gone.length > 0) setOutOfView((ids) => new Set([...ids, ...gone]));
+    }
+    workedIn = NO_HELD;
+    setHold({ key: holdKey, rows, workedIn });
+    if (movedOut !== null) setMovedOut(null);
+  } else if (hold.rows !== rows) {
+    workedIn = noteChanges(hold.workedIn, hold.rows, rows);
+    // The next change of a row ends what the bar said about the last one.
+    if (workedIn !== hold.workedIn && movedOut !== null) setMovedOut(null);
+    setHold({ key: holdKey, rows, workedIn });
+  }
+  const conditions = useMemo(
+    () => toApiFilter(look.filters, columns),
+    [look.filters, columns],
+  );
+  const viewName = definition.views.find((v) => v.id === view)?.name ?? "";
+  const holdNow = useRef({ workedIn, rows, look, conditions, find, viewName });
+  holdNow.current = { workedIn, rows, look, conditions, find, viewName };
+  // Letting go: the rows are arranged by their new values; a row that no longer matches leaves the
+  // list, and the tools bar says where it went.
+  const letGo = useCallback(() => {
+    const now = holdNow.current;
+    if (now.workedIn.size === 0) return;
+    const release = releaseOf(
+      now.rows,
+      now.workedIn,
+      now.conditions,
+      columns,
+      now.find,
+      cellText,
+    );
+    setHold((h) => ({ ...h, workedIn: NO_HELD }));
+    if (release.outOfView.length > 0)
+      setOutOfView((ids) => new Set([...ids, ...release.outOfView]));
+    const placed = placeLetGo(
+      now.rows,
+      new Set(now.workedIn.keys()),
+      now.look,
+      columns,
+    );
+    if (placed !== now.rows) setRows(placed);
+    setMovedOut(
+      release.outOfView.length > 0
+        ? TABLE_LABELS.movedOutOfView(now.viewName)
+        : release.outOfSearch
+          ? TABLE_LABELS.movedOutOfSearch
+          : null,
+    );
+  }, [columns]);
+  // Show: the person's conditions and Find are dropped, so the row that went shows again.
+  const showMoved = useCallback(() => {
+    dispatchLook({
+      type: "reset",
+      to: { ...holdNow.current.look, filters: [] },
+    });
+    setFind("");
+    setMovedOut(null);
+  }, [dispatchLook]);
+  // Leaving the rows: a press or focus outside them (not in a picker, menu, dialog or toast).
+  const body = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const outside = (event: Event) => {
+      if (holdNow.current.workedIn.size === 0) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (body.current?.contains(target) || target.closest(KEEPS_HOLD)) return;
+      letGo();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
+    };
+  }, [letGo]);
+  // Leaving the row: a cell of a row not held is selected.
+  const onCellSelectionChange = useCallback(
+    (ranges: Parameters<typeof tableEditing.onCellSelectionChange>[0]) => {
+      tableEditing.onCellSelectionChange(ranges);
+      const last = ranges[ranges.length - 1];
+      const now = holdNow.current.workedIn;
+      if (
+        last &&
+        now.size > 0 &&
+        (!now.has(last.anchorRowId) || !now.has(last.focusRowId))
+      )
+        letGo();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tableEditing.onCellSelectionChange, letGo],
+  );
+  // The grid's editing, with the selection that lets a held row go.
+  const gridEditing = { ...editing, onCellSelectionChange };
+
   // The rows as shown: the person's sort inside groups, then only those that hold the Find text.
+  // A held row is placed and found by the cells it had; a row let go out of the view is not shown
+  // (unless an undo brought it back into the view). A moved or sized column arranges no row, so
+  // a drag of a column's edge does not arrange the rows again at every step.
+  const rowLook = useMemo(
+    () => ({
+      filters: look.filters,
+      sort: look.sort,
+      group: look.group,
+      hidden: look.hidden,
+      rowHeight: look.rowHeight,
+    }),
+    [look.filters, look.sort, look.group, look.hidden, look.rowHeight],
+  );
   const shown = useMemo(() => {
-    const arranged = arrangeRows(rows, look, columns);
+    const kept =
+      outOfView.size === 0
+        ? rows
+        : rows.filter(
+            (r) =>
+              !outOfView.has(r.id) ||
+              rowMatchesConditions(r.cells, conditions, columns),
+          );
+    const arranged = arrangeWithHeld(kept, rowLook, columns, workedIn);
     if (find.trim() === "") return arranged;
     // Find looks at every column's text, the hidden ones too.
     return arranged.filter((r) =>
-      rowMatchesFind(r.cells, columns, find, cellText),
+      rowMatchesFind(placeCells(r, workedIn), columns, find, cellText),
     );
-  }, [rows, look, columns, find]);
+  }, [rows, rowLook, columns, find, workedIn, outOfView, conditions]);
+  // The server's totals, used only while more rows wait and Find is empty (Find totals the rows
+  // it shows); with every row loaded the loaded rows are the whole view.
+  const serverTotals = useMemo(() => {
+    const out = new Map<string, TotalValue>();
+    if (cursor === null || finding || sums?.key !== totalsKey) return out;
+    for (const column of totalled) {
+      const sum = sums.values.get(column.key);
+      if (sum && column.total)
+        out.set(column.key, serverTotal(sum, column.total));
+    }
+    return out;
+  }, [cursor, finding, sums, totalsKey, totalled]);
+  const totalsLine = useMemo(() => {
+    let skipped = 0;
+    for (const column of totalled) {
+      if (!column.total) continue;
+      skipped +=
+        serverTotals.get(column.key)?.skipped ??
+        loadedTotal(
+          shown.map((r) => r.cells[column.key]),
+          column.total,
+        ).skipped;
+    }
+    return totalsNote({
+      rowCount: finding ? shown.length : cursor === null ? rows.length : total,
+      loaded: shown.length,
+      hasMore: cursor !== null && !finding,
+      found: finding,
+      totalled,
+      summed: new Set(serverTotals.keys()),
+      skipped,
+    });
+  }, [totalled, serverTotals, shown, finding, cursor, rows.length, total]);
+
   if (status === "failed")
     return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
 
@@ -425,6 +796,7 @@ function TableReady({
             views={definition.views}
             selected={view ?? ""}
             onSelect={setView}
+            editing={tabsEditing}
           />
           <TableToolbar>
             <TableTools
@@ -439,6 +811,18 @@ function TableReady({
               hasMore={cursor !== null}
               onLoadMore={fetchMore}
               showRowHeight={gridView && !narrow}
+              board={viewKind === "board"}
+              onSaveForEveryone={offerSave}
+              movedOut={
+                movedOut === null ? null : { text: movedOut, onShow: showMoved }
+              }
+              people={{
+                known: knownPeople,
+                nameOf: personName,
+                // A reader has no person search (the server refuses it): the people the table
+                // shows are theirs to pick from.
+                ...(canEdit ? { search: editing.searchPeople } : {}),
+              }}
             />
           </TableToolbar>
         </div>
@@ -452,24 +836,78 @@ function TableReady({
           {COUNTS_OFF_LABEL}
         </p>
       ) : null}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2">
-        <TableGrid
-          columns={definition.columns}
-          rows={shown as TableRow[]}
-          hidden={look.hidden}
-          group={look.group}
-          groupTotals={groupTotals}
-          rowHeight={gridView && !narrow ? look.rowHeight : DEFAULT_ROW_HEIGHT}
-          canEdit={canEdit}
-          editing={editing}
-          personName={personName}
-          onPersonPicked={onPersonPicked}
-          loading={status === "loading"}
-          hasMore={cursor !== null}
-          loadingMore={status === "more"}
-          onLoadMore={loadMore}
-          onOpenRow={setOpenRow}
-        />
+      <div
+        ref={body}
+        className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2"
+      >
+        {narrow ? (
+          // A phone shows the rows as a list; one tap opens the row full width (RS-45 phone).
+          <TableRowList
+            columns={definition.columns}
+            hidden={look.hidden}
+            rows={shown}
+            personName={personName}
+            openRowId={openRow}
+            onOpenRow={setOpenRow}
+            loading={status === "loading"}
+            hasMore={cursor !== null}
+            loadingMore={status === "more"}
+            onLoadMore={loadMore}
+          />
+        ) : showBoard ? (
+          <TableBoard
+            columns={definition.columns}
+            rows={shown as TableRow[]}
+            group={boardGroup}
+            groupTotals={groupTotals}
+            hidden={look.hidden}
+            personName={personName}
+            canEdit={canEdit}
+            openRowId={openRow}
+            onOpenRow={setOpenRow}
+            onMove={(rowId, value) =>
+              tableEditing.setCell(rowId, boardGroup, value)
+            }
+            onUndo={tableEditing.undo}
+            onRedo={tableEditing.redo}
+            loading={status === "loading"}
+            hasMore={cursor !== null}
+            loadingMore={status === "more"}
+            onLoadMore={loadMore}
+          />
+        ) : (
+          <TableGrid
+            columns={definition.columns}
+            rows={shown as TableRow[]}
+            hidden={look.hidden}
+            group={look.group}
+            groupTotals={groupTotals}
+            rowHeight={gridView ? look.rowHeight : DEFAULT_ROW_HEIGHT}
+            canEdit={canEdit}
+            editing={gridEditing}
+            held={workedIn}
+            personName={personName}
+            onPersonPicked={onPersonPicked}
+            addChoice={addChoice}
+            loading={status === "loading"}
+            hasMore={gridHasMore}
+            loadingMore={status === "more"}
+            onLoadMore={loadMore}
+            onOpenRow={setOpenRow}
+            onToggleInternal={toggleInternal}
+            {...(columnCard ? { columnCard: columnCard.items } : {})}
+            sort={look.sort}
+            onSort={setSort}
+            unsortable={unsortable}
+            totals={serverTotals}
+            order={look.order}
+            widths={look.widths}
+            onOrder={setOrder}
+            onWidths={setWidths}
+            onShowOnly={showOnly}
+            showOnlyFull={look.filters.length >= MAX_CONDITIONS}
+          />
+        )}
       </div>
       <TableRowPanel
         tableId={tableId}
@@ -481,7 +919,9 @@ function TableReady({
         canEdit={canEdit}
         personName={personName}
         onRestored={reload}
+        editing={rowFieldEditing}
       />
+      {columnCard?.view}
       <TableFooter
         loaded={rows.length}
         total={cursor === null ? rows.length : total}
@@ -489,12 +929,17 @@ function TableReady({
         moreFailed={moreFailed}
         onRetryMore={fetchMore}
         saving={saving}
+        // Only the grid has a line at the bottom: a phone's list and a board say nothing of it.
+        totalsNote={shownTotalsNote(totalsLine, { narrow, grid: gridView })}
       />
     </div>
   );
 }
 
-/** A phone-width screen (the prototype hides Row height there). */
+/**
+ * A phone-width screen: the rows show as a list, Row height is hidden (the prototype's), and the
+ * page offers no editing (`tableCanEdit`).
+ */
 function useNarrow(): boolean {
   const query = "(max-width: 767px)";
   const [narrow, setNarrow] = useState(

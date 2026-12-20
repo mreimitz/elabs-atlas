@@ -802,6 +802,131 @@ views:
   );
 
   await t.test(
+    "DG-585: approval of a suggestion made before the table removed a column is refused with column-removed-since, and nothing is published",
+    async () => {
+      const first = columnsText("Stale suggestion", [
+        ["no", "Order"],
+        ["days", "Days"],
+      ]);
+      const table = await made("Stale suggestion", first);
+      assert.equal((await w.publish(table.id)).status, 201);
+      const published = await w.record(table.id);
+      const copied = await send(author, "POST", "/api/v1/copies", {
+        sourcePublicationId: published.publicationId,
+        rows: "empty",
+      });
+      assert.equal(copied.status, 201, copied.body);
+      const draft = copied.json.documentId;
+      const suggested = await save(
+        author,
+        draft,
+        columnsText("Stale suggestion", [
+          ["no", "Order number"],
+          ["days", "Days"],
+        ]),
+      );
+      assert.equal(suggested.status, 201, suggested.body);
+      const proposal = await w.review.submit({
+        actor: author.actor,
+        input: {
+          targetDocumentId: table.id,
+          submittedDocumentId: draft,
+          submittedRevisionId: (await w.record(draft)).headRevisionId,
+          expectedPublicationId: published.publicationId,
+          summary: "A clearer label.",
+        },
+        requestId: randomUUID(),
+      });
+      // The table removes the column while the suggestion waits; outside Public the save
+      // does not publish, so the suggestion is not out of date by its publication.
+      const removed = await save(
+        author,
+        table.id,
+        columnsText("Stale suggestion", [["no", "Order"]]),
+      );
+      assert.equal(removed.status, 201, removed.body);
+      const head = await w.record(table.id);
+      assert.equal(head.publicationId, published.publicationId);
+      const approved = await w.approve(owner, proposal);
+      assert.equal(approved.status, 422, approved.body);
+      assert.equal(approved.json.code, "validation-failed", approved.body);
+      assert.ok(
+        (approved.json.problems ?? []).some(
+          (problem) =>
+            String(problem.message).startsWith("columns[1].key") &&
+            /removed from the table after this suggestion/.test(
+              String(problem.message),
+            ),
+        ),
+        approved.body,
+      );
+      const after = await w.record(table.id);
+      assert.equal(after.publicationId, published.publicationId);
+      assert.equal(after.headRevisionId, head.headRevisionId);
+    },
+  );
+
+  await t.test(
+    "DG-585: approval of a suggestion made before the table added a column is refused with column-added-since, and nothing is published",
+    async () => {
+      const first = columnsText("Added since", [["no", "Order"]]);
+      const table = await made("Added since", first);
+      assert.equal((await w.publish(table.id)).status, 201);
+      const published = await w.record(table.id);
+      const copied = await send(author, "POST", "/api/v1/copies", {
+        sourcePublicationId: published.publicationId,
+        rows: "empty",
+      });
+      assert.equal(copied.status, 201, copied.body);
+      const draft = copied.json.documentId;
+      const suggested = await save(
+        author,
+        draft,
+        columnsText("Added since", [["no", "Order number"]]),
+      );
+      assert.equal(suggested.status, 201, suggested.body);
+      const proposal = await w.review.submit({
+        actor: author.actor,
+        input: {
+          targetDocumentId: table.id,
+          submittedDocumentId: draft,
+          submittedRevisionId: (await w.record(draft)).headRevisionId,
+          expectedPublicationId: published.publicationId,
+          summary: "A clearer label.",
+        },
+        requestId: randomUUID(),
+      });
+      // The table gains a column while the suggestion waits; approving the suggestion as it
+      // is would publish the table without it.
+      const added = await save(
+        author,
+        table.id,
+        columnsText("Added since", [
+          ["no", "Order"],
+          ["lead", "Lead time"],
+        ]),
+      );
+      assert.equal(added.status, 201, added.body);
+      const head = await w.record(table.id);
+      assert.equal(head.publicationId, published.publicationId);
+      const approved = await w.approve(owner, proposal);
+      assert.equal(approved.status, 422, approved.body);
+      assert.equal(approved.json.code, "validation-failed", approved.body);
+      assert.ok(
+        (approved.json.problems ?? []).some((problem) =>
+          String(problem.message).startsWith(
+            "columns: The column lead (text) was added to the table after this suggestion",
+          ),
+        ),
+        approved.body,
+      );
+      const after = await w.record(table.id);
+      assert.equal(after.publicationId, published.publicationId);
+      assert.equal(after.headRevisionId, head.headRevisionId);
+    },
+  );
+
+  await t.test(
     "DG-585: a removed column's key never comes back in a later save, its own table's or a copy's; a restore brings the column back",
     async () => {
       const keyRemoved = (response, key) =>

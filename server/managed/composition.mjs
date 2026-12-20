@@ -1506,12 +1506,21 @@ function composeWith({
                 }),
             })
           : null;
+      // DG-585: a choice rename's rows, in the table save's own transaction. The row services
+      // are made further down; until then (and in a wiring without them) a save naming
+      // `renameOptions` is refused before anything is written.
+      let renameChoiceCells = null;
       const contentServices = (
         seams.createContentServices ?? createContentServices
       )({
         ...catalogConfig,
         publishPublic,
         publishSavedOwned,
+        renameTableOptions: (tx, args) => {
+          if (typeof renameChoiceCells !== "function")
+            throw new StoreError("invalid-input");
+          return renameChoiceCells(tx, args);
+        },
         // DG-331: a document save checks its ::catalog lines against the saver's catalog.
         catalogEntries: async ({ actor }) =>
           typeof dependencies.catalog?.readEntries === "function"
@@ -2245,6 +2254,8 @@ function composeWith({
         // `erasure-off`.
         ...(services?.tableErasure === true ? { tableErasure: true } : {}),
       });
+      if (typeof tableRowServices.renameChoiceCells === "function")
+        renameChoiceCells = tableRowServices.renameChoiceCells;
       dependencies.tableRows = tableRowsAdapter({
         tableRows: tableRowServices,
       });

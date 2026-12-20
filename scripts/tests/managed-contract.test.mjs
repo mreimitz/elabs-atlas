@@ -299,6 +299,7 @@ const TABLE_ROW_OPERATIONS = Object.freeze([
 // DG-594: a row's changes and the restore take the rows API's credentials.
 const TABLE_HISTORY_OPERATIONS = Object.freeze([
   "listTableRowChanges",
+  "listDeletedTableRows",
   "restoreTable",
 ]);
 // DG-585: the people search of a table's person cells takes them too.
@@ -2816,6 +2817,8 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
 // DG-594: a row's changes and the restore of a cell, a row or the table.
 const TABLE_HISTORY_ROUTES = {
   "GET /api/v1/tables/{tableId}/rows/{rowId}/changes": "table-row-changes",
+  // DG-585: a table's deleted rows, each restored by a row restore.
+  "GET /api/v1/tables/{tableId}/rows/deleted": "table-deleted-rows",
   "POST /api/v1/tables/{tableId}/restore": "table-restore",
 };
 
@@ -2836,7 +2839,11 @@ test("DG-594 history and restore: mounted, session or one API key, decided actio
     );
     assert.equal(route?.name, TABLE_HISTORY_ROUTES[key], key);
     assert.equal(op["x-status"], "implemented", key);
-    assert.equal(op["x-work-item"], "DG-594", key);
+    assert.equal(
+      op["x-work-item"],
+      op.operationId === "listDeletedTableRows" ? "DG-585" : "DG-594",
+      key,
+    );
     assert.deepEqual(
       op.security,
       [{ managedSession: [] }, { personalApiKey: [] }],

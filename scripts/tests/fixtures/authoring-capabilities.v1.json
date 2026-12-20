@@ -2168,7 +2168,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "a5fb2dd52edc057193e42c9358bb981909e6bc3e438b1addb5f7e18517566f11"
+      "inputSchemaHash": "fea0789a458cbb20e685fa6239f8779c70c269a0c2b45e98724d61ce566f91db"
     },
     {
       "name": "tags_get",

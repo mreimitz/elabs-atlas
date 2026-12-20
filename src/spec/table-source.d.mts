@@ -28,3 +28,29 @@ export declare function loadTable(text: string): {
   kind: TableSourceKind | null;
   diagnostics: TableDiagnostic[];
 };
+
+/** The totals a column of `type` may show at the bottom of the grid (DG-585): sum and average, or none. */
+export declare function totalChoices(
+  type: string,
+): readonly ("sum" | "average")[];
+
+/** One thing that stops working when a column goes or changes its type (DG-585). */
+export interface ColumnUse {
+  column: string;
+  what: "column" | "view" | "colour";
+  /** The formula column's key, the view's id, or the colour rule's index. */
+  id: string | number;
+  name: string;
+  how:
+    | "reads it"
+    | "filters by it"
+    | "sorts by it"
+    | "groups by it"
+    | "colours by it";
+}
+export declare function columnUses(source: unknown, key: string): ColumnUse[];
+/** Drops the column `key` from every view and colour rule of the YAML document `doc` (DG-585). */
+export declare function dropColumnMentions(
+  doc: import("yaml").Document,
+  key: string,
+): void;

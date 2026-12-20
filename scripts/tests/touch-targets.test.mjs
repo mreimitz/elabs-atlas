@@ -200,6 +200,14 @@ const MARKERS = [
     'data-web-heading-anchor=""',
     "src/managed/document-web/web-end-matter-view.tsx",
   ],
+  ['data-slot="table-restore"', "src/managed/tables/table-row-panel.tsx"],
+  ['<TabsTrigger value="deleted"', "src/managed/tables/table-row-panel.tsx"],
+  [
+    'data-slot="table-restore-deleted"',
+    "src/managed/tables/table-row-panel.tsx",
+  ],
+  ['data-slot="table-restore-row"', "src/managed/tables/table-row-panel.tsx"],
+  ['data-slot="table-restore-cell"', "src/managed/tables/table-row-panel.tsx"],
 ];
 
 test("each marker the stylesheet names is drawn by its component", () => {
@@ -234,13 +242,29 @@ test("on a touch screen the listed controls are 44 px and the bar's other contro
     '<button data-board-action="play">play</button>',
     '<div data-slot="reader-line"><button data-explore="flow">f</button></div>',
     '<a href="#s" data-web-heading-anchor="">copy</a>',
+    // DG-585: the Restore table window (its tabs, a deleted row's restore) and the opened
+    // row's changes (the row's and a cell's restore). Its confirm keeps its size, and so
+    // does a tab elsewhere.
+    '<div data-slot="table-restore">',
+    '<div data-slot="tabs-list" role="tablist">',
+    '<button data-slot="tabs-trigger" role="tab">A moment</button>',
+    '<button data-slot="tabs-trigger" role="tab">Deleted rows</button>',
+    "</div>",
+    '<button data-slot="table-restore-deleted">r</button>',
+    '<button data-slot="table-restore-confirm" data-other="">Restore</button>',
+    "</div>",
+    '<div data-slot="table-row-change">',
+    '<button data-slot="table-restore-row">r</button>',
+    '<button data-slot="table-restore-cell">c</button>',
+    "</div>",
+    '<button data-slot="tabs-trigger" role="tab" data-other="">Elsewhere</button>',
   ].join("");
   document.body.append(host);
   try {
     const listed = [...host.querySelectorAll("button, a")].filter(
       (control) => !control.hasAttribute("data-other"),
     );
-    assert.equal(listed.length, 10);
+    assert.equal(listed.length, 15);
     for (const control of listed) {
       const box = getComputedStyle(control);
       assert.equal(box.minWidth, "44px", control.outerHTML);
@@ -249,7 +273,7 @@ test("on a touch screen the listed controls are 44 px and the bar's other contro
     // Lead decision 2026-12-19: only the listed controls grow, so a tablet's bar keeps the
     // view switches and the other actions at their size.
     const others = [...host.querySelectorAll("[data-other]")];
-    assert.equal(others.length, 3);
+    assert.equal(others.length, 5);
     for (const control of others) {
       const box = getComputedStyle(control);
       assert.notEqual(box.minWidth, "44px", control.outerHTML);
@@ -257,6 +281,44 @@ test("on a touch screen the listed controls are 44 px and the bar's other contro
     }
   } finally {
     host.remove();
+    remove();
+  }
+});
+
+// DG-585: the window's tabs are the package's TabsTrigger, which marks itself
+// `data-slot="tabs-trigger"` (the table panel leaves that mark alone: the package's own tab
+// strip reads it). Rendered inside the window's slot on a touch screen, a tab is 44 px.
+test("on a touch screen the Restore table window's tabs, as the package draws them, are 44 px", async () => {
+  const { Tabs, TabsList, TabsTrigger } = await server.ssrLoadModule(
+    "@elabs-ai/components-ui",
+  );
+  const remove = applyTouch();
+  const view = await render(
+    h(
+      "div",
+      { "data-slot": "table-restore" },
+      h(
+        Tabs,
+        { value: "moment" },
+        h(
+          TabsList,
+          { "aria-label": "Restore" },
+          h(TabsTrigger, { value: "moment" }, "A moment"),
+          h(TabsTrigger, { value: "deleted" }, "Deleted rows"),
+        ),
+      ),
+    ),
+  );
+  try {
+    const tabs = [...view.container.querySelectorAll('[role="tab"]')];
+    assert.equal(tabs.length, 2);
+    for (const tab of tabs) {
+      assert.equal(tab.dataset.slot, "tabs-trigger", tab.outerHTML);
+      assert.equal(getComputedStyle(tab).minWidth, "44px", tab.outerHTML);
+      assert.equal(getComputedStyle(tab).minHeight, "44px", tab.outerHTML);
+    }
+  } finally {
+    await view.unmount();
     remove();
   }
 });

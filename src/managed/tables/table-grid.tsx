@@ -15,6 +15,11 @@
  * before the library would open its text editor. The pick goes through `onCellEdit`, the same
  * batch a typed value makes: one write, one entry in the person's own history, spread to ticked
  * rows. Paste, Delete and Ctrl+D on those cells stay the library's.
+ *
+ * Also caught here (DG-585): Shift+Enter on a row makes an empty row right below it; Duplicate in
+ * the ticked bar copies each ticked row right below it; a paste that has values for no column
+ * (past the last drawn one, or onto a computed column) says how many; and a cell's context menu
+ * offers "Show only" its value.
  */
 import {
   DataGrid,
@@ -26,6 +31,7 @@ import { Button, toast } from "@elabs-ai/components-ui";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -39,8 +45,14 @@ import {
   conflictMessage,
   forbiddenMessage,
   groupHeading,
+  noColumnMessage,
   noGroupLabel,
+  ownChangeMessage,
+  rowConflictMessage,
   rowsAddedBeforeRefusal,
+  rowsDuplicated,
+  showOnlyFull as showOnlyFullWords,
+  showOnlyLabel,
   tickedLabel,
 } from "./labels";
 import {
@@ -52,12 +64,15 @@ import {
 } from "./table-cell-editors";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import { withOpenButton } from "./table-row-panel";
+import type { ColumnMenuItem } from "./table-column-card";
+import { internalMenuItem, withInternalMark } from "./table-column-internal";
 import {
   buildHeadings,
   collapsedFrom,
   expandedRecord,
   groupValue,
-  shownColumns,
+  type ViewFilter,
+  type ViewSort,
 } from "./table-view-state";
 import {
   createRows,
@@ -67,6 +82,7 @@ import {
   refuseOffline,
   searchTablePeople,
   tableTransport,
+  type ConflictRow,
   type TableColumn,
   type TablePerson,
   type TableRow,
@@ -78,10 +94,23 @@ import {
   cellFits,
   parseCellText,
   pasteOverflow,
+  pasteWithoutColumn,
   type PasteOverflow,
   storedCell,
   type BatchKind,
 } from "./table-paste";
+import {
+  totalledColumns,
+  totalsKindCss,
+  withTotal,
+  type TotalValue,
+} from "./table-totals";
+import { NO_HELD, placeCells, type HeldCells } from "./table-row-hold";
+import {
+  copiedCells,
+  filterToValue,
+  positionBelow,
+} from "./table-grid-actions";
 import {
   createUndoStack,
   entryOf,
@@ -101,6 +130,15 @@ import {
   type SavingPhase,
   type WriteOutcome,
 } from "./table-writes";
+import {
+  arrangeProps,
+  columnSizeFor,
+  NO_ORDER,
+  NO_WIDTHS,
+  RESIZE_GRIP_CLASS,
+  shownInOrder,
+  type ColumnWidths,
+} from "./table-grid-arrange";
 
 export interface TableEditingOptions {
   readonly tableId: string;
@@ -114,8 +152,28 @@ export interface TableEditingOptions {
   readonly transport?: TableTransport;
   /** Says a subject id as a name; absent or null reads "someone else". */
   readonly nameOf?: (actor: string) => string | null;
+  /** The signed-in person's subject id: their own change made elsewhere is said as theirs. */
+  readonly me?: string | null;
   readonly notify?: (message: string, undo?: () => void) => void;
 }
+
+/** Where a row made below another goes: its position, and the loaded row it is shown after. */
+interface RowPlace {
+  readonly position: string;
+  readonly after: string | null;
+}
+
+/** A made row as its undo entry keeps it: with its place, so a redo puts it back there. */
+const undoRow = (row: TableRow, place: RowPlace | undefined) => ({
+  rowId: row.id,
+  cells: row.cells,
+  ...(place
+    ? {
+        position: place.position,
+        ...(place.after ? { after: place.after } : {}),
+      }
+    : {}),
+});
 
 const defaultNotify = (message: string, undo?: () => void) =>
   toast(
@@ -127,6 +185,9 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
 
+/** Half a pixel: below a scroll's real step, above the sub-pixel rounding a layout pass can give. */
+const PICKER_CELL_MOVED_PX = 0.5;
+
 /** The words a finished write says: the gesture's own, then what stayed or was refused. */
 export function outcomeMessages(
   outcome: WriteOutcome,
@@ -134,6 +195,7 @@ export function outcomeMessages(
   gesture: BatchKind,
   nameOf: (actor: string) => string | null = () => null,
   extra: { readonly cells: number; readonly marked: number } | null = null,
+  me: string | null = null,
 ): string[] {
   const said: string[] = [];
   const type = new Map(columns.map((c) => [c.key, c]));
@@ -151,7 +213,11 @@ export function outcomeMessages(
   for (const c of outcome.conflicts)
     byAuthor.set(c.author, (byAuthor.get(c.author) ?? 0) + 1);
   for (const [author, count] of byAuthor)
-    said.push(conflictMessage(count, author === null ? null : nameOf(author)));
+    said.push(
+      author !== null && author === me
+        ? ownChangeMessage(count, "cell")
+        : conflictMessage(count, author === null ? null : nameOf(author)),
+    );
   if (outcome.forbidden.length > 0)
     said.push(forbiddenMessage(outcome.forbidden.length));
   if (outcome.gone.length > 0) said.push(TABLE_LABELS.rowGone);
@@ -192,9 +258,14 @@ export function useTableEditing(options: TableEditingOptions) {
   const transport = options.transport ?? tableTransport();
   const notify = options.notify ?? defaultNotify;
   const nameOf = options.nameOf ?? (() => null);
+  const me = options.me ?? null;
   const rowsRef = useRef(options.rows);
   rowsRef.current = options.rows;
   const stack = useRef(createUndoStack());
+  // The version each row had right after this page last wrote it. Undo and redo write under it,
+  // never under a later read: a colleague's change since then is a clash the server refuses, even
+  // when a re-read already shows it, and a row that is not loaded now is still found.
+  const written = useRef(new Map<string, number>());
   const gesture = useRef<BatchKind>("edit");
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   // Edits typed offline: shown, marked as not saved, sent when the browser is back or with the
@@ -238,9 +309,12 @@ export function useTableEditing(options: TableEditingOptions) {
   const sending = useRef(false);
   const sendHeldRef = useRef<() => Promise<void>>(async () => {});
 
-  /** Writes edits, shows them at once, settles on the answer, and returns what landed. */
+  /**
+   * Writes edits, shows them at once, settles on the answer, and returns what landed. `undoing`
+   * writes under the versions this page last wrote (an undo or redo), not under what is loaded.
+   */
   const perform = useCallback(
-    async (edits: readonly CellEdit[], kind: BatchKind) => {
+    async (edits: readonly CellEdit[], kind: BatchKind, undoing = false) => {
       if (edits.length === 0) return null;
       update(showEdits(rowsRef.current, edits, columnList));
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -257,10 +331,15 @@ export function useTableEditing(options: TableEditingOptions) {
         const index = new Map(rowsRef.current.map((r) => [r.id, r]));
         return writeEdits({
           edits,
-          rowOf: (id) => index.get(id),
+          rowOf: (id) => {
+            const version = undoing ? written.current.get(id) : undefined;
+            return version === undefined ? index.get(id) : { version };
+          },
           send: (rows) => patchRows(tableId, rows, transport),
         });
       });
+      for (const [id, version] of outcome.versions)
+        written.current.set(id, version);
       if (
         isTableApiError(outcome.error) &&
         outcome.error.code === "network" &&
@@ -307,6 +386,8 @@ export function useTableEditing(options: TableEditingOptions) {
         columnList,
         "edit",
         nameOf,
+        null,
+        me,
       ))
         notify(m);
     } catch (error) {
@@ -330,7 +411,10 @@ export function useTableEditing(options: TableEditingOptions) {
   }, []);
   const redo = useCallback(async () => {
     const entry = stack.current.takeRedo();
-    if (!entry) return;
+    if (!entry) {
+      (optionsRef.current.notify ?? defaultNotify)(TABLE_LABELS.nothingToRedo);
+      return;
+    }
     await reverseRef.current(entry, "redo");
   }, []);
 
@@ -349,42 +433,102 @@ export function useTableEditing(options: TableEditingOptions) {
   }> {
     if (entry.kind === "rows") {
       if (direction === "undo") {
+        // Each row goes under the version this page last wrote: a row someone changed since
+        // stays (the server refuses the whole delete and names it), and the rest go once more.
+        const versionOf = (id: string) =>
+          written.current.get(id) ??
+          rowsRef.current.find((r) => r.id === id)?.version;
+        let ids = entry.rows.map((r) => r.rowId);
+        const stayed: ConflictRow[] = [];
         try {
-          await queue.current.run(() =>
-            deleteRows(
-              tableId,
-              entry.rows.map((r) => ({ rowId: r.rowId })),
-              transport,
-            ),
-          );
+          await queue.current.run(async () => {
+            for (let tries = 0; ids.length > 0; tries++) {
+              try {
+                await deleteRows(
+                  tableId,
+                  ids.map((rowId) => {
+                    const version = versionOf(rowId);
+                    return version === undefined
+                      ? { rowId }
+                      : { rowId, version };
+                  }),
+                  transport,
+                );
+                return;
+              } catch (error) {
+                const clashed =
+                  isTableApiError(error) && error.code === "cell-changed"
+                    ? error.rows.filter((r) => r.found)
+                    : [];
+                if (tries > 0 || clashed.length === 0) throw error;
+                const out = new Set(clashed.map((r) => r.id));
+                stayed.push(...clashed);
+                ids = ids.filter((id) => !out.has(id));
+              }
+            }
+          });
         } catch (error) {
           notify(managedErrorMessage(error));
           return { kept: null, held: true, said: [], failed: true };
         }
-        const gone = new Set(entry.rows.map((r) => r.rowId));
-        update(rowsRef.current.filter((r) => !gone.has(r.id)));
-        optionsRef.current.onRowCount?.(-entry.rows.length);
-        return { kept: entry, held: false, said: [] };
+        const gone = new Set(ids);
+        for (const id of gone) written.current.delete(id);
+        if (gone.size > 0) {
+          update(rowsRef.current.filter((r) => !gone.has(r.id)));
+          optionsRef.current.onRowCount?.(-gone.size);
+        }
+        const byAuthor = new Map<string | null, number>();
+        for (const r of stayed)
+          byAuthor.set(r.updatedBy, (byAuthor.get(r.updatedBy) ?? 0) + 1);
+        const said = [...byAuthor].map(([author, count]) =>
+          author !== null && author === me
+            ? ownChangeMessage(count, "row")
+            : rowConflictMessage(
+                count,
+                author === null ? null : nameOf(author),
+              ),
+        );
+        const left = entry.rows.filter((r) => gone.has(r.rowId));
+        return {
+          kept: left.length > 0 ? { kind: "rows", rows: left } : null,
+          held: false,
+          said,
+        };
       }
-      const made = await makeRows(entry.rows.map((r) => r.cells));
+      const placed = entry.rows.map((r) =>
+        r.position
+          ? { position: r.position, after: r.after ?? null }
+          : undefined,
+      );
+      const made = await makeRows(
+        entry.rows.map((r) => r.cells),
+        placed,
+      );
       return {
         kept: made
           ? {
               kind: "rows",
-              rows: made.map((row) => ({ rowId: row.id, cells: row.cells })),
+              rows: made.map((row, i) => undoRow(row, placed[i])),
             }
           : null,
         held: false,
         said: [],
       };
     }
-    const result = await perform(reverseEdits(entry), "edit");
+    const result = await perform(reverseEdits(entry), "edit", true);
     // Offline: the typed value stays; keep the entry where it was.
     if (!result) return { kept: null, held: true, said: [], failed: true };
     return {
       kept: entryOf(result.outcome.applied),
       held: false,
-      said: outcomeMessages(result.outcome, columnList, "edit", nameOf),
+      said: outcomeMessages(
+        result.outcome,
+        columnList,
+        "edit",
+        nameOf,
+        null,
+        me,
+      ),
     };
   }
 
@@ -494,6 +638,7 @@ export function useTableEditing(options: TableEditingOptions) {
           kind,
           nameOf,
           extra,
+          me,
         );
         said.forEach((message, i) =>
           notify(
@@ -510,14 +655,24 @@ export function useTableEditing(options: TableEditingOptions) {
   /**
    * Called with the text of a paste before the grid takes it: lines that fall below the last
    * loaded row are kept to become rows. When the paste changes no loaded cell the grid hands over
-   * no batch, so the rows are made on the next tick.
+   * no batch, so the rows are made on the next tick. `shown` is the columns as the grid shows
+   * them, in its order (the paste runs over those): values no column takes are counted and said
+   * (prototype check P8), never dropped in silence.
    */
   const notePaste = useCallback(
-    (text: string) => {
+    (text: string, shown: readonly TableColumn[] = columnList) => {
+      const lost = pasteWithoutColumn(
+        text,
+        rowsRef.current,
+        shown,
+        anchor.current,
+        isEditableColumn,
+      );
+      if (lost > 0) setTimeout(() => notify(noColumnMessage(lost)), 0);
       const found = pasteOverflow(
         text,
         rowsRef.current,
-        columnList,
+        shown,
         anchor.current,
         isEditableColumn,
       );
@@ -577,9 +732,14 @@ export function useTableEditing(options: TableEditingOptions) {
     return () => window.removeEventListener("online", send);
   }, [canEdit]);
 
-  /** Creates rows from cells typed or pasted into the new-row line. */
+  /**
+   * Creates rows from cells typed or pasted into the new-row line, or made below a row. `places`
+   * (one per row, optional) gives a row its position and the loaded row it is shown right after;
+   * a row without one goes after the last row, and is shown at the end.
+   */
   async function makeRows(
     cellsList: readonly Record<string, unknown>[],
+    places: readonly (RowPlace | undefined)[] = [],
   ): Promise<readonly TableRow[] | null> {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       refuseOffline(null, (message) => notify(message));
@@ -587,15 +747,14 @@ export function useTableEditing(options: TableEditingOptions) {
     }
     try {
       // One request takes at most 500 rows; a longer paste goes in several, one after the other.
+      const asked = cellsList.map((cells, i) => {
+        const position = places[i]?.position;
+        return position ? { cells, position } : { cells };
+      });
       const { made, error } = await queue.current.run(() =>
         createInChunks(
-          cellsList,
-          (chunk) =>
-            createRows(
-              tableId,
-              chunk.map((cells) => ({ cells })),
-              transport,
-            ),
+          asked,
+          (chunk) => createRows(tableId, chunk, transport),
           MAX_ROWS_PER_REQUEST,
         ),
       );
@@ -603,6 +762,9 @@ export function useTableEditing(options: TableEditingOptions) {
       const rows: TableRow[] = made.map((row, i) => ({
         id: row.id,
         version: row.version,
+        ...((row.position ?? places[i]?.position)
+          ? { position: row.position ?? places[i]?.position }
+          : {}),
         cells: Object.fromEntries(
           Object.entries(cellsList[i] ?? {})
             .map(([key, value]) => {
@@ -612,8 +774,18 @@ export function useTableEditing(options: TableEditingOptions) {
             .filter(([, value]) => value !== null),
         ),
       }));
+      for (const row of rows) written.current.set(row.id, row.version);
       if (rows.length > 0) {
-        update([...rowsRef.current, ...rows]);
+        // A row with a place is shown right after its row; the rest at the end.
+        const next = [...rowsRef.current];
+        const tail: TableRow[] = [];
+        rows.forEach((row, i) => {
+          const after = places[i]?.after;
+          const at = after ? next.findIndex((r) => r.id === after) : -1;
+          if (at < 0) tail.push(row);
+          else next.splice(at + 1, 0, row);
+        });
+        update([...next, ...tail]);
         optionsRef.current.onRowCount?.(rows.length);
       }
       // A later chunk was refused: the rows made before it stay, are shown and can be undone.
@@ -661,10 +833,69 @@ export function useTableEditing(options: TableEditingOptions) {
     [columnList],
   );
 
+  /** Where a row made right below `source` goes; none when the server gave the rows no position. */
+  const placeBelow = (source: TableRow): RowPlace | undefined => {
+    const position = positionBelow(source, rowsRef.current);
+    return position === null ? undefined : { position, after: source.id };
+  };
+
+  /**
+   * DG-585: Shift+Enter on a row makes an empty row right below it, as one step of the person's
+   * history. Grouped, the new row takes the group's value so it stays under the same heading.
+   * Answers the new row's id (null when none was made).
+   */
+  const addRowBelow = useCallback(
+    async (rowId: string, group: string | null = null) => {
+      if (!canEdit) return null;
+      const source = rowsRef.current.find((r) => r.id === rowId);
+      if (!source) return null;
+      const column =
+        group === null ? undefined : columnList.find((c) => c.key === group);
+      const cells =
+        column && isEditableColumn(column) ? copiedCells(source, [column]) : {};
+      const place = placeBelow(source);
+      const made = await makeRows([cells], [place]);
+      const row = made?.[0];
+      if (!row) return null;
+      stack.current.record({ kind: "rows", rows: [undoRow(row, place)] });
+      return row.id;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canEdit, columnList],
+  );
+
+  /**
+   * DG-585: Duplicate in the ticked-row bar: a copy of each ticked row (its editable cells) right
+   * below it, as one step of the person's history; the toast offers Undo and the ticks clear.
+   */
+  const duplicateTicked = useCallback(
+    async () => {
+      if (!canEdit) return;
+      const sources = rowsRef.current.filter((r) => ticked.has(r.id));
+      if (sources.length === 0) return;
+      const places = sources.map(placeBelow);
+      const made = await makeRows(
+        sources.map((r) => copiedCells(r, columnList)),
+        places,
+      );
+      if (!made || made.length === 0) return;
+      stack.current.record({
+        kind: "rows",
+        rows: made.map((row, i) => undoRow(row, places[i])),
+      });
+      setRowSelection({});
+      notify(rowsDuplicated(made.length), () => void undo());
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canEdit, columnList, ticked],
+  );
+
   return {
     onCellEdit,
     onCellSelectionChange,
     notePaste,
+    addRowBelow,
+    duplicateTicked,
     unsaved,
     undo,
     redo,
@@ -693,6 +924,32 @@ export function useTableEditing(options: TableEditingOptions) {
           columnList,
           "edit",
           nameOf,
+          null,
+          me,
+        ))
+          notify(m);
+      });
+    },
+    /**
+     * DG-585 (V10): one cell of one row, as one write and one step of the person's history (a
+     * board's card moved to another lane). Never spread to the ticked rows. Null clears.
+     */
+    setCell: (rowId: string, key: string, value: unknown) => {
+      if (!canEdit) return;
+      const row = rowsRef.current.find((r) => r.id === rowId);
+      const previous = row?.cells[key] ?? null;
+      if (!row || sameCell(previous, value)) return;
+      void perform([{ rowId, key, value, previous }], "edit").then((result) => {
+        if (!result) return;
+        const entry = entryOf(result.outcome.applied);
+        if (entry) stack.current.record(entry);
+        for (const m of outcomeMessages(
+          result.outcome,
+          columnList,
+          "edit",
+          nameOf,
+          null,
+          me,
         ))
           notify(m);
       });
@@ -716,6 +973,8 @@ export function useTableEditing(options: TableEditingOptions) {
   };
 }
 
+const NO_KEYS: readonly string[] = Object.freeze([]);
+
 export interface TableGridProps {
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
@@ -738,8 +997,63 @@ export interface TableGridProps {
   readonly personName?: PersonName;
   /** A person just picked in a cell: the name is known at once, before any reload. */
   readonly onPersonPicked?: (person: TablePerson) => void;
+  /** DG-585: adds a typed word to a choice column and sets the cell; given only to someone who may change the table. */
+  readonly addChoice?: (
+    column: TableColumn,
+    word: string,
+    rowId: string,
+  ) => void;
   /** Opens a row (Space on it, or the open icon in its first cell); readers too. */
   readonly onOpenRow?: (rowId: string) => void;
+  /**
+   * DG-585 "Only for us": marks a column (or takes the mark off) from its header menu. Given only
+   * to someone who may change the table; without it the header has no menu.
+   */
+  readonly onToggleInternal?: (column: TableColumn, internal: boolean) => void;
+  /**
+   * DG-585 column card: its header menu entries for a column ("Edit column", "Add column after",
+   * "Delete"; `first` is the table's first column, which names the row). Given only to someone
+   * who may change the table.
+   */
+  readonly columnCard?: (
+    column: TableColumn,
+    first: boolean,
+  ) => ColumnMenuItem[];
+  /**
+   * DG-585: the view's sort, which the server applies to the whole table. With `onSort` the
+   * header (a click, or its menu) sets that sort, as the tools bar does, instead of sorting only
+   * the rows loaded so far; a column in `unsortable` (a formula column of a table too large to
+   * sort) cannot be sorted there, and its menu says why.
+   */
+  readonly sort?: ViewSort | null;
+  readonly onSort?: (sort: ViewSort | null) => void;
+  readonly unsortable?: readonly string[];
+  /**
+   * DG-585: a totalled column's sum or average over the whole view, from the server; a totalled
+   * column missing from it shows the loaded rows' (table-totals.ts).
+   */
+  readonly totals?: ReadonlyMap<string, TotalValue>;
+  /**
+   * DG-585 (L27): the rows being worked in, by the cells they had before: each keeps its group
+   * heading until the person leaves it (`table-row-hold.ts`).
+   */
+  readonly held?: HeldCells;
+  /**
+   * DG-585 (grips and widths): the person's own column order and widths (`table-grid-arrange.ts`).
+   * With `onOrder` a header drags (or Shift+Left/Right) to move its column; with `onWidths` its
+   * edge drags (or Alt+Left/Right) to size it. Both are the person's own look, for readers too.
+   */
+  readonly order?: readonly string[];
+  readonly widths?: ColumnWidths;
+  readonly onOrder?: (order: readonly string[]) => void;
+  readonly onWidths?: (widths: ColumnWidths) => void;
+  /**
+   * DG-585: "Show only" in a cell's context menu narrows the view to that cell's value (the
+   * person's own look); left out, the grid offers no context menu.
+   */
+  readonly onShowOnly?: (filter: ViewFilter) => void;
+  /** The person holds the most conditions (10): Show only is offered off, with the reason. */
+  readonly showOnlyFull?: boolean;
 }
 
 /**
@@ -770,6 +1084,74 @@ export function rowToOpen(
   if (canEdit && columns.find((c) => c.key === key)?.type === "check")
     return null;
   return rowId;
+}
+
+/**
+ * DG-585: the row Shift+Enter makes a new row below: a body cell of a loaded row (never the
+ * tick-box column), with the column the focus goes back to in the new row.
+ */
+export function rowToAddBelow(
+  event: {
+    readonly key: string;
+    readonly target: EventTarget | null;
+    readonly ctrlKey: boolean;
+    readonly metaKey: boolean;
+    readonly altKey: boolean;
+    readonly shiftKey: boolean;
+  },
+  rows: readonly TableRow[],
+): { readonly rowId: string; readonly columnId: string } | null {
+  if (event.key !== "Enter" || !event.shiftKey) return null;
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (!(event.target instanceof Element)) return null;
+  const cell = event.target.closest("[data-grid-row][data-grid-col]");
+  if (!cell) return null;
+  const rowId = cell.getAttribute("data-grid-row") ?? "";
+  const columnId = cell.getAttribute("data-grid-col") ?? "";
+  if (columnId === "" || columnId === "select") return null;
+  if (!rows.some((r) => r.id === rowId)) return null;
+  return { rowId, columnId };
+}
+
+/**
+ * DG-585: makes a drawn body cell the grid's active cell, as a click on it does. Focus alone
+ * leaves the grid's own selection where it was: its ring and its tab stop stay on the old cell,
+ * and a paste or an arrow key starts from there. A press on the cell (the grid selects on
+ * mousedown) moves the selection; the release ends the press so no range drag follows; then the
+ * cell takes the focus. Used after Shift+Enter makes a row and after Add makes a column.
+ */
+export function activateCell(cell: HTMLElement, scroll = false): void {
+  const press = { bubbles: true, cancelable: true, button: 0 };
+  cell.dispatchEvent(new window.MouseEvent("mousedown", press));
+  cell.ownerDocument.dispatchEvent(new window.MouseEvent("mouseup", press));
+  cell.focus({ preventScroll: !scroll });
+}
+
+/**
+ * DG-585: a cell menu's Show only entry for the cell's condition. While the person holds the most
+ * conditions (10) it is offered off, with the reason beside its words.
+ */
+export function showOnlyItem(
+  filter: ViewFilter,
+  full: boolean,
+  onShowOnly: (filter: ViewFilter) => void,
+) {
+  const words = showOnlyLabel(filter.value);
+  return {
+    id: "show-only",
+    label: full ? (
+      <>
+        {words}
+        <span className="ms-auto ps-3 text-xs text-muted-foreground">
+          {showOnlyFullWords}
+        </span>
+      </>
+    ) : (
+      words
+    ),
+    disabled: full,
+    onSelect: () => onShowOnly(filter),
+  };
 }
 
 /** The cell a picker is open on. */
@@ -822,12 +1204,14 @@ export function withGroupHeading<D extends { id?: string }>(
   def: D,
   group: string | null,
   headings: ReadonlyMap<string | null, string>,
+  held: HeldCells = NO_HELD,
 ): D {
   if (group === null || def.id !== group) return def;
   return {
     ...def,
+    // A row being worked in stays under its heading until the person leaves it (L27).
     getGroupingValue: (row: TableRow) =>
-      headings.get(groupValue(row.cells[group])) ?? "",
+      headings.get(groupValue(placeCells(row, held)[group])) ?? "",
   };
 }
 
@@ -842,11 +1226,32 @@ const ROW_HEIGHT_CLASS: Readonly<Record<number, string>> = Object.freeze({
   52: "h-13",
 });
 
+/**
+ * A group heading row is as tall as every other row: the grid scrolls by the fixed `rowHeight`
+ * and never measures a row (measuring costs the 100k-row path), so a heading of another height
+ * would shift every row below it. The heading's contents fit that height instead (DG-585 walk
+ * carry-over): the library pads its cells like body cells and draws a 24 px expander, which
+ * overflows Short (4 + 24 + 4 px) and Medium (8 + 24 + 8 px). Short drops the cells' padding and
+ * draws a 20 px expander and caption-size words; Medium pads 4 px; Tall fits as drawn, the label
+ * centred. Static strings, so Tailwind finds them.
+ */
+export const GROUP_HEADING_FIT: Readonly<Record<number, string>> =
+  Object.freeze({
+    30: "[&>td]:py-0 [&_[data-slot=data-table-row-expander]]:size-5 [&_[data-slot=data-table-group-label]]:text-caption",
+    36: "[&>td]:py-1",
+    52: "",
+  });
+
 export function rowHeightProps(height: number) {
+  const rowClass = ROW_HEIGHT_CLASS[height] ?? "h-9";
+  const headingClass = [rowClass, GROUP_HEADING_FIT[height] ?? ""]
+    .join(" ")
+    .trim();
   return {
     rowHeight: height,
     density: height <= 30 ? ("compact" as const) : ("default" as const),
-    rowClassName: (): string => ROW_HEIGHT_CLASS[height] ?? "h-9",
+    rowClassName: (row?: { getIsGrouped?: () => boolean }): string =>
+      row?.getIsGrouped?.() === true ? headingClass : rowClass,
   };
 }
 
@@ -865,7 +1270,21 @@ export function TableGrid({
   groupTotals,
   personName,
   onPersonPicked,
+  addChoice,
   onOpenRow,
+  onToggleInternal,
+  columnCard,
+  sort = null,
+  onSort,
+  unsortable = NO_KEYS,
+  totals,
+  held = NO_HELD,
+  order = NO_ORDER,
+  widths = NO_WIDTHS,
+  onOrder,
+  onWidths,
+  onShowOnly,
+  showOnlyFull = false,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -875,7 +1294,9 @@ export function TableGrid({
       group === null
         ? new Map<string | null, string>()
         : buildHeadings(
-            rows,
+            held.size === 0
+              ? rows
+              : rows.map((r) => ({ cells: placeCells(r, held) })),
             group,
             String(columns.find((c) => c.key === group)?.label ?? group),
             { none: noGroupLabel, heading: groupHeading },
@@ -885,21 +1306,53 @@ export function TableGrid({
               personName,
             ),
           ),
-    [columns, group, groupTotals, rows, personName],
+    [columns, group, groupTotals, rows, personName, held],
+  );
+  // The columns drawn, in the person's own order as the grid draws them: a paste lands only in
+  // these, and its count of values with no column follows that order.
+  const shownList = useMemo(
+    () =>
+      shownInOrder(
+        columns,
+        order,
+        hidden.filter((k) => k !== group),
+      ),
+    [columns, order, hidden, group],
   );
   const defs = useMemo(
     () =>
       gridColumns(
-        shownColumns(
-          columns,
-          hidden.filter((k) => k !== group),
-        ),
+        shownList,
         canEdit,
         unsaved,
         () => (gesture.current === "paste" ? "pasted" : "typed"),
         personName,
       ).map((def, at, all) => {
-        const shown = withGroupHeading(def, group, headings);
+        // The header menu carries only "Only for us" next to sorting: hiding, pinning and grouping
+        // stay with the tools bar, which keeps the person's look.
+        const plain = withInternalMark(
+          {
+            ...def,
+            ...columnSizeFor(def.id, columns),
+            ...(onToggleInternal || columnCard
+              ? {
+                  enableHiding: false,
+                  enablePinning: false,
+                  enableGrouping: false,
+                }
+              : {}),
+            ...(def.id !== undefined && unsortable.includes(def.id)
+              ? { enableSorting: false }
+              : {}),
+          },
+          columns,
+        );
+        const shown = withTotal(
+          withGroupHeading(plain, group, headings, held),
+          columns.find((c) => c.key === def.id),
+          def.id === undefined ? undefined : totals?.get(def.id),
+          hasMore,
+        );
         // The open icon goes into the first column after the tick boxes.
         const first = all.findIndex((d) => d.id !== "select");
         return onOpenRow && at === first
@@ -916,8 +1369,72 @@ export function TableGrid({
       gesture,
       personName,
       onOpenRow,
+      onToggleInternal,
+      columnCard,
+      unsortable,
+      totals,
+      hasMore,
+      held,
     ],
   );
+  // The line at the bottom shows when a shown column carries a total; each total cell shows its
+  // kind before its value (table-totals.ts, totalsKindCss).
+  const totalsScope = useId();
+  const totalled = totalledColumns(
+    columns,
+    hidden.filter((k) => k !== group),
+  );
+  const showTotals = totalled.length > 0;
+  const kindCss = showTotals ? totalsKindCss(totalsScope, totalled) : "";
+  const columnMenuItems = useMemo(
+    () =>
+      onToggleInternal || columnCard
+        ? (column: { id: string }) => {
+            const found = columns.find((c) => c.key === column.id);
+            if (!found) return [];
+            // A column the server cannot sort here says so where sorting would be; then the
+            // column card's entries, then "Only for us".
+            return [
+              ...(unsortable.includes(found.key)
+                ? [
+                    {
+                      id: "cannot-sort",
+                      label: TABLE_LABELS.cannotSort,
+                      disabled: true,
+                      onSelect: () => {},
+                    },
+                  ]
+                : []),
+              ...(columnCard?.(found, columns[0]?.key === found.key) ?? []),
+              ...(onToggleInternal
+                ? [internalMenuItem(found, onToggleInternal)]
+                : []),
+            ];
+          }
+        : undefined,
+    [columns, onToggleInternal, columnCard, unsortable],
+  );
+  const sorting = useMemo(
+    () => (sort ? [{ id: sort.key, desc: sort.desc }] : []),
+    [sort],
+  );
+  const sortProps = onSort
+    ? {
+        sorting,
+        manualSorting: true,
+        onSortingChange: (
+          next:
+            | readonly { id: string; desc: boolean }[]
+            | ((
+                old: { id: string; desc: boolean }[],
+              ) => readonly { id: string; desc: boolean }[]),
+        ) => {
+          const [first] =
+            typeof next === "function" ? next([...sorting]) : next;
+          onSort(first ? { key: first.id, desc: first.desc } : null);
+        },
+      }
+    : {};
 
   // The picker of a choice or person cell; only someone who may change rows ever opens it.
   const [picker, setPicker] = useState<PickerAt | null>(null);
@@ -986,8 +1503,8 @@ export function TableGrid({
       const now = picker.cell.getBoundingClientRect();
       const moved =
         !picker.cell.isConnected ||
-        Math.abs(now.top - start.top) > 0.5 ||
-        Math.abs(now.left - start.left) > 0.5;
+        Math.abs(now.top - start.top) > PICKER_CELL_MOVED_PX ||
+        Math.abs(now.left - start.left) > PICKER_CELL_MOVED_PX;
       if (!moved) return;
       box.removeEventListener("scroll", onScroll, { capture: true });
       closeRef.current(picker, {
@@ -1031,6 +1548,22 @@ export function TableGrid({
       return;
     }
     if (!canEdit) return;
+    // Shift+Enter makes an empty row right below, and the same column in it becomes the active
+    // cell: a paste or an arrow key then starts there, not on the row above.
+    const below = rowToAddBelow(event, rows);
+    if (below !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      void editing.addRowBelow(below.rowId, group).then((id) => {
+        if (id === null) return;
+        setTimeout(() => {
+          const selector = `[data-grid-row="${CSS.escape(id)}"][data-grid-col="${CSS.escape(below.columnId)}"]`;
+          const cell = wrapper.current?.querySelector<HTMLElement>(selector);
+          if (cell) activateCell(cell, true);
+        }, 0);
+      });
+      return;
+    }
     // Typing, Enter or F2 on a choice or person cell opens its picker, not the text editor.
     const seed = pickerSeed(event);
     if (seed !== null && openPicker(event.target, seed)) {
@@ -1055,7 +1588,7 @@ export function TableGrid({
   const onPasteCapture = (event: ClipboardEvent<HTMLDivElement>) => {
     if (canEdit && !event.defaultPrevented && !isTyping(event.target)) {
       gesture.current = "paste";
-      editing.notePaste(event.clipboardData.getData("text/plain"));
+      editing.notePaste(event.clipboardData.getData("text/plain"), shownList);
     }
   };
 
@@ -1069,11 +1602,17 @@ export function TableGrid({
       // Grouped, the library indents the first cell of each row to line it up under its heading;
       // with ticks that first cell is the tick column, so the box was pushed onto the name. The
       // tick cell keeps no indent (its inline padding needs the important mark).
-      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0!"
+      // The library writes its word for the line at the bottom into the first cell, the narrow
+      // tick column, where it was cut off: a cell of that line without a total keeps the word for
+      // a screen reader only (no size), and each total cell names its kind instead (kindCss).
+      // The resize grip stays inside the header's end padding (RESIZE_GRIP_CLASS).
+      data-totals-scope={totalsScope}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0! [&_[data-slot=data-table-totals]_td:not([data-column])]:text-[0px] ${RESIZE_GRIP_CLASS}`}
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}
     >
+      {kindCss ? <style>{kindCss}</style> : null}
       {canEdit && editing.ticked.size > 0 ? (
         <TickedBar editing={editing} columns={columns} />
       ) : null}
@@ -1098,12 +1637,32 @@ export function TableGrid({
         enablePagination={false}
         enableFilterUI={false}
         showFilterChips={false}
-        enableColumnMenu={false}
-        enableColumnReorder={false}
-        enableContextMenu={false}
+        {...sortProps}
+        enableColumnMenu={columnMenuItems !== undefined}
+        {...(columnMenuItems ? { columnMenuItems } : {})}
+        {...arrangeProps(columns, order, widths, canEdit, onOrder, onWidths)}
+        // A cell's context menu: "Show only" its value, readers too; off, with the reason, while
+        // the person holds the most conditions. The library adds its own Copy and Export entries;
+        // it has no option to leave them out (asked of the library; see the item's log).
+        enableContextMenu={onShowOnly !== undefined}
+        {...(onShowOnly
+          ? {
+              contextMenuItems: ({ row, column }) => {
+                if (row.getIsGrouped()) return [];
+                const col = columns.find((c) => c.key === column.id);
+                const filter = col
+                  ? filterToValue(col, row.original.cells[col.key])
+                  : null;
+                return filter
+                  ? [showOnlyItem(filter, showOnlyFull, onShowOnly)]
+                  : [];
+              },
+            }
+          : {})}
         enableFind={false}
         // Selecting cells and reading their sum is not editing: a reader gets it too.
         showStatusBar
+        showTotals={showTotals}
         onCellSelectionChange={editing.onCellSelectionChange}
         emptyMessage={TABLE_LABELS.empty}
         {...(canEdit
@@ -1123,6 +1682,7 @@ export function TableGrid({
           rows={rows}
           editing={editing}
           onDone={closePicker}
+          addChoice={addChoice}
         />
       ) : null}
     </div>
@@ -1136,8 +1696,14 @@ function PickerFor({
   rows,
   editing,
   onDone,
+  addChoice,
 }: {
   readonly at: PickerAt;
+  readonly addChoice?: (
+    column: TableColumn,
+    word: string,
+    rowId: string,
+  ) => void;
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
   readonly editing: ReturnType<typeof useTableEditing>;
@@ -1155,11 +1721,20 @@ function PickerFor({
       anchor={at.cell}
       search={column.type === "person" ? editing.searchPeople : undefined}
       onDone={(outcome) => onDone(at, outcome)}
+      onAddChoice={
+        // Only a column with its own options list: a column naming a shared list is changed there.
+        addChoice && column.type !== "person" && column.options !== undefined
+          ? (word) => addChoice(column, word, at.rowId)
+          : undefined
+      }
     />
   );
 }
 
-/** The bar over ticked rows: how many, one change for all of them, and clearing the ticks. */
+/**
+ * The bar over ticked rows: how many, one change for all of them, a copy of each right below it,
+ * and clearing the ticks.
+ */
 export function TickedBar({
   editing,
   columns,
@@ -1208,6 +1783,13 @@ export function TickedBar({
         disabled={key === ""}
       >
         {TABLE_LABELS.setForTicked}
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => void editing.duplicateTicked()}
+      >
+        {TABLE_LABELS.duplicateTicked}
       </Button>
       <Button size="sm" variant="secondary" onClick={editing.clearTicks}>
         {TABLE_LABELS.clearTicks}

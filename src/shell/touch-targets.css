@@ -10,7 +10,10 @@
    - the story reader's bottom line: Flow, the current stop's dot and the pad (Back, Up, Down,
      Next and the link). Up and Down stand side by side instead of stacked: two stacked 44 px
      controls would not fit the 56 px line;
-   - a Web document heading's Copy link to section.
+   - a Web document heading's Copy link to section;
+   - a table's restore offers (DG-585): the Restore table window's tabs (A moment, Deleted
+     rows), a deleted row's restore and, in the opened row's changes, the row's and each cell's
+     restore. Their 32 px icons and the tabs' height are kept on a mouse.
 
    The stop dot keeps its 20 px look: a transparent ring around it takes the finger. Only the
    current stop shows below 720 px (the rail's `max-[720px]:hidden` is `width < 720px`), so the
@@ -30,7 +33,11 @@
   [data-board-action="play"],
   [data-slot="reader-line"] [data-explore="flow"],
   [data-slot="story-pad"] [data-pad],
-  [data-web-heading-anchor] {
+  [data-web-heading-anchor],
+  [data-slot="table-restore"] [data-slot="tabs-trigger"],
+  [data-slot="table-restore-deleted"],
+  [data-slot="table-restore-row"],
+  [data-slot="table-restore-cell"] {
     min-width: 44px;
     min-height: 44px;
   }

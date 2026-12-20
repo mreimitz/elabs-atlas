@@ -99,6 +99,7 @@ import {
 } from "./catalog-documents.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
 import { curatedRootSlot } from "./area-slots.mjs";
+import { renamesFit } from "./table-define.mjs";
 import { requireYamlBounds } from "./safe-yaml.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { applyProfileSave, planProfileSave } from "./profile-save.mjs";
@@ -1327,6 +1328,18 @@ export function createContentServices(config) {
         retiredIds,
         options.returnedByBase === true ? (baseText ?? null) : null,
       );
+      // DG-585: a table save renaming choice options (`renameOptions`) carries them into the
+      // rows in its own transaction (execute). Refused before anything is written on any
+      // other kind, on a restore, without the row store's hook (unit wiring), and when a
+      // rename does not fit the head or the saved text (renamesFit, the define engine's rules).
+      if (input.renameOptions !== undefined)
+        if (
+          assetKind(h.d.kind)?.format !== "table" ||
+          options.restoreId ||
+          typeof config.renameTableOptions !== "function" ||
+          renamesFit(h.r.yaml, input.yaml, input.renameOptions) !== null
+        )
+          throw new StoreError("invalid-input");
       return {
         profile,
         h: { d: h.d, r: h.r },
@@ -1615,6 +1628,15 @@ export function createContentServices(config) {
     const out = await executeCommand(tx, args);
     const p = prepared.get(args.prepared),
       documentId = p.type === "create" ? out.value?.id : p.documentId;
+    // DG-585: a choice rename's rows, in this transaction, after the new head is written: the
+    // definition and the rows commit together or not at all (prepareSave checked the renames).
+    if (p.type === "save" && p.input.renameOptions?.length)
+      await config.renameTableOptions(tx, {
+        actor: args.actor,
+        documentId,
+        yaml: p.input.yaml,
+        renames: p.input.renameOptions,
+      });
     if (ownedSaves.has(out)) {
       const published =
         typeof config.publishSavedOwned === "function" &&

@@ -7,6 +7,13 @@
  */
 import { CONDITION_WORDS, ROW_HEIGHT_CHOICES } from "./labels";
 import type { ApiCondition, TableColumn, TableViewTab } from "./table-client";
+import {
+  personOrder,
+  sanitizeOrder,
+  sanitizeWidths,
+  widthOverrides,
+  type ColumnWidths,
+} from "./table-grid-arrange";
 
 export type ViewOp = keyof typeof CONDITION_WORDS;
 
@@ -25,6 +32,13 @@ export interface ViewState {
   readonly group: string | null;
   readonly hidden: readonly string[];
   readonly rowHeight: number;
+  /**
+   * DG-585 (grips and widths): the person's own column order (every key, when it differs from the
+   * authored order) and column widths (only those that differ from the column's start). Absent
+   * when there are none, so a look without them reads as before. Never saved for everyone.
+   */
+  readonly order?: readonly string[];
+  readonly widths?: ColumnWidths;
 }
 
 export const DEFAULT_ROW_HEIGHT = 36;
@@ -55,8 +69,9 @@ export function opsFor(column: TableColumn): readonly ViewOp[] {
     case "choice":
       return ["is", "isNot", "empty"];
     case "person":
-      // Until the people picker lands (people search), a person is only asked for as empty or not.
-      return ["empty", "notEmpty"];
+      // "is" and "is not" take a person picked from the people list (table-filter-person.tsx),
+      // whose value is the person id; a typed name never reaches the server.
+      return ["is", "isNot", "empty", "notEmpty"];
     case "number":
       return ["above", "below", "empty"];
     case "date":
@@ -145,7 +160,28 @@ export function sanitize(
   )
     ? (input?.rowHeight as number)
     : DEFAULT_ROW_HEIGHT;
-  return { filters, sort, group, hidden, rowHeight };
+  return withArrangement(
+    { filters, sort, group, hidden, rowHeight },
+    sanitizeOrder(input?.order, columns),
+    sanitizeWidths(input?.widths, columns),
+  );
+}
+
+/** The state with this order and these widths; an empty one is left out (as a saved view has none). */
+function withArrangement(
+  state: ViewState,
+  order: readonly string[],
+  widths: ColumnWidths,
+): ViewState {
+  return {
+    filters: state.filters,
+    sort: state.sort,
+    group: state.group,
+    hidden: state.hidden,
+    rowHeight: state.rowHeight,
+    ...(order.length > 0 ? { order } : {}),
+    ...(Object.keys(widths).length > 0 ? { widths } : {}),
+  };
 }
 
 /** The columns worth grouping by: a choice, person or connection column (a yes/no column is not). */
@@ -153,6 +189,27 @@ export const groupableColumns = (columns: readonly TableColumn[]) =>
   columns.filter((c) => ["choice", "person", "link"].includes(c.type));
 
 /** A new condition for a column: its first condition, and a value to start from. */
+/** The columns a board can lay its lanes out by (V4, V11): choice and person columns. */
+export const boardColumns = (columns: readonly TableColumn[]) =>
+  columns.filter((c) => c.type === "choice" || c.type === "person");
+
+/**
+ * V5: the column a new board groups by: the look's group when a board can use it, else the first
+ * choice column, else the first person column; null when the table has neither.
+ */
+export function boardGroupFor(
+  group: string | null,
+  columns: readonly TableColumn[],
+): string | null {
+  const usable = boardColumns(columns);
+  if (group !== null && usable.some((c) => c.key === group)) return group;
+  return (
+    usable.find((c) => c.type === "choice")?.key ??
+    usable.find((c) => c.type === "person")?.key ??
+    null
+  );
+}
+
 export function newFilter(column: TableColumn): ViewFilter {
   const op = opsFor(column)[0] ?? "is";
   const value =
@@ -164,9 +221,49 @@ export function newFilter(column: TableColumn): ViewFilter {
   return { key: column.key, op, value };
 }
 
+/** A person id as a person cell stores it (any case; the server keeps it lower case). */
+export const isPersonId = (text: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text);
+
 /** A condition with nothing to compare to is kept in the popover but never sent. */
 export const isCompleteFilter = (f: ViewFilter): boolean =>
   f.op === "empty" || f.op === "notEmpty" || f.value !== "";
+
+/**
+ * DG-585 (Views slice, V1 and V2): what "Save for everyone" writes into the view, in the table
+ * text's words (docs/table-format.md, Views): the complete conditions, the sort, the group and the
+ * hidden columns. Row height is the person's own and never saved. An empty part is null, which
+ * takes the key off the view (`setView`).
+ */
+export interface SavedViewFields {
+  readonly filters: readonly {
+    readonly key: string;
+    readonly op: ViewOp;
+    readonly value?: string;
+  }[];
+  readonly sort: ViewSort | null;
+  readonly group: string | null;
+  readonly hidden: readonly string[];
+}
+
+export function viewFields(state: ViewState): SavedViewFields {
+  return {
+    filters: state.filters
+      .filter(isCompleteFilter)
+      .map((f) =>
+        f.op === "empty" || f.op === "notEmpty"
+          ? { key: f.key, op: f.op }
+          : { key: f.key, op: f.op, value: f.value },
+      ),
+    sort: state.sort ? { key: state.sort.key, desc: state.sort.desc } : null,
+    group: state.group,
+    hidden: [...state.hidden],
+  };
+}
+
+/** Whether the look differs from the saved view in what a save would write (never row height). */
+export const shapeDiffers = (current: ViewState, saved: ViewState): boolean =>
+  JSON.stringify(viewFields(current)) !== JSON.stringify(viewFields(saved));
 
 /** A date the server can read: yyyy-mm-dd naming a real day. */
 export function isValidDate(text: string): boolean {
@@ -200,6 +297,10 @@ export function toApiFilter(
       out.push({ key: f.key, op, value: f.value });
     } else if (column.type === "check") {
       out.push({ key: f.key, op, value: f.value === "true" });
+    } else if (column.type === "person") {
+      // Only a picked person is sent: anything else would make the server refuse the table.
+      if (!isPersonId(f.value)) continue;
+      out.push({ key: f.key, op, value: f.value.toLowerCase() });
     } else out.push({ key: f.key, op, value: f.value });
   }
   return out;
@@ -237,11 +338,16 @@ export function requestKey(
 const labelOf = (columns: readonly TableColumn[], key: string) =>
   columns.find((c) => c.key === key)?.label ?? null;
 
-/** "Status is Open"; "Days is above 3"; "Owner is empty"; "Status is …" while the value is not typed. */
+/**
+ * "Status is Open"; "Days is above 3"; "Owner is empty"; "Status is …" while the value is not typed.
+ * A person condition names the person by `nameOf` (never an email, never the id), or
+ * `words.unknownPerson` for an id the page knows no name for.
+ */
 export function filterChipText(
   filter: ViewFilter,
   columns: readonly TableColumn[],
-  words: { yes: string; no: string },
+  words: { yes: string; no: string; unknownPerson?: string },
+  nameOf: (id: string) => string | null = () => null,
 ): string | null {
   const column = columns.find((c) => c.key === filter.key);
   if (!column) return null;
@@ -255,7 +361,9 @@ export function filterChipText(
         ? filter.value === "true"
           ? words.yes
           : words.no
-        : filter.value;
+        : column.type === "person"
+          ? (nameOf(filter.value) ?? words.unknownPerson ?? "…")
+          : filter.value;
   return `${column.label} ${op} ${value}`;
 }
 
@@ -275,12 +383,22 @@ export type ViewAction =
       column?: TableColumn;
     }
   | { type: "removeFilter"; index: number }
+  /**
+   * DG-585: "Show only" from a cell: its condition replaces one on the same column, as in the
+   * prototype, else it is added; a full list stays as it is.
+   */
+  | { type: "showOnly"; filter: ViewFilter }
   | { type: "cycleSort"; key: string }
   | { type: "turnSort" }
   | { type: "clearSort" }
+  /** DG-585: the header (a click or its menu) sets the sort as the tools bar does. */
+  | { type: "setSort"; sort: ViewSort | null }
   | { type: "setGroup"; key: string | null }
   | { type: "setHidden"; key: string; hidden: boolean }
   | { type: "setRowHeight"; height: number }
+  /** DG-585: the grid moved a column (the order it draws now) or sized columns (by key). */
+  | { type: "setOrder"; order: readonly string[] }
+  | { type: "setWidths"; widths: Readonly<Record<string, unknown>> }
   | { type: "reset"; to: ViewState };
 
 /** Sort cycle of the prototype: not sorted, then up, then down, then not sorted. */
@@ -313,6 +431,15 @@ export function reduceView(
         ),
       };
     }
+    case "showOnly": {
+      const rest = state.filters.filter((f) => f.key !== action.filter.key);
+      if (rest.length >= MAX_CONDITIONS) return state;
+      const filter = {
+        ...action.filter,
+        value: action.filter.value.slice(0, MAX_VALUE_LENGTH),
+      };
+      return { ...state, filters: [...rest, filter] };
+    }
     case "removeFilter":
       return {
         ...state,
@@ -335,6 +462,8 @@ export function reduceView(
         : state;
     case "clearSort":
       return { ...state, sort: null };
+    case "setSort":
+      return { ...state, sort: action.sort };
     case "setGroup":
       return { ...state, group: action.key };
     case "setHidden": {
@@ -348,6 +477,18 @@ export function reduceView(
       return ROW_HEIGHT_CHOICES.some((c) => c.height === action.height)
         ? { ...state, rowHeight: action.height }
         : state;
+    case "setOrder":
+      return withArrangement(
+        state,
+        personOrder(action.order, columns, state.order ?? []),
+        state.widths ?? {},
+      );
+    case "setWidths":
+      return withArrangement(
+        state,
+        state.order ?? [],
+        widthOverrides(action.widths, columns),
+      );
     case "reset":
       return action.to;
   }
@@ -655,6 +796,22 @@ export function arrangeRows<
     }
     return appeared.get(v) ?? 0;
   };
+  const within = compareWithin(state, columns);
+  // Array.prototype.sort is stable: rows the order does not tell apart keep the server's order.
+  return [...rows].sort((a, b) => groupRank(a) - groupRank(b) || within(a, b));
+}
+
+/**
+ * The person's sort as the order of two rows (0 without a sort): empty values go last, a choice
+ * sorts by the order of its options.
+ */
+export function compareWithin(
+  state: ViewState,
+  columns: readonly TableColumn[],
+): (
+  a: { readonly cells: Readonly<Record<string, unknown>> },
+  b: { readonly cells: Readonly<Record<string, unknown>> },
+) => number {
   const sort = state.sort;
   const sortColumn = sort ? columns.find((c) => c.key === sort.key) : undefined;
   const rank = (v: unknown): number | string | null => {
@@ -665,7 +822,7 @@ export function arrangeRows<
     if (typeof v === "boolean") return v ? 1 : 0;
     return String(v).toLowerCase();
   };
-  const within = (a: R, b: R): number => {
+  return (a, b) => {
     if (!sort || !sortColumn) return 0;
     const x = rank(a.cells[sort.key]);
     const y = rank(b.cells[sort.key]);
@@ -673,6 +830,4 @@ export function arrangeRows<
     const order = x < y ? -1 : x > y ? 1 : 0;
     return sort.desc ? -order : order;
   };
-  // Array.prototype.sort is stable: rows the order does not tell apart keep the server's order.
-  return [...rows].sort((a, b) => groupRank(a) - groupRank(b) || within(a, b));
 }

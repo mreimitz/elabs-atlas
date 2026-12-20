@@ -1,6 +1,7 @@
 /**
- * DG-585: the footer under the grid: the row count, and the saving indicator that says "Saving"
- * then "Saved" around real writes, and what is wrong with a later page (the rows read stay).
+ * DG-585: the footer under the grid: the row count, what rows the totals line covers, the saving
+ * indicator that says "Saving" then "Saved" around real writes, and what is wrong with a later
+ * page (the rows read stay).
  */
 import { CircleCheck } from "lucide-react";
 import { Button } from "@elabs-ai/components-ui";
@@ -35,6 +36,8 @@ export interface TableFooterProps {
   /** A later page could not be read: the rows already read stay, and this offers a retry. */
   readonly moreFailed?: boolean;
   readonly onRetryMore?: () => void;
+  /** DG-585: what rows the line at the bottom of the grid totals (table-totals.ts); null: none. */
+  readonly totalsNote?: string | null;
 }
 
 export function TableFooter({
@@ -44,6 +47,7 @@ export function TableFooter({
   hasMore = false,
   moreFailed = false,
   onRetryMore,
+  totalsNote = null,
 }: TableFooterProps) {
   return (
     <footer
@@ -53,6 +57,9 @@ export function TableFooter({
       <span data-slot="table-row-count">
         {rowCountLabel(loaded, total, hasMore)}
       </span>
+      {totalsNote ? (
+        <span data-slot="table-totals-note">{totalsNote}</span>
+      ) : null}
       {moreFailed ? (
         <span
           data-slot="table-more-failed"

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table editor"
 description: "The page where people work in a table: edit in place like a spreadsheet, views, filter, sort, group, board, the opened row, undo of one's own changes, phone layout, all in the Atlas theme on the elabs grid."
 tags: ["roadmap", "DG-585"]
-timestamp: "2026-12-20T13:30:00Z"
+timestamp: "2026-12-20T16:00:00Z"
 status: "active"
 depends_on: ["DG-584", "DG-583"]
 mcp: "in-item"
@@ -21,7 +21,7 @@ The editor decides whether people leave Excel for Atlas. Five simulated testers 
 
 ## Milestones
 
-- [ ] The elabs grid (`@elabs-ai/components-data` `DataGrid`) gains the options of decision 10 through the brand-ui workflow (`/update-brand-ui`): fill handle, tick boxes per row, drag grip for rows and columns, resize without covering narrow headers, and no render loop when `data` changes identity (both found in the prototype)
+- [ ] The grid on the elabs `DataGrid` (`@elabs-ai/components-data` 6.1.0) has the options of decision 10: tick boxes per row; a drag grip for columns, and for rows in a plain list (not sorted, not grouped) of up to 80 rows; resize without covering narrow headers, each width kept per person until "Save for everyone"; no render loop when `data` changes identity. Keyboard fill down and paste stand in for the drag fill handle, which waits for the grid library and is not built here (lead decision 2026-12-20; the follow-up is named in the log)
 - [ ] Table page at `/tables/{id}`: title, views as tabs, the tools bar (find, filter, sort, group, columns, colour, density) with state shown in the buttons, the grid, totals at the bottom, row count
 - [ ] Cell editing by type, keyboard model and paste of the specification below, writing through the rows API of DG-584 with `version`
 - [ ] Views: grid and board; filter, sort and group are the person's own until "Save for everyone"; a row being worked in stays in place until the person leaves it, then the bar says where it went
@@ -33,7 +33,7 @@ The editor decides whether people leave Excel for Atlas. Five simulated testers 
 - [ ] The column menu item "Only for us" (marks `internal`, owner decision 29) with its eye icon in the header
 - [ ] MCP `table` verb `define` with operations (add, set, remove and hide column; add, set and remove view), as the chart tool's operations; colour rules (`setColours`) moved to DG-586 (lead call LC-T3)
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill adds a board view grouped by Status, adds a column, marks it "Only for us", and saves a filtered view for everyone, recorded in the item's log
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (a board view grouped by Status, a new column marked "Only for us", a filtered view saved for everyone) needs a live hosted server and moved to pilot acceptance, DG-456 (lead decision 2026-12-20)
 ## Scope
 
 In: the table page for tables in folders and in workbooks; the table as shown in a document when opened. Out: links and their cards (DG-586), workbooks strip and map (DG-587), presence and others' changes (DG-589), publish dialog (DG-588), forms view (DG-590), download window (DG-591).
@@ -64,7 +64,7 @@ What a person does in this item: Views (add, rename, delete, save for everyone),
 | In the UI | Over MCP |
 | --- | --- |
 | Add, rename, delete a view; board view | `table define` operations `addView`, `setView`, `removeView` (`kind: grid | board`) |
-| Filter, sort, group, hide for oneself | `table read` and `query` take `filter`, `sort`, `group`, `hidden` for the call; the person's own look stays kept in their browser (owner answer "just them, until shared"), so no personal view is stored over MCP |
+| Filter, sort, group, hide for oneself | `table read` takes `filter`, `sort`, `group`, `hidden` for the call, and `query` takes `view`, `filter` and `groupBy` (a count or a sum has no order and no columns to hide, lead decision 2026-12-20); the person's own look stays kept in their browser (owner answer "just them, until shared"), so no personal view is stored over MCP |
 | Save a view for everyone | `table define setView {forEveryone: true}` |
 | Add, edit, delete, hide a column | `table define` `addColumn`, `setColumn`, `removeColumn`, `hideColumn`; a type change with `dryRun` answers what stops working, as the card lists it |
 | "Only for us" | `table define setColumn {internal: true}` |
@@ -78,15 +78,15 @@ Skill: Extends `references/tables.md` with views and columns, and the `define` o
 The prototype's editor checks pass against the hosted build, adapted to its selectors. Only the steps that belong to the editor count here; steps that need links, workbooks, publishing, forms or tables in other assets moved to those items' acceptance (owner decision 2026-12-19, see the log):
 
 - `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs`: 21 of 23 steps, all except "connections follow an edit" (DG-593) and "form adds a row" (DG-590).
-- `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs`: the 5 editor steps "P7 a cell with a line break stays one cell", "P8 values without a column are counted", "P9 values with two readings are marked, not guessed", "40 rows: heads and add line stay" and "round 2: escape from the column menu keeps the place". "P4 circle is refused and named" moved to DG-586; the other 14 steps need publishing and moved to DG-588.
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs`: the 5 editor steps "P7 a cell with a line break stays one cell", "P8 values without a column are counted", "P9 values with two readings are marked, not guessed" (closed by decision 2026-12-20: "1.234" is read as a number, as built; see the log), "40 rows: heads and add line stay" and "round 2: escape from the column menu keeps the place". "P4 circle is refused and named" moved to DG-586; the other 14 steps need publishing and moved to DG-588.
 - `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs`: the 6 editor steps "number to text warns first", "editing a second column does not take over the first form", "tick three rows, change one: all change; also from the bar", "keyboard: fill down, clear and paste one value in choice columns", "typed new row survives clicking away; undo works from the new line" and "corner square goes when its row is filtered away". The link steps belong to DG-586, "undo in another table says where" to DG-587, the publishing steps to DG-588, the form step to DG-590, "a renamed choice carries through: sums, views, chart" and "drag a table onto the document in the tree" to DG-593.
-- `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs`: the 12 table steps 1–11 and 15 ("colleague: no checks, no grips, no fill handle"). The two fill-handle steps pass once the elabs grid ships its fill handle (see the first milestone); until then fill down by keyboard and paste is checked by the `breakit.mjs` step above.
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs`: the 12 table steps 1–11 and 15 ("colleague: no checks, no grips, no fill handle"). The two fill-handle steps wait for the grid library's fill handle and are not part of this item (lead decision 2026-12-20, the first milestone); fill down by keyboard and paste is checked by the `breakit.mjs` step above.
 
 Plus:
 
 - A reader through a single-asset grant sees no editing affordance and every write attempt is refused by the server.
 - Light, dark and a second brand theme are captured and checked against the theme (no hard-coded colour, as the RS-44 rule requires).
-- At 100,000 rows the grid scrolls at 60 frames a second on the reference machine with rows fetched in pages.
+- At 100,000 rows the grid scrolls at 60 frames a second on the reference machine with rows fetched in pages: needs the owner's reference machine and moved to pilot acceptance, DG-456 (lead decision 2026-12-20).
 - A column removed in one save and added again in a later save gets a new key, never the removed column's key, so cells kept for the removed column never reappear under it (left open by DG-584, see its log).
 
 ## MCP slice

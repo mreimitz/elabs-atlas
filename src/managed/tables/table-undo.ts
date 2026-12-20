@@ -2,10 +2,11 @@
  * DG-585: undo and redo of the person's own changes in this table, in this page.
  *
  * An entry is one gesture (a typed value, a paste, a fill, a clear, a change across ticked rows),
- * so one Ctrl+Z reverses all of it. Undoing writes the old values back under the rows' current
- * versions like any other write, so a cell someone else changed since is refused by the server
- * (409 `cell-changed`), stays theirs, and drops out of the entry: the stack never reaches into
- * what other people wrote. Only the cells that really landed are kept for redo.
+ * so one Ctrl+Z reverses all of it. Undoing writes the old values back under the version this page
+ * last wrote for each row (never a later read's), so a cell someone else changed since is refused
+ * by the server (409 `cell-changed`), stays theirs, and drops out of the entry: the stack never
+ * reaches into what other people wrote. Rows the gesture made are deleted under that version too,
+ * so a row someone changed since stays. Only what really landed is kept for redo.
  */
 import type { CellEdit } from "./table-writes";
 
@@ -19,12 +20,17 @@ export interface UndoCell {
 
 export type UndoEntry =
   | { readonly kind: "cells"; readonly cells: readonly UndoCell[] }
-  /** Rows made by typing in the new-row line; undoing deletes them. */
+  /**
+   * Rows made by typing in the new-row line, a paste, Shift+Enter or Duplicate; undoing deletes
+   * them. A row made below another keeps that place (`position`, beside `after`) when redone.
+   */
   | {
       readonly kind: "rows";
       readonly rows: readonly {
         readonly rowId: string;
         readonly cells: Readonly<Record<string, unknown>>;
+        readonly position?: string;
+        readonly after?: string;
       }[];
     }
   /** One gesture that did both: parts in the order they happened (cells, then the rows made). */

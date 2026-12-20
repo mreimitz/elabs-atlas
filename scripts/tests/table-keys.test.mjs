@@ -9,6 +9,7 @@ import {
   addedColumnKeys,
   columnKeys,
   reusedKeyProblems,
+  staleColumnProblems,
 } from "../../server/managed/table-keys.mjs";
 
 const table = (...keys) =>
@@ -52,4 +53,59 @@ test("a key only named in an earlier text (a label, a formula) is not a removed 
     'table: 1\ntitle: b\none: t\ncolumns:\n  - { key: a, label: b, type: text }\n  - { key: f, label: F, type: formula, formula: "{b}" }\nviews:\n  - { id: all, name: All, kind: grid }\n';
   assert.deepEqual(reusedKeyProblems(table("a", "b"), ["b"], [earlier]), []);
   assert.deepEqual(reusedKeyProblems(table("a", "b"), [], [table("b")]), []);
+});
+
+const typed = (...columns) =>
+  `table: 1\ntitle: T\none: t\ncolumns:\n${columns
+    .map(
+      ([name, type]) =>
+        `  - { key: ${name}, label: ${name.toUpperCase()}, type: ${type} }`,
+    )
+    .join("\n")}\nviews:\n  - { id: all, name: All, kind: grid }\n`;
+
+test("approval over a head that removed a column the suggestion still carries is refused, in words", () => {
+  const base = typed(["a", "text"], ["b", "number"]);
+  const head = typed(["a", "text"]);
+  const problems = staleColumnProblems(base, head, base);
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].code, "column-removed-since");
+  assert.equal(problems[0].path, "columns[1].key");
+  assert.match(
+    problems[0].message,
+    /removed from the table after this suggestion/,
+  );
+});
+
+test("approval over a head that retyped a column the suggestion keeps in its old type is refused", () => {
+  const base = typed(["a", "number"]);
+  const head = typed(["a", "text"]);
+  const problems = staleColumnProblems(base, head, base);
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].code, "column-retyped-since");
+  assert.match(problems[0].message, /from number to text/);
+  assert.deepEqual(staleColumnProblems(base, head, head), []);
+});
+
+test("an unchanged head, or no base (none, or its publication gone), refuses nothing", () => {
+  const base = typed(["a", "text"]);
+  assert.deepEqual(staleColumnProblems(base, base, typed(["a", "number"])), []);
+  assert.deepEqual(staleColumnProblems(null, base, base), []);
+  assert.deepEqual(
+    staleColumnProblems(null, typed(["a", "text"], ["c", "text"]), base),
+    [],
+  );
+});
+
+test("approval over a head that added a column the suggestion lacks is refused, in words; a suggestion that carries it is not", () => {
+  const base = typed(["a", "text"]);
+  const head = typed(["a", "text"], ["c", "number"]);
+  const problems = staleColumnProblems(base, head, base);
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].code, "column-added-since");
+  assert.equal(problems[0].path, "columns");
+  assert.match(
+    problems[0].message,
+    /The column c \(number\) was added to the table after this suggestion/,
+  );
+  assert.deepEqual(staleColumnProblems(base, head, head), []);
 });

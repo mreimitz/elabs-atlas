@@ -16,9 +16,14 @@
  * empties it.
  *
  * - Choice: its own listbox, the column's options that hold the typed text (any case), in the
- *   column's order, at most 60. A word with no match and Enter keeps the word as typed; the cell
- *   is then marked. No "Add" here: a new choice changes the column, which waits for the column
- *   operations.
+ *   column's order, at most 60. "Add" (a plus and `Add <word>`) ends the list when the grid gave
+ *   the picker `onAddChoice` (only someone who may change the table's definition), the typed word
+ *   is not empty and is no option, compared without case. Taking it (click, or arrows and Enter)
+ *   calls `onAddChoice(word)`, which adds the option at the end of the column and sets the cell,
+ *   and closes the picker like a pick. Typed text highlights the first entry, so Enter on a word
+ *   with no match takes "Add" (it is then the only entry); with matches it takes the first
+ *   match, and "Add" takes an arrow or a click. Without `onAddChoice` a word with no match and
+ *   Enter keeps the word as typed; the cell is then marked.
  * - Person: the one people picker (`../people-picker.tsx`, owner request 2026-11-30), fed by this
  *   table's person search: from 2 letters, one search after a 250 ms pause; each new letter cancels
  *   the search before it, so a late answer never replaces a newer list. Each match is the name with
@@ -32,7 +37,7 @@ import {
   PopoverContent,
   cn,
 } from "@elabs-ai/components-ui";
-import { Check } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -44,7 +49,12 @@ import {
 } from "react";
 import { isAbort } from "../client";
 import { PeoplePicker, type PeoplePickerOption } from "../people-picker";
-import { TABLE_LABELS, choiceCountLabel, peopleCountLabel } from "./labels";
+import {
+  CHOICE_ADD_LABELS,
+  TABLE_LABELS,
+  choiceCountLabel,
+  peopleCountLabel,
+} from "./labels";
 import {
   isTableApiError,
   type TableColumn,
@@ -66,6 +76,7 @@ export const SEARCH_MAX_LETTERS = 100;
 export type PickerEntry =
   | { readonly kind: "clear" }
   | { readonly kind: "choice"; readonly value: string }
+  | { readonly kind: "add"; readonly word: string }
   | { readonly kind: "person"; readonly person: TablePerson };
 
 /** The choices that hold `text` (any case), in the column's order, at most 60. */
@@ -93,12 +104,16 @@ export function isCurrent(entry: PickerEntry, value: unknown): boolean {
   return false;
 }
 
-/** The list: the matches, then "Clear" last when the cell holds a value and nothing is typed. */
+/**
+ * The list: the matches, then "Add" when `canAdd` and the typed word is no option (any case), then
+ * "Clear" last when the cell holds a value and nothing is typed.
+ */
 export function pickerEntries(
   column: TableColumn,
   text: string,
   value: unknown,
   people: readonly TablePerson[] = [],
+  canAdd = false,
 ): PickerEntry[] {
   const clear: PickerEntry[] =
     hasValue(value) && text.trim() === "" ? [{ kind: "clear" }] : [];
@@ -109,10 +124,20 @@ export function pickerEntries(
         .map((person): PickerEntry => ({ kind: "person", person })),
       ...clear,
     ];
+  const word = text.trim();
+  const options = column.options ?? [];
+  const add: PickerEntry[] =
+    canAdd &&
+    word !== "" &&
+    !options.some((option) => option.toLowerCase() === word.toLowerCase())
+      ? [{ kind: "add", word }]
+      : [];
   return [
-    ...matchingChoices(column.options ?? [], text).map(
-      (option): PickerEntry => ({ kind: "choice", value: option }),
-    ),
+    ...matchingChoices(options, text).map((option): PickerEntry => ({
+      kind: "choice",
+      value: option,
+    })),
+    ...add,
     ...clear,
   ];
 }
@@ -128,7 +153,9 @@ export function pickerStatus(
   entries: readonly PickerEntry[],
   phase: SearchPhase,
 ): string {
-  const matches = entries.filter((entry) => entry.kind !== "clear").length;
+  const matches = entries.filter(
+    (entry) => entry.kind !== "clear" && entry.kind !== "add",
+  ).length;
   if (column.type !== "person") {
     if (matches > 0) return choiceCountLabel(matches);
     return text.trim() === "" ? "" : TABLE_LABELS.noMatch;
@@ -174,6 +201,11 @@ export interface TableCellPickerProps {
     signal: AbortSignal,
   ) => Promise<readonly TablePerson[]>;
   readonly onDone: (outcome: PickerOutcome) => void;
+  /**
+   * Choice columns: adds a word that is no option to the column and sets the cell to it. Given
+   * only to someone who may change the table's definition; without it there is no "Add".
+   */
+  readonly onAddChoice?: (word: string) => void;
 }
 
 interface SearchState {
@@ -200,6 +232,7 @@ export function TableCellPicker({
   anchor,
   search,
   onDone,
+  onAddChoice,
 }: TableCellPickerProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const finished = useRef(false);
@@ -261,6 +294,7 @@ export function TableCellPicker({
             seed={seed}
             inputRef={inputRef}
             end={end}
+            onAddChoice={onAddChoice}
           />
         )}
       </PopoverContent>
@@ -275,12 +309,14 @@ function ChoiceBody({
   seed,
   inputRef,
   end,
+  onAddChoice,
 }: {
   readonly column: TableColumn;
   readonly value: unknown;
   readonly seed: string;
   readonly inputRef: RefObject<HTMLInputElement | null>;
   readonly end: Finish;
+  readonly onAddChoice?: (word: string) => void;
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -293,7 +329,13 @@ function ChoiceBody({
   const [at, setAt] = useState(() => firstFor(seed));
   const listRef = useRef<HTMLUListElement>(null);
   const query = text.trim();
-  const entries = pickerEntries(column, text, value);
+  const entries = pickerEntries(
+    column,
+    text,
+    value,
+    [],
+    onAddChoice !== undefined,
+  );
   const active =
     at >= 0 && entries.length > 0 ? Math.min(at, entries.length - 1) : -1;
   const open = entries.length > 0;
@@ -312,7 +354,10 @@ function ChoiceBody({
     const entry = index >= 0 ? entries[index] : undefined;
     if (entry?.kind === "clear") end.pick(null, move);
     else if (entry?.kind === "choice") end.pick(entry.value, move);
-    else if (query === "") end.leave(move);
+    else if (entry?.kind === "add") {
+      onAddChoice?.(entry.word);
+      end.leave(move);
+    } else if (query === "") end.leave(move);
     // A word that is not a choice is kept as typed (and marked); no new choice is made.
     else end.pick(parseCellText(column, text, "pasted"), move);
   };
@@ -387,7 +432,13 @@ function ChoiceBody({
       >
         {entries.map((entry, index) => (
           <Option
-            key={entry.kind === "choice" ? `c:${entry.value}` : "clear"}
+            key={
+              entry.kind === "choice"
+                ? `c:${entry.value}`
+                : entry.kind === "add"
+                  ? "add"
+                  : "clear"
+            }
             id={optionId(index)}
             selected={index === active}
             kind={entry.kind}
@@ -399,6 +450,13 @@ function ChoiceBody({
           >
             {entry.kind === "choice" ? (
               <span className="min-w-0 flex-1 truncate">{entry.value}</span>
+            ) : entry.kind === "add" ? (
+              <>
+                <Plus aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  {CHOICE_ADD_LABELS.add} <b>{entry.word}</b>
+                </span>
+              </>
             ) : (
               <span className="text-muted-foreground">
                 {TABLE_LABELS.clear}
@@ -459,23 +517,20 @@ function Option({
   );
 }
 
-/** A person cell's field: the one people picker over this table's person search. */
-function PersonBody({
-  column,
-  value,
-  seed,
-  search,
-  inputRef,
-  end,
-}: {
-  readonly column: TableColumn;
-  readonly value: unknown;
-  readonly seed: string;
-  readonly search?: TableCellPickerProps["search"];
-  readonly inputRef: RefObject<HTMLInputElement | null>;
-  readonly end: Finish;
-}) {
-  const [text, setText] = useState(seed);
+/**
+ * The person search behind a people list (a person cell's picker, and a person filter's value,
+ * `table-filter-person.tsx`): from 2 letters, one search after the pause; each new text cancels
+ * the search before it, so a late answer never replaces a newer list. Without `search` a query of
+ * 2 letters stays "searching" (the caller decides what a list without search shows).
+ */
+export function usePersonSearch(
+  text: string,
+  search?: TableCellPickerProps["search"],
+): {
+  readonly query: string;
+  readonly phase: SearchPhase;
+  readonly people: readonly TablePerson[];
+} {
   const [answer, setAnswer] = useState<SearchState | null>(null);
   // The grid hands a new search function each time it draws; only the text starts a search.
   const searchRef = useRef(search);
@@ -490,22 +545,6 @@ function PersonBody({
         ? answer.phase
         : "searching";
   const people = phase === "found" && answer ? answer.people : [];
-  const entries = pickerEntries(column, text, value, people);
-  const status = pickerStatus(column, text, entries, phase);
-  const showClear = hasValue(value) && query === "";
-  const options: PeoplePickerOption[] = people
-    .slice(0, PEOPLE_LIMIT)
-    .map((person) => ({
-      key: person.id,
-      subjectId: person.id,
-      name: person.displayName,
-      ...(person.email ? { detail: person.email } : {}),
-    }));
-  const currentKey =
-    typeof value === "string"
-      ? (people.find((p) => p.id.toLowerCase() === value.toLowerCase())?.id ??
-        null)
-      : null;
 
   // From 2 letters, after the pause; the next letter cancels the search before it.
   useEffect(() => {
@@ -544,6 +583,43 @@ function PersonBody({
       controller.abort();
     };
   }, [canSearch, query]);
+  return { query, phase, people };
+}
+
+/** A person cell's field: the one people picker over this table's person search. */
+function PersonBody({
+  column,
+  value,
+  seed,
+  search,
+  inputRef,
+  end,
+}: {
+  readonly column: TableColumn;
+  readonly value: unknown;
+  readonly seed: string;
+  readonly search?: TableCellPickerProps["search"];
+  readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly end: Finish;
+}) {
+  const [text, setText] = useState(seed);
+  const { query, phase, people } = usePersonSearch(text, search);
+  const entries = pickerEntries(column, text, value, people);
+  const status = pickerStatus(column, text, entries, phase);
+  const showClear = hasValue(value) && query === "";
+  const options: PeoplePickerOption[] = people
+    .slice(0, PEOPLE_LIMIT)
+    .map((person) => ({
+      key: person.id,
+      subjectId: person.id,
+      name: person.displayName,
+      ...(person.email ? { detail: person.email } : {}),
+    }));
+  const currentKey =
+    typeof value === "string"
+      ? (people.find((p) => p.id.toLowerCase() === value.toLowerCase())?.id ??
+        null)
+      : null;
 
   const personOf = (key: string | null) =>
     key === null ? undefined : people.find((p) => p.id === key);

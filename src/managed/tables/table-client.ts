@@ -21,6 +21,14 @@ export interface TableColumn {
   readonly type: string;
   /** The choices of a choice column. */
   readonly options?: readonly string[];
+  /** "Only for us" (`internal: true`): left out of everything made for a customer. */
+  readonly internal?: boolean;
+  /** A number column's line at the bottom. */
+  readonly total?: "sum" | "average";
+  /** A formula column's formula, stored with column keys (`{days} * {rate}`). */
+  readonly formula?: string;
+  /** The authored width in pixels: where the column starts in the grid (DG-585 widths). */
+  readonly width?: number;
 }
 
 export interface TableViewTab {
@@ -48,6 +56,11 @@ export interface TableRow {
   readonly id: string;
   readonly version: number;
   readonly cells: Readonly<Record<string, unknown>>;
+  /**
+   * DG-585: the row's place in the table (an exact decimal, as the server sends it). A row made
+   * below another goes between it and the next; absent on servers that do not send it.
+   */
+  readonly position?: string;
 }
 
 export interface TableRowsPage {
@@ -93,6 +106,12 @@ export function readTableDefinition(text: string): TableDefinition | null {
       label: asText(c?.label) || key,
       type: asText(c?.type) || "text",
       ...(options ? { options } : {}),
+      ...(c?.internal === true ? { internal: true } : {}),
+      ...(c?.total === "sum" || c?.total === "average"
+        ? { total: c.total }
+        : {}),
+      ...(typeof c?.formula === "string" ? { formula: c.formula } : {}),
+      ...(Number.isInteger(c?.width) ? { width: c?.width as number } : {}),
     });
   }
   const views: TableViewTab[] = [];
@@ -188,6 +207,7 @@ function readPage(body: unknown): TableRowsPage {
       id: r.id,
       version: typeof r.version === "number" ? r.version : 1,
       cells,
+      ...(typeof r.position === "string" ? { position: r.position } : {}),
     });
   }
   return {
@@ -228,6 +248,11 @@ export interface ConflictRow {
   readonly cells: Readonly<Record<string, unknown>>;
   /** Who wrote each of those cells last (a subject id), when the server named one. */
   readonly authors: Readonly<Record<string, string | null>>;
+  /**
+   * Who changed the row last (a subject id): a refused delete names the row's last author here,
+   * with no cells; null when the server named no one.
+   */
+  readonly updatedBy: string | null;
 }
 
 /** A refused table request: the managed client's error plus what a 409 says about each row. */
@@ -272,6 +297,7 @@ function readConflicts(body: unknown): ConflictRow[] {
       version: typeof r.version === "number" ? r.version : 0,
       cells: record(r.cells) ?? {},
       authors,
+      updatedBy: typeof r.updatedBy === "string" ? r.updatedBy : null,
     });
   }
   return rows;
@@ -445,6 +471,47 @@ export async function fetchRowCount(
   return answer.count;
 }
 
+/**
+ * DG-585: one column's sum over the whole view, summed by the server (`POST …/rows/query` with
+ * `sum`): `{total, n, marked}`, where `n` is the values counted and `marked` those left out.
+ */
+export async function fetchColumnSum(
+  tableId: string,
+  options: {
+    readonly view: string | null;
+    readonly filter?: readonly ApiCondition[];
+    readonly sum: string;
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  },
+): Promise<{ total: number; n: number; marked: number }> {
+  const transport = options.transport ?? tableTransport();
+  const body: {
+    view?: string;
+    filter?: readonly ApiCondition[];
+    sum: string;
+  } = { sum: options.sum };
+  if (options.view !== null) body.view = options.view;
+  if (options.filter && options.filter.length > 0) body.filter = options.filter;
+  const answer = record(
+    await transport.command(
+      "POST",
+      `${rowsAddress(tableId)}/query`,
+      body,
+      options.signal,
+    ),
+  );
+  const sum = record(answer?.sum);
+  if (
+    !sum ||
+    typeof sum.total !== "number" ||
+    typeof sum.n !== "number" ||
+    typeof sum.marked !== "number"
+  )
+    throw new Error("invalid-sum");
+  return { total: sum.total, n: sum.n, marked: sum.marked };
+}
+
 /** DG-585: one person a person cell can name; `email` is the stored sign-in address or null. */
 export interface TablePerson {
   readonly id: string;
@@ -515,22 +582,35 @@ export async function patchRows(
   return versions;
 }
 
-/** `POST`: the rows made, each with its id and first version. */
+/**
+ * `POST`: the rows made, each with its id, first version and (from servers that send it) its
+ * position. A row given a `position` goes there; without one it goes after the last row.
+ */
 export async function createRows(
   tableId: string,
-  rows: readonly { readonly cells: Readonly<Record<string, unknown>> }[],
+  rows: readonly {
+    readonly cells: Readonly<Record<string, unknown>>;
+    readonly position?: string;
+  }[],
   transport: TableTransport = tableTransport(),
-): Promise<readonly { readonly id: string; readonly version: number }[]> {
+): Promise<
+  readonly {
+    readonly id: string;
+    readonly version: number;
+    readonly position?: string;
+  }[]
+> {
   const answer = record(
     await transport.command("POST", rowsAddress(tableId), { rows }),
   );
-  const made: { id: string; version: number }[] = [];
+  const made: { id: string; version: number; position?: string }[] = [];
   for (const entry of Array.isArray(answer?.rows) ? answer.rows : []) {
     const r = record(entry);
     if (r && typeof r.id === "string")
       made.push({
         id: r.id,
         version: typeof r.version === "number" ? r.version : 1,
+        ...(typeof r.position === "string" ? { position: r.position } : {}),
       });
   }
   return made;
@@ -696,6 +776,78 @@ export async function fetchRowChanges(
   });
   return {
     changes,
+    nextBefore:
+      typeof answer.nextBefore === "number" ? answer.nextBefore : null,
+  };
+}
+
+/** One deleted row, as the deleted rows API answers it (DG-585), newest delete first. */
+export interface DeletedRow {
+  readonly rowId: string;
+  /** The delete's change number: a row restore to `seq - 1` brings the row back. */
+  readonly seq: number;
+  /** When it was deleted, as an ISO time. */
+  readonly at: string;
+  /** Who deleted it: a subject id. */
+  readonly actor: string;
+  readonly via: ChangeVia;
+  /** The row's cells as they were when it was deleted. */
+  readonly cells: Readonly<Record<string, unknown>>;
+}
+
+export interface DeletedRowsPage {
+  readonly rows: readonly DeletedRow[];
+  /** Pass as `before` for the next, older page; null: no older delete in the 90 days. */
+  readonly nextBefore: number | null;
+}
+
+/**
+ * DG-585: the rows deleted in the last 90 days, newest delete first (`GET …/rows/deleted`). A
+ * refusal throws a `TableApiError`, a broken answer an `Error`, like the changes reader.
+ */
+export async function listDeletedRows(
+  tableId: string,
+  options: {
+    readonly before?: number | null;
+    readonly limit?: number;
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<DeletedRowsPage> {
+  const transport = options.transport ?? tableTransport();
+  const query = new URLSearchParams({ limit: String(options.limit ?? 20) });
+  if (options.before != null) query.set("before", String(options.before));
+  const answer = record(
+    await transport.read(
+      `/api/v1/tables/${encodeURIComponent(tableId)}/rows/deleted?${query}`,
+      options.signal,
+    ),
+  );
+  if (!answer || !Array.isArray(answer.rows))
+    throw new Error("invalid-deleted-rows");
+  const rows = (answer.rows as unknown[]).map((item): DeletedRow => {
+    const r = record(item);
+    const cells = record(r?.cells);
+    if (
+      !r ||
+      typeof r.rowId !== "string" ||
+      typeof r.seq !== "number" ||
+      typeof r.at !== "string" ||
+      typeof r.actor !== "string" ||
+      !cells
+    )
+      throw new Error("invalid-deleted-rows");
+    return {
+      rowId: r.rowId,
+      seq: r.seq,
+      at: r.at,
+      actor: r.actor,
+      via: VIA.find((v) => v === r.via) ?? "browser",
+      cells,
+    };
+  });
+  return {
+    rows,
     nextBefore:
       typeof answer.nextBefore === "number" ? answer.nextBefore : null,
   };

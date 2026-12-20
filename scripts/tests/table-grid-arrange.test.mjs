@@ -89,12 +89,15 @@ test("the grid draws the tick boxes first, then the person's order; a moved colu
     "days",
     "paid",
   ]);
-  assert.deepEqual(arrange.gridOrder(COLUMNS, ["days", "gone"], false), [
-    "days",
-    "name",
-    "status",
-    "paid",
-  ]);
+  // A gone column and a repeat drop out of the kept order.
+  assert.deepEqual(
+    arrange.gridOrder(
+      COLUMNS,
+      ["days", "gone", "paid", "name", "days", "status"],
+      false,
+    ),
+    ["days", "paid", "name", "status"],
+  );
   // "status" is hidden: the grid draws name, days, paid and moves paid first.
   assert.deepEqual(
     arrange.personOrder(["select", "paid", "name", "days"], COLUMNS, []),
@@ -109,6 +112,54 @@ test("the grid draws the tick boxes first, then the person's order; a moved colu
       "paid",
     ]),
     arrange.NO_ORDER,
+  );
+});
+
+test("a column added after another lands right after it in the person's own order too, not at the end", () => {
+  // The person moved Paid first; then "Add column after" Status adds Due, and after Due, Cost.
+  const kept = ["paid", "name", "status", "days"];
+  const added = [
+    COLUMNS[0],
+    COLUMNS[1],
+    { key: "due", label: "Due", type: "date" },
+    { key: "cost", label: "Cost", type: "number" },
+    COLUMNS[2],
+    COLUMNS[3],
+  ];
+  assert.deepEqual(arrange.gridOrder(added, kept, true), [
+    "select",
+    "paid",
+    "name",
+    "status",
+    "due",
+    "cost",
+    "days",
+  ]);
+  // After Paid, which the person moved first: the new column follows Paid there.
+  const afterPaid = [...COLUMNS, { key: "note", label: "Note", type: "text" }];
+  assert.deepEqual(arrange.gridOrder(afterPaid, kept, false), [
+    "paid",
+    "note",
+    "name",
+    "status",
+    "days",
+  ]);
+  // A reload from this browser keeps the same place, and so does the next move of a column.
+  assert.deepEqual(arrange.sanitizeOrder(kept, added), [
+    "paid",
+    "name",
+    "status",
+    "due",
+    "cost",
+    "days",
+  ]);
+  assert.deepEqual(
+    arrange.personOrder(
+      ["select", "name", "paid", "status", "due", "cost", "days"],
+      added,
+      kept,
+    ),
+    ["name", "paid", "status", "due", "cost", "days"],
   );
 });
 

@@ -131,24 +131,34 @@ export const sanitizeWidths = (
     ? widthOverrides(input as Record<string, unknown>, columns)
     : NO_WIDTHS;
 
-/** Every column key in the person's order: the kept order first, then the rest as authored. */
+const authoredOrder = (columns: readonly TableColumn[]) =>
+  columns.map((c) => c.key);
+
+/**
+ * Every column key in the person's order: the kept order, with each column it does not list (one
+ * added since, by "Add column after") right after the column authored before it, as that column
+ * stands in the person's order; a column with none before it goes first. With no kept order this
+ * is the authored order.
+ */
 export function arrangedKeys(
   columns: readonly TableColumn[],
   order: readonly string[],
 ): string[] {
-  const known = new Set(columns.map((c) => c.key));
-  const listed = order.filter(
+  const authored = authoredOrder(columns);
+  const known = new Set(authored);
+  const keys = order.filter(
     (k, i, all) => known.has(k) && all.indexOf(k) === i,
   );
-  const placed = new Set(listed);
-  return [
-    ...listed,
-    ...columns.map((c) => c.key).filter((k) => !placed.has(k)),
-  ];
+  const placed = new Set(keys);
+  // In authored order, so the column before each one is already placed.
+  authored.forEach((key, at) => {
+    if (placed.has(key)) return;
+    keys.splice(at === 0 ? 0 : keys.indexOf(authored[at - 1]) + 1, 0, key);
+    placed.add(key);
+  });
+  return keys;
 }
 
-const authoredOrder = (columns: readonly TableColumn[]) =>
-  columns.map((c) => c.key);
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((k, i) => k === b[i]);
 

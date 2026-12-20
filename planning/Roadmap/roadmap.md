@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T09:10:41Z"
+timestamp: "2026-12-20T09:39:40Z"
 status: "active"
 ---
 
@@ -73,7 +73,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
-* [DG-606-design-system-slides-documents-diagrams](DG-606-design-system-slides-documents-diagrams/item.md) — Design system: Slides, Documents and Diagrams pages · `planned`
 * [DG-607-design-system-usage-design-md](DG-607-design-system-usage-design-md/item.md) — Design system: usage, health and DESIGN.md export · `planned`
 * [DG-608-design-system-editor](DG-608-design-system-editor/item.md) — Design system editor with live preview · `planned`
 * [DG-609-design-system-import](DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `planned`
@@ -607,6 +606,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-603-design-system-overview](completed/DG-603-design-system-overview/item.md) — Design system: routes, read model and overview page · `done`
 * [DG-604-design-system-colours-type](completed/DG-604-design-system-colours-type/item.md) — Design system: Colours and Type pages · `done`
 * [DG-605-design-system-artwork-logos](completed/DG-605-design-system-artwork-logos/item.md) — Design system: Artwork and Logos pages · `done`
+* [DG-606-design-system-slides-documents-diagrams](completed/DG-606-design-system-slides-documents-diagrams/item.md) — Design system: Slides, Documents and Diagrams pages · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`
 * [DG-613-live-scenes-and-routes](completed/DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `done`

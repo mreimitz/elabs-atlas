@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-20T09:10:40Z"
+timestamp: "2026-12-20T09:39:40Z"
 status: "current"
 ---
 
@@ -1188,6 +1188,26 @@ Completed 2026-12-20. Roadmap item: [DG-605](/Roadmap/completed/DG-605-design-sy
 - `src/design/system-overview-logos.tsx`
 - `src/design/system-artwork-upload.ts`
 - `server/managed/design-system-artwork-logos.mjs`
+
+### DG-606 — Design system: Slides, Documents and Diagrams pages
+
+Completed 2026-12-20. Roadmap item: [DG-606](/Roadmap/completed/DG-606-design-system-slides-documents-diagrams/item.md).
+
+**Shipped:** Each design system has Slides, Documents and Diagrams pages in place of the former story-design and document-design list pages; the design overview shows Slides, Documents and Diagrams blocks with thumbnails, counts and links to their pages; the Artwork page draws each piece as the DG-325 tiles did, on grounds from the viewed system's own theme; MCP design read answers parts slides, documents and diagrams (tool contract 5.33.0, API contract 1.127.0). Landed on main as 82819f357; lead units, tsc, ESLint, Prettier, audit-ui, words, planning and mcp:reference --check green; designAreaWalk green (606 walk at 571474db7, reviewer 0c9004 PASS).
+
+**Planned vs delivered:** The former list pages' actions moved: New story design, New draft and Set as default (administrators) to each page's More menu, the Default badge beside the design; a former list address without an id opens the default system's page, member addresses still open the editors.; The Slides page's design switcher, not in the prototype, stays and shows only when a system holds more than one story design (owner decision 2026-12-20).; The Artwork page (DG-605) now draws pieces through ArtworkPicture with panel share, anchor pin and mirror tag, and its grounds follow the viewed system's theme instead of a centred plate on corporate grounds (lead decisions 2026-12-20).; The Slides page's underlined list link after Used on (after-slides.jpg) was removed, since the UI controls rules allow no text links and it was unwired.
+
+**Known gaps:** Layout and document usage read null; listing the slides that use a layout and the former cards' version and theme moved to DG-623 (owner decision 2026-12-20).; The new pages show no restricted notice; layout cards have no copy icon; Diagrams Edit opens the theme (lead decisions 2026-12-19).; A system theme's own artwork pieces carry only an anchor, so they draw without panel share or mirror; carrying both is a candidate additive schema follow-up, no number allocated.; The hosted design-systems DB suite did not run on the landed tree before retirement; the nightly proof covers it.
+
+**Where the code lives:**
+
+- `src/design/system-slides-page.tsx`
+- `src/design/system-documents-page.tsx`
+- `src/design/system-diagrams-page.tsx`
+- `src/design/system-overview-slides.tsx`
+- `src/design/system-overview-documents-diagrams.tsx`
+- `server/managed/design-system-slides.mjs`
+- `server/managed/design-system-documents-diagrams.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

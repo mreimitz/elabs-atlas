@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system: Slides, Documents and Diagrams pages"
 description: "Story designs as a Slides page (layout gallery, selected layout large with slots, usage and type; master, presenting and waiting screen as tabs), document designs as a Documents page and the diagram look as a Diagrams page, all inside the design system."
 tags: ["roadmap", "DG-606"]
-timestamp: "2026-12-19T23:40:00Z"
-status: "active"
+timestamp: "2026-12-20T09:39:40Z"
+status: "done"
 depends_on: ["DG-603"]
 mcp: "in-item"
 ---
@@ -21,11 +21,11 @@ U-124, U-136: story-design pages are uneven and layouts carry no slot or usage i
 
 ## Milestones
 
-- [ ] Slides page per the RS-50 prototype, replacing the story-design page
-- [ ] Documents page replacing the document-design page, without repeating theme colours
-- [ ] Diagrams page showing node, flow, zone and infrastructure styles
-- [ ] MCP read parts slides, documents and diagrams
-- [ ] Overview Slides, Documents and Diagrams blocks (thumbnails, counts, links to their pages) per after-overview.jpg
+- [x] Slides page per the RS-50 prototype, replacing the story-design page
+- [x] Documents page replacing the document-design page, without repeating theme colours
+- [x] Diagrams page showing node, flow, zone and infrastructure styles
+- [x] MCP read parts slides, documents and diagrams
+- [x] Overview Slides, Documents and Diagrams blocks (thumbnails, counts, links to their pages) per after-overview.jpg
 
 ## Linked research
 

@@ -107,12 +107,18 @@ test("DG-624: a ranked search tells its steps only when asked, and answers the s
     writableUntil: NOW + 1000,
     sessionId: randomUUID(),
   };
-  // A transaction as managed-comment-search.test.mjs fakes it: the session,
-  // the subject, an empty folder tree and a built index, and no statement,
-  // so the search stops at its ladder.
+  // A transaction as managed-comment-search.test.mjs fakes it (the session,
+  // the subject, an empty folder tree and a built index), whose statements
+  // find nothing: the ladder answers no rows, so the search runs every step
+  // through to its page, with the comment side's answer.
   const tx = {
     policyEpoch: 1,
     canWrite: () => false,
+    query: async () => ({ rows: [] }),
+    bounded: async (_ms, work) => {
+      await work();
+      return { finished: true };
+    },
     sessions: {
       getValid: async ({ id }) => ({ id, subjectId: actor.id }),
     },
@@ -160,14 +166,16 @@ test("DG-624: a ranked search tells its steps only when asked, and answers the s
   const plain = await run(undefined);
   const told = [];
   const timed = await run((step, ms) => told.push({ step, ms }));
+  // A page, not a failure, with the comment side's answer in it.
+  assert.ok(plain.outcome.page, JSON.stringify(plain.outcome));
+  assert.ok("comments" in plain.outcome.page);
   assert.deepEqual(timed.outcome, plain.outcome);
   assert.deepEqual(timed.asked, plain.asked);
-  const names = told.map((t) => t.step);
-  // The steps before the ladder, in order; any later ones in their order.
-  assert.deepEqual(names.slice(0, 6), ORDER.slice(0, 6));
+  assert.equal(plain.asked.length, 1);
+  // Every step, in order, through the facets, the comments and the commit.
   assert.deepEqual(
-    names,
-    ORDER.filter((name) => names.includes(name)),
+    told.map((t) => t.step),
+    ORDER,
   );
   for (const { ms } of told) assert.ok(Number.isFinite(ms) && ms >= 0);
 });

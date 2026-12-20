@@ -318,27 +318,32 @@ try {
   );
   console.log(loadLine(measured));
   process.exitCode = !measured.quiet ? 4 : over ? 1 : 0;
-  if (JSON_PATH) {
-    await writeFile(
-      JSON_PATH,
-      `${JSON.stringify(
-        {
-          docs: COUNT,
-          rounds: ROUNDS,
-          heavy: HEAVY,
-          profile: PROFILE,
-          load: measured,
-          exit: process.exitCode,
-          floor,
-          cases,
-          serviceWithoutLadder: { ...alone, runs: policyAlone.length },
-        },
-        null,
-        2,
-      )}\n`,
-    );
-    console.log(`report written to ${JSON_PATH}`);
-  }
+  // A report that cannot be written is said, and never changes the exit
+  // code: a run that was not quiet still exits 4.
+  if (JSON_PATH)
+    try {
+      await writeFile(
+        JSON_PATH,
+        `${JSON.stringify(
+          {
+            docs: COUNT,
+            rounds: ROUNDS,
+            heavy: HEAVY,
+            profile: PROFILE,
+            load: measured,
+            exit: process.exitCode,
+            floor,
+            cases,
+            serviceWithoutLadder: { ...alone, runs: policyAlone.length },
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      console.log(`report written to ${JSON_PATH}`);
+    } catch (error) {
+      console.error(`report not written to ${JSON_PATH}: ${error.message}`);
+    }
 } finally {
   timedLoad.stop();
   await store?.close?.();
@@ -846,6 +851,8 @@ function statementLog() {
       end: NaN,
     };
     entries.push(entry);
+    // A query that answers no promise (a cursor) keeps `end` at NaN; the
+    // service sends none.
     const answer = send.call(this, config, values);
     if (typeof answer?.then !== "function") return answer;
     return answer.then(

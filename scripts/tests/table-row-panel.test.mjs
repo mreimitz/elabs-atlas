@@ -220,8 +220,8 @@ async function press(target, key, extra = {}) {
 
 test("the opened row's words are the prototype's and none of the banned ones is shown", () => {
   const R = labels.ROW_LABELS;
-  assert.equal(R.previousRow, "Previous row");
-  assert.equal(R.nextRow, "Next row");
+  assert.equal(R.previousRow, "Previous row (Alt+↑)");
+  assert.equal(R.nextRow, "Next row (Alt+↓)");
   assert.equal(R.openRowHint, "Open row (Space)");
   const shown = JSON.stringify([R, labels.VIA_LABELS]).toLowerCase();
   for (const word of ["relation", "lookup", "rollup", "field"])
@@ -423,7 +423,7 @@ test("the opened row shows every column, its changes, and goes to the previous a
 
   const previous = q("[data-slot='table-row-previous']");
   const next = q("[data-slot='table-row-next']");
-  assert.equal(previous.getAttribute("aria-label"), "Previous row");
+  assert.equal(previous.getAttribute("aria-label"), "Previous row (Alt+↑)");
   await click(next);
   assert.equal(q("[data-slot='table-row-title']").textContent, "Third");
   assert.ok(q("[data-slot='table-row-next']").disabled, "the last row");
@@ -1122,6 +1122,100 @@ test("an editor edits the opened row in place by type: text on leaving or Enter,
       "the focus is back on the field",
     );
     assert.equal(calls.length, 4, "one write per change");
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("rowStepOfKey: Alt+Up/Down step anywhere, plain arrows only off a field, a picker's list and other chords keep their keys", () => {
+  const key = (k, extra = {}) => ({
+    key: k,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    ...extra,
+  });
+  const step = panel.rowStepOfKey;
+  assert.equal(step(key("ArrowDown", { altKey: true }), true), 1);
+  assert.equal(step(key("ArrowUp", { altKey: true }), true), -1);
+  assert.equal(step(key("ArrowDown", { altKey: true }), false), 1);
+  assert.equal(step(key("ArrowDown"), false), 1);
+  assert.equal(step(key("ArrowUp"), false), -1);
+  assert.equal(step(key("ArrowDown"), true), 0, "plain arrow in a field");
+  assert.equal(step(key("ArrowUp"), true), 0);
+  assert.equal(step(key("ArrowDown", { altKey: true }), true, true), 0);
+  assert.equal(step(key("ArrowDown"), false, true), 0, "a picker's list");
+  assert.equal(step(key("ArrowLeft", { altKey: true }), false), 0);
+  for (const mod of ["ctrlKey", "metaKey", "shiftKey"])
+    assert.equal(
+      step(key("ArrowDown", { altKey: true, [mod]: true }), false),
+      0,
+      mod,
+    );
+});
+
+test("Alt+ArrowDown in a field goes to the next row, plain ArrowDown in it does not; off a field plain arrows step; the ends stay", async () => {
+  const server = fakeServer();
+  const { editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+  });
+  try {
+    const name = field("name");
+    await act(async () => name.focus());
+    const plain = await press(name, "ArrowDown");
+    assert.deepEqual(opened.moves, [], "plain ArrowDown in a field stays");
+    assert.equal(plain.defaultPrevented, false);
+    const alt = await press(field("name"), "ArrowDown", { altKey: true });
+    assert.deepEqual(opened.moves, ["r-3"], "Alt+ArrowDown in a field");
+    assert.equal(alt.defaultPrevented, true);
+    assert.equal(q("[data-slot='table-row-title']").textContent, "Third");
+    // The last row: the button is off, so the key does nothing and is not taken.
+    const last = await press(field("name"), "ArrowDown", { altKey: true });
+    assert.deepEqual(opened.moves, ["r-3"]);
+    assert.equal(last.defaultPrevented, false);
+    // Off a field (the heading): plain arrows step.
+    await press(q("[data-slot='table-row-title']"), "ArrowUp");
+    assert.deepEqual(opened.moves, ["r-3", "r-2"], "plain ArrowUp off a field");
+    await press(field("name"), "ArrowUp", { altKey: true });
+    await press(q("[data-slot='table-row-title']"), "ArrowUp");
+    assert.deepEqual(
+      opened.moves,
+      ["r-3", "r-2", "r-1"],
+      "stops at the first row",
+    );
+    assert.equal(q("[data-slot='table-row-title']").textContent, "First");
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("Alt+ArrowDown in a field with typed text writes it to the row being left, once, then goes to the next row", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-1",
+    server,
+    editing,
+  });
+  try {
+    const name = field("name");
+    await act(async () => name.focus());
+    await type(name, "Typed on first");
+    assert.deepEqual(calls, [], "nothing is written while typing");
+    await press(name, "ArrowDown", { altKey: true });
+    assert.deepEqual(opened.moves, ["r-2"]);
+    assert.deepEqual(
+      calls,
+      [["r-1", "name", "Typed on first"]],
+      "one write, to the first row",
+    );
+    assert.equal(q("[data-slot='table-row-title']").textContent, "Second");
   } finally {
     await opened.unmount();
   }

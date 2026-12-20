@@ -203,6 +203,39 @@ test("lines of a paste below the last row become new rows, counted in the one me
   assert.equal(paste.MAX_ROWS_PER_REQUEST, 500);
 });
 
+test("a quoted pasted cell keeps its tabs, line breaks and quotes and stays one cell (red P7)", () => {
+  // Spreadsheets quote a cell holding a line break; the grid writes it as one cell, so the lines
+  // below the last row and their count must read it the same way.
+  assert.deepEqual(paste.splitPasted('"Two\nlines"\tx'), [["Two\nlines", "x"]]);
+  assert.deepEqual(paste.splitPasted('"a\tb"\t"e ""q"""\r\nz\n'), [
+    ["a\tb", 'e "q"'],
+    ["z"],
+  ]);
+  // Unquoted text reads as before: one trailing line break adds no line, an empty paste is one
+  // empty cell.
+  assert.deepEqual(paste.splitPasted("A\t1\nB\t2\n"), [
+    ["A", "1"],
+    ["B", "2"],
+  ]);
+  assert.deepEqual(paste.splitPasted(""), [[""]]);
+  assert.deepEqual(paste.splitPasted("a\n\nb"), [["a"], [""], ["b"]]);
+  const columns = [
+    { key: "no", label: "Order", type: "text" },
+    { key: "note", label: "Note", type: "text" },
+  ];
+  // Pasted at the last row: the first line fills it, the second (with a line break inside its
+  // quoted note) becomes exactly one new row.
+  const found = paste.pasteOverflow(
+    'A\tfirst\nB\t"two\nlines"\n',
+    [{ id: "r-1" }],
+    columns,
+    { rowId: "r-1", columnId: "no" },
+    isText,
+  );
+  assert.deepEqual(found.cellsList, [{ no: "B", note: "two\nlines" }]);
+  assert.equal(found.cells, 2);
+});
+
 test("a cell kept offline shows a not-saved mark with its reason", () => {
   const markup = renderToStaticMarkup(
     h(editors.CellView, { column: col("text"), raw: "kept", unsaved: true }),

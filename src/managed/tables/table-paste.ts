@@ -177,11 +177,43 @@ export function batchMessage(
 /** The most rows one create request may carry. */
 export const MAX_ROWS_PER_REQUEST = 500;
 
-/** Pasted text as lines of cells (tab-separated); one trailing line break adds no line. */
+/**
+ * Pasted text as lines of cells (tab-separated); one trailing line break adds no line. A quoted
+ * field may hold tabs, line breaks and doubled quotes, as spreadsheets copy them: `"Two\nlines"`
+ * is one cell, not two lines. This reads the text the way the grid's own paste does
+ * (`parseTsv` in @elabs-ai/components-data), so the rows written below the last one and the
+ * count in the message match the cells the grid writes (DG-585 acceptance, red.mjs P7).
+ */
 export function splitPasted(text: string): string[][] {
-  const lines = text.replace(/\r\n?/g, "\n").split("\n");
-  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-  return lines.map((line) => line.split("\t"));
+  const src = text.replace(/\r\n?/g, "\n");
+  const lines: string[][] = [];
+  let line: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i]!;
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (src[i + 1] === '"') {
+        field += '"';
+        i += 1;
+      } else quoted = false;
+    } else if (ch === '"' && field === "") quoted = true;
+    else if (ch === "\t") {
+      line.push(field);
+      field = "";
+    } else if (ch === "\n") {
+      line.push(field);
+      lines.push(line);
+      line = [];
+      field = "";
+    } else field += ch;
+  }
+  if (field !== "" || line.length > 0 || lines.length === 0) {
+    line.push(field);
+    lines.push(line);
+  }
+  return lines;
 }
 
 export interface PasteOverflow {

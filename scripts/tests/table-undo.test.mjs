@@ -84,3 +84,50 @@ test("an entry for made rows reverses to nothing a cell write can do", () => {
     [],
   );
 });
+
+// Review A2. Revert note: without `remapEntry` and `UndoStack.remap` (table-undo.ts) both are
+// undefined and the test throws; an entry that still names r-1 after the row came back as n-1
+// would make the next undo miss the row ("row gone") or delete the wrong id.
+test("review A2: rows made again under new ids are renamed in every entry of both stacks, groups and the row a made row follows included", () => {
+  const ids = new Map([["r-1", "n-1"]]);
+  const cells = undo.entryOf([
+    edit("r-1", "no", "B", "A"),
+    edit("r-2", "no", "C", "A"),
+  ]);
+  assert.deepEqual(undo.remapEntry(cells, ids), {
+    kind: "cells",
+    cells: [
+      { rowId: "n-1", key: "no", before: "A", after: "B" },
+      { rowId: "r-2", key: "no", before: "A", after: "C" },
+    ],
+  });
+  const rows = {
+    kind: "rows",
+    rows: [{ rowId: "r-5", cells: {}, position: "1.5", after: "r-1" }],
+  };
+  assert.deepEqual(undo.remapEntry(rows, ids), {
+    kind: "rows",
+    rows: [{ rowId: "r-5", cells: {}, position: "1.5", after: "n-1" }],
+  });
+  const deleted = {
+    kind: "deleted",
+    rows: [{ rowId: "r-1", cells: { no: "B" } }],
+  };
+  const group = { kind: "group", parts: [cells, deleted] };
+  assert.deepEqual(undo.remapEntry(group, ids).parts[1], {
+    kind: "deleted",
+    rows: [{ rowId: "n-1", cells: { no: "B" } }],
+  });
+  // An entry that names none of the ids is kept as it is.
+  const other = undo.entryOf([edit("r-2", "no", "C", "A")]);
+  assert.equal(undo.remapEntry(other, ids), other);
+
+  const stack = undo.createUndoStack();
+  stack.record(cells);
+  stack.record(other);
+  stack.keepForRedo(deleted);
+  stack.remap(ids);
+  assert.equal(stack.takeUndo(), other);
+  assert.equal(stack.takeUndo().cells[0].rowId, "n-1");
+  assert.equal(stack.takeRedo().rows[0].rowId, "n-1");
+});

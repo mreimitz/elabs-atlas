@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table editor"
 description: "The page where people work in a table: edit in place like a spreadsheet, views, filter, sort, group, board, the opened row, undo of one's own changes, phone layout, all in the Atlas theme on the elabs grid."
 tags: ["roadmap", "DG-585"]
-timestamp: "2026-12-20T16:00:00Z"
+timestamp: "2026-12-20T18:00:00Z"
 status: "active"
 depends_on: ["DG-584", "DG-583"]
 mcp: "in-item"
@@ -77,16 +77,16 @@ Skill: Extends `references/tables.md` with views and columns, and the `define` o
 
 The prototype's editor checks pass against the hosted build, adapted to its selectors. Only the steps that belong to the editor count here; steps that need links, workbooks, publishing, forms or tables in other assets moved to those items' acceptance (owner decision 2026-12-19, see the log):
 
-- `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs`: 21 of 23 steps, all except "connections follow an edit" (DG-593) and "form adds a row" (DG-590).
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs`: 21 of 23 steps, all except "connections follow an edit" (DG-593) and "form adds a row" (DG-590). Two of them read as decided (orchestrator, 2026-12-20; see the log's acceptance map): "deleting a used column names what stops" names the formulas and views that use the column here, and charts are named with "connections follow an edit" in DG-593; "nothing but undo brings the start back" reads as lead call 2b: the keys undo cell and row edits, and column and view changes go back through the toast's Undo, a restore of the revision before. "Add three rows by typing" reads "a typed new row starts empty apart from the filtered value (an "is" filter)": columns have no default value (decision 2026-12-20).
 - `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs`: the 5 editor steps "P7 a cell with a line break stays one cell", "P8 values without a column are counted", "P9 values with two readings are marked, not guessed" (closed by decision 2026-12-20: "1.234" is read as a number, as built; see the log), "40 rows: heads and add line stay" and "round 2: escape from the column menu keeps the place". "P4 circle is refused and named" moved to DG-586; the other 14 steps need publishing and moved to DG-588.
 - `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs`: the 6 editor steps "number to text warns first", "editing a second column does not take over the first form", "tick three rows, change one: all change; also from the bar", "keyboard: fill down, clear and paste one value in choice columns", "typed new row survives clicking away; undo works from the new line" and "corner square goes when its row is filtered away". The link steps belong to DG-586, "undo in another table says where" to DG-587, the publishing steps to DG-588, the form step to DG-590, "a renamed choice carries through: sums, views, chart" and "drag a table onto the document in the tree" to DG-593.
-- `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs`: the 12 table steps 1–11 and 15 ("colleague: no checks, no grips, no fill handle"). The two fill-handle steps wait for the grid library's fill handle and are not part of this item (lead decision 2026-12-20, the first milestone); fill down by keyboard and paste is checked by the `breakit.mjs` step above.
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs`: the 12 table steps 1–11 and 15 ("colleague: no checks, no grips, no fill handle"). Steps 7 and 8, the row grip and "no grip while sorted", are proved by the row grip's walk steps W130 to W139 (branch `wp/DG-585-rowmove`; decision 2026-12-20). Step 11's "the date reads like the grid" means the stored form the grid shows (2027-01-14), read with the grid's own rule; the prototype's "14 Jan 2027" is not part of this item (decision 2026-12-20). The two fill-handle steps wait for the grid library's fill handle and are not part of this item (lead decision 2026-12-20, the first milestone); fill down by keyboard and paste is checked by the `breakit.mjs` step above.
 
 Plus:
 
 - A reader through a single-asset grant sees no editing affordance and every write attempt is refused by the server.
 - Light, dark and a second brand theme are captured and checked against the theme (no hard-coded colour, as the RS-44 rule requires).
-- At 100,000 rows the grid scrolls at 60 frames a second on the reference machine with rows fetched in pages: needs the owner's reference machine and moved to pilot acceptance, DG-456 (lead decision 2026-12-20).
+- At 100,000 rows the grid scrolls at 60 frames a second with rows fetched in pages, measured in a night run by `scripts/table-scroll-measure.mjs` (decision 2026-12-20, replacing the earlier move); a reading on the owner's reference machine stays with pilot acceptance, DG-456.
 - A column removed in one save and added again in a later save gets a new key, never the removed column's key, so cells kept for the removed column never reappear under it (left open by DG-584, see its log).
 
 ## MCP slice

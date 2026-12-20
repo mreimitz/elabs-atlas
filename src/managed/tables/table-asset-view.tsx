@@ -571,6 +571,8 @@ function TableReady({
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
     me: me?.id ?? null,
+    // DG-585: a row added while an "is" condition holds takes its value, so it stays in view.
+    filters: look.filters,
   });
   // DG-585: the choice picker's "Add" (a definition change, then the cell through the grid's write).
   const addChoice = useAddChoice(tableId, canEdit, tableEditing.pickCell);

@@ -158,6 +158,51 @@
  *      footer equals the raw count; Remove filter brings every row back
  *  W146 the reader picks "Me" (DG-585 "is me"): the chip reads "Owner is me", the footer equals
  *      the raw count of the reader's own rows, and the server resolves "@me" to the reader
+ *  W150 to W168 prove the RS-45 prototype's acceptance checks on the real page:
+ *  W150 typing over walk-3's Hours moves the Hours total at the bottom by the difference, and
+ *      Ctrl/Cmd+Z puts the cell and the total back
+ *  W151 typing over walk-3's Hours makes its Double hours formula cell follow with no reload,
+ *      by one read of that row by id (GET …/rows?ids=); Ctrl/Cmd+Z puts both back, one more read
+ *  W152 a letter typed on a selected Status cell opens the picker holding it; a word that is no
+ *      choice is offered as Add and Enter adds it and sets the cell; both are put back
+ *  W153 three rows typed into the new-row line: each Enter adds one row and the focus stays in
+ *      the line, emptied; undone from the grid
+ *  W154 two tab-separated lines pasted into the new-row line make two rows with each value in its
+ *      column, the dotted date stored as an ISO date and shown in the grid's way; one undo
+ *  W155 an unused column deleted from its menu goes at once with the toast "<column> deleted";
+ *      the toast's Undo brings it back with its values
+ *  W156 a card dragged with the pointer to the Doing lane takes Doing, on the server too;
+ *      Ctrl/Cmd+Z puts it back
+ *  W157 40 rows pasted into the new-row line: scrolled to the end, the column headers stay at the
+ *      top and the line stays in view; one undo removes the 40
+ *  W158 the open icon opens a row over the sheet: the grid keeps its width, the tools bar stays
+ *      in view and usable, and the opened row's date reads as the grid shows it
+ *  W159 three ticked rows: a choice typed by keyboard into one ticked row's cell is set in all
+ *      three; one undo puts them back
+ *  W160 a range over Status and Owner cleared with Delete; one Status copied and pasted onto a
+ *      range of three fills all three; each undone
+ *  W161 text typed in the new-row line is kept as a row when the focus leaves the line (a click
+ *      elsewhere); undone from the grid
+ *  W162 a pasted quoted field holding a line break stays in one cell (no new row); pasted at the
+ *      last row, two lines over two text columns make one row whose second cell holds the break
+ *  W163 Enter on a Status cell inside a selected range of three rows by Status and Owner opens the
+ *      picker once and writes the word into the three Status cells: "Set 3 cells; 3 skipped: not a
+ *      choice column", Owner untouched (raw), one Ctrl/Cmd+Z puts all three back ("Undone"); a
+ *      range of Status alone says "Set 3 cells"
+ *  W164 two ticked rows deleted from the ticked bar: "2 rows deleted", gone on the server, the
+ *      toast's Undo (and Ctrl/Cmd+Z) brings them back with their values and places (compared
+ *      without ids); the toast and the ask carry the warning that Undo keeps values and places
+ *      only; a cell's menu offers "Delete row"; a ticked run of more than 20 rows asks
+ *      "Delete N rows?" and Cancel deletes nothing
+ *  W165 the reader has no tick column and no delete entry in a cell's menu
+ *  W166 with Show only on a Status value, a row typed in the new-row line carries that Status
+ *      (raw) and stays in view; undone
+ *  W167 an opened row: plain ArrowDown in a field keeps the row, Alt+ArrowDown goes to the next
+ *      row and Alt+ArrowUp back, plain ArrowDown off a field goes to the next row; the Previous
+ *      and Next buttons are named with their keys
+ *  W168 Ctrl/Cmd+Z in the empty new-row line is the person's undo ("Undone", focus stays in the
+ *      line) and Ctrl/Cmd+Shift+Z redoes it ("Done again"); with text typed in the line the key
+ *      is the field's own undo and the table is untouched
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -537,8 +582,8 @@ const WORDS = {
   findPerson: "Find a person",
   me: "Me",
   openRow: "Open row (Space)",
-  previousRow: "Previous row",
-  nextRow: "Next row",
+  previousRow: "Previous row (Alt+↑)",
+  nextRow: "Next row (Alt+↓)",
   close: "Close",
   restoreTable: "Restore table",
   showChanges: "Show what changes",
@@ -592,6 +637,12 @@ const WORDS = {
   duplicate: "Duplicate",
   rowsDuplicated: (count) =>
     `${count} ${count === 1 ? "row" : "rows"} duplicated`,
+  deleteRows: (count) => (count === 1 ? "Delete row" : `Delete ${count} rows`),
+  deleteUndoKeeps:
+    "Undo brings back values and places, not comments, history or links from other tables.",
+  rowsDeleted: (count) =>
+    `${count} ${count === 1 ? "row" : "rows"} deleted. ${WORDS.deleteUndoKeeps}`,
+  deleteAskTitle: (count) => `Delete ${count} rows?`,
   noColumn: (count) =>
     `${count} ${count === 1 ? "value" : "values"} had no column to go to`,
 };
@@ -1318,6 +1369,252 @@ export async function tableEditorWalk(
       total0 + 3,
     );
 
+    // The new-row line's steps (W153, W154, W157, W161) run here, with every row loaded. Ctrl/Cmd+Z
+    // pressed in the line is the table's undo only while the line is empty (W168), so each undo
+    // here is pressed on a Name cell drawn near the end of the grid: added-1's by default,
+    // which these steps never change.
+    const undoFromGrid = async (name = "added-1") => {
+      await scrollGrid("bottom");
+      await cell(name, "name").click();
+      await page.keyboard.press("ControlOrMeta+z");
+    };
+    const kept = total0 + 3;
+
+    // ----- W153: three rows by typing, the focus stays in the new-row line -----
+    for (const n of [1, 2, 3]) {
+      await line.click();
+      await page.keyboard.type(`typed-${n}`);
+      await page.keyboard.press("Enter");
+      await verify(
+        `W153 ${who}: Enter on "typed-${n}" adds a row (${kept + n}); the focus stays in the emptied line`,
+        async () => {
+          await expect(footerCount).toHaveText(countLabel(kept + n), {
+            timeout: 30000,
+          });
+          await expect(line).toHaveValue("");
+          await expect(line).toBeFocused();
+        },
+      );
+    }
+    await expectRaw(
+      `W153 ${who}: the three typed rows are on the server, named as typed`,
+      async () =>
+        (await rawRows())
+          .map((r) => r.cells.name)
+          .filter((name) => name?.startsWith("typed-"))
+          .sort(),
+      ["typed-1", "typed-2", "typed-3"],
+    );
+    for (const n of [3, 2, 1]) {
+      await undoFromGrid();
+      await expect(footerCount).toHaveText(countLabel(kept + n - 1), {
+        timeout: 30000,
+      });
+    }
+    await expectRaw(
+      `W153 ${who}: three undos from the grid remove the typed rows (raw ${kept})`,
+      async () => (await rawRows()).length,
+      kept,
+    );
+
+    // ----- W154: two lines of several columns pasted into the new-row line -----
+    // The line spreads a pasted line over the editable columns in order (Name, Status, Owner, Due,
+    // Hours, Paid), so Owner is left empty by an empty field.
+    await line.click();
+    await clipboard(
+      "w154-a\tDoing\t\t20.01.2027\t5\nw154-b\tDone\t\t21.01.2027\t6",
+    );
+    await page.keyboard.press("ControlOrMeta+v");
+    await verify(`W154 ${who}: the paste makes two rows (${kept + 2})`, () =>
+      expect(footerCount).toHaveText(countLabel(kept + 2), { timeout: 30000 }),
+    );
+    await expectRaw(
+      `W154 ${who}: each value is in its column on the server, the dotted date stored as ISO`,
+      async () =>
+        (await rawRows())
+          .filter((r) => r.cells.name?.startsWith("w154-"))
+          .sort((a, b) => a.cells.name.localeCompare(b.cells.name))
+          .map((r) => [
+            r.cells.name,
+            r.cells.status ?? null,
+            r.cells.owner ?? null,
+            r.cells.due ?? null,
+            r.cells.hours ?? null,
+          ]),
+      [
+        ["w154-a", "Doing", null, "2027-01-20", 5],
+        ["w154-b", "Done", null, "2027-01-21", 6],
+      ],
+    );
+    await scrollGrid("bottom");
+    await verify(
+      `W154 ${who}: the grid shows the pasted values, the date as the grid shows dates (not as pasted)`,
+      async () => {
+        await expect(cell("w154-a", "status")).toHaveText("Doing", {
+          timeout: 30000,
+        });
+        await expect(cell("w154-a", "hours")).toHaveText("5");
+        const due = (await cell("w154-a", "due").innerText()).trim();
+        expect(due).not.toBe("20.01.2027");
+        expect(due).toMatch(
+          /^(?:2027-01-20|20 Jan(?:uary)? 2027|Jan(?:uary)? 20, 2027)$/,
+        );
+      },
+    );
+    await undoFromGrid();
+    await verify(`W154 ${who}: one undo removes both pasted rows`, () =>
+      expect(footerCount).toHaveText(countLabel(kept), { timeout: 30000 }),
+    );
+    await expectRaw(
+      `W154 ${who}: raw, the pasted rows are gone`,
+      async () =>
+        (await rawRows()).filter((r) => r.cells.name?.startsWith("w154-"))
+          .length,
+      0,
+    );
+
+    // ----- W157: 40 more rows; the column headers and the new-row line stay -----
+    await line.click();
+    await clipboard(
+      Array.from({ length: 40 }, (_, i) => `w157-${i + 1}\tOpen`).join("\n"),
+    );
+    await page.keyboard.press("ControlOrMeta+v");
+    await verify(`W157 ${who}: the paste makes 40 rows (${kept + 40})`, () =>
+      expect(footerCount).toHaveText(countLabel(kept + 40), { timeout: 30000 }),
+    );
+    const gridHead = page.locator('[data-slot="table-grid"] thead').first();
+    await scrollGrid("top");
+    await page.waitForTimeout(200);
+    const headAtTop = await gridHead.boundingBox();
+    await scrollGrid("bottom");
+    await page.waitForTimeout(200);
+    await verify(
+      `W157 ${who}: scrolled to the end, the column headers stay where they were, at the top`,
+      async () => {
+        await expect(cell("w157-40", "name")).toBeVisible({ timeout: 30000 });
+        await expect(gridHead).toBeInViewport();
+        const headAtEnd = await gridHead.boundingBox();
+        expect(Math.abs(headAtEnd.y - headAtTop.y)).toBeLessThanOrEqual(1);
+      },
+    );
+    await verify(
+      `W157 ${who}: the new-row line is still in view and takes the focus`,
+      async () => {
+        await expect(line).toBeInViewport();
+        await line.click();
+        await expect(line).toBeFocused();
+      },
+    );
+    // added-1 is 40 rows up now and may not be drawn: the undo is pressed on the last made row.
+    await undoFromGrid("w157-40");
+    await verify(`W157 ${who}: one undo removes the 40 rows (${kept})`, () =>
+      expect(footerCount).toHaveText(countLabel(kept), { timeout: 30000 }),
+    );
+    await expectRaw(
+      `W157 ${who}: raw, the 40 rows are gone`,
+      async () => (await rawRows()).length,
+      kept,
+    );
+
+    // ----- W161: typed text survives a click away from the new-row line -----
+    await line.click();
+    await page.keyboard.type("w161-kept");
+    await footerCount.click();
+    await verify(
+      `W161 ${who}: clicking away keeps the typed text as a row (${kept + 1}) and empties the line`,
+      async () => {
+        await expect(footerCount).toHaveText(countLabel(kept + 1), {
+          timeout: 30000,
+        });
+        await expect(line).toHaveValue("");
+      },
+    );
+    await expectRaw(
+      `W161 ${who}: the kept row is on the server`,
+      async () =>
+        (await rawRows()).filter((r) => r.cells.name === "w161-kept").length,
+      1,
+    );
+    // The undo is pressed in the grid (W168 walks Ctrl/Cmd+Z in the empty line itself).
+    await undoFromGrid();
+    await verify(
+      `W161 ${who}: an undo from the grid removes the row (${kept})`,
+      () =>
+        expect(footerCount).toHaveText(countLabel(kept), { timeout: 30000 }),
+    );
+    await expectRaw(
+      `W161 ${who}: raw, the kept row is gone`,
+      async () => (await rawRows()).length,
+      kept,
+    );
+
+    // ----- W168: Ctrl/Cmd+Z in an empty new-row line is the person's undo; with text it is not -----
+    const hours168 = async () => (await rawByName("walk-5")).cells.hours;
+    const was168 = await hours168();
+    await scrollGrid("top");
+    await cell("walk-5", "hours").click();
+    await page.keyboard.type("99");
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W168 ${who}: walk-5's Hours typed as 99 is saved (raw)`,
+      hours168,
+      99,
+    );
+    const undone168 = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: /^Undone/ });
+    await line.click();
+    await expect(line).toHaveValue("");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W168 ${who}: Ctrl/Cmd+Z in the empty line puts walk-5's Hours back to ${was168} (raw)`,
+      hours168,
+      was168,
+    );
+    await verify(
+      `W168 ${who}: a toast starts "Undone" and the focus stays in the line`,
+      async () => {
+        await expect(undone168.first()).toBeVisible({ timeout: 30000 });
+        await expect(line).toBeFocused();
+      },
+    );
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expectRaw(
+      `W168 ${who}: Ctrl/Cmd+Shift+Z in the empty line does it again: Hours 99 (raw)`,
+      hours168,
+      99,
+    );
+    await verify(`W168 ${who}: a toast says "Done again"`, () =>
+      expect(
+        page.locator("[data-sonner-toast]").filter({ hasText: "Done again" }),
+      ).not.toHaveCount(0, { timeout: 30000 }),
+    );
+    // With text in the line the key is the field's own undo: no person's undo, Hours stays 99.
+    const undoneNow168 = await undone168.count();
+    await line.click();
+    await page.keyboard.type("abc");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.waitForTimeout(800);
+    check(
+      `W168 ${who}: Ctrl/Cmd+Z with text in the line shows no new "Undone" toast`,
+      (await undone168.count()) <= undoneNow168,
+    );
+    await expectRaw(
+      `W168 ${who}: with text in the line walk-5's Hours stays 99 (raw)`,
+      hours168,
+      99,
+    );
+    await line.fill("");
+    await expect(line).toHaveValue("");
+    // One undo from the grid puts walk-5 back.
+    await cell("walk-5", "name").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W168 ${who}: a grid undo puts walk-5's Hours back to ${was168} (raw)`,
+      hours168,
+      was168,
+    );
+
     // ----- W5: tick three rows, change Status for all -----
     await scrollGrid("top");
     const ids5 = [];
@@ -1340,6 +1637,48 @@ export async function tableEditorWalk(
         (await rawRows())
           .filter((r) => ids5.includes(r.id))
           .map((r) => r.cells.status),
+      ["Done", "Done", "Done"],
+    );
+    await bar.getByRole("button", { name: WORDS.clearTicks }).click();
+    await expect(bar).toHaveCount(0);
+
+    // ----- W159: three ticked rows; a choice typed into one ticked row's cell sets all three -----
+    // walk-7 to walk-9 hold Done since W5.
+    const statusOfTicked = async () =>
+      (await rawRows())
+        .filter((r) => ids5.includes(r.id))
+        .map((r) => r.cells.status ?? null);
+    for (const n of [7, 8, 9])
+      await nameCell(`walk-${n}`).getByRole("checkbox").click();
+    await expect(bar.locator('[data-slot="table-ticked-count"]')).toHaveText(
+      "3 rows ticked",
+    );
+    await cell("walk-8", "status").click();
+    // A letter on the selected cell opens the picker holding it; the rest is typed in the picker.
+    await page.keyboard.type("D");
+    await expect(picker).toHaveCount(1);
+    await expect(pickerInput).toBeFocused();
+    await page.keyboard.type("o");
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W159 ${who}: "Do" typed into ticked walk-8's Status sets Doing in all three ticked rows (raw)`,
+      statusOfTicked,
+      ["Doing", "Doing", "Doing"],
+    );
+    await verify(
+      `W159 ${who}: the grid shows Doing in the three rows`,
+      async () => {
+        for (const n of [7, 8, 9])
+          await expect(cell(`walk-${n}`, "status")).toHaveText("Doing", {
+            timeout: 30000,
+          });
+      },
+    );
+    await cell("walk-8", "status").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W159 ${who}: one Ctrl/Cmd+Z puts all three back to Done (raw)`,
+      statusOfTicked,
       ["Done", "Done", "Done"],
     );
     await bar.getByRole("button", { name: WORDS.clearTicks }).click();
@@ -1425,6 +1764,260 @@ export async function tableEditorWalk(
       ownerOf,
       person?.id,
     );
+
+    // ----- W160: Delete over a range of choice and person cells; one value pasted on a range -----
+    // walk-11 to walk-13: Status Done, none and Open as seeded, walk-12's Owner set in W7.
+    const ids160 = [];
+    for (const n of [11, 12, 13])
+      ids160.push((await rawByName(`walk-${n}`)).id);
+    const range160 = async () =>
+      (await rawRows())
+        .filter((r) => ids160.includes(r.id))
+        .sort((a, b) => ids160.indexOf(a.id) - ids160.indexOf(b.id))
+        .map((r) => [r.cells.status ?? null, r.cells.owner ?? null]);
+    const before160 = await range160();
+    await cell("walk-11", "status").click();
+    await cell("walk-13", "owner").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("Delete");
+    await expectRaw(
+      `W160 ${who}: Delete over Status and Owner of three rows empties every cell (raw)`,
+      range160,
+      [
+        [null, null],
+        [null, null],
+        [null, null],
+      ],
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W160 ${who}: one Ctrl/Cmd+Z brings every cleared value back (raw)`,
+      range160,
+      before160,
+    );
+    // walk-10's Status (Doing) copied, then pasted onto Status of walk-11 to walk-13.
+    const copied160 = (await rawByName("walk-10")).cells.status;
+    await cell("walk-10", "status").click();
+    await page.keyboard.press("ControlOrMeta+c");
+    await cell("walk-11", "status").click();
+    await cell("walk-13", "status").click({ modifiers: ["Shift"] });
+    await page.keyboard.press("ControlOrMeta+v");
+    await expectRaw(
+      `W160 ${who}: one copied Status (${copied160}) pasted on a range of three fills every cell (raw)`,
+      async () => (await range160()).map(([status]) => status),
+      [copied160, copied160, copied160],
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W160 ${who}: one Ctrl/Cmd+Z puts the three Status values back (raw)`,
+      range160,
+      before160,
+    );
+
+    // ----- W163: Enter on a Status cell inside a range of several columns picks once for the range -----
+    // Same rows as W160 (walk-11 to walk-13, back as seeded); Owner sits right of Status and is no
+    // choice column.
+    const toastOf = (text) =>
+      page.locator("[data-sonner-toast]").filter({ hasText: text });
+    const statusCellOf = (n) =>
+      page.locator(
+        `[data-grid-row="${ids160[n - 11]}"][data-grid-col="status"]`,
+      );
+    const statuses163 = async () => (await range160()).map(([s]) => s);
+    const owners163 = async () => (await range160()).map(([, o]) => o);
+    const ownersBefore163 = await owners163();
+    const statusesBefore163 = await statuses163();
+    await cell("walk-11", "status").click();
+    await cell("walk-13", "owner").click({ modifiers: ["Shift"] });
+    // Focus alone keeps the library's selection of the range.
+    await statusCellOf(11).focus();
+    await page.keyboard.press("Enter");
+    await verify(
+      `W163 ${who}: Enter on Status inside a range of 3 rows by 2 columns opens the picker once`,
+      () => expect(picker).toHaveCount(1),
+    );
+    await pickerOption("Doing").click();
+    await verify(`W163 ${who}: picking a word closes the picker`, () =>
+      expect(picker).toHaveCount(0),
+    );
+    await expectRaw(
+      `W163 ${who}: the three Status cells hold Doing, Owner is unchanged (raw)`,
+      range160,
+      before160.map(([, owner]) => ["Doing", owner]),
+    );
+    await verify(
+      `W163 ${who}: one toast says "Set 3 cells; 3 skipped: not a choice column"`,
+      () =>
+        expect(
+          toastOf("Set 3 cells; 3 skipped: not a choice column"),
+        ).toHaveCount(1, { timeout: 30000 }),
+    );
+    await verify(
+      `W163 ${who}: the grid shows Doing in the three rows`,
+      async () => {
+        for (const n of [11, 12, 13])
+          await expect(cell(`walk-${n}`, "status")).toHaveText("Doing", {
+            timeout: 30000,
+          });
+      },
+    );
+    await cell("walk-11", "status").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W163 ${who}: one Ctrl/Cmd+Z puts all three Status cells back, Owner as before (raw)`,
+      range160,
+      before160,
+    );
+    await verify(`W163 ${who}: a toast starts "Undone"`, () =>
+      expect(toastOf(/Undone/).first()).toBeVisible({ timeout: 30000 }),
+    );
+    // A range of Status alone: every cell is a choice cell, nothing is skipped.
+    await cell("walk-11", "status").click();
+    await cell("walk-13", "status").click({ modifiers: ["Shift"] });
+    await statusCellOf(11).focus();
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await pickerOption("Doing").click();
+    await expectRaw(
+      `W163 ${who}: a range of Status alone gets the word in all three cells (raw)`,
+      statuses163,
+      ["Doing", "Doing", "Doing"],
+    );
+    await verify(
+      `W163 ${who}: the toast says "Set 3 cells" with nothing skipped`,
+      () =>
+        expect(toastOf(/Set 3 cells(?!;)/)).toHaveCount(1, { timeout: 30000 }),
+    );
+    await cell("walk-11", "status").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W163 ${who}: one Ctrl/Cmd+Z puts the three Status cells back (raw)`,
+      async () => [await statuses163(), await owners163()],
+      [statusesBefore163, ownersBefore163],
+    );
+
+    // ----- W164: delete rows from the ticked bar and the cell's menu; one undo brings them back -----
+    // walk-15 and walk-16: neighbours near the top, no other step changes them.
+    await scrollGrid("top");
+    const shape164 = async () =>
+      (await rawRows()).map((r) =>
+        JSON.stringify(Object.entries(r.cells).sort()),
+      );
+    const before164 = await shape164();
+    const count164 = before164.length;
+    for (const n of [15, 16])
+      await nameCell(`walk-${n}`).getByRole("checkbox").click();
+    await expect(bar.locator('[data-slot="table-ticked-count"]')).toHaveText(
+      "2 rows ticked",
+    );
+    await bar
+      .getByRole("button", { name: WORDS.deleteRows(2), exact: true })
+      .click();
+    await verify(`W164 ${who}: the toast says "${WORDS.rowsDeleted(2)}"`, () =>
+      expect(toastOf(WORDS.rowsDeleted(2))).toHaveCount(1, { timeout: 30000 }),
+    );
+    await expectRaw(
+      `W164 ${who}: the two rows are gone on the server (raw count ${count164 - 2}, no walk-15 or walk-16)`,
+      async () => {
+        const rows = await rawRows();
+        return [
+          rows.length,
+          rows.some((r) => ["walk-15", "walk-16"].includes(r.cells.name)),
+        ];
+      },
+      [count164 - 2, false],
+    );
+    await verify(`W164 ${who}: the ticks clear with the rows`, () =>
+      expect(bar).toHaveCount(0),
+    );
+    await cell("walk-14", "name").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W164 ${who}: one Ctrl/Cmd+Z brings both back with their values and places (raw, compared without ids)`,
+      shape164,
+      before164,
+    );
+    // The cell's own menu.
+    await cell("walk-15", "status").click({ button: "right" });
+    await verify(
+      `W164 ${who}: the cell's menu offers "${WORDS.deleteRows(1)}"`,
+      () =>
+        expect(
+          page.getByRole("menuitem", {
+            name: WORDS.deleteRows(1),
+            exact: true,
+          }),
+        ).toBeVisible(),
+    );
+    await page
+      .getByRole("menuitem", { name: WORDS.deleteRows(1), exact: true })
+      .click();
+    await verify(
+      `W164 ${who}: the menu's delete says "${WORDS.rowsDeleted(1)}"`,
+      () =>
+        expect(toastOf(WORDS.rowsDeleted(1))).toHaveCount(1, {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W164 ${who}: walk-15 is gone on the server (raw count ${count164 - 1})`,
+      async () => (await rawRows()).length,
+      count164 - 1,
+    );
+    await cell("walk-14", "name").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W164 ${who}: Ctrl/Cmd+Z brings walk-15 back in its place (raw)`,
+      shape164,
+      before164,
+    );
+    // Above 20 rows one ask comes first: walk-1, then Shift+click walk-30 ticks the run between.
+    await nameCell("walk-1").getByRole("checkbox").click();
+    for (let tries = 0; tries < 15; tries += 1) {
+      if ((await nameCell("walk-30").count()) > 0) break;
+      await grid.hover();
+      await page.mouse.wheel(0, 400);
+      await page.waitForTimeout(150);
+    }
+    await nameCell("walk-30")
+      .getByRole("checkbox")
+      .click({ modifiers: ["Shift"] });
+    const tickedText164 = await bar
+      .locator('[data-slot="table-ticked-count"]')
+      .innerText();
+    const ticked164 = Number(tickedText164.match(/\d+/)?.[0] ?? 0);
+    check(
+      `W164 ${who}: Shift+click ticks a run of more than 20 rows ("${tickedText164}")`,
+      ticked164 > 20,
+    );
+    await bar
+      .getByRole("button", { name: WORDS.deleteRows(ticked164), exact: true })
+      .click();
+    const ask164 = page.locator('[data-slot="table-delete-rows-ask"]');
+    await verify(
+      `W164 ${who}: the ask "${WORDS.deleteAskTitle(ticked164)}" shows`,
+      () =>
+        expect(
+          ask164.getByText(WORDS.deleteAskTitle(ticked164), { exact: true }),
+        ).toBeVisible(),
+    );
+    await verify(
+      `W164 ${who}: the ask's description is the warning "${WORDS.deleteUndoKeeps}"`,
+      () => expect(ask164).toContainText(WORDS.deleteUndoKeeps),
+    );
+    await ask164
+      .getByRole("button", { name: WORDS.cancel, exact: true })
+      .click();
+    await verify(`W164 ${who}: Cancel closes the ask`, () =>
+      expect(ask164).toHaveCount(0),
+    );
+    await expectRaw(
+      `W164 ${who}: after Cancel nothing is deleted (raw)`,
+      shape164,
+      before164,
+    );
+    await bar.getByRole("button", { name: WORDS.clearTicks }).click();
+    await expect(bar).toHaveCount(0);
+    await scrollGrid("top");
 
     // ----- W8: Find, after a reload so that pages are waiting again -----
     await open();
@@ -1539,6 +2132,54 @@ export async function tableEditorWalk(
         timeout: 30000,
       }),
     );
+
+    // ----- W166: a row typed while Show only is on carries the filtered value and stays in view -----
+    const filtered166 = `filtered-${stamp}`;
+    await scrollGrid("top");
+    await cell("walk-5", "status").click({ button: "right" });
+    await page
+      .getByRole("menuitem", { name: WORDS.showOnly(showValue), exact: true })
+      .click();
+    await expect(chip(`Status is ${showValue}`)).toBeVisible();
+    await expect(footerCount).toHaveText(countLabel(showCount), {
+      timeout: 30000,
+    });
+    await line.fill(filtered166);
+    await line.press("Enter");
+    await expectRaw(
+      `W166 ${who}: the row typed under "Status is ${showValue}" holds ${showValue} (raw)`,
+      async () =>
+        (await rawRows()).find((r) => r.cells.name === filtered166)?.cells
+          .status,
+      showValue,
+    );
+    await verify(
+      `W166 ${who}: the new row stays in view and the footer counts it (${showCount + 1})`,
+      async () => {
+        await expect(footerCount).toHaveText(countLabel(showCount + 1), {
+          timeout: 30000,
+        });
+        await scrollGrid("bottom");
+        await expect(cell(filtered166, "name")).toBeVisible({
+          timeout: 30000,
+        });
+        await expect(cell(filtered166, "status")).toHaveText(showValue);
+      },
+    );
+    await cell(filtered166, "name").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W166 ${who}: one Ctrl/Cmd+Z removes the row (raw)`,
+      async () => (await rawRows()).length,
+      total0 + 3,
+    );
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await expect(footerCount).toHaveText(countLabel(total0 + 3), {
+      timeout: 30000,
+    });
 
     // ----- W121: Shift+Enter makes a row right below -----
     await scrollGrid("top");
@@ -2389,6 +3030,154 @@ export async function tableEditorWalk(
     await rowPanel
       .getByRole("button", { name: WORDS.close, exact: true })
       .click();
+    await expect(rowPanel).toBeHidden();
+
+    // ----- W158: the open icon opens a row over the sheet; the tools bar stays; the date reads
+    // as the grid shows it -----
+    const toolbar = page.locator('[data-slot="table-toolbar"]');
+    const gridWidth = async () => (await grid.boundingBox())?.width ?? 0;
+    const widthBefore = await gridWidth();
+    const dueInGrid = (await cell("walk-2", "due").innerText()).trim();
+    await cell("walk-2", "name").hover();
+    await cell("walk-2", "name")
+      .locator('[data-slot="table-open-row"]')
+      .click();
+    await verify(`W158 ${who}: the open icon opens walk-2`, async () => {
+      await expect(rowPanel).toBeVisible({ timeout: 30000 });
+      await expect(rowTitle).toHaveText("walk-2");
+    });
+    await verify(
+      `W158 ${who}: the row opens over the sheet: the grid keeps its width (${Math.round(widthBefore)} px)`,
+      async () => {
+        // The panel slides in; read the grid once it has settled.
+        await page.waitForTimeout(400);
+        expect(Math.abs((await gridWidth()) - widthBefore)).toBeLessThanOrEqual(
+          1,
+        );
+      },
+    );
+    await verify(
+      `W158 ${who}: the tools bar stays in view and its first tool is not under the opened row`,
+      async () => {
+        await expect(toolbar).toBeVisible();
+        const firstTool = toolbar.getByRole("button").first();
+        await expect(firstTool).toBeVisible();
+        expect(
+          await firstTool.evaluate((button) => {
+            const box = button.getBoundingClientRect();
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2,
+            );
+            return Boolean(hit && button.contains(hit));
+          }),
+        ).toBe(true);
+      },
+    );
+    // The opened row's date: the text of its field (a visible input's value) or of its value.
+    const dueInRow = () =>
+      rowPanel
+        .locator('[data-slot="table-row-values"] [data-column="due"] dd')
+        .evaluate((dd) => {
+          const input = [...dd.querySelectorAll("input")].find(
+            (el) => el.type !== "hidden" && el.getClientRects().length > 0,
+          );
+          return (input ? input.value : dd.innerText).trim();
+        });
+    await verify(
+      `W158 ${who}: the opened row's Due reads as the grid shows it ("${dueInGrid}")`,
+      () =>
+        expect
+          .poll(dueInRow, { timeout: 30000, intervals: [300] })
+          .toBe(dueInGrid),
+    );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
+    await expect(rowPanel).toBeHidden();
+
+    // ----- W167: in the opened row, Alt+ArrowUp/ArrowDown step the rows; plain arrows only off a field -----
+    const order167 = (await bodyOrder())
+      .map((entry) => entry.name)
+      .filter(Boolean);
+    const at167 = order167.indexOf("walk-2");
+    await cell("walk-2", "name").hover();
+    await cell("walk-2", "name")
+      .locator('[data-slot="table-open-row"]')
+      .click();
+    await expect(rowTitle).toHaveText("walk-2");
+    await verify(
+      `W167 ${who}: Previous row and Next row are named with their keys`,
+      async () => {
+        await expect(
+          rowPanel.locator('[data-slot="table-row-previous"]'),
+        ).toHaveAccessibleName(WORDS.previousRow);
+        await expect(
+          rowPanel.locator('[data-slot="table-row-next"]'),
+        ).toHaveAccessibleName(WORDS.nextRow);
+      },
+    );
+    await rowPanel
+      .locator('[data-slot="table-row-field"][aria-label="Hours"]')
+      .click();
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(400);
+    await verify(
+      `W167 ${who}: plain ArrowDown in a field keeps the same row (walk-2)`,
+      () => expect(rowTitle).toHaveText("walk-2"),
+    );
+    // A typed value is written to the row being left before Alt+ArrowDown steps (the field writes on
+    // blur; stepping must not unmount it unwritten).
+    const was167 = (await rawByName("walk-2")).cells.hours;
+    const typed167 = was167 === 42 ? 43 : 42;
+    await rowPanel
+      .locator('[data-slot="table-row-field"][aria-label="Hours"]')
+      .fill(String(typed167));
+    await page.keyboard.press("Alt+ArrowDown");
+    await verify(
+      `W167 ${who}: Alt+ArrowDown in the field goes to the next row (${order167[at167 + 1]})`,
+      () => expect(rowTitle).toHaveText(order167[at167 + 1]),
+    );
+    await verify(
+      `W167 ${who}: the Hours typed before Alt+ArrowDown is saved on walk-2 (raw ${typed167})`,
+      () =>
+        expect
+          .poll(async () => (await rawByName("walk-2")).cells.hours, {
+            timeout: 10000,
+          })
+          .toBe(typed167),
+    );
+    await page.keyboard.press("Alt+ArrowUp");
+    await verify(`W167 ${who}: Alt+ArrowUp goes back to walk-2`, () =>
+      expect(rowTitle).toHaveText("walk-2"),
+    );
+    // Focus on the panel, off every field: a plain arrow steps.
+    await rowTitle.click();
+    await page.keyboard.press("ArrowDown");
+    await verify(
+      `W167 ${who}: plain ArrowDown off a field goes to the next row (${order167[at167 + 1]})`,
+      () => expect(rowTitle).toHaveText(order167[at167 + 1]),
+    );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
+    await expect(rowPanel).toBeHidden();
+    // walk-2's Hours goes back to what it was, for the steps after.
+    const two167 = await rawByName("walk-2");
+    const back167 = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        {
+          rowId: two167.id,
+          version: two167.version,
+          cells: { hours: was167 },
+        },
+      ],
+    });
+    check(
+      `W167 ${who}: walk-2's Hours is put back to ${was167} by API`,
+      back167.status === 200,
+      `${back167.status} ${back167.body?.code ?? ""}`,
+    );
 
     // ----- W18: a cell's restore lists first, then writes -----
     const seven = await rawByName("walk-7");
@@ -2938,6 +3727,79 @@ export async function tableEditorWalk(
           .toBe(Number(doubled)),
     );
 
+    // ----- W151: a formula cell follows an edit: one read of the edited row by id; undo too -----
+    const row151 = await rawByName("walk-3");
+    const hours151 = row151.cells.hours;
+    const typed151 = hours151 + 4;
+    const idsReads151 = [];
+    const onRequest151 = (request) => {
+      if (
+        request.method() === "GET" &&
+        request.url().includes(`/api/v1/tables/${tableId}/rows?ids=`)
+      )
+        idsReads151.push(request.url());
+    };
+    page.on("request", onRequest151);
+    try {
+      await cell("walk-3", "hours").click();
+      await page.keyboard.type(String(typed151));
+      await page.keyboard.press("Enter");
+      await expectRaw(
+        `W151 ${who}: walk-3's Hours typed over as ${typed151} is saved (raw)`,
+        async () => (await rawRow(row151.id)).cells.hours,
+        typed151,
+      );
+      await expectRaw(
+        `W151 ${who}: the server computes walk-3's Double hours as ${typed151 * 2} (raw)`,
+        async () => (await rawRow(row151.id)).cells.double_hours,
+        typed151 * 2,
+      );
+      await verify(
+        `W151 ${who}: walk-3's Double hours cell follows the edit (${typed151 * 2}) without a reload`,
+        () =>
+          expect
+            .poll(
+              async () =>
+                numberOf(await cell("walk-3", "double_hours").innerText()),
+              { timeout: 30000, intervals: [300] },
+            )
+            .toBe(typed151 * 2),
+      );
+      check(
+        `W151 ${who}: the edit read walk-3 again once, by id (GET …/rows?ids=)`,
+        idsReads151.length === 1 &&
+          new URL(idsReads151[0]).searchParams.get("ids") === row151.id,
+        JSON.stringify(idsReads151),
+      );
+      await cell("walk-3", "hours").click();
+      await page.keyboard.press("ControlOrMeta+z");
+      await expectRaw(
+        `W151 ${who}: Ctrl/Cmd+Z puts walk-3's Hours back (raw ${hours151})`,
+        async () => (await rawRow(row151.id)).cells.hours,
+        hours151,
+      );
+      await verify(
+        `W151 ${who}: after undo the Hours and Double hours cells show ${hours151} and ${hours151 * 2}`,
+        async () => {
+          await expect(cell("walk-3", "hours")).toHaveText(String(hours151));
+          await expect
+            .poll(
+              async () =>
+                numberOf(await cell("walk-3", "double_hours").innerText()),
+              { timeout: 30000, intervals: [300] },
+            )
+            .toBe(hours151 * 2);
+        },
+      );
+      check(
+        `W151 ${who}: the undo read walk-3 again once more, by id`,
+        idsReads151.length === 2,
+        JSON.stringify(idsReads151),
+      );
+    } finally {
+      page.off("request", onRequest151);
+    }
+
     // W54: Edit Hours as Text asks first; Cancel keeps the card open; nothing is saved.
     const headBefore = await headYaml();
     await openColumnMenu("Hours");
@@ -3120,6 +3982,78 @@ export async function tableEditorWalk(
       OPTIONS,
     );
 
+    // ----- W152: a word typed on a selected (not open) choice cell; Enter adds it -----
+    const word152 = "Blocked";
+    const kept152 = (await rawByName("walk-9"))?.cells.status;
+    if (!kept152)
+      throw new Error("W152: walk-9 has no Status to put back after the check");
+    await cell("walk-9", "status").click();
+    await expect(picker).toHaveCount(0);
+    // The first letter opens the picker holding it; the rest is typed in the picker.
+    await page.keyboard.type(word152.slice(0, 1));
+    await verify(
+      `W152 ${who}: a letter typed on the selected Status cell opens the picker holding it`,
+      async () => {
+        await expect(picker).toHaveCount(1);
+        await expect(pickerInput).toBeFocused();
+        await expect(pickerInput).toHaveValue(word152.slice(0, 1));
+      },
+    );
+    await page.keyboard.type(word152.slice(1));
+    await verify(
+      `W152 ${who}: "${word152}" is no choice, so the picker offers Add ${word152}`,
+      async () => {
+        await expect(pickerInput).toHaveValue(word152);
+        await expect(pickerOption(WORDS.pickerAdd(word152))).toBeVisible();
+      },
+    );
+    await page.keyboard.press("Enter");
+    await verify(
+      `W152 ${who}: Enter adds it: the picker closes and the cell shows ${word152}`,
+      async () => {
+        await expect(picker).toHaveCount(0);
+        await expect(cell("walk-9", "status")).toHaveText(word152, {
+          timeout: 30000,
+        });
+      },
+    );
+    await expectRaw(
+      `W152 ${who}: the saved head's Status options end with ${word152}`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      [...OPTIONS, word152],
+    );
+    await expectRaw(
+      `W152 ${who}: the row holds ${word152} (raw)`,
+      async () => (await rawByName("walk-9")).cells.status,
+      word152,
+    );
+    // Put the cell back, then remove the extra choice through the card, as W56 does.
+    await cell("walk-9", "status").click();
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await pickerOption(kept152).click();
+    await expectRaw(
+      `W152 ${who}: the cell is back to ${kept152} (raw)`,
+      async () => (await rawByName("walk-9")).cells.status,
+      kept152,
+    );
+    await openColumnMenu("Status");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await card
+      .getByRole("button", { name: WORDS.removeChoice, exact: true })
+      .nth(OPTIONS.length)
+      .click();
+    await cardButton(WORDS.done).click();
+    await expect(card).toHaveCount(0);
+    await expectRaw(
+      `W152 ${who}: removing the extra choice leaves Status options as ${OPTIONS.join(", ")}`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      OPTIONS,
+    );
+
     // W57a: adding a column, the name guesses its type until a type is picked; after Add the new
     // column's first cell has the focus and is the grid's active cell, so an arrow key starts
     // there. Nothing uses the column, so Delete takes it away again.
@@ -3182,6 +4116,198 @@ export async function tableEditorWalk(
       `W57a ${who}: deleting Due date leaves the saved head without due_date`,
       !keysOf(await headColumns()).includes("due_date"),
     );
+
+    // W155 and W162 use a text column Note right after Name, added by API with one value in
+    // walk-4 (no Status, so no earlier step renamed it); it is removed again after W162.
+    const saveHead = async (ops, summary) => {
+      const yaml = defineTable(await headYaml(), ops).yaml;
+      const head = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+      return api(
+        admin,
+        "POST",
+        `/api/v1/documents/${tableId}/revisions`,
+        {
+          expectedRevisionId: head.body?.headRevisionId,
+          yaml,
+          schemaVersion: "1",
+          summary,
+        },
+        { "If-Match": head.etag },
+      );
+    };
+    const noteAdded = await saveHead(
+      [
+        {
+          op: "addColumn",
+          column: { key: "note", label: "Note", type: "text" },
+          after: "name",
+        },
+      ],
+      "A Note column for the walk.",
+    );
+    const row4 = await rawByName("walk-4");
+    const noteSet = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        { rowId: row4.id, version: row4.version, cells: { note: "kept note" } },
+      ],
+    });
+    check(
+      `W155 ${who}: a Note column after Name is saved and walk-4's Note set to "kept note" (API)`,
+      noteAdded.status === 201 &&
+        noteSet.status === 200 &&
+        JSON.stringify(keysOf(await headColumns()).slice(0, 2)) ===
+          JSON.stringify(["name", "note"]),
+      `${noteAdded.status} ${noteAdded.body?.code ?? ""} ${noteSet.status} ${noteSet.body?.code ?? ""}`,
+    );
+    await open();
+    await expect(cell("walk-4", "note")).toHaveText("kept note", {
+      timeout: 30000,
+    });
+    const noteOf4 = async () => (await rawRow(row4.id))?.cells.note ?? null;
+
+    // ----- W155: an unused column deleted, then the toast's Undo brings it back -----
+    await openColumnMenu("Note");
+    await menuItem(WORDS.deleteColumn).click();
+    const noteToast = columnToast(WORDS.deletedToast("Note"));
+    await verify(
+      `W155 ${who}: deleting Note (nothing uses it) removes it at once with the toast "${WORDS.deletedToast("Note")}"`,
+      async () => {
+        await expect(headerOf("Note")).toHaveCount(0, { timeout: 30000 });
+        await expect(noteToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(ask).toHaveCount(0);
+      },
+    );
+    check(
+      `W155 ${who}: the saved head no longer has note`,
+      !keysOf(await headColumns()).includes("note"),
+    );
+    await noteToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W155 ${who}: the toast's Undo brings Note back, in the grid and in the saved head`,
+      async () => {
+        await expect(headerOf("Note")).toHaveCount(1, { timeout: 30000 });
+        await expect
+          .poll(async () => keysOf(await headColumns()).slice(0, 2), {
+            timeout: 30000,
+            intervals: [300],
+          })
+          .toEqual(["name", "note"]);
+      },
+    );
+    await verify(`W155 ${who}: Note comes back with its value in walk-4`, () =>
+      expect(cell("walk-4", "note")).toHaveText("kept note", {
+        timeout: 30000,
+      }),
+    );
+    await expectRaw(
+      `W155 ${who}: walk-4 still holds its Note (raw)`,
+      noteOf4,
+      "kept note",
+    );
+
+    // ----- W162: a pasted cell with a line break stays one cell -----
+    const rows162 = (await rawRows()).length;
+    await cell("walk-4", "note").click();
+    await clipboard('"Two\nlines"');
+    await page.keyboard.press("ControlOrMeta+v");
+    await expectRaw(
+      `W162 ${who}: a quoted field holding a line break pastes as one value with the break (raw)`,
+      noteOf4,
+      "Two\nlines",
+    );
+    await verify(
+      `W162 ${who}: the one cell reads "Two" and "lines"; no row is made (${rows162})`,
+      async () => {
+        await expect(cell("walk-4", "note")).toContainText("Two");
+        await expect(cell("walk-4", "note")).toContainText("lines");
+        await expect(footerCount).toHaveText(countLabel(rows162));
+      },
+    );
+    check(
+      `W162 ${who}: raw, the row count is unchanged`,
+      (await rawRows()).length === rows162,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W162 ${who}: Ctrl/Cmd+Z puts walk-4's Note back (raw)`,
+      noteOf4,
+      "kept note",
+    );
+    // At the last row, two lines over Name and Note: the first line goes over the last row, the
+    // second makes one row whose Note holds the break.
+    await loadAll(rows162);
+    await scrollGrid("bottom");
+    const lastName = (await bodyOrder())
+      .map((entry) => entry.name)
+      .filter(Boolean)
+      .at(-1);
+    const last162 = await rawByName(lastName);
+    await cell(lastName, "name").click();
+    await clipboard('A\tfirst\nB\t"two\nlines"\n');
+    await page.keyboard.press("ControlOrMeta+v");
+    await verify(
+      `W162 ${who}: two pasted lines at the last row make exactly one row (${rows162 + 1})`,
+      () =>
+        expect(footerCount).toHaveText(countLabel(rows162 + 1), {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W162 ${who}: the last row takes the first line and the new row holds the break in its Note (raw)`,
+      async () => {
+        const all = await rawRows();
+        return [
+          all.length,
+          all.find((r) => r.id === last162.id)?.cells.note ?? null,
+          all.filter((r) => r.cells.name === "B").map((r) => r.cells.note),
+        ];
+      },
+      [rows162 + 1, "first", ["two\nlines"]],
+    );
+    await scrollGrid("bottom");
+    await verify(
+      `W162 ${who}: the new row's Note cell reads "two" and "lines"`,
+      async () => {
+        await expect(cell("B", "note")).toContainText("two", {
+          timeout: 30000,
+        });
+        await expect(cell("B", "note")).toContainText("lines");
+      },
+    );
+    await cell("A", "name").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W162 ${who}: one Ctrl/Cmd+Z removes the made row (${rows162})`,
+      () =>
+        expect(footerCount).toHaveText(countLabel(rows162), {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W162 ${who}: raw, the last row has its name and Note back and the made row is gone`,
+      async () => {
+        const all = await rawRows();
+        const was = all.find((r) => r.id === last162.id);
+        return [all.length, was?.cells.name ?? null, was?.cells.note ?? null];
+      },
+      [rows162, lastName, last162.cells.note ?? null],
+    );
+    // Note goes again (by API), and the page reads the six seeded columns.
+    const noteRemoved = await saveHead(
+      [{ op: "removeColumn", key: "note" }],
+      "The walk's Note column goes.",
+    );
+    check(
+      `W162 ${who}: Note is removed again and the table has its six seeded columns`,
+      noteRemoved.status === 201 &&
+        JSON.stringify(keysOf(await headColumns())) ===
+          JSON.stringify(["name", "status", "owner", "due", "hours", "paid"]),
+      `${noteRemoved.status} ${noteRemoved.body?.code ?? ""}`,
+    );
+    await open();
 
     // ----- W60 to W63: totals at the bottom and the range sum -----
     const totalsRow = page.locator('[data-slot="data-table-totals"]');
@@ -3513,6 +4639,57 @@ export async function tableEditorWalk(
     await cardButton(WORDS.cancel).click();
     await expect(card).toHaveCount(0);
 
+    // ----- W150: typing over a number moves the total at the bottom; undo puts both back -----
+    // The prototype check also has the row's computed cell follow the typed number: W151 walks
+    // that half, while the formula column Double hours still exists (W55 deletes it).
+    const row150 = await rawByName("walk-3");
+    const hours150 = row150.cells.hours;
+    const sum150 = (await rawRows())
+      .map((r) => r.cells.hours)
+      .filter((v) => typeof v === "number" && Number.isFinite(v))
+      .reduce((a, b) => a + b, 0);
+    const typed150 = hours150 + 100;
+    await verify(
+      `W150 ${who}: before typing, the Hours total reads the server's sum (${sum150})`,
+      () =>
+        expect
+          .poll(totalsHours, { timeout: 30000, intervals: [300] })
+          .toBe(sum150),
+    );
+    await cell("walk-3", "hours").click();
+    await page.keyboard.type(String(typed150));
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W150 ${who}: walk-3's Hours typed over as ${typed150} is saved (raw)`,
+      async () => (await rawRow(row150.id)).cells.hours,
+      typed150,
+    );
+    await verify(
+      `W150 ${who}: the cell shows ${typed150} and the Hours total follows (${sum150 + 100})`,
+      async () => {
+        await expect(cell("walk-3", "hours")).toHaveText(String(typed150));
+        await expect
+          .poll(totalsHours, { timeout: 30000, intervals: [300] })
+          .toBe(sum150 + 100);
+      },
+    );
+    await cell("walk-3", "hours").click();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W150 ${who}: Ctrl/Cmd+Z puts walk-3's Hours back (raw ${hours150})`,
+      async () => (await rawRow(row150.id)).cells.hours,
+      hours150,
+    );
+    await verify(
+      `W150 ${who}: the cell and the Hours total are back (${hours150}, ${sum150})`,
+      async () => {
+        await expect(cell("walk-3", "hours")).toHaveText(String(hours150));
+        await expect
+          .poll(totalsHours, { timeout: 30000, intervals: [300] })
+          .toBe(sum150);
+      },
+    );
+
     // ----- W44: a row being worked in stays in place, then moves out -----
     await addOpenFilter();
     await expect(chip("Status is Open")).toBeVisible();
@@ -3803,6 +4980,33 @@ export async function tableEditorWalk(
     await page.keyboard.press("ControlOrMeta+z");
     await verify(
       `W42 ${who}: Ctrl/Cmd+Z puts the card back in Open, on the server too`,
+      async () => {
+        await expect(cardIn("Open")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(serverStatus, { timeout: 30000, intervals: [300] })
+          .toBe("Open");
+      },
+    );
+
+    // ----- W156: the same card dragged with the pointer to Doing, then undone -----
+    // Dropped on the Doing lane's heading: a lane is as tall as its cards, so its middle can lie
+    // below the screen.
+    await cardIn("Open").dragTo(
+      laneOf("Doing").locator('[data-slot="table-board-lane-heading"]'),
+    );
+    await verify(
+      `W156 ${who}: dragging the card onto the Doing lane moves it there`,
+      () => expect(cardIn("Doing")).toBeVisible({ timeout: 30000 }),
+    );
+    await verify(`W156 ${who}: the server row holds Doing after the drag`, () =>
+      expect
+        .poll(serverStatus, { timeout: 30000, intervals: [300] })
+        .toBe("Doing"),
+    );
+    await cardIn("Doing").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W156 ${who}: Ctrl/Cmd+Z puts the dragged card back in Open, on the server too`,
       async () => {
         await expect(cardIn("Open")).toBeVisible({ timeout: 30000 });
         await expect
@@ -4172,6 +5376,24 @@ export async function tableEditorWalk(
         expect(
           reader.locator('[data-slot="table-grid"] tbody input'),
         ).toHaveCount(0),
+    );
+    // ----- W165: the reader has no tick column and no delete entry -----
+    await verify(
+      `W165 ${readerWho}: no tick column, and a cell's menu has no delete entry`,
+      async () => {
+        await expect(
+          reader.locator('[data-slot="table-grid"] [role="checkbox"]'),
+        ).toHaveCount(0);
+        await reader
+          .locator('td[data-column="status"]')
+          .first()
+          .click({ button: "right" });
+        await expect(reader.getByRole("menuitem").first()).toBeVisible();
+        await expect(
+          reader.getByRole("menuitem", { name: /^Delete/ }),
+        ).toHaveCount(0);
+        await reader.keyboard.press("Escape");
+      },
     );
     const before = await rawRows();
     const known = before[0];

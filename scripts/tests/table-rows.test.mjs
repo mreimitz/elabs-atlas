@@ -357,3 +357,97 @@ test("a formula sort or count works the formula out once a row: the keys read th
   assert.doesNotMatch(match, /cells|fxr/);
   assert.equal(count(counted, " * "), 1, "the product appears once");
 });
+
+// DG-585 (gap G1): `GET /rows?ids=` reads the rows a write touched again, so a formula cell follows
+// the edit. Revert note: without `ids` in `pageQuery` (routes/table-rows.mjs) parseQuery refuses
+// the unknown key, so the accepted cases throw invalid-request; without the stand-alone check the
+// combinations parse and the refusals do not throw; without ROWS_BY_ID_MAX the 101 ids parse.
+test("GET rows ids: 1 to 100 row ids, any case, read lowercased and once; alone, never with view, filter, sort, after or limit", async () => {
+  const routes = await import("../../server/managed/routes/table-rows.mjs");
+  const A = "0b6c1a52-3f0e-4c8a-9d2b-7e5f4a3c2b1d";
+  const B = "5d1e7c3a-8b2f-4e6d-a9c0-1f2e3d4c5b6a";
+  const at = (query) => `/api/v1/tables/${A}/rows?${query}`;
+  assert.deepEqual(routes.pageQuery(at(`ids=${A},${B}`)).ids, [A, B]);
+  assert.deepEqual(
+    routes.pageQuery(at(`ids=${A.toUpperCase()}%2C${B}%2C${A}`)).ids,
+    [A, B],
+    "an encoded comma, any case, a repeated id once",
+  );
+  const hundred = Array.from(
+    { length: 100 },
+    (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+  );
+  assert.equal(
+    routes.pageQuery(at(`ids=${hundred.join(",")}`)).ids.length,
+    100,
+  );
+  const refused = (query) =>
+    assert.throws(
+      () => routes.pageQuery(at(query)),
+      (error) => error.code === "invalid-request",
+      query,
+    );
+  refused(`ids=${[...hundred, A].join(",")}`);
+  refused("ids=");
+  refused(`ids=${A},`);
+  refused(`ids=${A},not-a-row`);
+  refused(`ids=${A}&ids=${B}`);
+  for (const other of [
+    "view=all",
+    `filter=${encodeURIComponent('[{"key":"no","op":"is","value":"x"}]')}`,
+    "sort=no",
+    "after=abc",
+    "limit=5",
+  ]) {
+    refused(`ids=${A}&${other}`);
+    refused(`${other}&ids=${A}`);
+  }
+  // Without ids the page query is as before.
+  assert.equal(routes.pageQuery(at("limit=5&sort=-no")).limit, 5);
+});
+
+// Revert note: without `ids` in readPage the page statement carries no `r.id = ANY(` and the ids
+// are not among its values; without its check, ids with a sort or a cursor reach the database.
+test("readPage with ids keeps only those rows (outside the formula scope), in position order, and stands alone", async () => {
+  const A = "0B6C1A52-3F0E-4C8A-9D2B-7E5F4A3C2B1D";
+  const sent = [];
+  const db = {
+    query: async (text, values) => {
+      sent.push({ text, values });
+      return {
+        rows: [{ change_seq: 4, marked: 0, settings_on: true, id: null }],
+      };
+    },
+  };
+  const page = await tableRows.readPage(db, {
+    storeId: "00000000-0000-4000-8000-000000000001",
+    columns: [{ key: "no", type: "text" }],
+    ids: [A, A.toLowerCase()],
+    limit: 2,
+  });
+  assert.deepEqual(page.rows, []);
+  assert.equal(page.next, null);
+  const { text, values } = sent.find((s) => /\bp AS \(/.test(s.text));
+  const p = text.slice(text.indexOf("p AS ("), text.indexOf("\nSELECT"));
+  const bound = /r\.id = ANY\(\$(\d+)::uuid\[\]\)/.exec(p);
+  assert.ok(bound, p);
+  assert.deepEqual(values[Number(bound[1]) - 1], [A.toLowerCase()]);
+  assert.match(p, /ORDER BY r\.position, r\.id/);
+  // The marked count reads the table's scope, never the named rows only.
+  assert.doesNotMatch(text.slice(text.indexOf("\nSELECT")), /ANY\(/);
+  const store = "00000000-0000-4000-8000-000000000001";
+  const columns = [{ key: "no", type: "text" }];
+  for (const extra of [
+    { ids: [] },
+    { ids: Array.from({ length: 101 }, () => A) },
+    { ids: ["not-a-row"] },
+    { ids: [A], sort: { key: "no" } },
+    { ids: [A], filter: [{ key: "no", op: "empty" }] },
+    { ids: [A], after: { p: "1", i: A.toLowerCase() } },
+  ])
+    await assert.rejects(
+      tableRows.readPage(db, { storeId: store, columns, ...extra }),
+      (error) => error.code === "invalid-input",
+      JSON.stringify(Object.keys(extra)),
+    );
+});

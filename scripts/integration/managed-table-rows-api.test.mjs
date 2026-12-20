@@ -2269,4 +2269,123 @@ views:
       });
     },
   );
+
+  // DG-585 (gap G1): `GET /rows?ids=` reads again the rows a write touched,
+  // so a formula cell follows the edit. Revert note: without `ids` in the
+  // route's pageQuery every read by id is 400 (an unknown query key), so the
+  // first assertion fails; without `r.id = ANY(...)` in readPage the page
+  // holds every row; without the row services' `ids` the list ignores it and
+  // answers all rows and unsortableColumns.
+  await t.test(
+    "rows by id: exactly the rows named, their formula cells after a write; private answers and unknown ids left out; rows.own reads as a page reads; alone and at most 100",
+    async () => {
+      const doc = await table(
+        "By id",
+        { change: "contributors" },
+        datedText({ change: "contributors" }),
+      );
+      await assetReader(doc, reader);
+      const made = await add(author, doc, [
+        { no: "I-1", days: 3 },
+        { no: "I-2", days: 4 },
+        { no: "I-3", days: 5 },
+      ]);
+      assert.equal(made.status, 201, made.body);
+      const [one, two, three] = made.json.rows;
+      const secret = await putRow(doc, { no: "I-secret", days: 1 }, true);
+      const byIds = (who, id, ids, extra = "") =>
+        list(who, id, `?ids=${ids.join(",")}${extra}`);
+      const idsOf = (res) => res.json.rows.map((row) => row.id);
+
+      // Exactly the rows named, in the table's order; a repeated id once.
+      const page = await byIds(reader, doc, [three.id, one.id, three.id]);
+      assert.equal(page.status, 200, page.body);
+      assert.deepEqual(idsOf(page), [one.id, three.id]);
+      assert.equal(page.json.nextCursor, null);
+      assert.equal(page.json.unsortableColumns, undefined);
+      assert.equal(page.json.rows[0].cells.calc, 6);
+
+      // A write answers only the version; the read by id (any case) brings
+      // the formula cell's new value and the new version.
+      const patched = await send(author, "PATCH", path(doc), {
+        rows: [{ rowId: one.id, version: one.version, cells: { days: 7 } }],
+      });
+      assert.equal(patched.status, 200, patched.body);
+      const after = await byIds(reader, doc, [one.id.toUpperCase()]);
+      assert.equal(after.status, 200, after.body);
+      assert.deepEqual(
+        after.json.rows.map((row) => [
+          row.id,
+          row.version,
+          row.cells.days,
+          row.cells.calc,
+        ]),
+        [[one.id, patched.json.rows[0].version, 7, 14]],
+      );
+
+      // A private answer and an id the table does not hold are left out
+      // without saying so, for a reader and for the owner, as a page does.
+      for (const who of [reader, owner]) {
+        const some = await byIds(who, doc, [secret, randomUUID(), two.id]);
+        assert.equal(some.status, 200, some.body);
+        assert.deepEqual(idsOf(some), [two.id]);
+        assert.ok(!some.body.includes("I-secret"), some.body);
+        assert.ok(!some.body.includes(secret), some.body);
+      }
+      // A row of another table is not this table's.
+      const other = await table("By id other", { change: "contributors" });
+      const [elsewhere] = created(await add(owner, other, [{ no: "I-x" }]));
+      assert.deepEqual(idsOf(await byIds(owner, doc, [elsewhere])), []);
+      // Someone who may not read the table: 404, as a page.
+      refused(await byIds(stranger, doc, [one.id]), 404, "not-found");
+
+      // rows.own limits writes, not reads: a contributor reads by id what a
+      // page shows them, someone else's row included.
+      const [theirs] = created(await add(owner, ownRows, [{ no: "I-own-o" }]));
+      const [mine] = created(await add(author, ownRows, [{ no: "I-own-a" }]));
+      const own = await byIds(author, ownRows, [theirs, mine]);
+      assert.equal(own.status, 200, own.body);
+      const shown = idsOf(await list(author, ownRows, "?limit=200"));
+      assert.deepEqual(
+        idsOf(own),
+        shown.filter((id) => id === theirs || id === mine),
+      );
+      assert.equal(idsOf(own).length, 2);
+
+      // Alone, and at most 100.
+      refused(
+        await byIds(
+          reader,
+          doc,
+          Array.from({ length: 101 }, () => randomUUID()),
+        ),
+        400,
+        "invalid-request",
+      );
+      const hundred = await byIds(reader, doc, [
+        ...Array.from({ length: 99 }, () => randomUUID()),
+        two.id,
+      ]);
+      assert.equal(hundred.status, 200, hundred.body);
+      assert.deepEqual(idsOf(hundred), [two.id]);
+      for (const extra of [
+        "&view=all",
+        "&sort=no",
+        "&limit=5",
+        "&after=abc",
+        `&filter=${encodeURIComponent('[{"key":"no","op":"is","value":"I-1"}]')}`,
+      ])
+        refused(
+          await byIds(reader, doc, [one.id], extra),
+          400,
+          "invalid-request",
+        );
+      refused(await list(reader, doc, "?ids="), 400, "invalid-request");
+      refused(
+        await list(reader, doc, `?ids=${one.id},nope`),
+        400,
+        "invalid-request",
+      );
+    },
+  );
 });

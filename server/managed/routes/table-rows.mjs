@@ -24,6 +24,7 @@ import { StoreError } from "../store-errors.mjs";
 import {
   TableRowsError,
   PAGE_MAX,
+  ROWS_BY_ID_MAX,
   ROWS_PER_CALL,
   TOO_LARGE_TO_SORT_WORDS,
 } from "../table-rows.mjs";
@@ -35,7 +36,13 @@ import {
  * - `GET /api/v1/tables/{tableId}/rows`: a page. Query `view` (a view id),
  *   `filter` (a JSON array of `{key, op, value?}`, at most 4 KiB), `sort`
  *   (`key` or `-key`), `after` (the previous page's `nextCursor`), `limit`
- *   (1 to 200, default 100).
+ *   (1 to 200, default 100). DG-585 (gap G1): `ids` (a comma-separated
+ *   list of 1 to 100 row ids, any case, read lowercased) reads those rows
+ *   only, for a formula cell that follows an edit; alone, never with
+ *   `view`, `filter`, `sort`, `after` or `limit` (400). A view only adds a
+ *   filter and a sort, which a read by id has no use for, and mixing them
+ *   would leave out a named row for a reason other than access. An id the
+ *   person may not see, or the table does not hold, is left out silently.
  * - `POST /api/v1/tables/{tableId}/rows/query`: `{view?, filter?, sum?,
  *   groupBy?, ranges?}`; count, sum and `marked`, all calculated in the
  *   database; `ranges: true` (never with `sum` or `groupBy`) adds the lowest
@@ -466,9 +473,20 @@ export function peopleQuery(target) {
   return parseQuery(target, { q: (value) => value }, ["q"]);
 }
 
+/**
+ * DG-585 (gap G1): `ids`, 1 to ROWS_BY_ID_MAX row ids, comma-separated, each
+ * a UUID in any case, read lowercased; a repeated id counts once.
+ */
+const idsOf = (value) => {
+  const ids = value.split(",");
+  if (ids.length > ROWS_BY_ID_MAX) throw invalid();
+  return [...new Set(ids.map((id) => rowId(id.toLowerCase())))];
+};
+
 /** The page query (see the module comment). */
 export function pageQuery(target) {
   const q = parseQuery(target, {
+    ids: idsOf,
     view: (value) => {
       if (!KEY.test(value)) throw invalid();
       return value;
@@ -501,6 +519,14 @@ export function pageQuery(target) {
       return n;
     },
   });
+  // DG-585 (gap G1): a read by id stands alone.
+  if (
+    q.ids &&
+    ["view", "filter", "sort", "after", "limit"].some((k) =>
+      Object.hasOwn(q, k),
+    )
+  )
+    throw invalid();
   return q;
 }
 
@@ -779,11 +805,16 @@ export const tableRowRoutes = defineRoutes([
         body: await tableRows.list({
           actor,
           documentId: tableId,
-          view: query.view ?? null,
-          filter: query.filter ?? null,
-          sort: query.sort ?? null,
-          after: query.after ?? null,
-          limit: query.limit,
+          // DG-585 (gap G1): the rows named, alone (pageQuery refused the rest).
+          ...(query.ids
+            ? { ids: query.ids }
+            : {
+                view: query.view ?? null,
+                filter: query.filter ?? null,
+                sort: query.sort ?? null,
+                after: query.after ?? null,
+                limit: query.limit,
+              }),
         }),
       }),
     ),

@@ -123,7 +123,7 @@ const FORMULA_FILTER = Object.freeze([
   { key: "when", op: "is", value: "Soon" },
 ]);
 
-class SetupError extends Error {}
+export class SetupError extends Error {}
 
 /** Requests sent again after the server's per-connection request limit (see `call`). */
 const CONNECTION_LIMIT = { resent: 0 };
@@ -356,7 +356,7 @@ function request(url, { method = "GET", headers = {}, body } = {}) {
 }
 
 /** One signed-in person: sign-in through the public origin, API calls to the server itself. */
-function session({ origin, apiOrigin, person }) {
+export function session({ origin, apiOrigin, person }) {
   const cookies = new Map();
   let csrf = null;
   const cookieHeader = () =>
@@ -475,7 +475,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
  * scripts/load-managed.mjs does) and waits for its ready line. Returns `{ ready, stop,
  * serverLog }`; `stop` sends SIGINT to the group and SIGKILL after 60 s.
  */
-async function startEphemeral({ profile = false } = {}) {
+export async function startEphemeral({ profile = false } = {}) {
   const env = { ...process.env };
   delete env.ATLAS_DEV_IDENTITY;
   if (profile) env.ATLAS_EPHEMERAL_DB_PROFILE = "1";
@@ -776,7 +776,7 @@ async function profileEnd(db, container, from, routes) {
 
 // --- the run ---------------------------------------------------------------------------------
 
-function commit() {
+export function commit() {
   try {
     const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root })
       .toString()
@@ -790,7 +790,7 @@ function commit() {
   }
 }
 
-function machine() {
+export function machine() {
   let dockerVm = null;
   try {
     const [ncpu, mem] = docker([
@@ -839,7 +839,7 @@ views:
 const rowsPath = (id, rest = "") => `/api/v1/tables/${id}/rows${rest}`;
 
 /** Adds rows `from..to` (1-based) through the API in calls of 500 over `sessions`. */
-async function loadByApi(sessions, tableId, from, to, errors) {
+export async function loadByApi(sessions, tableId, from, to, errors) {
   const started = performance.now();
   let next = from;
   const worker = async (s) => {
@@ -943,7 +943,7 @@ async function measure(run, check = (r) => r.status === 200) {
   return { ...stats(ms), errors: failed, byStatus: errors, last };
 }
 
-async function makeTable(s, folderId, title) {
+export async function makeTable(s, folderId, title) {
   const made = await s.call("POST", "/api/v1/documents", {
     folderId,
     title,

@@ -361,3 +361,283 @@ test("the ticked bar's Duplicate is a labelled secondary button that copies the 
     host.remove();
   }
 });
+
+// --- Pick once for a range ---------------------------------------------------------------------
+
+const RANGE_COLUMNS = [
+  { key: "name", label: "Order", type: "text" },
+  { key: "status", label: "Status", type: "choice", options: ["Open", "Done"] },
+  { key: "stage", label: "Stage", type: "choice", options: ["A", "B"] },
+  { key: "days", label: "Days", type: "number" },
+  { key: "owner", label: "Owner", type: "person" },
+];
+const RANGE_ROWS = [
+  row("r-1", "1", { name: "One", status: "Open" }),
+  row("r-2", "2", { name: "Two" }),
+  row("r-3", "3", { name: "Three", status: "Done" }),
+];
+const range = (
+  anchorRowId,
+  anchorColumnId,
+  focusRowId,
+  focusColumnId,
+  operation,
+) => ({
+  anchorRowId,
+  anchorColumnId,
+  focusRowId,
+  focusColumnId,
+  ...(operation ? { operation } : {}),
+});
+const ROW_ORDER = ["r-1", "r-2", "r-3"];
+const COLUMN_ORDER = ["select", "name", "status", "stage", "days", "owner"];
+const cellIds = (cells) => cells.map((c) => `${c.rowId}/${c.key}`);
+
+test("a selection's cells are the box between anchor and focus in the drawn order, each once", () => {
+  // Drawn order, not the anchor's side: the focus above and left of the anchor covers the same box.
+  assert.deepEqual(
+    cellIds(
+      actions.cellsOfSelection(
+        [range("r-2", "days", "r-1", "status")],
+        ROW_ORDER,
+        COLUMN_ORDER,
+      ),
+    ),
+    [
+      "r-1/status",
+      "r-1/stage",
+      "r-1/days",
+      "r-2/status",
+      "r-2/stage",
+      "r-2/days",
+    ],
+  );
+  // The person's own column order decides what lies between: "days" moved before "status".
+  assert.deepEqual(
+    cellIds(
+      actions.cellsOfSelection(
+        [range("r-1", "name", "r-1", "status")],
+        ROW_ORDER,
+        ["select", "name", "days", "status", "stage", "owner"],
+      ),
+    ),
+    ["r-1/name", "r-1/days", "r-1/status"],
+  );
+  // Two overlapping ranges count their shared cells once; an exclude range takes its box out.
+  assert.deepEqual(
+    cellIds(
+      actions.cellsOfSelection(
+        [
+          range("r-1", "status", "r-2", "status"),
+          range("r-2", "status", "r-3", "status"),
+        ],
+        ROW_ORDER,
+        COLUMN_ORDER,
+      ),
+    ).sort(),
+    ["r-1/status", "r-2/status", "r-3/status"],
+  );
+  assert.deepEqual(
+    cellIds(
+      actions.cellsOfSelection(
+        [
+          range("r-1", "status", "r-3", "status"),
+          range("r-2", "status", "r-2", "status", "exclude"),
+        ],
+        ROW_ORDER,
+        COLUMN_ORDER,
+      ),
+    ).sort(),
+    ["r-1/status", "r-3/status"],
+  );
+  // A range naming a row or a column that is not drawn is left out.
+  assert.deepEqual(
+    actions.cellsOfSelection(
+      [range("gone", "status", "r-2", "status")],
+      ROW_ORDER,
+      COLUMN_ORDER,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    actions.cellsOfSelection(
+      [range("r-1", "hidden", "r-2", "status")],
+      ROW_ORDER,
+      COLUMN_ORDER,
+    ),
+    [],
+  );
+});
+
+test("a selection holds many cells when it has two ranges or one wider than a cell", () => {
+  assert.equal(actions.selectsMany([]), false);
+  const one = (focusRowId, focusColumnId) => [
+    range("r-1", "status", focusRowId, focusColumnId),
+  ];
+  assert.equal(actions.selectsMany(one("r-1", "status")), false);
+  assert.equal(actions.selectsMany(one("r-2", "status")), true);
+  assert.equal(actions.selectsMany(one("r-1", "days")), true);
+  assert.equal(
+    actions.selectsMany([
+      range("r-1", "status", "r-1", "status"),
+      range("r-3", "status", "r-3", "status"),
+    ]),
+    true,
+  );
+});
+
+test("grouped, the drawn rows are each group's heading then its rows, groups in the order their first row comes; a closed group's rows are not drawn", () => {
+  const rows = [
+    row("a", "1", { status: "Done" }),
+    row("b", "2", { status: "Open" }),
+    row("c", "3", { status: "Done" }),
+    row("d", "4", {}),
+  ];
+  const headings = new Map([
+    ["Done", "Done (2)"],
+    ["Open", "Open (1)"],
+    [null, "No value (1)"],
+  ]);
+  const grouping = (closed) => ({
+    key: "status",
+    valueOf: (r) => state.groupValue(r.cells.status),
+    headingOf: (value) => headings.get(value) ?? "",
+    closed: new Set(closed),
+  });
+  assert.deepEqual(actions.drawnRowIds(rows, null), ["a", "b", "c", "d"]);
+  assert.deepEqual(actions.drawnRowIds(rows, grouping([])), [
+    state.groupRowId("status", "Done (2)"),
+    "a",
+    "c",
+    state.groupRowId("status", "Open (1)"),
+    "b",
+    state.groupRowId("status", "No value (1)"),
+    "d",
+  ]);
+  assert.deepEqual(actions.drawnRowIds(rows, grouping(["Open"])), [
+    state.groupRowId("status", "Done (2)"),
+    "a",
+    "c",
+    state.groupRowId("status", "Open (1)"),
+    state.groupRowId("status", "No value (1)"),
+    "d",
+  ]);
+  // A range across a closed group does not reach its rows.
+  const order = actions.drawnRowIds(rows, grouping(["Open"]));
+  const shown = ["select", "status"];
+  assert.deepEqual(
+    cellIds(
+      actions.cellsOfSelection(
+        [range("a", "status", "d", "status")],
+        order,
+        shown,
+      ),
+    ).filter((id) => !id.startsWith("status:")),
+    ["a/status", "c/status", "d/status"],
+  );
+});
+
+test("a word picked inside a range goes into every cell of the picker's column in it; other columns are left alone and counted", () => {
+  // Rows 1..3, Name..Days: 3 status cells set; 3 name and 3 days cells not a choice column, 3
+  // stage cells another choice column; the tick-box column is not a cell.
+  const cells = actions.cellsOfSelection(
+    [range("r-1", "select", "r-3", "days")],
+    ROW_ORDER,
+    COLUMN_ORDER,
+  );
+  const set = (rowId, previousValue) => ({
+    rowId,
+    columnId: "status",
+    value: "Done",
+    previousValue,
+  });
+  const pick = actions.rangePick(
+    cells,
+    { rowId: "r-2", key: "status" },
+    "Done",
+    RANGE_COLUMNS,
+    RANGE_ROWS,
+  );
+  assert.deepEqual(pick, {
+    changes: [set("r-1", "Open"), set("r-2", null), set("r-3", "Done")],
+    notChoice: 6,
+    otherChoice: 3,
+  });
+  // Null clears every cell of the column in the range.
+  const cleared = actions.rangePick(
+    cells,
+    { rowId: "r-1", key: "status" },
+    null,
+    RANGE_COLUMNS,
+    RANGE_ROWS,
+  );
+  assert.deepEqual(
+    cleared.changes.map((c) => c.value),
+    [null, null, null],
+  );
+  // A grouped selection's heading rows and a row no longer loaded are not cells.
+  const loaded = RANGE_ROWS.filter((r) => r.id !== "r-3");
+  const grouped = actions.rangePick(
+    [
+      { rowId: "status:Open", key: "status" },
+      { rowId: "r-1", key: "status" },
+      { rowId: "r-3", key: "status" },
+      { rowId: "r-1", key: "days" },
+    ],
+    { rowId: "r-1", key: "status" },
+    "Done",
+    RANGE_COLUMNS,
+    loaded,
+  );
+  assert.deepEqual(
+    grouped.changes.map((c) => c.rowId),
+    ["r-1"],
+  );
+  assert.equal(grouped.notChoice, 1);
+  assert.equal(grouped.otherChoice, 0);
+});
+
+test("a pick stays a one-cell pick: one cell selected, the picked cell outside the range, or a person column", () => {
+  const one = [{ rowId: "r-1", key: "status" }];
+  assert.equal(
+    actions.rangePick(one, one[0], "Done", RANGE_COLUMNS, RANGE_ROWS),
+    null,
+  );
+  const column = actions.cellsOfSelection(
+    [range("r-1", "status", "r-2", "status")],
+    ROW_ORDER,
+    COLUMN_ORDER,
+  );
+  const outside = { rowId: "r-3", key: "status" };
+  assert.equal(
+    actions.rangePick(column, outside, "Done", RANGE_COLUMNS, RANGE_ROWS),
+    null,
+  );
+  const people = actions.cellsOfSelection(
+    [range("r-1", "owner", "r-3", "owner")],
+    ROW_ORDER,
+    COLUMN_ORDER,
+  );
+  const person = { rowId: "r-1", key: "owner" };
+  assert.equal(
+    actions.rangePick(people, person, "u-1", RANGE_COLUMNS, RANGE_ROWS),
+    null,
+  );
+});
+
+test("the words of a pick over a range", () => {
+  assert.equal(
+    labels.rangePickMessage(6, 2),
+    "Set 6 cells; 2 skipped: not a choice column",
+  );
+  assert.equal(labels.rangePickMessage(1, 0), "Set 1 cell");
+  assert.equal(labels.rangePickMessage(4, 0), "Set 4 cells");
+  assert.equal(
+    labels.rangePickMessage(1, 1, 1),
+    "Set 1 cell; 1 skipped: not a choice column; 1 skipped: another choice column",
+  );
+  assert.equal(
+    labels.rangePickMessage(3, 0, 2),
+    "Set 3 cells; 2 skipped: another choice column",
+  );
+});

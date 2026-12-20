@@ -11,6 +11,7 @@ import {
   clearDesignResolutionCache,
   resolvePublications,
 } from "../../server/managed/design-resolution.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
 
@@ -1142,6 +1143,114 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         const refused = await w.get(w.owner, `${path}?include=${bad}`);
         assert.equal(refused.status, 400, `${bad}: ${refused.body}`);
       }
+    },
+  );
+  // DG-611-c helpers for the cases below: a folder made by the Owner, a document in it by
+  // `who`, a published design system in a folder, and the Trash over HTTP.
+  const folderUnder = (parentId, name) =>
+    w.store.transaction(
+      (tx) =>
+        tx.folders.create({
+          audit: {
+            actorId: w.owner.actor.id,
+            action: "folder-design-systems.fixture",
+            requestId: randomUUID(),
+          },
+          parentId,
+          name,
+          ownerIds: [w.owner.actor.id],
+        }),
+      { policyMutation: true },
+    );
+  const docIn = async (who, folderId, title, front = "") =>
+    (
+      await w.content.create({
+        actor: who.actor,
+        input: {
+          folderId,
+          title,
+          kind: "doc",
+          yaml: `---\ntitle: ${title}\n${front}---\n\n# ${title}\n`,
+          schemaVersion: "1",
+          dependencySelections: [],
+        },
+        requestId: randomUUID(),
+      })
+    ).value;
+  const publishedSystem = async (name, folderId) => {
+    const made = await d.draftOf(w.author, {
+      newPackage: { name, label: name },
+      folderId,
+    });
+    const { headRevisionId } = await w.record(made.documentId);
+    await publishIn(w.author, made.documentId, headRevisionId);
+    assert.ok((await w.record(made.documentId)).publicationId, name);
+    return made.documentId;
+  };
+  const trashDocument = async (who, documentId) => {
+    const record = await w.record(documentId);
+    const answer = await call(w.port, `/api/v1/documents/${documentId}`, {
+      method: "DELETE",
+      headers: w.headers(who, {
+        "If-Match": aggregateEtag({
+          tenantId,
+          kind: "document",
+          id: documentId,
+          version: record.version,
+        }),
+      }),
+    });
+    assert.ok([200, 204].includes(answer.status), answer.body);
+    const { rows } = await w.db.query(
+      "SELECT deleted_at FROM documents WHERE id=$1",
+      [documentId],
+    );
+    assert.ok(rows[0].deleted_at, "in the Trash");
+  };
+
+  // DG-611-c F-a1: a folder's counts take only what its own choice governs. The walk stops at a
+  // folder below that holds its own live setting (that folder's content follows it); a setting
+  // whose design system is in the Trash does not stop it, since resolution passes over it.
+  await t.test(
+    "DG-611-c: folder counts leave out a folder below that names its own design system, and what lies under it",
+    async () => {
+      const governs = await folderUnder(w.brand.id, "Governs");
+      const plain = await folderUnder(governs.id, "Plain");
+      const nested = await folderUnder(governs.id, "Nested");
+      const deeper = await folderUnder(nested.id, "Deeper");
+      await docIn(w.owner, governs.id, "Top follows");
+      await docIn(w.owner, plain.id, "Plain follows");
+      await docIn(w.owner, nested.id, "Nested follows");
+      await docIn(w.owner, nested.id, "Nested chooses", "design: whitepaper\n");
+      await docIn(w.owner, deeper.id, "Deeper follows");
+      await set(w.owner, nested.id, { packageId });
+      // Nested's two assets and Deeper's one are governed by Nested's choice, not Governs'.
+      assert.deepEqual((await getCounts(w.owner, governs.id)).counts, {
+        follow: 2,
+        own: 0,
+        complete: true,
+      });
+      // The start folder's own setting never stops its own walk.
+      assert.deepEqual((await getCounts(w.owner, nested.id)).counts, {
+        follow: 2,
+        own: 1,
+        complete: true,
+      });
+      // A setting naming a design system in the Trash is passed over by resolution, so the
+      // content under it is Governs' again and counts there.
+      const doomed = await publishedSystem("bounded", w.brand.id);
+      await set(w.owner, plain.id, { packageId: doomed });
+      assert.deepEqual((await getCounts(w.owner, governs.id)).counts, {
+        follow: 1,
+        own: 0,
+        complete: true,
+      });
+      await trashDocument(w.owner, doomed);
+      assert.deepEqual((await getCounts(w.owner, governs.id)).counts, {
+        follow: 2,
+        own: 0,
+        complete: true,
+      });
     },
   );
 });

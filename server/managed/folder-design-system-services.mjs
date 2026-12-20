@@ -74,8 +74,9 @@ export function wantsCounts(include) {
 
 /**
  * DG-611-c: `counts` of FolderDesignSystem, only when the read asks for it (`wantsCounts`).
- * Of the content (FOLDER_COUNT_KINDS) in folder `folderId` and every folder below it, the
- * documents `reads` admits, the rule a design system's `usage.total` counts by
+ * Of the content (FOLDER_COUNT_KINDS) in folder `folderId` and every folder below it that its
+ * choice governs (F-a1: the walk stops at a folder below holding its own live setting; the
+ * repository's `subtreeContent`), the documents `reads` admits, the rule a design system's `usage.total` counts by
  * (design-impact.mjs `followerReader`: the current publication's `publication.read`, else the
  * head's `document.read`): `follow`, those that name no design of their own (they resolve
  * through the nearest folder), and `own`, those that do. The text read is the publication's

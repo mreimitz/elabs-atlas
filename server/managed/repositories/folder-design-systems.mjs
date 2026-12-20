@@ -41,17 +41,37 @@ const NEAREST = `WITH RECURSIVE walk AS (
       AND d.publication_id IS NOT NULL
    ORDER BY walk.start_id, walk.depth`;
 
+// DG-611-c: a live setting, as NEAREST takes one: its package is a live, published
+// design-package document. `$s` stands for the folder_design_systems alias.
+const LIVE_SETTING = (s) =>
+  `SELECT 1 FROM folder_design_systems ${s} JOIN documents pd ON pd.id = ${s}.package_id AND pd.kind = 'design-package' AND pd.deleted_at IS NULL AND pd.publication_id IS NOT NULL`;
+
 // DG-611-c: the live content documents of a folder and every live folder below it (the walk
-// goes down `parent_id`; a folder in the Trash and what lies below it are left out).
-const SUBTREE_CONTENT = `WITH RECURSIVE tree AS (
+// goes down `parent_id`; a folder in the Trash and what lies below it are left out). F-a1:
+// with `bounded` the walk also stops at a folder below the start that holds its own live
+// setting, leaving that folder and everything under it out: its content follows that setting,
+// not the start folder's. A setting whose package is in the Trash or unpublished does not stop
+// it, because resolution passes over such a setting (NEAREST), so the content below it is drawn
+// by the start folder's choice. On a schema before migration 163 there is no setting to stop
+// at (`bounded` false).
+const subtreeContentSql = (bounded) => `WITH RECURSIVE tree AS (
     SELECT f.id, 0 AS depth FROM folders f WHERE f.id = $1 AND f.deleted_at IS NULL
     UNION ALL
-    SELECT c.id, tree.depth + 1 FROM tree JOIN folders c ON c.parent_id = tree.id WHERE tree.depth < $2 AND c.deleted_at IS NULL
+    SELECT c.id, tree.depth + 1 FROM tree JOIN folders c ON c.parent_id = tree.id WHERE tree.depth < $2 AND c.deleted_at IS NULL${
+      bounded
+        ? ` AND NOT EXISTS (${LIVE_SETTING("s")} WHERE s.folder_id = c.id)`
+        : ""
+    }
   )
   SELECT d.id, d.kind, d.head_revision_id, d.publication_id, p.revision_id AS publication_revision_id
     FROM documents d JOIN tree ON d.folder_id = tree.id LEFT JOIN publications p ON p.id = d.publication_id
    WHERE d.kind = ANY($3::text[]) AND d.deleted_at IS NULL
    ORDER BY d.created_at DESC, d.id DESC LIMIT $4`;
+/** DG-611-c: the subtree statement with the F-a1 bound, and without (an older schema). */
+export const SUBTREE_CONTENT = Object.freeze({
+  bounded: subtreeContentSql(true),
+  unbounded: subtreeContentSql(false),
+});
 
 /**
  * DG-611 (RS-50 output 2026-12-19 §3; migration 167): a folder's design system, one row per
@@ -180,7 +200,8 @@ export function folderDesignSystemRepositories(tx) {
     },
     /**
      * DG-611-c: the live documents of stored kinds `kinds` in folder `folderId` and every live
-     * folder below it, newest first, at most `limit` (+1, so the caller sees there were more):
+     * folder below it that does not hold its own live setting (F-a1: nor anything under such a
+     * folder; SUBTREE_CONTENT), newest first, at most `limit` (+1, so the caller sees there were more):
      * `[{ documentId, kind, headRevisionId, publicationId, revisionId }]`, `revisionId` the
      * current publication's revision, else the head's (as `followerCandidates`). Nothing here
      * decides who may read them (folder-design-system-services.mjs `counts` does). One statement.
@@ -196,13 +217,11 @@ export function folderDesignSystemRepositories(tx) {
         limit > MAX_FOLDER_DESIGN_BATCH
       )
         throw new StoreError("invalid-input");
+      const sql = (await present())
+        ? SUBTREE_CONTENT.bounded
+        : SUBTREE_CONTENT.unbounded;
       return (
-        await tx.query(SUBTREE_CONTENT, [
-          folderId,
-          MAX_FOLDER_DESIGN_DEPTH,
-          kinds,
-          limit + 1,
-        ])
+        await tx.query(sql, [folderId, MAX_FOLDER_DESIGN_DEPTH, kinds, limit + 1])
       ).rows.map((row) => ({
         documentId: row.id,
         kind: row.kind,

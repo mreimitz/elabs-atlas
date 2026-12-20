@@ -51,8 +51,9 @@ import {
  *   a row changed and changed back is not touched;
  * - a row added since: deleted;
  * - a row deleted since: added back with its id, position and plain cells of
- *   then, with who first added it (when its add is still in the log) as its
- *   creator;
+ *   then, with who added it as its creator, read as undelete reads it (its
+ *   last delete's `"@by"`, else its first add), the restorer only when the
+ *   log names no one;
  * - a private form answer: never touched and never listed, and one deleted
  *   since stays deleted. A row is a private answer when it is one now
  *   (`private_answer`) or when any of its changes read carries
@@ -312,6 +313,33 @@ export function shownChange(row, keys) {
 function pick(cells, keys) {
   const out = {};
   for (const k of keys) if (Object.hasOwn(cells, k)) out[k] = cells[k];
+  return out;
+}
+
+/**
+ * Who added each of `ids` (a Map, row id to person id): the creator the row's
+ * last delete recorded (`"@by"`, `CREATOR_KEY`), else, for a delete written
+ * before deletes recorded it, the first add the log holds. A row the log
+ * names no creator for is absent. Undelete and table restore both give a row
+ * back to this person, so a restorer never becomes its creator.
+ */
+async function creatorsOf(tx, store, ids) {
+  if (!ids.length) return new Map();
+  const { rows } = await tx.query(
+    `SELECT row_id,
+            (array_agg(before->>'${CREATOR_KEY}' ORDER BY seq DESC)
+               FILTER (WHERE jsonb_typeof(before->'${CREATOR_KEY}') = 'string'))[1] AS recorded,
+            (array_agg(actor ORDER BY seq) FILTER (WHERE before IS NULL))[1] AS added
+       FROM table_row_changes
+      WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[])
+      GROUP BY row_id`,
+    [store, ids],
+  );
+  const out = new Map();
+  for (const r of rows) {
+    const who = r.recorded ?? r.added ?? null;
+    if (who !== null) out.set(r.row_id, who);
+  }
   return out;
 }
 
@@ -768,18 +796,14 @@ export function createTableHistoryServices(config) {
               limit: "rowsPerRestore",
               max: limits.rowsPerRestore,
             });
-          // Who first added each row that comes back: its add, if the log
-          // still has it.
-          const creators = new Map();
-          if (plan.add.length) {
-            const { rows } = await tx.query(
-              `SELECT DISTINCT ON (row_id) row_id, actor FROM table_row_changes
-                WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND seq <= $3::bigint AND before IS NULL
-                ORDER BY row_id, seq DESC`,
-              [store, plan.add.map((r) => r.id), seq],
-            );
-            for (const r of rows) creators.set(r.row_id, r.actor);
-          }
+          // Who added each row that comes back, as undelete reads it: its
+          // last delete's "@by", else its first add; the restorer only when
+          // the log names no one.
+          const creators = await creatorsOf(
+            tx,
+            store,
+            plan.add.map((r) => r.id),
+          );
           if (beforeWrite) await beforeWrite(tx, { actor, documentId });
           const guard = guardOf(tx, actor);
           const via = viaOf(actor);
@@ -885,26 +909,11 @@ export function createTableHistoryServices(config) {
             });
           }
           await lockStore(tx, store);
-          // Who added each row: the creator its last delete recorded
-          // ("@by"), else, for a delete written before deletes recorded it,
-          // the first add the log holds. An undelete gives the row back to
-          // them, so a restorer never becomes its creator. Someone limited
-          // to their own rows brings back only rows they added; a row
-          // whose creator the log no longer names, or one never in the
-          // table, counts as someone else's.
-          const { rows: made } = await tx.query(
-            `SELECT row_id,
-                    (array_agg(before->>'${CREATOR_KEY}' ORDER BY seq DESC)
-                       FILTER (WHERE jsonb_typeof(before->'${CREATOR_KEY}') = 'string'))[1] AS recorded,
-                    (array_agg(actor ORDER BY seq) FILTER (WHERE before IS NULL))[1] AS added
-               FROM table_row_changes
-              WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[])
-              GROUP BY row_id`,
-            [store, ids],
-          );
-          const creators = new Map(
-            made.map((r) => [r.row_id, r.recorded ?? r.added ?? null]),
-          );
+          // Who added each row (`creatorsOf`). An undelete gives the row
+          // back to them. Someone limited to their own rows brings back only
+          // rows they added; a row whose creator the log no longer names, or
+          // one never in the table, counts as someone else's.
+          const creators = await creatorsOf(tx, store, ids);
           if (ownOnly) {
             const foreign = ids.filter(
               (id) => (creators.get(id) ?? null) !== actor.id,

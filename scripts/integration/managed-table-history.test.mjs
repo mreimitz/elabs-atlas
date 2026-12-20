@@ -394,6 +394,43 @@ test("DG-594 table history and restore over HTTP", async (t) => {
   );
 
   await t.test(
+    "a table restore gives a row deleted since back to who added it, also when the log no longer holds its add",
+    async () => {
+      const doc = await table("Restore by", { change: "contributors" });
+      const [row] = await add(author, doc, [{ no: "RB-1" }]);
+      const seq = Number((await storeOf(doc)).change_seq);
+      const del = await send(owner, "DELETE", rowsPath(doc), {
+        rows: [{ rowId: row }],
+      });
+      assert.equal(del.status, 200, del.body);
+      const store = await storeOf(doc);
+      const deleted = (await log(store.id)).at(-1);
+      assert.equal(deleted.row_id, row);
+      assert.equal(deleted.before["@by"], author.actor.id);
+      // Its add is older than the kept days and pruned; the change number
+      // is still in reach, since the delete right after it is kept.
+      await w.db.query(
+        "DELETE FROM table_row_changes WHERE store_id=$1 AND row_id=$2 AND before IS NULL",
+        [store.id, row],
+      );
+      const done = await restore(owner, doc, { scope: "table", seq });
+      assert.equal(done.status, 200, done.body);
+      assert.deepEqual(
+        done.json.rows.map((r) => [r.rowId, r.action]),
+        [[row, "add"]],
+      );
+      const back = await w.db.query(
+        "SELECT created_by, updated_by FROM table_rows WHERE store_id=$1 AND id=$2",
+        [store.id, row],
+      );
+      // The author, not the owner who restored the table.
+      assert.deepEqual(back.rows, [
+        { created_by: author.actor.id, updated_by: owner.actor.id },
+      ]);
+    },
+  );
+
+  await t.test(
     "reading changes needs read access; restoring needs the right to change rows",
     async () => {
       const [row] = await add(owner, plain, [{ no: "R-1" }]);

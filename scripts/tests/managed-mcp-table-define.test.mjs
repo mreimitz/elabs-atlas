@@ -1029,6 +1029,7 @@ test("a reader's renameOption is refused and nothing is saved", async () => {
 // person by the id the people verb and the browser's filter picker use, in a saved view and on read.
 const PEOPLE_YAML = `table: 1
 title: Suppliers
+one: supplier
 columns:
   - { key: name, label: Name, type: text }
   - { key: owner, label: Owner, type: person }
@@ -1046,7 +1047,7 @@ test("a view filter on a person column keeps the person id; read sends the same 
       {
         op: "addView",
         view: {
-          id: "not-ada",
+          id: "not_ada",
           name: "Not Ada",
           kind: "grid",
           filters: [{ key: "owner", op: "isNot", value: ADA }],
@@ -1057,7 +1058,7 @@ test("a view filter on a person column keeps the person id; read sends the same 
   assert.equal(define.ok, true, JSON.stringify(define.value));
   assert.equal(w.saved.length, 1);
   const view = loadTable(w.saved[0]).source.views.find(
-    (v) => v.id === "not-ada",
+    (v) => v.id === "not_ada",
   );
   assert.deepEqual(view.filters, [{ key: "owner", op: "isNot", value: ADA }]);
   for (const [op, sent] of [

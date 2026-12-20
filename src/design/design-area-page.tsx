@@ -174,9 +174,17 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
   // waited on both. The list is read when an address needs it, once per attempt and refresh.
   const wantsSystems = !hash.system || former;
   const systemsRead = useRef<string | null>(null);
+  // DG-619: arriving at Home after a change made on a system page (a new default, a review
+  // closed) finds a list read under an older refresh. Home then shows its loading state until
+  // the new read lands rather than the old cards; a refresh while Home is open keeps its cards.
+  const systemsWanted = useRef(false);
   useEffect(() => {
     const key = `${systemsAttempt}:${refresh}`;
+    const arriving = wantsSystems && !systemsWanted.current;
+    systemsWanted.current = wantsSystems;
     if (!wantsSystems || systemsRead.current === key) return;
+    if (arriving && systemsRead.current !== null)
+      setSystems({ state: "loading", list: [] });
     const controller = new AbortController();
     managedClient()
       .getDesignSystems(controller.signal)

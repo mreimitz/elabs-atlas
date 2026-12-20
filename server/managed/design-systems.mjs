@@ -49,9 +49,11 @@ import {
 import {
   followerIndex,
   loadDesignEntries,
+  MAX_DESIGN_PUBLICATIONS,
   RESOLVER_KIND,
   resolveSubject,
 } from "./design-resolution.mjs";
+import { loadPackageEntries } from "./design-packages.mjs";
 
 /** The built-in system's ID. */
 export const BASE_SYSTEM = "base";
@@ -753,6 +755,54 @@ export function trashedChoosers(subjects, { trashed, live }) {
     const choice = ownChoice(RESOLVER_KIND[subject.kind], subject.data);
     return choice !== null && gone.has(key(choice.kind, choice.name));
   });
+}
+
+/** Official first, then the default, then by label: the order every systems list answers in. */
+const systemOrder = (a, b) =>
+  Number(b.official) - Number(a.official) ||
+  Number(b.isDefault) - Number(a.isDefault) ||
+  a.label.localeCompare(b.label);
+
+/**
+ * DG-619: the names of the systems `actor` may read (`DesignSystemNames`), for a list that shows
+ * nothing else (the sidebar's Design branch): `[{ id, name, label, official, isDefault }]` in
+ * `loadDesignSystems`' order, base included. It reads the package publications and decides each
+ * one's current publication, nothing more: no design index, no content, no usage count and no
+ * theme resolution, which `loadDesignSystems` does for every readable document. Callbacks as
+ * `loadDesignSystems` takes them, without `readsContent`.
+ */
+export async function loadDesignSystemNames(
+  tx,
+  { mayRead, defaultThemeId, place, prepare = async () => {} },
+) {
+  const candidates = (await loadPackageEntries(tx, MAX_DESIGN_PUBLICATIONS))
+    .filter((entry) => entry.current)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const visible = await visibleSystems(candidates, {
+    mayRead,
+    prepare,
+    max: MAX_SYSTEMS,
+  });
+  const out = [];
+  for (const entry of visible) {
+    const theme = entry.members.find((m) => m.kind === "theme");
+    out.push({
+      id: entry.documentId,
+      name: entry.name,
+      label: entry.manifest.label ?? humanName(entry.name),
+      official: (await place(entry)).official,
+      isDefault: !!theme && theme.documentId === defaultThemeId,
+    });
+  }
+  const base = baseSystem(defaultThemeId === null);
+  out.push({
+    id: base.id,
+    name: base.name,
+    label: base.label,
+    official: base.official,
+    isDefault: base.isDefault,
+  });
+  return out.sort(systemOrder);
 }
 
 /**

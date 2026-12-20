@@ -311,11 +311,17 @@ export function personalAdapter({
         read,
       });
     },
-    /** DG-603: the design systems the actor may read; 503 without the read service. */
-    async designSystems({ actor }) {
+    /**
+     * DG-603: the design systems the actor may read; 503 without the read service. DG-619:
+     * `view: "names"` answers only their names.
+     */
+    async designSystems({ actor, view }) {
       if (typeof readServices.designSystems !== "function")
         throw new StoreError("unavailable");
-      return readServices.designSystems({ actor });
+      return readServices.designSystems({
+        actor,
+        ...(view === undefined ? {} : { view }),
+      });
     },
     /** DG-603: one design system's overview; 503 without the read service. */
     async designSystem({ actor, system }) {
@@ -522,10 +528,18 @@ const getDesignArea = protectedRead(
 /**
  * GET /api/v1/design-systems: `DesignSystemList` (DG-603), every theme package
  * whose current publication the caller may read, and the built-in `base`.
+ * DG-619: `view=names` answers `DesignSystemNames`, only their names, without
+ * counting usage over all readable content (the sidebar's list).
  */
-const listDesignSystems = protectedRead({}, async ({ actor, reads }) => ({
-  body: await reads.designSystems({ actor }),
-}));
+const listDesignSystems = protectedRead(
+  { query: { view: queryValue.oneOf("names") } },
+  async ({ actor, query, reads }) => ({
+    body: await reads.designSystems({
+      actor,
+      ...(query.view === undefined ? {} : { view: query.view }),
+    }),
+  }),
+);
 
 /**
  * GET /api/v1/design-systems/{system}: one `DesignSystem` (DG-603). `system`

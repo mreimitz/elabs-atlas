@@ -111074,7 +111074,7 @@ async function designReviewWalk(
   };
   const newDrafts = (page) =>
     page.locator(
-      "[data-design-area] main [data-create-draft], [data-slot=page-toolbar-actions] [data-create-draft], [role=menuitem][data-create-draft]",
+      "[data-slot=page-toolbar-actions] [data-create-draft], [role=menuitem][data-create-draft]",
     );
 
   /**
@@ -117401,9 +117401,10 @@ async function designAreaWalk(
       .waitFor({ state: "detached", timeout: 15_000 });
   };
   // DG-604: the Colours page's New theme and New draft are menu items of its open More menu.
+  // DG-619: the area has had no `main` since DG-328; its toolbar holds every page's actions.
   const createActions = async (page) =>
     (await page
-      .locator("[data-design-area] main, [data-slot=page-toolbar-actions]")
+      .locator("[data-slot=page-toolbar-actions]")
       .getByRole("button", { name: CREATE })
       .count()) +
     (await page.getByRole("menuitem", { name: CREATE }).count()) +

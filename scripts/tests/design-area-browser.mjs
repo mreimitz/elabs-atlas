@@ -327,6 +327,10 @@ async function serve(page, { role, scenario = "filled" }) {
     failing: scenario === "error",
     puts: [],
     unexpected: [],
+    // DG-619: the full systems list (it counts every system's usage on the server) and the
+    // names-only list the sidebar reads, each read counted.
+    listReads: 0,
+    nameReads: 0,
     release: null,
   };
   const held = new Promise((resolve) => (state.release = resolve));
@@ -367,7 +371,14 @@ async function serve(page, { role, scenario = "filled" }) {
         "/src/design/design-system-fixtures.ts",
       );
       const id = decodeURIComponent(path.split("/")[4] ?? "");
-      if (!id) return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      if (!id && url.searchParams.get("view") === "names") {
+        state.nameReads += 1;
+        return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEM_NAMES);
+      }
+      if (!id) {
+        state.listReads += 1;
+        return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      }
       const shared = fixtures.fixtureDesignSystem(id);
       const found = shared ? structuredClone(shared) : null;
       if (found && id === SYSTEM_ID) {
@@ -1054,6 +1065,38 @@ try {
     assert.deepEqual(errors, []);
     await close();
   });
+
+  // DG-619: the full systems list counts every system's usage over all readable content on the
+  // server. Only Design home (its cards) needs it; a system page reads its own system, and the
+  // sidebar's Design branch shows only names, so it reads the names-only list.
+  await check(
+    "a system page sends no full list read, and the sidebar reads the names only",
+    async () => {
+      const { page, errors, api, close } = await open({
+        role: "admin",
+        shell: true,
+        hash: listHash("themes"),
+      });
+      await page.locator("[data-design-system-entry]").first().waitFor();
+      assert.ok(api.state.nameReads >= 1, "the sidebar read the names");
+      assert.equal(api.state.listReads, 0, `${listHash("themes")}: list read`);
+      for (const hash of [
+        listHash("documents"),
+        sectionHash("artwork"),
+        entryHash("themes", "corporate"),
+      ]) {
+        await go(page, hash);
+        assert.equal(api.state.listReads, 0, `${hash}: list read`);
+      }
+      // Design home draws a card per system from the full list: one read.
+      await go(page, "#m/design");
+      await page.locator("[data-design-system]").first().waitFor();
+      assert.equal(api.state.listReads, 1, "Design home: list reads");
+      assert.deepEqual(api.state.unexpected, []);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
 
   await check(
     "a reader opens every section and entry with no edit control and no restricted notice",

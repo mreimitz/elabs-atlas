@@ -1080,7 +1080,15 @@ async function serve(page, options) {
         "/src/design/design-system-fixtures.ts",
       );
       const id = decodeURIComponent(path.split("/")[4] ?? "");
-      if (!id) return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      // DG-619: the sidebar reads the list by name only.
+      if (!id)
+        return json(
+          route,
+          200,
+          url.searchParams.get("view") === "names"
+            ? fixtures.FIXTURE_DESIGN_SYSTEM_NAMES
+            : fixtures.FIXTURE_DESIGN_SYSTEMS,
+        );
       const found = fixtures.fixtureDesignSystem(id);
       return found
         ? json(route, 200, found)

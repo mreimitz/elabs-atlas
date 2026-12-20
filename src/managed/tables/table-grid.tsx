@@ -59,6 +59,7 @@ import {
   expandedRecord,
   groupValue,
   shownColumns,
+  type ViewSort,
 } from "./table-view-state";
 import {
   createRows,
@@ -717,6 +718,8 @@ export function useTableEditing(options: TableEditingOptions) {
   };
 }
 
+const NO_KEYS: readonly string[] = Object.freeze([]);
+
 export interface TableGridProps {
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
@@ -746,6 +749,15 @@ export interface TableGridProps {
    * to someone who may change the table; without it the header has no menu.
    */
   readonly onToggleInternal?: (column: TableColumn, internal: boolean) => void;
+  /**
+   * DG-585: the view's sort, which the server applies to the whole table. With `onSort` the
+   * header (a click, or its menu) sets that sort, as the tools bar does, instead of sorting only
+   * the rows loaded so far; a column in `unsortable` (a formula column of a table too large to
+   * sort) cannot be sorted there, and its menu says why.
+   */
+  readonly sort?: ViewSort | null;
+  readonly onSort?: (sort: ViewSort | null) => void;
+  readonly unsortable?: readonly string[];
 }
 
 /**
@@ -873,6 +885,9 @@ export function TableGrid({
   onPersonPicked,
   onOpenRow,
   onToggleInternal,
+  sort = null,
+  onSort,
+  unsortable = NO_KEYS,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -909,14 +924,19 @@ export function TableGrid({
         // The header menu carries only "Only for us" next to sorting: hiding, pinning and grouping
         // stay with the tools bar, which keeps the person's look.
         const plain = withInternalMark(
-          onToggleInternal
-            ? {
-                ...def,
-                enableHiding: false,
-                enablePinning: false,
-                enableGrouping: false,
-              }
-            : def,
+          {
+            ...def,
+            ...(onToggleInternal
+              ? {
+                  enableHiding: false,
+                  enablePinning: false,
+                  enableGrouping: false,
+                }
+              : {}),
+            ...(def.id !== undefined && unsortable.includes(def.id)
+              ? { enableSorting: false }
+              : {}),
+          },
           columns,
         );
         const shown = withGroupHeading(plain, group, headings);
@@ -937,6 +957,7 @@ export function TableGrid({
       personName,
       onOpenRow,
       onToggleInternal,
+      unsortable,
     ],
   );
   const columnMenuItems = useMemo(
@@ -944,11 +965,45 @@ export function TableGrid({
       onToggleInternal
         ? (column: { id: string }) => {
             const found = columns.find((c) => c.key === column.id);
-            return found ? [internalMenuItem(found, onToggleInternal)] : [];
+            if (!found) return [];
+            const item = internalMenuItem(found, onToggleInternal);
+            // A column the server cannot sort here says so where sorting would be.
+            return unsortable.includes(found.key)
+              ? [
+                  {
+                    id: "cannot-sort",
+                    label: TABLE_LABELS.cannotSort,
+                    disabled: true,
+                    onSelect: () => {},
+                  },
+                  item,
+                ]
+              : [item];
           }
         : undefined,
-    [columns, onToggleInternal],
+    [columns, onToggleInternal, unsortable],
   );
+  const sorting = useMemo(
+    () => (sort ? [{ id: sort.key, desc: sort.desc }] : []),
+    [sort],
+  );
+  const sortProps = onSort
+    ? {
+        sorting,
+        manualSorting: true,
+        onSortingChange: (
+          next:
+            | readonly { id: string; desc: boolean }[]
+            | ((
+                old: { id: string; desc: boolean }[],
+              ) => readonly { id: string; desc: boolean }[]),
+        ) => {
+          const [first] =
+            typeof next === "function" ? next([...sorting]) : next;
+          onSort(first ? { key: first.id, desc: first.desc } : null);
+        },
+      }
+    : {};
 
   // The picker of a choice or person cell; only someone who may change rows ever opens it.
   const [picker, setPicker] = useState<PickerAt | null>(null);
@@ -1129,6 +1184,7 @@ export function TableGrid({
         enablePagination={false}
         enableFilterUI={false}
         showFilterChips={false}
+        {...sortProps}
         enableColumnMenu={columnMenuItems !== undefined}
         {...(columnMenuItems ? { columnMenuItems } : {})}
         enableColumnReorder={false}

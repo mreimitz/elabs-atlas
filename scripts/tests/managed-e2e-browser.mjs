@@ -371,7 +371,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { availableParallelism, constants, loadavg, tmpdir } from "node:os";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { layeredStarterRoot } from "../integration/helpers/active-pack.mjs";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -116873,6 +116873,54 @@ async function designAreaWalk(
       await expect(admin.locator('[data-surface="theme-editor"]')).toBeVisible({
         timeout: 15000,
       });
+    },
+  );
+  // DG-607: the Usage and export page: four cards, the DESIGN.md row's download and copy, and a
+  // Health badge that counts the warning items the read holds.
+  await verify(
+    "designAreaWalk: the Usage and export page has four cards, one DESIGN.md export row whose Download saves DESIGN.md and whose Copy fills the clipboard, and a Health badge counting the items to fix",
+    async () => {
+      const detail = await admin.evaluate(async (id) => {
+        const response = await fetch(`/api/v1/design-systems/${id}`, {
+          cache: "no-store",
+        });
+        return response.ok ? await response.json() : null;
+      }, corporatePack.documentId);
+      expect(detail?.health).toBeTruthy();
+      const view = await systemPageOf(admin, corporatePack.documentId, "usage");
+      for (const card of ["who", "health", "export", "mcp"])
+        await expect(view.locator(`[data-usage-card="${card}"]`)).toBeVisible({
+          timeout: 15000,
+        });
+      const open = detail.health.filter((item) => item.status !== "ok").length;
+      const badge = view.locator("[data-health-badge]");
+      if (open > 0) await expect(badge).toHaveText(`${open} to fix`);
+      else await expect(badge).toHaveCount(0);
+      await expect(view.locator("[data-health-item]")).toHaveCount(
+        detail.health.length,
+      );
+      await expect(view.locator("[data-export-row]")).toHaveCount(1);
+      await expect(view.locator("[data-mcp-lines]")).toContainText(
+        `design read documentId=${corporatePack.documentId} part=design-md`,
+      );
+      await admin
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+      const [saved] = await Promise.all([
+        admin.waitForEvent("download", { timeout: 30000 }),
+        view.locator('[data-export-download="design-md"]').click(),
+      ]);
+      expect(saved.suggestedFilename()).toBe("DESIGN.md");
+      const path = await saved.path();
+      const text = path ? await readFile(path, "utf8") : "";
+      expect(text.slice(0, 400)).toContain(detail.label);
+      await view.locator('[data-export-copy="design-md"]').click();
+      await expect
+        .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {
+          timeout: 30000,
+        })
+        .toBe(text);
+      await shot(admin, "design-system-usage");
     },
   );
   await verify(

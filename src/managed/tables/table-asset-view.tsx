@@ -38,6 +38,7 @@ import {
 import { TableFooter, type SavingState } from "./table-footer";
 import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
+import { TableMomentRestore, TableRowPanel } from "./table-row-panel";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
@@ -114,6 +115,9 @@ function TableReady({
   );
   const [moreFailed, setMoreFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // The opened row (Space on it, or its open icon); it stays open while the rows reload.
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
   const [saving, setSaving] = useState<SavingState>("idle");
   const [find, setFind] = useState("");
   const narrow = useNarrow();
@@ -417,6 +421,15 @@ function TableReady({
               onLoadMore={fetchMore}
               showRowHeight={gridView && !narrow}
             />
+            {canEdit ? (
+              <TableMomentRestore
+                tableId={tableId}
+                columns={columns}
+                rows={rows}
+                personName={personName}
+                onRestored={reload}
+              />
+            ) : null}
           </TableToolbar>
         </div>
       </header>
@@ -445,8 +458,20 @@ function TableReady({
           hasMore={cursor !== null}
           loadingMore={status === "more"}
           onLoadMore={loadMore}
+          onOpenRow={setOpenRow}
         />
       </div>
+      <TableRowPanel
+        tableId={tableId}
+        tableTitle={definition.title}
+        columns={columns}
+        rows={shown}
+        rowId={openRow}
+        onRowChange={setOpenRow}
+        canEdit={canEdit}
+        personName={personName}
+        onRestored={reload}
+      />
       <TableFooter
         loaded={rows.length}
         total={cursor === null ? rows.length : total}

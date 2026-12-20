@@ -1,0 +1,799 @@
+/**
+ * DG-585 (the opened row): Space on a row or the open icon opens it beside the grid with every
+ * column, its changes of the last 90 days, previous and next; a cell or the row goes back to one
+ * of its changes, and the table to a moment of the last 90 days, each shown first as the list of
+ * what changes (the server's `dryRun` answer) and written only on Restore. A reader sees the row
+ * and its changes and no restore offer. Under jsdom with the real components; the server is a
+ * scripted fetch, nothing is written to disk.
+ *
+ * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-row-panel.test.mjs
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
+import { installDom } from "./helpers/story-studio-dom.mjs";
+
+installDom();
+const { act, createElement: h, useState } = await import("react");
+const { createRoot } = await import("react-dom/client");
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const load = async (file) =>
+  (
+    await runnerImport(`${root}${file}`, {
+      root,
+      configFile: false,
+      logLevel: "error",
+    })
+  ).module;
+
+const labels = await load("src/managed/tables/labels.ts");
+const client = await load("src/managed/tables/table-client.ts");
+const grid = await load("src/managed/tables/table-grid.tsx");
+const panel = await load("src/managed/tables/table-row-panel.tsx");
+const view = await load("src/managed/tables/table-asset-view.tsx");
+
+const COLUMNS = [
+  { key: "name", label: "Order", type: "text" },
+  { key: "status", label: "Status", type: "choice", options: ["Open", "Done"] },
+  { key: "paid", label: "Paid", type: "check" },
+];
+const ROWS = [
+  { id: "r-1", version: 1, cells: { name: "First", status: "Open" } },
+  { id: "r-2", version: 3, cells: { name: "Second", status: "Done" } },
+  { id: "r-3", version: 1, cells: { name: "Third", paid: true } },
+];
+const ANN = "11111111-1111-4111-8111-111111111111";
+const personName = (id) => (id === ANN ? "Ann Example" : null);
+
+const settle = (ms = 30) =>
+  act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+
+const reply = (status, body) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+/** The row's changes, newest first: Ann set Status through an assistant, someone made the row. */
+const CHANGES = {
+  documentId: "t-1",
+  rowId: "r-2",
+  hiddenColumns: [],
+  changes: [
+    {
+      seq: 41,
+      at: "2026-12-18T09:30:00.000Z",
+      actor: ANN,
+      via: "mcp",
+      kind: "change",
+      before: { status: "Open" },
+      after: { status: "Done" },
+    },
+    {
+      seq: 12,
+      at: "2026-12-01T08:00:00.000Z",
+      actor: "99999999-9999-4999-8999-999999999999",
+      via: "browser",
+      kind: "add",
+      before: null,
+      after: { name: "Second", status: "Open" },
+    },
+  ],
+  nextBefore: null,
+};
+
+/**
+ * A scripted server: the CSRF token, a row's changes, and the restore. Every request is kept;
+ * `restore(body, n)` answers the nth restore call (a status and a body).
+ */
+function fakeServer({ restore } = {}) {
+  const calls = [];
+  let restores = 0;
+  const fetcher = async (path, init = {}) => {
+    if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method: init.method ?? "GET", path, body });
+    if (/\/rows\/r-\d\/changes\?/.test(path)) return reply(200, CHANGES);
+    if (path === "/api/v1/tables/t-1/restore") {
+      restores += 1;
+      const [status, answer] = restore(body, restores);
+      return reply(status, answer);
+    }
+    return reply(404, { code: "not-found", error: "Not found." });
+  };
+  return {
+    calls,
+    restores: () => calls.filter((c) => c.path.endsWith("/restore")),
+    transport: client.createTableTransport(fetcher),
+  };
+}
+
+/** A dry run's list for row r-2: Status goes back from Done to Open. */
+const LIST = (basedOn = 50) => ({
+  documentId: "t-1",
+  scope: "cell",
+  toSeq: 40,
+  basedOn,
+  changeSeq: null,
+  rows: [
+    {
+      rowId: "r-2",
+      action: "change",
+      cells: { status: { now: "Done", then: "Open" } },
+    },
+  ],
+  dryRun: true,
+});
+
+/** The panel inside a page that keeps the opened row; every move it asks for is kept. */
+async function mountPanel({ canEdit, start = "r-2", server }) {
+  const moves = [];
+  const restored = [];
+  function Page() {
+    const [rowId, setRowId] = useState(start);
+    return h(panel.TableRowPanel, {
+      tableId: "t-1",
+      tableTitle: "Orders",
+      columns: COLUMNS,
+      rows: ROWS,
+      rowId,
+      onRowChange: (next) => {
+        moves.push(next);
+        setRowId(next);
+      },
+      canEdit,
+      personName,
+      onRestored: () => restored.push(true),
+      transport: server.transport,
+    });
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () => reactRoot.render(h(Page)));
+  await settle();
+  return {
+    moves,
+    restored,
+    unmount: async () => {
+      await act(async () => reactRoot.unmount());
+      host.remove();
+    },
+  };
+}
+
+const q = (selector) => document.querySelector(selector);
+const qa = (selector) => [...document.querySelectorAll(selector)];
+const click = (el) =>
+  act(async () => {
+    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  });
+
+async function press(target, key, extra = {}) {
+  let event;
+  await act(async () => {
+    event = new window.KeyboardEvent("keydown", {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...extra,
+    });
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
+// --- The words ----------------------------------------------------------------------------------
+
+test("the opened row's words are the prototype's and none of the banned ones is shown", () => {
+  const R = labels.ROW_LABELS;
+  assert.equal(R.previousRow, "Previous row");
+  assert.equal(R.nextRow, "Next row");
+  assert.equal(R.openRowHint, "Open row (Space)");
+  const shown = JSON.stringify([R, labels.VIA_LABELS]).toLowerCase();
+  for (const word of ["relation", "lookup", "rollup", "field"])
+    assert.ok(!shown.includes(word), word);
+  assert.equal(
+    labels.restoreCellLabel("Status", "Open"),
+    "Restore Status to “Open”",
+  );
+  assert.equal(labels.restoreCellLabel("Status", ""), "Empty Status again");
+  assert.equal(labels.moreRowsLabel(1), "And 1 more row");
+  assert.equal(labels.moreRowsLabel(1200), "And 1,200 more rows");
+});
+
+// --- Opening: Space and the open icon ----------------------------------------------------------
+
+test("Space opens the row it is on; the tick-box column, a modifier and an editor's check cell keep Space", () => {
+  const cell = (row, col) => {
+    const el = document.createElement("div");
+    el.setAttribute("data-grid-row", row);
+    el.setAttribute("data-grid-col", col);
+    document.body.append(el);
+    return el;
+  };
+  const key = (target, mods = {}) => ({
+    key: " ",
+    target,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...mods,
+  });
+  const open = (event, canEdit) =>
+    grid.rowToOpen(event, COLUMNS, ROWS, canEdit);
+  assert.equal(open(key(cell("r-2", "name")), false), "r-2", "a reader");
+  assert.equal(open(key(cell("r-2", "status")), true), "r-2", "an editor");
+  assert.equal(open(key(cell("r-2", "select")), true), null, "ticks the row");
+  assert.equal(
+    open(key(cell("r-3", "paid")), true),
+    null,
+    "an editor's Space toggles a check cell",
+  );
+  assert.equal(
+    open(key(cell("r-3", "paid")), false),
+    "r-3",
+    "a reader cannot toggle, so Space opens the row",
+  );
+  assert.equal(open(key(cell("gone", "name")), false), null, "not loaded");
+  assert.equal(
+    open({ ...key(cell("r-1", "name")), key: "Enter" }, false),
+    null,
+  );
+  for (const mod of ["ctrlKey", "metaKey", "altKey", "shiftKey"])
+    assert.equal(open(key(cell("r-1", "name"), { [mod]: true }), false), null);
+  assert.equal(open(key(document.body), false), null, "outside a cell");
+  for (const el of qa("[data-grid-row]")) el.remove();
+});
+
+test("Space on a drawn cell opens the row for a reader, and the grid does not see the key", async () => {
+  const opened = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () =>
+    reactRoot.render(
+      h(grid.TableGrid, {
+        columns: COLUMNS,
+        rows: ROWS,
+        canEdit: false,
+        editing: {
+          onCellEdit() {},
+          onCellSelectionChange() {},
+          notePaste() {},
+          unsaved: new Set(),
+          undo() {},
+          redo() {},
+          gesture: { current: "edit" },
+          rowSelection: {},
+          setRowSelection() {},
+          ticked: new Set(),
+          addRowFromText: async () => true,
+          setForTicked() {},
+          clearTicks() {},
+          pickCell() {},
+          searchPeople: async () => [],
+        },
+        loading: false,
+        hasMore: false,
+        loadingMore: false,
+        onLoadMore() {},
+        personName,
+        onOpenRow: (rowId) => opened.push(rowId),
+      }),
+    ),
+  );
+  await settle();
+  // jsdom draws no body cell (the grid is virtual); a bare cell stands in for one.
+  const wrap = host.querySelector("[data-slot='table-grid']");
+  const cell = document.createElement("div");
+  cell.setAttribute("data-grid-row", "r-3");
+  cell.setAttribute("data-grid-col", "status");
+  cell.tabIndex = 0;
+  wrap.append(cell);
+  let reached = 0;
+  const below = () => (reached += 1);
+  cell.addEventListener("keydown", below);
+  const event = await press(cell, " ");
+  assert.deepEqual(opened, ["r-3"]);
+  assert.ok(event.defaultPrevented, "the page does not scroll");
+  assert.equal(reached, 0, "the grid's own Space (tick the row) is not run");
+  await press(cell, "Enter");
+  assert.deepEqual(opened, ["r-3"], "Enter does not open the row");
+  await act(async () => reactRoot.unmount());
+  host.remove();
+});
+
+test("the open icon in the first column opens its row, and keeps the cell's own value", async () => {
+  const opened = [];
+  const def = panel.withOpenButton(
+    { id: "name", cell: () => h("span", { "data-value": "" }, "Second") },
+    (rowId) => opened.push(rowId),
+  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () =>
+    reactRoot.render(def.cell({ row: { original: ROWS[1] } })),
+  );
+  assert.equal(host.querySelector("[data-value]").textContent, "Second");
+  const icon = host.querySelector("[data-slot='table-open-row']");
+  assert.equal(icon.getAttribute("aria-label"), "Open row (Space)");
+  assert.equal(icon.tabIndex, -1, "out of the Tab order: Space does the same");
+  assert.equal(
+    host.querySelector("[data-slot='table-open-cell']").textContent,
+    "Second",
+    "the icon adds no text to the cell",
+  );
+  // React listens on its root (the host); the grid's own handlers sit above the cell.
+  let downReached = false;
+  const above = () => (downReached = true);
+  document.body.addEventListener("pointerdown", above);
+  await act(async () => {
+    icon.dispatchEvent(new window.Event("pointerdown", { bubbles: true }));
+  });
+  document.body.removeEventListener("pointerdown", above);
+  assert.equal(downReached, false, "the grid does not select the cell");
+  await click(icon);
+  assert.deepEqual(opened, ["r-2"]);
+  await act(async () => reactRoot.unmount());
+  host.remove();
+});
+
+// --- The panel ----------------------------------------------------------------------------------
+
+test("the opened row shows every column, its changes, and goes to the previous and next row", async () => {
+  const server = fakeServer({ restore: () => [500, {}] });
+  const p = await mountPanel({ canEdit: false, server });
+  const sheet = q("[data-slot='table-row-panel']");
+  assert.ok(sheet, "the row is open");
+  assert.equal(q("[data-slot='table-row-title']").textContent, "Second");
+  assert.match(sheet.textContent, /Orders/, "the table's name");
+  const values = qa("[data-slot='table-row-values'] > div").map((d) => [
+    d.querySelector("dt").textContent,
+    d.querySelector("dd").textContent,
+  ]);
+  assert.deepEqual(
+    values.map(([label]) => label),
+    ["Order", "Status", "Paid"],
+    "every column, in the table's order",
+  );
+  assert.equal(values[1][1], "Done");
+
+  const entries = qa("[data-slot='table-row-change']");
+  assert.deepEqual(
+    entries.map((e) => e.getAttribute("data-seq")),
+    ["41", "12"],
+    "newest first",
+  );
+  assert.match(entries[0].textContent, /Ann Example through an assistant/);
+  assert.match(
+    entries[0].textContent,
+    /Status: “Open” → “Done”|Status:.*Open.*→.*Done/,
+  );
+  assert.match(
+    entries[1].textContent,
+    /Someone/,
+    "an unknown person is never an id",
+  );
+  assert.match(entries[1].textContent, /Added the row/);
+  assert.doesNotMatch(sheet.textContent, /99999999/);
+  assert.deepEqual(
+    server.calls.map((c) => c.path),
+    ["/api/v1/tables/t-1/rows/r-2/changes?limit=20"],
+  );
+
+  // A reader: no restore offer anywhere.
+  assert.equal(qa("[data-slot='table-restore-cell']").length, 0);
+  assert.equal(qa("[data-slot='table-restore-row']").length, 0);
+
+  const previous = q("[data-slot='table-row-previous']");
+  const next = q("[data-slot='table-row-next']");
+  assert.equal(previous.getAttribute("aria-label"), "Previous row");
+  await click(next);
+  assert.equal(q("[data-slot='table-row-title']").textContent, "Third");
+  assert.ok(q("[data-slot='table-row-next']").disabled, "the last row");
+  await click(q("[data-slot='table-row-previous']"));
+  await click(q("[data-slot='table-row-previous']"));
+  assert.equal(q("[data-slot='table-row-title']").textContent, "First");
+  assert.ok(q("[data-slot='table-row-previous']").disabled, "the first row");
+  assert.deepEqual(p.moves, ["r-3", "r-2", "r-1"]);
+  await settle();
+  assert.deepEqual(
+    server.calls.map((c) => c.path.replace(/\?.*/, "")),
+    [
+      "/api/v1/tables/t-1/rows/r-2/changes",
+      "/api/v1/tables/t-1/rows/r-3/changes",
+      "/api/v1/tables/t-1/rows/r-2/changes",
+      "/api/v1/tables/t-1/rows/r-1/changes",
+    ],
+    "each row's own changes",
+  );
+  assert.equal(server.restores().length, 0, "a reader never restores");
+
+  const close = [
+    ...q("[data-slot='table-row-panel']").querySelectorAll("button"),
+  ].find(
+    (b) =>
+      b.textContent.trim() === "Close" ||
+      b.getAttribute("aria-label") === "Close",
+  );
+  assert.ok(close, "a Close button");
+  await click(close);
+  await settle();
+  assert.equal(p.moves.at(-1), null, "Close closes the row");
+  assert.equal(q("[data-slot='table-row-panel']"), null);
+  await p.unmount();
+});
+
+test("restoring a cell shows the list first and writes only on Restore, with the list's basedOn", async () => {
+  const server = fakeServer({
+    restore: (body) =>
+      body.dryRun ? [200, LIST(50)] : [200, { ...LIST(50), dryRun: false }],
+  });
+  const p = await mountPanel({ canEdit: true, server });
+  const offer = q("[data-slot='table-restore-cell']");
+  assert.equal(offer.getAttribute("aria-label"), "Restore Status to “Open”");
+  assert.ok(q("[data-slot='table-restore-row']"), "and the whole row");
+  assert.equal(
+    qa(
+      "[data-slot='table-row-change'][data-seq='12'] [data-slot^='table-restore']",
+    ).length,
+    0,
+    "the change that made the row offers nothing",
+  );
+  await click(offer);
+  await settle();
+  const dialog = q("[data-slot='table-restore']");
+  assert.ok(dialog, "the restore window");
+  assert.match(dialog.textContent, /Nothing is saved until you restore/);
+  const listed = qa("[data-slot='table-restore-list'] li");
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].getAttribute("data-row"), "r-2");
+  assert.match(listed[0].textContent, /Second/);
+  assert.match(listed[0].textContent, /Status:.*Done.*→.*Open/);
+  assert.deepEqual(
+    server.restores().map((c) => c.body),
+    [{ scope: "cell", rowId: "r-2", key: "status", seq: 40, dryRun: true }],
+    "only the list was asked for: before change 41 is right after change 40",
+  );
+  assert.equal(p.restored.length, 0);
+
+  await click(q("[data-slot='table-restore-confirm']"));
+  await settle();
+  assert.deepEqual(server.restores().at(-1).body, {
+    scope: "cell",
+    rowId: "r-2",
+    key: "status",
+    seq: 40,
+    basedOn: 50,
+    dryRun: false,
+  });
+  assert.equal(server.restores().length, 2);
+  assert.equal(p.restored.length, 1, "the page reads its rows again");
+  assert.equal(q("[data-slot='table-restore']"), null, "the window closes");
+  await p.unmount();
+});
+
+test("Cancel writes nothing; a table changed since the list gets the list again, never a blind write", async () => {
+  const server = fakeServer({
+    restore: (body, n) => {
+      if (body.dryRun) return [200, LIST(n === 1 ? 50 : 52)];
+      return [
+        409,
+        {
+          code: "cell-changed",
+          error: "The table changed since basedOn.",
+        },
+      ];
+    },
+  });
+  const p = await mountPanel({ canEdit: true, server });
+  await click(q("[data-slot='table-restore-row']"));
+  await settle();
+  assert.deepEqual(server.restores()[0].body, {
+    scope: "row",
+    rowId: "r-2",
+    seq: 40,
+    dryRun: true,
+  });
+  const cancel = [
+    ...q("[data-slot='table-restore']").querySelectorAll("button"),
+  ].find((b) => b.textContent.trim() === "Cancel");
+  await click(cancel);
+  await settle();
+  assert.equal(q("[data-slot='table-restore']"), null);
+  assert.equal(server.restores().length, 1, "Cancel wrote nothing");
+
+  await click(q("[data-slot='table-restore-row']"));
+  await settle();
+  await click(q("[data-slot='table-restore-confirm']"));
+  await settle();
+  const sent = server.restores().map((c) => c.body);
+  assert.deepEqual(
+    sent.map((b) => [b.dryRun, b.basedOn]),
+    [
+      [true, undefined],
+      [true, undefined],
+      [false, 52],
+      [true, undefined],
+    ],
+    "the write sends the list on screen (the second one), and its refusal brings a new list",
+  );
+  const dialog = q("[data-slot='table-restore']");
+  assert.match(
+    dialog.textContent,
+    /The table changed since this list was made/,
+  );
+  assert.ok(
+    q("[data-slot='table-restore-confirm']"),
+    "the new list can be restored",
+  );
+  assert.equal(p.restored.length, 0, "nothing was restored");
+  await p.unmount();
+});
+
+test("a refused restore says the server's reason and that nothing was restored", async () => {
+  const server = fakeServer({
+    restore: () => [
+      409,
+      { code: "conflict", error: "The row did not exist then." },
+    ],
+  });
+  const p = await mountPanel({ canEdit: true, server });
+  await click(q("[data-slot='table-restore-row']"));
+  await settle();
+  assert.equal(
+    q("[data-slot='table-restore-failed']").textContent,
+    "The row did not exist then. Nothing was restored.",
+  );
+  assert.equal(
+    q("[data-slot='table-restore-confirm']"),
+    null,
+    "nothing to confirm",
+  );
+  await p.unmount();
+});
+
+// --- The table at a moment ----------------------------------------------------------------------
+
+test("a moment more than 90 days back or still to come is refused before any request", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  const back = (days) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  assert.equal(panel.RESTORE_DAYS, 90);
+  assert.equal(panel.momentProblem(back(1), now), null);
+  assert.equal(panel.momentProblem(back(90), now), null, "the 90th day itself");
+  assert.equal(
+    panel.momentProblem(back(90.01), now),
+    "Choose a moment within the last 90 days.",
+  );
+  assert.equal(
+    panel.momentProblem(new Date(now.getTime() + 60000), now),
+    "Choose a moment that has passed.",
+  );
+  assert.equal(
+    panel.momentProblem(new Date("nonsense"), now),
+    "Choose a moment within the last 90 days.",
+  );
+});
+
+test("the table to a moment: the moment, then the list, then Restore; an old moment sends nothing", async () => {
+  const now = new Date(2026, 11, 20, 12, 0);
+  const server = fakeServer({
+    restore: (body) =>
+      body.dryRun
+        ? [200, { ...LIST(70), scope: "table" }]
+        : [200, { ...LIST(70), scope: "table", dryRun: false }],
+  });
+  const done = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  function Page() {
+    const [open, setOpen] = useState(true);
+    return h(panel.RestoreDialog, {
+      tableId: "t-1",
+      target: null,
+      moment: open,
+      columns: COLUMNS,
+      rows: ROWS,
+      personName,
+      transport: server.transport,
+      onClose: () => setOpen(false),
+      onRestored: () => done.push(true),
+      now: () => now,
+    });
+  }
+  await act(async () => reactRoot.render(h(Page)));
+  await settle();
+  const input = q("[data-slot='table-restore-moment'] input");
+  assert.equal(input.type, "datetime-local");
+  assert.equal(input.max, "2026-12-20T12:00");
+  // 90 days of 24 hours back (the local clock may change hour across a summer-time end).
+  const early = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  assert.equal(
+    input.min,
+    `${early.getFullYear()}-${pad(early.getMonth() + 1)}-${pad(early.getDate())}T${pad(early.getHours())}:${pad(early.getMinutes())}`,
+    "90 days back",
+  );
+  const setMoment = (value) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set.call(input, value);
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+  const show = () =>
+    [
+      ...q("[data-slot='table-restore-moment']").querySelectorAll("button"),
+    ].find((b) => b.textContent.trim() === "Show what changes");
+
+  await setMoment("2026-08-01T10:00");
+  assert.ok(show().disabled, "too old");
+  assert.match(
+    q("[data-slot='table-restore-moment']").textContent,
+    /Choose a moment within the last 90 days\./,
+  );
+  await act(async () => {
+    q("[data-slot='table-restore-moment']").dispatchEvent(
+      new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+  });
+  await settle();
+  assert.equal(server.restores().length, 0, "an old moment sends nothing");
+  assert.equal(q("[data-slot='table-restore-confirm']"), null);
+
+  await setMoment("2026-12-01T09:15");
+  assert.ok(!show().disabled);
+  await click(show());
+  await settle();
+  const at = new Date(2026, 11, 1, 9, 15).toISOString();
+  assert.deepEqual(
+    server.restores().map((c) => c.body),
+    [{ scope: "table", at, dryRun: true }],
+  );
+  assert.equal(qa("[data-slot='table-restore-list'] li").length, 1);
+  await click(q("[data-slot='table-restore-confirm']"));
+  await settle();
+  assert.deepEqual(server.restores().at(-1).body, {
+    scope: "table",
+    at,
+    basedOn: 70,
+    dryRun: false,
+  });
+  assert.equal(done.length, 1);
+  assert.equal(q("[data-slot='table-restore']"), null);
+  await act(async () => reactRoot.unmount());
+  host.remove();
+});
+
+// --- On the page --------------------------------------------------------------------------------
+
+/** The table page with a fetch stub, drawn in a 600 x 800 px box so the grid draws its rows. */
+async function mountPage(canEdit) {
+  const original = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (path, init = {}) => {
+    if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
+    asked.push({ method: init.method ?? "GET", path });
+    if (/\/changes\?/.test(path)) return reply(200, CHANGES);
+    return reply(200, { rows: ROWS, nextCursor: null, marked: 0, people: {} });
+  };
+  const proto = window.HTMLElement.prototype;
+  const sizes = {
+    offsetHeight: Object.getOwnPropertyDescriptor(proto, "offsetHeight"),
+    offsetWidth: Object.getOwnPropertyDescriptor(proto, "offsetWidth"),
+  };
+  Object.defineProperty(proto, "offsetHeight", {
+    configurable: true,
+    get: () => 600,
+  });
+  Object.defineProperty(proto, "offsetWidth", {
+    configurable: true,
+    get: () => 800,
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () =>
+    reactRoot.render(
+      h(view.TableAssetView, {
+        state: {
+          status: "ready",
+          text: `
+title: Orders
+columns:
+  - { key: name, label: Order, type: text }
+  - { key: status, label: Status, type: choice, options: [Open, Done] }
+  - { key: paid, label: Paid, type: check }
+views:
+  - { id: all, name: All orders, kind: grid }
+`,
+        },
+        tableId: "t-1",
+        canEdit,
+      }),
+    ),
+  );
+  await settle(60);
+  return {
+    host,
+    asked,
+    unmount: async () => {
+      globalThis.fetch = original;
+      await act(async () => reactRoot.unmount());
+      host.remove();
+      for (const [name, descriptor] of Object.entries(sizes))
+        if (descriptor) Object.defineProperty(proto, name, descriptor);
+        else delete proto[name];
+    },
+  };
+}
+
+test("on the page a reader opens a row with Space and sees its changes, and gets no restore offer", async () => {
+  const page = await mountPage(false);
+  try {
+    const cell = page.host.querySelector(
+      "[data-grid-row='r-2'][data-grid-col='status']",
+    );
+    assert.ok(cell, "the grid drew the second row");
+    assert.ok(
+      page.host.querySelector(
+        "[data-grid-row='r-2'] [data-slot='table-open-row']",
+      ),
+      "the first column carries the open icon",
+    );
+    assert.equal(
+      page.host.querySelector("[data-slot='table-restore-table']"),
+      null,
+      "no table restore for a reader",
+    );
+    await press(cell, " ");
+    await settle();
+    assert.equal(q("[data-slot='table-row-title']")?.textContent, "Second");
+    assert.equal(qa("[data-slot='table-row-change']").length, 2);
+    assert.equal(qa("[data-slot^='table-restore']").length, 0);
+    assert.ok(
+      page.asked.some(
+        (a) => a.path === "/api/v1/tables/t-1/rows/r-2/changes?limit=20",
+      ),
+    );
+    assert.ok(
+      page.asked.every((a) => a.method === "GET"),
+      "a reader's page sends no write",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("on the page an editor has the table restore in the tools and restore offers in the row", async () => {
+  const page = await mountPage(true);
+  try {
+    const tool = page.host.querySelector(
+      "[data-slot='table-toolbar'] [data-slot='table-restore-table']",
+    );
+    assert.ok(tool, "the table restore sits in the tools");
+    assert.equal(
+      tool.getAttribute("aria-label"),
+      "Restore the table to a moment",
+    );
+    await click(
+      page.host.querySelector(
+        "[data-grid-row='r-2'] [data-slot='table-open-row']",
+      ),
+    );
+    await settle();
+    assert.equal(q("[data-slot='table-row-title']")?.textContent, "Second");
+    assert.ok(q("[data-slot='table-restore-cell']"));
+  } finally {
+    await page.unmount();
+  }
+});

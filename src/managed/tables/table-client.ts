@@ -615,3 +615,178 @@ export async function fetchGroupCounts(
   }
   return counts;
 }
+
+/** How a change was made: in the browser, by an assistant (MCP), through a form or an import. */
+export type ChangeVia = "browser" | "mcp" | "form" | "import";
+
+/** One change of a row, as the history API answers it (DG-594), newest first. */
+export interface RowChange {
+  /** The table's change number: the state right after it is what a restore goes back to. */
+  readonly seq: number;
+  /** When, as an ISO time. */
+  readonly at: string;
+  /** Who: a subject id. */
+  readonly actor: string;
+  readonly via: ChangeVia;
+  /** `add` made the row, `delete` removed it, `change` changed cells or its place. */
+  readonly kind: "add" | "change" | "delete";
+  /** The cells the change touched, before and after it (null: the row did not exist). */
+  readonly before: Readonly<Record<string, unknown>> | null;
+  readonly after: Readonly<Record<string, unknown>> | null;
+  /** The row moved (its place, not shown as a value). */
+  readonly moved: boolean;
+}
+
+export interface RowChangesPage {
+  readonly changes: readonly RowChange[];
+  /** Pass as `before` for the next, older page; null: no older change in the 90 days. */
+  readonly nextBefore: number | null;
+}
+
+const VIA: readonly ChangeVia[] = ["browser", "mcp", "form", "import"];
+const KINDS: readonly RowChange["kind"][] = ["add", "change", "delete"];
+
+/**
+ * DG-585: one row's changes of the last 90 days, newest first (`GET …/rows/{rowId}/changes`,
+ * DG-594). A refusal throws a `TableApiError`, a broken answer an `Error`.
+ */
+export async function fetchRowChanges(
+  tableId: string,
+  rowId: string,
+  options: {
+    readonly before?: number | null;
+    readonly limit?: number;
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<RowChangesPage> {
+  const transport = options.transport ?? tableTransport();
+  const query = new URLSearchParams({ limit: String(options.limit ?? 20) });
+  if (options.before != null) query.set("before", String(options.before));
+  const answer = record(
+    await transport.read(
+      `/api/v1/tables/${encodeURIComponent(tableId)}/rows/${encodeURIComponent(rowId)}/changes?${query}`,
+      options.signal,
+    ),
+  );
+  if (!answer || !Array.isArray(answer.changes))
+    throw new Error("invalid-changes");
+  const changes = (answer.changes as unknown[]).map((item): RowChange => {
+    const c = record(item);
+    const via = VIA.find((v) => v === c?.via) ?? "browser";
+    const kind = KINDS.find((k) => k === c?.kind);
+    if (
+      !c ||
+      typeof c.seq !== "number" ||
+      typeof c.at !== "string" ||
+      typeof c.actor !== "string" ||
+      !kind
+    )
+      throw new Error("invalid-changes");
+    return {
+      seq: c.seq,
+      at: c.at,
+      actor: c.actor,
+      via,
+      kind,
+      before: record(c.before),
+      after: record(c.after),
+      moved: record(c.position) !== null,
+    };
+  });
+  return {
+    changes,
+    nextBefore:
+      typeof answer.nextBefore === "number" ? answer.nextBefore : null,
+  };
+}
+
+/**
+ * What a restore goes back to: one cell or one row to the state right after change `seq`, or the
+ * whole table to change `seq` or to a moment `at` (an ISO time) within the 90 days.
+ */
+export type RestoreTarget =
+  | {
+      readonly scope: "cell";
+      readonly rowId: string;
+      readonly key: string;
+      readonly seq: number;
+    }
+  | { readonly scope: "row"; readonly rowId: string; readonly seq: number }
+  | { readonly scope: "table"; readonly seq: number }
+  | { readonly scope: "table"; readonly at: string };
+
+/** One row in the list of what a restore changes: each cell now and then. */
+export interface RestoreRow {
+  readonly rowId: string;
+  /** `change`: cells change; `delete`: the row goes (added since); `add`: the row comes back. */
+  readonly action: "change" | "delete" | "add";
+  readonly cells: Readonly<
+    Record<string, { readonly now: unknown; readonly then: unknown }>
+  >;
+  /** The row moves back to where it was. */
+  readonly moved: boolean;
+}
+
+export interface RestoreAnswer {
+  /** The change number the list was made on: sent back as `basedOn` with the real restore. */
+  readonly basedOn: number;
+  readonly rows: readonly RestoreRow[];
+  /** True for the list only: nothing was written. */
+  readonly dryRun: boolean;
+}
+
+const ACTIONS: readonly RestoreRow["action"][] = ["change", "delete", "add"];
+
+/**
+ * DG-585: `POST …/restore` (DG-594). `dryRun` answers the list of what would change and writes
+ * nothing; the real restore sends the list's `basedOn`, so a table changed since is refused (409
+ * `cell-changed`) instead of restored past what the person saw. A refusal throws a
+ * `TableApiError`, a broken answer an `Error`.
+ */
+export async function restoreRows(
+  tableId: string,
+  target: RestoreTarget,
+  options: {
+    readonly dryRun: boolean;
+    readonly basedOn?: number;
+    readonly transport?: TableTransport;
+  },
+): Promise<RestoreAnswer> {
+  const transport = options.transport ?? tableTransport();
+  const answer = record(
+    await transport.command(
+      "POST",
+      `/api/v1/tables/${encodeURIComponent(tableId)}/restore`,
+      {
+        ...target,
+        ...(options.basedOn === undefined ? {} : { basedOn: options.basedOn }),
+        dryRun: options.dryRun,
+      },
+    ),
+  );
+  if (
+    !answer ||
+    typeof answer.basedOn !== "number" ||
+    !Array.isArray(answer.rows)
+  )
+    throw new Error("invalid-restore");
+  const rows = (answer.rows as unknown[]).map((item): RestoreRow => {
+    const r = record(item);
+    const action = ACTIONS.find((a) => a === r?.action);
+    if (!r || typeof r.rowId !== "string" || !action)
+      throw new Error("invalid-restore");
+    const cells: Record<string, { now: unknown; then: unknown }> = {};
+    for (const [key, pair] of Object.entries(record(r.cells) ?? {})) {
+      const p = record(pair);
+      if (p) cells[key] = { now: p.now ?? null, then: p.then ?? null };
+    }
+    return {
+      rowId: r.rowId,
+      action,
+      cells,
+      moved: record(r.position) !== null,
+    };
+  });
+  return { basedOn: answer.basedOn, rows, dryRun: answer.dryRun === true };
+}

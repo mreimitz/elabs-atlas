@@ -1,0 +1,998 @@
+/**
+ * DG-585: the opened row (decision 9) and restore from the screen (DG-594's API).
+ *
+ * The opened row slides over the grid from the side: every column of the row with its value, the
+ * row's last changes (who, when, what was before and after), and previous and next in the order
+ * the grid shows. Space on a row or the open icon in its first cell opens it (`table-grid.tsx`).
+ * It does not dim or block the grid: clicking in the grid keeps it open, Escape in it or its close
+ * button closes it, and focus goes back to the row's cell.
+ *
+ * Restore: from a change, one cell or the whole row goes back to how it was before that change
+ * (the state right after the change before it, `seq - 1`); from the tools bar, the whole table
+ * goes back to a moment of the last 90 days. Each first asks the server for the list of what
+ * changes (`dryRun`) and shows it; only "Restore" writes, with the list's `basedOn`, so a table
+ * changed since is refused and the list is shown again. A reader sees the row and its changes but
+ * no restore offer; the server refuses a reader's restore anyway.
+ */
+import type { ColumnDef } from "@elabs-ai/components-data";
+import {
+  Button,
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  IconButton,
+  Input,
+  Label,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  toast,
+} from "@elabs-ai/components-ui";
+import {
+  ChevronDown,
+  ChevronUp,
+  History,
+  Maximize2,
+  RotateCcw,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  ROW_LABELS,
+  TABLE_LABELS,
+  VIA_LABELS,
+  moreRowsLabel,
+  restoreCellLabel,
+} from "./labels";
+import { CellView, cellText, type PersonName } from "./table-cell-editors";
+import {
+  fetchRowChanges,
+  isTableApiError,
+  restoreRows,
+  type RestoreAnswer,
+  type RestoreTarget,
+  type RowChange,
+  type TableColumn,
+  type TableRow,
+  type TableTransport,
+} from "./table-client";
+
+/** How far back a table can be restored, in days (the changes kept, decision 6). */
+export const RESTORE_DAYS = 90;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CHANGES_PAGE = 20;
+/** At most this many rows of a restore's list are drawn; the rest are counted. */
+const LIST_SHOWN = 50;
+
+const noNames: PersonName = () => null;
+
+/**
+ * The first shown column's cell with the open icon beside its value. The icon shows on hover and
+ * on focus; it is out of the grid's Tab order, since Space on the row does the same by keyboard.
+ */
+export function withOpenButton(
+  def: ColumnDef<TableRow, unknown>,
+  onOpen: (rowId: string) => void,
+): ColumnDef<TableRow, unknown> {
+  const draw = def.cell;
+  return {
+    ...def,
+    cell: (context) => (
+      <span
+        data-slot="table-open-cell"
+        className="group/open flex min-w-0 items-center gap-1"
+      >
+        <span className="min-w-0 flex-1 truncate">
+          {typeof draw === "function"
+            ? (draw(context) as ReactNode)
+            : (draw ?? null)}
+        </span>
+        <IconButton
+          data-slot="table-open-row"
+          label={ROW_LABELS.openRowHint}
+          icon={<Maximize2 />}
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          tabIndex={-1}
+          className="shrink-0 opacity-0 group-hover/open:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          // The grid selects a cell on the pointer going down; the icon opens the row instead.
+          onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen(context.row.original.id);
+          }}
+        />
+      </span>
+    ),
+  };
+}
+
+/** A row's name: its first column's text, or "Untitled". */
+export function rowTitle(
+  row: TableRow | null,
+  columns: readonly TableColumn[],
+  personName: PersonName = noNames,
+): string {
+  const first = columns[0];
+  if (!row || !first) return ROW_LABELS.untitledRow;
+  return (
+    valueText(first, row.cells[first.key], personName) || ROW_LABELS.untitledRow
+  );
+}
+
+/** A stored value as words: a person by name, anything else as the cell shows it. */
+export function valueText(
+  column: TableColumn | undefined,
+  value: unknown,
+  personName: PersonName = noNames,
+): string {
+  if (
+    column?.type === "person" &&
+    typeof value === "string" &&
+    value !== "" &&
+    !Array.isArray(value)
+  )
+    return personName(value) ?? "";
+  return cellText(value);
+}
+
+/** When a change was made, in the reader's own clock. */
+export function changeTime(at: string): string {
+  const time = new Date(at);
+  return Number.isNaN(time.getTime())
+    ? at
+    : time.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** The previous and next row in the order the grid shows (null at either end or when absent). */
+export function neighbours(
+  rows: readonly TableRow[],
+  rowId: string,
+): { readonly previous: string | null; readonly next: string | null } {
+  const at = rows.findIndex((r) => r.id === rowId);
+  if (at < 0) return { previous: null, next: null };
+  return {
+    previous: at > 0 ? (rows[at - 1]?.id ?? null) : null,
+    next: at < rows.length - 1 ? (rows[at + 1]?.id ?? null) : null,
+  };
+}
+
+/**
+ * Whether a moment can be restored to: within the last 90 days and not in the future. Answers
+ * null when it can, else the words that say why not.
+ */
+export function momentProblem(
+  moment: Date,
+  now: Date = new Date(),
+): string | null {
+  if (Number.isNaN(moment.getTime())) return ROW_LABELS.momentTooOld;
+  if (moment.getTime() > now.getTime()) return ROW_LABELS.momentInFuture;
+  if (now.getTime() - moment.getTime() > RESTORE_DAYS * DAY_MS)
+    return ROW_LABELS.momentTooOld;
+  return null;
+}
+
+/** A local `datetime-local` value (minutes) for a time. */
+function localInput(time: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}T${pad(time.getHours())}:${pad(time.getMinutes())}`;
+}
+
+export interface TableRowPanelProps {
+  readonly tableId: string;
+  /** The table's name, said above the row's title. */
+  readonly tableTitle: string;
+  readonly columns: readonly TableColumn[];
+  /** The rows in the order the grid shows them: previous and next follow it. */
+  readonly rows: readonly TableRow[];
+  /** The opened row; null: closed. */
+  readonly rowId: string | null;
+  readonly onRowChange: (rowId: string | null) => void;
+  /** False for a reader: no restore offers. */
+  readonly canEdit: boolean;
+  readonly personName?: PersonName;
+  /** After a restore was written: the page reads its rows again. */
+  readonly onRestored?: () => void;
+  readonly transport?: TableTransport;
+}
+
+export function TableRowPanel({
+  tableId,
+  tableTitle,
+  columns,
+  rows,
+  rowId,
+  onRowChange,
+  canEdit,
+  personName = noNames,
+  onRestored,
+  transport,
+}: TableRowPanelProps) {
+  // The row as last seen: while the page reads its rows again (after a restore) the panel keeps
+  // showing it instead of going blank.
+  const found =
+    rowId === null ? null : (rows.find((r) => r.id === rowId) ?? null);
+  const [kept, setKept] = useState<TableRow | null>(null);
+  if (found && found !== kept) setKept(found);
+  const row = found ?? (kept?.id === rowId ? kept : null);
+  const { previous, next } =
+    rowId === null ? { previous: null, next: null } : neighbours(rows, rowId);
+  const [restoring, setRestoring] = useState<RestoreTarget | null>(null);
+  const [reloads, setReloads] = useState(0);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const descriptionId = useId();
+
+  const close = () => onRowChange(null);
+  const restored = () => {
+    setReloads((n) => n + 1);
+    onRestored?.();
+  };
+
+  return (
+    <>
+      <Sheet
+        // Not modal: the grid stays readable and usable beside it (decision 9, "slides over").
+        modal={false}
+        open={rowId !== null}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+      >
+        <SheetContent
+          ref={contentRef}
+          side="right"
+          data-slot="table-row-panel"
+          aria-describedby={descriptionId}
+          className="flex w-full flex-col gap-0 p-0 motion-reduce:animate-none sm:max-w-md"
+          // A click in the grid, or in the restore window, leaves the row open.
+          onInteractOutside={(event) => event.preventDefault()}
+          // Escape closes it only from inside it: in the grid, Escape leaves a cell's editor.
+          onEscapeKeyDown={(event) => {
+            if (
+              !(event.target instanceof Node) ||
+              !contentRef.current?.contains(event.target)
+            )
+              event.preventDefault();
+          }}
+          onCloseAutoFocus={(event) => {
+            // Back on the row's first cell, if the grid still draws it.
+            const id = rowId ?? kept?.id;
+            const cell = id
+              ? ([
+                  ...document.querySelectorAll<HTMLElement>(
+                    '[data-grid-row][data-grid-col]:not([data-grid-col="select"])',
+                  ),
+                ].find((c) => c.getAttribute("data-grid-row") === id) ?? null)
+              : null;
+            if (cell) {
+              event.preventDefault();
+              cell.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <div className="flex min-h-12 items-center gap-0.5 px-2 pe-12">
+            <IconButton
+              data-slot="table-row-previous"
+              label={ROW_LABELS.previousRow}
+              icon={<ChevronUp />}
+              variant="ghost"
+              type="button"
+              disabled={previous === null}
+              onClick={() => previous && onRowChange(previous)}
+            />
+            <IconButton
+              data-slot="table-row-next"
+              label={ROW_LABELS.nextRow}
+              icon={<ChevronDown />}
+              variant="ghost"
+              type="button"
+              disabled={next === null}
+              onClick={() => next && onRowChange(next)}
+            />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
+            <SheetHeader className="gap-1 pb-4">
+              <SheetDescription id={descriptionId}>
+                {tableTitle}
+              </SheetDescription>
+              <SheetTitle data-slot="table-row-title">
+                {rowTitle(row, columns, personName)}
+              </SheetTitle>
+            </SheetHeader>
+            {row ? (
+              <dl data-slot="table-row-values" className="flex flex-col gap-3">
+                {columns.map((column) => (
+                  <div
+                    key={column.key}
+                    data-column={column.key}
+                    className="grid grid-cols-[minmax(6rem,2fr)_3fr] items-baseline gap-3"
+                  >
+                    <dt className="truncate text-caption text-muted-foreground">
+                      {column.label}
+                    </dt>
+                    <dd className="min-w-0 break-words text-body">
+                      <CellView
+                        column={column}
+                        raw={row.cells[column.key] ?? null}
+                        personName={personName}
+                      />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+            {rowId !== null ? (
+              <RowChanges
+                key={`${rowId}\u0000${reloads}\u0000${row?.version ?? 0}`}
+                tableId={tableId}
+                rowId={rowId}
+                columns={columns}
+                canEdit={canEdit}
+                personName={personName}
+                transport={transport}
+                onRestore={setRestoring}
+              />
+            ) : null}
+          </div>
+        </SheetContent>
+      </Sheet>
+      {canEdit ? (
+        <RestoreDialog
+          tableId={tableId}
+          target={restoring}
+          columns={columns}
+          rows={rows}
+          personName={personName}
+          transport={transport}
+          onClose={() => setRestoring(null)}
+          onRestored={restored}
+        />
+      ) : null}
+    </>
+  );
+}
+
+type ChangesState =
+  | { readonly status: "loading" }
+  | { readonly status: "failed" }
+  | {
+      readonly status: "ready";
+      readonly changes: readonly RowChange[];
+      readonly nextBefore: number | null;
+      readonly more: "idle" | "loading" | "failed";
+    };
+
+/** The row's last changes, newest first, with older ones on request. */
+function RowChanges({
+  tableId,
+  rowId,
+  columns,
+  canEdit,
+  personName,
+  transport,
+  onRestore,
+}: {
+  readonly tableId: string;
+  readonly rowId: string;
+  readonly columns: readonly TableColumn[];
+  readonly canEdit: boolean;
+  readonly personName: PersonName;
+  readonly transport?: TableTransport;
+  readonly onRestore: (target: RestoreTarget) => void;
+}) {
+  const [state, setState] = useState<ChangesState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ status: "loading" });
+    fetchRowChanges(tableId, rowId, {
+      limit: CHANGES_PAGE,
+      signal: controller.signal,
+      transport,
+    })
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        setState({
+          status: "ready",
+          changes: page.changes,
+          nextBefore: page.nextBefore,
+          more: "idle",
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ status: "failed" });
+      });
+    return () => controller.abort();
+  }, [tableId, rowId, transport, attempt]);
+
+  const older = () => {
+    if (state.status !== "ready" || state.nextBefore === null) return;
+    const before = state.nextBefore;
+    setState({ ...state, more: "loading" });
+    fetchRowChanges(tableId, rowId, {
+      before,
+      limit: CHANGES_PAGE,
+      transport,
+    })
+      .then((page) =>
+        setState((now) =>
+          now.status === "ready"
+            ? {
+                status: "ready",
+                changes: [...now.changes, ...page.changes],
+                nextBefore: page.nextBefore,
+                more: "idle",
+              }
+            : now,
+        ),
+      )
+      .catch(() =>
+        setState((now) =>
+          now.status === "ready" ? { ...now, more: "failed" } : now,
+        ),
+      );
+  };
+
+  return (
+    <section
+      data-slot="table-row-changes"
+      aria-label={ROW_LABELS.changesKept}
+      className="mt-6 flex flex-col gap-3 border-t border-border pt-4"
+    >
+      <h3 className="text-label font-medium">{ROW_LABELS.changes}</h3>
+      {state.status === "loading" ? (
+        <p
+          role="status"
+          className="text-caption text-muted-foreground"
+          aria-busy="true"
+        >
+          {ROW_LABELS.loadingChanges}
+        </p>
+      ) : state.status === "failed" ? (
+        <div className="flex flex-col items-start gap-2">
+          <p role="alert" className="text-caption text-muted-foreground">
+            {ROW_LABELS.changesFailed}
+          </p>
+          <Button
+            size="sm"
+            variant="secondary"
+            type="button"
+            onClick={() => setAttempt((n) => n + 1)}
+          >
+            {TABLE_LABELS.retry}
+          </Button>
+        </div>
+      ) : state.changes.length === 0 ? (
+        <p className="text-caption text-muted-foreground">
+          {ROW_LABELS.noChanges}
+        </p>
+      ) : (
+        <>
+          <ol className="flex flex-col gap-3">
+            {state.changes.map((change) => (
+              <ChangeEntry
+                key={change.seq}
+                change={change}
+                rowId={rowId}
+                columns={columns}
+                canEdit={canEdit}
+                personName={personName}
+                onRestore={onRestore}
+              />
+            ))}
+          </ol>
+          {state.nextBefore !== null ? (
+            <div className="flex flex-col items-start gap-1">
+              {state.more === "failed" ? (
+                <p role="alert" className="text-caption text-muted-foreground">
+                  {ROW_LABELS.changesFailed}
+                </p>
+              ) : null}
+              <Button
+                size="sm"
+                variant="secondary"
+                type="button"
+                disabled={state.more === "loading"}
+                onClick={older}
+              >
+                {ROW_LABELS.olderChanges}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** One change: who, when, how; each cell before and after; the restore offers for an editor. */
+function ChangeEntry({
+  change,
+  rowId,
+  columns,
+  canEdit,
+  personName,
+  onRestore,
+}: {
+  readonly change: RowChange;
+  readonly rowId: string;
+  readonly columns: readonly TableColumn[];
+  readonly canEdit: boolean;
+  readonly personName: PersonName;
+  readonly onRestore: (target: RestoreTarget) => void;
+}) {
+  const who = personName(change.actor) ?? ROW_LABELS.someone;
+  const how = VIA_LABELS[change.via];
+  // Before this change: the state right after the change before it. A row made by this change
+  // did not exist before it, so it offers nothing.
+  const back = change.seq - 1;
+  const offers = canEdit && change.kind === "change" && back >= 0;
+  const keys = columns.filter(
+    (c) =>
+      (change.before && Object.hasOwn(change.before, c.key)) ||
+      (change.after && Object.hasOwn(change.after, c.key)),
+  );
+  return (
+    <li
+      data-slot="table-row-change"
+      data-seq={change.seq}
+      className="flex flex-col gap-1"
+    >
+      <div className="flex items-center gap-1">
+        <p className="min-w-0 flex-1 text-caption text-muted-foreground">
+          <span className="font-medium text-foreground">{who}</span>
+          {how ? ` ${how}` : ""}, {changeTime(change.at)}
+        </p>
+        {offers ? (
+          <IconButton
+            data-slot="table-restore-row"
+            label={ROW_LABELS.restoreRow}
+            icon={<History />}
+            variant="ghost"
+            size="icon-sm"
+            type="button"
+            onClick={() => onRestore({ scope: "row", rowId, seq: back })}
+          />
+        ) : null}
+      </div>
+      {change.kind === "add" ? (
+        <p className="text-body">{ROW_LABELS.added}</p>
+      ) : change.kind === "delete" ? (
+        <p className="text-body">{ROW_LABELS.removed}</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          {keys.map((column) => {
+            const was = valueText(
+              column,
+              change.before?.[column.key] ?? null,
+              personName,
+            );
+            const now = valueText(
+              column,
+              change.after?.[column.key] ?? null,
+              personName,
+            );
+            return (
+              <li
+                key={column.key}
+                data-column={column.key}
+                className="flex items-center gap-1 text-body"
+              >
+                <span className="min-w-0 flex-1 break-words">
+                  <span className="text-muted-foreground">
+                    {column.label}:{" "}
+                  </span>
+                  <Value text={was} /> {"→"} <Value text={now} />
+                </span>
+                {offers ? (
+                  <IconButton
+                    data-slot="table-restore-cell"
+                    label={restoreCellLabel(column.label, was)}
+                    icon={<RotateCcw />}
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
+                    onClick={() =>
+                      onRestore({
+                        scope: "cell",
+                        rowId,
+                        key: column.key,
+                        seq: back,
+                      })
+                    }
+                  />
+                ) : null}
+              </li>
+            );
+          })}
+          {change.moved ? (
+            <li className="text-body text-muted-foreground">
+              {ROW_LABELS.moved}
+            </li>
+          ) : null}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function Value({ text }: { readonly text: string }) {
+  return text === "" ? (
+    <span className="text-muted-foreground italic">{ROW_LABELS.empty}</span>
+  ) : (
+    <span>{`“${text}”`}</span>
+  );
+}
+
+type ReviewState =
+  | { readonly status: "idle" }
+  | { readonly status: "checking" }
+  | { readonly status: "listed"; readonly answer: RestoreAnswer }
+  | { readonly status: "writing"; readonly answer: RestoreAnswer }
+  | { readonly status: "failed"; readonly message: string };
+
+/**
+ * The restore window: the list of what changes first (the `dryRun` answer), then "Restore" writes
+ * it. For the table at a moment it starts with the moment to go back to.
+ */
+export function RestoreDialog({
+  tableId,
+  target,
+  moment = false,
+  columns,
+  rows,
+  personName = noNames,
+  transport,
+  onClose,
+  onRestored,
+  now = () => new Date(),
+}: {
+  readonly tableId: string;
+  /** The cell or row to restore; null and `moment` false: closed. */
+  readonly target: RestoreTarget | null;
+  /** The table to a moment: the window asks for the moment first. */
+  readonly moment?: boolean;
+  readonly columns: readonly TableColumn[];
+  /** The loaded rows, to name the rows of the list. */
+  readonly rows: readonly TableRow[];
+  readonly personName?: PersonName;
+  readonly transport?: TableTransport;
+  readonly onClose: () => void;
+  readonly onRestored: () => void;
+  readonly now?: () => Date;
+}) {
+  const open = target !== null || moment;
+  const [state, setState] = useState<ReviewState>({ status: "idle" });
+  const [notice, setNotice] = useState<string | null>(null);
+  const [when, setWhen] = useState("");
+  const [asked, setAsked] = useState<RestoreTarget | null>(null);
+  const inputId = useId();
+  const hintId = useId();
+
+  const check = useCallback(
+    (what: RestoreTarget) => {
+      setAsked(what);
+      setState({ status: "checking" });
+      restoreRows(tableId, what, { dryRun: true, transport })
+        .then((answer) => setState({ status: "listed", answer }))
+        .catch((error: unknown) =>
+          setState({ status: "failed", message: refusalText(error) }),
+        );
+    },
+    [tableId, transport],
+  );
+
+  // A cell or a row: the list is asked for as the window opens.
+  useEffect(() => {
+    setNotice(null);
+    if (target !== null) check(target);
+    else {
+      setAsked(null);
+      setState({ status: "idle" });
+      if (moment) setWhen(localInput(now()));
+    }
+    // `now` is read when the window opens only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, moment, check]);
+
+  const chosen = when === "" ? null : new Date(when);
+  const problem = moment && chosen ? momentProblem(chosen, now()) : null;
+  const showChanges = () => {
+    if (!chosen) return;
+    if (momentProblem(chosen, now()) !== null) return;
+    setNotice(null);
+    check({ scope: "table", at: chosen.toISOString() });
+  };
+
+  const write = () => {
+    if (state.status !== "listed" || asked === null) return;
+    const answer = state.answer;
+    setState({ status: "writing", answer });
+    restoreRows(tableId, asked, {
+      dryRun: false,
+      basedOn: answer.basedOn,
+      transport,
+    })
+      .then(() => {
+        toast(ROW_LABELS.restored);
+        onClose();
+        onRestored();
+      })
+      .catch((error: unknown) => {
+        if (isTableApiError(error) && error.code === "cell-changed") {
+          // The table changed since the list was made: the list again, never a blind write.
+          setNotice(ROW_LABELS.changedSince);
+          check(asked);
+          return;
+        }
+        setState({ status: "failed", message: refusalText(error) });
+      });
+  };
+
+  const answer =
+    state.status === "listed" || state.status === "writing"
+      ? state.answer
+      : null;
+  const title = moment ? ROW_LABELS.restoreTableTitle : ROW_LABELS.restoreTitle;
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent data-slot="table-restore" className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{ROW_LABELS.whatChanges}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="flex max-h-[60dvh] flex-col gap-3 overflow-y-auto">
+          {moment ? (
+            <form
+              data-slot="table-restore-moment"
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                showChanges();
+              }}
+            >
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={inputId}>{ROW_LABELS.moment}</Label>
+                <Input
+                  id={inputId}
+                  name="moment"
+                  type="datetime-local"
+                  value={when}
+                  min={localInput(
+                    new Date(now().getTime() - RESTORE_DAYS * DAY_MS),
+                  )}
+                  max={localInput(now())}
+                  aria-invalid={problem !== null || undefined}
+                  aria-describedby={hintId}
+                  onChange={(event) => {
+                    setWhen(event.target.value);
+                    setState({ status: "idle" });
+                  }}
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="secondary"
+                disabled={chosen === null || problem !== null}
+              >
+                {ROW_LABELS.showChanges}
+              </Button>
+              <p
+                id={hintId}
+                className="w-full text-caption text-muted-foreground"
+                {...(problem ? { role: "alert" } : {})}
+              >
+                {problem ?? ROW_LABELS.momentHint}
+              </p>
+            </form>
+          ) : null}
+          {notice ? (
+            <p role="status" className="text-caption text-muted-foreground">
+              {notice}
+            </p>
+          ) : null}
+          {state.status === "checking" ? (
+            <p
+              role="status"
+              aria-busy="true"
+              className="text-caption text-muted-foreground"
+            >
+              {ROW_LABELS.checking}
+            </p>
+          ) : null}
+          {state.status === "failed" ? (
+            <p
+              role="alert"
+              data-slot="table-restore-failed"
+              className="text-body"
+            >
+              {state.message}
+            </p>
+          ) : null}
+          {answer ? (
+            <RestoreList
+              answer={answer}
+              columns={columns}
+              rows={rows}
+              personName={personName}
+            />
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            {ROW_LABELS.cancel}
+          </Button>
+          {answer && answer.rows.length > 0 ? (
+            <Button
+              type="button"
+              data-slot="table-restore-confirm"
+              disabled={state.status === "writing"}
+              aria-busy={state.status === "writing" || undefined}
+              onClick={write}
+            >
+              {state.status === "writing"
+                ? ROW_LABELS.restoring
+                : ROW_LABELS.restore}
+            </Button>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** What a refused restore says: the server's own words, or that nothing was restored. */
+function refusalText(error: unknown): string {
+  if (!isTableApiError(error) || error.message === "")
+    return ROW_LABELS.restoreFailed;
+  const said = /[.!?]$/.test(error.message)
+    ? error.message
+    : `${error.message}.`;
+  return /Nothing was saved\.$/.test(said)
+    ? said
+    : `${said} ${ROW_LABELS.restoreFailed}`;
+}
+
+/** The list of what a restore changes, row by row: each cell now and then. */
+function RestoreList({
+  answer,
+  columns,
+  rows,
+  personName,
+}: {
+  readonly answer: RestoreAnswer;
+  readonly columns: readonly TableColumn[];
+  readonly rows: readonly TableRow[];
+  readonly personName: PersonName;
+}) {
+  const byKey = useMemo(
+    () => new Map(columns.map((c) => [c.key, c])),
+    [columns],
+  );
+  if (answer.rows.length === 0)
+    return (
+      <p data-slot="table-restore-nothing" className="text-body">
+        {ROW_LABELS.nothingChanges}
+      </p>
+    );
+  const first = columns[0];
+  const nameOf = (entry: RestoreAnswer["rows"][number]) => {
+    const loaded = rows.find((r) => r.id === entry.rowId) ?? null;
+    if (loaded) return rowTitle(loaded, columns, personName);
+    const cell = first ? entry.cells[first.key] : undefined;
+    const text = cell
+      ? valueText(first, cell.then ?? cell.now, personName)
+      : "";
+    return text || ROW_LABELS.untitledRow;
+  };
+  const shown = answer.rows.slice(0, LIST_SHOWN);
+  return (
+    <>
+      <ul data-slot="table-restore-list" className="flex flex-col gap-3">
+        {shown.map((entry) => (
+          <li
+            key={entry.rowId}
+            data-row={entry.rowId}
+            data-action={entry.action}
+            className="flex flex-col gap-0.5"
+          >
+            <p className="text-label font-medium">{nameOf(entry)}</p>
+            {entry.action === "add" ? (
+              <p className="text-body">{ROW_LABELS.rowComesBack}</p>
+            ) : entry.action === "delete" ? (
+              <p className="text-body">{ROW_LABELS.rowGoes}</p>
+            ) : null}
+            {entry.action === "change"
+              ? Object.entries(entry.cells).map(([key, pair]) => {
+                  const column = byKey.get(key);
+                  return (
+                    <p key={key} data-column={key} className="text-body">
+                      <span className="text-muted-foreground">
+                        {column?.label ?? key}:{" "}
+                      </span>
+                      <Value text={valueText(column, pair.now, personName)} />{" "}
+                      {"→"}{" "}
+                      <Value text={valueText(column, pair.then, personName)} />
+                    </p>
+                  );
+                })
+              : null}
+            {entry.moved ? (
+              <p className="text-body text-muted-foreground">
+                {ROW_LABELS.rowMovesBack}
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {answer.rows.length > shown.length ? (
+        <p className="text-caption text-muted-foreground">
+          {moreRowsLabel(answer.rows.length - shown.length)}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** The tools bar's offer to restore the whole table to a moment; editors only. */
+export function TableMomentRestore({
+  tableId,
+  columns,
+  rows,
+  personName,
+  onRestored,
+  transport,
+}: {
+  readonly tableId: string;
+  readonly columns: readonly TableColumn[];
+  readonly rows: readonly TableRow[];
+  readonly personName?: PersonName;
+  readonly onRestored: () => void;
+  readonly transport?: TableTransport;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <IconButton
+        data-slot="table-restore-table"
+        label={ROW_LABELS.restoreTable}
+        icon={<History />}
+        variant="ghost"
+        type="button"
+        onClick={() => setOpen(true)}
+      />
+      <RestoreDialog
+        tableId={tableId}
+        target={null}
+        moment={open}
+        columns={columns}
+        rows={rows}
+        personName={personName}
+        transport={transport}
+        onClose={() => setOpen(false)}
+        onRestored={onRestored}
+      />
+    </>
+  );
+}

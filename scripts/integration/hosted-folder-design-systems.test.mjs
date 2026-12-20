@@ -1054,6 +1054,81 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     },
   );
 
+  // DG-611-c revert proof for the copy into a folder: that path skips designSectionsAllowed and
+  // leans on startPackage's document.create in the folder. Cora holds nothing but a contributor
+  // grant on Copies, so only that rule admits her; Rory reads Copies and Sven has no grant there,
+  // and neither writes anything.
+  await t.test(
+    "DG-611-c: a folder contributor with no Design section copies a theme package into that folder; a reader or an outsider writes nothing",
+    async () => {
+      // A restricted team folder of its own (as Brand is made), so no grant on Brand reaches it.
+      const copies = await w.store.transaction(
+        async (tx) => {
+          const f = await tx.folders.create({
+            audit: {
+              actorId: w.owner.actor.id,
+              action: "folder-design-systems.fixture",
+              requestId: randomUUID(),
+            },
+            name: "Copies",
+            ownerIds: [w.owner.actor.id],
+            accessMode: "restricted",
+          });
+          await tx.grants.add({
+            folderId: f.id,
+            tenantId,
+            principalType: "user",
+            objectId: w.owner.actor.objectId,
+            role: "folder-owner",
+          });
+          return f;
+        },
+        { policyMutation: true },
+      );
+      const cora = await w.employee("Cora");
+      const rory = await w.employee("Rory");
+      const sven = await w.employee("Sven");
+      await w.grant(copies, cora, "contributor");
+      await w.grant(copies, rory, "reader");
+      const ownedDesigns = async (who) =>
+        (
+          await w.db.query(
+            "SELECT id FROM documents WHERE owner_id=$1 AND kind IN ('design-package','theme','story-template','document-design') ORDER BY id",
+            [who.actor.id],
+          )
+        ).rows.map((r) => r.id);
+      // Without folderId Cora needs a Design section, which she does not hold.
+      const personal = await w.post(cora, "/api/v1/design-drafts", {
+        packageId,
+        asNew: { name: "coraown", label: "Cora own" },
+      });
+      assert.equal(personal.status, 404, personal.body);
+      assert.deepEqual(await ownedDesigns(cora), []);
+      const copy = await d.draftOf(cora, {
+        packageId,
+        asNew: { name: "coracopy", label: "Cora copy" },
+        folderId: copies.id,
+      });
+      assert.equal(copy.kind, "design-package");
+      assert.equal((await w.record(copy.documentId)).folderId, copies.id);
+      assert.equal((await themeIn(copies.id, "coracopy")).length, 1);
+      const before = await inFolder(copies.id);
+      for (const [who, name] of [
+        [rory, "rorycopy"],
+        [sven, "svencopy"],
+      ]) {
+        const tried = await w.post(who, "/api/v1/design-drafts", {
+          packageId,
+          asNew: { name, label: name },
+          folderId: copies.id,
+        });
+        assert.ok([403, 404].includes(tried.status), `${name}: ${tried.body}`);
+        assert.deepEqual(await ownedDesigns(who), [], `${name} wrote nothing`);
+      }
+      assert.deepEqual(await inFolder(copies.id), before);
+    },
+  );
+
   // DG-611-c (a): the folder's counts, only what the caller may read.
   await t.test(
     "DG-611-c: folder counts split following and choosing content and leave out what the caller may not read",
@@ -1309,7 +1384,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   await t.test(
     "DG-611-c: the Design home counts what still chooses a trashed design system, for its readers only",
     async () => {
-      const stranger = await w.employee("Stranger");
+      const stranger = await w.employee("Outsider");
       const nadia = await w.employee("Nadia");
       await w.grant(w.brand, nadia, "reader");
       const trashedChoice = async (who) => {

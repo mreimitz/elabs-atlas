@@ -8,6 +8,7 @@ import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
   PRIVATE_KEY,
+  CREATOR_KEY,
   ROWS_PER_CALL,
   TABLE_LIMIT_DEFAULTS,
   TableRowsError,
@@ -84,8 +85,10 @@ import {
  * `unknown` (never in this table, erased, its last change no delete, or a
  * private form answer, which is never told apart from a row that does not
  * exist). Rights as deleting rows: `table.rows.write`, a reader is
- * `forbidden`; with `rows.own` only rows whose every add in the log is the
- * person's own (`not-own-row`, failing closed when the log holds no add).
+ * `forbidden`; with `rows.own` only rows the person added (`not-own-row`,
+ * failing closed when the log names no creator). Who added a row is the
+ * creator its delete recorded (`"@by"`, `CREATOR_KEY`), else the first add
+ * the log holds; the row comes back with that creator, whoever restores it.
  * Both rights checks come before any limit or reason, so a reader over the
  * limit is still `forbidden`, and someone limited to their own rows never
  * learns whether another person's row is live, expired or unknown. Limits: at most `rowsPerRestore` ids and `bytesPerRestore` bytes of the
@@ -882,22 +885,29 @@ export function createTableHistoryServices(config) {
             });
           }
           await lockStore(tx, store);
-          // Who added each row: its adds in the log. Someone limited to
-          // their own rows brings back only rows every add of which is
-          // theirs; a row whose adds the log no longer holds, or one never
-          // in the table, counts as someone else's.
-          const { rows: adds } = await tx.query(
-            `SELECT row_id, array_agg(actor ORDER BY seq) AS actors FROM table_row_changes
-              WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND before IS NULL
+          // Who added each row: the creator its last delete recorded
+          // ("@by"), else, for a delete written before deletes recorded it,
+          // the first add the log holds. An undelete gives the row back to
+          // them, so a restorer never becomes its creator. Someone limited
+          // to their own rows brings back only rows they added; a row
+          // whose creator the log no longer names, or one never in the
+          // table, counts as someone else's.
+          const { rows: made } = await tx.query(
+            `SELECT row_id,
+                    (array_agg(before->>'${CREATOR_KEY}' ORDER BY seq DESC)
+                       FILTER (WHERE jsonb_typeof(before->'${CREATOR_KEY}') = 'string'))[1] AS recorded,
+                    (array_agg(actor ORDER BY seq) FILTER (WHERE before IS NULL))[1] AS added
+               FROM table_row_changes
+              WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[])
               GROUP BY row_id`,
             [store, ids],
           );
-          const actors = new Map(adds.map((r) => [r.row_id, r.actors]));
+          const creators = new Map(
+            made.map((r) => [r.row_id, r.recorded ?? r.added ?? null]),
+          );
           if (ownOnly) {
             const foreign = ids.filter(
-              (id) =>
-                !(actors.get(id)?.length > 0) ||
-                actors.get(id).some((who) => who !== actor.id),
+              (id) => (creators.get(id) ?? null) !== actor.id,
             ).length;
             if (foreign)
               throw new TableRowsError("not-own-row", { rows: foreign });
@@ -964,8 +974,7 @@ export function createTableHistoryServices(config) {
               id,
               position: before[POSITION_KEY],
               cells: only(before, keys),
-              // The first add the log holds names who added the row.
-              createdBy: actors.get(id)?.[0] ?? null,
+              createdBy: creators.get(id) ?? null,
             };
           });
           if (beforeWrite) await beforeWrite(tx, { actor, documentId });

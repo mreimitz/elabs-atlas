@@ -75,11 +75,16 @@ function png(mark) {
 /** Restore limits small enough to reach here, large enough for every other test. */
 const CHANGES_PER_RESTORE = 30;
 const BYTES_PER_RESTORE = 6000;
+// DG-585: an undelete brings back at most this many rows. A table restore
+// that passes the changes limit lists at most CHANGES_PER_RESTORE rows (each
+// listed row has a change since), so it never meets this one.
+const ROWS_PER_RESTORE = CHANGES_PER_RESTORE;
 
 test("DG-594 table history and restore over HTTP", async (t) => {
   const { tableLimits } = loadManagedConfig({
     ATLAS_TABLE_CHANGES_PER_RESTORE: String(CHANGES_PER_RESTORE),
     ATLAS_TABLE_BYTES_PER_RESTORE: String(BYTES_PER_RESTORE),
+    ATLAS_TABLE_ROWS_PER_RESTORE: String(ROWS_PER_RESTORE),
   }).services;
   const w = await templateWorld(t, { services: { tableLimits } });
   const { owner, author, stranger } = w;
@@ -1776,6 +1781,152 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       // The owner is not limited to their own rows.
       const back = await undelete(owner, ownRows, { ids: [theirs] });
       assert.equal(back.status, 200, back.body);
+    },
+  );
+
+  // Revert note: without the creator in the delete's change ("@by") the
+  // owner's undelete below makes the owner the creator, the author's delete
+  // of the row is then 403 and this subtest fails; with every add required
+  // to be the caller's (the check before this fix) the author's own
+  // undelete after the owner's is 403.
+  await t.test(
+    "undelete gives a row back to who added it, also when the log no longer holds its add, and that person may undelete it again",
+    async () => {
+      const [row] = await add(author, ownRows, [{ no: "UB-1" }]);
+      const store = await storeOf(ownRows);
+      await remove(owner, ownRows, [row]);
+      const deleted = (await log(store.id)).at(-1);
+      assert.equal(deleted.row_id, row);
+      assert.equal(deleted.before["@by"], author.actor.id);
+      // Its add is older than the kept days and pruned.
+      await w.db.query(
+        "DELETE FROM table_row_changes WHERE store_id=$1 AND row_id=$2 AND before IS NULL",
+        [store.id, row],
+      );
+      const back = await undelete(owner, ownRows, { ids: [row] });
+      assert.equal(back.status, 200, back.body);
+      const creator = async () =>
+        (
+          await w.db.query(
+            "SELECT created_by FROM table_rows WHERE store_id=$1 AND id=$2",
+            [store.id, row],
+          )
+        ).rows[0].created_by;
+      // The author, not the owner who brought it back.
+      assert.equal(await creator(), author.actor.id);
+      // So the row is still the author's own: they change and delete it.
+      await patch(author, ownRows, row, { no: "UB-2" });
+      await remove(author, ownRows, [row]);
+      // The log's only add is now the owner's undelete; the delete names
+      // the author, so the author may bring it back.
+      const again = await undelete(author, ownRows, { ids: [row] });
+      assert.equal(again.status, 200, again.body);
+      assert.equal(await creator(), author.actor.id);
+      assert.equal((await rows(owner, ownRows)).get(row).cells.no, "UB-2");
+    },
+  );
+
+  await t.test(
+    "undelete is all or nothing: an expired delete or a private answer refuses the whole set, reasons only for the refused ids, nothing written",
+    async () => {
+      const doc = await table("Undelete refusals", { change: "contributors" });
+      const [fresh] = await add(owner, doc, [{ no: "FRESH", days: 1 }]);
+      await remove(owner, doc, [fresh]);
+      const store = await storeOf(doc);
+      let seq = Number(store.change_seq);
+      const change = async (rowId, before, after, at = null) => {
+        seq += 1;
+        await w.db.query(
+          `INSERT INTO table_row_changes (store_id, seq, row_id, actor, via, before, after, at)
+             VALUES ($1, $2, $3, $4, 'browser', $5::jsonb, $6::jsonb, COALESCE($7::timestamptz, now()))`,
+          [
+            store.id,
+            seq,
+            rowId,
+            owner.actor.id,
+            before && JSON.stringify(before),
+            after && JSON.stringify(after),
+            at,
+          ],
+        );
+      };
+      // Deleted 100 days ago, past the kept days.
+      const old = randomUUID();
+      const longAgo = new Date(Date.now() - 100 * 86400000).toISOString();
+      const oldCells = { no: "OLD", "@position": "50" };
+      await change(old, null, oldCells, longAgo);
+      await change(old, oldCells, null, longAgo);
+      // A private answer, deleted, and another still in the table.
+      const gone = randomUUID();
+      const goneCells = {
+        no: "SECRET-GONE",
+        "@position": "60",
+        "@private": true,
+      };
+      await change(gone, null, goneCells);
+      await change(gone, goneCells, null);
+      const kept = randomUUID();
+      await w.db.query(
+        `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
+           VALUES ($1, $2, 70, '{"no":"SECRET-KEPT"}'::jsonb, $3, $3, true)`,
+        [store.id, kept, owner.actor.id],
+      );
+      await w.db.query(
+        `UPDATE table_stores SET row_count=row_count+1, bytes=bytes+octet_length('{"no":"SECRET-KEPT"}'::jsonb::text) WHERE id=$1`,
+        [store.id],
+      );
+      await change(kept, null, {
+        no: "SECRET-KEPT",
+        "@position": "70",
+        "@private": true,
+      });
+      await w.db.query("UPDATE table_stores SET change_seq=$2 WHERE id=$1", [
+        store.id,
+        seq,
+      ]);
+
+      const res = await undelete(owner, doc, { ids: [fresh, old, gone, kept] });
+      refused(res, 409, "not-deleted");
+      // The restorable row is not named; each refused one is, with its
+      // reason, and a private answer reads as one the table never held.
+      assert.deepEqual(res.json.rows, [
+        { rowId: old, reason: "expired" },
+        { rowId: gone, reason: "unknown" },
+        { rowId: kept, reason: "unknown" },
+      ]);
+      assert.ok(!res.body.includes("SECRET"), res.body);
+      // Nothing was written: the fresh row is still deleted.
+      assert.equal(Number((await storeOf(doc)).change_seq), seq);
+      assert.ok(!(await rows(owner, doc)).has(fresh));
+      // Alone, the fresh row comes back.
+      const one = await undelete(owner, doc, { ids: [fresh] });
+      assert.equal(one.status, 200, one.body);
+    },
+  );
+
+  await t.test(
+    "undelete past the rows limit is 429 rowsPerRestore and writes nothing; at the limit it brings every row back",
+    async () => {
+      const doc = await table("Undelete many", { change: "contributors" });
+      const ids = await add(
+        owner,
+        doc,
+        Array.from({ length: ROWS_PER_RESTORE + 1 }, (_, i) => ({
+          no: `M-${i}`,
+        })),
+      );
+      await remove(owner, doc, ids);
+      const before = Number((await storeOf(doc)).change_seq);
+      const over = await undelete(owner, doc, { ids });
+      refused(over, 429, "capacity-exceeded");
+      assert.equal(over.json.limit, "rowsPerRestore");
+      assert.equal(over.json.max, ROWS_PER_RESTORE);
+      assert.equal(Number((await storeOf(doc)).change_seq), before);
+      const done = await undelete(owner, doc, {
+        ids: ids.slice(0, ROWS_PER_RESTORE),
+      });
+      assert.equal(done.status, 200, done.body);
+      assert.equal(done.json.rows.length, ROWS_PER_RESTORE);
     },
   );
 

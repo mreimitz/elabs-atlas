@@ -30,10 +30,11 @@
  *  W15 a reload brings back filter, sort, group, hidden column and row height
  *  W16 the reader: the tools, no editing affordance, and the server refuses POST, PATCH, DELETE
  *  W17 Space on a row opens it beside the grid: its title and every column; Next row, Previous
- *      row; Close gives the focus back to the grid
+ *      row; Close gives the focus back to the row's cell
  *  W18 the open icon opens a row; its newest change is listed; a cell's restore lists what
  *      changes first (the server unchanged), and Restore writes it back
- *  W19 the table to a moment: the list of what changes, and Cancel writes nothing
+ *  W19 the opened row's foot restores the table to a moment (to the second): the list on screen
+ *      matches the server's own dry run for that moment, and Cancel writes nothing
  *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
  *      restore 403
  *
@@ -90,7 +91,7 @@ const WORDS = {
   previousRow: "Previous row",
   nextRow: "Next row",
   close: "Close",
-  restoreTable: "Restore the table to a moment",
+  restoreTable: "Restore table",
   showChanges: "Show what changes",
   restore: "Restore",
   cancel: "Cancel",
@@ -1099,8 +1100,9 @@ export async function tableEditorWalk(
         await expect(rowTitle).toHaveText("walk-2");
       },
     );
+    const walk2Id = (await rawByName("walk-2")).id;
     await verify(
-      `W17 ${who}: Close closes the row and the focus is back in the grid`,
+      `W17 ${who}: Close closes the row and the focus is back on walk-2's cell`,
       async () => {
         await rowPanel
           .getByRole("button", { name: WORDS.close, exact: true })
@@ -1109,12 +1111,12 @@ export async function tableEditorWalk(
         await expect
           .poll(() =>
             page.evaluate(() =>
-              Boolean(
-                document.activeElement?.closest('[data-slot="table-grid"]'),
-              ),
+              document.activeElement?.closest('[data-slot="table-grid"]')
+                ? document.activeElement.getAttribute("data-grid-row")
+                : null,
             ),
           )
-          .toBe(true);
+          .toBe(walk2Id);
       },
     );
 
@@ -1179,28 +1181,49 @@ export async function tableEditorWalk(
       .getByRole("button", { name: WORDS.close, exact: true })
       .click();
 
-    // ----- W19: the table to a moment: the list, then Cancel -----
+    // ----- W19: the opened row's foot: the table to a moment, the list, then Cancel -----
     const beforeMoment = await rawRows();
-    await tool(WORDS.restoreTable).click();
+    await cell("walk-2", "hours").click();
+    await page.keyboard.press("Space");
+    await expect(rowTitle).toHaveText("walk-2");
+    await rowPanel
+      .getByRole("button", { name: WORDS.restoreTable, exact: true })
+      .click();
     const momentInput = restoreWindow.locator(
       '[data-slot="table-restore-moment"] input',
     );
-    await momentInput.fill(
-      await page.evaluate((time) => {
-        const t = new Date(time);
-        const pad = (n) => String(n).padStart(2, "0");
-        return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
-      }, seededAt),
-    );
+    // The first whole second after the seed, in the page's own clock: the text the input takes
+    // (to the second) and the instant the page sends for it.
+    const moment = await page.evaluate((time) => {
+      const t = new Date(Math.ceil(time / 1000) * 1000);
+      const pad = (n) => String(n).padStart(2, "0");
+      const local = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}:${pad(t.getSeconds())}`;
+      return { local, at: new Date(local).toISOString() };
+    }, seededAt);
+    await momentInput.fill(moment.local);
     await restoreWindow
       .getByRole("button", { name: WORDS.showChanges, exact: true })
       .click();
+    const momentList = restoreWindow.locator(
+      '[data-slot="table-restore-list"] li',
+    );
     await verify(
-      `W19 ${who}: the table at the moment after the seed lists what changes`,
-      () =>
-        expect(
-          restoreWindow.locator('[data-slot="table-restore-list"] li').first(),
-        ).toBeVisible({ timeout: 30000 }),
+      `W19 ${who}: the opened row's Restore table lists what changes for the moment after the seed`,
+      () => expect(momentList.first()).toBeVisible({ timeout: 30000 }),
+    );
+    const dry = await api(admin, "POST", `/api/v1/tables/${tableId}/restore`, {
+      scope: "table",
+      at: moment.at,
+      dryRun: true,
+    });
+    const shownCount = await momentList.count();
+    const shownFirst = await momentList.first().getAttribute("data-action");
+    check(
+      `W19 ${who}: the list on screen is the server's dry run for the same moment (count, first action)`,
+      dry.status === 200 &&
+        shownCount === Math.min(dry.body.rows.length, 50) &&
+        shownFirst === dry.body.rows[0]?.action,
+      `api ${dry.status} ${dry.body?.code ?? ""} rows ${dry.body?.rows?.length} first ${dry.body?.rows?.[0]?.action}; shown ${shownCount} first ${shownFirst}`,
     );
     await shot(page, "table-editor-restore-moment");
     await restoreWindow
@@ -1213,6 +1236,10 @@ export async function tableEditorWalk(
       `W19 ${who}: Cancel wrote nothing (the server's rows are unchanged)`,
       JSON.stringify(await rawRows()) === JSON.stringify(beforeMoment),
     );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
+    await expect(rowPanel).toBeHidden();
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

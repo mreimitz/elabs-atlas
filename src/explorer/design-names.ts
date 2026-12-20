@@ -59,6 +59,9 @@ export function useDesignChip(item: ExplorerItem): string | null {
   );
   if (item.kind === "folder")
     return folderRowChip(folderDesign, (id) => names.get(id) ?? null);
-  if (item.kind === "document") return documentRowChip(item.listing.design);
+  if (item.kind === "document")
+    return documentRowChip(
+      "design" in item.listing ? item.listing.design : null,
+    );
   return null;
 }

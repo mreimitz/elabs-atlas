@@ -33,6 +33,13 @@ const L = FOLDER_DESIGN_LABELS;
 const FOLLOW_VALUE = "follow";
 const ANOTHER = "another";
 
+/** The resolver kind of the choice key (`CHOICE_KEY` in the spec). */
+const KIND = {
+  design: "document",
+  template: "story",
+  theme: "diagram",
+} as const;
+
 /** The package member kind that carries the choice, per key. */
 const MEMBER = {
   design: "document-design",

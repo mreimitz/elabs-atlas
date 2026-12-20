@@ -216,8 +216,8 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
                     {
                       value: "official" as const,
                       label: NEW_SYSTEM_LABELS.officialWith(
-                        official.find((s) => s.id === basedId)?.label ??
-                          official[0].label,
+                        (official.find((s) => s.id === basedId) ?? official[0])
+                          ?.label ?? "",
                       ),
                       hint: NEW_SYSTEM_LABELS.officialHint,
                     },

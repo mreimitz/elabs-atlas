@@ -42,6 +42,7 @@ import { useManagedSession } from "../session";
 import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowPanel } from "./table-row-panel";
+import { useInternalToggle } from "./table-column-internal";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
@@ -105,6 +106,8 @@ function TableReady({
   readonly tableId: string;
   readonly canEdit: boolean;
 }) {
+  // DG-585 "Only for us": the column menu's mark, saved as a change of the definition.
+  const toggleInternal = useInternalToggle(tableId, canEdit);
   const [picked, setView] = useState<string | null>(
     definition.views[0]?.id ?? null,
   );
@@ -469,6 +472,7 @@ function TableReady({
           loadingMore={status === "more"}
           onLoadMore={loadMore}
           onOpenRow={setOpenRow}
+          onToggleInternal={toggleInternal}
         />
       </div>
       <TableRowPanel

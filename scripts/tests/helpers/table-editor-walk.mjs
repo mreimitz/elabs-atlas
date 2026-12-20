@@ -37,6 +37,12 @@
  *      matches the server's own dry run for that moment, and Cancel writes nothing
  *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
  *      restore 403
+ *  W25 the Hours column's menu offers "Only for us"; choosing it says so in a toast and the
+ *      header shows the eye icon
+ *  W26 the saved head marks Hours (internal: true) and no other column
+ *  W27 the toast's Undo takes the mark off: no icon, the saved head has no mark
+ *  W28 marked again, the menu offers "Show to customers again"
+ *  W29 the reader sees the eye icon on Hours and no column menu
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -95,6 +101,11 @@ const WORDS = {
   showChanges: "Show what changes",
   restore: "Restore",
   cancel: "Cancel",
+  columnOptions: (name) => `Column options, ${name}`,
+  onlyForUs: "Only for us",
+  showAgain: "Show to customers again",
+  undo: "Undo",
+  markedToast: (name) => `${name} is left out of everything made for customers`,
 };
 const TOOLS = [
   WORDS.find,
@@ -1241,6 +1252,88 @@ export async function tableEditorWalk(
       .click();
     await expect(rowPanel).toBeHidden();
 
+    // ----- W25 to W28: "Only for us" from the column menu, the toast's Undo, the saved head -----
+    const headYaml = async () => {
+      const doc = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+      const rev = await api(
+        admin,
+        "GET",
+        `/api/v1/documents/${tableId}/revisions/${doc.body?.headRevisionId}`,
+      );
+      return String(rev.body?.yaml ?? "");
+    };
+    const hoursHeader = page
+      .locator('[data-slot="table-grid"] thead th')
+      .filter({ hasText: /^Hours/ });
+    const eye = hoursHeader.getByRole("img", {
+      name: WORDS.onlyForUs,
+      exact: true,
+    });
+    const openHoursMenu = async () => {
+      await hoursHeader.hover();
+      await hoursHeader
+        .getByRole("button", {
+          name: WORDS.columnOptions("Hours"),
+          exact: true,
+        })
+        .click();
+    };
+    const markHours = async () => {
+      await openHoursMenu();
+      await page
+        .getByRole("menuitem", { name: WORDS.onlyForUs, exact: true })
+        .click();
+    };
+    const markedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.markedToast("Hours") });
+    await markHours();
+    await verify(
+      `W25 ${who}: "Only for us" on Hours says so in a toast and the header shows the eye icon`,
+      async () => {
+        await expect(markedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(eye).toBeVisible();
+      },
+    );
+    await shot(page, "table-editor-only-for-us");
+    const marked = await headYaml();
+    check(
+      `W26 ${who}: the saved head marks Hours (internal: true) and no other column`,
+      /key: hours[^}\n]*internal: true/.test(marked) &&
+        (marked.match(/internal:/g) ?? []).length === 1,
+      marked
+        .split("\n")
+        .filter((l) => l.includes("internal"))
+        .join(" | "),
+    );
+    await markedToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(`W27 ${who}: the toast's Undo takes the eye icon away`, () =>
+      expect(eye).toHaveCount(0, { timeout: 30000 }),
+    );
+    const unmarked = await headYaml();
+    check(
+      `W27 ${who}: the saved head has no mark after Undo`,
+      !/internal:/.test(unmarked),
+      unmarked
+        .split("\n")
+        .filter((l) => l.includes("internal"))
+        .join(" | "),
+    );
+    await markHours();
+    await expect(eye).toBeVisible({ timeout: 30000 });
+    await openHoursMenu();
+    await verify(
+      `W28 ${who}: marked again, the menu offers "Show to customers again"`,
+      () =>
+        expect(
+          page.getByRole("menuitem", { name: WORDS.showAgain, exact: true }),
+        ).toBeVisible(),
+    );
+    await page.keyboard.press("Escape");
+
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
@@ -1308,6 +1401,23 @@ export async function tableEditorWalk(
     check(
       `W16 ${readerWho}: the server's rows are unchanged by the refused writes`,
       JSON.stringify(await rawRows()) === JSON.stringify(before),
+    );
+
+    // ----- W29: the reader sees the mark and has no column menu -----
+    const readerHours = reader
+      .locator('[data-slot="table-grid"] thead th')
+      .filter({ hasText: /^Hours/ });
+    await readerHours.hover();
+    await verify(
+      `W29 ${readerWho}: the eye icon shows on Hours and there is no column menu`,
+      async () => {
+        await expect(
+          readerHours.getByRole("img", { name: WORDS.onlyForUs, exact: true }),
+        ).toBeVisible();
+        await expect(
+          reader.locator('[data-slot="data-table-column-menu-trigger"]'),
+        ).toHaveCount(0);
+      },
     );
 
     // ----- W20: the reader opens a row and its changes, with no restore offer -----

@@ -21,6 +21,8 @@ export interface TableColumn {
   readonly type: string;
   /** The choices of a choice column. */
   readonly options?: readonly string[];
+  /** "Only for us" (`internal: true`): left out of everything made for a customer. */
+  readonly internal?: boolean;
 }
 
 export interface TableViewTab {
@@ -93,6 +95,7 @@ export function readTableDefinition(text: string): TableDefinition | null {
       label: asText(c?.label) || key,
       type: asText(c?.type) || "text",
       ...(options ? { options } : {}),
+      ...(c?.internal === true ? { internal: true } : {}),
     });
   }
   const views: TableViewTab[] = [];

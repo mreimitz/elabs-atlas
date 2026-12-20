@@ -52,6 +52,7 @@ import {
 } from "./table-cell-editors";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import { withOpenButton } from "./table-row-panel";
+import { internalMenuItem, withInternalMark } from "./table-column-internal";
 import {
   buildHeadings,
   collapsedFrom,
@@ -740,6 +741,11 @@ export interface TableGridProps {
   readonly onPersonPicked?: (person: TablePerson) => void;
   /** Opens a row (Space on it, or the open icon in its first cell); readers too. */
   readonly onOpenRow?: (rowId: string) => void;
+  /**
+   * DG-585 "Only for us": marks a column (or takes the mark off) from its header menu. Given only
+   * to someone who may change the table; without it the header has no menu.
+   */
+  readonly onToggleInternal?: (column: TableColumn, internal: boolean) => void;
 }
 
 /**
@@ -866,6 +872,7 @@ export function TableGrid({
   personName,
   onPersonPicked,
   onOpenRow,
+  onToggleInternal,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -899,7 +906,20 @@ export function TableGrid({
         () => (gesture.current === "paste" ? "pasted" : "typed"),
         personName,
       ).map((def, at, all) => {
-        const shown = withGroupHeading(def, group, headings);
+        // The header menu carries only "Only for us" next to sorting: hiding, pinning and grouping
+        // stay with the tools bar, which keeps the person's look.
+        const plain = withInternalMark(
+          onToggleInternal
+            ? {
+                ...def,
+                enableHiding: false,
+                enablePinning: false,
+                enableGrouping: false,
+              }
+            : def,
+          columns,
+        );
+        const shown = withGroupHeading(plain, group, headings);
         // The open icon goes into the first column after the tick boxes.
         const first = all.findIndex((d) => d.id !== "select");
         return onOpenRow && at === first
@@ -916,7 +936,18 @@ export function TableGrid({
       gesture,
       personName,
       onOpenRow,
+      onToggleInternal,
     ],
+  );
+  const columnMenuItems = useMemo(
+    () =>
+      onToggleInternal
+        ? (column: { id: string }) => {
+            const found = columns.find((c) => c.key === column.id);
+            return found ? [internalMenuItem(found, onToggleInternal)] : [];
+          }
+        : undefined,
+    [columns, onToggleInternal],
   );
 
   // The picker of a choice or person cell; only someone who may change rows ever opens it.
@@ -1098,7 +1129,8 @@ export function TableGrid({
         enablePagination={false}
         enableFilterUI={false}
         showFilterChips={false}
-        enableColumnMenu={false}
+        enableColumnMenu={columnMenuItems !== undefined}
+        {...(columnMenuItems ? { columnMenuItems } : {})}
         enableColumnReorder={false}
         enableContextMenu={false}
         enableFind={false}

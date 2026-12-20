@@ -100,6 +100,26 @@ export const ROW_HEIGHT_CHOICES = Object.freeze([
 export const hiddenChipLabel = (count: number) => `${count} hidden`;
 /** The chip of a grouped table. */
 export const groupChipLabel = (column: string) => `By ${column}`;
+
+/**
+ * "Only for us" (owner decision 29, the prototype's words): the column menu entry, the header's
+ * eye icon and the toast after the change. Such a column is left out of everything made for a
+ * customer.
+ */
+export const INTERNAL_LABELS = Object.freeze({
+  mark: "Only for us",
+  unmark: "Show to customers again",
+  icon: "Only for us",
+  iconTitle: "Only for us: left out of everything made for customers",
+  summary: (column: string) => `${column}: only for us`,
+  summaryOff: (column: string) => `${column}: shown to customers again`,
+  failed: "The column could not be changed.",
+});
+/** The toast after "Only for us" or "Show to customers again". */
+export const internalToast = (column: string, internal: boolean) =>
+  internal
+    ? `${column} is left out of everything made for customers`
+    : `${column} goes to customers again`;
 /** Said under the bar while Find holds text and more pages wait on the server. */
 export const foundInFirstRows = (count: number) =>
   `Found in the first ${count.toLocaleString("en")} rows.`;

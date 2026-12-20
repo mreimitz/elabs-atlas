@@ -32,6 +32,34 @@ export type CardType = (typeof CARD_TYPES)[number];
 export const isCardType = (type: string): type is CardType =>
   (CARD_TYPES as readonly string[]).includes(type);
 
+/**
+ * The type a new column's name suggests, as the card guesses it until the person picks a type
+ * (the RS-45 prototype's guess, without its choice guess: a choice column needs its choices):
+ * "Due date", "Startdate", "Deadline" a date (not "Update" or "Candidate"); "Owner", "Assignee" a person; "Is paid", "Done",
+ * "Approved?" yes or no; "Price", "Hours", "Count", "# of seats", "Budget €" a number; else text.
+ */
+export function guessType(name: string): CardType {
+  const n = name.trim().toLowerCase();
+  if (!n) return "text";
+  if (
+    /\b(due|deadline|when|start|end|day of)\b/.test(n) ||
+    (/date\b/.test(n) && !/\b(candidate|update|validate|mandate)s?\b/.test(n))
+  )
+    return "date";
+  if (/\b(owner|person|who|assignee|contact|reviewer)s?\b/.test(n))
+    return "person";
+  if (/\?$/.test(n) || /^(is|has|done|approved)\b/.test(n)) return "check";
+  if (
+    /^#/.test(n) ||
+    /[€$%]/.test(n) ||
+    /\b(days|(cost|price|amount|number|count|hour|score|budget|qty|quantity|total|size)s?)\b/.test(
+      n,
+    )
+  )
+    return "number";
+  return "text";
+}
+
 /** What the card holds: the column as the person shapes it. */
 export interface ColumnDraft {
   readonly label: string;

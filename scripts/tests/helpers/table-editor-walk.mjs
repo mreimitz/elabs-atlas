@@ -83,9 +83,13 @@
  *      two columns nothing uses are deleted at once with a toast and leave the saved head
  *  W56 a Status cell's picker offers Add for a new word: it is saved as a new choice and set in
  *      the cell; putting the cell back and removing the choice leaves Status as it was
+ *  W57a adding a column named "Due date" chooses Date by itself; after Add the focus is in the
+ *      new column's first cell; Delete takes the column away again
  *  W60 Hours saved with `total: sum`: the totals row under the grid shows the sum of every row
- *      the server holds (more rows wait, so the server sums it), its word "Total" is drawn, and
- *      the footer says "Totals over all N rows"; light and dark screenshots
+ *      the server holds (more rows wait, so the server sums it), named "Sum" in muted words before
+ *      it; no word shows in the narrow tick column (the library's word stays for a screen reader
+ *      only), every cell's words fit inside the cell, and the footer says "Totals over all N
+ *      rows"; light and dark screenshots
  *  W61 Shift+arrows from walk-10's Hours down four rows: the status bar shows their sum once
  *  W62 a drag from walk-10's Hours to walk-14's: the same sum once
  *  W63 a range from walk-10's Status to walk-12's Hours (text, a person, dates and numbers): the
@@ -93,7 +97,7 @@
  *  W64 Edit Hours: the card has At the bottom, showing Sum
  *  W65 Average chosen and Done: the card closes and a toast says Hours changed
  *  W66 the saved head has Hours with total: average
- *  W67 the totals row shows the average of every row's Hours
+ *  W67 the totals row shows the average of every row's Hours, named "Average" before it
  *  W68 the toast's Undo brings Sum back: the saved head has total: sum, the totals row the sum
  *  W69 a Text column's card (Name) has no At the bottom
  *  W70 a drag of the Paid header onto Status puts Paid before Status: "Only you see this" with no
@@ -526,7 +530,9 @@ const WORDS = {
   blockedDelete:
     "These would break, so it cannot be deleted. Change them first, or hide the column.",
   typeLabel: (type) =>
-    ({ text: "Text", number: "Number", formula: "Formula" })[type],
+    ({ text: "Text", number: "Number", formula: "Formula", date: "Date" })[
+      type
+    ],
   askTitle: (verb, column) => `${verb} “${column}”?`,
   addedToast: (column) => `${column} added`,
   changedToast: (column) => `${column} changed`,
@@ -2730,6 +2736,55 @@ export async function tableEditorWalk(
       OPTIONS,
     );
 
+    // W57a: adding a column, the name guesses its type until a type is picked; after Add the focus
+    // is in the new column's first cell. Nothing uses the column, so Delete takes it away again.
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.addColumnAfter).click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Due date");
+    await verify(
+      `W57a ${who}: naming the new column "Due date" chooses Date`,
+      () =>
+        expect(
+          card.getByRole("radio", {
+            name: WORDS.typeLabel("date"),
+            exact: true,
+          }),
+        ).toHaveAttribute("data-state", "checked"),
+    );
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W57a ${who}: the card closes and the focus is in Due date's first cell`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                const first = document.querySelector(
+                  '[data-slot="table-grid"] tbody [data-grid-col="due_date"]',
+                );
+                return Boolean(first) && document.activeElement === first;
+              }),
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    const dueDate = (await headColumns()).find((c) => c.key === "due_date");
+    check(
+      `W57a ${who}: the saved head has due_date as a date`,
+      dueDate?.type === "date" && dueDate?.label === "Due date",
+      JSON.stringify(dueDate),
+    );
+    await openColumnMenu("Due date");
+    await menuItem(WORDS.deleteColumn).click();
+    await expect(headerOf("Due date")).toHaveCount(0, { timeout: 30000 });
+    check(
+      `W57a ${who}: deleting Due date leaves the saved head without due_date`,
+      !keysOf(await headColumns()).includes("due_date"),
+    );
+
     // ----- W60 to W63: totals at the bottom and the range sum -----
     const totalsRow = page.locator('[data-slot="data-table-totals"]');
     const totalsNote = page.locator('[data-slot="table-totals-note"]');
@@ -2780,7 +2835,7 @@ export async function tableEditorWalk(
         )
         .toBe(theme);
       await verify(
-        `W60 ${who} (${label}): the totals row shows the sum of all ${rowsNow.length} rows' Hours (${hoursSum}) and the word Total`,
+        `W60 ${who} (${label}): the totals row shows the sum of all ${rowsNow.length} rows' Hours (${hoursSum})`,
         async () => {
           await expect(totalsRow).toBeVisible({ timeout: 30000 });
           await expect
@@ -2794,9 +2849,6 @@ export async function tableEditorWalk(
               { timeout: 30000, intervals: [300] },
             )
             .toBe(hoursSum);
-          await expect(
-            totalsRow.getByText("Total", { exact: true }),
-          ).toBeVisible();
         },
       );
       await verify(
@@ -2811,14 +2863,59 @@ export async function tableEditorWalk(
       );
       await shot(page, `table-editor-totals-${label}`);
     }
-    // Where the word Total sits: the first column is the tick column for an editor (recorded, not judged).
-    const totalsWord = await totalsRow
-      .getByText("Total", { exact: true })
-      .boundingBox();
-    record(
-      `W60 ${who}: the word Total is drawn ${Math.round(totalsWord?.width ?? 0)} px wide at x ${Math.round(totalsWord?.x ?? 0)}`,
-      Boolean(totalsWord && totalsWord.width > 0),
-      JSON.stringify(totalsWord),
+    // Reviewer finding C1: the library wrote its word for the row into the first cell, the narrow
+    // tick column for an editor, where it was cut off, and a clipped word is still "visible" to
+    // Playwright. Each cell of the line is measured instead: its content (the kind word before a
+    // total included) does not overflow it, its words' own box (a Range over its letters) lies
+    // inside it, and they do not reach the next cell. The old word in the tick column fails this.
+    const footCells = await totalsRow.evaluate((row) =>
+      [...row.querySelectorAll("td")].map((td) => {
+        const box = td.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(td);
+        const words = range.getBoundingClientRect();
+        const next = td.nextElementSibling?.getBoundingClientRect() ?? null;
+        return {
+          column: td.getAttribute("data-column"),
+          text: td.textContent.trim(),
+          kind: getComputedStyle(td, "::before").content,
+          fontSize: getComputedStyle(td).fontSize,
+          scrollWidth: td.scrollWidth,
+          clientWidth: td.clientWidth,
+          box: { left: box.left, right: box.right },
+          words:
+            words.width > 0 ? { left: words.left, right: words.right } : null,
+          next: next ? next.left : null,
+        };
+      }),
+    );
+    const overflowing = footCells.filter(
+      (c) =>
+        c.scrollWidth > c.clientWidth ||
+        (c.words &&
+          (c.words.left < c.box.left - 0.5 ||
+            c.words.right > c.box.right + 0.5 ||
+            (c.next !== null && c.words.right > c.next + 0.5))),
+    );
+    check(
+      `W60 ${who}: every cell of the totals row holds its words: none overflows its cell or reaches the next one`,
+      footCells.length > 0 && overflowing.length === 0,
+      JSON.stringify(overflowing.length ? overflowing : footCells),
+    );
+    const hoursFoot = footCells.find((c) => c.column === "hours");
+    check(
+      `W60 ${who}: the Hours total is named "Sum" before its value`,
+      hoursFoot?.kind === '"Sum"' && numberOf(hoursFoot.text) === hoursSum,
+      JSON.stringify(hoursFoot),
+    );
+    const rowWord = footCells.find((c) => c.text === "Total");
+    check(
+      `W60 ${who}: no word shows in the tick column; the row's word stays for a screen reader only`,
+      footCells[0]?.column === null &&
+        rowWord?.column === null &&
+        rowWord.fontSize === "0px" &&
+        rowWord.words === null,
+      JSON.stringify(footCells.slice(0, 2)),
     );
     await verify(
       `W60 ${who}: the totals row sits inside the grid, above the new-row line`,
@@ -2974,6 +3071,14 @@ export async function tableEditorWalk(
             { timeout: 30000, intervals: [300] },
           )
           .toBe(true),
+    );
+    const averageKind = await totalsRow
+      .locator('td[data-column="hours"]')
+      .evaluate((td) => getComputedStyle(td, "::before").content);
+    check(
+      `W67 ${who}: the Hours total is named "Average" before its value`,
+      averageKind === '"Average"',
+      averageKind,
     );
     await columnToast(WORDS.changedToast("Hours"))
       .first()

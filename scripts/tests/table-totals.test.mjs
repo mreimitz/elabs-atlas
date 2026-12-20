@@ -1,8 +1,9 @@
 /**
  * DG-585 (totals): the line at the bottom of the grid, without a browser: the loaded rows' sum and
  * average, the server's answer as the footer shows it, which columns the server is asked to sum,
- * the pause, cancel and cap of those requests, the footer's words, and the grid column a total
- * becomes. The grid itself is checked in the browser walk.
+ * the pause, cancel and cap of those requests, the footer's words, the grid column a total
+ * becomes, and the kind each total cell names before its value. The grid itself is checked in the
+ * browser walk.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-totals.test.mjs
  */
@@ -303,5 +304,53 @@ test("withTotal gives the grid column its total; a group row shows none while mo
       rows: [row({ rate: 1 }), row({ rate: 2 }), row({ rate: null })],
     }),
     1.5,
+  );
+});
+
+test("totalsKindCss names each total's kind before its value, in one grid only; nothing without a total", () => {
+  const css = totals.totalsKindCss("«r1»", [
+    { key: "amount", total: "sum" },
+    { key: "rate", total: "average" },
+    { key: "name" },
+  ]);
+  const rules = css.split("\n");
+  assert.equal(rules.length, 2);
+  assert.ok(
+    rules[0].startsWith(
+      '[data-totals-scope="«r1»"] [data-slot="data-table-totals"] td[data-column="amount"]::before{content:"Sum";',
+    ),
+    rules[0],
+  );
+  assert.ok(
+    rules[1].includes('td[data-column="rate"]::before{content:"Average";'),
+    rules[1],
+  );
+  // Muted, and not as heavy as the value it names.
+  assert.match(rules[0], /color:var\(--muted-foreground\)/);
+  assert.match(rules[0], /font-weight:400/);
+  assert.equal(totals.totalsKindCss("«r1»", [{ key: "name" }]), "");
+  // A quote or backslash in the scope or a key stays inside its CSS string.
+  const odd = totals.totalsKindCss('a"b', [{ key: 'x"\\y', total: "sum" }]);
+  assert.ok(odd.startsWith('[data-totals-scope="a\\"b"]'), odd);
+  assert.ok(odd.includes('td[data-column="x\\"\\\\y"]'), odd);
+});
+
+test("shownTotalsNote: the footer's totals line shows under the grid only, never on a board or a phone's list", () => {
+  const note = "Totals over all 40 rows";
+  assert.equal(
+    totals.shownTotalsNote(note, { narrow: false, grid: true }),
+    note,
+  );
+  assert.equal(
+    totals.shownTotalsNote(note, { narrow: false, grid: false }),
+    null,
+  );
+  assert.equal(
+    totals.shownTotalsNote(note, { narrow: true, grid: true }),
+    null,
+  );
+  assert.equal(
+    totals.shownTotalsNote(null, { narrow: false, grid: true }),
+    null,
   );
 });

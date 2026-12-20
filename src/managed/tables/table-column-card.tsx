@@ -15,6 +15,9 @@
  * bring a removed column's key back. A new column takes its name as its key; when the server
  * refuses that key because an earlier column had it, the card tries once more with a random tail.
  *
+ * Adding a column, the name guesses the type ("Due date" a date, "Hours" a number, `guessType`)
+ * until the person picks a type; after Add the focus lands in the new column's first cell.
+ *
  * "At the bottom" sets what the grid's totals row shows under the column (Nothing, Sum or
  * Average). The card offers it only for the types that take a total (`totalChoices`: number,
  * formula, rollup); a type change to one without drops it by the define's rule. It saves and
@@ -80,6 +83,7 @@ import {
   applyOperations,
   cleanOptions,
   dryRun,
+  guessType,
   isCardType,
   newColumnKey,
   removeOperation,
@@ -164,6 +168,12 @@ export function startDraft(
   };
 }
 
+/** A column the card added: its key, and the save (null when nothing changed). */
+export interface AddedColumn {
+  readonly key: string;
+  readonly saved: TableSaved | null;
+}
+
 /**
  * Adds the draft as a new column after `after`: under its name as its key, and when the server
  * refuses that key (an earlier column had it, `key-removed`) once more with a random tail. A
@@ -176,15 +186,17 @@ export async function addColumn(
   taken: readonly string[],
   deps: InternalSaveDeps,
   random: () => number = Math.random,
-): Promise<TableSaved | null> {
+): Promise<AddedColumn> {
   const label = draft.label.trim();
-  const attempt = (key: string) =>
-    saveTableText(
+  const attempt = async (key: string): Promise<AddedColumn> => ({
+    key,
+    saved: await saveTableText(
       tableId,
       (yaml) => applyOperations(yaml, [addOperation(key, draft, after)]),
       COLUMN_LABELS.summaryAdd(label),
       deps,
-    );
+    ),
+  });
   try {
     return await attempt(newColumnKey(label, taken));
   } catch (error) {
@@ -230,6 +242,8 @@ interface Options {
   readonly onRowsChanged: () => void;
   /** The table's first row: a formula's result is shown for it. */
   readonly firstRow?: TableRow | null;
+  /** A column was added under `key`: the page puts the focus in its first cell. */
+  readonly onAdded?: (key: string) => void;
   readonly deps?: InternalSaveDeps;
   readonly notify?: InternalNotify;
 }
@@ -246,6 +260,7 @@ export function useColumnCard(
     onHide,
     onRowsChanged,
     firstRow = null,
+    onAdded,
     deps = SAVE_DEPS,
     notify = TOAST_NOTIFY,
   }: Options,
@@ -253,6 +268,8 @@ export function useColumnCard(
   const [target, setTarget] = useState<CardTarget | null>(null);
   const [ask, setAsk] = useState<ColumnAsk | null>(null);
   const [busy, setBusy] = useState(false);
+  // An Add that saved: the closing card leaves the focus where `onAdded` puts it.
+  const added = useRef(false);
 
   const report = useCallback(
     (
@@ -335,7 +352,8 @@ export function useColumnCard(
           columns.map((c) => c.key),
           deps,
         )
-          .then((saved) => {
+          .then(({ key, saved }) => {
+            added.current = Boolean(onAdded);
             setTarget(null);
             report(
               saved,
@@ -343,6 +361,7 @@ export function useColumnCard(
               label,
               draft.type === "formula",
             );
+            onAdded?.(key);
           }, failed)
           .finally(() => setBusy(false));
         return;
@@ -389,7 +408,7 @@ export function useColumnCard(
         })
         .catch(failed);
     },
-    [target, columns, tableId, deps, report, failed],
+    [target, columns, tableId, deps, report, failed, onAdded],
   );
 
   const items = useCallback(
@@ -426,6 +445,7 @@ export function useColumnCard(
           columns={columns}
           firstRow={firstRow}
           busy={busy}
+          keepFocus={added}
           onSubmit={submit}
           onClose={() => setTarget(null)}
         />
@@ -570,6 +590,7 @@ export function ColumnCardDialog({
   columns,
   firstRow = null,
   busy = false,
+  keepFocus,
   onSubmit,
   onClose,
 }: {
@@ -578,6 +599,8 @@ export function ColumnCardDialog({
   readonly firstRow?: TableRow | null;
   /** A save of this card is on its way: Add waits for its answer. */
   readonly busy?: boolean;
+  /** Set when an Add saved: closing, the card does not take the focus back to the menu. */
+  readonly keepFocus?: { current: boolean };
   readonly onSubmit: (draft: ColumnDraft) => void;
   readonly onClose: () => void;
 }) {
@@ -589,6 +612,8 @@ export function ColumnCardDialog({
   const editing = target.mode === "edit" ? target.column : null;
   const problem = draftProblem(draft, columns, editing?.key ?? null);
   const [tried, setTried] = useState(false);
+  // Adding, the name guesses the type until the person picks one.
+  const [typeChosen, setTypeChosen] = useState(target.mode === "edit");
   // A column whose type the card does not offer keeps it; the card changes only its name.
   const worked = editing !== null && !isCardType(editing.type);
   const calculated =
@@ -618,6 +643,11 @@ export function ColumnCardDialog({
       <DialogContent
         data-slot="table-column-card"
         className="sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          if (!keepFocus?.current) return;
+          keepFocus.current = false;
+          event.preventDefault();
+        }}
         onInteractOutside={(event) => {
           // The formula editor's lists float outside the card.
           if (keepsFormulaMenuOpen(event.target as Element | null))
@@ -647,7 +677,11 @@ export function ColumnCardDialog({
                 aria-describedby={problem ? `${id}-problem` : undefined}
                 onChange={(event) => {
                   const label = event.target.value;
-                  setDraft((d) => ({ ...d, label }));
+                  setDraft((d) =>
+                    typeChosen
+                      ? { ...d, label }
+                      : { ...d, label, type: guessType(label) },
+                  );
                 }}
               />
               {problem && (tried || problem === COLUMN_LABELS.nameTaken) ? (
@@ -665,15 +699,16 @@ export function ColumnCardDialog({
                 <RadioGroup
                   aria-labelledby={`${id}-type`}
                   value={draft.type}
-                  onValueChange={(type) =>
+                  onValueChange={(type) => {
+                    setTypeChosen(true);
                     setDraft((d) => ({
                       ...d,
                       type,
                       ...(type === "choice" && !d.options?.length
                         ? { options: [""] }
                         : {}),
-                    }))
-                  }
+                    }));
+                  }}
                   className="grid grid-cols-2 gap-2"
                 >
                   {CARD_TYPES.map((type) => (

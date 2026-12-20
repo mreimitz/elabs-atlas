@@ -43,6 +43,7 @@ import {
   scheduleColumnTotals,
   serverSummable,
   serverTotal,
+  shownTotalsNote,
   totalledColumns,
   totalsNote,
   type ColumnSum,
@@ -229,11 +230,14 @@ function TableReady({
     (key: string) => dispatchLook({ type: "setHidden", key, hidden: true }),
     [dispatchLook],
   );
+  // After Add the focus goes into the new column's first cell, once the grid has drawn it.
+  const [addedKey, setAddedKey] = useState<string | null>(null);
   const columnCard = useColumnCard(tableId, canEdit, columns, {
     onHide: hideColumn,
     onRowsChanged: reload,
     // A formula's result in the card is shown for the first row the page holds.
     firstRow: rows[0] ?? null,
+    onAdded: setAddedKey,
   });
   // DG-585 (grips and widths): a moved or sized column is the person's own look too.
   const setOrder = useCallback(
@@ -245,6 +249,24 @@ function TableReady({
       dispatchLook({ type: "setWidths", widths }),
     [dispatchLook],
   );
+  useEffect(() => {
+    if (addedKey === null) return;
+    // The new column reaches the grid with the reloaded definition: look again for a few seconds.
+    let tries = 0;
+    let timer = 0;
+    const look = () => {
+      const cell = document.querySelector<HTMLElement>(
+        `[data-slot="table-grid"] tbody [data-grid-col="${CSS.escape(addedKey)}"]`,
+      );
+      if (cell) {
+        cell.focus();
+        setAddedKey(null);
+      } else if (++tries < 50) timer = window.setTimeout(look, 100);
+      else setAddedKey(null);
+    };
+    look();
+    return () => window.clearTimeout(timer);
+  }, [addedKey, columns]);
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
   }, [held.state, tableId, view, saved]);
@@ -882,8 +904,8 @@ function TableReady({
         moreFailed={moreFailed}
         onRetryMore={fetchMore}
         saving={saving}
-        // The phone's list has no line at the bottom: nothing to say about it.
-        totalsNote={narrow ? null : totalsLine}
+        // Only the grid has a line at the bottom: a phone's list and a board say nothing of it.
+        totalsNote={shownTotalsNote(totalsLine, { narrow, grid: gridView })}
       />
     </div>
   );

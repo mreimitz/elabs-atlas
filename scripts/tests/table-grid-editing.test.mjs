@@ -48,7 +48,9 @@ const reply = (status, body) =>
  * `answer(method, body)` (set by a test) may answer a request in its place, null to let it pass.
  * `refuse` (set by a test) maps a method to the refusal that method is answered with. A read of
  * rows by id (`GET …/rows?ids=a,b`, gap G1) answers the rows `stored(id)` (set by a test) gives,
- * leaving out an id it answers null for; each call keeps its path.
+ * leaving out an id it answers null for; each call keeps its path. An undelete
+ * (`POST …/rows/undelete`, `{ids}`) brings each row back at version 2 with the position `u-<id>`,
+ * unless `undelete(ids)` (set by a test) answers in its place.
  */
 function fakeServer() {
   const calls = [];
@@ -58,6 +60,7 @@ function fakeServer() {
     answer: null,
     refuse: {},
     stored: () => null,
+    undelete: () => null,
   };
   const fetcher = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: TOKEN });
@@ -74,6 +77,17 @@ function fakeServer() {
         nextCursor: null,
         marked: 0,
       });
+    if (init.method === "POST" && path.endsWith("/rows/undelete"))
+      return (
+        state.undelete(body.ids) ??
+        reply(200, {
+          rows: body.ids.map((rowId) => ({
+            rowId,
+            version: 2,
+            position: `u-${rowId}`,
+          })),
+        })
+      );
     const scripted = state.answer?.(init.method, body);
     if (scripted) return scripted;
     const refusal = state.refuse[init.method];
@@ -1456,11 +1470,21 @@ test("gap G1: a formula over every row (ALLROWS) re-reads every loaded row in on
   }
 });
 
-// Review A2. Revert note: on e30710d9c the undo of the delete makes the row again as n-1 but the
-// older cells entry still names r-1, which is no longer loaded and no longer written: the second
-// undo sends no PATCH and says the row is gone (both the PATCH and the toast assertions fail).
+/** The server refuses to bring any of these rows back: each was deleted too long ago. */
+const expiredUndelete = (ids) =>
+  reply(409, {
+    code: "not-deleted",
+    error: "Some of these rows cannot be brought back. Nothing was saved.",
+    rows: ids.map((rowId) => ({ rowId, reason: "expired" })),
+  });
+
+// Review A2 (the undelete refused as expired, so the row is made anew). Revert note: on e30710d9c
+// the undo of the delete makes the row again as n-1 but the older cells entry still names r-1,
+// which is no longer loaded and no longer written: the second undo sends no PATCH and says the
+// row is gone (both the PATCH and the toast assertions fail).
 test("review A2: edit a row, delete it, undo (it comes back under a new id), undo again: the edit is undone on the row that came back", async () => {
   const server = fakeServer();
+  server.state.undelete = expiredUndelete;
   const view = await mountEditing(ORDERS(), server);
   try {
     await act(async () => view.api().onCellEdit(typed("r-1", "New")));
@@ -1494,11 +1518,13 @@ test("review A2: edit a row, delete it, undo (it comes back under a new id), und
   }
 });
 
-// Review A2. Revert note: on e30710d9c the made-rows entry still names n-1 after the undo of the
-// delete made the row again as n-2, so the second undo sends DELETE for n-1 (the rowId assertion
-// fails) and n-2 stays on the page (the rows assertion fails).
+// Review A2 (the undelete refused as expired). Revert note: on e30710d9c the made-rows entry
+// still names n-1 after the undo of the delete made the row again as n-2, so the second undo
+// sends DELETE for n-1 (the rowId assertion fails) and n-2 stays on the page (the rows assertion
+// fails).
 test("review A2: add a row, delete it, undo, undo again: the row that came back is the one deleted", async () => {
   const server = fakeServer();
+  server.state.undelete = expiredUndelete;
   const view = await mountEditing(ORDERS(), server);
   try {
     await act(async () => view.api().addRowFromText("Fresh"));
@@ -1542,6 +1568,194 @@ test("review: a refused delete keeps the rows and their ticks", async () => {
       ["r-1", "r-2"],
     );
     assert.deepEqual([...view.api().ticked], ["r-1"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+// --- The undo of a delete: the same rows back by id (tables follow-up "undelete rows by id") -----
+//
+// Revert notes (each test fails without the logic it names):
+// - (a) send the old undo of a delete (`reversePart` of the made rows, a POST of new rows) in place
+//   of `bringBack`: no undelete is asked, the rows come back as n-1, and redo deletes n-1;
+// - (b) drop `stack.current.remap(renamed)` (or the `recreate` fallback) from the refused undo: the
+//   second undo sends no PATCH for the row made anew;
+// - (c) let a 403 fall back (`undeleteFallsBack` true for 403): a POST of new rows is sent and the
+//   row shows again;
+// - (d) let a failure that is not an answer fall back: same as (c), a POST of new rows;
+// - (e) in `undeleteAndRead`, rethrow `invalid-undelete` instead of reading the rows back: nothing
+//   is read by id and the row stays off the page.
+
+/** POSTs of new rows (`…/rows`), never the undelete (`…/rows/undelete`). */
+const madeRows = (calls) =>
+  calls.filter((c) => c.method === "POST" && c.path.endsWith("/rows"));
+const undeletes = (calls) =>
+  calls.filter((c) => c.method === "POST" && c.path.endsWith("/rows/undelete"));
+
+test("undelete (a): the undo of a delete asks for the same ids, shows them as the server answers, says nothing of new rows, and redo deletes them again", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().deleteRows(["r-1"]));
+    await settle();
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-2"],
+    );
+    view.toasts.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(
+      undeletes(server.calls).map((c) => c.body),
+      [{ ids: ["r-1"] }],
+    );
+    assert.equal(madeRows(server.calls).length, 0);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2"],
+    );
+    const back = view.rows().find((r) => r.id === "r-1");
+    assert.equal(back.version, 2);
+    assert.equal(back.position, "u-r-1");
+    assert.equal(back.cells.no, "Old");
+    assert.ok(
+      !view.toasts.some((t) => /new rows?\b/.test(t.message)),
+      JSON.stringify(view.toasts),
+    );
+
+    await act(async () => view.api().redo());
+    await settle();
+    const again = server.calls.at(-1);
+    assert.equal(again.method, "DELETE");
+    assert.deepEqual(again.body.rows, [{ rowId: "r-1", version: 2 }]);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-2"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("undelete (b): a 409 expired makes the row anew under a new id with the expired words, and the stack names the new id", async () => {
+  const server = fakeServer();
+  server.state.undelete = expiredUndelete;
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().onCellEdit(typed("r-1", "New")));
+    await settle();
+    await act(async () => view.api().deleteRows(["r-1"]));
+    await settle();
+    view.toasts.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(
+      undeletes(server.calls).map((c) => c.body),
+      [{ ids: ["r-1"] }],
+    );
+    assert.equal(madeRows(server.calls).length, 1);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["n-1", "r-2"],
+    );
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.rowsExpiredMessage(1)),
+      JSON.stringify(view.toasts),
+    );
+
+    await act(async () => view.api().undo());
+    await settle();
+    const last = server.calls.at(-1);
+    assert.equal(last.method, "PATCH");
+    assert.deepEqual(last.body.rows, [
+      { rowId: "n-1", version: 1, cells: { no: "Old" } },
+    ]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("undelete (c): a 403 makes nothing and says the rows may not come back", async () => {
+  const server = fakeServer();
+  server.state.undelete = () =>
+    reply(403, { code: "forbidden", error: "Not yours" });
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().deleteRows(["r-1"]));
+    await settle();
+    view.toasts.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(undeletes(server.calls).length, 1);
+    assert.equal(madeRows(server.calls).length, 0);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-2"],
+    );
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.undeleteForbiddenMessage),
+      JSON.stringify(view.toasts),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("undelete (d): a fetch that throws makes nothing; the failure is said", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().deleteRows(["r-1"]));
+    await settle();
+    const before = server.calls.length;
+    view.toasts.length = 0;
+    server.state.fail = new TypeError("fetch failed");
+    await act(async () => view.api().undo());
+    await settle();
+    server.state.fail = null;
+    assert.equal(server.calls.length, before);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-2"],
+    );
+    assert.ok(view.toasts.length > 0);
+    assert.ok(!view.toasts.some((t) => /new rows?\b/.test(t.message)));
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("undelete (e): a yes whose answer cannot be read reads the rows back by id and shows them, with no POST of rows", async () => {
+  const server = fakeServer();
+  server.state.undelete = () => reply(200, { done: true });
+  server.state.stored = (id) =>
+    id === "r-1"
+      ? { id: "r-1", version: 5, cells: { no: "Old", days: 3 } }
+      : null;
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().deleteRows(["r-1"]));
+    await settle();
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(undeletes(server.calls).length, 1);
+    assert.ok(
+      server.calls.some(
+        (c) => c.method === "GET" && c.path.endsWith("/rows?ids=r-1"),
+      ),
+    );
+    assert.equal(madeRows(server.calls).length, 0);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2"],
+    );
+    assert.equal(view.rows().find((r) => r.id === "r-1").version, 5);
+
+    await act(async () => view.api().redo());
+    await settle();
+    const again = server.calls.at(-1);
+    assert.equal(again.method, "DELETE");
+    assert.deepEqual(again.body.rows, [{ rowId: "r-1", version: 5 }]);
   } finally {
     await view.unmount();
   }

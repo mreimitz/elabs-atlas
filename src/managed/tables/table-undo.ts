@@ -88,8 +88,8 @@ export function reverseEdits(entry: UndoEntry): CellEdit[] {
  * DG-585 (review A2): an entry with row ids renamed (`ids`: old id to new id). Rows made again (the
  * redo of made rows, and the undo of a delete when the server refused to bring the same rows
  * back) come back under new ids; every entry that still names the old id, in either stack, names
- * the new one, so a later undo or redo finds the row. Cells, rows and deleted rows (their id and the row they follow)
- * and the parts of a group; the entry itself when nothing changes.
+ * the new one, so a later undo or redo finds the row. Cells, rows and deleted rows (their id and
+ * the row they follow) and the parts of a group; the entry itself when nothing changes.
  */
 export function remapEntry(
   entry: UndoEntry,

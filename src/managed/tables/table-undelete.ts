@@ -7,7 +7,8 @@
  * - `not-deleted` names each refused row with its reason. A row that is `live` is already back
  *   (someone brought it back) and is left as it is: making it again would show it twice. The rows
  *   not named are asked for once more by id. Only the `expired` and `unknown` rows (and, when that
- *   second ask is refused too, the rest) are made again from their values under new ids.
+ *   second ask is refused too, the rest) are made again from their values under new ids. A second
+ *   `not-deleted` is taken apart the same way: a row it names `live` is left as it is.
  * - Any other HTTP refusal except rights (a limit, 429; a table gone, 404; an older server) makes
  *   every row again under new ids.
  * - A rights refusal (401, 403) never falls back: adding the rows anew would be refused the same
@@ -132,30 +133,39 @@ export async function undoRowDelete(
   } catch (error) {
     if (!undeleteFallsBack(error)) throw error;
     const first = httpRefusal(error) as HttpRefusal;
-    const named = new Map(first.refused.map((r) => [r.rowId, r.reason]));
-    const pick = (reason: UndeleteReason) =>
-      ids.filter((id) => named.get(id) === reason);
-    const live = first.code === "not-deleted" ? pick("live") : [];
-    const expired = first.code === "not-deleted" ? pick("expired") : [];
-    const unknown = first.code === "not-deleted" ? pick("unknown") : [];
+    /** Each row a `not-deleted` refusal named, with its reason (both asks). */
+    const why = new Map<string, UndeleteReason>();
+    const note = (refused: HttpRefusal) => {
+      if (refused.code !== "not-deleted") return;
+      for (const r of refused.refused) why.set(r.rowId, r.reason);
+    };
+    note(first);
     let refusal = first;
-    let remake: readonly string[];
-    if (first.code === "not-deleted" && named.size > 0) {
+    /** The rows the second ask brought back by id. */
+    let backAgain: ReadonlySet<string> = new Set();
+    if (why.size > 0) {
       // The rows the server did not name can still come back by id.
-      const rest = ids.filter((id) => !named.has(id));
-      remake = [...expired, ...unknown];
+      const rest = ids.filter((id) => !why.has(id));
       if (rest.length > 0) {
         try {
           await writes.undelete(rest);
+          backAgain = new Set(rest);
         } catch (again) {
           if (!undeleteFallsBack(again)) throw again;
           refusal = httpRefusal(again) as HttpRefusal;
-          remake = [...remake, ...rest];
+          // Taken apart like the first: a row it names `live` is back and stays as it is.
+          note(refusal);
         }
       }
-    } else {
-      remake = ids;
     }
+    const pick = (reason: UndeleteReason) =>
+      ids.filter((id) => why.get(id) === reason);
+    const live = pick("live");
+    const expired = pick("expired");
+    const unknown = pick("unknown");
+    const remake = ids.filter(
+      (id) => why.get(id) !== "live" && !backAgain.has(id),
+    );
     if (remake.length === 0) return { restored: "same-ids", live };
     const idMap = await writes.recreate(remake);
     return {
@@ -195,22 +205,25 @@ export function undoWords(outcome: RowDeleteUndo): string[] {
   return said;
 }
 
-/** A row the server brought back by id: from its answer, or read again when that answer was broken. */
+/**
+ * A row the server brought back by id: from its answer, or read again when that answer was
+ * broken.
+ */
 export interface BackRow {
   readonly rowId: string;
   readonly version: number;
   readonly position?: string;
-  /** The row's cells as the server holds them, when read again; absent from an undelete answer. */
+  /** The row's cells as the server holds them, when read again; not in an undelete answer. */
   readonly cells?: Readonly<Record<string, unknown>>;
 }
 
 /**
- * Undelete by id, and read the rows back when the server said yes but its answer could not be read
- * (the client's `invalid-undelete`: a 2xx whose body is not the undelete's). The rows are back under
- * their ids then, so they are read by id and shown; a row the re-read no longer finds (deleted again
- * since) is left out. A failed re-read is thrown as `invalid-undelete`, never as the re-read's own
- * HTTP refusal: `undoRowDelete` would take that for a refused undelete and make rows anew that are
- * already back.
+ * Undelete by id, and read the rows back when the server said yes but its answer could not be
+ * read (the client's `invalid-undelete`: a 2xx whose body is not the undelete's). The rows are back
+ * under their ids then, so they are read by id and shown; a row the re-read no longer finds
+ * (deleted again since) is left out. A failed re-read is thrown as `invalid-undelete`, never as
+ * the re-read's own HTTP refusal: `undoRowDelete` would take that for a refused undelete and make
+ * rows anew that are already back.
  */
 export async function undeleteAndRead(
   ids: readonly string[],
@@ -248,7 +261,10 @@ export async function undeleteAndRead(
   }
 }
 
-/** The client's own "the server said yes, but its answer is not an undelete's" (never an HTTP refusal). */
+/**
+ * The client's own "the server said yes, but its answer is not an undelete's" (never an HTTP
+ * refusal).
+ */
 function answerUnreadable(error: unknown): boolean {
   return (
     error instanceof Error &&

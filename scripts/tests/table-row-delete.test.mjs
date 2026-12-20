@@ -444,14 +444,25 @@ const reply = (status, body) =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** A fake server: a POST gets new ids (n-1, n-2, ...) at version 1, a DELETE nothing. */
+/**
+ * A fake server: a POST of rows gets new ids (n-1, n-2, ...) at version 1, a DELETE nothing. An
+ * undelete (`POST …/rows/undelete`, `{ids}`) brings the same ids back, each one version on
+ * (`version`, set by a test, starts at 2). A read of rows by id answers none.
+ */
 function fakeServer() {
   const calls = [];
   let made = 0;
+  const state = { version: 2 };
   const fetcher = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
     const body = init.body ? JSON.parse(init.body) : {};
-    calls.push({ method: init.method, body });
+    calls.push({ method: init.method ?? "GET", path, body });
+    if (!init.method && /\/rows\?ids=/.test(path))
+      return reply(200, { rows: [], nextCursor: null, marked: 0 });
+    if (init.method === "POST" && path.endsWith("/rows/undelete"))
+      return reply(200, {
+        rows: body.ids.map((rowId) => ({ rowId, version: state.version })),
+      });
     if (init.method === "POST")
       return reply(200, {
         seq: 1,
@@ -459,7 +470,7 @@ function fakeServer() {
       });
     return reply(200, {});
   };
-  return { calls, transport: client.createTableTransport(fetcher) };
+  return { calls, state, transport: client.createTableTransport(fetcher) };
 }
 
 const settle = () =>
@@ -511,7 +522,7 @@ const THREE = () => [
   row("r-3", "3", { name: "C", status: "Done" }),
 ];
 
-test("deleting ticked rows is one step: one undo makes them again with their values where they were, redo deletes them again", async () => {
+test("deleting ticked rows is one step: one undo brings the same rows back by id where they were, redo deletes them again", async () => {
   const server = fakeServer();
   const view = await mountEditing(THREE(), server);
   try {
@@ -538,30 +549,37 @@ test("deleting ticked rows is one step: one undo makes them again with their val
 
     await act(async () => toast.undo());
     await settle();
-    const post = server.calls.at(-1);
-    assert.equal(post.method, "POST");
-    // One request, the values (never the formula) and the old positions.
-    assert.deepEqual(post.body.rows, [
-      { cells: { name: "A", days: 3 }, position: "1" },
-      { cells: { name: "C", status: "Done" }, position: "3" },
-    ]);
-    assert.deepEqual(view.ids(), ["n-1", "r-2", "n-2"]);
+    // One undelete of the same ids; no row is made anew.
+    const undeletes = server.calls.filter((c) =>
+      c.path.endsWith("/rows/undelete"),
+    );
+    assert.equal(undeletes.length, 1);
+    assert.deepEqual(Object.keys(undeletes[0].body), ["ids"]);
+    assert.deepEqual([...undeletes[0].body.ids].sort(), ["r-1", "r-3"]);
+    assert.equal(
+      server.calls.filter(
+        (c) => c.method === "POST" && c.path.endsWith("/rows"),
+      ).length,
+      0,
+    );
+    // The same ids, where they were, with their values.
+    assert.deepEqual(view.ids(), ["r-1", "r-2", "r-3"]);
     assert.deepEqual(view.counts, [-2, 2]);
     assert.equal(view.rows()[2].cells.status, "Done");
 
     await act(async () => view.api().redo());
     await settle();
-    const again = server.calls.at(-1);
-    assert.equal(again.method, "DELETE");
-    assert.deepEqual(again.body.rows.map((r) => r.rowId).sort(), [
-      "n-1",
-      "n-2",
+    const again = server.calls.filter((c) => c.method === "DELETE").at(-1);
+    assert.deepEqual(again.body.rows.map((r) => [r.rowId, r.version]).sort(), [
+      ["r-1", 2],
+      ["r-3", 2],
     ]);
     assert.deepEqual(view.ids(), ["r-2"]);
 
+    server.state.version = 3;
     await act(async () => view.api().undo());
     await settle();
-    assert.deepEqual(view.ids(), ["n-3", "r-2", "n-4"]);
+    assert.deepEqual(view.ids(), ["r-1", "r-2", "r-3"]);
   } finally {
     await view.unmount();
   }

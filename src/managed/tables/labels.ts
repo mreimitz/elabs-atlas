@@ -289,7 +289,10 @@ export function rowsRecreatedMessage(count: number): string {
     : `${count} rows came back as new rows: their comments, history and links from other tables did not come back.`;
 }
 
-/** Said when the undo of a delete met rows someone had already brought back: they stay as they are. */
+/**
+ * Said when the undo of a delete met rows someone had already brought back: they stay as they
+ * are.
+ */
 export function rowsAlreadyBackMessage(count: number): string {
   return count === 1
     ? "1 row was already back and stays as it is."
@@ -349,8 +352,9 @@ export const deleteRowsLabel = (count: number) =>
  * What an undo of a delete brings back, said in the ask: undo brings the same rows back by id
  * (`POST …/rows/undelete`), with their comments and history, and the links other tables hold to
  * them resolve again. The words promise comments and history only: a row's own outgoing links and
- * its form origin are not restored (the history service's `undelete`, `server/managed/table-history.mjs`). When the server cannot,
- * undo adds the rows anew and says so then (`undoWords`).
+ * its form origin are not restored (the history service's `undelete`,
+ * `server/managed/table-history.mjs`). When the server cannot, undo adds the rows anew and says
+ * so then (`undoWords`).
  */
 export const DELETE_UNDO_KEEPS =
   "Undo brings them back with their comments and history.";

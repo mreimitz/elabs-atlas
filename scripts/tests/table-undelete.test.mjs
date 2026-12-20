@@ -14,13 +14,16 @@
  * - give every reason the one generic sentence: the per-reason word tests fail;
  * - drop `readRefused` from the client's 409 (refused always empty): the client test fails (every
  *   row made anew, the live one twice);
- * - in `undeleteAndRead`, rethrow `invalid-undelete` instead of reading the rows back: the "could not
- *   be read" test fails; let a failed re-read's own refusal through: the "re-read that fails" test
- *   fails (the row is made anew);
- * - put the old "deleted" undo (reversePart of the made rows) back in the grid: the last test fails.
+ * - in `undeleteAndRead`, rethrow `invalid-undelete` instead of reading the rows back: the "could
+ *   not be read" test fails; let a failed re-read's own refusal through: the "re-read that fails"
+ *   test fails (the row is made anew);
+ * - take a second `not-deleted` refusal as a whole (make every row of the second ask anew): the
+ *   "taken apart too" test fails.
+ *
+ * The grid's own undo of a delete (the hook against a scripted server: same ids, an expired row, a
+ * 403, a fetch that throws, a broken answer) is proved in `table-grid-editing.test.mjs`.
  */
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
@@ -165,6 +168,31 @@ test("the second ask refused too: those rows are made anew as well, under that r
   assert.deepEqual(undelete.undoWords(result), [
     "1 row was deleted too long ago to come back as it was: it came back as a new row, without its comments, history and links.",
     "Too much to bring back at once: 1 row came back as a new row, without its comments, history and links.",
+  ]);
+});
+
+// Revert note: take the second refusal as a whole again (make every row of the second ask anew):
+// "b", which that refusal names live, is made a second time (`recreated` holds it, `live` does
+// not).
+test("the second ask refused as not-deleted is taken apart too: a row it names live stays as it is", async () => {
+  const w = writes([
+    refusal(409, "not-deleted", [{ rowId: "a", reason: "expired" }]),
+    refusal(409, "not-deleted", [{ rowId: "b", reason: "live" }]),
+  ]);
+  const result = await undelete.undoRowDelete(["a", "b", "c"], w);
+  assert.equal(result.restored, "recreated");
+  assert.deepEqual(result.live, ["b"]);
+  assert.deepEqual(result.expired, ["a"]);
+  assert.deepEqual(result.recreated, ["a", "c"]);
+  assert.deepEqual(w.calls, [
+    ["undelete", ["a", "b", "c"]],
+    ["undelete", ["b", "c"]],
+    ["recreate", ["a", "c"]],
+  ]);
+  assert.deepEqual(undelete.undoWords(result), [
+    labels.rowsAlreadyBackMessage(1),
+    labels.rowsExpiredMessage(1),
+    labels.rowsRecreatedMessage(1),
   ]);
 });
 
@@ -343,24 +371,4 @@ test("an undelete answer that reads, or a refusal, is passed on as it is; no re-
     (e) => e === named,
   );
   assert.equal(rereads, 0);
-});
-
-test("the grid's undo of a delete asks for the same rows first and says each reason", async () => {
-  const grid = await readFile(
-    `${root}src/managed/tables/table-grid.tsx`,
-    "utf8",
-  );
-  assert.match(
-    grid,
-    /entry\.kind === "deleted" && direction === "undo"\)\s*return bringBack\(entry\.rows\)/,
-  );
-  assert.match(grid, /undoRowDelete\(/);
-  assert.match(grid, /undeleteAndRead\(ids, \{/);
-  assert.match(grid, /undeleteRows\(tableId, want, \{ transport \}\)/);
-  assert.match(grid, /fetchRowsByIds\(tableId, want, \{ transport \}\)/);
-  assert.match(grid, /const said = undoWords\(outcome\)/);
-  assert.match(
-    grid,
-    /undoRefusedWords\(error\) \?\? managedErrorMessage\(error\)/,
-  );
 });

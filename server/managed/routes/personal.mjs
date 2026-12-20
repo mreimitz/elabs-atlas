@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { defineRoutes } from "./table.mjs";
 import { StoreError } from "../store-errors.mjs";
 import {
+  domainError,
   invalid,
   paginate,
   protectedRead,
@@ -10,10 +11,9 @@ import {
 } from "./domain.mjs";
 import { AREA_COMPLETE } from "../read-services.mjs";
 import {
-  DESIGN_MD_FILENAME,
-  DESIGN_MD_FORMAT,
-  DESIGN_MD_MEDIA_TYPE,
-} from "../design-md.mjs";
+  DESIGN_EXPORT_FILES,
+  DESIGN_EXPORT_FORMATS,
+} from "../design-export.mjs";
 import { attachmentDisposition } from "./file-imports.mjs";
 import { TransportError } from "./transport.mjs";
 
@@ -329,11 +329,18 @@ export function personalAdapter({
         throw new StoreError("unavailable");
       return readServices.designSystem({ actor, system });
     },
-    /** DG-607: one design system as DESIGN.md; 503 without the read service. */
-    async designSystemExport({ actor, system }) {
+    /**
+     * DG-607: one design system as DESIGN.md; DG-TBD: or as `format` css, tokens-json or
+     * brand-pack. 503 without the read service.
+     */
+    async designSystemExport({ actor, system, format }) {
       if (typeof readServices.designSystemExport !== "function")
         throw new StoreError("unavailable");
-      return readServices.designSystemExport({ actor, system });
+      return readServices.designSystemExport({
+        actor,
+        system,
+        ...(format === undefined ? {} : { format }),
+      });
     },
   });
 }
@@ -554,24 +561,40 @@ const getDesignSystem = (context) =>
   })({ ...context, params: {} });
 
 /**
- * DG-607: the one export format this route answers (owner decision 3, 2026-12-19). A missing
- * `format`, or any other value (css, tokens-json, brand-pack are later items), is 400
- * `invalid-request` naming it, after the session check.
+ * DG-607, DG-TBD: the export formats this route answers (`DESIGN_EXPORT_FORMATS`: design-md,
+ * css, tokens-json, brand-pack). A missing `format`, or any other value, is 400
+ * `invalid-request` naming them, after the session check.
  */
 const unsupportedFormat = () =>
   new TransportError(
     400,
     "invalid-request",
-    `Unsupported export format; the one accepted format is ${DESIGN_MD_FORMAT}.`,
+    `Unsupported export format; the accepted formats are ${DESIGN_EXPORT_FORMATS.join(", ")}.`,
   );
 
-/** DESIGN.md as an attachment the browser neither sniffs nor runs, never cached. */
-function sendDesignMd(req, res, { text }) {
-  const body = Buffer.from(text, "utf8");
+/**
+ * DG-TBD: a brand pack past `MAX_BRAND_PACK_BYTES` (design-export.mjs `BrandPackTooLargeError`)
+ * is 413 `request-too-large`, never a part of the archive; everything else maps as every
+ * domain read does. The MCP design facade's read verb maps its errors through this too.
+ */
+export function designExportError(error) {
+  if (error?.name === "BrandPackTooLargeError")
+    return new TransportError(413, "request-too-large", error.message);
+  return domainError(error);
+}
+
+/**
+ * One export as an attachment the browser neither sniffs nor runs, never cached: `text` (DESIGN.md,
+ * CSS, tokens JSON) or `archive` (the brand pack's zip bytes), with the format's media type and
+ * file name (`DESIGN_EXPORT_FILES`). Every format carries the same security headers.
+ */
+function sendDesignExport(req, res, { format, text, archive }) {
+  const { filename, mediaType } = DESIGN_EXPORT_FILES[format];
+  const body = archive ?? Buffer.from(text, "utf8");
   res.writeHead(200, {
-    "Content-Type": DESIGN_MD_MEDIA_TYPE,
+    "Content-Type": mediaType,
     "Content-Length": String(body.length),
-    "Content-Disposition": attachmentDisposition(DESIGN_MD_FILENAME),
+    "Content-Disposition": attachmentDisposition(filename),
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "Cross-Origin-Resource-Policy": "same-origin",
@@ -581,20 +604,30 @@ function sendDesignMd(req, res, { text }) {
 }
 
 /**
- * GET /api/v1/design-systems/{system}/export?format=design-md: one design system as DESIGN.md
- * (DG-607, `getDesignSystemExport`), written from the same read as `getDesignSystem` with the
- * same permissions: `system` is a package document ID or `base` (else 400 after the session
- * check), and an unknown or unreadable package is 404, never 403. The answer is
- * `text/markdown; charset=utf-8`, an attachment named DESIGN.md, `Cache-Control: no-store`.
+ * GET /api/v1/design-systems/{system}/export?format=<format>: one design system as DESIGN.md
+ * (DG-607, `getDesignSystemExport`), or (DG-TBD) as CSS variables (`css`, design-system.css),
+ * W3C design tokens JSON (`tokens-json`, design.tokens.json) or a brand pack (`brand-pack`,
+ * brand-pack.zip), written from the same read as `getDesignSystem` with the same permissions:
+ * `system` is a package document ID or `base` (else 400 after the session check), and an
+ * unknown or unreadable package is 404, never 403. A brand pack past its bound is 413
+ * `request-too-large`. Every answer is an attachment with `Cache-Control: no-store`.
  */
 const getDesignSystemExport = (context) =>
   protectedRead(
-    { query: { format: (value) => value }, answer: sendDesignMd },
+    {
+      query: { format: (value) => value },
+      answer: sendDesignExport,
+      mapError: designExportError,
+    },
     async ({ actor, query, reads }) => {
       const system = context.params?.system;
       if (system !== "base" && !UUID.test(system ?? "")) throw invalid();
-      if (query.format !== DESIGN_MD_FORMAT) throw unsupportedFormat();
-      return reads.designSystemExport({ actor, system });
+      const format = query.format;
+      if (!DESIGN_EXPORT_FORMATS.includes(format)) throw unsupportedFormat();
+      return {
+        format,
+        ...(await reads.designSystemExport({ actor, system, format })),
+      };
     },
   )({ ...context, params: {} });
 

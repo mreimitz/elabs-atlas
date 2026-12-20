@@ -20,7 +20,7 @@
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join, posix } from "node:path";
-import { crc32, deflateRawSync } from "node:zlib";
+import { zipEntries } from "../zip-archive.mjs";
 
 /** The skills a hosted client can download, in the order the settings tab lists them. */
 export const SKILL_NAMES = Object.freeze([
@@ -163,66 +163,11 @@ export function skillDescription(sources, name) {
   return line.startsWith('"') ? JSON.parse(line) : line;
 }
 
-// 1980-01-01 00:00, the earliest time a zip entry can carry: fixed so the bytes repeat.
-const DOS_TIME = 0;
-const DOS_DATE = (0 << 9) | (1 << 5) | 1;
-
 /** A zip archive (deflate, UTF-8 names) of `files` below the folder `folder/`. */
 export function zip(folder, files) {
   return zipEntries(
     new Map([...files].map(([path, text]) => [`${folder}/${path}`, text])),
   );
-}
-
-/** A zip archive (deflate, UTF-8 names) of `entries`, its full entry names to text. */
-function zipEntries(entries) {
-  const locals = [];
-  const centrals = [];
-  let offset = 0;
-  for (const path of [...entries.keys()].sort()) {
-    const name = Buffer.from(path, "utf8");
-    const data = Buffer.from(entries.get(path), "utf8");
-    const packed = deflateRawSync(data, { level: 9 });
-    const checksum = crc32(data);
-    const header = (signature, central) => {
-      const buffer = Buffer.alloc(central ? 46 : 30);
-      let at = 0;
-      const u16 = (value) => (at = buffer.writeUInt16LE(value, at));
-      const u32 = (value) => (at = buffer.writeUInt32LE(value >>> 0, at));
-      u32(signature);
-      if (central) u16(20); // made by: version 2.0
-      u16(20); // needed to extract: 2.0
-      u16(0x0800); // the name is UTF-8
-      u16(8); // deflate
-      u16(DOS_TIME);
-      u16(DOS_DATE);
-      u32(checksum);
-      u32(packed.length);
-      u32(data.length);
-      u16(name.length);
-      u16(0); // extra field
-      if (central) {
-        u16(0); // comment
-        u16(0); // disk
-        u16(0); // internal attributes
-        u32(0); // external attributes
-        u32(offset);
-      }
-      return buffer;
-    };
-    const local = Buffer.concat([header(0x04034b50, false), name, packed]);
-    centrals.push(Buffer.concat([header(0x02014b50, true), name]));
-    locals.push(local);
-    offset += local.length;
-  }
-  const directory = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(centrals.length, 8);
-  end.writeUInt16LE(centrals.length, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, directory, end]);
 }
 
 /**

@@ -1669,7 +1669,16 @@ export interface ManagedClient {
    * DG-607: `GET /api/v1/design-systems/{system}/export?format=design-md`, the system's DESIGN.md
    * as text (the same file for Download and Copy).
    */
-  getDesignSystemExport(system: string, signal?: AbortSignal): Promise<string>;
+  getDesignSystemExport(
+    system: string,
+    signal?: AbortSignal,
+    format?: DesignExportTextFormat,
+  ): Promise<string>;
+  /**
+   * `GET /api/v1/design-systems/{system}/export?format=brand-pack`: the brand pack zip (DESIGN.md,
+   * tokens, CSS, fonts and logos). The server answers 413 with a message when it is too large.
+   */
+  getDesignSystemBrandPack(system: string, signal?: AbortSignal): Promise<Blob>;
   /**
    * DG-325: makes the published design of `kind` named `name` the tenant's default of its kind
    * (`PUT /api/v1/admin/design-defaults`, administrators only); the defaults after the change.
@@ -2445,6 +2454,15 @@ function invalid(): ManagedApiError {
   );
 }
 
+/** The design system export formats that answer text (the brand pack answers a zip). */
+export type DesignExportTextFormat = "design-md" | "css" | "tokens-json";
+
+const DESIGN_EXPORT_ACCEPT: Record<DesignExportTextFormat, string> = {
+  "design-md": "text/markdown",
+  css: "text/css",
+  "tokens-json": "application/json",
+};
+
 /** DG-609: the body of `importDesignSystem`: a DESIGN.md as `text`, a PowerPoint or PDF as `file` (base64). */
 export type ImportDesignSystemInput = {
   name: string;
@@ -2453,7 +2471,7 @@ export type ImportDesignSystemInput = {
   /** An official design system the new one starts from; needs `folderId`. */
   basedOn?: string;
 } & (
-  | { format: "design-md"; text: string }
+  | { format: "design-md" | "tokens-json"; text: string }
   | { format: "pptx" | "pdf"; file: string }
 );
 
@@ -3748,13 +3766,20 @@ export function createManagedClient(
         parseDesignSystem,
         signal,
       ),
-    getDesignSystemExport: async (system, signal) =>
+    getDesignSystemExport: async (system, signal, format = "design-md") =>
       (
         await send(
-          `${V1}/design-systems/${encodeURIComponent(system)}/export?format=design-md`,
-          { signal, headers: { Accept: "text/markdown" } },
+          `${V1}/design-systems/${encodeURIComponent(system)}/export?format=${format}`,
+          { signal, headers: { Accept: DESIGN_EXPORT_ACCEPT[format] } },
         )
       ).text(),
+    getDesignSystemBrandPack: async (system, signal) =>
+      (
+        await send(
+          `${V1}/design-systems/${encodeURIComponent(system)}/export?format=brand-pack`,
+          { signal, headers: { Accept: "application/zip" } },
+        )
+      ).blob(),
     getFolderDesignSystem: async (folderId, signal, withCounts) =>
       get(
         withCounts

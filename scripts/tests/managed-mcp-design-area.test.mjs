@@ -226,6 +226,19 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         // DG-607: the Usage part.
         usage: { total: 0, byVersion: [], byKind: [] },
       })),
+      // DG-TBD: the export read behind read part brand-pack.
+      designSystemExport: record("designSystemExport", () => ({
+        name: "Harbour",
+        version: "1.2.0",
+        files: [
+          { path: "DESIGN.md", bytes: 10, mediaType: "text/markdown" },
+          { path: "brand-pack.json", bytes: 5, mediaType: "application/json" },
+        ],
+        notCarried: [
+          { kind: "logo", name: "light", reason: "No logo for light grounds." },
+        ],
+        archive: Buffer.alloc(321),
+      })),
     },
     copies: {
       createDesignDraft: record("createDesignDraft", () => ({
@@ -1205,6 +1218,18 @@ test("import calls the import service with the file as the route takes it", asyn
     kind: "design-package",
   });
   assert.equal(imported.report.brought.colours, 2);
+  // DG-TBD: a design tokens JSON text goes as text with format tokens-json.
+  await run(tool, {
+    verb: "import",
+    newPackage: { name: "harbour", label: "Harbour" },
+    tokensJson: '{"color": {}}',
+  });
+  assert.deepEqual(calls[2][1].input, {
+    format: "tokens-json",
+    name: "harbour",
+    label: "Harbour",
+    text: '{"color": {}}',
+  });
 });
 
 test("import refuses both or neither file, and basedOn alone, before the service", async () => {
@@ -1218,6 +1243,13 @@ test("import refuses both or neither file, and basedOn alone, before the service
       file: { format: "pdf", data: PNG_BASE64 },
     },
     { newPackage, designMd: "# Harbour\n", basedOn: "base" },
+    // DG-TBD: tokensJson is one of the three, never beside another.
+    { newPackage, designMd: "# Harbour\n", tokensJson: "{}" },
+    {
+      newPackage,
+      tokensJson: "{}",
+      file: { format: "pdf", data: PNG_BASE64 },
+    },
   ])
     await assert.rejects(run(tool, { verb: "import", ...args }), {
       name: "ToolArgumentError",
@@ -1968,7 +2000,7 @@ test("read refuses another part, base without part, and base on every other verb
     (error) =>
       error.name === "ToolArgumentError" &&
       error.issues.some((d) =>
-        /supported values are overview, colours, type, artwork, logos, slides, documents, diagrams, usage, design-md\./.test(
+        /supported values are overview, colours, type, artwork, logos, slides, documents, diagrams, usage, design-md, css, tokens-json, brand-pack\./.test(
           d,
         ),
       ),
@@ -1980,6 +2012,9 @@ test("read refuses another part, base without part, and base on every other verb
     "logos",
     "usage",
     "design-md",
+    "css",
+    "tokens-json",
+    "brand-pack",
   ])
     await assert.rejects(
       run(tool, { verb: "read", part }),
@@ -2318,6 +2353,128 @@ test("read part usage and part design-md map an unreadable design system to not-
   for (const part of ["usage", "design-md"])
     await assert.rejects(
       run(tool, { verb: "read", documentId: PUBLISHED, part }),
+      { code: "not-found" },
+      part,
+    );
+});
+
+// DG-TBD: the design system exports over MCP. css and tokens-json are the export module's text
+// for the same read; brand-pack lists the pack the export read builds, and names the GET path.
+test("read part css and part tokens-json write exactly what the export module writes", async () => {
+  const { designCssOf, designTokensOf } =
+    await import("../../server/managed/design-export.mjs");
+  const system = {
+    id: PUBLISHED,
+    name: "harbour",
+    label: "Harbour",
+    version: "2.0.0",
+    colours: {
+      families: [
+        {
+          groups: [
+            {
+              rows: [
+                {
+                  role: "brand.accent",
+                  label: "Accent",
+                  light: { hex: "#1a6fb0" },
+                  dark: { hex: "#5aa9e6" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const { tool, calls } = await facadeOf({
+    answers: { designSystem: system },
+  });
+  const output = compileInput(tool.outputSchema).validate;
+  const css = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "css",
+  });
+  assert.equal(css.text, designCssOf(system));
+  assert.match(css.text, /\n {2}--color-brand-accent: #1a6fb0;\n/);
+  assert.match(css.text, /\n {4}--color-brand-accent: #5aa9e6;\n/);
+  const tokens = await run(tool, {
+    verb: "read",
+    documentId: "base",
+    part: "tokens-json",
+  });
+  assert.equal(tokens.text, designTokensOf(system));
+  assert.equal(
+    JSON.parse(tokens.text).color.dark.brand.accent.$value.hex,
+    "#5aa9e6",
+  );
+  for (const result of [css, tokens]) {
+    assert.equal(result.label, "Harbour");
+    assert.equal(result.version, "2.0.0");
+    assert.equal(result.colours, undefined, "only the part asked for");
+    assert.ok(output({ ...result, verb: "read" }));
+  }
+  assert.deepEqual(names(calls), ["designSystem", "designSystem"]);
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: "base" },
+  ]);
+});
+
+test("read part brand-pack lists the export read's pack and names its GET path, never its bytes", async () => {
+  const { tool, calls } = await facadeOf();
+  const output = compileInput(tool.outputSchema).validate;
+  const pack = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "brand-pack",
+  });
+  assert.deepEqual(names(calls), ["designSystem", "designSystemExport"]);
+  assert.deepEqual(calls.at(-1), [
+    "designSystemExport",
+    { actor: ACTOR, system: PUBLISHED, format: "brand-pack" },
+  ]);
+  assert.equal(pack.id, PUBLISHED);
+  assert.equal(pack.label, "Harbour");
+  assert.equal(pack.files.length, 2);
+  assert.equal(pack.notCarried[0].kind, "logo");
+  assert.equal(pack.bytes, 321);
+  assert.equal(pack.archive, undefined, "the archive is not in the answer");
+  assert.deepEqual(pack.download, {
+    path: `/api/v1/design-systems/${PUBLISHED}/export?format=brand-pack`,
+    mediaType: "application/zip",
+    filename: "brand-pack.zip",
+    note: pack.download.note,
+  });
+  assert.ok(output({ ...pack, verb: "read" }));
+});
+
+test("read part brand-pack past its bound is request-too-large; an unreadable system not-found", async () => {
+  const { BrandPackTooLargeError } =
+    await import("../../server/managed/design-export.mjs");
+  const { tool } = await facadeOf({
+    answers: { designSystemExport: new BrandPackTooLargeError(1024) },
+  });
+  const error = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "brand-pack",
+  }).then(
+    () => assert.fail("the pack was refused"),
+    (failure) => failure,
+  );
+  const failure = toolFailure(error, tool.mapErrorFor({ verb: "read" }));
+  assert.equal(failure.status, 413);
+  assert.equal(failure.code, "request-too-large");
+  assert.ok(TOOL_ERROR_CODES.includes(failure.code), failure.code);
+  assert.ok(tool.facade.verbs.read.errors.includes("request-too-large"));
+  const unreadable = await facadeOf({
+    answers: { designSystem: new StoreError("not-found") },
+  });
+  for (const part of ["css", "tokens-json", "brand-pack"])
+    await assert.rejects(
+      run(unreadable.tool, { verb: "read", documentId: PUBLISHED, part }),
       { code: "not-found" },
       part,
     );

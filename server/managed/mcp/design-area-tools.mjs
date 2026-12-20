@@ -64,6 +64,12 @@ import { facade } from "./facades.mjs";
 import { contractField, paging, uuid, UUID_PATTERN } from "./schemas.mjs";
 import { BASE_SYSTEM as DESIGN_SYSTEM_BASE } from "../design-systems.mjs";
 import { designMdOf } from "../design-md.mjs";
+import {
+  designCssOf,
+  designTokensOf,
+  MAX_BRAND_PACK_BYTES,
+} from "../design-export.mjs";
+import { designExportError } from "../routes/personal.mjs";
 import { FOLDER_DESIGN_INCLUDES } from "../folder-design-system-services.mjs";
 
 /**
@@ -199,7 +205,7 @@ export const ARTWORK_DIAGNOSTICS = 20;
 
 const THEME = {
   ...uuid(
-    "The document ID of a design or theme package: for write a published one or your own draft; for bundle-export a theme package or your own package draft; for artwork a theme (artwork-list) or your own theme draft (every artwork change); for preview, impact and samples your own draft of a design or theme package. DG-603 / DG-604 / DG-605 / DG-606 / DG-607: read with part overview, colours, type, artwork, logos, slides, documents, diagrams, usage or design-md also takes base, the built-in design system; every other use is a UUID.",
+    "The document ID of a design or theme package: for write a published one or your own draft; for bundle-export a theme package or your own package draft; for artwork a theme (artwork-list) or your own theme draft (every artwork change); for preview, impact and samples your own draft of a design or theme package. DG-603 / DG-604 / DG-605 / DG-606 / DG-607: read with part overview, colours, type, artwork, logos, slides, documents, diagrams, usage, design-md, css, tokens-json or brand-pack also takes base, the built-in design system; every other use is a UUID.",
   ),
   pattern: `^(?:${DESIGN_SYSTEM_BASE}|${UUID_PATTERN.slice(1, -1)})$`,
 };
@@ -216,7 +222,10 @@ const uuidDocumentIds = (verbs) =>
         : { ...spec, bounds: { ...spec.bounds, documentId: THEME_UUID } },
     ]),
   );
-/** DG-603 / DG-604 / DG-605 / DG-606 / DG-607: the parts of a design system read answers. */
+/**
+ * DG-603 / DG-604 / DG-605 / DG-606 / DG-607: the parts of a design system read answers;
+ * DG-TBD: and its exports css, tokens-json and brand-pack.
+ */
 export const DESIGN_SYSTEM_PARTS = Object.freeze([
   "overview",
   "colours",
@@ -228,11 +237,17 @@ export const DESIGN_SYSTEM_PARTS = Object.freeze([
   "diagrams",
   "usage",
   "design-md",
+  "css",
+  "tokens-json",
+  "brand-pack",
 ]);
 /**
  * DG-604 / DG-605 / DG-606 / DG-607: the parts that answer one system's part (never the list);
  * `overview` answers it whole. `usage` answers the body's `usage` and `health`; `design-md` the
- * DESIGN.md text written from the body (`design-md.mjs`), as `text`.
+ * DESIGN.md text written from the body (`design-md.mjs`), as `text`. DG-TBD: `css` and
+ * `tokens-json` the CSS variables and the W3C design tokens JSON written from the body
+ * (`design-export.mjs`), as `text`; `brand-pack` the archive's file list and what it leaves
+ * out (its bytes come from the GET export route, `BRAND_PACK_DOWNLOAD`).
  */
 const SYSTEM_PART_FIELDS = Object.freeze([
   "colours",
@@ -244,11 +259,29 @@ const SYSTEM_PART_FIELDS = Object.freeze([
   "diagrams",
   "usage",
   "design-md",
+  "css",
+  "tokens-json",
+  "brand-pack",
 ]);
 /** The answer keys of one part beside `id`, `label` and `version`. */
 const PART_KEYS = Object.freeze({
   usage: Object.freeze(["usage", "health"]),
   "design-md": Object.freeze(["text"]),
+  css: Object.freeze(["text"]),
+  "tokens-json": Object.freeze(["text"]),
+  "brand-pack": Object.freeze(["files", "notCarried", "bytes", "download"]),
+});
+/**
+ * DG-TBD: where a brand pack's bytes come from. Over MCP the read answers the file list only;
+ * the archive is the GET export route's (a signed-in Atlas session), never a tool answer.
+ * The bundle-export link does not carry it: that link serves a stored bundle text and pictures
+ * by hash, not a zip written per read.
+ */
+const brandPackDownload = (system) => ({
+  path: `/api/v1/design-systems/${system}/export?format=brand-pack`,
+  mediaType: "application/zip",
+  filename: "brand-pack.zip",
+  note: "Download it in Atlas: the design system's Usage and export page, or this path in a signed-in browser.",
 });
 const partKeys = (part) => PART_KEYS[part] ?? [part];
 const PART = {
@@ -256,7 +289,7 @@ const PART = {
   minLength: 1,
   maxLength: 32,
   description:
-    "read only. overview: the design system's overview (DesignSystem, as GET /api/v1/design-systems/{system}) of the theme package documentId, or of base, the built-in system; without documentId, the design systems you may read and the Design home's health (DesignSystemList, as GET /api/v1/design-systems). colours: that system's Colours part (roles by family with light and dark HEX and OKLCH, contrast against their ground, used-by counts, the contrast-pairs matrix and what differs from base); type: its Type part (families, weights, licence, downloads, the type scale for slides, documents and diagrams); artwork: its Artwork part (pieces grouped by kind, each with label, format, description, anchor, light and dark ground pictures, a download link, colours from the stored SVG's fills and strokes, usage as the count and up to five of the documents and document designs you may read that place it, and author, the person who uploaded the picture; colours, usage and author are null where Atlas could not measure them, never a made-up zero); logos: its Logos part (the light and dark logo, the other logos, clear space, sizes and minimum width); slides: its Slides part (story designs with their layouts and slots, master, presenting background and transition, waiting screen, the layout count, each design's theme, and per layout the slides and stories you may read that use it with up to five stories named; null where not counted); documents: its Documents part (document designs with family, pages and parts, no colour values, and the documents you may read drawn with each, up to five named); diagrams: its Diagrams part (node, flow, zone and infrastructure accent styles with light and dark HEX); usage: its usage (documents by version and kind) and health list; design-md: the system as DESIGN.md text (brand, colours in both modes, type, logos, artwork and rules), the same file as GET /api/v1/design-systems/{system}/export?format=design-md; each of these needs documentId. Without part, read gives the design's whole text.",
+    "read only. overview: the design system's overview (DesignSystem, as GET /api/v1/design-systems/{system}) of the theme package documentId, or of base, the built-in system; without documentId, the design systems you may read and the Design home's health (DesignSystemList, as GET /api/v1/design-systems). colours: that system's Colours part (roles by family with light and dark HEX and OKLCH, contrast against their ground, used-by counts, the contrast-pairs matrix and what differs from base); type: its Type part (families, weights, licence, downloads, the type scale for slides, documents and diagrams); artwork: its Artwork part (pieces grouped by kind, each with label, format, description, anchor, light and dark ground pictures, a download link, colours from the stored SVG's fills and strokes, usage as the count and up to five of the documents and document designs you may read that place it, and author, the person who uploaded the picture; colours, usage and author are null where Atlas could not measure them, never a made-up zero); logos: its Logos part (the light and dark logo, the other logos, clear space, sizes and minimum width); slides: its Slides part (story designs with their layouts and slots, master, presenting background and transition, waiting screen, the layout count, each design's theme, and per layout the slides and stories you may read that use it with up to five stories named; null where not counted); documents: its Documents part (document designs with family, pages and parts, no colour values, and the documents you may read drawn with each, up to five named); diagrams: its Diagrams part (node, flow, zone and infrastructure accent styles with light and dark HEX); usage: its usage (documents by version and kind) and health list; design-md: the system as DESIGN.md text (brand, colours in both modes, type, logos, artwork and rules), the same file as GET /api/v1/design-systems/{system}/export?format=design-md; css: the system as CSS variables (every colour role in light and dark, the fonts and the type scale), as export format css; tokens-json: the system as W3C design tokens JSON, as export format tokens-json (import takes it back); brand-pack: the brand pack's file list (DESIGN.md, design.tokens.json, design-system.css, fonts, logos, artwork, brand-pack.json), what it leaves out and its size; its archive is GET /api/v1/design-systems/{system}/export?format=brand-pack in a signed-in browser; each of these needs documentId. Without part, read gives the design's whole text.",
 };
 const PROPOSAL = uuid(
   "The proposal to a theme, story design, document design or theme package (proposalId from proposal_list or proposal_submit).",
@@ -334,12 +367,17 @@ const NEW_PACKAGE = contractField("CreateDesignDraft", "newPackage", {
 /** DG-609: import's DESIGN.md text, as ImportDesignSystem's text. */
 const DESIGN_MD = contractField("ImportDesignSystem", "text", {
   description:
-    "import only: a DESIGN.md text (at most 1,000,000 characters), mapped directly to the system's roles, type and scale; it carries no check-this marks. Exactly one of designMd and file.",
+    "import only: a DESIGN.md text (at most 1,000,000 characters), mapped directly to the system's roles, type and scale; it carries no check-this marks. Exactly one of designMd, tokensJson and file.",
+});
+/** DG-TBD: import's design tokens JSON text, as ImportDesignSystem's text with format tokens-json. */
+const TOKENS_JSON = contractField("ImportDesignSystem", "text", {
+  description:
+    "import only: a W3C design tokens JSON text (at most 1,000,000 characters), as read part tokens-json or the tokens-json export writes it: colour roles in light and dark (color.light, color.dark), the font families and the type scale map directly and carry no check-this marks; a token Atlas cannot place is a problem in the report. A text that is not JSON, or whose top is not a token group, is validation-failed. Exactly one of designMd, tokensJson and file.",
 });
 /** DG-609: import's PowerPoint or PDF, as ImportDesignSystem's format and file. */
 const IMPORT_FILE = {
   type: "object",
-  description: `import only: a PowerPoint or PDF {format: pptx or pdf, data: the file as standard base64, at most ${(MAX_IMPORT_FILE_BYTES / (1024 * 1024)).toLocaleString("en-US")} MiB decoded}. The whole call is bounded first, so over MCP a file of about 3 MiB is the most that fits; a larger call is request-too-large (import it in Atlas instead). Every value read from it carries a check-this mark. Exactly one of designMd and file.`,
+  description: `import only: a PowerPoint or PDF {format: pptx or pdf, data: the file as standard base64, at most ${(MAX_IMPORT_FILE_BYTES / (1024 * 1024)).toLocaleString("en-US")} MiB decoded}. The whole call is bounded first, so over MCP a file of about 3 MiB is the most that fits; a larger call is request-too-large (import it in Atlas instead). Every value read from it carries a check-this mark. Exactly one of designMd, tokensJson and file.`,
   properties: {
     format: { enum: ["pptx", "pdf"], description: "pptx or pdf." },
     data: contractField("ImportDesignSystem", "file", {
@@ -998,7 +1036,7 @@ export function designFacade({
     if (args.part === undefined) {
       if (typeof args.documentId !== "string" || !UUID.test(args.documentId))
         throw new ToolArgumentError([
-          "documentId: give a design's document ID (base is only for part overview, colours, type, artwork, logos, slides, documents, diagrams, usage or design-md).",
+          "documentId: give a design's document ID (base is only for part overview, colours, type, artwork, logos, slides, documents, diagrams, usage, design-md, css, tokens-json or brand-pack).",
         ]);
       const found = await writer.read({ actor, documentId: args.documentId });
       // DG-609: a design system's open "check this" marks live in its package text; a system
@@ -1033,6 +1071,28 @@ export function designFacade({
     };
     // DG-607: the same DESIGN.md the export route answers, written from this one read.
     if (args.part === "design-md") return { ...head, text: designMdOf(system) };
+    // DG-TBD: the same CSS variables and design tokens JSON the export route answers.
+    if (args.part === "css") return { ...head, text: designCssOf(system) };
+    if (args.part === "tokens-json")
+      return { ...head, text: designTokensOf(system) };
+    if (args.part === "brand-pack") {
+      // The same pack the export route answers, built as the reading person; past its bound
+      // it is request-too-large (designExportError), never a part of the list.
+      if (typeof personal?.designSystemExport !== "function")
+        throw new StoreError("unavailable");
+      const pack = await personal.designSystemExport({
+        actor,
+        system: args.documentId,
+        format: "brand-pack",
+      });
+      return {
+        ...head,
+        files: pack.files,
+        notCarried: pack.notCarried,
+        bytes: pack.archive.length,
+        download: brandPackDownload(args.documentId),
+      };
+    }
     return {
       ...head,
       ...Object.fromEntries(
@@ -1045,7 +1105,7 @@ export function designFacade({
     name: "design",
     whenNot: "applying a design to a document; use story or document_write.",
     result:
-      '`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`, with colours also `{changed, revision, revisionId, diagnosticCount, diagnostics}`; `import`: `{verb, system, report}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, a design package also `checks`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems, health}` (no documentId), with part colours, type, artwork, logos, slides, documents or diagrams `{verb, id, label, version, <part>}`, with part usage `{verb, id, label, version, usage, health}`, with part design-md `{verb, id, label, version, text}`; `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`, with documentId `{verb, ...DesignDraftImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`; `publish`: `{verb, publication, etag, idempotencyKey}`; `folder-get`, `folder-set`, `folder-clear`: `{verb, folderId, own, nearest}`, folder-get with include `["counts"]` also `counts`',
+      '`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`, with colours also `{changed, revision, revisionId, diagnosticCount, diagnostics}`; `import`: `{verb, system, report}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, a design package also `checks`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems, health}` (no documentId), with part colours, type, artwork, logos, slides, documents or diagrams `{verb, id, label, version, <part>}`, with part usage `{verb, id, label, version, usage, health}`, with part design-md, css or tokens-json `{verb, id, label, version, text}`, with part brand-pack `{verb, id, label, version, files, notCarried, bytes, download}`; `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`, with documentId `{verb, ...DesignDraftImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`; `publish`: `{verb, publication, etag, idempotencyKey}`; `folder-get`, `folder-set`, `folder-clear`: `{verb, folderId, own, nearest}`, folder-get with include `["counts"]` also `counts`',
     operation:
       "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDesignPreview`, `getDesignDraftPreview`, `setDesignSamples`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `uploadThemeFont`, `saveRevision`, `putDesignTransferFile`, `getDesignTransferFile`, `getDesignSystems`, `getDesignSystem`, `getDesignSystemExport`, `publishFolderDesignSystem`, `getFolderDesignSystem`, `setFolderDesignSystem`, `clearFolderDesignSystem`, `getDesignDraftImpact`, `importDesignSystem`",
     arguments:
@@ -1244,12 +1304,13 @@ export function designFacade({
       import: {
         hint: "write",
         summary:
-          "DG-609: starts a design system from a file, exactly as draft with newPackage starts one empty (the same name, label, folderId and basedOn, the same permissions and refusals: without folderId an administrator or a design owner of every Design section the package needs, with folderId whoever may create documents in that Personal or team folder; a name in use is conflict, a Public folder invalid-request with rule folder-design-system-public), with the file's values written into its theme and package: colours by role in light and dark, the heading and text families, the slide type scale and weights, the description, and the file's rules as comment lines of the theme. The file is read only after those checks pass and is never stored; nothing else is created. designMd takes a DESIGN.md text (it maps directly and carries no marks); file takes a PowerPoint or PDF (pptx, pdf), where every value read carries a check-this mark. A PDF is read through this deployment's convert service, as file_import reads one: without one it is convert-unavailable (retrying does not help), and the service's other refusals answer as file_import's (a busy service is limit-reached: wait, then call again); a PDF has 25 seconds to convert (convert-timeout past that) and at most 120 pages; nothing is written. A file a reader cannot read is validation-failed, one past a reader's bound request-too-large. Pictures the file holds (logos, artwork) are stored and placed in the theme. Returns {system (the DesignDraft of the new package: documentId, kind, packageDraftId, ...), report {brought (counts by part), notImported [{part, key, reason}], notImportedOmitted, problems [{line, message}], checks (open marks)}}. A system with open marks cannot be proposed or published (conflict, rule import-unconfirmed) until a person confirms them in Atlas; an assistant cannot confirm them. read (the package's whole text) lists them as checks. Then change the system as after draft, and propose it (proposal_submit) or, in a folder, publish it.",
+          "DG-609: starts a design system from a file, exactly as draft with newPackage starts one empty (the same name, label, folderId and basedOn, the same permissions and refusals: without folderId an administrator or a design owner of every Design section the package needs, with folderId whoever may create documents in that Personal or team folder; a name in use is conflict, a Public folder invalid-request with rule folder-design-system-public), with the file's values written into its theme and package: colours by role in light and dark, the heading and text families, the slide type scale and weights, the description, and the file's rules as comment lines of the theme. The file is read only after those checks pass and is never stored; nothing else is created. designMd takes a DESIGN.md text (it maps directly and carries no marks); DG-TBD: tokensJson takes a W3C design tokens JSON text, as read part tokens-json gives it (it maps directly and carries no marks); file takes a PowerPoint or PDF (pptx, pdf), where every value read carries a check-this mark. A PDF is read through this deployment's convert service, as file_import reads one: without one it is convert-unavailable (retrying does not help), and the service's other refusals answer as file_import's (a busy service is limit-reached: wait, then call again); a PDF has 25 seconds to convert (convert-timeout past that) and at most 120 pages; nothing is written. A file a reader cannot read is validation-failed, one past a reader's bound request-too-large. Pictures the file holds (logos, artwork) are stored and placed in the theme. Returns {system (the DesignDraft of the new package: documentId, kind, packageDraftId, ...), report {brought (counts by part), notImported [{part, key, reason}], notImportedOmitted, problems [{line, message}], checks (open marks)}}. A system with open marks cannot be proposed or published (conflict, rule import-unconfirmed) until a person confirms them in Atlas; an assistant cannot confirm them. read (the package's whole text) lists them as checks. Then change the system as after draft, and propose it (proposal_submit) or, in a folder, publish it.",
         properties: {
           newPackage: NEW_PACKAGE,
           folderId: FOLDER_ID,
           basedOn: BASED_ON,
           designMd: DESIGN_MD,
+          tokensJson: TOKENS_JSON,
           file: IMPORT_FILE,
         },
         required: ["newPackage"],
@@ -1303,9 +1364,12 @@ export function designFacade({
         // refusal answers as file_import's (convert-unavailable without a convert service).
         mapError: designImportError,
         run: async ({ actor, args, requestId }) => {
-          if ((args.designMd === undefined) === (args.file === undefined))
+          const given = [args.designMd, args.tokensJson, args.file].filter(
+            (value) => value !== undefined,
+          );
+          if (given.length !== 1)
             throw new ToolArgumentError([
-              "designMd, file: give exactly one, a DESIGN.md text or a PowerPoint or PDF file; nothing was written.",
+              "designMd, tokensJson, file: give exactly one, a DESIGN.md text, a design tokens JSON text or a PowerPoint or PDF file; nothing was written.",
             ]);
           if (args.basedOn !== undefined && args.folderId === undefined)
             throw new ToolArgumentError([
@@ -1315,14 +1379,20 @@ export function designFacade({
             throw new StoreError("unavailable");
           const input = {
             format:
-              args.designMd !== undefined ? "design-md" : args.file.format,
+              args.designMd !== undefined
+                ? "design-md"
+                : args.tokensJson !== undefined
+                  ? "tokens-json"
+                  : args.file.format,
             name: args.newPackage.name,
             label: args.newPackage.label,
             ...(args.folderId !== undefined ? { folderId: args.folderId } : {}),
             ...(args.basedOn !== undefined ? { basedOn: args.basedOn } : {}),
             ...(args.designMd !== undefined
               ? { text: args.designMd }
-              : { file: args.file.data }),
+              : args.tokensJson !== undefined
+                ? { text: args.tokensJson }
+                : { file: args.file.data }),
           };
           const { value } = await copies.importDesignSystem({
             actor,
@@ -1335,11 +1405,12 @@ export function designFacade({
       // DG-546: a design's whole text, as theme_read gives it, for whoever reads the design.
       read: {
         hint: "read",
-        summary:
-          "A theme, story design, document design or theme package with its whole YAML text, for whoever reads it (another kind is not-found): the current publication's text for a published design, else the head's (your own draft). Returns {document, etag, kind, name, version, text, revisionId (pass it to write as expectedRevision), publicationId, draft (true for your own draft)}; DG-609: a theme package also answers checks, its open check-this marks [{part, key, from}] from an import (a person confirms them in Atlas; until then it cannot be proposed or published). Find a design with find (kind theme, story-template or document-design) or document_list on a section, a package in area's packages. DG-603: part overview with documentId (a theme package or base) gives that design system's overview instead: {id, name, label, version, members, colours, type, artwork, logos, contrast, health, usage, counts, ...}, the same as Atlas's design system page and as readable (a package you may not read is not-found); part overview without documentId lists the design systems you may read: {systems, health}; DG-611-c: health holds trashed-choice, how many folders and assets you may read still choose a design system in the Trash (a warning that opens the Trash, else ok). DG-604: part colours or part type with documentId gives only that page's part, {id, label, version, colours} or {id, label, version, type}: colours by family and role group with light and dark values (HEX, OKLCH), each role's contrast against the ground it is drawn on with its level, used-by counts per kind, the contrast-pairs matrix (light mode) and what differs from base; type as families with weights, licence and download links, and the type scale for slides, documents and diagrams. DG-605: part artwork or part logos with documentId gives {id, label, version, artwork} or {id, label, version, logos}: artwork as kinds (logos, icons, elements, backgrounds, photos) each with its pieces (label, format, description, anchor, light and dark ground pictures, download link, colours from the stored SVG, usage as the count and up to five readable documents and document designs placing it, author as the uploader; colours, usage and author are null where not measured, never a made-up zero); logos as the logo for light grounds and the one for dark grounds (null when missing; one made for any ground serves both), the other logos, clear space, sizes and minimum width. Health names a missing light or dark logo. Adding a logo is a theme draft change: artwork-add with kind logo, then write the theme's logos. DG-606: part slides, documents or diagrams with documentId gives {id, label, version, slides}, {id, label, version, documents} or {id, label, version, diagrams}: slides as the system's story designs (layouts with their slots, master zones, presenting background and transition, waiting screen present or built in, theme) and layoutCount; DG-623: each layout's usage counts the slides drawn with it and stories the distinct stories, up to five named by most slides, only stories you may read whose story design (their own or the tenant default) is this one, null where not counted, never a made-up zero; documents as its document designs (family, pages, parts, usage.documents with up to five readable documents named in usage.assets) and total, never colour values; diagrams as node, flow, zone and infrastructure accent styles with light and dark HEX for the technical lens. DG-607: part usage with documentId gives {id, label, version, usage, health}: how many readable stories, documents and diagrams draw with the system, by version (the current one marked) and by kind, and the health list with one action each; part design-md gives {id, label, version, text}: the system as DESIGN.md (brand, colours with light and dark HEX per role, typography and type scale, logos, artwork and the rules the system holds: contrast thresholds and failing pairs, logo clear space and sizes, typefaces not embedded), the same text as GET /api/v1/design-systems/{system}/export?format=design-md.",
+        summary: `A theme, story design, document design or theme package with its whole YAML text, for whoever reads it (another kind is not-found): the current publication's text for a published design, else the head's (your own draft). Returns {document, etag, kind, name, version, text, revisionId (pass it to write as expectedRevision), publicationId, draft (true for your own draft)}; DG-609: a theme package also answers checks, its open check-this marks [{part, key, from}] from an import (a person confirms them in Atlas; until then it cannot be proposed or published). Find a design with find (kind theme, story-template or document-design) or document_list on a section, a package in area's packages. DG-603: part overview with documentId (a theme package or base) gives that design system's overview instead: {id, name, label, version, members, colours, type, artwork, logos, contrast, health, usage, counts, ...}, the same as Atlas's design system page and as readable (a package you may not read is not-found); part overview without documentId lists the design systems you may read: {systems, health}; DG-611-c: health holds trashed-choice, how many folders and assets you may read still choose a design system in the Trash (a warning that opens the Trash, else ok). DG-604: part colours or part type with documentId gives only that page's part, {id, label, version, colours} or {id, label, version, type}: colours by family and role group with light and dark values (HEX, OKLCH), each role's contrast against the ground it is drawn on with its level, used-by counts per kind, the contrast-pairs matrix (light mode) and what differs from base; type as families with weights, licence and download links, and the type scale for slides, documents and diagrams. DG-605: part artwork or part logos with documentId gives {id, label, version, artwork} or {id, label, version, logos}: artwork as kinds (logos, icons, elements, backgrounds, photos) each with its pieces (label, format, description, anchor, light and dark ground pictures, download link, colours from the stored SVG, usage as the count and up to five readable documents and document designs placing it, author as the uploader; colours, usage and author are null where not measured, never a made-up zero); logos as the logo for light grounds and the one for dark grounds (null when missing; one made for any ground serves both), the other logos, clear space, sizes and minimum width. Health names a missing light or dark logo. Adding a logo is a theme draft change: artwork-add with kind logo, then write the theme's logos. DG-606: part slides, documents or diagrams with documentId gives {id, label, version, slides}, {id, label, version, documents} or {id, label, version, diagrams}: slides as the system's story designs (layouts with their slots, master zones, presenting background and transition, waiting screen present or built in, theme) and layoutCount; DG-623: each layout's usage counts the slides drawn with it and stories the distinct stories, up to five named by most slides, only stories you may read whose story design (their own or the tenant default) is this one, null where not counted, never a made-up zero; documents as its document designs (family, pages, parts, usage.documents with up to five readable documents named in usage.assets) and total, never colour values; diagrams as node, flow, zone and infrastructure accent styles with light and dark HEX for the technical lens. DG-607: part usage with documentId gives {id, label, version, usage, health}: how many readable stories, documents and diagrams draw with the system, by version (the current one marked) and by kind, and the health list with one action each; part design-md gives {id, label, version, text}: the system as DESIGN.md (brand, colours with light and dark HEX per role, typography and type scale, logos, artwork and the rules the system holds: contrast thresholds and failing pairs, logo clear space and sizes, typefaces not embedded), the same text as GET /api/v1/design-systems/{system}/export?format=design-md. DG-TBD: part css gives {id, label, version, text}: the system as CSS custom properties (--color-<role> per colour role, light on :root and dark under prefers-color-scheme and [data-theme=dark], --font-<use> per family, --type-<surface>-<step>-size, -leading and -weight per scale step), the same text as export format css; part tokens-json gives {id, label, version, text}: the system as W3C design tokens JSON (color.light and color.dark groups by role, font families, the type scale as dimensions in px, Atlas's own facts under $extensions.atlas), the same text as export format tokens-json, which import takes back as tokensJson; part brand-pack gives {id, label, version, files [{path, bytes, mediaType}], notCarried [{kind, name, reason}], bytes, download}: the brand pack's files (DESIGN.md, design.tokens.json, design-system.css, fonts/ with the theme's own font files, logos/ and artwork/ with its pictures, brand-pack.json the manifest) and what it leaves out (a system font, a picture Atlas does not hold), read as you; the archive itself is not in the answer: download.path is GET /api/v1/design-systems/{system}/export?format=brand-pack in a signed-in Atlas browser. A pack past ${(MAX_BRAND_PACK_BYTES / (1024 * 1024)).toLocaleString("en-US")} MiB is request-too-large, never a partial pack.`,
         properties: { documentId: THEME, part: PART },
         example: { documentId: SAMPLE_THEME },
-        errors: READ_ERRORS,
+        errors: [...READ_ERRORS, "request-too-large"],
+        // DG-TBD: a brand pack past its bound is request-too-large (413), as the export route's.
+        mapError: designExportError,
         output: {
           type: "object",
           properties: {
@@ -1435,6 +1506,32 @@ export function designFacade({
               },
             },
             health: { type: "array" },
+            // DG-TBD: part brand-pack, the archive's file list, what it leaves out, its size
+            // and where its bytes come from (the GET export route, not this answer).
+            files: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["path", "bytes"],
+                properties: {
+                  path: { type: "string" },
+                  bytes: { type: "integer", minimum: 0 },
+                  mediaType: { type: "string" },
+                },
+              },
+            },
+            notCarried: { type: "array" },
+            bytes: { type: "integer", minimum: 0 },
+            download: {
+              type: "object",
+              required: ["path"],
+              properties: {
+                path: { type: "string" },
+                mediaType: { type: "string" },
+                filename: { type: "string" },
+                note: { type: "string" },
+              },
+            },
           },
           // DG-603: the text, a design system list or one overview; DG-604 / DG-605: or one
           // part of a system, its id, label and version with that part alone.

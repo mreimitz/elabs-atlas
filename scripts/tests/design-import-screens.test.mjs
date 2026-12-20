@@ -20,6 +20,7 @@ const guards = await load("src/managed/guards.ts");
 
 test("the format comes from the extension", () => {
   assert.equal(imp.importFormatOf("DESIGN.md"), "design-md");
+  assert.equal(imp.importFormatOf("design.tokens.json"), "tokens-json");
   assert.equal(imp.importFormatOf("brand.PPTX"), "pptx");
   assert.equal(imp.importFormatOf("master.potx"), "pptx");
   assert.equal(imp.importFormatOf("guide.pdf"), "pdf");
@@ -67,6 +68,19 @@ test("a DESIGN.md goes as text, the others as base64, with the folder only when 
     design,
     folderId: "f1",
   });
+  const tokens = imp.importRequest({
+    format: "tokens-json",
+    bytes: new TextEncoder().encode('{"a":1}'),
+    design,
+    folderId: "",
+  });
+  assert.deepEqual(tokens, {
+    name: "acme",
+    label: "Acme",
+    format: "tokens-json",
+    text: '{"a":1}',
+  });
+  assert.match(imp.IMPORT_ACCEPT, /\.json/);
   assert.equal(pdf.file, "AQID+g==");
   assert.equal(pdf.folderId, "f1");
   assert.equal("text" in pdf, false);

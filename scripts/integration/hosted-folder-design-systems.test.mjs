@@ -21,6 +21,7 @@ import { parseDesignMd } from "../../server/managed/design-md.mjs";
 import { packageChecks } from "../../server/managed/design-packages.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
+import { mcpFacade } from "./mcp-facade-fixture.mjs";
 
 test("DG-611 folder design systems on PostgreSQL", async (t) => {
   const d = await packageWorld(t);
@@ -1542,6 +1543,106 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       const scale = (data) =>
         data.scale.map(({ label, size, unit }) => ({ label, size, unit }));
       assert.deepEqual(scale(now), scale(was));
+    },
+  );
+
+  // DG-TBD: the CSS, tokens and brand pack exports hold the design read's rights. A reader of
+  // the folder gets each format; a person who cannot read the folder gets the refusal the
+  // design system's own read gives, over HTTP and over MCP; an unknown format is 400.
+  await t.test(
+    "DG-TBD the CSS, tokens and brand pack exports answer readers only",
+    async () => {
+      const { design } = mcpFacade(w, {
+        store: w.store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence: w.administratorEvidence,
+      });
+      const tokens = await w.get(
+        w.author,
+        "/api/v1/design-systems/base/export?format=tokens-json",
+      );
+      assert.equal(tokens.status, 200, tokens.body);
+      const started = await w.post(w.author, IMPORTS, {
+        format: "tokens-json",
+        name: "foxtrot",
+        label: "Foxtrot",
+        folderId: w.brand.id,
+        text: tokens.body,
+      });
+      assert.equal(started.status, 201, started.body);
+      const documentId = started.json.system.documentId;
+      assert.equal(started.json.report.checks, 0);
+      await publishIn(
+        w.author,
+        documentId,
+        (await w.record(documentId)).headRevisionId,
+      );
+      const exportOf = (who, format) =>
+        w.get(
+          who,
+          `/api/v1/design-systems/${documentId}/export?format=${format}`,
+        );
+      const rhea = await w.employee("Rhea");
+      await w.grant(w.brand, rhea, "reader");
+      const otto = await w.employee("Otto");
+      for (const who of [w.author, rhea]) {
+        const css = await exportOf(who, "css");
+        assert.equal(css.status, 200, css.body);
+        assert.equal(css.headers["content-type"], "text/css; charset=utf-8");
+        assert.match(css.body, /--color-/);
+        const json = await exportOf(who, "tokens-json");
+        assert.equal(json.status, 200, json.body);
+        assert.equal(
+          json.headers["content-type"],
+          "application/json; charset=utf-8",
+        );
+        assert.equal(typeof JSON.parse(json.body), "object");
+        const pack = await exportOf(who, "brand-pack");
+        assert.equal(pack.status, 200, pack.body);
+        assert.equal(pack.headers["content-type"], "application/zip");
+        assert.equal(pack.bytes.subarray(0, 2).toString("latin1"), "PK");
+        assert.equal(Number(pack.headers["content-length"]), pack.bytes.length);
+        const mcp = await design(who, {
+          verb: "read",
+          part: "brand-pack",
+          documentId,
+        });
+        assert.equal(mcp.ok, true, JSON.stringify(mcp.value));
+        assert.equal(
+          mcp.value.download.path,
+          `/api/v1/design-systems/${documentId}/export?format=brand-pack`,
+        );
+        assert.equal(mcp.value.bytes, pack.bytes.length);
+      }
+      // Otto reads nothing in Brand: the design system's own read refuses him, and every
+      // export answers exactly that refusal, never a file.
+      const refusal = await w.get(otto, `/api/v1/design-systems/${documentId}`);
+      assert.ok([403, 404].includes(refusal.status), refusal.body);
+      for (const format of ["design-md", "css", "tokens-json", "brand-pack"]) {
+        const tried = await exportOf(otto, format);
+        assert.equal(tried.status, refusal.status, `${format}: ${tried.body}`);
+        assert.equal(tried.json?.code, refusal.json?.code, format);
+      }
+      const overview = await design(otto, {
+        verb: "read",
+        part: "overview",
+        documentId,
+      });
+      assert.equal(overview.ok, false, JSON.stringify(overview.value));
+      for (const part of ["css", "tokens-json", "brand-pack"]) {
+        const tried = await design(otto, { verb: "read", part, documentId });
+        assert.equal(
+          tried.ok,
+          false,
+          `${part}: ${JSON.stringify(tried.value)}`,
+        );
+        assert.equal(tried.value.code, overview.value.code, part);
+      }
+      // An unknown format is 400 for a reader.
+      const unknown = await exportOf(rhea, "pdf");
+      assert.equal(unknown.status, 400, unknown.body);
+      assert.equal(unknown.json?.code, "invalid-request");
     },
   );
 

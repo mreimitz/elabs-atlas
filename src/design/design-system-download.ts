@@ -1,6 +1,10 @@
 /** DG-603 / DG-607: saves what a design page reads (JSON) or exports (DESIGN.md) as a file. */
 export function downloadFile(name: string, text: string, type: string): void {
-  const blob = new Blob([text], { type });
+  downloadBlob(name, new Blob([text], { type }));
+}
+
+/** Saves a binary answer (the brand pack zip) as a file. */
+export function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

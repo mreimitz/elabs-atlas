@@ -128,17 +128,22 @@ const render = (value) =>
     ),
   );
 
-test("the page draws four cards, one export row and the MCP lines", () => {
+test("the page draws four cards, four export rows and the MCP lines", () => {
   const markup = render(system);
   for (const card of ["who", "health", "export", "mcp"])
     assert.match(markup, new RegExp(`data-usage-card="${card}"`));
-  assert.equal((markup.match(/data-export-row=/g) ?? []).length, 1);
+  assert.deepEqual(
+    [...markup.matchAll(/data-export-row="([^"]+)"/g)].map((m) => m[1]),
+    ["design-md", "css", "tokens-json", "brand-pack"],
+  );
   assert.match(markup, /DESIGN\.md/);
   assert.match(markup, /design read documentId=sys-1 part=usage/);
   assert.match(markup, /design read documentId=sys-1 part=design-md/);
   assert.match(markup, /2 to fix/);
   assert.match(markup, /1\.4 · 142/);
-  assert.doesNotMatch(markup, /CSS variables|brand pack|Design tokens/i);
+  assert.match(markup, /CSS variables/);
+  assert.match(markup, /Design tokens/);
+  assert.match(markup, /Brand pack/);
   assert.doesNotMatch(markup, /pinned|All \d+ assets/);
 });
 
@@ -155,7 +160,31 @@ test("the export and MCP buttons are named for what they copy", () => {
   const markup = render(system);
   assert.match(markup, /aria-label="Copy DESIGN\.md"/);
   assert.match(markup, /aria-label="Copy MCP lines"/);
-  assert.match(markup, /aria-label="Download"/);
+  assert.match(markup, /aria-label="Download DESIGN\.md"/);
+  assert.match(markup, /aria-label="Download design-system\.css"/);
+  assert.match(markup, /aria-label="Download design\.tokens\.json"/);
+  assert.match(markup, /aria-label="Download brand-pack\.zip"/);
+  for (const f of ["design-md", "css"])
+    assert.match(markup, new RegExp(`data-export-copy="${f}"`));
+  assert.match(markup, /aria-label="Copy CSS variables"/);
+  // The prototype offers Copy on DESIGN.md and the CSS variables only.
+  for (const f of ["tokens-json", "brand-pack"])
+    assert.doesNotMatch(markup, new RegExp(`data-export-copy="${f}"`));
+});
+
+test("the brand pack row has a download and no copy", () => {
+  const markup = render(system);
+  assert.match(markup, /data-export-download="brand-pack"/);
+  assert.doesNotMatch(markup, /data-export-copy="brand-pack"/);
+  assert.deepEqual(
+    page.EXPORT_ROWS.map((r) => [r.format, r.file]),
+    [
+      ["design-md", "DESIGN.md"],
+      ["css", "design-system.css"],
+      ["tokens-json", "design.tokens.json"],
+      ["brand-pack", "brand-pack.zip"],
+    ],
+  );
 });
 
 test("an unused system says so once, with no bar and no legend", () => {
@@ -169,4 +198,59 @@ test("an unused system says so once, with no bar and no legend", () => {
   });
   assert.match(markup, /Not used yet/);
   assert.doesNotMatch(markup, /data-usage-bar|data-usage-legend/);
+});
+
+test("the client asks for each export format and answers a Blob for the brand pack", async () => {
+  const { createManagedClient } = await server.ssrLoadModule(
+    "/src/managed/client.ts",
+  );
+  const urls = [];
+  const client = createManagedClient(async (url, init) => {
+    urls.push([String(url), init?.headers?.Accept]);
+    return new Response(String(url).includes("brand-pack") ? "PKzip" : "body", {
+      status: 200,
+    });
+  });
+  assert.equal(await client.getDesignSystemExport("sys-1"), "body");
+  await client.getDesignSystemExport("sys-1", undefined, "css");
+  await client.getDesignSystemExport("base", undefined, "tokens-json");
+  const pack = await client.getDesignSystemBrandPack("sys-1");
+  assert.ok(pack instanceof Blob);
+  assert.equal(await pack.text(), "PKzip");
+  assert.deepEqual(
+    urls.map(([url, accept]) => [url.split("/design-systems/")[1], accept]),
+    [
+      ["sys-1/export?format=design-md", "text/markdown"],
+      ["sys-1/export?format=css", "text/css"],
+      ["base/export?format=tokens-json", "application/json"],
+      ["sys-1/export?format=brand-pack", "application/zip"],
+    ],
+  );
+});
+
+test("downloadBlob saves a Blob under the given name", async () => {
+  const dl = await server.ssrLoadModule(
+    "/src/design/design-system-download.ts",
+  );
+  const saved = [];
+  const realDocument = globalThis.document;
+  const realCreate = URL.createObjectURL;
+  const realRevoke = URL.revokeObjectURL;
+  globalThis.document = {
+    createElement: () => ({
+      click() {
+        saved.push([this.download, this.href]);
+      },
+    }),
+  };
+  URL.createObjectURL = () => "blob:x";
+  URL.revokeObjectURL = () => undefined;
+  try {
+    dl.downloadBlob("brand-pack.zip", new Blob(["PK"]));
+  } finally {
+    globalThis.document = realDocument;
+    URL.createObjectURL = realCreate;
+    URL.revokeObjectURL = realRevoke;
+  }
+  assert.deepEqual(saved, [["brand-pack.zip", "blob:x"]]);
 });

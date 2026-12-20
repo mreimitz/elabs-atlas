@@ -16,11 +16,31 @@ import { documentRoutes } from "../../server/managed/routes/documents.mjs";
 import {
   COPY_BODY_BYTES,
   copyAdapter,
+  DESIGN_IMPORT_BODY_BYTES,
   copyError,
   copyRoutes,
   designDraftRoutes,
+  designImportError,
 } from "../../server/managed/routes/copies.mjs";
-import { createContentServices } from "../../server/managed/content-services.mjs";
+import {
+  ConvertError,
+  convertSetupError,
+} from "../../server/managed/convert-service-client.mjs";
+import {
+  createContentServices,
+  IMPORT_CHECKS_RULE,
+} from "../../server/managed/content-services.mjs";
+import {
+  extractImport,
+  MAX_IMPORT_FILE_BYTES,
+} from "../../server/managed/design-import.mjs";
+import { IMPORT_UNCONFIRMED_RULE } from "../../server/managed/review-services.mjs";
+import { API_KEY_CREDENTIAL } from "../../server/managed/service-context.mjs";
+import {
+  approvalError,
+  withRule,
+  writeError,
+} from "../../server/managed/routes/domain.mjs";
 import { managedRoute } from "../../server/managed/routes/index.mjs";
 import { unsafeThenAuthenticate } from "./helpers/unsafe-identity.mjs";
 
@@ -648,4 +668,294 @@ test("DG-327, DG-548: a new design's taken name is 409 conflict with the service
     if (error) assert.equal(response.json.error, error);
     else assert.match(response.json.error, /already uses/);
   }
+});
+
+// DG-609: the import and the confirm of its "check this" marks, over the real adapter.
+const IMPORTS = "/api/v1/design-systems/imports";
+const confirmPath = (documentId) =>
+  `/api/v1/design-drafts/${documentId}/checks/confirm`;
+
+function fakeImports(state) {
+  return copyAdapter({
+    contentServices: {
+      copy: async () => assert.fail("an import is not a copy"),
+      // The real file check (design-import.mjs), as the import service runs it.
+      importDesignSystem: async (args) => {
+        state.events.push("import");
+        state.calls.push(args);
+        await extractImport(args.input);
+        return { value: { system: { documentId: "d" }, report: {} } };
+      },
+      confirmDesignChecks: async (args) => {
+        state.events.push("confirm");
+        state.calls.push(args);
+        if (state.fail) throw state.fail;
+        return {
+          value: { documentId: args.documentId, confirmed: args.input.keys },
+          etag: ETAG,
+        };
+      },
+    },
+  });
+}
+
+test("the import and confirm routes are mounted POST-only with their body limits", () => {
+  const imports = managedRoute(IMPORTS, "POST");
+  assert.equal(imports.name, "design-systems-import");
+  assert.equal(imports.maxBodyBytes, DESIGN_IMPORT_BODY_BYTES);
+  // A 5 MiB file in base64 fits the body, so the file's own bound answers past it.
+  assert.ok(
+    DESIGN_IMPORT_BODY_BYTES > Math.ceil(MAX_IMPORT_FILE_BYTES / 3) * 4,
+  );
+  const confirm = managedRoute(confirmPath(randomUUID()), "POST");
+  assert.equal(confirm.name, "design-drafts-checks-confirm");
+  for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
+    assert.equal(managedRoute(IMPORTS, method), undefined, method);
+    assert.equal(
+      managedRoute(confirmPath(randomUUID()), method),
+      undefined,
+      method,
+    );
+  }
+});
+
+test("a deck past 5 MiB is 413 request-too-large through the import route", async (t) => {
+  const state = newState();
+  const { port } = await running(t, {
+    identity: fakeIdentity(state),
+    copies: fakeImports(state),
+  });
+  const body = JSON.stringify({
+    format: "pptx",
+    name: "harbour",
+    label: "Harbour",
+    file: "A".repeat(Math.ceil(MAX_IMPORT_FILE_BYTES / 3) * 4 + 4),
+  });
+  assertError(
+    await post(port, { path: IMPORTS, body }),
+    413,
+    "request-too-large",
+  );
+  assert.deepEqual(
+    state.events.slice(-1),
+    ["import"],
+    "the service refused it",
+  );
+});
+
+test("a brand guide PDF with no convert service is 503 convert-unavailable through the import route", async (t) => {
+  // DG-609 D5: the PDF reader asks the convert service; without one the
+  // import keeps the service's own answer, never a 422 "could not read".
+  const state = newState();
+  const { port } = await running(t, {
+    identity: fakeIdentity(state),
+    copies: fakeImports(state),
+  });
+  const body = JSON.stringify({
+    format: "pdf",
+    name: "harbour",
+    label: "Harbour",
+    file: Buffer.from("%PDF-1.7\n%%EOF\n").toString("base64"),
+  });
+  assertError(
+    await post(port, { path: IMPORTS, body }),
+    503,
+    "convert-unavailable",
+  );
+  assert.deepEqual(state.events.slice(-1), ["import"]);
+});
+
+test("a retryable convert failure says when to retry; the setup refusal does not", async (t) => {
+  for (const [failure, status, retryAfter] of [
+    [new ConvertError("convert-timeout", 503, { retryable: true }), 503, "30"],
+    [
+      new ConvertError("capacity-exceeded", 429, { retryable: true }),
+      429,
+      "30",
+    ],
+    [convertSetupError(), 503, undefined],
+    [convertSetupError("config-invalid"), 503, undefined],
+    // An unreachable service is retryable: it says when to try again, as the file import does.
+    [
+      new ConvertError("convert-unavailable", 503, {
+        retryable: true,
+        reason: "unreachable",
+      }),
+      503,
+      "30",
+    ],
+  ]) {
+    const state = newState();
+    const { port } = await running(t, {
+      identity: fakeIdentity(state),
+      copies: copyAdapter({
+        contentServices: {
+          copy: async () => assert.fail("an import is not a copy"),
+          importDesignSystem: async () => {
+            throw failure;
+          },
+          confirmDesignChecks: async () => assert.fail("not a confirm"),
+        },
+      }),
+    });
+    const response = await post(port, {
+      path: IMPORTS,
+      body: JSON.stringify({
+        format: "pdf",
+        name: "harbour",
+        label: "Harbour",
+        file: Buffer.from("%PDF-1.7\n").toString("base64"),
+      }),
+    });
+    assertError(response, status, failure.code);
+    assert.equal(response.headers["retry-after"], retryAfter, failure.code);
+  }
+});
+
+test("the import route keeps a convert failure's own status and code", () => {
+  for (const [code, status, retryable] of [
+    ["convert-timeout", 503, true],
+    ["capacity-exceeded", 429, true],
+    ["convert-encrypted", 422, false],
+    ["convert-no-content", 422, false],
+    ["convert-failed", 500, false],
+  ]) {
+    const mapped = publicError(
+      designImportError(new ConvertError(code, status, { retryable })),
+    );
+    assert.equal(mapped.status, status, code);
+    assert.equal(mapped.code, code, code);
+  }
+  const setup = publicError(designImportError(convertSetupError()));
+  assert.equal(setup.status, 503);
+  assert.equal(setup.code, "convert-unavailable");
+});
+
+test("the confirm route passes the document and the named marks to the service", async (t) => {
+  const state = newState();
+  const { port } = await running(t, {
+    identity: fakeIdentity(state),
+    copies: fakeImports(state),
+  });
+  const documentId = randomUUID();
+  const keys = [{ part: "colours", key: "slide.title" }];
+  const response = await post(port, {
+    path: confirmPath(documentId),
+    body: JSON.stringify({ keys }),
+  });
+  assert.equal(response.status, 200, response.body);
+  assert.equal(response.headers.etag, ETAG);
+  assert.deepEqual(response.json, { documentId, confirmed: keys });
+  assert.deepEqual(Object.keys(state.calls[0]).sort(), [
+    "actor",
+    "documentId",
+    "input",
+    "requestId",
+  ]);
+  assert.equal(state.calls[0].documentId, documentId);
+  assert.deepEqual(state.calls[0].input, { keys });
+  // A refused confirm (a key, a person who may not edit it, no such system) is 404.
+  state.fail = new StoreError("not-found");
+  assertError(
+    await post(port, {
+      path: confirmPath(documentId),
+      body: JSON.stringify({ keys: "all" }),
+    }),
+    404,
+    "not-found",
+  );
+});
+
+/** A store that fails the test on any I/O, so a refusal before the store is proved. */
+const NO_IO = Object.freeze({
+  read() {
+    throw Error("unexpected I/O");
+  },
+  transaction() {
+    throw Error("unexpected I/O");
+  },
+});
+
+test("confirming marks with a personal API key is refused before the store", async () => {
+  const services = createContentServices({
+    store: NO_IO,
+    tenantId: randomUUID(),
+  });
+  await assert.rejects(
+    services.confirmDesignChecks({
+      actor: { ...actor, credential: API_KEY_CREDENTIAL },
+      documentId: randomUUID(),
+      input: { keys: "all" },
+      requestId: randomUUID(),
+    }),
+    (error) => error instanceof StoreError && error.code === "not-found",
+  );
+});
+
+test("a refused import reads no file and stores no picture", async () => {
+  const seen = [];
+  const services = createContentServices({
+    // The folder's permission check is the first I/O, and it refuses.
+    store: {
+      read() {
+        throw new StoreError("not-found");
+      },
+      transaction() {
+        throw new StoreError("not-found");
+      },
+    },
+    tenantId: randomUUID(),
+    importExtractors: {
+      "design-md": async () => {
+        seen.push("extract");
+        return {};
+      },
+      pptx: async () => {
+        seen.push("extract");
+        return {};
+      },
+      pdf: null,
+    },
+    storeImportedPictures: async () => {
+      seen.push("pictures");
+      return [];
+    },
+  });
+  for (const input of [
+    { format: "design-md", name: "harbour", label: "Harbour", text: "# H\n" },
+    {
+      format: "pptx",
+      name: "harbour",
+      label: "Harbour",
+      folderId: randomUUID(),
+      file: "AAAA",
+    },
+  ])
+    await assert.rejects(
+      services.importDesignSystem({ actor, input, requestId: randomUUID() }),
+      (error) => error instanceof StoreError,
+    );
+  assert.deepEqual(seen, [], "no reader and no picture store was asked");
+});
+
+test("open marks and a save that changes them answer their named rules", () => {
+  const unconfirmed = Object.assign(new StoreError("conflict"), {
+    rule: IMPORT_UNCONFIRMED_RULE,
+  });
+  const proposal = publicError(
+    withRule(approvalError(unconfirmed), unconfirmed),
+  );
+  assert.deepEqual(
+    [proposal.status, proposal.code, proposal.rule],
+    [409, "conflict", "import-unconfirmed"],
+  );
+  const changed = Object.assign(new StoreError("invalid-input"), {
+    rule: IMPORT_CHECKS_RULE,
+  });
+  const save = publicError(withRule(writeError(changed), changed));
+  assert.deepEqual(
+    [save.status, save.code, save.rule],
+    [400, "invalid-request", "import-checks-confirm-only"],
+  );
+  assert.match(save.message, /\S/);
 });

@@ -28,7 +28,13 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronRight, Lock } from "lucide-react";
-import { Button, Skeleton, StatePanel, cn } from "@elabs-ai/components-ui";
+import {
+  Badge,
+  Button,
+  Skeleton,
+  StatePanel,
+  cn,
+} from "@elabs-ai/components-ui";
 import { DROP_HIGHLIGHT } from "../managed/folder-drop";
 import type { ManagedFolder } from "../managed/guards";
 import { managedNavActions, useManagedNav } from "../managed/store";
@@ -54,6 +60,7 @@ import { EXPLORER_LABELS } from "./explorer-labels";
 import { explorerActions, selectedIds, useExplorer } from "./explorer-store";
 import { batchOffer, itemsOf, selectionClick } from "./explorer-batch";
 import { crumbName } from "./explorer-toolbar";
+import { useDesignChip } from "./design-names";
 import { profilePageOf } from "../managed/profile/profile-folder";
 import {
   ItemContextMenu,
@@ -490,6 +497,7 @@ function ColumnRow({
 }) {
   const facts = useItemFacts(item);
   const sharing = useItemSharing(item);
+  const designChip = useDesignChip(item);
   // A folder row in view loads its contents as a card or list row does, so the detail panel
   // and the next column have them at hand (the row itself shows no count).
   const countRef = useCountWhenVisible<HTMLDivElement>(item);
@@ -521,6 +529,11 @@ function ColumnRow({
           <span className="sr-only">{`${facts.kind}, `}</span>
           {facts.name}
         </span>
+        {designChip ? (
+          <Badge variant="secondary" data-design-chip="">
+            {designChip}
+          </Badge>
+        ) : null}
         <span className="shrink-0 text-xs text-muted-foreground">
           <ViewCount documentId={documentIdOf(item)} />
         </span>

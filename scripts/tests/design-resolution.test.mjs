@@ -23,6 +23,7 @@ import {
   recordStoryTemplate,
   resolveTemplate,
 } from "../../server/managed/story-templates.mjs";
+import { newPackageTexts } from "../../server/managed/design-start.mjs";
 import { SHIPPED_BASE } from "../../src/spec/theme-resolution.mjs";
 import { decidedFirst } from "./helpers/design-worlds.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
@@ -1266,4 +1267,401 @@ test("a design approval's comparison decides readability only for the chains it 
   });
   assert.equal(pair.previousVersion, "1.0.0");
   assert.deepEqual(asked, [t.publicationId], "only the theme both name");
+});
+
+/**
+ * DG-611: `world()` plus one design system `house-pack` (theme `corporate`, story design
+ * `house`) whose current release a folder names; `folderOf` maps document IDs to that folder.
+ */
+async function folderWorld() {
+  const w = world();
+  const t = w.publish("theme", themeAt("1.0.0", "#123456"));
+  const d = w.publish("story-template", await design("1.0.0"));
+  const revisionId = randomUUID();
+  const texts = new Map([
+    [
+      revisionId,
+      YAML.stringify({
+        package: "house-pack",
+        version: "1.0.0",
+        theme: "corporate",
+        "theme-version": "1.0.0",
+      }),
+    ],
+  ]);
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId,
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: texts.get(revisionId),
+    members: [
+      ["theme", "corporate", t],
+      ["story-template", "house", d],
+    ].map(([kind, name, row]) => ({
+      kind,
+      name,
+      version: "1.0.0",
+      memberPublicationId: row.publicationId,
+      memberDocumentId: row.documentId,
+    })),
+  };
+  const folderId = randomUUID();
+  const inFolder = new Set();
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  w.tx.folderDesignSystems = {
+    forDocuments: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => inFolder.has(id))
+          .map((id) => [
+            id,
+            { folderId, packageId: pack.documentId, depth: 0 },
+          ]),
+      ),
+  };
+  return { ...w, t, d, pack, folderId, inFolder };
+}
+
+test("DG-611: content that names no design follows its nearest folder's design system", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  const bare = w.publish("diagram", "nodes: []\n");
+  const follow = w.publish("diagram", "theme: follow\nnodes: []\n");
+  const outside = w.publish("diagram", "nodes: []\n");
+  const deck = w.publish("story", story(""));
+  for (const row of [bare, follow, deck]) w.inFolder.add(row.documentId);
+  const resolved = await resolvePublications(w.tx, {
+    publicationIds: [
+      bare.publicationId,
+      follow.publicationId,
+      outside.publicationId,
+      deck.publicationId,
+    ],
+    readable: everyone,
+    tenantId: TENANT,
+  });
+  for (const row of [bare, follow]) {
+    const r = resolved.get(row.publicationId);
+    assert.equal(r.theme.name, "corporate");
+    assert.deepEqual(r.defaults, []);
+    assert.deepEqual(r.source, {
+      step: "folder",
+      folderId: w.folderId,
+      packageId: w.pack.documentId,
+    });
+    assert.equal(r.effective.light.roles["brand.accent"], "#123456");
+  }
+  const o = resolved.get(outside.publicationId);
+  assert.equal(o.theme.name, "base");
+  assert.equal(o.source.step, "default");
+  const s = resolved.get(deck.publicationId);
+  assert.equal(s.design.name, "house");
+  assert.equal(s.source.step, "folder");
+  assert.equal(presentResolution(s).source.step, "folder");
+});
+
+test("DG-611: an own choice wins over the folder, and a folder's system reads through the asset", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  const own = w.publish("diagram", "theme: base\nnodes: []\n");
+  const bare = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(own.documentId);
+  w.inFolder.add(bare.documentId);
+  // The reader may not read the theme, the design or the package on their own.
+  const hidden = new Set([w.t.publicationId, w.pack.publicationId]);
+  const resolved = await resolvePublications(w.tx, {
+    publicationIds: [own.publicationId, bare.publicationId],
+    readable: async ({ publicationId }) => !hidden.has(publicationId),
+    tenantId: TENANT,
+  });
+  assert.equal(resolved.get(own.publicationId).theme.name, "base");
+  assert.equal(resolved.get(own.publicationId).source.step, "own");
+  const b = resolved.get(bare.publicationId);
+  assert.equal(b.theme.name, "corporate");
+  assert.equal(b.effective.light.roles["brand.accent"], "#123456");
+  // Alone, without the folder, the same reader reads nothing of it.
+  w.inFolder.clear();
+  clearDesignResolutionCache();
+  const alone = await resolvePublications(w.tx, {
+    publicationIds: [bare.publicationId],
+    readable: async ({ publicationId }) => !hidden.has(publicationId),
+    tenantId: TENANT,
+  });
+  assert.equal(alone.get(bare.publicationId).theme.name, "base");
+});
+
+test("DG-611: as approved, following content keeps the design its approval recorded", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  const bare = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(bare.documentId);
+  const resolution = await resolveSubject(
+    {
+      kind: "diagram",
+      data: { nodes: [] },
+      records: {
+        theme: {
+          documentId: w.t.documentId,
+          publicationId: w.t.publicationId,
+          name: "corporate",
+          version: "1.0.0",
+          pinned: false,
+        },
+      },
+      publicationId: bare.publicationId,
+      folder: null,
+    },
+    await (
+      await import("../../server/managed/design-resolution.mjs")
+    ).loadVisitedIndex(w.tx, {
+      readable: everyone,
+      tenantId: TENANT,
+      subjects: [{ kind: "diagram", data: { nodes: [] }, folder: null }],
+    }),
+    { view: "as-approved" },
+  );
+  assert.equal(resolution.theme.name, "corporate");
+  assert.equal(resolution.source.step, "as-approved");
+});
+
+test("DG-611: a folder's grant reaches only the assets that follow that folder, never another asset in the batch", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  // `chooser` lies outside the folder and names the hidden theme itself; `bare` follows the
+  // folder. The reader may not read the theme, the design or the package on their own.
+  const chooser = w.publish("diagram", "theme: corporate\nnodes: []\n");
+  const bare = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(bare.documentId);
+  const hidden = new Set([w.t.publicationId, w.pack.publicationId]);
+  const readable = async ({ publicationId }) => !hidden.has(publicationId);
+  for (const order of [
+    [chooser, bare],
+    [bare, chooser],
+  ]) {
+    clearDesignResolutionCache();
+    const resolved = await resolvePublications(w.tx, {
+      publicationIds: order.map((row) => row.publicationId),
+      readable,
+      tenantId: TENANT,
+    });
+    const b = resolved.get(bare.publicationId);
+    assert.equal(b.theme.name, "corporate", "the follower reads through it");
+    assert.equal(b.source.step, "folder");
+    const c = resolved.get(chooser.publicationId);
+    assert.notEqual(
+      c.theme?.name,
+      "corporate",
+      "another asset's own choice gains nothing from the follower's folder",
+    );
+    assert.notEqual(c.effective.light.roles["brand.accent"], "#123456");
+  }
+});
+
+test("DG-611: a folder design system resolves through the nearest folder once it has a publication", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  const bare = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(bare.documentId);
+  const resolve = async () =>
+    (
+      await resolvePublications(w.tx, {
+        publicationIds: [bare.publicationId],
+        readable: everyone,
+        tenantId: TENANT,
+      })
+    ).get(bare.publicationId);
+  // Started in the folder, not yet published: its folder follows the workspace default.
+  const published = w.tx.designRecords.packagePublications;
+  w.tx.designRecords.packagePublications = async () => [];
+  const before = await resolve();
+  assert.equal(before.theme.name, "base");
+  assert.equal(before.source.step, "default");
+  // Its owner publishes it without review: the folder's content draws on it at once.
+  w.tx.designRecords.packagePublications = published;
+  clearDesignResolutionCache();
+  const after = await resolve();
+  assert.equal(after.theme.name, "corporate");
+  assert.deepEqual(after.source, {
+    step: "folder",
+    folderId: w.folderId,
+    packageId: w.pack.documentId,
+  });
+});
+
+test("DG-611: a folder design system based on an official one follows the official system's later versions", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  // The official design system's theme, `corporate`, at its first version.
+  const official = w.publish("theme", themeAt("1.0.0", "#123456"));
+  // "Start from" it in a folder: the new system's theme is the draft the service starts
+  // (`newPackageTexts` with `extendsTheme`, content-services `officialTheme`), unchanged.
+  const { members } = newPackageTexts({
+    name: "house-pack",
+    label: "House",
+    extendsTheme: "corporate",
+  });
+  const houseText = members.find((m) => m.kind === "theme").text;
+  assert.equal(YAML.parse(houseText).extends, "corporate");
+  const house = w.publish("theme", houseText);
+  // Its owner publishes it in place: the approval records the official theme it extends.
+  const recorded = await recordApprovalDesigns(w.tx, {
+    kind: "theme",
+    publicationId: house.publicationId,
+    documentId: house.documentId,
+    number: house.number,
+    text: houseText,
+    readable: everyone,
+    tenantId: TENANT,
+  });
+  assert.equal(recorded.theme?.name, "corporate");
+  assert.equal(recorded.theme?.version, "1.0.0");
+  assert.equal(recorded.theme?.themePublicationId, official.publicationId);
+  const revisionId = randomUUID();
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId,
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: YAML.stringify({
+      package: "house-pack",
+      version: "1.0.0",
+      theme: "house-pack",
+      "theme-version": "1.0.0",
+    }),
+    members: [
+      {
+        kind: "theme",
+        name: "house-pack",
+        version: "1.0.0",
+        memberPublicationId: house.publicationId,
+        memberDocumentId: house.documentId,
+      },
+    ],
+  };
+  const folderId = randomUUID();
+  const diagram = w.publish("diagram", "nodes: []\n");
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  w.tx.folderDesignSystems = {
+    forDocuments: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => id === diagram.documentId)
+          .map((id) => [
+            id,
+            { folderId, packageId: pack.documentId, depth: 0 },
+          ]),
+      ),
+  };
+  const resolve = async () => {
+    clearDesignResolutionCache();
+    return (
+      await resolvePublications(w.tx, {
+        publicationIds: [diagram.publicationId],
+        readable: everyone,
+        tenantId: TENANT,
+      })
+    ).get(diagram.publicationId);
+  };
+  const drawn = (r) =>
+    r.chain.map((l) => [l.layer, l.name, l.version, l.heldBack]);
+  const first = await resolve();
+  assert.equal(first.source.step, "folder");
+  assert.deepEqual(drawn(first), [
+    ["theme", "house-pack", "1.0.0", null],
+    ["parent", "corporate", "1.0.0", null],
+    ["base", "base", SHIPPED_BASE.version, null],
+  ]);
+  assert.equal(first.effective.light.roles["brand.accent"], "#123456");
+  // The official system publishes a minor and then a new major. The folder system, unchanged
+  // and not published again, follows the minor at once; the major waits for its next approval.
+  w.publish("theme", themeAt("1.1.0", "#654321"), {
+    documentId: official.documentId,
+  });
+  w.publish("theme", themeAt("2.0.0", "#0A0A0A"), {
+    documentId: official.documentId,
+  });
+  const later = await resolve();
+  assert.equal(later.source.step, "folder");
+  assert.deepEqual(drawn(later), [
+    ["theme", "house-pack", "1.0.0", null],
+    ["parent", "corporate", "1.1.0", "2.0.0"],
+    ["base", "base", SHIPPED_BASE.version, null],
+  ]);
+  assert.equal(later.effective.light.roles["brand.accent"], "#654321");
+});
+
+test("DG-611: approving content that follows a folder writes the records an own choice writes, and as approved it keeps them when the folder changes", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  const approve = (row, text) =>
+    recordApprovalDesigns(w.tx, {
+      kind: "diagram",
+      publicationId: row.publicationId,
+      documentId: row.documentId,
+      number: row.number,
+      text,
+      readable: everyone,
+      tenantId: TENANT,
+    });
+  const ownText = "theme: corporate\nnodes: []\n";
+  const own = w.publish("diagram", ownText);
+  const follows = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(follows.documentId);
+  const ownRecords = await approve(own, ownText);
+  const followRecords = await approve(follows, "nodes: []\n");
+  // The same record, of the same theme version, as if the content had named it itself.
+  const shape = (out, row) => ({
+    ...out,
+    theme: out.theme && {
+      ...out.theme,
+      publicationId: out.theme.publicationId === row.publicationId,
+      documentId: out.theme.documentId === row.documentId,
+    },
+  });
+  assert.deepEqual(shape(followRecords, follows), shape(ownRecords, own));
+  assert.deepEqual(
+    [
+      followRecords.theme?.name,
+      followRecords.theme?.version,
+      followRecords.theme?.themePublicationId,
+      followRecords.theme?.pinned,
+    ],
+    ["corporate", "1.0.0", w.t.publicationId, false],
+  );
+  assert.deepEqual(
+    w.written.theme.map((row) => row.publicationId),
+    [own.publicationId, follows.publicationId],
+  );
+  // Then the folder's setting is cleared and the theme publishes a minor.
+  w.inFolder.clear();
+  w.publish("theme", themeAt("1.1.0", "#654321"), {
+    documentId: w.t.documentId,
+  });
+  const read = async (view) => {
+    clearDesignResolutionCache();
+    return (
+      await resolvePublications(w.tx, {
+        publicationIds: [follows.publicationId],
+        view,
+        readable: everyone,
+        tenantId: TENANT,
+      })
+    ).get(follows.publicationId);
+  };
+  const approved = await read("as-approved");
+  assert.equal(approved.source.step, "as-approved");
+  assert.deepEqual(
+    [approved.theme.name, approved.theme.version, approved.chain[0].rule],
+    ["corporate", "1.0.0", "as-approved"],
+  );
+  assert.equal(approved.effective.light.roles["brand.accent"], "#123456");
+  // Live, the content follows what its folder supplies now: nothing, so the workspace default.
+  const live = await read("live");
+  assert.equal(live.source.step, "default");
+  assert.equal(live.theme.name, "base");
 });

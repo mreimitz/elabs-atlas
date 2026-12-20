@@ -20,6 +20,7 @@ import { ContentThemeScope } from "../themes/content-theme-context";
 import type {
   ThemeLogoReader,
   loadDiagramTheme,
+  loadThemeVersion,
 } from "./document-export/designs/zones";
 import { managedClient } from "./store";
 
@@ -57,6 +58,39 @@ export function loadStandaloneTheme(
   resolve: ThemeResolver = lazyResolver,
 ): Promise<EffectiveTheme | null> {
   const key = typeof name === "string" ? name.trim() : "";
+  return keptRead(client, key, () =>
+    resolve(client, key ? { theme: key } : {}),
+  );
+}
+
+type VersionResolver = typeof loadThemeVersion;
+const lazyVersionResolver: VersionResolver = (...args) =>
+  import("./document-export/designs/zones").then((zones) =>
+    zones.loadThemeVersion(...args),
+  );
+
+/**
+ * DG-608 (reviewer N5): the published theme `name` at `version`, which may be older than its
+ * current one: what a theme draft's Published samples draw, under the version they are labelled
+ * with. Kept and failing to null as `loadStandaloneTheme` is.
+ */
+export function loadPublishedThemeVersion(
+  client: ThemeLogoReader,
+  name: string,
+  version: string,
+  resolve: VersionResolver = lazyVersionResolver,
+): Promise<EffectiveTheme | null> {
+  // A theme name is a slug and has no "@": the key never meets a standalone one.
+  return keptRead(client, `${name}@${version}`, () =>
+    resolve(client, name, version),
+  );
+}
+
+function keptRead(
+  client: ThemeLogoReader,
+  key: string,
+  start: () => Promise<EffectiveTheme | null>,
+): Promise<EffectiveTheme | null> {
   let reads = kept.get(client);
   if (!reads) {
     reads = new Map();
@@ -66,7 +100,7 @@ export function loadStandaloneTheme(
   // A read still under way is shared, and fails to null for every caller, not only the first.
   if (held && Date.now() - held.at < KEPT_FOR_MS)
     return held.read.catch(() => null);
-  const read = resolve(client, key ? { theme: key } : {});
+  const read = start();
   const entry = { at: Date.now(), read };
   reads.set(key, entry);
   read.catch(() => {

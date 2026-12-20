@@ -127,6 +127,11 @@ const NON_ID_PARAMS = Object.freeze({
     reason:
       "A theme package's document ID or base, the built-in design system (routes/personal.mjs, DG-603), checked against exactly those two forms after the session check; the foundation still refuses `..` and encoded slashes.",
   },
+  "GET design-system-export": {
+    params: ["system"],
+    reason:
+      "A theme package's document ID or base, as on design-system-get (routes/personal.mjs, DG-607), checked against exactly those two forms after the session check; the foundation still refuses `..` and encoded slashes.",
+  },
   "GET mcp-skill-download": {
     params: ["skill"],
     reason:
@@ -212,12 +217,32 @@ const VALID_INPUT = Object.freeze({
   "GET theme-artwork-read": { query: `image=sha256:${"a".repeat(64)}` },
   "GET theme-fonts-read": { query: `font=sha256:${"a".repeat(64)}` },
   "GET mcp-skill-download": { params: { skill: "atlas" } },
+  // DG-607: the export names its one format.
+  "GET design-system-export": { query: "format=design-md" },
   "PUT profile-write": { body: { displayName: "Ada" } },
   "PUT avatar-write": { body: { data: "AAAA" } },
   "PUT document-watch-set": { body: { state: "watching" } },
   "PUT me-notification-settings-set": { body: { offEvents: [] } },
   "PUT me-pins-set": { body: { items: [] } },
   "POST image-assets-promote": { headers: ONE_TIME },
+  "POST design-systems-publish": {
+    headers: ONE_TIME,
+    body: {
+      submittedRevisionId: SOME_ID,
+      expectedPublicationId: null,
+      summary: "Next version",
+    },
+  },
+  // DG-609: an import names its format, its new name and label, and the file.
+  "POST design-systems-import": {
+    body: {
+      format: "design-md",
+      name: "imported",
+      label: "Imported",
+      text: "# Imported\n",
+    },
+  },
+  "POST design-drafts-checks-confirm": { body: { keys: "all" } },
   "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
   "PUT design-draft-samples": { body: { documentIds: [SOME_ID] } },
   "POST stories-pdf": { body: { acknowledgeUngoverned: true } },

@@ -24,6 +24,7 @@ import {
   publicStarterCheck,
 } from "./starter-content-services.mjs";
 import { createDesignDefaultServices } from "./design-default-services.mjs";
+import { createFolderDesignSystemServices } from "./folder-design-system-services.mjs";
 import { createSignInSettingsServices } from "./sign-in-settings.mjs";
 import { createProvisioningTokenServices } from "./provisioning-tokens.mjs";
 import { createContentQueryServices } from "./content-query-services.mjs";
@@ -521,8 +522,25 @@ export function domainWriteAdapter({
   folderServices,
   contentServices,
   readFolder,
+  folderDesignSystems = null,
 }) {
+  // DG-611: a folder's design system; unavailable where the composition gives none.
+  const designSystems = () => {
+    if (!folderDesignSystems) throw new StoreError("unavailable");
+    return folderDesignSystems;
+  };
   return Object.freeze({
+    // DG-611-c (F-a2): `include` (["counts"]) adds the folder's counts.
+    getFolderDesignSystem: async ({ actor, folderId, include }) =>
+      designSystems().get({
+        actor,
+        folderId,
+        ...(include === undefined ? {} : { include }),
+      }),
+    setFolderDesignSystem: async ({ actor, folderId, input, requestId }) =>
+      designSystems().set({ actor, folderId, input, requestId }),
+    clearFolderDesignSystem: async ({ actor, folderId, requestId }) =>
+      designSystems().clear({ actor, folderId, requestId }),
     // DG-504: with an optional key, a repeat replays the first folder, read
     // again as the caller (`readFolder`, GET /api/v1/folders/{folderId}).
     createFolder: async ({ actor, input, requestId, idempotencyKey }) => {
@@ -1499,6 +1517,8 @@ function composeWith({
           typeof dependencies.catalog?.readEntries === "function"
             ? dependencies.catalog.readEntries({ actor, scope: "mine" })
             : null,
+        // DG-609 D5: a PDF design system import reads its file through the convert service.
+        convertService: dependencies.convertService,
         // DG-584: a table copy's rows, in the copy's own transaction.
         copyTableRows: (args) =>
           copyTableRows({
@@ -1565,6 +1585,11 @@ function composeWith({
       dependencies.writes = domainWriteAdapter({
         folderServices,
         contentServices,
+        // DG-611: a folder names a design system for everything below it.
+        folderDesignSystems: (
+          seams.createFolderDesignSystemServices ??
+          createFolderDesignSystemServices
+        )(serviceConfig),
         readFolder: ({ actor, folderId }) =>
           readServices.folder({ actor, folderId }),
       });
@@ -1835,6 +1860,14 @@ function composeWith({
             ? {
                 draftPreview: (args) =>
                   dependencies.presentationContracts.draftPreview(args),
+              }
+            : {}),
+          // DG-608 (C7): a draft's impact counts, as its route serves them.
+          ...(typeof dependencies.presentationContracts.draftImpact ===
+          "function"
+            ? {
+                draftImpact: (args) =>
+                  dependencies.presentationContracts.draftImpact(args),
               }
             : {}),
           ...(typeof dependencies.presentationContracts.setDesignSamples ===

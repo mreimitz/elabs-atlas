@@ -18,10 +18,11 @@ import {
 import {
   BASE_THEME,
   mergeThemeLayers,
+  ownChoice,
   SCHEMES,
   SHIPPED_BASE,
 } from "../../src/spec/theme-resolution.mjs";
-import { contentSubjects } from "./design-impact.mjs";
+import { contentSubjects, indexSubject } from "./design-impact.mjs";
 import { coloursPart, typePart } from "./design-system-colours-type.mjs";
 import {
   artworkPart,
@@ -48,11 +49,16 @@ import {
 import {
   followerIndex,
   loadDesignEntries,
+  MAX_DESIGN_PUBLICATIONS,
+  RESOLVER_KIND,
   resolveSubject,
 } from "./design-resolution.mjs";
+import { loadPackageEntries } from "./design-packages.mjs";
 
 /** The built-in system's ID. */
 export const BASE_SYSTEM = "base";
+/** The built-in system's label. */
+const BASE_LABEL = "Base";
 /** The most systems a list answers (the Design area's package bound, plus base). */
 export const MAX_SYSTEMS = 100;
 /** The most content documents one request authorizes to count usage. */
@@ -237,7 +243,11 @@ export function healthItems({
   return items;
 }
 
-/** `[{ version, kind }]` counted uses as `{ total, byVersion, byKind }`, newest version first. */
+/**
+ * `[{ version, kind, chosen? }]` counted uses as `{ total, chosen, byVersion, byKind }`, newest
+ * version first. DG-611-c: `chosen` counts the uses whose asset names its own design (it does not
+ * follow a folder or the workspace default), under the same readability rule as `total`.
+ */
 export function usageSummary(uses, currentVersion) {
   const versions = new Map();
   const kinds = new Map();
@@ -249,6 +259,7 @@ export function usageSummary(uses, currentVersion) {
     versions.set(currentVersion, 0);
   return {
     total: uses.length,
+    chosen: uses.filter((use) => use.chosen === true).length,
     byVersion: [...versions]
       .map(([version, count]) => ({
         version,
@@ -337,7 +348,7 @@ export function systemSummary(system, effective, usage) {
     isDefault: system.isDefault,
     owners: system.owners ?? [],
     lastPublished: system.lastPublished ?? null,
-    usage: { total: usage.total },
+    usage: { total: usage.total, chosen: usage.chosen ?? 0 },
     board: boardOf(effective),
   };
 }
@@ -409,6 +420,7 @@ export function systemDetail(
     health: healthItems({ contrast, type, logos, usage, builtIn }),
     usage: {
       total: usage.total,
+      chosen: usage.chosen ?? 0,
       byVersion: usage.byVersion,
       byKind: usage.byKind,
     },
@@ -459,7 +471,7 @@ function baseSystem(isDefault) {
   return {
     id: BASE_SYSTEM,
     name: BASE_THEME,
-    label: "Base",
+    label: BASE_LABEL,
     description: null,
     version: null,
     publicationId: null,
@@ -475,6 +487,31 @@ function baseSystem(isDefault) {
 }
 
 /**
+ * DG-603 reviewer carry-over 6: the first `max` entries of `entries` (in their order) whose
+ * publication `mayRead(publicationId)` allows. Readability is decided before the cap, so
+ * packages the reader may not read never take a place of the ones they may.
+ */
+export async function firstReadable(entries, mayRead, max) {
+  const out = [];
+  for (const entry of entries) {
+    if (out.length >= max) break;
+    if (await mayRead(entry.publicationId)) out.push(entry);
+  }
+  return out;
+}
+
+/**
+ * DG-603 reviewer carry-over 3: the members of a package the reader may read on their own
+ * (`mayRead(publicationId)`); a member they may not read is not listed (its name, label and
+ * IDs stay hidden), though the package's resolved values still draw on it.
+ */
+export async function readableMembers(members, mayRead) {
+  const out = [];
+  for (const m of members) if (await mayRead(m.publicationId)) out.push(m);
+  return out;
+}
+
+/**
  * The systems `actor` may read, with their effective themes and usage, in one read transaction:
  * `[{ system, effective, usage }]`, ordered official first, the default first, then by label.
  * `only` (a package document ID or `base`) narrows the answer to that system; an unknown or
@@ -485,7 +522,17 @@ function baseSystem(isDefault) {
  * of the documents about to be decided in one set, so each decision after it answers from memory
  * (it decides nothing itself).
  */
-export async function loadDesignSystems(
+export async function loadDesignSystems(tx, options) {
+  return (await loadDesignHome(tx, options)).systems;
+}
+
+/**
+ * DG-611-c (milestone 5): `loadDesignSystems` with the Design home's workspace health:
+ * `{ systems, health }`. `health` is null unless the whole list is read (`only` null) and
+ * `readsFolder(folderId)` → boolean (`folder.read`) is given; then it is
+ * `[trashedChoiceHealth(...)]`, counted over the same content the usage read loaded.
+ */
+export async function loadDesignHome(
   tx,
   {
     tenantId,
@@ -495,15 +542,32 @@ export async function loadDesignSystems(
     place,
     readsContent,
     prepare = async () => {},
+    readsFolder = null,
   },
 ) {
   const designs = await loadDesignEntries(tx, tenantId);
   const candidates = designs.packages
     .filter((entry) => entry.current)
     .filter((entry) => only === null || entry.documentId === only)
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .slice(0, MAX_SYSTEMS);
-  const visible = await visibleSystems(candidates, { mayRead, prepare });
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const visible = await visibleSystems(candidates, {
+    mayRead,
+    prepare,
+    max: MAX_SYSTEMS,
+  });
+  // `listed` (the readable members) is what names, lists or draws members. Two reads below use
+  // every member instead, on purpose. `themeOf` gives the theme the system's resolved values
+  // come from (`effectiveOf`, the follower index): a member hidden from the reader is not
+  // listed, but the package's resolved values still draw on it (`readableMembers`, DG-603
+  // carry-over 3), and the theme is never named here. `isDefault` answers only a boolean
+  // against `defaultThemeId`, which is null unless the reader may read the default theme's
+  // publication (`readableDefaults` in read-services.mjs), so it is true only for a theme the
+  // reader already reads. The description is authored text, not a resolved value: it falls back
+  // to the theme's own description (`systemDescription`) only for a reader who may read the
+  // theme, so when `listed` holds the theme member (lead decision 2026-12-20).
+  const listed = new Map();
+  for (const entry of visible)
+    listed.set(entry, await readableMembers(entry.members, mayRead));
   if (only !== null && only !== BASE_SYSTEM && !visible.length)
     throw new StoreError("not-found");
   const themeOf = (entry) => {
@@ -521,7 +585,9 @@ export async function loadDesignSystems(
     readable: async ({ publicationId }) => mayRead(publicationId),
     subjects: [
       ...themes.map((t) => ({ kind: "theme", data: t.manifest })),
-      ...content.subjects.map((s) => ({ kind: s.kind, data: s.data })),
+      // DG-611: with each subject's nearest folder system, so the index holds the folder
+      // packages `countUses` resolves that content against (`indexSubject`, as design-impact).
+      ...content.subjects.map(indexSubject),
     ],
   });
   const effectiveOf = async (entry) => {
@@ -553,7 +619,8 @@ export async function loadDesignSystems(
   const out = [];
   for (const entry of visible) {
     const theme = entry.members.find((m) => m.kind === "theme");
-    const storyDesigns = entry.members
+    const storyDesigns = listed
+      .get(entry)
       .filter((m) => m.kind === "story-template")
       .map((m) =>
         designs.entries.find((e) => e.publicationId === m.publicationId),
@@ -563,12 +630,17 @@ export async function loadDesignSystems(
       id: entry.documentId,
       name: entry.name,
       label: entry.manifest.label ?? humanName(entry.name),
-      description: systemDescription(entry.manifest, themeOf(entry)?.manifest),
+      description: systemDescription(
+        entry.manifest,
+        theme && listed.get(entry).includes(theme)
+          ? themeOf(entry)?.manifest
+          : undefined,
+      ),
       version: entry.version,
       publicationId: entry.publicationId,
       ...placed,
       isDefault: !!theme && theme.documentId === defaultThemeId,
-      members: membersInOrder(entry.members).map((m) => ({
+      members: membersInOrder(listed.get(entry)).map((m) => ({
         kind: m.kind,
         documentId: m.documentId,
         name: m.name,
@@ -606,10 +678,11 @@ export async function loadDesignSystems(
               effective,
               placed: uses.piecesOf(entry.documentId),
               complete: uses.complete,
-              designs: documentDesignsOf(entry, designs),
+              designs: documentDesignsOf(listed.get(entry), designs),
             }),
-            // DG-606: the members' stored manifests, for the Slides and Documents parts.
-            manifests: memberManifests(entry, designs),
+            // DG-606: the members' stored manifests, for the Slides and Documents parts; DG-611
+            // review (DG-603 carry-over 3): only the members the reader may read.
+            manifests: memberManifests(listed.get(entry), designs),
             // DG-623: the uses of each story design's layouts and each document design.
             designUses: uses.designsOf(entry),
           }),
@@ -637,33 +710,243 @@ export async function loadDesignSystems(
         : {}),
     });
   }
-  return out.sort(
+  const systems = out.sort(
     (a, b) =>
       Number(b.system.official) - Number(a.system.official) ||
       Number(b.system.isDefault) - Number(a.system.isDefault) ||
       a.system.label.localeCompare(b.system.label),
   );
+  const health =
+    only === null && typeof readsFolder === "function"
+      ? [
+          trashedChoiceHealth(
+            await trashedChoices(tx, {
+              designs,
+              content,
+              readsContent,
+              readsFolder,
+            }),
+          ),
+        ]
+      : null;
+  return { systems, health };
+}
+
+/** DG-611-c (milestone 5): the Design home's health item for choices of a trashed system. */
+export const TRASHED_CHOICE_HEALTH = "trashed-choice";
+/** DG-611-c: the most trashed design-system members one Design home read takes. */
+const MAX_TRASHED_MEMBERS = 2000;
+
+/**
+ * DG-611-c (milestone 5): of content `subjects` (`contentSubjects`), the ones whose own choice
+ * (`ownChoice`: the front-matter key of their kind) names a design that a trashed design
+ * system holds (`trashed`, `[{ kind, name }]`, the members of each trashed package's current
+ * publication) and no live one does (`live`, the members of every live package's current
+ * publication): such content chose a design system that is now in the Trash. Content that
+ * follows a folder or the default is never one of them (a folder's setting counts separately).
+ * Pure.
+ */
+export function trashedChoosers(subjects, { trashed, live }) {
+  const key = (kind, name) => `${kind}\u0000${name}`;
+  const gone = new Set(trashed.map((m) => key(m.kind, m.name)));
+  for (const m of live) gone.delete(key(m.kind, m.name));
+  if (!gone.size) return [];
+  return subjects.filter((subject) => {
+    const choice = ownChoice(RESOLVER_KIND[subject.kind], subject.data);
+    return choice !== null && gone.has(key(choice.kind, choice.name));
+  });
+}
+
+/** Official first, then the default, then by label: the order every systems list answers in. */
+const systemOrder = (a, b) =>
+  Number(b.official) - Number(a.official) ||
+  Number(b.isDefault) - Number(a.isDefault) ||
+  a.label.localeCompare(b.label);
+
+/**
+ * DG-619: the names of the systems `actor` may read (`DesignSystemNames`), for a list that shows
+ * nothing else (the sidebar's Design branch): `[{ id, name, label, official, isDefault }]` in
+ * `loadDesignSystems`' order, base included. It reads the package publications and decides each
+ * one's current publication, nothing more: no design index, no content, no usage count and no
+ * theme resolution, which `loadDesignSystems` does for every readable document. Callbacks as
+ * `loadDesignSystems` takes them, without `readsContent`.
+ */
+export async function loadDesignSystemNames(
+  tx,
+  { mayRead, defaultThemeId, place, prepare = async () => {} },
+) {
+  const candidates = (await loadPackageEntries(tx, MAX_DESIGN_PUBLICATIONS))
+    .filter((entry) => entry.current)
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const visible = await visibleSystems(candidates, {
+    mayRead,
+    prepare,
+    max: MAX_SYSTEMS,
+  });
+  const out = [];
+  for (const entry of visible) {
+    const theme = entry.members.find((m) => m.kind === "theme");
+    out.push({
+      id: entry.documentId,
+      name: entry.name,
+      label: entry.manifest.label ?? humanName(entry.name),
+      official: (await place(entry)).official,
+      isDefault: !!theme && theme.documentId === defaultThemeId,
+    });
+  }
+  const base = baseSystem(defaultThemeId === null);
+  out.push({
+    id: base.id,
+    name: base.name,
+    label: base.label,
+    official: base.official,
+    isDefault: base.isDefault,
+  });
+  return out.sort(systemOrder);
 }
 
 /**
- * The `candidates` (package entries) whose current publication `mayRead` allows, in order. Their
+ * DG-611-c (milestone 5): the Design home's health item from `trashedChoices`' counts
+ * `{ folders, assets, complete }`: a warning naming how many readable folders and assets still
+ * choose a design system in the Trash, linked to the Trash (`action { kind: "open", page:
+ * "trash" }`), else an ok item. Pure.
+ */
+export function trashedChoiceHealth({ folders, assets, complete }) {
+  const count = folders + assets;
+  if (!count)
+    return {
+      id: TRASHED_CHOICE_HEALTH,
+      status: "ok",
+      text: complete
+        ? "No folder or asset chooses a design system in the Trash."
+        : "No folder or asset found so far chooses a design system in the Trash; there was more content than one read counts.",
+      action: null,
+    };
+  const many =
+    count === 1
+      ? "folder or asset still chooses"
+      : "folders or assets still choose";
+  return {
+    id: TRASHED_CHOICE_HEALTH,
+    status: "warning",
+    text: `${complete ? "" : "At least "}${count} ${many} a trashed design system.`,
+    action: { kind: "open", page: "trash" },
+  };
+}
+
+/**
+ * DG-611-c (milestone 5): what still chooses a design system in the Trash, counting only what
+ * the reader may read: `folders`, the live folders whose own setting names a trashed package
+ * and that `readsFolder` admits (`folder.read`; resolution passes over such a setting, so the
+ * folder draws with the next one up, but the choice stays and comes back with a restore), and
+ * `assets`, the content of `content` (`contentSubjects`, the usage read's) that
+ * `trashedChoosers` finds and `readsContent` admits (`followerReader`, the rule of
+ * `usage.total`). `designs` is `loadDesignEntries`' answer. At most `MAX_USAGE_CHECKS` folders
+ * and as many assets are decided; past that, past the content the usage read took, or past the
+ * read budget, `complete` is false. Two statements (the trashed settings, the trashed members).
+ */
+export async function trashedChoices(
+  tx,
+  { designs, content, readsContent, readsFolder },
+) {
+  const out = { folders: 0, assets: 0, complete: content.truncated.size === 0 };
+  const repository = tx.folderDesignSystems;
+  if (
+    typeof repository?.trashedSettings !== "function" ||
+    typeof repository?.trashedPackageMembers !== "function"
+  )
+    return out;
+  try {
+    const settings = await repository.trashedSettings({
+      limit: MAX_USAGE_CHECKS,
+    });
+    if (settings.length > MAX_USAGE_CHECKS) {
+      out.complete = false;
+      settings.length = MAX_USAGE_CHECKS;
+    }
+    for (const setting of settings)
+      if (await readsFolder(setting.folderId)) out.folders += 1;
+    const trashed = await repository.trashedPackageMembers({
+      limit: MAX_TRASHED_MEMBERS,
+    });
+    if (trashed.length > MAX_TRASHED_MEMBERS) {
+      out.complete = false;
+      trashed.length = MAX_TRASHED_MEMBERS;
+    }
+    const live = designs.packages
+      .filter((entry) => entry.current)
+      .flatMap((entry) => entry.members);
+    let checks = 0;
+    for (const subject of trashedChoosers(content.subjects, {
+      trashed,
+      live,
+    })) {
+      if (checks >= MAX_USAGE_CHECKS) {
+        out.complete = false;
+        break;
+      }
+      checks += 1;
+      if (await readsContent(subject)) out.assets += 1;
+    }
+  } catch (error) {
+    if (!overBudget(error)) throw error;
+    out.complete = false;
+  }
+  return out;
+}
+
+/**
+ * The first `max` `candidates` (package entries) whose current publication `mayRead` allows, in
+ * order; readability is decided before the cap (`firstReadable`). Their
  * records are first read in one set (`prepare`); a set read past the read budget only leaves
  * each decision to read its own, as before (the budget is counted by the server, never by a
  * failed statement, so the transaction goes on). Any other failure is thrown: a failed
  * statement has aborted the transaction, and every decision after it would fail on that instead.
  */
-export async function visibleSystems(candidates, { mayRead, prepare }) {
+export async function visibleSystems(
+  candidates,
+  { mayRead, prepare, max = Infinity },
+) {
   if (candidates.length)
     try {
       await prepare(candidates.map((entry) => entry.documentId));
     } catch (error) {
       if (!overBudget(error)) throw error;
     }
-  const visible = [];
-  for (const entry of candidates)
-    if (await mayRead(entry.publicationId)) visible.push(entry);
-  return visible;
+  return firstReadable(candidates, mayRead, max);
 }
+
+/**
+ * The design system a resolution (`resolveSubject`) draws with, over `designs`
+ * (`loadDesignEntries`): `(resolution) => { id, version, entry } | null`, `entry` the package
+ * entry (null for base). The package version its design resolved through, else the package
+ * version that froze its theme, else base when it resolved to the shipped base theme. One rule
+ * for `countUses` and the document list's design (DG-611-c, listing-designs.mjs).
+ */
+export function resolvedSystem(designs) {
+  const byPublication = new Map(
+    designs.packages.map((entry) => [entry.publicationId, entry]),
+  );
+  const freezing = new Map();
+  for (const entry of designs.packages)
+    for (const m of entry.members)
+      if (m.kind === "theme" && !freezing.has(m.publicationId))
+        freezing.set(m.publicationId, entry);
+  return (resolution) => {
+    const entry =
+      byPublication.get(resolution?.package?.publicationId) ??
+      freezing.get(resolution?.theme?.publicationId);
+    if (entry) return { id: entry.documentId, version: entry.version, entry };
+    return resolution?.theme?.name === BASE_THEME &&
+      !resolution?.theme?.publicationId
+      ? { id: BASE_SYSTEM, version: SHIPPED_BASE.version, entry: null }
+      : null;
+  };
+}
+
+/** A package entry's label: its manifest's authored label, else its humanized name. */
+export const systemLabel = (entry) =>
+  entry ? (entry.manifest?.label ?? humanName(entry.name)) : BASE_LABEL;
 
 /**
  * The readable content drawn with each wanted system: a subject counts for the package version
@@ -690,14 +973,7 @@ export async function countUses({
   prepare = async () => {},
   resolve = resolveSubject,
 }) {
-  const byPublication = new Map(
-    designs.packages.map((entry) => [entry.publicationId, entry]),
-  );
-  const freezing = new Map();
-  for (const entry of designs.packages)
-    for (const m of entry.members)
-      if (m.kind === "theme" && !freezing.has(m.publicationId))
-        freezing.set(m.publicationId, entry);
+  const systemOf = resolvedSystem(designs);
   const found = new Map();
   // DG-605: per system, slug -> the readable documents placing it (`artRefs`).
   const placed = new Map();
@@ -715,22 +991,20 @@ export async function countUses({
         view: "live",
       });
       if (!resolution) continue;
-      const entry =
-        byPublication.get(resolution.package?.publicationId) ??
-        freezing.get(resolution.theme?.publicationId);
-      const use = entry
-        ? { id: entry.documentId, version: entry.version }
-        : resolution.theme?.name === BASE_THEME &&
-            !resolution.theme?.publicationId
-          ? { id: BASE_SYSTEM, version: SHIPPED_BASE.version }
-          : null;
+      const use = systemOf(resolution);
       if (!use || !wanted.has(use.id)) continue;
       if (checks.length >= MAX_USAGE_CHECKS) {
         complete = false;
         break;
       }
       // DG-623: the design it resolved to decides the layout or document design it counts for.
-      checks.push({ subject, use, design: resolution.design });
+      // DG-611-c: the asset names its own design (the resolver's `own` step).
+      checks.push({
+        subject,
+        use,
+        design: resolution.design,
+        chosen: resolution.source?.step === "own",
+      });
     }
     // A set read past the budget leaves each decision to read its own, as before.
     if (checks.length)
@@ -739,12 +1013,13 @@ export async function countUses({
       } catch (error) {
         if (!overBudget(error)) throw error;
       }
-    for (const { subject, use, design } of checks) {
+    for (const { subject, use, design, chosen } of checks) {
       if (!(await readsContent(subject))) continue;
       const list = found.get(use.id) ?? [];
       list.push({
         version: use.version,
         kind: USAGE_KIND[subject.group] ?? subject.kind,
+        chosen,
       });
       found.set(use.id, list);
       if (subject.kind === "doc" && Array.isArray(subject.artRefs)) {
@@ -822,10 +1097,13 @@ export async function countUses({
   };
 }
 
-/** DG-606: a package `entry`'s story and document designs' stored manifests, by document ID. */
-function memberManifests(entry, designs) {
+/**
+ * DG-606: the stored manifests of a package's story and document designs `members` (the ones
+ * the reader may read, `readableMembers`), by document ID.
+ */
+function memberManifests(members, designs) {
   const out = new Map();
-  for (const m of entry.members) {
+  for (const m of members) {
     if (m.kind !== "story-template" && m.kind !== "document-design") continue;
     const manifest = designs.entries.find(
       (e) => e.publicationId === m.publicationId,
@@ -836,9 +1114,12 @@ function memberManifests(entry, designs) {
   return out;
 }
 
-/** The document designs of a package `entry`, as `{ documentId, label, manifest }`. */
-function documentDesignsOf(entry, designs) {
-  return entry.members
+/**
+ * The document designs among a package's `members` (the ones the reader may read,
+ * `readableMembers`), as `{ documentId, label, manifest }`.
+ */
+function documentDesignsOf(members, designs) {
+  return members
     .filter((m) => m.kind === "document-design")
     .map((m) => {
       const design = designs.entries.find(

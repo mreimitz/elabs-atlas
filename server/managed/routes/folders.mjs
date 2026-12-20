@@ -3,6 +3,7 @@ import { TransportError } from "./transport.mjs";
 import { CursorError } from "../cursors.mjs";
 import { PRINCIPAL_SEARCH, principalQuery } from "../principal-search.mjs";
 import { folderBlockedMessage } from "../folder-trash.mjs";
+import { FOLDER_DESIGN_INCLUDES } from "../folder-design-system-services.mjs";
 import {
   conflict,
   idempotencyError,
@@ -410,6 +411,65 @@ const renameFolder = protectedWrite(
   },
 );
 
+/**
+ * DG-611-c (F-a2): `?include=counts`, the one extra a folder design-system read takes (at most
+ * once); anything else is 400.
+ */
+const folderDesignInclude = (value) => {
+  const list = value.split(",");
+  if (list.length !== 1 || !FOLDER_DESIGN_INCLUDES.includes(list[0]))
+    throw invalid();
+  return list;
+};
+
+/**
+ * DG-611: GET /api/v1/folders/{folderId}/design-system, a folder's own design-system
+ * setting and the nearest one above it, for a reader of the folder (else 404). DG-611-c
+ * (F-a2): its counts only with `?include=counts`.
+ */
+const getFolderDesignSystem = protectedRead(
+  { services: ["writes"], query: { include: folderDesignInclude } },
+  async ({ actor, params, query, writes }) => ({
+    body: await writes.getFolderDesignSystem({
+      actor,
+      folderId: params.folderId,
+      ...(query.include === undefined ? {} : { include: query.include }),
+    }),
+  }),
+);
+
+/**
+ * DG-611: PUT /api/v1/folders/{folderId}/design-system `{ packageId }`: a current owner of
+ * the folder (else 404) names a design system they may read (else 400 `invalid-request`, the
+ * same for an unknown one). Audited as `folder.design-system.set`.
+ */
+const setFolderDesignSystem = protectedWrite(
+  {},
+  async ({ actor, params, body, requestId, writes }) => ({
+    body: await writes.setFolderDesignSystem({
+      actor,
+      folderId: params.folderId,
+      input: body,
+      requestId,
+    }),
+  }),
+);
+
+/**
+ * DG-611: DELETE /api/v1/folders/{folderId}/design-system: the same owner rule; the folder
+ * then follows the nearest setting above it. Audited as `folder.design-system.clear`.
+ */
+const clearFolderDesignSystem = protectedDelete(
+  { ifMatch: "forbidden" },
+  async ({ actor, params, requestId, writes }) => ({
+    body: await writes.clearFolderDesignSystem({
+      actor,
+      folderId: params.folderId,
+      requestId,
+    }),
+  }),
+);
+
 /** Folder reads (DG-73 step 1) and the first folder commands (DG-57 step 2). */
 export const folderRoutes = defineRoutes([
   {
@@ -443,6 +503,25 @@ export const folderRoutes = defineRoutes([
     path: "/api/v1/folders",
     maxBodyBytes: FOLDER_BODY_BYTES,
     handler: createFolder,
+  },
+  {
+    name: "folder-design-system-get",
+    method: "GET",
+    path: "/api/v1/folders/{folderId}/design-system",
+    handler: getFolderDesignSystem,
+  },
+  {
+    name: "folder-design-system-set",
+    method: "PUT",
+    path: "/api/v1/folders/{folderId}/design-system",
+    maxBodyBytes: FOLDER_BODY_BYTES,
+    handler: setFolderDesignSystem,
+  },
+  {
+    name: "folder-design-system-clear",
+    method: "DELETE",
+    path: "/api/v1/folders/{folderId}/design-system",
+    handler: clearFolderDesignSystem,
   },
   {
     name: "folder-principals-search",

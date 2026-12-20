@@ -47,6 +47,7 @@ import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
 import { designSrc } from "../../server/managed/design-files.mjs";
 import { documentsPart } from "../../server/managed/design-system-documents-diagrams.mjs";
+import { MAX_LABEL as MAX_SLIDES_LABEL } from "../../server/managed/design-system-slides.mjs";
 import { measureContrast } from "../../src/spec/colour-contrast.mjs";
 import { buildPreview } from "../../server/managed/story-preview.mjs";
 import { presentationStylesheet } from "../../server/managed/story-render.mjs";
@@ -327,6 +328,10 @@ async function serve(page, { role, scenario = "filled" }) {
     failing: scenario === "error",
     puts: [],
     unexpected: [],
+    // DG-619: the full systems list (it counts every system's usage on the server) and the
+    // names-only list the sidebar reads, each read counted.
+    listReads: 0,
+    nameReads: 0,
     release: null,
   };
   const held = new Promise((resolve) => (state.release = resolve));
@@ -367,7 +372,14 @@ async function serve(page, { role, scenario = "filled" }) {
         "/src/design/design-system-fixtures.ts",
       );
       const id = decodeURIComponent(path.split("/")[4] ?? "");
-      if (!id) return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      if (!id && url.searchParams.get("view") === "names") {
+        state.nameReads += 1;
+        return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEM_NAMES);
+      }
+      if (!id) {
+        state.listReads += 1;
+        return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      }
       const shared = fixtures.fixtureDesignSystem(id);
       const found = shared ? structuredClone(shared) : null;
       if (found && id === SYSTEM_ID) {
@@ -390,7 +402,9 @@ async function serve(page, { role, scenario = "filled" }) {
             ...design,
             documentId: story.id,
             name: story.name,
-            label: story.title,
+            // The server clips a part's label to 80 characters (design-system-slides.mjs), and
+            // the client refuses a longer one: the long-name scenario's title is clipped here too.
+            label: [...story.title].slice(0, MAX_SLIDES_LABEL).join(""),
           })),
         };
         // The Whitepaper part is read from the stored design by the server's own reader, so its
@@ -742,8 +756,19 @@ async function chooseAction(page, selector) {
 // found nothing, so a count read 0 and a wait never ended.
 const AREA_CONTENT = '[data-design-area] > div > div[tabindex="-1"]';
 
-const createActions = (page) =>
-  withMore(
+// The page's own bar, where its create actions sit when the harness draws the area without the
+// shell (every `createActions` caller does; with the shell they move to its toolbar).
+const AREA_BAR = `${AREA_CONTENT} [data-design-bar]`;
+
+// DG-619: the bar is found before anything is counted, so a count of 0 means a bar without
+// create actions, never a locator that matches nothing (as `main` did).
+const createActions = async (page) => {
+  assert.equal(
+    await page.locator(AREA_BAR).count(),
+    1,
+    "the page's design bar is drawn in the area's content column",
+  );
+  return withMore(
     page,
     async (p) =>
       (await p
@@ -751,6 +776,7 @@ const createActions = (page) =>
         .getByRole("button", { name: CREATE })
         .count()) + (await p.getByRole("menuitem", { name: CREATE }).count()),
   );
+};
 
 const SECTIONS = ["themes", "artwork", "stories", "documents"];
 const ENTRIES = [
@@ -1054,6 +1080,38 @@ try {
     assert.deepEqual(errors, []);
     await close();
   });
+
+  // DG-619: the full systems list counts every system's usage over all readable content on the
+  // server. Only Design home (its cards) needs it; a system page reads its own system, and the
+  // sidebar's Design branch shows only names, so it reads the names-only list.
+  await check(
+    "a system page sends no full list read, and the sidebar reads the names only",
+    async () => {
+      const { page, errors, api, close } = await open({
+        role: "admin",
+        shell: true,
+        hash: listHash("themes"),
+      });
+      await page.locator("[data-design-system-entry]").first().waitFor();
+      assert.ok(api.state.nameReads >= 1, "the sidebar read the names");
+      assert.equal(api.state.listReads, 0, `${listHash("themes")}: list read`);
+      for (const hash of [
+        listHash("documents"),
+        sectionHash("artwork"),
+        entryHash("themes", "corporate"),
+      ]) {
+        await go(page, hash);
+        assert.equal(api.state.listReads, 0, `${hash}: list read`);
+      }
+      // Design home draws a card per system from the full list: one read.
+      await go(page, "#m/design");
+      await page.locator("[data-design-system]").first().waitFor();
+      assert.equal(api.state.listReads, 1, "Design home: list reads");
+      assert.deepEqual(api.state.unexpected, []);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
 
   await check(
     "a reader opens every section and entry with no edit control and no restricted notice",
@@ -2358,8 +2416,8 @@ try {
         await page.locator("[data-design-system-entry]").first().waitFor();
         await shot(page, `global-long-name-${viewport.width}`);
         if (viewport.width > 768) {
-          // DG-603: Design home's action (New design system) and a system's Colours list (New
-          // theme, New draft) are both in the global toolbar.
+          // DG-603: Design home's action (New design system) and a system's Colours list (DG-608:
+          // New design system alone) are both in the global toolbar.
           await go(page, "#m/design");
           await toolbar.locator("[data-create-theme]").waitFor();
           assert.equal(
@@ -2367,8 +2425,8 @@ try {
             1,
             "home's action uses the global toolbar",
           );
-          // DG-604: the Colours page's New theme and New draft sit in its More menu, whose
-          // trigger is in the global toolbar.
+          // DG-604, DG-608: the Colours page's New design system sits in its More menu, whose
+          // trigger is in the global toolbar; the Colours list offers no New draft (DG-608).
           await go(page, listHash("themes"));
           await toolbar.locator("[data-colours-more]").waitFor();
           assert.equal(
@@ -2376,10 +2434,19 @@ try {
             1,
             "section actions use the global toolbar",
           );
+          assert.equal(
+            await toolbar.locator("[data-create-draft]").count(),
+            0,
+            "the Colours list offers no New draft (DG-608)",
+          );
           assert.equal(await openMore(page), true, "the More menu opens");
           const menu = page.getByRole("menu");
           assert.equal(await menu.locator("[data-create-theme]").count(), 1);
-          assert.equal(await menu.locator("[data-create-draft]").count(), 1);
+          assert.equal(
+            await menu.locator("[data-create-draft]").count(),
+            0,
+            "the Colours More menu offers no New draft (DG-608)",
+          );
           await closeMore(page);
           assert.equal(
             await page
@@ -2937,9 +3004,12 @@ try {
       for (const theme of ["light", "dark"]) {
         for (const viewport of [DESKTOP, PHONE]) {
           const phone = viewport.width < 768;
+          // DG-619: the skeleton draws as many tabs as land. The corporate story design is the
+          // organization's default, so it lands with five: Layouts, Presentation, Atlas waiting
+          // screen, Preview, Versions.
           for (const [section, labels] of [
             ["themes", 5],
-            ["stories", 3],
+            ["stories", 5],
           ]) {
             const held = await open({
               scenario: "hold",
@@ -3012,6 +3082,11 @@ try {
             held.api.state.release();
             await ready(held.page);
             await held.page.locator(LANDINGS[section].editor).waitFor();
+            assert.equal(
+              await held.page.locator("[role=tablist] [role=tab]").count(),
+              labels,
+              `${where}: the tabs that land`,
+            );
             assert.deepEqual(
               before.rule,
               await ruleOf(held.page.locator("[role=tablist]")),
@@ -3516,6 +3591,9 @@ try {
       const held = await open({ scenario: "hold", wait: false });
       const main = held.page.locator(AREA_CONTENT);
       await held.page.locator("[data-design-hosted]").waitFor();
+      // DG-619: the column is found before it is measured, so the shapes come from it.
+      await main.waitFor({ state: "attached" });
+      assert.equal(await main.count(), 1, "the area's content column");
       const shape = () =>
         main.evaluate((node) => {
           const grids = [...node.querySelectorAll(".grid")];

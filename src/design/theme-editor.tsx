@@ -47,6 +47,7 @@ import {
   StatePanel,
   Switch,
   Tabs,
+  TabsContent,
   TabsList,
   TabsTrigger,
   ToggleGroup,
@@ -131,6 +132,15 @@ import {
 } from "./design-shared";
 import { themesWithDraft, type DesignDraftSource } from "./design-draft";
 import {
+  colourChanges,
+  matchesQuery,
+  pickerSuggestions,
+  roleWords,
+  wasText,
+  type ColourChange,
+  type PreviewScheme,
+} from "./theme-editor-view";
+import {
   SHIPPED_FONTS,
   editThemeFont,
   editThemeLogo,
@@ -141,6 +151,8 @@ import {
 } from "./theme-edit.mjs";
 import { sourcePlace } from "./story-design-text.mjs";
 import { ThemeDraftArtwork } from "./artwork-editor";
+import { RowCheck, useRowChecks } from "./row-checks";
+import { colourMark, fontMark, logoMark } from "./row-checks-model";
 import type { SpliceReason, SpliceResult } from "../spec/design-splice.mjs";
 import { editorModeActions } from "../document-editor/editor-mode-store";
 import { ThemePreview, applyThemeVariables } from "./theme-preview";
@@ -190,6 +202,21 @@ const THEME_NOTICE =
 
 const PREVIEW_CAPTION = "Every content type, drawn from this theme only";
 
+/**
+ * DG-608 (C3): a draft's page shows the design system's own tabs (RS-50): every colour in one
+ * list under its group's heading, the fonts and logos, the artwork, and where the layouts live.
+ * The Design area keeps the role groups as tabs.
+ */
+const DRAFT_TABS = [
+  { id: "colours", label: "Colours" },
+  { id: "type", label: "Type" },
+  { id: "artwork", label: "Artwork" },
+  { id: "layouts", label: "Layouts" },
+] as const;
+type DraftTab = (typeof DRAFT_TABS)[number]["id"];
+const SEARCH_LABEL = "Find a colour, font or part";
+const NO_CHANGES: ReadonlyMap<string, ColourChange> = new Map();
+
 /** A role row's grid: name and status, then hint and chip; on a phone the chip sits under the hint. */
 const ROLE_ROW_GRID =
   "grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(1.5rem,auto)_minmax(1.375rem,auto)] items-center gap-x-3 gap-y-0.5 px-2 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_fit-content(45%)]";
@@ -238,9 +265,17 @@ export function ThemeEditorSkeleton({
               <Skeleton className="col-start-1 row-span-2 row-start-1 h-5 w-10.5 self-center" />
               <Skeleton className="col-start-2 row-start-1 h-4 w-24 max-w-full" />
               <Skeleton className="col-start-2 row-start-2 h-3 w-40 max-w-full" />
-              {role.readOn ? (
-                <Skeleton className="col-start-2 row-start-3 mt-1 h-5.5 w-24 justify-self-start sm:col-start-3 sm:row-start-2 sm:mt-0 sm:justify-self-end" />
-              ) : null}
+              {/* On a phone every row lands with a third line, its status (and a role read on
+                  a surface, its chip): drawn for every row (DG-619). From sm the status stands
+                  beside the name and only a chip takes the line under it. */}
+              <Skeleton
+                className={cn(
+                  "col-start-2 row-start-3 mt-1 h-5.5 w-24 justify-self-start",
+                  role.readOn
+                    ? "sm:col-start-3 sm:row-start-2 sm:mt-0 sm:justify-self-end"
+                    : "sm:hidden",
+                )}
+              />
             </div>
           </li>
         ))}
@@ -363,7 +398,7 @@ export function ThemeEditor({
   name: string;
   draft?: DesignDraftSource;
 }) {
-  const { state, canEdit: viewCanEdit, phone } = useDesignView();
+  const { state, canEdit: viewCanEdit, phone, navigate } = useDesignView();
   // DG-325: the screen's data (hosted or the prototype's fixtures).
   const {
     themes: published,
@@ -421,6 +456,13 @@ export function ThemeEditor({
     firstChanged?.id ?? null,
   );
   const [scheme, setScheme] = useState<Scheme>("light");
+  // DG-608 (C6): on a draft's page the preview may show both schemes side by side; the scheme
+  // being edited (contrast, the stand-in) stays the last one chosen.
+  const [shownScheme, setShownScheme] = useState<PreviewScheme>("light");
+  // DG-608 (C3): the draft page's search, tab and "Only changed" switch.
+  const [query, setQuery] = useState("");
+  const [draftTab, setDraftTab] = useState<DraftTab>("colours");
+  const [onlyChanged, setOnlyChanged] = useState(false);
   const [proposeOpen, setProposeOpen] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -517,6 +559,14 @@ export function ThemeEditor({
     });
   }, [themes, name, scheme, state, phone]);
 
+  // DG-608 (C4): what the draft changed against the package's current publication.
+  const onDraftPage = Boolean(draftSource);
+  const changes = useMemo(
+    () =>
+      onDraftPage ? colourChanges(ROLES, themes, published, name) : NO_CHANGES,
+    [onDraftPage, themes, published, name],
+  );
+
   // A draft's text the Form never drew (it was opened on a text that does not parse, or names no
   // theme): say so and offer Source, never "did not load" (the store answered; the text is wrong).
   if (draftSource && !drafted)
@@ -527,7 +577,7 @@ export function ThemeEditor({
   const versions = draftVersions(baseVersion, state === "conflict");
   const proposed = shortVersion(versions.proposed);
   const theirs = versions.theirs ? shortVersion(versions.theirs) : proposed;
-  const changes = Object.keys(draft).filter((id) =>
+  const edited = Object.keys(draft).filter((id) =>
     Object.values(draft[id] ?? {}).some((value) => value !== undefined),
   );
   const parent = theme.extends ? layerLabel(theme.extends) : null;
@@ -722,7 +772,7 @@ export function ThemeEditor({
     <Badge variant="info">In review · {proposed}</Badge>
   ) : editable ? (
     <Badge variant="outline" data-draft-badge="">
-      Draft {proposed} · {changeSummary(changes.length)}
+      Draft {proposed} · {changeSummary(edited.length)}
     </Badge>
   ) : (
     <Badge variant="outline">Version {shortVersion(baseVersion)}</Badge>
@@ -743,7 +793,7 @@ export function ThemeEditor({
   const actions = editable ? (
     <>
       <UndoRedoButtons controls={history} />
-      {changes.length && !sent ? (
+      {edited.length && !sent ? (
         <>
           <Button
             variant="ghost"
@@ -793,6 +843,77 @@ export function ThemeEditor({
   const artworkNote = noteFor("artwork");
   const draftEditable = editable && Boolean(draftSource);
 
+  const typeList = (
+    <TypeList
+      themes={themes}
+      themeName={name}
+      baseline={baseline}
+      artwork={artwork}
+      editable={draftEditable}
+      note={typeNote}
+      refusal={shownRefusal}
+      onOpenSource={openSource}
+      onEdit={editType}
+      query={query}
+    />
+  );
+  const artworkList = draftSource ? (
+    <ThemeDraftArtwork
+      text={draftText ?? ""}
+      target={{
+        text: () => textRef.current,
+        apply: commitArtworkText,
+        documentId: draftSource.documentId,
+      }}
+      editable={draftEditable}
+      note={artworkNote}
+      phone={phone && !readOnly && draftSource.mayEdit}
+      label={theme.label}
+      query={query}
+      onOpenSource={
+        draftSource.reveal
+          ? () => {
+              const at = sourcePlace(textRef.current, ["artwork"]);
+              draftSource.reveal?.(at ?? { line: 1, col: 1 });
+            }
+          : undefined
+      }
+    />
+  ) : null;
+
+  const roleRow = (role: RoleDefinition) => (
+    <RoleRow
+      key={role.id}
+      role={role}
+      themes={themes}
+      themeName={name}
+      draft={draft}
+      baseline={baseline}
+      open={selected === role.id}
+      editable={editable}
+      viewNote={viewNote}
+      refusal={shownRefusal?.target === role.id ? shownRefusal : null}
+      onOpenSource={openSource}
+      onToggle={() =>
+        setSelected((current) => (current === role.id ? null : role.id))
+      }
+      onShow={(roleId) => {
+        const target = ROLES.find((entry) => entry.id === roleId);
+        if (!target) return;
+        setGroup(target.group);
+        setSelected(roleId);
+        setQuery("");
+        setOnlyChanged(false);
+        // A colour found from another tab is shown on Colours, where its row is.
+        setDraftTab("colours");
+      }}
+      onEdit={edit}
+      onFieldDone={draftSource ? textHistory.seal : history.seal}
+      onFieldCancel={draftSource ? textHistory.cancel : undefined}
+      was={draftSource ? wasText(changes.get(role.id), scheme) : null}
+    />
+  );
+
   const roleList = (
     <div className="flex min-h-0 max-w-xl flex-col">
       {/* Stays with the list as the story editor's tabs do, so a long group need not be scrolled
@@ -817,86 +938,208 @@ export function ThemeEditor({
             </TabsTrigger>
           ))}
         </TabsList>
-        {/* DG-327: the page's bar carries no editor actions, so the Form's Undo and Redo sit at
-            the end of its tab row (the story editor's too). The row draws the tabs' rule, so it
-            runs under Undo as well. */}
-        {draftEditable ? <UndoRedoButtons controls={textHistory} /> : null}
       </Tabs>
       <ul
         ref={roleListRef}
         className="mt-3 flex flex-col"
         aria-label={`${GROUPS.find((entry) => entry.id === group)?.label} roles`}
       >
-        {groupRoles.map((role) => (
-          <RoleRow
-            key={role.id}
-            role={role}
-            themes={themes}
-            themeName={name}
-            draft={draft}
-            baseline={baseline}
-            open={selected === role.id}
-            editable={editable}
-            viewNote={viewNote}
-            refusal={shownRefusal?.target === role.id ? shownRefusal : null}
-            onOpenSource={openSource}
-            onToggle={() =>
-              setSelected((current) => (current === role.id ? null : role.id))
-            }
-            onShow={(roleId) => {
-              const target = ROLES.find((entry) => entry.id === roleId);
-              if (!target) return;
-              setGroup(target.group);
-              setSelected(roleId);
-            }}
-            onEdit={edit}
-            onFieldDone={draftSource ? textHistory.seal : history.seal}
-            onFieldCancel={draftSource ? textHistory.cancel : undefined}
-          />
-        ))}
+        {groupRoles.map(roleRow)}
       </ul>
       {group === "brand" ? (
         <section className="mt-6" data-type-section="">
           <h3 className="border-b border-rule pb-2 text-subtitle font-semibold text-foreground">
             {TYPE_SECTION}
           </h3>
-          <TypeList
-            themes={themes}
-            themeName={name}
-            baseline={baseline}
-            artwork={artwork}
-            editable={draftEditable}
-            note={typeNote}
-            refusal={shownRefusal}
-            onOpenSource={openSource}
-            onEdit={editType}
-          />
+          {typeList}
         </section>
-      ) : null}
-      {draftSource && group === "brand" ? (
-        <ThemeDraftArtwork
-          text={draftText ?? ""}
-          target={{
-            text: () => textRef.current,
-            apply: commitArtworkText,
-            documentId: draftSource.documentId,
-          }}
-          editable={draftEditable}
-          note={artworkNote}
-          phone={phone && !readOnly && draftSource.mayEdit}
-          label={theme.label}
-          onOpenSource={
-            draftSource.reveal
-              ? () => {
-                  const at = sourcePlace(textRef.current, ["artwork"]);
-                  draftSource.reveal?.(at ?? { line: 1, col: 1 });
-                }
-              : undefined
-          }
-        />
       ) : null}
     </div>
   );
+
+  // DG-608 (C3, C4): a draft's page. One search finds colours, fonts and logos, and artwork
+  // across the tabs; "Only changed" keeps the colours the draft changed against the publication.
+  const searching = query.trim() !== "";
+  const colourShown = (role: RoleDefinition) =>
+    (searching || !onlyChanged || changes.has(role.id)) &&
+    matchesQuery(
+      query,
+      roleWords(role, [
+        resolveRole(ROLES, themes, name, role.id, "light").value,
+        resolveRole(ROLES, themes, name, role.id, "dark").value,
+      ]),
+    );
+  const colourSections = GROUPS.flatMap((entry) => {
+    const roles = ROLES.filter(
+      (role) => role.group === entry.id && colourShown(role),
+    );
+    if (!roles.length) return [];
+    const id = `colour-group-${entry.id}`;
+    return [
+      <section
+        key={entry.id}
+        aria-labelledby={id}
+        className="mt-4 first:mt-3"
+        data-colour-group={entry.id}
+      >
+        <h3
+          id={id}
+          className="border-b border-rule pb-2 text-subtitle font-semibold text-foreground"
+        >
+          {entry.label}
+        </h3>
+        <ul className="flex flex-col" aria-label={`${entry.label} roles`}>
+          {roles.map(roleRow)}
+        </ul>
+      </section>,
+    ];
+  });
+  const quiet = (text: string, slot: string) => (
+    <p
+      className="mt-4 text-body text-muted-foreground"
+      {...{ [`data-${slot}`]: "" }}
+    >
+      {text}
+    </p>
+  );
+  const coloursPanel = (
+    <>
+      {colourSections.length
+        ? colourSections
+        : searching
+          ? null
+          : quiet(
+              "Nothing changed against the published version yet.",
+              "only-changed-empty",
+            )}
+    </>
+  );
+  const layoutsPanel = (
+    <div className="mt-4 flex flex-col items-start gap-3" data-draft-layouts="">
+      <p className="text-body text-muted-foreground">
+        Slide and page layouts belong to the story design, which takes these
+        colours, fonts and artwork.
+      </p>
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => navigate({ surface: "stories" })}
+      >
+        Open story designs
+      </Button>
+    </div>
+  );
+  const draftBody = (
+    <div className="flex min-h-0 max-w-xl flex-col" data-system-editor="">
+      <Input
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={SEARCH_LABEL}
+        aria-label={SEARCH_LABEL}
+        autoComplete="off"
+        spellCheck={false}
+        data-system-search=""
+      />
+      {searching ? (
+        <div data-system-search-results="">
+          {colourSections}
+          <section className="mt-4" aria-label={TYPE_SECTION}>
+            {typeList}
+          </section>
+          {artworkList}
+          {!colourSections.length
+            ? quiet(`No colour matches “${query.trim()}”.`, "search-empty")
+            : null}
+        </div>
+      ) : (
+        <Tabs
+          value={draftTab}
+          onValueChange={(value) => setDraftTab(value as DraftTab)}
+          className="mt-3 flex min-w-0 flex-col"
+        >
+          {/* Sticks as the Design area's tabs do. The row draws the tabs' rule, so it runs under
+              the switch and Undo as well. */}
+          <div className="sticky -top-4 z-10 flex min-w-0 flex-row items-center gap-2 bg-background tabs-underline:border-b tabs-underline:border-rule">
+            <TabsList
+              aria-label="Design system parts"
+              className="min-w-0 flex-1 justify-start overflow-x-auto tabs-underline:-mb-px"
+            >
+              {DRAFT_TABS.map((entry) => (
+                <TabsTrigger
+                  key={entry.id}
+                  value={entry.id}
+                  className="min-w-0 px-2! sm:px-3!"
+                  data-system-tab={entry.id}
+                >
+                  {entry.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {draftEditable ? <UndoRedoButtons controls={textHistory} /> : null}
+          </div>
+          {/* Without a published version there is nothing to have changed against, so no switch
+              (C4): it would only ever say "Only changed (0)". */}
+          {draftTab === "colours" && baseline ? (
+            <div className="mt-3 flex items-center gap-2" data-only-changed="">
+              <Switch
+                id="theme-only-changed"
+                checked={onlyChanged}
+                onCheckedChange={setOnlyChanged}
+              />
+              <Label
+                htmlFor="theme-only-changed"
+                className="text-caption font-normal"
+              >
+                Only changed ({changes.size})
+              </Label>
+            </div>
+          ) : null}
+          {/* Every part stays drawn, the others hidden, so a tab keeps what it was doing (an
+              artwork dialog's place, a font list's scroll) and a static page holds them all.
+              TabsContent names each panel by its tab (role tabpanel, aria-labelledby, the id
+              the tab's aria-controls points at); `hidden` after forceMount hides the others. */}
+          <TabsContent
+            value="colours"
+            forceMount
+            hidden={draftTab !== "colours"}
+            className="mt-0"
+            data-system-panel="colours"
+          >
+            {coloursPanel}
+          </TabsContent>
+          <TabsContent
+            value="type"
+            forceMount
+            hidden={draftTab !== "type"}
+            className="mt-3"
+            data-system-panel="type"
+          >
+            {typeList}
+          </TabsContent>
+          <TabsContent
+            value="artwork"
+            forceMount
+            hidden={draftTab !== "artwork"}
+            className="mt-0"
+            data-system-panel="artwork"
+          >
+            {artworkList}
+          </TabsContent>
+          <TabsContent
+            value="layouts"
+            forceMount
+            hidden={draftTab !== "layouts"}
+            className="mt-0"
+            data-system-panel="layouts"
+          >
+            {layoutsPanel}
+          </TabsContent>
+        </Tabs>
+      )}
+    </div>
+  );
+  const listPane = draftSource ? draftBody : roleList;
 
   const preview = (
     <section aria-label="Preview" className="flex min-w-0 flex-col gap-3">
@@ -905,11 +1148,19 @@ export function ThemeEditor({
         <SegmentedField
           label="Preview scheme"
           className="[&>label]:sr-only"
-          value={scheme}
-          onValueChange={(value) => setScheme(value as Scheme)}
+          value={draftSource ? shownScheme : scheme}
+          onValueChange={(value) => {
+            const next = value as PreviewScheme;
+            setShownScheme(next);
+            if (next !== "both") setScheme(next);
+          }}
           options={[
             { value: "light", label: "Light" },
             { value: "dark", label: "Dark" },
+            // DG-608 (C6): a draft's page also draws its samples in both schemes at once.
+            ...(draftSource?.samples
+              ? [{ value: "both", label: "Side by side" }]
+              : []),
           ]}
         />
       </div>
@@ -919,6 +1170,9 @@ export function ThemeEditor({
         scheme={scheme}
         className={PREVIEW_FONTS}
       />
+      {/* DG-608 (C6): the stand-in above repaints at once; the draft's real samples below follow
+          each saved version. */}
+      {draftSource?.samples?.(shownScheme) ?? null}
     </section>
   );
 
@@ -1033,14 +1287,14 @@ export function ThemeEditor({
       {phone ? (
         <div className="relative flex min-h-0 flex-1 scroll-pt-16 tabs-underline:scroll-pt-19.25 flex-col gap-6 overflow-y-auto p-4 [&>*]:shrink-0">
           {readOnlyNotice}
-          {roleList}
+          {listPane}
           {preview}
         </div>
       ) : (
         <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
           <ResizablePanel id="roles" order={1} defaultSize={46} minSize={34}>
             <div className="relative h-full scroll-pt-16 tabs-underline:scroll-pt-19.25 overflow-y-auto p-4">
-              {roleList}
+              {listPane}
             </div>
           </ResizablePanel>
           <ResizableHandle withHandle aria-label="Resize the role list" />
@@ -1058,7 +1312,7 @@ export function ThemeEditor({
         onCloseAutoFocus={focus.onCloseAutoFocus}
         version={proposed}
         placeholder="A brighter accent so dark slides read on the stage screen."
-        changes={changes.map((id) => (
+        changes={edited.map((id) => (
           <ChangeLine
             key={id}
             id={id}
@@ -1183,6 +1437,7 @@ export function RoleRow({
   onEdit,
   onFieldDone,
   onFieldCancel,
+  was = null,
 }: {
   role: RoleDefinition;
   themes: readonly ThemeLayer[];
@@ -1204,6 +1459,8 @@ export function RoleRow({
   onFieldDone: () => void;
   /** DG-327: Escape in a field takes back what it wrote since it took focus (a draft's page). */
   onFieldCancel?: (group: string) => void;
+  /** DG-608 (C4): "was #RRGGBB", the published colour of a role the draft changed. */
+  was?: string | null;
 }) {
   const light = provenance(role, themes, themeName, draft, "light", baseline);
   const dark = provenance(role, themes, themeName, draft, "dark", baseline);
@@ -1246,6 +1503,12 @@ export function RoleRow({
     return foldedContrast([entry("light"), entry("dark")], readOn.kind);
   })();
   const panelId = `role-${role.id.replace(".", "-")}`;
+  const mark = colourMark(useRowChecks()?.marks ?? [], role.id);
+  // DG-608 (C5): a draft's page offers the system's own colours first, then the base's.
+  const offer = (scheme: Scheme) =>
+    baseline === null
+      ? themeSwatches(themes, themeName, scheme)
+      : pickerSuggestions(ROLES, themes, themeName, scheme);
   return (
     <li
       className={cn(
@@ -1254,6 +1517,7 @@ export function RoleRow({
       )}
       data-role={role.id}
       data-overridden={overridden ? "" : undefined}
+      data-changed={was ? "" : undefined}
     >
       <button
         type="button"
@@ -1280,9 +1544,20 @@ export function RoleRow({
         </span>
         <span
           className="col-start-2 row-start-2 min-w-0 truncate text-caption text-muted-foreground"
-          title={role.hint}
+          title={was ? `${was} · ${role.hint}` : role.hint}
           data-role-hint=""
         >
+          {was ? (
+            <>
+              <span
+                className="font-mono tabular-nums text-foreground"
+                data-role-was=""
+              >
+                {was}
+              </span>
+              {" · "}
+            </>
+          ) : null}
           {role.hint}
         </span>
         {/* Line 1 is the label and its status, line 2 the hint and its chip, both ending at the
@@ -1328,6 +1603,9 @@ export function RoleRow({
           </span>
         </span>
       </button>
+      {/* DG-609: an imported colour still to check says so under its row, the button above
+          being a button itself. */}
+      <RowCheck mark={mark} name={role.label} className="px-2 pb-2" />
       {open ? (
         <div id={panelId} className="col-span-full grid gap-4 px-2 pb-4 pt-1">
           {stored ? null : (
@@ -1382,7 +1660,7 @@ export function RoleRow({
               provenance={null}
               overridden={light.overridden || dark.overridden}
               surfaces={{ light: surfaceOf("light"), dark: surfaceOf("dark") }}
-              swatches={themeSwatches(themes, themeName, "light")}
+              swatches={offer("light")}
               editable={canEdit}
               onEdit={onEdit}
               onFieldDone={onFieldDone}
@@ -1400,7 +1678,7 @@ export function RoleRow({
                   provenance={schemesDiffer ? entry.text : null}
                   overridden={entry.overridden}
                   surfaces={{ [scheme]: surfaceOf(scheme) }}
-                  swatches={themeSwatches(themes, themeName, scheme)}
+                  swatches={offer(scheme)}
                   editable={editable && stored}
                   onEdit={onEdit}
                   onFieldDone={onFieldDone}
@@ -1451,13 +1729,17 @@ function SwatchTrigger({
   label,
   value,
   swatches,
+  contrast = null,
   onPick,
 }: {
   label: string;
   value: string;
-  swatches: { value: string; label: string }[];
+  swatches: { value: string; label: string; from?: "own" | "base" }[];
+  /** DG-608 (C5): the shown colour's ratio and level on the role's ground, as the field says it. */
+  contrast?: React.ReactNode;
   onPick: (value: string) => void;
 }) {
+  const ownFirst = swatches.some((swatch) => swatch.from !== undefined);
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -1473,8 +1755,15 @@ function SwatchTrigger({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-3">
+        {contrast ? (
+          <div className="mb-3" data-picker-contrast="">
+            {contrast}
+          </div>
+        ) : null}
         <p className="mb-2 text-caption text-muted-foreground">
-          This theme’s colours
+          {ownFirst
+            ? "This system’s colours, then the base’s"
+            : "This theme’s colours"}
         </p>
         <ToggleGroup
           type="single"
@@ -1494,6 +1783,7 @@ function SwatchTrigger({
               aria-label={`${swatch.label}, ${swatch.value}`}
               title={`${swatch.label}, ${swatch.value}`}
               className="size-8 min-w-0 p-1"
+              data-suggestion={swatch.from}
             >
               <Swatch value={swatch.value} className="size-full" />
             </ToggleGroupItem>
@@ -1530,7 +1820,7 @@ export function SchemeField({
   overridden: boolean;
   /** The surface the role is read on, per scheme the field shows. */
   surfaces: Partial<Record<Scheme, string | null>>;
-  swatches: { value: string; label: string }[];
+  swatches: { value: string; label: string; from?: "own" | "base" }[];
   editable: boolean;
   onEdit: RoleEdit;
   onFieldDone: () => void;
@@ -1646,6 +1936,7 @@ export function SchemeField({
             label={`${role.label}, ${name.toLowerCase()}: pick one of this theme’s colours`}
             value={stored}
             swatches={swatches}
+            contrast={contrast}
             onPick={(next) => onEdit(role.id, scheme, normalizeColour(next))}
           />
           <Input
@@ -2167,6 +2458,7 @@ function TypeList({
   refusal,
   onOpenSource,
   onEdit,
+  query = "",
 }: {
   themes: readonly ThemeLayer[];
   themeName: string;
@@ -2183,8 +2475,16 @@ function TypeList({
     slot: FontSlot | LogoSlot,
     value: string | null,
   ) => void;
+  /** DG-608 (C3): the editor's search; only the rows it finds are drawn. */
+  query?: string;
 }) {
   const own = themes.find((theme) => theme.name === themeName);
+  const found = (group: "fonts" | "logos", slot: FontSlot | LogoSlot) =>
+    matchesQuery(query, [
+      TYPE_LABELS[slot],
+      TYPE_HINTS[slot],
+      slotSource(themes, themeName, group, slot)?.value,
+    ]);
   const logos = artwork.filter(
     (piece) => piece.kind === "Logo" && LOGO_NAME.test(piece.id),
   );
@@ -2222,173 +2522,181 @@ function TypeList({
   return (
     <>
       <ul className="flex flex-col" aria-label={TYPE_SECTION} data-type-list="">
-        {(["display", "body"] as const).map((slot) => {
-          const inherited = slotSource(themes, themeName, "fonts", slot, 1);
-          const value =
-            slotSource(themes, themeName, "fonts", slot)?.value ??
-            SHIPPED_FONTS[0]!;
-          const shown = status("fonts", slot, inherited);
-          const families = SHIPPED_FONTS.includes(value)
-            ? SHIPPED_FONTS
-            : [...SHIPPED_FONTS, value];
-          return (
-            <TypeRow
-              key={slot}
-              slot={slot}
-              status={shown}
-              note={note}
-              refusal={refusal?.target === slot ? refusal : null}
-              onOpenSource={onOpenSource}
-              sample={
-                <p
-                  className={cn(
-                    "truncate text-foreground",
-                    slot === "display"
-                      ? "text-subtitle font-semibold"
-                      : "text-body",
-                  )}
-                  style={{ fontFamily: fontStack(value) }}
-                  data-font-sample={slot}
-                >
-                  {FONT_SAMPLES[slot]}
-                </p>
-              }
-              control={
-                editable ? (
-                  <Select
-                    value={value}
-                    onValueChange={(next) => onEdit("font", slot, next)}
+        {(["display", "body"] as const)
+          .filter((slot) => found("fonts", slot))
+          .map((slot) => {
+            const inherited = slotSource(themes, themeName, "fonts", slot, 1);
+            const value =
+              slotSource(themes, themeName, "fonts", slot)?.value ??
+              SHIPPED_FONTS[0]!;
+            const shown = status("fonts", slot, inherited);
+            const families = SHIPPED_FONTS.includes(value)
+              ? SHIPPED_FONTS
+              : [...SHIPPED_FONTS, value];
+            return (
+              <TypeRow
+                key={slot}
+                slot={slot}
+                status={shown}
+                note={note}
+                refusal={refusal?.target === slot ? refusal : null}
+                onOpenSource={onOpenSource}
+                sample={
+                  <p
+                    className={cn(
+                      "truncate text-foreground",
+                      slot === "display"
+                        ? "text-subtitle font-semibold"
+                        : "text-body",
+                    )}
+                    style={{ fontFamily: fontStack(value) }}
+                    data-font-sample={slot}
                   >
-                    <SelectTrigger
-                      size="sm"
-                      className="w-48"
-                      aria-label={`${TYPE_LABELS[slot]}: font`}
-                      data-font-select={slot}
+                    {FONT_SAMPLES[slot]}
+                  </p>
+                }
+                control={
+                  editable ? (
+                    <Select
+                      value={value}
+                      onValueChange={(next) => onEdit("font", slot, next)}
                     >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {families.map((family) => (
-                        <SelectItem key={family} value={family}>
-                          <span style={{ fontFamily: fontStack(family) }}>
-                            {family}
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <span className="text-body text-foreground">{value}</span>
-                )
-              }
-              onReset={
-                editable && shown.set ? () => onEdit("font", slot, null) : null
-              }
-            />
-          );
-        })}
-        {(["primary", "inverse"] as const).map((slot) => {
-          // The inverse slot's own parent value; following the Logo row is said apart.
-          const inherited = slotSource(themes, themeName, "logos", slot, 1);
-          const source = logoSource(themes, themeName, slot);
-          const shown = status("logos", slot, inherited);
-          const piece = source
-            ? logos.find((entry) => entry.id === source.value)
-            : undefined;
-          const ground = resolveRole(
-            ROLES,
-            themes,
-            themeName,
-            slot === "primary" ? "brand.surface" : "brand.surface-dark",
-            "light",
-          ).value;
-          const label = source
-            ? (piece?.label ?? source.value)
-            : "Atlas’s own logo";
-          // Exports draw what the theme names, so a light-surface logo on dark stays as it is
-          // here; the row says why it reads poorly instead of drawing another piece.
-          const caption =
-            slot === "inverse" && piece && piece.ground !== "dark"
-              ? `${piece.label} is made for light surfaces. Choose one made for dark surfaces.`
-              : null;
-          return (
-            <TypeRow
-              key={slot}
-              slot={slot}
-              status={shown}
-              note={note}
-              refusal={refusal?.target === slot ? refusal : null}
-              onOpenSource={onOpenSource}
-              caption={caption}
-              sample={
-                <div
-                  className="flex h-12 w-40 items-center justify-center rounded-sm border border-border px-3"
-                  style={{ background: ground }}
-                  data-logo-sample={slot}
-                >
-                  {piece ? (
-                    <img
-                      src={piece.src}
-                      alt={label}
-                      className="max-h-8 max-w-full object-contain"
-                    />
+                      <SelectTrigger
+                        size="sm"
+                        className="w-48"
+                        aria-label={`${TYPE_LABELS[slot]}: font`}
+                        data-font-select={slot}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {families.map((family) => (
+                          <SelectItem key={family} value={family}>
+                            <span style={{ fontFamily: fontStack(family) }}>
+                              {family}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   ) : (
-                    <span
-                      className="truncate text-caption"
-                      style={{
-                        color: resolveRole(
-                          ROLES,
-                          themes,
-                          themeName,
-                          slot === "primary"
-                            ? "brand.ink"
-                            : "brand.ink-inverse",
-                          "light",
-                        ).value,
-                      }}
-                    >
-                      {label}
-                    </span>
-                  )}
-                </div>
-              }
-              control={
-                editable && logos.length ? (
-                  <Select
-                    value={source?.value ?? ""}
-                    onValueChange={(next) => onEdit("logo", slot, next)}
+                    <span className="text-body text-foreground">{value}</span>
+                  )
+                }
+                onReset={
+                  editable && shown.set
+                    ? () => onEdit("font", slot, null)
+                    : null
+                }
+              />
+            );
+          })}
+        {(["primary", "inverse"] as const)
+          .filter((slot) => found("logos", slot))
+          .map((slot) => {
+            // The inverse slot's own parent value; following the Logo row is said apart.
+            const inherited = slotSource(themes, themeName, "logos", slot, 1);
+            const source = logoSource(themes, themeName, slot);
+            const shown = status("logos", slot, inherited);
+            const piece = source
+              ? logos.find((entry) => entry.id === source.value)
+              : undefined;
+            const ground = resolveRole(
+              ROLES,
+              themes,
+              themeName,
+              slot === "primary" ? "brand.surface" : "brand.surface-dark",
+              "light",
+            ).value;
+            const label = source
+              ? (piece?.label ?? source.value)
+              : "Atlas’s own logo";
+            // Exports draw what the theme names, so a light-surface logo on dark stays as it is
+            // here; the row says why it reads poorly instead of drawing another piece.
+            const caption =
+              slot === "inverse" && piece && piece.ground !== "dark"
+                ? `${piece.label} is made for light surfaces. Choose one made for dark surfaces.`
+                : null;
+            return (
+              <TypeRow
+                key={slot}
+                slot={slot}
+                status={shown}
+                note={note}
+                refusal={refusal?.target === slot ? refusal : null}
+                onOpenSource={onOpenSource}
+                caption={caption}
+                sample={
+                  <div
+                    className="flex h-12 w-40 items-center justify-center rounded-sm border border-border px-3"
+                    style={{ background: ground }}
+                    data-logo-sample={slot}
                   >
-                    <SelectTrigger
-                      size="sm"
-                      className="w-48"
-                      aria-label={`${TYPE_LABELS[slot]}: artwork`}
-                      data-logo-select={slot}
+                    {piece ? (
+                      <img
+                        src={piece.src}
+                        alt={label}
+                        className="max-h-8 max-w-full object-contain"
+                      />
+                    ) : (
+                      <span
+                        className="truncate text-caption"
+                        style={{
+                          color: resolveRole(
+                            ROLES,
+                            themes,
+                            themeName,
+                            slot === "primary"
+                              ? "brand.ink"
+                              : "brand.ink-inverse",
+                            "light",
+                          ).value,
+                        }}
+                      >
+                        {label}
+                      </span>
+                    )}
+                  </div>
+                }
+                control={
+                  editable && logos.length ? (
+                    <Select
+                      value={source?.value ?? ""}
+                      onValueChange={(next) => onEdit("logo", slot, next)}
                     >
-                      <SelectValue placeholder="Atlas’s own logo" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {logos.map((entry) => (
-                        <SelectItem key={entry.id} value={entry.id}>
-                          {entry.label}
-                        </SelectItem>
-                      ))}
-                      {source && !piece ? (
-                        <SelectItem value={source.value}>
-                          {source.value}
-                        </SelectItem>
-                      ) : null}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <span className="text-body text-foreground">{label}</span>
-                )
-              }
-              onReset={
-                editable && shown.set ? () => onEdit("logo", slot, null) : null
-              }
-            />
-          );
-        })}
+                      <SelectTrigger
+                        size="sm"
+                        className="w-48"
+                        aria-label={`${TYPE_LABELS[slot]}: artwork`}
+                        data-logo-select={slot}
+                      >
+                        <SelectValue placeholder="Atlas’s own logo" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {logos.map((entry) => (
+                          <SelectItem key={entry.id} value={entry.id}>
+                            {entry.label}
+                          </SelectItem>
+                        ))}
+                        {source && !piece ? (
+                          <SelectItem value={source.value}>
+                            {source.value}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <span className="text-body text-foreground">{label}</span>
+                  )
+                }
+                onReset={
+                  editable && shown.set
+                    ? () => onEdit("logo", slot, null)
+                    : null
+                }
+              />
+            );
+          })}
       </ul>
       {/* The families offered are the ones Atlas ships, so every export may embed them. */}
       <p
@@ -2424,6 +2732,7 @@ function TypeRow({
   control: React.ReactNode;
   onReset: (() => void) | null;
 }) {
+  const checks = useRowChecks()?.marks ?? [];
   return (
     <li
       className="grid gap-2 border-b border-border px-2 py-3 last:border-b-0"
@@ -2450,6 +2759,14 @@ function TypeRow({
           )}
         </span>
       </div>
+      <RowCheck
+        mark={
+          slot === "display" || slot === "body"
+            ? fontMark(checks, slot)
+            : logoMark(checks, slot)
+        }
+        name={TYPE_LABELS[slot]}
+      />
       {sample}
       {caption ? (
         // DG-327 (critic round 5): the caption asks for a change, so it reads as the page's other

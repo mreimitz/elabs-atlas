@@ -7,6 +7,7 @@ import type {
   DesignSystem,
   DesignSystemColourGroup,
   DesignSystemList,
+  DesignSystemNames,
 } from "../managed/guards";
 import type {
   ColourRow,
@@ -850,6 +851,19 @@ const summary = ({
 
 export const FIXTURE_DESIGN_SYSTEMS: DesignSystemList = {
   systems: [summary(FIXTURE_CORPORATE), summary(FIXTURE_BASE)],
+};
+
+/** DG-619: the same systems by name only, as `GET /api/v1/design-systems?view=names` answers. */
+export const FIXTURE_DESIGN_SYSTEM_NAMES: DesignSystemNames = {
+  systems: FIXTURE_DESIGN_SYSTEMS.systems.map(
+    ({ id, name, label, official, isDefault }) => ({
+      id,
+      name,
+      label,
+      official,
+      isDefault,
+    }),
+  ),
 };
 
 /** The fixture's `GET /api/v1/design-systems/{system}`. */

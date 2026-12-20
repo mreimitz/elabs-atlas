@@ -11,6 +11,7 @@ import { storySaveProblems } from "./story-save-problems.mjs";
 import "./revision-digest.mjs";
 import { requireUuid, closedInput } from "./facts.mjs";
 import {
+  API_KEY_CREDENTIAL,
   mayChangeDesigns,
   requireDecision,
   createServiceContext,
@@ -30,9 +31,19 @@ import {
   MAX_PACKAGE_MEMBERS,
   isOwnPackageDraft,
   packageMembers,
+  packageChecks,
   parsePackage,
+  sameChecks,
   withMemberVersions,
+  withoutChecks,
 } from "./design-packages.mjs";
+import {
+  IMPORT_EXTRACTORS,
+  extractImport,
+  importedPackageTexts,
+  preparedImportPictures,
+} from "./design-import.mjs";
+import { convertSetupError } from "./convert-service-client.mjs";
 import {
   copiedDesignText,
   copiedNames,
@@ -50,6 +61,7 @@ import {
   newThemeText,
   RESERVED_THEME_NAMES,
 } from "./theme.mjs";
+import { followNameRefusal } from "./design-names.mjs";
 import {
   declaredDocumentDesignName,
   newDocumentDesignText,
@@ -78,12 +90,15 @@ import { catalogLookup } from "./document-flatten.mjs";
 import { editComponentLink } from "./component-edit.mjs";
 import { ensurePersonalRoot } from "./folder-services.mjs";
 import {
+  areaSlotsOf,
   catalogPlace,
   mayBePublic,
   claimCatalogSlot,
+  placementRefused,
   requireKindsPlaceable,
 } from "./catalog-documents.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
+import { curatedRootSlot } from "./area-slots.mjs";
 import { requireYamlBounds } from "./safe-yaml.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { applyProfileSave, planProfileSave } from "./profile-save.mjs";
@@ -106,7 +121,11 @@ import {
   freeCatalogBinding,
 } from "./product-catalog.mjs";
 import { referenceDiagnostic } from "./document-pins.mjs";
-import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
+import {
+  THEME_ARTWORK_UPLOAD_ACTION,
+  themeArtworkDiagnostics,
+  themeArtworkHashes,
+} from "./theme-artwork-services.mjs";
 import { themeFontDiagnostics } from "./theme-font-services.mjs";
 import { pinnedBlockFacts } from "./block-pins.mjs";
 import {
@@ -295,9 +314,39 @@ const DESIGN_SECTIONS = Object.freeze({
     code: "design-name-taken",
   },
 });
-/** Whether package document `doc` (`followerCandidates`) is the workspace's, not a person's draft. */
+/**
+ * DG-611 (lead answer Q5, 2026-12-19): the rule a design system started in a Public folder meets
+ * until DG-610 decides whether administrators allow design systems in Public (400).
+ */
+export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
+/**
+ * DG-611: the rule a private draft of a design system in a folder meets (400). Such a system is
+ * changed where it lies and published in place by its owner and editors (review-services.mjs
+ * `publishFolderSystem`), and a private copy of it could never be proposed back.
+ */
+export const FOLDER_SYSTEM_IN_PLACE_RULE = "folder-design-system-in-place";
+/**
+ * DG-609: the rule a save of a theme package meets when it adds or drops an import's "check this"
+ * mark (400); only the confirm request (`confirmDesignChecks`) removes one.
+ */
+export const IMPORT_CHECKS_RULE = "import-checks-confirm-only";
+/** DG-609: the audit action of a confirm of imported values (`confirmDesignChecks`). */
+export const CHECKS_CONFIRM_ACTION = "design.checks.confirm";
+/**
+ * DG-611: whether a folder with area slots `slots` (catalog-documents.mjs `areaSlotsOf`, nearest
+ * first) holds design systems in folders: its tree's root is none of the curated roots (Public,
+ * Catalog, Design), so it lies in a Personal or team tree, as review-services.mjs
+ * `folderSystemPlace` decides.
+ */
+export const inFolderSystemPlace = (slots) =>
+  slots.length > 0 && !curatedRootSlot(slots.at(-1));
+/**
+ * Whether package document `doc` (`followerCandidates`) is the workspace's (an official system in
+ * the Design area), not a person's draft or a design system in a folder. DG-611: a folder system
+ * is published too, so a publication no longer tells; where it lies does.
+ */
 export const inDesignArea = (doc) =>
-  Boolean(doc.publicationId) || doc.slot === DESIGN_SECTIONS.theme.slot;
+  doc.designArea === true || doc.slot === DESIGN_SECTIONS.theme.slot;
 
 export function createContentServices(config) {
   const c = createServiceContext(config),
@@ -314,7 +363,24 @@ export function createContentServices(config) {
     copyTableRows =
       typeof config.copyTableRows === "function"
         ? config.copyTableRows
-        : async () => {};
+        : async () => {},
+    // DG-609: the import format table (design-import.mjs `IMPORT_EXTRACTORS`); the composition
+    // may hand its own (deliverable D2's PowerPoint and PDF extractors), tests a stub.
+    importExtractors = config.importExtractors ?? IMPORT_EXTRACTORS,
+    // DG-609: the picture step of an import (`importPictures` unless a test passes a spy).
+    storeImportedPictures =
+      typeof config.storeImportedPictures === "function"
+        ? config.storeImportedPictures
+        : importPictures,
+    // DG-609 D5: a PDF import's convert service (DG-388, convert-service-client.mjs
+    // `createConvertService`), the one the composition hands the file import. Without it a
+    // PDF import is the setup refusal every import feature answers (503 convert-unavailable).
+    convertFile =
+      typeof config.convertService?.convert === "function"
+        ? (file, options) => config.convertService.convert(file, options)
+        : async () => {
+            throw convertSetupError();
+          };
   // DG-258: whether the release draws icon `name` (a catalog entry without
   // a file key); without the engine (unit wiring) only the files count.
   let icons;
@@ -372,7 +438,7 @@ export function createContentServices(config) {
     documentId,
     kind,
     text,
-    { embeds = true } = {},
+    { embeds = true, available = [] } = {},
   ) {
     // DG-328: a theme, created or saved (every save passes here once), names
     // only artwork pictures the tenant holds (its theme artwork store, or a
@@ -383,6 +449,8 @@ export function createContentServices(config) {
         ...(await themeArtworkDiagnostics(tx, {
           tenantId: c.settings.tenantId,
           text,
+          // DG-609 D5: an import's pictures, put by the start's own transaction.
+          available,
         })),
         // DG-549: its typefaces' warnings (a file not held, a damaged file).
         ...(await themeFontDiagnostics(tx, {
@@ -791,6 +859,8 @@ export function createContentServices(config) {
     kind = "story-template",
     newDesign,
     revisionKind,
+    folderSystem = false,
+    artwork = [],
   }) {
     requireUuid(folderId);
     validateRequest("RenameDocument", { title });
@@ -827,7 +897,9 @@ export function createContentServices(config) {
         overlay: () => sources.ownArea(tx, actor, state, folderId),
         candidate: null,
       });
-      return withBudgets(tx, actor, state, captured, null, kind, manifest);
+      return withBudgets(tx, actor, state, captured, null, kind, manifest, {
+        available: artwork,
+      });
     });
     const source = await sources.inspect(captured, {
         kind,
@@ -848,7 +920,10 @@ export function createContentServices(config) {
       ...(firstKind ? { revisionKind: firstKind } : {}),
       // DG-327, DG-548: a new design's draft decides its section and its name again when it is
       // written.
-      ...(newDesign ? { newDesign: { kind, name: newDesign } } : {}),
+      // DG-611: a design of a system in a folder decides its name only, not a Design section.
+      ...(newDesign
+        ? { newDesign: { kind, name: newDesign, folderSystem } }
+        : {}),
       // DG-547: the backfill's new theme package, its name checked again under the package lock.
       ...(kind === "design-package" && !newDesign
         ? { newPackage: { name: parsePackage(manifest).manifest?.package } }
@@ -996,6 +1071,17 @@ export function createContentServices(config) {
       });
       if (h.d.headRevisionId !== input.expectedRevisionId)
         throw new StoreError("conflict");
+      // DG-609 (lead decision 2026-12-20): an import's "check this" marks are dropped only by a
+      // person confirming them (`confirmDesignChecks`); a save, a restore included, may neither
+      // add nor drop one. Any other change to a package with marks is an ordinary save.
+      if (
+        h.d.kind === "design-package" &&
+        options.checksConfirm !== true &&
+        !sameChecks(packageChecks(h.r.yaml), packageChecks(input.yaml))
+      )
+        throw Object.assign(new StoreError("invalid-input"), {
+          rule: IMPORT_CHECKS_RULE,
+        });
       // The head's base carries over while the review target stays; the
       // first save after a folder proposal's approval (DG-128) starts from
       // the publication that approval made.
@@ -1314,6 +1400,7 @@ export function createContentServices(config) {
       ifMatch,
       initial,
       action: options.action ?? "document.write",
+      auditDetails: options.auditDetails ?? null,
       component: options.component ?? null,
       revisionKind: saveKind(input, options),
       insertions,
@@ -1632,7 +1719,9 @@ export function createContentServices(config) {
           await tx.presentationTemplates.lockName(p.newDesign.name);
         else if (p.newDesign.kind !== "design-package")
           await tx.designRecords.lockName(p.newDesign.kind, p.newDesign.name);
-        await newDesignAllowed(tx, actor, state, p.newDesign);
+        if (p.newDesign.folderSystem)
+          await designNameFree(tx, p.newDesign.kind, p.newDesign.name);
+        else await newDesignAllowed(tx, actor, state, p.newDesign);
       }
       if (p.newPackage) await newPackageAllowed(tx, p.newPackage);
       // DG-145: an Image asset's one image object (createImage), re-read.
@@ -1828,11 +1917,17 @@ export function createContentServices(config) {
       },
       audit: {
         ...commandAudit(actor, p.action, p.requestId),
-        ...(refiled.length
+        ...(refiled.length || p.auditDetails
           ? {
               details: {
-                mediaItemIds: refiled.map((item) => item.id),
-                assetIds: refiled.map((item) => item.assetId),
+                ...(refiled.length
+                  ? {
+                      mediaItemIds: refiled.map((item) => item.id),
+                      assetIds: refiled.map((item) => item.assetId),
+                    }
+                  : {}),
+                // DG-609: a confirm names the marks it removed.
+                ...p.auditDetails,
               },
             }
           : {}),
@@ -2327,7 +2422,13 @@ export function createContentServices(config) {
       validateRequest("CreateDesignDraft", request),
     );
     if (input.newPackage)
-      return newPackageDraft({ actor, requestId, ...input.newPackage });
+      return newPackageDraft({
+        actor,
+        requestId,
+        ...input.newPackage,
+        folderId: input.folderId ?? null,
+        basedOn: input.basedOn ?? null,
+      });
     if (input.asNew)
       return copiedAsNew({
         actor,
@@ -2335,6 +2436,7 @@ export function createContentServices(config) {
         packageId: input.packageId,
         publicationId: input.sourcePublicationId,
         ...input.asNew,
+        folderId: input.folderId ?? null,
       });
     if (input.newTheme)
       return newDesignDraft({
@@ -2449,6 +2551,7 @@ export function createContentServices(config) {
     const d = f.documents[packageId];
     if (d.kind !== "design-package" || !d.publicationId)
       throw new StoreError("not-found");
+    await refuseFolderSystemDraft(tx, state, d);
     const members = await tx.designRecords.packageMemberDocuments(packageId);
     for (const folderId of new Set([
       d.folderId,
@@ -2456,6 +2559,22 @@ export function createContentServices(config) {
     ]))
       if (await mayDraftIn(tx, actor, state, folderId)) return d;
     throw new StoreError("not-found");
+  }
+  /**
+   * DG-611: refuses a private draft of package document `d` (a `document.read` fact) when it is a
+   * design system in a folder (`inFolderSystemPlace`): 400 `invalid-input` with rule
+   * `folder-design-system-in-place`. Its owner and editors change the package and its designs
+   * where they lie and publish them in place (review-services.mjs `publishFolderSystem`); a
+   * private copy could never be proposed back (`submitFacts` takes only the package itself). Asked
+   * only of someone who may read the package, so it tells nothing an unknown ID would not, and
+   * before anything is written.
+   */
+  async function refuseFolderSystemDraft(tx, state, d) {
+    if (
+      d.folderId &&
+      inFolderSystemPlace(await areaSlotsOf(tx, c, state, d.folderId))
+    )
+      throw placementRefused(FOLDER_SYSTEM_IN_PLACE_RULE);
   }
   /** DG-547: the `DesignDraft` answer of the actor's existing private draft `documentId`. */
   async function openDraftAnswer(tx, actor, state, documentId, packageDraftId) {
@@ -2491,6 +2610,7 @@ export function createContentServices(config) {
    * their newest one based on its current version, else a new one. `{ documentId, answer }`.
    * Decided before anything is written, and again under the package lock, where a second call at
    * the same time finds the first one's draft.
+   * DG-611: a design system in a folder has no private draft (`draftablePackage` refuses it).
    */
   async function packageDraft({ actor, packageId, requestId, input = {} }) {
     commandAudit(actor, "copy.create", requestId);
@@ -2547,6 +2667,12 @@ export function createContentServices(config) {
         kind: "document",
         id: memberDocumentId,
       });
+      // DG-611: a design of a design system in a folder is changed where it lies, as its package.
+      const p = await authorized(tx, actor, state, "document.read", {
+        kind: "document",
+        id: packageId,
+      });
+      await refuseFolderSystemDraft(tx, state, p.documents[packageId]);
       if (
         !(await mayDraftIn(
           tx,
@@ -2681,7 +2807,9 @@ export function createContentServices(config) {
       (await tx.designRecords.designNameTexts(kind, name)).some(
         (text) => declaredName(text) === name,
       );
-    let sentence = null;
+    // DG-611: `follow` is the front-matter word for the folder's design system.
+    let sentence = followNameRefusal(name, noun);
+    if (sentence) throw Object.assign(new StoreError(code), { sentence });
     if (kind === "theme")
       sentence = Object.hasOwn(RESERVED_THEME_NAMES, name)
         ? RESERVED_THEME_NAMES[name]
@@ -2874,16 +3002,287 @@ export function createContentServices(config) {
       }
     }
   }
-  /** DG-548: an empty theme package: a theme, a story design and a document design, all `name`. */
-  async function newPackageDraft({ actor, requestId, name, label: given }) {
+  /**
+   * DG-548: an empty theme package: a theme, a story design and a document design, all `name`.
+   * DG-611: in folder `folderId` when given (a design system in a folder), else in the Personal
+   * root as a draft of an official one.
+   */
+  async function newPackageDraft({
+    actor,
+    requestId,
+    name,
+    label: given,
+    folderId = null,
+    basedOn = null,
+  }) {
     const label = given.trim();
     commandAudit(actor, "copy.create", requestId);
+    // DG-611-c: "Start from" an official design system: the new theme extends its theme.
+    if (basedOn !== null && folderId === null)
+      throw new StoreError("invalid-input");
+    const extendsTheme =
+      basedOn === null ? undefined : await officialTheme(actor, basedOn);
     return startPackage({
       actor,
       requestId,
       name,
       label,
-      ...newPackageTexts({ name, label }),
+      folderId,
+      ...newPackageTexts({ name, label, extendsTheme }),
+    });
+  }
+  /**
+   * DG-609: a design system started from an imported file (`ImportDesignSystem`): the start
+   * `newPackageDraft` makes ("Empty, from Base", the same `name`, `label`, `folderId` and
+   * `basedOn` with the same refusals), with the file's values written into its texts
+   * (design-import.mjs `importedPackageTexts`), through the one `startPackage` transaction.
+   * The file is read here and never stored. A PDF is read through the convert service
+   * (`convertFile`; its refusal keeps its own answer). The pictures the new theme names are put
+   * in the theme artwork store by that same transaction (DG-609 D5), so a start that fails
+   * stores none. Answers `{ value: { system, report }, etag }`.
+   */
+  async function importDesignSystem(args) {
+    closedInput(args, ["actor", "input", "requestId"]);
+    const { actor, input: request, requestId } = args;
+    const input = structuredClone(
+      validateRequest("ImportDesignSystem", request),
+    );
+    const label = input.label.trim();
+    const folderId = input.folderId ?? null;
+    const basedOn = input.basedOn ?? null;
+    commandAudit(actor, "copy.create", requestId);
+    if (basedOn !== null && folderId === null)
+      throw new StoreError("invalid-input");
+    // The person, the place and the names are decided before the file is read: a refused
+    // import reads nothing, asks no reader service and stores no picture.
+    await startAllowed({
+      actor,
+      name: input.name,
+      members: newPackageTexts({ name: input.name, label }).members,
+      folderId,
+    });
+    const extendsTheme =
+      basedOn === null ? undefined : await officialTheme(actor, basedOn);
+    const imported = await extractImport(input, {
+      extractors: importExtractors,
+      context: { convert: convertFile },
+    });
+    imported.pictures = await storeImportedPictures({
+      actor,
+      requestId,
+      pictures: imported.pictures,
+    });
+    const { report, ...texts } = importedPackageTexts({
+      name: input.name,
+      label,
+      extendsTheme,
+      imported,
+    });
+    // Only the pictures the new theme names are stored, each distinct picture once.
+    const theme = texts.members.find((m) => m.kind === "theme");
+    const named = new Set(theme ? themeArtworkHashes(theme.text) : []);
+    const artwork = new Map();
+    for (const picture of Array.isArray(imported.pictures)
+      ? imported.pictures
+      : []) {
+      const hash =
+        typeof picture?.image === "string" ? picture.image.slice(7) : "";
+      if (
+        named.has(hash) &&
+        picture.bytes instanceof Uint8Array &&
+        typeof picture.mediaType === "string" &&
+        !artwork.has(hash)
+      )
+        artwork.set(hash, {
+          hash,
+          mediaType: picture.mediaType,
+          bytes: picture.bytes,
+        });
+    }
+    const started = await startPackage({
+      actor,
+      requestId,
+      name: input.name,
+      label,
+      folderId,
+      ...texts,
+      artwork: [...artwork.values()],
+    });
+    return {
+      value: { system: started.value, report },
+      ...(started.etag === undefined ? {} : { etag: started.etag }),
+    };
+  }
+  /**
+   * DG-609 picture step (D5): the pictures an extractor took from a PowerPoint or PDF
+   * (`[{ slug, label, format, mediaType, kind, bytes, safe? }]`), checked and addressed
+   * (design-import.mjs `preparedImportPictures`), answered as `[{ slug, label, image, format,
+   * kind, mediaType, bytes }]` with each picture's `sha256:` key, so `importedPackageTexts`
+   * places them as artwork and logos. Nothing is written here: `startPackage` puts the ones
+   * the theme names in its own transaction, beside the documents, so a refused or failed start
+   * stores none. A picture a check refuses is left out and its row reported as not imported.
+   * DESIGN.md names pictures by slug only and brings none. A test passes its own as
+   * `config.storeImportedPictures`; an answer without `bytes` stores nothing.
+   */
+  async function importPictures({ pictures }) {
+    return preparedImportPictures(pictures);
+  }
+  /**
+   * DG-609: confirms the imported values the marks `keys` name (`[{ part, key }]`, or `"all"`)
+   * in design system `documentId`'s package text: the marks go, every other line stays, and the
+   * text is saved as the next revision under the same `document.write` a save needs, audited as
+   * `design.checks.confirm` with the confirmed marks. The one way a mark leaves the text
+   * (`prepareSave` refuses any other save that changes them). `expectedRevisionId`, when given,
+   * must be the head (else `conflict`). A mark the text does not hold, or a document that is no
+   * design system, is `invalid-input`. Answers `{ value: DesignChecksConfirmation, etag }`.
+   */
+  async function confirmDesignChecks(args) {
+    closedInput(args, ["actor", "documentId", "input", "requestId"]);
+    const { actor, documentId, input: request, requestId } = args;
+    requireUuid(documentId);
+    const input = structuredClone(
+      validateRequest("ConfirmDesignChecks", request),
+    );
+    commandAudit(actor, CHECKS_CONFIRM_ACTION, requestId);
+    // Confirming an imported value is a person's act (owner decision 2026-12-05): never a key's.
+    // Refused as not-found, as a key's other person-only requests are (home-access.mjs,
+    // design-transfer-services.mjs); `forbidden` has no route mapping and would answer 503.
+    if (actor?.credential === API_KEY_CREDENTIAL)
+      throw new StoreError("not-found");
+    return c.store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        h = await head(tx, actor, state, documentId);
+      if (h.d.kind !== "design-package") throw new StoreError("invalid-input");
+      if (
+        input.expectedRevisionId !== undefined &&
+        input.expectedRevisionId !== h.d.headRevisionId
+      )
+        throw new StoreError("conflict");
+      const { text, confirmed } = withoutChecks(h.r.yaml, input.keys);
+      const handle = await prepareSave(
+        {
+          actor,
+          documentId,
+          input: {
+            expectedRevisionId: h.d.headRevisionId,
+            yaml: text,
+            schemaVersion: h.r.schemaVersion,
+            summary: "Imported values confirmed",
+            dependencySelections: [],
+          },
+          ifMatch: tags.aggregateEtag({
+            tenantId: c.settings.tenantId,
+            kind: "document",
+            id: documentId,
+            version: String(h.d.version),
+          }),
+          requestId,
+        },
+        {
+          tx,
+          checksConfirm: true,
+          action: CHECKS_CONFIRM_ACTION,
+          auditDetails: {
+            confirmed: confirmed.map(({ part, key }) => ({ part, key })),
+          },
+        },
+      );
+      const saved = await execute(tx, { actor, prepared: handle });
+      return {
+        value: {
+          documentId,
+          revisionId: saved.value.id,
+          confirmed,
+          open: packageChecks(text),
+        },
+        ...(saved.etag === undefined ? {} : { etag: saved.etag }),
+      };
+    });
+  }
+  /**
+   * DG-611-c: the theme name of official design system `packageId` a new design system in a
+   * folder starts from (`basedOn`). A package the actor may not read (`document.read` on it and
+   * `publication.read` on its current publication), one in the Trash, a document of another
+   * kind or one never published is `not-found`; a readable package outside the Design area (a
+   * person's or a folder's design system) is `invalid-input`, as is one holding no theme.
+   */
+  async function officialTheme(actor, packageId) {
+    requireUuid(packageId);
+    return c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      const f = await authorized(tx, actor, state, "document.read", {
+        kind: "document",
+        id: packageId,
+      });
+      const d = f.documents[packageId];
+      if (
+        d?.kind !== "design-package" ||
+        d.deletedAt != null ||
+        !d.publicationId
+      )
+        throw new StoreError("not-found");
+      const p = (
+        await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id: d.publicationId,
+        })
+      ).publications?.[d.publicationId];
+      // The policy load answers the publication it authorized; a missing one is unknown here.
+      if (!p?.revisionId) throw new StoreError("not-found");
+      if (
+        !(await areaSlotsOf(tx, c, state, d.folderId)).includes("design-root")
+      )
+        throw new StoreError("invalid-input");
+      const text =
+        (await tx.designRecords.revisionTexts([p.revisionId])).get(
+          p.revisionId,
+        ) ?? "";
+      const { manifest } = parsePackage(designDraftText(text).text);
+      const theme = manifest
+        ? packageMembers(manifest).find((m) => m.kind === "theme")
+        : undefined;
+      if (typeof theme?.name !== "string")
+        throw new StoreError("invalid-input");
+      return theme.name;
+    });
+  }
+  /**
+   * DG-611 (RS-50 output 2026-12-19 §1): where a design system in a folder may be started, decided
+   * before anything is written: a folder the actor reads (else the policy's `not-found`) outside
+   * the Design area and the Catalog (`invalid-input`). Public is refused with its own rule
+   * (`folder-design-system-public`) until DG-610 decides whether administrators allow it. The
+   * create itself decides `document.create` there, and the kinds' placement again, when it writes.
+   */
+  async function folderSystemPlace(tx, actor, state, folderId) {
+    await authorized(tx, actor, state, "folder.read", {
+      kind: "folder",
+      id: folderId,
+    });
+    const slots = await areaSlotsOf(tx, c, state, folderId);
+    if (slots.includes("public-root"))
+      throw placementRefused(FOLDER_SYSTEM_PUBLIC_RULE);
+    if (slots.includes("design-root") || slots.includes("catalog-root"))
+      throw new StoreError("invalid-input");
+  }
+  /**
+   * DG-609: whether `actor` may start design system `name` with `members` (in `folderId`, or in the
+   * Personal root as an official draft), decided before anything is read from a file or written:
+   * the folder's place (`folderSystemPlace`) or the Design sections, and every name free.
+   * `startPackage` decides it first, and an import before it reads its file.
+   */
+  async function startAllowed({ actor, name, members, folderId = null }) {
+    if (folderId !== null) requireUuid(folderId);
+    await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      if (folderId !== null)
+        await folderSystemPlace(tx, actor, state, folderId);
+      else
+        await designSectionsAllowed(tx, actor, state, [
+          "design-package",
+          ...members.map((m) => m.kind),
+        ]);
+      await designNameFree(tx, "design-package", name);
+      for (const m of members) await designNameFree(tx, m.kind, m.name);
     });
   }
   /**
@@ -2892,6 +3291,13 @@ export function createContentServices(config) {
    * Personal root, in one transaction under the package lock: every document or none. The actor
    * must own the section of every kind in it, and every name must be free. Answers the package
    * draft; each design is its own member of it (`insertPackageDraftMember`).
+   * DG-611: with `folderId`, every document is made in that folder instead (`folderSystemPlace`),
+   * and no Design section is asked: a design system in a folder is its owner's, not the Design
+   * owners'. The names stay one namespace with the official designs.
+   * DG-609 D5: `artwork` (`[{ hash, mediaType, bytes }]`, checked pictures the theme member's
+   * text names) counts as held when that text is checked, and is put in the theme artwork store
+   * inside the same transaction, before the documents, each new picture audited as a theme
+   * artwork upload of the new theme (as the upload route audits one): all of it or nothing.
    */
   async function startPackage({
     actor,
@@ -2900,17 +3306,19 @@ export function createContentServices(config) {
     label,
     text,
     members,
+    folderId = null,
+    artwork = [],
   }) {
-    await c.store.read(async (tx) => {
-      const state = await c.authenticate(tx, actor);
-      await designSectionsAllowed(tx, actor, state, [
-        "design-package",
-        ...members.map((m) => m.kind),
-      ]);
-      await designNameFree(tx, "design-package", name);
-      for (const m of members) await designNameFree(tx, m.kind, m.name);
-    });
-    const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
+    await startAllowed({ actor, name, members, folderId });
+    const available = artwork.map((picture) => [
+      picture.hash,
+      { mediaType: picture.mediaType, byteLength: picture.bytes.length },
+    ]);
+    const pictureAudit = artwork.length
+      ? commandAudit(actor, THEME_ARTWORK_UPLOAD_ACTION, requestId)
+      : null;
+    const home =
+      folderId ?? (await ensurePersonalRoot(c, { actor, requestId })).value.id;
     const parts = [
       ...members,
       { kind: "design-package", name, title: label, text },
@@ -2921,21 +3329,52 @@ export function createContentServices(config) {
         handles.push(
           await prepareCreateTemplate({
             actor,
-            folderId: personal.id,
+            folderId: home,
             title: part.title,
             manifest: part.text,
             requestId,
             kind: part.kind,
             newDesign: part.name,
+            folderSystem: folderId !== null,
+            ...(part.kind === "theme" && available.length
+              ? { artwork: available }
+              : {}),
           }),
         );
       try {
         return await c.store.transaction(async (tx) => {
           await c.authenticate(tx, actor);
           await tx.designRecords.lockPackages(c.settings.tenantId);
+          const fresh = [];
+          if (artwork.length && !tx.themeArtwork)
+            throw new StoreError("unavailable");
+          for (const picture of artwork) {
+            const stored = await tx.themeArtwork.put({
+              tenantId: c.settings.tenantId,
+              mediaType: picture.mediaType,
+              bytes: picture.bytes,
+              actorId: actor.id,
+              requestId,
+            });
+            if (stored.hash !== picture.hash)
+              throw new StoreError("invalid-input");
+            if (stored.created) fresh.push({ ...picture, stored });
+          }
           const created = [];
           for (const handle of handles)
             created.push(await execute(tx, { actor, prepared: handle }));
+          const themeId =
+            created[parts.findIndex((p) => p.kind === "theme")]?.value?.id;
+          for (const { stored, bytes } of fresh)
+            await tx.audit.append({
+              ...pictureAudit,
+              resourceId: themeId,
+              details: {
+                image: `sha256:${stored.hash}`,
+                mediaType: stored.mediaType,
+                byteLength: bytes.length,
+              },
+            });
           const own = created.pop();
           for (const member of created)
             await tx.designRecords.insertPackageDraftMember({
@@ -2966,9 +3405,14 @@ export function createContentServices(config) {
     publicationId,
     name,
     label: given,
+    folderId = null,
   }) {
     const label = given.trim();
     commandAudit(actor, "copy.create", requestId);
+    // DG-611-c: a package copied into folder `folderId` is a design system in that folder
+    // (`startPackage` decides the folder and `document.create` there), so no Design section is
+    // asked; a single design is never copied into a folder.
+    if (folderId !== null) requireUuid(folderId);
     const refused = (reason) =>
       Object.assign(new StoreError("template-version-refused"), {
         lead: "This theme package cannot be copied.",
@@ -3008,10 +3452,11 @@ export function createContentServices(config) {
       const { manifest } = parsePackage(await text(from.revision));
       if (!manifest) throw new StoreError("not-found");
       const members = await tx.designRecords.packageReleaseMembers([id]);
-      await designSectionsAllowed(tx, actor, state, [
-        from.kind,
-        ...members.map((m) => m.kind),
-      ]);
+      if (folderId === null)
+        await designSectionsAllowed(tx, actor, state, [
+          from.kind,
+          ...members.map((m) => m.kind),
+        ]);
       const texts = new Map();
       for (const m of members)
         texts.set(
@@ -3020,6 +3465,8 @@ export function createContentServices(config) {
         );
       return { kind: from.kind, manifest, texts };
     });
+    if (source.kind !== "design-package" && folderId !== null)
+      throw new StoreError("invalid-input");
     if (source.kind !== "design-package")
       return newDesignDraft({
         actor,
@@ -3064,6 +3511,7 @@ export function createContentServices(config) {
       label,
       text: copy.text,
       members: copy.members,
+      folderId,
     });
   }
   /**
@@ -3575,6 +4023,9 @@ export function createContentServices(config) {
   }
   return {
     designDraft,
+    // DG-609: a design system from an imported file, and the confirm of its marks.
+    importDesignSystem,
+    confirmDesignChecks,
     localCopy,
     moveToLibrary,
     // `revisionKind` (DG-212) is set by trusted server callers only (the

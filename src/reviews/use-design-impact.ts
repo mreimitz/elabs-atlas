@@ -9,7 +9,7 @@ import {
   isManagedApiError,
   managedErrorMessage,
 } from "../managed/client";
-import type { DesignImpact } from "../managed/guards";
+import type { DesignDraftImpact, DesignImpact } from "../managed/guards";
 import { managedClient } from "../managed/store";
 
 export type DesignImpactLoad =
@@ -58,4 +58,32 @@ export function useDesignImpact(proposalId: string | null): {
   }, [proposalId, attempt]);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { load, retry };
+}
+
+/**
+ * DG-608 (C7): what publishing the draft `documentId` would move, read again for each saved head
+ * `headId`. The line on screen stays until the next count is there; a refused read draws none.
+ */
+export function useDesignDraftImpact(
+  documentId: string | null,
+  headId: string | null,
+): DesignDraftImpact | null {
+  const [impact, setImpact] = useState<DesignDraftImpact | null>(null);
+  useEffect(() => {
+    if (documentId === null) return;
+    const controller = new AbortController();
+    managedClient()
+      .getDesignDraftImpact(documentId, controller.signal)
+      .then(
+        (next) => {
+          if (!controller.signal.aborted) setImpact(next);
+        },
+        (error: unknown) => {
+          if (controller.signal.aborted || isAbort(error)) return;
+          setImpact(null);
+        },
+      );
+    return () => controller.abort();
+  }, [documentId, headId]);
+  return impact && impact.documentId === documentId ? impact : null;
 }

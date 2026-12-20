@@ -6,7 +6,7 @@ import {
   cursorContextFromActor,
 } from "../cursors.mjs";
 import { IdentityError } from "../identity-errors.mjs";
-import { refusalRule } from "../store-errors.mjs";
+import { REFUSAL_MESSAGES, refusalRule } from "../store-errors.mjs";
 import {
   OWNED_CHART_REFUSALS,
   ownedByParentMessage,
@@ -192,6 +192,11 @@ export function readTagText(body) {
  * its first position instead of its value (`readTagText`): two answers that differ only in
  * those tokens share a tag, and a 304 leaves the reader with an equally valid earlier copy.
  * Every other byte of the body is in the tag.
+ *
+ * DG-607: `answer(req, res, result)`, when given, sends the authorized result instead of the
+ * JSON body (a download such as DESIGN.md). It runs at the same place the JSON answer would,
+ * after every check above, so a read that answers a file keeps this wrapper's whole order and
+ * error mapping; it must not throw after it started writing.
  */
 export function protectedRead(
   {
@@ -200,6 +205,7 @@ export function protectedRead(
     services = [],
     mapError = domainError,
     conditional = false,
+    answer = null,
   } = {},
   run,
 ) {
@@ -226,6 +232,7 @@ export function protectedRead(
         reads,
         ...(services.includes("writes") ? { writes: dependencies.writes } : {}),
       });
+      if (answer) return answer(req, res, result);
       if (conditional)
         return answerConditionally(
           req,
@@ -302,9 +309,12 @@ export function withRule(mapped, error) {
     return mapped;
   const rule = refusalRule(error, mapped.status);
   if (rule === undefined) return mapped;
-  const named = new TransportError(mapped.status, mapped.code, mapped.message, {
-    cause: mapped.cause,
-  });
+  const named = new TransportError(
+    mapped.status,
+    mapped.code,
+    REFUSAL_MESSAGES[rule] ?? mapped.message,
+    { cause: mapped.cause },
+  );
   if (mapped.problems) named.problems = mapped.problems;
   named.rule = rule;
   return named;
@@ -482,12 +492,20 @@ export const STORY_CREATE_ELSEWHERE =
 /**
  * DG-504: the `Idempotency-Key` header of a route that declares it optional:
  * undefined when absent, else one canonical UUID (400 for any other value
- * or a repeated header). `"forbidden"`: any value is 400.
+ * or a repeated header). `"forbidden"`: any value is 400. DG-611 `"required"`: as optional,
+ * and absent is 400 too.
  */
 export function optionalKey(req, idempotency) {
   const key = singleHeader(req, "idempotency-key");
-  if (key === undefined) return undefined;
-  if (idempotency !== "optional" || !UUID.test(key)) throw invalid();
+  if (key === undefined) {
+    if (idempotency === "required") throw invalid();
+    return undefined;
+  }
+  if (
+    (idempotency !== "optional" && idempotency !== "required") ||
+    !UUID.test(key)
+  )
+    throw invalid();
   return key;
 }
 
@@ -1058,7 +1076,8 @@ export function protectedDelete(
  * 6. headers: `Idempotency-Key` is refused, except where `idempotency:
  *    "optional"` (DG-504, the two sharing emails): absent passes, present
  *    must be one canonical UUID (else 400) and reaches the run as
- *    `idempotencyKey`; `If-Match` is required (absent is 428) where `ifMatch: "required"`
+ *    `idempotencyKey`; with `idempotency: "required"` (DG-611, the folder design-system
+ *    publish) absent is 400 too; `If-Match` is required (absent is 428) where `ifMatch: "required"`
  *    and refused where `"forbidden"`; its format and freshness are the
  *    service's (malformed 400, stale 412);
  * 7. `Content-Type: application/json`, then the streamed, byte-bounded body;
@@ -1084,7 +1103,7 @@ export function protectedWrite(
 ) {
   if (!["required", "forbidden"].includes(ifMatch))
     throw new Error("Invalid protected write precondition mode.");
-  if (!["optional", "forbidden"].includes(idempotency))
+  if (!["optional", "required", "forbidden"].includes(idempotency))
     throw new Error("Invalid protected write idempotency mode.");
   return async ({
     req,

@@ -15,9 +15,13 @@
  * versions) come from the Design area's read (`useHostedDesign`), once per page. A document
  * design draft also reads the published version of its design once (what it overrides, which
  * the Design area's read leaves out), so the editor marks what the draft changed.
+ *
+ * DG-608 (C7): whoever may change the draft reads, for each saved version, how many documents
+ * publishing it would move, in one quiet line above the editor (none while nothing moves), with
+ * See impact opening the draft's preview on real work.
  */
-import { useIsMobile } from "@elabs-ai/components-ui";
-import { useEffect, useMemo, useState } from "react";
+import { Button, useIsMobile } from "@elabs-ai/components-ui";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import { parse } from "yaml";
 import { designPieces } from "../../catalog/design-catalog";
 import {
@@ -28,6 +32,7 @@ import {
 import type { DesignDraftSource } from "../../design/design-draft";
 import { DocumentDesignEditor } from "../../design/document-design-editor";
 import { documentOverridesOf } from "../../design/document-design-text.mjs";
+import { draftImpactLine } from "../../design/draft-impact-line.mjs";
 import {
   DesignViewProvider,
   type DesignRoute,
@@ -35,8 +40,11 @@ import {
 } from "../../design/design-shared";
 import { emptyHostedDesign } from "../../design/design-source";
 import { StoryDesignEditor } from "../../design/story-design-editor";
+import { RowChecksProvider } from "../../design/row-checks";
 import { ThemeEditor } from "../../design/theme-editor";
+import { useDesignDraftImpact } from "../../reviews/use-design-impact";
 import { navigate as navigateHash } from "../../routes/use-hash";
+import { openAction } from "../action-host";
 import { useShownManagedDocument } from "../document-store";
 import {
   markdownTextActions,
@@ -48,7 +56,13 @@ import {
 } from "../markdown-document-workspace";
 import { managedClient } from "../store";
 import type { ProfilePageProps } from "./profile-area";
+import { useThemeChecks } from "./use-theme-checks";
 import { useHostedDesign } from "./use-hosted-design";
+
+// DG-608 (C6): the draft's real samples, loaded with the figure renderer only on a theme draft.
+const ThemeSamplesPanel = lazy(
+  () => import("../../reviews/theme-samples-panel"),
+);
 
 type DraftKind = "theme" | "story-template" | "document-design";
 
@@ -79,7 +93,8 @@ function DesignDraftPage({
 }: ProfilePageProps & { kind: DraftKind }) {
   const text = useMarkdownText();
   const status = useManagedEditing((state) => state.status.kind);
-  const shown = useShownManagedDocument(path)?.document;
+  const shownDocument = useShownManagedDocument(path);
+  const shown = shownDocument?.document;
   const title = shown?.title ?? "";
   const documentId = shown?.id;
   const phone = useIsMobile();
@@ -90,6 +105,16 @@ function DesignDraftPage({
   const mayEdit = !readOnly;
   const formEdits = form && mayEdit;
   const editable = formEdits && !phone;
+  // C7: counted for whoever may change the draft only (anyone else is refused, so nobody asks).
+  const headId = shownDocument?.head.id ?? null;
+  const impact = draftImpactLine(
+    useDesignDraftImpact(mayEdit ? (documentId ?? null) : null, headId),
+  );
+  // DG-609: the imported values of this theme still marked Check this, drawn on their rows.
+  const rowChecks = useThemeChecks(
+    kind === "theme" && mayEdit ? (documentId ?? null) : null,
+    headId,
+  );
   const draft = useMemo<DesignDraftSource>(
     () => ({
       text,
@@ -101,8 +126,35 @@ function DesignDraftPage({
       // A change the Form cannot write is made in the page's Source, at its place.
       reveal: (at) => revealDocumentSource(path, at),
       inSource: toggle && !form,
+      samples:
+        kind === "theme" && documentId && shown && mayEdit
+          ? (scheme) => (
+              <Suspense fallback={null}>
+                <ThemeSamplesPanel
+                  documentId={documentId}
+                  headId={headId}
+                  scheme={scheme}
+                  onChooseSamples={() =>
+                    openAction({ kind: "design-preview", document: shown })
+                  }
+                />
+              </Suspense>
+            )
+          : undefined,
     }),
-    [text, status, documentId, formEdits, mayEdit, path, toggle, form],
+    [
+      text,
+      status,
+      documentId,
+      formEdits,
+      mayEdit,
+      path,
+      toggle,
+      form,
+      kind,
+      shown,
+      headId,
+    ],
   );
   const view = useMemo<DesignView>(
     () => ({
@@ -158,8 +210,29 @@ function DesignDraftPage({
           data-design-draft-editable={editable ? "" : undefined}
           data-design-ready={hosted ? "" : undefined}
         >
+          {impact && shown ? (
+            <p
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-meta text-muted-foreground"
+              data-slot="design-draft-impact"
+            >
+              <span role="status">{impact}</span>
+              {/* A labelled control that is not the accent: the gray plate. */}
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-haspopup="dialog"
+                onClick={() =>
+                  openAction({ kind: "design-preview", document: shown })
+                }
+              >
+                See impact
+              </Button>
+            </p>
+          ) : null}
           {kind === "theme" ? (
-            <ThemeEditor name={title} draft={draft} />
+            <RowChecksProvider value={rowChecks}>
+              <ThemeEditor name={title} draft={draft} />
+            </RowChecksProvider>
           ) : kind === "document-design" ? (
             <DocumentDesignEditor name={title} draft={draft} />
           ) : (

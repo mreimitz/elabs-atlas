@@ -149,6 +149,7 @@ import {
 // Owner decision of 2026-10-06: a managed document has this same bar; its server actions sit
 // in the File menu on its name.
 import {
+  DesignDraftProposeButton,
   ManagedDocumentBadges,
   ManagedDocumentMenuItems,
   ManagedFileItems,
@@ -664,7 +665,11 @@ export function TopBar() {
     documentKind === "whiteboard" && managedPath !== null && !edit;
   // DG-534 (Whiteboards product call 2026-12-06): a whiteboard shows its save state the whole
   // Edit through as well, beside its badges ("Saving…", "All changes saved", "Not saved").
-  const saveStateAlways = storyBar || chartBar || documentKind === "whiteboard";
+  // DG-608 (C3): a theme draft's page is the design system editor: its save state shows the
+  // whole Edit through, and while it is edited Propose is the screen's one accent (Done a plate).
+  const themeDraft = designDraft && documentKind === "theme";
+  const saveStateAlways =
+    storyBar || chartBar || documentKind === "whiteboard" || themeDraft;
   // DG-412 (RS-32 v2 README "Reading" 1, target-20): while the story's reader shows a scene, this
   // bar is the reader's one bar: back to the story, the title, the route and the position, the
   // badge; then Presenter view, Edit this scene and More (no Edit story, no Export).
@@ -705,6 +710,13 @@ export function TopBar() {
     `${route.kind}:${shownPath ?? ""}:${edit}:${kind}:${drilling}`,
     onDoc,
   );
+  const proposeInBar =
+    themeDraft &&
+    edit &&
+    onDoc &&
+    !compact &&
+    !isMobile &&
+    managedPath !== null;
   // DG-422 (RS-32 v2 target-10): on a phone the bar holds Edit and More; a story's and a Markdown
   // document's Export items move into More (the compact bar's options menu holds them already).
   const exportInMore = isMobile && onDoc && !compact;
@@ -1091,7 +1103,11 @@ export function TopBar() {
                   slot={
                     managedPath !== null ? "managed-document-edit" : undefined
                   }
+                  plate={proposeInBar}
                 />
+                {proposeInBar && managedPath !== null ? (
+                  <DesignDraftProposeButton path={managedPath} />
+                ) : null}
               </>
             ) : null}
             {/* DG-411: a story's bar draws no Present (Play, then the player's Presenter view);
@@ -1156,7 +1172,10 @@ export function TopBar() {
                 <FileMenu
                   items={
                     <>
-                      <ManagedFileItems path={managedPath} />
+                      <ManagedFileItems
+                        path={managedPath}
+                        omit={proposeInBar ? PROPOSE_ENTRY : undefined}
+                      />
                       {/* DG-422: a phone's bar holds Edit and More only (target-10). */}
                       {exportInMore && designDraft ? (
                         <DraftPreviewMenuItem />
@@ -1537,6 +1556,9 @@ function FileNameCrumb({ name }: { name: string }) {
   );
 }
 
+/** DG-608 (C3): the File entry the theme draft's bar draws as its accent. */
+const PROPOSE_ENTRY = ["submit"] as const;
+
 /**
  * Edit / Done (plan §3.4): slides the editor in or out. DG-454 (owner request 2026-11-24): the
  * same on every asset. Reading, Edit is a bare pencil, its name and the `E` key in its tooltip
@@ -1550,6 +1572,7 @@ function EditToggle({
   diagram,
   managedPath,
   slot,
+  plate = false,
 }: {
   edit: boolean;
   /** The open document is a diagram: its compile's issues are its problems. */
@@ -1558,6 +1581,8 @@ function EditToggle({
   managedPath: string | null;
   /** A test hook for a managed document's toggle. */
   slot?: string;
+  /** DG-608 (C3): Done is a gray plate where another control is the screen's accent. */
+  plate?: boolean;
 }) {
   const path = useDiagram((s) => s.path);
   const text = useDiagram((s) => s.text);
@@ -1679,7 +1704,7 @@ function EditToggle({
       >
         <PopoverAnchor asChild>
           <Button
-            variant="default"
+            variant={plate ? "secondary" : "default"}
             size="sm"
             ref={button}
             data-slot={slot}

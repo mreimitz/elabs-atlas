@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.132.0",
+    "version": "1.999.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -7334,7 +7334,7 @@
       "get": {
         "operationId": "getDesignSystems",
         "summary": "list the design systems",
-        "description": "DG-603: the design systems the caller may read: every theme package (DG-547) whose current publication the caller may read (publication.read), and the built-in base, which everyone signed in reads. Ordered official first (in the Design area, or base), the tenant default first among them, then by label. usage.total counts only content the caller may read, at most 500 documents authorized per request (a health item usage-partial says when the count stopped short). Never 403 for a signed-in caller; a package the caller may not read is simply absent.",
+        "description": "DG-603: the design systems the caller may read: every theme package (DG-547) whose current publication the caller may read (publication.read), and the built-in base, which everyone signed in reads. Ordered official first (in the Design area, or base), the tenant default first among them, then by label. usage.total counts only content the caller may read, at most 500 documents authorized per request (a health item usage-partial says when the count stopped short). Never 403 for a signed-in caller; a package the caller may not read is simply absent. DG-619: view=names answers DesignSystemNames, the same systems by name only.",
         "security": [
           {
             "managedSession": []
@@ -7343,7 +7343,19 @@
         "x-status": "implemented",
         "x-authorization-action": "publication.read",
         "x-work-item": "DG-603",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "DG-619: names answers DesignSystemNames instead: each system's id, name, label, official and isDefault, in the same order, decided exactly as the full list decides each package, without reading any content, counting usage or resolving a theme. For a list that shows only names (the sidebar). Without it the answer is DesignSystemList, unchanged. Any other value is 400.",
+            "schema": {
+              "type": "string",
+              "enum": ["names"],
+              "maxLength": 16
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Authorized result.",
@@ -7365,7 +7377,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DesignSystemList"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DesignSystemList"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DesignSystemNames"
+                    }
+                  ]
                 }
               }
             }
@@ -7392,6 +7411,59 @@
             "$ref": "#/components/responses/Error503"
           }
         }
+      }
+    },
+    "/api/v1/design-systems/imports": {
+      "post": {
+        "operationId": "importDesignSystem",
+        "summary": "import a design system",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "copy.create",
+        "x-work-item": "DG-609",
+        "parameters": [
+          { "$ref": "#/components/parameters/Csrf" },
+          { "$ref": "#/components/parameters/Origin" }
+        ],
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DesignSystemImport" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "413": { "$ref": "#/components/responses/Error413" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ImportDesignSystem" }
+            }
+          }
+        },
+        "description": "DG-609 (API contract 1.999.0, placeholder, set at landing): starts a design system from a file, exactly as createDesignDraft with newPackage starts one \"Empty, from Base\" (the same name, label, folderId and basedOn, the same permissions: copy.create, and document.create in the folder or the Design sections without one; the same refusals: a name in use 409 conflict, basedOn without folderId 400 invalid-request, a Public folder rule folder-design-system-public), with the file's values written into the new texts: colours by role (light and dark), the heading and text families, the slide type scale and weights, the description, the rules as comment lines of the theme, and the pictures the file holds as artwork and logos (each passes the theme artwork upload's checks and is stored in the theme artwork store by the same transaction that creates the documents; a picture a check refuses is reported in notImported). Nothing else is created and the file is not stored. format design-md takes the DESIGN.md text in text (at most 1,000,000 characters); pptx and pdf take the file in file as base64 (at most 5 MiB decoded); the wrong field for the format, an empty file and non-canonical base64 are 400 invalid-request; a file past 5 MiB, or past a reader's own bound, is 413 request-too-large, and a file the reader cannot read is 422 validation-failed. A pdf is read through the deployment's convert service (as importFile): without a usable one (none configured, or its settings not valid) 503 convert-unavailable, not retryable and without Retry-After, and its other refusals answer as importFile's (an unreachable service 503 convert-unavailable, 503 convert-timeout and 429 capacity-exceeded, each with Retry-After; 422 convert-encrypted or convert-no-content, 500 convert-failed); a PDF has 25 seconds to convert and at most 120 pages (413 request-too-large past that), and the request may wait up to 55 seconds; nothing is written. A format whose reader is not available is 422 validation-failed with rule import-format-unavailable, and nothing is written. Values read from a PowerPoint or PDF carry \"check this\" marks (the package text's checks list); a design system with an open mark cannot be submitted or published (409 conflict, rule import-unconfirmed) until confirmDesignChecks removes them. The answer is the started system (DesignDraft) and a report of what was brought in and what was not. Over MCP it is the design tool's verb import."
       }
     },
     "/api/v1/design-systems/{system}": {
@@ -7467,6 +7539,235 @@
           },
           "503": {
             "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/design-systems/{system}/export": {
+      "get": {
+        "operationId": "getDesignSystemExport",
+        "summary": "download one design system as a DESIGN.md file",
+        "description": "DG-607: one design system written as a DESIGN.md file, Markdown that AI tools and people read: the brand (name, package name, version, description), every colour role in both modes, the typefaces with their weights, embedding and licence, the type scale, the logos per ground, the artwork list and the rules derived from the read (contrast thresholds and failures, logo clear space and sizes, typefaces named but not embedded). It writes the same read GET /api/v1/design-systems/{system} answers, with the same authorization: base is the built-in system and always readable; a package the caller cannot read answers 404, like one that does not exist. format is required, and design-md is its one value; any other value, or none, answers 400 invalid-request. The answer is an attachment named DESIGN.md, never cached and never rendered by the browser. The writer is deterministic (the same read gives the same bytes), escapes Markdown in authored text, and its parser reads the file back to the same fields (server/managed/design-md.mjs).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "publication.read",
+        "x-work-item": "DG-607",
+        "parameters": [
+          {
+            "name": "system",
+            "in": "path",
+            "required": true,
+            "description": "A theme package's document ID (a canonical UUID) or base, the built-in system.",
+            "schema": {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 36,
+              "pattern": "^(?:base|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "description": "The export format; design-md is the one accepted value.",
+            "schema": {
+              "type": "string",
+              "enum": ["design-md"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The DESIGN.md file, UTF-8 Markdown with LF line ends.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "The file's size in bytes."
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "const": "attachment; filename=\"DESIGN.md\"; filename*=UTF-8''DESIGN.md"
+                },
+                "description": "Always a download named DESIGN.md."
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff"
+                },
+                "description": "The browser keeps the declared Markdown type."
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "const": "default-src 'none'; sandbox"
+                },
+                "description": "Opened directly, the file loads nothing and runs nothing."
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": {
+                  "const": "same-origin"
+                },
+                "description": "Other sites cannot embed the file."
+              }
+            },
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/design-systems/{systemId}/publish": {
+      "post": {
+        "operationId": "publishFolderDesignSystem",
+        "summary": "publish a folder design system in place",
+        "description": "DG-611 (owner decision 2026-12-19, RS-50): publishes the next version of a design system that lives in a Personal or team folder, without review. Whoever may edit the folder of every member design the version changes, and the package's folder unless they are its owner of record, may publish (the policy reviewer rule for folder design systems; approving a changed member always needs edit rights on its folder, so an owner of record who may only read the folder publishes only a version that changes no member design); anyone else is refused (not-found or forbidden) and nothing is written. The Idempotency-Key is required: a retry with the same key and body answers the same publication; the same key with another body is 409 conflict. If-Match is refused: no proposal exists yet. A package in the Design area or in a Public folder is 400 invalid-request and keeps its review (submitProposal, then approveProposal); a stale expectedPublicationId is 409 as for submitProposal. The answer is the package's new PublicPublication; the member designs the version changes are published in the same transaction. Over MCP it is the design tool's verb publish (DG-611).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "publication.approve",
+        "x-work-item": "DG-611",
+        "parameters": [
+          {
+            "name": "systemId",
+            "in": "path",
+            "required": true,
+            "description": "The design-system package's document ID (a canonical UUID).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "Strong ETag of the approved proposal the publish recorded. Exact same-payload authorized retries replay this ETag unchanged."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPublication"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishFolderDesignSystem"
+              }
+            }
           }
         }
       }
@@ -7973,6 +8274,271 @@
           },
           "413": {
             "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/folders/{folderId}/design-system": {
+      "get": {
+        "operationId": "getFolderDesignSystem",
+        "summary": "Get a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.read",
+        "x-work-item": "DG-611",
+        "description": "DG-611: the folder's own design-system setting (own, null when it names none) and the nearest setting at or above it (nearest: packageId, null when the reader may not read that design system, as in own; folderId of the supplying folder, null when the reader may not read that folder; and inherited, true when it comes from an ancestor). A folder whose design system is in the Trash or not yet published is passed over. Content in the folder that names no design of its own (front matter without the key, or design: follow) resolves through nearest; approved content keeps the design its approval recorded. A reader of the folder only; anyone else and an unknown folder: 404.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "DG-611-c (F-a2): counts adds counts to the answer (the readable stories, documents and diagrams in the folder and below that follow it or name their own design). Without it counts is absent. Any other value is 400.",
+            "schema": {
+              "type": "string",
+              "enum": ["counts"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setFolderDesignSystem",
+        "summary": "Name a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.manage",
+        "x-work-item": "DG-611",
+        "description": "DG-611: a current owner of the folder (as rename and grants; anyone else and an unknown folder: 404) names a design system (a design-package document) for everything below it. The owner must be able to read that design system: an unknown, unreadable, deleted or other-kind document is 400 invalid-request, the same answer for each. A folder names at most one; a new one replaces it. A concurrent change of the same setting is 409 conflict (retry). Audited as folder.design-system.set (details packageId, was). Answers the folder's design-system state.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFolderDesignSystem"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearFolderDesignSystem",
+        "summary": "Clear a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.manage",
+        "x-work-item": "DG-611",
+        "description": "DG-611: the same owner rule as setting it; the folder and its content then follow the nearest setting above it, else the workspace default. Audited as folder.design-system.clear (details was) when a setting was removed; clearing a folder that names none changes nothing. Answers the folder's design-system state.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -10790,6 +11356,119 @@
         },
         "x-policy-gate": "G-PROTECTED-DETACH",
         "description": "DG-326: a private draft of a design (a theme, story design or document design), from the version sourcePublicationId names, for whoever may change the design's section (an administrator or a design owner of the section or the whole area). Anyone else, and a publication outside the Design area, is the same 404 not-found and writes nothing. The draft lands in the caller's Personal area and goes through the ordinary proposal commands. DG-327: with newTheme {name, label} in place of sourcePublicationId (never both), for whoever may change Design › Themes (anyone else is the same 404 not-found and nothing is written), a new theme: an unlinked draft in the caller's Personal root whose text is exactly `theme: <name>`, `version: 1.0.0`, `extends: base` and `label: <label>`, titled with the label, with lineage, basePublicationId, sourceVersion and currentVersion null. A name a published or drafted theme already uses, base, or a name the active organization pack reserves (its theme.reservedNames), is 409 conflict and nothing is written. Its proposal goes into Design › Themes (a new document, CreateProposal targetFolderId), and its approval publishes a new theme at version 1.0.0. Alternatively, newDocumentDesign {name, label, family?} creates an independent document design for a Document designs section owner or administrator. It starts in Personal with theme base, version 1.0.0 and family plain (default), whitepaper or basic; lineage and version references are null. Existing live design names, plain and whitepaper are conflict. Propose it into Design › Document designs. Creation changes no publication or default. DG-547: alternatively, packageId (the document id of a theme package) answers the caller's private draft of the package's current version, the open one when there is one, for whoever may change the section of the package or of any design in it; anyone else gets the same 404 not-found and nothing is written. A design in a theme package is drafted inside that package draft: its sourcePublicationId answers the caller's open draft of the design there (packageDraftId), or opens what is missing. DG-551: packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the caller's own open draft of a theme package, on that package's theme and at version 1.0.0; the package draft's text names it, and both are written in one transaction or neither. A draft that is not the caller's, or no package, is the same 404 not-found; a draft whose package was published again since, a text with errors and a package of 200 designs answer 422 validation-failed with the reason. The package's own version stays the caller's to raise."
+      }
+    },
+    "/api/v1/design-drafts/{documentId}/checks/confirm": {
+      "post": {
+        "operationId": "confirmDesignChecks",
+        "summary": "confirm imported design values",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-609",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "description": "The design system's package document ID (a canonical UUID).",
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          },
+          { "$ref": "#/components/parameters/Csrf" },
+          { "$ref": "#/components/parameters/Origin" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": { "$ref": "#/components/schemas/MutationETag" },
+                "description": "Strong ETag of the document after the confirm's revision."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignChecksConfirmation"
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "413": { "$ref": "#/components/responses/Error413" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ConfirmDesignChecks" }
+            }
+          }
+        },
+        "description": "DG-609 (API contract 1.999.0, placeholder, set at landing): confirms imported values. Removes the \"check this\" marks keys names (or all of them) from the design system's package text and saves it as the next revision, every other line kept, for whoever may edit the system (document.write; anyone else, a request made with a personal API key, and an unknown document 404 not-found). Audited as design.checks.confirm with the confirmed marks. It is the only way a mark leaves the text: a save that adds or removes a mark is 400 invalid-request with rule import-checks-confirm-only. A mark the text does not hold, an empty keys list and a document that is not a design system are 400 invalid-request; expectedRevisionId other than the head is 409 conflict. No If-Match: the confirm names its marks. Not an MCP verb: confirming an imported value is a person's act (owner decision 2026-12-05)."
+      }
+    },
+    "/api/v1/design-drafts/{documentId}/impact": {
+      "get": {
+        "operationId": "getDesignDraftImpact",
+        "summary": "count what publishing a design draft moves",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-608",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DesignDraftImpact" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "DG-608: how many documents publishing the caller's design or theme package draft would move, from its saved head, counted as the impact report of proposing it counts them (getDesignImpact) and over the same documents: follows (they take the new version), stays (a major leaves them on the old one), pinned (they keep a version they name). A design in the caller's package draft is counted for the whole package, as its proposal would be. Counts only: no sample, title or look. document.write on the draft (anyone else is the refusal a save gets, 404 not-found, before anything is counted); a draft in the Trash or no design draft is 404 not-found, the first draft of a design already approved 409 conflict. A design or package nobody published yet has no followers: published false and every count 0. A saved text that is no valid design counts nothing: valid false. Reads only; an exhausted read budget is 503."
       }
     },
     "/api/v1/design-drafts/{documentId}/package": {
@@ -37468,6 +38147,96 @@
           }
         ]
       },
+      "FolderDesignSystem": {
+        "type": "object",
+        "description": "DG-611: a folder's design-system state. packageId (in own and nearest) is null when the caller may not read that design system (RS-50: a reader of content reads the resolved design only).",
+        "properties": {
+          "folderId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "own": {
+            "type": ["object", "null"],
+            "properties": {
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "setBy": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "setAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "trashed": {
+                "type": "boolean",
+                "description": "DG-611-c (milestone 5): true when the design system this folder names is in the Trash. Resolution passes over such a setting (nearest is the next live setting up, or null), the setting stays and takes effect again when the system is restored, and packageId is null then."
+              }
+            },
+            "required": ["packageId", "setBy", "setAt"],
+            "additionalProperties": false
+          },
+          "nearest": {
+            "type": ["object", "null"],
+            "properties": {
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "inherited": {
+                "type": "boolean"
+              }
+            },
+            "required": ["packageId", "folderId", "inherited"],
+            "additionalProperties": false
+          },
+          "counts": {
+            "type": "object",
+            "description": "DG-611-c: of the stories, documents and diagrams this folder's choice governs (in it and the folders below it, leaving out a folder below that names its own design system, while that system is published and not in the Trash, and everything under that folder), the ones the caller may read, counted under the same readability rule as a design system's usage.total (publication.read on the current publication, else document.read on the draft): follow, those that name no design of their own (they take the nearest folder's design system), and own, those that name their own design. At most 500 assets are checked; complete is false when the counts stopped short (more assets, or the read budget ran out). Present only on GET with include=counts (MCP design folder-get with include [\"counts\"]); absent on a plain GET and on the PUT and DELETE answers (DG-611-c F-a2: the counts walk the folder's content, so only a caller that shows them asks for them).",
+            "properties": {
+              "follow": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "own": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": ["follow", "own", "complete"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["folderId", "own", "nearest"],
+        "additionalProperties": false
+      },
+      "SetFolderDesignSystem": {
+        "type": "object",
+        "description": "DG-611: the design system (a design-package document ID) a folder names.",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          }
+        },
+        "required": ["packageId"],
+        "additionalProperties": false
+      },
       "EffectiveTheme": {
         "type": "object",
         "description": "DG-321 D2 (RS-27 concept §3.5): the effective theme of one publication as the caller may read it (server/managed/design-resolution.mjs presentResolution over src/spec/theme-resolution.mjs). Resolved over the design publications the caller may read (publication.read) only: a theme or parent theme the caller cannot read contributes no value (the link falls back to its parent or to base) and appears only in problems, by the name the resolved text itself gives; a story or document design the caller cannot read contributes nothing. Links follow the same-major rule from the publication's as-approved record (content_theme_publications) unless pinned.",
@@ -37476,8 +38245,16 @@
             "type": "object",
             "description": "The nearest theme; base has a null publicationId.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "publicationId": {
                 "type": ["string", "null"],
                 "format": "uuid",
@@ -37491,7 +38268,9 @@
             "type": ["object", "null"],
             "description": "The story or document design the chain went through (the subject itself for a design), without its manifest; null for none.",
             "properties": {
-              "kind": { "enum": ["story-template", "document-design"] },
+              "kind": {
+                "enum": ["story-template", "document-design"]
+              },
               "name": {
                 "type": ["string", "null"],
                 "minLength": 1,
@@ -37515,8 +38294,16 @@
             "type": ["object", "null"],
             "description": "DG-547: the theme package version the design (or a diagram's theme) was taken from; null when none applies. heldBack: the highest package version of a greater major that approved content does not follow on its own, else null.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "publicationId": {
                 "type": ["string", "null"],
                 "format": "uuid",
@@ -37529,6 +38316,12 @@
                 "type": ["string", "null"],
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36,
+                "description": "DG-611: the folder whose design-system setting supplied this package (step folder); absent otherwise."
               }
             },
             "required": [
@@ -37557,7 +38350,11 @@
                     "base"
                   ]
                 },
-                "kind": { "type": "string", "minLength": 1, "maxLength": 32 },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "name": {
                   "type": ["string", "null"],
                   "minLength": 1,
@@ -37619,7 +38416,11 @@
                     "theme-too-deep"
                   ]
                 },
-                "link": { "type": "string", "minLength": 1, "maxLength": 32 },
+                "link": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "name": {
                   "type": ["string", "null"],
                   "minLength": 1,
@@ -37640,22 +38441,40 @@
             "description": "The tenant defaults the resolution used.",
             "uniqueItems": true,
             "maxItems": 3,
-            "items": { "enum": ["story-template", "document-design", "theme"] }
+            "items": {
+              "enum": ["story-template", "document-design", "theme"]
+            }
           },
           "effective": {
             "type": "object",
             "description": "The merged theme: per scheme (light, dark) the base tokens under their brand-ui names and the extension roles; fonts, logos and artwork have no scheme; origin names the layer that wrote each key. Inner values follow the theme contract.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "base": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "base": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "contract": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
               },
-              "light": { "$ref": "#/components/schemas/ThemeSchemeValues" },
-              "dark": { "$ref": "#/components/schemas/ThemeSchemeValues" },
+              "light": {
+                "$ref": "#/components/schemas/ThemeSchemeValues"
+              },
+              "dark": {
+                "$ref": "#/components/schemas/ThemeSchemeValues"
+              },
               "fonts": {
                 "type": "object",
                 "description": "Font stacks by role (no scheme).",
@@ -37665,7 +38484,10 @@
                   "maxLength": 200
                 },
                 "maxProperties": 16,
-                "additionalProperties": { "type": "string", "maxLength": 4000 }
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
               },
               "logos": {
                 "type": "object",
@@ -37770,10 +38592,35 @@
                 "required": ["data-atlas-theme"],
                 "additionalProperties": false
               },
-              "light": { "$ref": "#/components/schemas/ThemeRootScheme" },
-              "dark": { "$ref": "#/components/schemas/ThemeRootScheme" }
+              "light": {
+                "$ref": "#/components/schemas/ThemeRootScheme"
+              },
+              "dark": {
+                "$ref": "#/components/schemas/ThemeRootScheme"
+              }
             },
             "required": ["attributes", "light", "dark"],
+            "additionalProperties": false
+          },
+          "source": {
+            "type": "object",
+            "description": "DG-611: the resolution step the design came from: own (the content names one), folder (the nearest folder's design system; folderId and packageId name it), default (the workspace default), as-approved (the design an approval recorded for content that follows). Content kinds only.",
+            "properties": {
+              "step": {
+                "enum": ["own", "folder", "default", "as-approved"]
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              }
+            },
+            "required": ["step", "folderId", "packageId"],
             "additionalProperties": false
           }
         },
@@ -38660,9 +39507,14 @@
               "revision-already-proposed",
               "title-too-long",
               "design-package-member",
-              "whiteboard-combine"
+              "whiteboard-combine",
+              "folder-design-system-public",
+              "folder-design-system-in-place",
+              "import-unconfirmed",
+              "import-checks-confirm-only",
+              "import-format-unavailable"
             ],
-            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). Absent for every other refusal."
+            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). folder-design-system-public (DG-611, API contract 1.133.0; 400 invalid-request): a design system cannot be started in a Public folder yet (DG-610 decides whether administrators allow it); start it in a Personal or team folder. folder-design-system-in-place (DG-611, API contract 1.133.0; 400 invalid-request): createDesignDraft of a design system in a folder (a theme package in a Personal or team folder, or one of its designs); it has no private draft, so its owner and editors change it where it lies and publish it with publishFolderDesignSystem. import-unconfirmed (DG-609, API contract 1.999.0, placeholder; 409 conflict): the design system holds imported values not yet confirmed (\"check this\" marks); confirm them (confirmDesignChecks), then submit or publish again. import-checks-confirm-only (DG-609; 400 invalid-request): a save added or removed a \"check this\" mark; only confirmDesignChecks removes one. import-format-unavailable (DG-609; 422 validation-failed): importDesignSystem of a format whose reader is not available yet; import a DESIGN.md instead. Absent for every other refusal."
           },
           "problems": {
             "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), a chart's publication refused for a blocking chart check (DG-561: each check's sentence, its id as code and the route to its fix, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
@@ -40448,6 +41300,22 @@
       "Folder": {
         "type": "object",
         "properties": {
+          "design": {
+            "type": ["object", "null"],
+            "description": "DG-611-c: the folder's design system on folder list responses (and their MCP tools): the nearest folder design system, the folder's own setting else its nearest ancestor's; null when no folder up the chain names one; absent on other responses. packageId is null when the caller may not read that design system (as FolderDesignSystem); inherited is true when an ancestor supplies it. Decided for a whole page in one read.",
+            "properties": {
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "inherited": {
+                "type": "boolean"
+              }
+            },
+            "required": ["packageId", "inherited"],
+            "additionalProperties": false
+          },
           "sharing": {
             "$ref": "#/components/schemas/SharingSummary",
             "description": "DG-508: who else can open this item. Present on the Personal area, folder and folder list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
@@ -40869,6 +41737,22 @@
       "Document": {
         "type": "object",
         "properties": {
+          "design": {
+            "type": ["object", "null"],
+            "description": "DG-611-c: the design system a story, document or diagram draws with on document list responses (and their MCP tools): its own choice, else its nearest folder's design system, else the workspace default, resolved from the draft. name is that design system's label, null when the caller may not read its current publication or the design belongs to no design system; chosen is true when the asset names its own design. null for other kinds; absent on other responses. Decided for a whole page in batched reads, never one per item.",
+            "properties": {
+              "name": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "chosen": {
+                "type": "boolean"
+              }
+            },
+            "required": ["name", "chosen"],
+            "additionalProperties": false
+          },
           "sharing": {
             "$ref": "#/components/schemas/SharingSummary",
             "description": "DG-508: who else can open this item. Present on document list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
@@ -42419,6 +43303,20 @@
             "properties": {
               "newPackage": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611 (API contract 1.133.0): a design system in a folder. The package and its designs are made in this folder (document.create there) instead of the caller's Personal root, and no Design section is asked. A folder in the Design area or the Catalog is 400 invalid-request; a Public folder is 400 invalid-request with rule folder-design-system-public until DG-610 decides about Public."
+              },
+              "basedOn": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c (Start from): an official design system (a design-package document in the Design area) the new one starts from; its theme extends that system's theme. Needs folderId (400 invalid-request without it). A package the caller may not read, one in the Trash, never published, or not a design package is 404 not-found; a readable design system outside the Design area is 400 invalid-request."
               }
             },
             "required": ["newPackage"],
@@ -42436,6 +43334,13 @@
               },
               "asNew": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c: copy a theme package as a design system in this folder: the copy and its designs are made here under the same right as any new asset in the folder (document.create), and no Design section is asked. Refusals as newPackage's folderId; a single design (not a package) with folderId is 400 invalid-request."
               }
             },
             "required": ["sourcePublicationId", "asNew"],
@@ -42453,6 +43358,13 @@
               },
               "asNew": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c: copy a theme package as a design system in this folder: the copy and its designs are made here under the same right as any new asset in the folder (document.create), and no Design section is asked. Refusals as newPackage's folderId; a single design (not a package) with folderId is 400 invalid-request."
               }
             },
             "required": ["packageId", "asNew"],
@@ -42523,6 +43435,255 @@
           }
         },
         "required": ["name", "label"],
+        "additionalProperties": false
+      },
+      "DesignCheck": {
+        "type": "object",
+        "description": "DG-609: one \"check this\" mark of an imported design system: the part (colours, type, scale, logos, artwork, layouts or brand), the key of the value in it (a role, a step, a slug) and where in the file it was read (from). A package text holds at most 500, no two with the same part and key.",
+        "properties": {
+          "part": {
+            "type": "string",
+            "enum": [
+              "colours",
+              "type",
+              "scale",
+              "logos",
+              "artwork",
+              "layouts",
+              "brand"
+            ],
+            "maxLength": 16
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]+$"
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]+$"
+          }
+        },
+        "required": ["part", "key", "from"],
+        "additionalProperties": false
+      },
+      "DesignCheckKey": {
+        "type": "object",
+        "description": "DG-609: the mark of part and key.",
+        "properties": {
+          "part": {
+            "type": "string",
+            "enum": [
+              "colours",
+              "type",
+              "scale",
+              "logos",
+              "artwork",
+              "layouts",
+              "brand"
+            ],
+            "maxLength": 16
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]+$"
+          }
+        },
+        "required": ["part", "key"],
+        "additionalProperties": false
+      },
+      "ImportDesignSystem": {
+        "type": "object",
+        "description": "DG-609: a design system from a file. name, label, folderId and basedOn mean what they mean for createDesignDraft newPackage. format design-md takes text, pptx and pdf take file (standard base64), never both.",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": ["design-md", "pptx", "pdf"],
+            "maxLength": 16
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]*\\S[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]*$"
+          },
+          "folderId": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "DG-611: the folder the design system is started in, as for createDesignDraft newPackage."
+          },
+          "basedOn": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "DG-611-c: the official design system the new one starts from; needs folderId."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000,
+            "description": "The DESIGN.md text (format design-md)."
+          },
+          "file": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 8388608,
+            "description": "The PowerPoint or PDF file as standard base64, at most 5 MiB decoded (format pptx or pdf); a larger file is 413 request-too-large."
+          }
+        },
+        "required": ["format", "name", "label"],
+        "additionalProperties": false
+      },
+      "DesignImportReport": {
+        "type": "object",
+        "description": "DG-609: what an import brought in, counted by part, and what it did not: notImported lists each value left out with its reason (a logo or artwork slug no stored picture holds, a role with no colour of its own, a family a theme cannot name, a type step Atlas fixes), at most 1000 (the rest counted in notImportedOmitted); problems are the reader's own (at most 100, with the file's line where known); checks counts the open marks.",
+        "properties": {
+          "brought": {
+            "type": "object",
+            "properties": {
+              "colours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "type": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "scale": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "logos": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "artwork": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "rules": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "description": { "type": "boolean" }
+            },
+            "required": [
+              "colours",
+              "type",
+              "scale",
+              "logos",
+              "artwork",
+              "rules",
+              "description"
+            ],
+            "additionalProperties": false
+          },
+          "notImported": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "part": { "type": "string", "maxLength": 16 },
+                "key": { "type": "string", "maxLength": 4096 },
+                "reason": { "type": "string", "maxLength": 4096 }
+              },
+              "required": ["part", "key", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "notImportedOmitted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "problems": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "anyOf": [
+                    { "type": "integer", "minimum": 0, "maximum": 100000000 },
+                    { "type": "null" }
+                  ]
+                },
+                "message": { "type": "string", "maxLength": 4096 }
+              },
+              "required": ["line", "message"],
+              "additionalProperties": false
+            }
+          },
+          "checks": { "type": "integer", "minimum": 0, "maximum": 500 }
+        },
+        "required": [
+          "brought",
+          "notImported",
+          "notImportedOmitted",
+          "problems",
+          "checks"
+        ],
+        "additionalProperties": false
+      },
+      "DesignSystemImport": {
+        "type": "object",
+        "description": "DG-609: the started design system (its package draft, as createDesignDraft newPackage answers it) and the import's report.",
+        "properties": {
+          "system": { "$ref": "#/components/schemas/DesignDraft" },
+          "report": { "$ref": "#/components/schemas/DesignImportReport" }
+        },
+        "required": ["system", "report"],
+        "additionalProperties": false
+      },
+      "ConfirmDesignChecks": {
+        "type": "object",
+        "description": "DG-609: the marks to confirm, by part and key, or all of them.",
+        "properties": {
+          "keys": {
+            "anyOf": [
+              { "const": "all" },
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": { "$ref": "#/components/schemas/DesignCheckKey" }
+              }
+            ]
+          },
+          "expectedRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "When given, the head the confirm is made against; another head is 409 conflict."
+          }
+        },
+        "required": ["keys"],
+        "additionalProperties": false
+      },
+      "DesignChecksConfirmation": {
+        "type": "object",
+        "description": "DG-609: the confirm's new revision, the marks it removed and those still open.",
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "revisionId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "confirmed": {
+            "type": "array",
+            "maxItems": 500,
+            "items": { "$ref": "#/components/schemas/DesignCheck" }
+          },
+          "open": {
+            "type": "array",
+            "maxItems": 500,
+            "items": { "$ref": "#/components/schemas/DesignCheck" }
+          }
+        },
+        "required": ["documentId", "revisionId", "confirmed", "open"],
         "additionalProperties": false
       },
       "DesignDraft": {
@@ -42993,6 +44154,29 @@
           "suggestedVersion",
           "problems",
           "members"
+        ],
+        "additionalProperties": false
+      },
+      "DesignDraftImpact": {
+        "type": "object",
+        "description": "DG-608: what publishing a design draft would move, counted as its proposal's impact report counts (each document once). published: false for a design or package nobody published yet (every count 0). valid: false when the saved text is no valid design (every count 0). complete: false when a kind had more documents than the report reads.",
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "published": { "type": "boolean" },
+          "valid": { "type": "boolean" },
+          "follows": { "type": "integer", "minimum": 0 },
+          "stays": { "type": "integer", "minimum": 0 },
+          "pinned": { "type": "integer", "minimum": 0 },
+          "complete": { "type": "boolean" }
+        },
+        "required": [
+          "documentId",
+          "published",
+          "valid",
+          "follows",
+          "stays",
+          "pinned",
+          "complete"
         ],
         "additionalProperties": false
       },
@@ -43937,6 +45121,38 @@
             "summary": "Publish to Public"
           }
         ]
+      },
+      "PublishFolderDesignSystem": {
+        "type": "object",
+        "properties": {
+          "submittedRevisionId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "expectedPublicationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          }
+        },
+        "required": ["submittedRevisionId", "expectedPublicationId", "summary"],
+        "additionalProperties": false,
+        "description": "DG-611 (owner decision 2026-12-19): the next version of a design system in a Personal or team folder, published without review. submittedRevisionId is a revision of the package document itself (a folder design system has no private draft); expectedPublicationId is its current publication, or null for its first. The server submits the package to itself and approves it in one transaction, so the package version and every member design it changes are published together or nothing is written."
       },
       "Proposal": {
         "type": "object",
@@ -53871,6 +55087,115 @@
             "items": {
               "$ref": "#/components/schemas/DesignSystemSummary"
             }
+          },
+          "health": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "DG-611-c (milestone 5): the Design home's workspace health, each check once, ok ones too. trashed-choice: how many folders whose own setting names a design system in the Trash, and stories, documents and diagrams whose own choice (template, design or theme) names a design only such a system holds, the caller may read (folder.read for a folder; the usage.total rule for an asset); warning with action open trash when there are any, the text starting with At least when the count was cut short.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "status": {
+                  "enum": ["ok", "warning", "error"]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "action": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "enum": ["fix-in-draft", "upload", "open"]
+                        },
+                        "page": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["kind", "page"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "status", "text", "action"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["systems"],
+        "additionalProperties": false
+      },
+      "DesignSystemNames": {
+        "type": "object",
+        "description": "DG-619: the design systems the caller may read by name only (GET /api/v1/design-systems?view=names), in DesignSystemList's order.",
+        "properties": {
+          "systems": {
+            "type": "array",
+            "maxItems": 101,
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "label", "official", "isDefault"],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "maxLength": 36
+                    },
+                    {
+                      "const": "base"
+                    }
+                  ]
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9-]*$"
+                    },
+                    {
+                      "const": "base"
+                    }
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "official": {
+                  "type": "boolean"
+                },
+                "isDefault": {
+                  "type": "boolean"
+                }
+              }
+            }
           }
         },
         "required": ["systems"],
@@ -54017,9 +55342,14 @@
               "total": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "chosen": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "DG-611-c: of total, the readable assets that name this design system's design themselves (their own choice), not through a folder or the workspace default. Counted under the same readability rule as total."
               }
             },
-            "required": ["total"],
+            "required": ["total", "chosen"],
             "additionalProperties": false
           },
           "board": {
@@ -54244,6 +55574,11 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "chosen": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "DG-611-c: of total, the readable assets that name this design system's design themselves (their own choice), not through a folder or the workspace default. Counted under the same readability rule as total."
+              },
               "byVersion": {
                 "type": "array",
                 "maxItems": 2000,
@@ -54298,7 +55633,7 @@
                 }
               }
             },
-            "required": ["total", "byVersion", "byKind"],
+            "required": ["total", "chosen", "byVersion", "byKind"],
             "additionalProperties": false
           },
           "board": {
@@ -65249,7 +66584,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.39.0"
+      "version": "5.999.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -66343,7 +67678,14 @@
           "setDesignSamples",
           "uploadThemeFont",
           "getDesignSystems",
-          "getDesignSystem"
+          "getDesignSystem",
+          "getDesignSystemExport",
+          "publishFolderDesignSystem",
+          "getFolderDesignSystem",
+          "setFolderDesignSystem",
+          "clearFolderDesignSystem",
+          "getDesignDraftImpact",
+          "importDesignSystem"
         ],
         "actions": [
           "mcp.connect",
@@ -66353,9 +67695,11 @@
           "document.read",
           "history.read",
           "publication.read",
-          "document.write"
+          "document.write",
+          "publication.approve",
+          "folder.manage"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-552 (4.68.0): preview reads what designs look like on real work, either the person's own draft (documentId, getDesignDraftPreview: whoever may change the draft, document.write on it; anyone else is not-found) or a submitted proposal to a design or theme package (proposalId, getDesignPreview: proposal.read; a decided proposal is conflict); exactly one of the two, else invalid-request; templateError. Its picture addresses (getDesignDraftPicture, getDesignDraftPdf, raw bytes over HTTP, never through MCP) are listed while the one switch in server/managed/design-picture-keys.mjs lets an API key open them (on: owner decision 2026-12-18, DG-552 V4, 4.69.0); never for a proposal. samples (setDesignSamples) sets a design's sample set as the route does: an administrator or a design owner of the section (else forbidden), a draft the person may not change not-found, a document the person may not read validation-failed; the same set again changes nothing (idempotent), a changed set is audited as design.samples.set. DG-549 (4.71.0): font-list reads the theme as artwork-list does (document.read; domainError) and asks the theme font service which named files the tenant holds and whether their header is sound (any signed-in person). font-add and font-retire change only a draft of a theme the person owns, at expectedRevision, as the artwork changes do; font-add stores data first through the theme font upload (uploadThemeFont: document.write on the theme, a WOFF2, TrueType or OpenType file of at most 512 KiB decoded, recognised by its bytes, a damaged or other file 422 validation-failed, a new font audited as theme-font.upload; uploadError) or names a font the tenant already holds (font: sha256:<hash>, sent over upload-links up to 8 MiB); each then saves one splice of typefaces.<family> with the ordinary save (saveRevision, revision kind mcp; writeError). Font bytes (getThemeFont) are not readable (raw-bytes). Retry: optional idempotencyKey on font-add and font-retire, as on the artwork changes."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. DG-608: impact with documentId instead (exactly one of the two) counts the person's own draft before it is proposed (getDesignDraftImpact: document.write on the draft, else not-found before anything is counted; the same counts as its proposal's report; templateError). draft with colours (a theme draft by sourcePublicationId or newTheme) saves every role change as one revision with the ordinary save (saveRevision, revision kind mcp), at expectedRevision for a draft the person already had open; a draft whose head its design publishes now is conflict, one in the Trash not-found. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-552 (4.68.0): preview reads what designs look like on real work, either the person's own draft (documentId, getDesignDraftPreview: whoever may change the draft, document.write on it; anyone else is not-found) or a submitted proposal to a design or theme package (proposalId, getDesignPreview: proposal.read; a decided proposal is conflict); exactly one of the two, else invalid-request; templateError. Its picture addresses (getDesignDraftPicture, getDesignDraftPdf, raw bytes over HTTP, never through MCP) are listed while the one switch in server/managed/design-picture-keys.mjs lets an API key open them (on: owner decision 2026-12-18, DG-552 V4, 4.69.0); never for a proposal. samples (setDesignSamples) sets a design's sample set as the route does: an administrator or a design owner of the section (else forbidden), a draft the person may not change not-found, a document the person may not read validation-failed; the same set again changes nothing (idempotent), a changed set is audited as design.samples.set. DG-549 (4.71.0): font-list reads the theme as artwork-list does (document.read; domainError) and asks the theme font service which named files the tenant holds and whether their header is sound (any signed-in person). font-add and font-retire change only a draft of a theme the person owns, at expectedRevision, as the artwork changes do; font-add stores data first through the theme font upload (uploadThemeFont: document.write on the theme, a WOFF2, TrueType or OpenType file of at most 512 KiB decoded, recognised by its bytes, a damaged or other file 422 validation-failed, a new font audited as theme-font.upload; uploadError) or names a font the tenant already holds (font: sha256:<hash>, sent over upload-links up to 8 MiB); each then saves one splice of typefaces.<family> with the ordinary save (saveRevision, revision kind mcp; writeError). Font bytes (getThemeFont) are not readable (raw-bytes). Retry: optional idempotencyKey on font-add and font-retire, as on the artwork changes. DG-611 (owner decision 2026-12-19): a design system in a Personal or team folder. draft with newPackage and folderId starts one in that folder (createDesignDraft, folder branch: document.create in that folder, no Design section asked; copyError); a folder design system has no private draft (packageId: rule folder-design-system-in-place). publish (publishFolderDesignSystem: publication.approve) calls the publish route's review service (publishFolderSystem), which submits the package to itself and approves it in one transaction and decides who may (whoever may edit every changed member's folder, and its folder unless they are its owner; else not-found or forbidden; an official or Public package invalid-request); approvalError. Its retry key is the service's own, as the route's required Idempotency-Key. folder-get (getFolderDesignSystem: folder.read; domainError), folder-set and folder-clear (setFolderDesignSystem, clearFolderDesignSystem: folder.manage by a current owner, else not-found; a package the person may not read invalid-request; audited as folder.design-system.set and folder.design-system.clear; writeError) call the folder routes' services; a repeat leaves the same setting, so both are idempotent and take no key. DG-607 (5.41.0): read with part usage answers the system's usage and health, and part design-md answers its DESIGN.md text (getDesignSystem, the same read and permissions as getDesignSystemExport: publication.read, base always, an unreadable package not-found). DG-609 (5.999.0, placeholder, set at landing): import (importDesignSystem: copy.create, the permissions and refusals of draft with newPackage, folderId and basedOn included, as newPackage {name, label}; designImportError, so a file too large is request-too-large) starts a design system from a DESIGN.md text (designMd) or, once their readers are there, a PowerPoint or PDF (file {format, data}, data base64; until then 422 rule import-format-unavailable) and answers the system and the import report; its retry key is the generic idempotencyKey, as draft's. read without part of a design system answers the open \"check this\" marks of its package text as checks [{part, key, from}]. Confirming a mark is no verb (owner decision 2026-12-05; x-managed-mcp exclusions)."
       },
       {
         "name": "comment",
@@ -67086,6 +68430,13 @@
           "decided": "2026-12-01",
           "decision": "Owner decision 2026-12-01 (DG-491, \"Only the person hides it\"): hiding the setup list is the person's own click on Home; assistants read the progress through inbox setup but never hide it",
           "operations": ["hideMySetup"]
+        },
+        {
+          "family": "design-checks-confirm",
+          "reason": "confirming an imported value is a person's act (owner decision 2026-12-05)",
+          "decided": "2026-12-05",
+          "decision": "Owner decision 2026-12-05 (design MCP concept, recorded for DG-609 by the lead on 2026-12-20): an assistant may import and propose, but confirming an imported value is a person's act; the design tool's read answers the open marks",
+          "operations": ["confirmDesignChecks"]
         }
       ],
       "planned": [],

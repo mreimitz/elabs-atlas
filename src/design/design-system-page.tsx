@@ -29,15 +29,12 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import {
-  CircleAlert,
-  CircleCheck,
   Copy,
   Download,
   History,
   MoreHorizontal,
   Pencil,
   Plus,
-  TriangleAlert,
 } from "lucide-react";
 import { isManagedApiError } from "../managed/client";
 import type { DesignSystem } from "../managed/guards";
@@ -59,14 +56,13 @@ import {
   useDesignView,
   type DesignRoute,
 } from "./design-shared";
-import { downloadJson } from "./design-system-download";
+import { downloadFile, jsonBody } from "./design-system-download";
 import {
   inSystem,
   LOCAL_NAVIGATION,
   pageScreen,
   pageSection,
   systemOverview,
-  type HealthRow,
   type SystemOverview,
 } from "./design-system-model";
 import { catalogArtworkGroup, type Ground } from "./system-artwork-logos-model";
@@ -94,7 +90,9 @@ import {
   OverviewDocumentsBlock,
 } from "./system-overview-documents-diagrams";
 import { SystemOverviewSlides } from "./system-overview-slides";
+import { HealthList } from "./design-health-list";
 import { SystemSlidesPage } from "./system-slides-page";
+import { SystemUsagePage } from "./system-usage-page";
 
 type Read =
   | { status: "none" }
@@ -200,29 +198,6 @@ function LocalNavigation({
   );
 }
 
-function HealthIcon({ status }: { status: HealthRow["status"] }) {
-  if (status === "ok")
-    return (
-      <CircleCheck
-        aria-hidden="true"
-        className="size-4 shrink-0 text-success-text"
-      />
-    );
-  if (status === "warning")
-    return (
-      <TriangleAlert
-        aria-hidden="true"
-        className="size-4 shrink-0 text-warning-text"
-      />
-    );
-  return (
-    <CircleAlert
-      aria-hidden="true"
-      className="size-4 shrink-0 text-destructive"
-    />
-  );
-}
-
 function Block({
   title,
   link,
@@ -313,41 +288,7 @@ function OverviewBody({
           id="health"
           link={{ label: "Details", href: `${base}/usage` }}
         >
-          {overview.health.length === 0 ? (
-            <p className="text-caption text-muted-foreground">
-              Nothing to check yet.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-2" data-health="">
-              {overview.health.map((item) => (
-                <li
-                  key={item.id}
-                  data-health-item={item.id}
-                  data-status={item.status}
-                  className="flex items-start gap-2 text-body"
-                >
-                  <HealthIcon status={item.status} />
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1",
-                      item.status === "warning" && "text-warning-text",
-                      item.status === "error" && "text-destructive",
-                    )}
-                  >
-                    {item.text}
-                  </span>
-                  {item.action ? (
-                    <a
-                      href={item.action.href}
-                      className="focus-ring shrink-0 rounded-sm text-caption underline"
-                    >
-                      {item.action.label}
-                    </a>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+          <HealthList rows={overview.health} />
         </Block>
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -394,7 +335,13 @@ function SystemActions({ system }: { system: DesignSystem }) {
         icon={<Download />}
         variant="ghost"
         size="icon-sm"
-        onClick={() => downloadJson(system.name, system)}
+        onClick={() =>
+          downloadFile(
+            `${system.name}.json`,
+            jsonBody(system),
+            "application/json",
+          )
+        }
       />
       <IconButton
         label="Copy link"
@@ -506,6 +453,7 @@ const OWN_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "slides",
   "documents",
   "diagrams",
+  "usage",
 ]);
 /**
  * The own pages whose bar offers Edit of the theme (it holds their colours, logos, artwork and
@@ -517,6 +465,7 @@ const EDIT_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "logos",
   "artwork",
   "diagrams",
+  "usage",
 ]);
 
 /** Whether someone may change one kind of design here (the area's rules for its lists). */
@@ -697,28 +646,26 @@ export function colourEditTheme(
 }
 
 /**
- * DG-604: the Colours page's "New theme" and "New draft" (the theme list page's create actions),
- * now in the bar's More menu. The same rule as that page: who may change themes, not on a phone,
- * not in a restricted or read-only state, "New draft" only where a draft can start and a handler
- * is given, "New theme" only with its handler. Never for base or unfiled designs.
+ * DG-604: the Colours page's create action, in the bar's More menu. DG-608 (C2): one "New design
+ * system" replaces "New theme" and "New draft": its dialog starts a system empty or as a copy of
+ * this one (`from`, once the page has read it), and the bar's Edit opens the draft "New draft"
+ * started. The same rule as before: who may change themes, not on a phone, not in a restricted or
+ * read-only state, only with its handler, never for base or unfiled designs.
  */
 export function colourCreateActions(
   data: DesignData,
   system: string,
   view: { canEdit: boolean; phone?: boolean; state?: string },
-): { newTheme: (() => void) | null; newDraft: (() => void) | null } {
-  const none = { newTheme: null, newDraft: null };
+  from?: DesignSystem | null,
+): { newSystem: (() => void) | null } {
+  const none = { newSystem: null };
   if (system === "base" || system === UNFILED_DESIGN_SYSTEM || view.phone)
     return none;
   if (view.state === "restricted" || view.state === "readonly") return none;
   if (!(data.changes ? data.changes.themes : view.canEdit)) return none;
-  const { createTheme, createDraft, draftable } = data;
+  const { startNewSystem } = data;
   return {
-    newTheme: createTheme ?? null,
-    newDraft:
-      createDraft && (draftable?.("themes") ?? true)
-        ? () => createDraft("themes")
-        : null,
+    newSystem: startNewSystem ? () => startNewSystem(from ?? undefined) : null,
   };
 }
 
@@ -768,7 +715,7 @@ export function DesignSystemPage({
         : system
           ? pageScreen(page, system)
           : null;
-  const showOverview = !unfiled && (!page || page === "usage");
+  const showOverview = !unfiled && !page;
   // DG-605 (lead decision 2026-12-19): the Logos page's per-ground upload and the Artwork page's
   // "+" add the picture to the person's draft of the system's theme; the same people as the
   // Colours page's create actions see them. A refusal throws, and the page shows its sentence.
@@ -832,11 +779,6 @@ export function DesignSystemPage({
       data.documentDesigns.filter((d) => d.isDefault).map((d) => d.name),
     ),
   };
-
-  useEffect(() => {
-    if (page === "usage" && overview)
-      document.getElementById("health")?.scrollIntoView({ block: "start" });
-  }, [page, overview]);
 
   const heading = unfiled ? (
     <div className="px-3 pb-2" data-system-heading="">
@@ -935,6 +877,8 @@ export function DesignSystemPage({
         />
       ) : page === "diagrams" ? (
         <SystemDiagramsPage diagrams={system.diagrams} />
+      ) : page === "usage" ? (
+        <SystemUsagePage system={system} />
       ) : page === "logos" ? (
         <SystemLogosPage
           part={system.logos}
@@ -1002,8 +946,16 @@ export function DesignSystemPage({
 
   const create =
     ownPage && page === "colours"
-      ? colourCreateActions(data, id, view)
-      : { newTheme: null, newDraft: null };
+      ? colourCreateActions(data, id, view, system)
+      : { newSystem: null };
+  // DG-608 (C1): with the system read, Edit opens the person's draft of its theme at once.
+  const { editSystem } = data;
+  const openEdit =
+    editTheme && system && editSystem
+      ? () => editSystem(system)
+      : editTheme
+        ? () => view.navigate({ surface: "theme", name: editTheme })
+        : null;
 
   // DG-606: the Slides and Documents pages' More menu (the former lists' actions) and the Slides
   // page's one accent, Edit, which opens the story design it shows.
@@ -1026,9 +978,9 @@ export function DesignSystemPage({
       // page's own, so no chip repeats it here. The Colours page's one accent is Edit.
       <DesignBar
         actions={
-          editTheme || create.newTheme || create.newDraft ? (
+          editTheme || create.newSystem ? (
             <>
-              {create.newTheme || create.newDraft ? (
+              {create.newSystem ? (
                 <DropdownMenu>
                   <WithTooltip label="More">
                     <DropdownMenuTrigger asChild>
@@ -1042,36 +994,23 @@ export function DesignSystemPage({
                     </DropdownMenuTrigger>
                   </WithTooltip>
                   <DropdownMenuContent align="end">
-                    {create.newTheme ? (
-                      <DropdownMenuItem
-                        data-create-theme=""
-                        onSelect={create.newTheme}
-                      >
-                        <Plus aria-hidden="true" />
-                        New theme
-                      </DropdownMenuItem>
-                    ) : null}
-                    {create.newDraft ? (
-                      <DropdownMenuItem
-                        data-create-draft="themes"
-                        onSelect={create.newDraft}
-                      >
-                        <Plus aria-hidden="true" />
-                        New draft
-                      </DropdownMenuItem>
-                    ) : null}
+                    <DropdownMenuItem
+                      data-create-theme=""
+                      onSelect={create.newSystem}
+                    >
+                      <Plus aria-hidden="true" />
+                      New design system
+                    </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
-              {editTheme ? (
+              {editTheme && openEdit ? (
                 <Button
                   size="sm"
                   {...(page === "colours"
                     ? { "data-colours-edit": editTheme }
                     : { "data-page-edit": editTheme })}
-                  onClick={() =>
-                    view.navigate({ surface: "theme", name: editTheme })
-                  }
+                  onClick={openEdit}
                 >
                   <Pencil aria-hidden="true" />
                   Edit

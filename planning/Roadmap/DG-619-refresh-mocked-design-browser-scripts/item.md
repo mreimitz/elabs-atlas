@@ -5,7 +5,7 @@ description: "Bring the mocked design-area and theme-editor browser scripts up t
 tags: ["roadmap", "DG-619"]
 timestamp: "2026-12-19T20:27:08Z"
 status: "planned"
-mcp: "n/a: test scripts only"
+mcp: "n/a: test scripts, plus a names-only listing of the design systems list for the sidebar; the MCP design overview keeps the full list"
 priority: "P2"
 ---
 

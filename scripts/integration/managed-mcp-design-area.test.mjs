@@ -26,7 +26,9 @@ import { call, templateWorld } from "./template-versions-fixture.mjs";
  * route's status code and sentence, and nothing is written.
  *
  * DG-547 P6: a theme package over MCP, from the area to a person's approval.
- * DG-548, the last test: a package and a story design started empty or as a copy over MCP.
+ * DG-548: a package and a story design started empty or as a copy over MCP.
+ * DG-608, the last test: a draft's impact over the route and MCP, and colours refused on a draft
+ * a person approved.
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-mcp-design-area
  */
@@ -1201,4 +1203,89 @@ test("DG-550 D4: a design owner's key writes a theme's diagram look; a wrong fie
   assert.deepEqual(lookout.diagramLook, look);
   for (const other of drawn.filter((one) => one.name !== "lookout"))
     assert.equal(other.diagramLook, undefined, other.name);
+});
+
+test("DG-608: a draft's impact is the route's over MCP; an approved draft keeps its text", async (t) => {
+  const d = await designWorld(t);
+  const { w, erin, theo, rita, nick, design, written } = d;
+  const ok = (answer) => {
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    return answer.value;
+  };
+  const drafted = ok(
+    await design(theo, {
+      verb: "draft",
+      sourcePublicationId: d.theme.publicationId,
+    }),
+  );
+  const draftId = drafted.documentId;
+  ok(
+    await design(theo, {
+      verb: "write",
+      documentId: draftId,
+      expectedRevision: (await w.record(draftId)).headRevisionId,
+      text: themeText("1.1.0", "#123456"),
+    }),
+  );
+
+  // C7: the route and the verb give the draft's editor the same counts.
+  const route = await w.get(theo, `/api/v1/design-drafts/${draftId}/impact`);
+  assert.equal(route.status, 200, route.body);
+  const counts = validateManagedModel("DesignDraftImpact", route.json);
+  assert.equal(counts.documentId, draftId);
+  assert.equal(counts.published, true);
+  assert.equal(counts.valid, true);
+  const { verb, ...answered } = ok(
+    await design(theo, { verb: "impact", documentId: draftId }),
+  );
+  assert.equal(verb, "impact");
+  assert.deepEqual(answered, route.json);
+  // Whoever may not save the draft gets the route's not-found, and nothing is written.
+  const before = await written();
+  for (const who of [rita, nick])
+    sameRefusal(
+      await w.get(who, `/api/v1/design-drafts/${draftId}/impact`),
+      await design(who, { verb: "impact", documentId: draftId }),
+      404,
+      "not-found",
+      `impact for ${who === rita ? "rita" : "nick"}`,
+    );
+  assert.deepEqual(await written(), before);
+
+  // 6a F1: the draft is proposed and a person approves it as it stands.
+  const head = (await w.record(draftId)).headRevisionId;
+  const proposal = await w.review.submit({
+    actor: theo.actor,
+    input: {
+      targetDocumentId: d.theme.id,
+      submittedDocumentId: draftId,
+      submittedRevisionId: head,
+      expectedPublicationId: d.theme.publicationId,
+      summary: "Next version",
+    },
+    requestId: randomUUID(),
+  });
+  const approved = await w.approve(erin, proposal);
+  assert.equal(approved.status, 201, approved.body);
+
+  // The same call again, with the head it read. A theme outside a package has no draft to reuse:
+  // the call opens a new draft from the version it names and sets the colours there, without
+  // checking expectedRevision, as the verb text says (lead call 2026-12-20, option a). The
+  // approved draft keeps its text and head; the K3 conflict needs an open draft answered as
+  // existing (Known gaps).
+  const again = await design(theo, {
+    verb: "draft",
+    sourcePublicationId: d.theme.publicationId,
+    expectedRevision: head,
+    colours: { "brand.accent": { light: "#ff6600" } },
+  });
+  const reopened = ok(again);
+  assert.notEqual(reopened.documentId, draftId, JSON.stringify(reopened));
+  assert.equal(reopened.sourceVersion, "1.0.0", JSON.stringify(reopened));
+  assert.equal(reopened.currentVersion, "1.1.0", JSON.stringify(reopened));
+  assert.deepEqual(
+    reopened.changed.map(({ role, scheme, now }) => ({ role, scheme, now })),
+    [{ role: "brand.accent", scheme: "light", now: "#FF6600" }],
+  );
+  assert.equal((await w.record(draftId)).headRevisionId, head);
 });

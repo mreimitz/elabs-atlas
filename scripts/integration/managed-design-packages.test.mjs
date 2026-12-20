@@ -417,6 +417,58 @@ test("P2: one changed document design needs a package version, and its report li
   assert.deepEqual(await d.versions(brief), ["1.0.1", "1.0.0", "1.4.0"]);
 });
 
+test("DG-608 C7: a theme draft inside a package draft counts what the package proposal's report counts", async (t) => {
+  const d = await packageWorld(t);
+  const { w, erin, paula } = d;
+  await w.grant(w.brand, erin, "reader");
+  await d.backfill();
+  await d.story("Story");
+  await d.story("Notes", { template: NOTES });
+  await d.paper("Paper");
+  await d.story("Pinned", { pin: "package-version: 1.0.0\n" });
+  const impactOf = async (who, documentId) => {
+    const response = await w.get(
+      who,
+      `/api/v1/design-drafts/${documentId}/impact`,
+    );
+    assert.equal(response.status, 200, response.body);
+    return validateManagedModel("DesignDraftImpact", response.json);
+  };
+
+  const draft = await d.packageDraft(
+    paula,
+    { theme: themeText("1.4.0", ACCENT) },
+    "1.1.0",
+  );
+  // The member draft speaks for its package: the same counts as the package draft's own.
+  const member = await impactOf(paula, draft.members.theme);
+  const whole = await impactOf(paula, draft.draftId);
+  assert.equal(member.documentId, draft.members.theme);
+  assert.deepEqual(
+    { ...member, documentId: null },
+    { ...whole, documentId: null },
+  );
+  assert.equal(member.published, true);
+  assert.equal(member.valid, true);
+  assert.ok(member.follows >= 3, "the three package followers count");
+  assert.equal(member.pinned, 1, "the pinned story counts as pinned");
+
+  // The proposal's report counts the same documents, summed over its kinds.
+  const submitted = await d.submit(paula, draft.packageId, draft.draftId);
+  const report = await d.impact(erin, d.published(submitted));
+  const sum = { follows: 0, stays: 0, pinned: 0, complete: true };
+  for (const group of Object.values(report.followers)) {
+    sum.follows += group.count;
+    sum.stays += group.stays;
+    sum.pinned += group.pinned;
+    sum.complete &&= group.complete;
+  }
+  assert.deepEqual(
+    [member.follows, member.stays, member.pinned, member.complete],
+    [sum.follows, sum.stays, sum.pinned, sum.complete],
+  );
+});
+
 test("DG-552: a package's preview draws its other designs in the new theme, on documents the reader may read", async (t) => {
   const d = await packageWorld(t);
   const { w, erin, paula, theo, dora, nick, ids } = d;

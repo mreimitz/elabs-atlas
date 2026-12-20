@@ -33,6 +33,10 @@
  * piece (`slug`, default `slide-<first artwork id>`); the draft refers to it as
  * `design/<slug>`, and `inCatalog` says whether `options.catalogSlugs` already holds it. With
  * `options.withMedia` each piece carries its bytes (the extraction script writes them).
+ *
+ * For a design system import (DG-609, design-import-pptx.mjs) the result also carries the
+ * theme's heading font (`theme.heading`) and `master`: the master's title and body text sizes in
+ * pt and its own pictures (with `withMedia`, their bytes). The template draft never reads them.
  */
 import { stringify } from "yaml";
 import {
@@ -1675,6 +1679,42 @@ export function importPresentation(bytes, options = {}) {
     vocabulary: GENERIC.vocabulary,
     kinds: {},
   };
+  // DG-609: the master's own pictures (in canvas px) and text sizes (pt), for a design system
+  // import. Additive: the template draft above never reads them, and without `withMedia` no
+  // picture is read at all, so a deck the template import accepted is never refused for them.
+  // A picture whose part the package lacks is left out; an SVG over the XML bound, or one that
+  // carries scripts, links or embedded content, is `safe: false` and carries no data.
+  const ptOf = (style) => {
+    const sz = Number(
+      attr(child(master, `txStyles/${style}/lvl1pPr/defRPr`), "sz"),
+    );
+    return Number.isFinite(sz) && sz > 0 ? sz / 100 : null;
+  };
+  const masterPictures = masterTree.pictures
+    .filter((p) => pkg.has(p.part))
+    .map((p) => {
+      const media = mediaOf(p.part);
+      const picture = {
+        name: p.name,
+        part: p.part,
+        at: box(p.at),
+        mediaType: media.mediaType,
+        extension: media.extension,
+        bytes: pkg.size(p.part),
+      };
+      if (!options.withMedia) return picture;
+      if (media.extension !== "svg") picture.data = pkg.read(p.part);
+      else if (picture.bytes > XML_BYTES) picture.safe = false;
+      else {
+        const text = pkg.text(p.part, XML_BYTES);
+        const cropped = p.crop ? cropSvg(text, p.crop) : text;
+        picture.safe = svgIsSafe(text) && cropped !== null;
+        if (picture.safe)
+          picture.data = p.crop ? Buffer.from(cropped) : pkg.read(p.part);
+      }
+      return picture;
+    });
+
   const draft = structuredClone(manifest);
   const diagnostics = validateTemplate(draft);
   if (missing.length)
@@ -1694,7 +1734,12 @@ export function importPresentation(bytes, options = {}) {
       name: theme.name,
       slots: theme.slots,
       font: theme.body ?? null,
+      heading: theme.heading ?? null,
       roles: { ...THEME_ROLES, "surface-dark-deep": "dk2 (derived, darker)" },
+    },
+    master: {
+      sizes: { title: ptOf("titleStyle"), body: ptOf("bodyStyle") },
+      pictures: masterPictures,
     },
     reference: {
       dark: reference?.name ?? null,

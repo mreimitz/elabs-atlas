@@ -21,7 +21,11 @@ import {
   type StoryDesignSummary,
   type ThemeSummary,
 } from "./design-fixtures";
-import type { DesignSystem, DesignSystemSummary } from "../managed/guards";
+import type {
+  DesignHealthItem,
+  DesignSystem,
+  DesignSystemSummary,
+} from "../managed/guards";
 import type { DesignPackage, ThemeLayer } from "./design-model";
 import {
   FIXTURE_DESIGN_SYSTEMS,
@@ -60,12 +64,20 @@ export interface DesignData {
    */
   systems?: readonly DesignSystemSummary[];
   systemsState?: "loading" | "error" | "ready";
+  /** DG-611-d: the list's workspace health checks (`DesignSystemList.health`). */
+  systemsHealth?: readonly DesignHealthItem[];
   retrySystems?: () => void;
   /** DG-603: one design system's read (`GET /api/v1/design-systems/{system}`). */
   loadSystem?: (id: string, signal?: AbortSignal) => Promise<DesignSystem>;
-  /** DG-603: "New design system" (the existing new-theme start). Absent: no such control. */
-  startNewSystem?: () => void;
-  /** DG-603: "Edit" on a system's overview (the existing draft start for its package). */
+  /**
+   * DG-603, DG-611: "New design system" (its own dialog). Absent: no such control. DG-608 (C2):
+   * given the system whose page it is on, the dialog starts at a copy of that system.
+   */
+  startNewSystem?: (from?: DesignSystem) => void;
+  /**
+   * DG-603: "Edit" on a system's pages. DG-608 (C1): opens the person's draft of the system's
+   * theme, starting it first when there is none.
+   */
   editSystem?: (system: DesignSystem) => void;
   /** The named design owners and what each owns, for the restricted notice. */
   owners: readonly { person: Person; scope: string }[];

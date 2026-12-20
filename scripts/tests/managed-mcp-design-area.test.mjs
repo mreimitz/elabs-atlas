@@ -22,8 +22,14 @@ import { groupOf } from "../../server/managed/mcp/groups.mjs";
 import { GUIDE_TOPICS } from "../../server/managed/mcp/guide.mjs";
 import { compileInput } from "../../server/managed/mcp/schemas.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
-import { copyError } from "../../server/managed/routes/copies.mjs";
+import { extractorRefusal } from "../../server/managed/design-import.mjs";
+import { toolFailure } from "../../server/managed/mcp/errors.mjs";
 import {
+  copyError,
+  designImportError,
+} from "../../server/managed/routes/copies.mjs";
+import {
+  approvalError,
   domainError,
   writeError,
 } from "../../server/managed/routes/domain.mjs";
@@ -217,11 +223,27 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
           counts: { nodes: 0, flows: 0, zones: 0, infrastructure: 0 },
         },
         health: [],
+        // DG-607: the Usage part.
+        usage: { total: 0, byVersion: [], byKind: [] },
       })),
     },
     copies: {
       createDesignDraft: record("createDesignDraft", () => ({
         value: { documentId: DRAFT, kind: "theme" },
+        etag: ETAG,
+      })),
+      // DG-609: a design system started from a file, with its import report.
+      importDesignSystem: record("importDesignSystem", () => ({
+        value: {
+          system: { documentId: DRAFT, kind: "design-package" },
+          report: {
+            brought: { colours: 2 },
+            notImported: [],
+            notImportedOmitted: 0,
+            problems: [],
+            checks: 0,
+          },
+        },
         etag: ETAG,
       })),
     },
@@ -249,6 +271,16 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
       })),
       uploadedBundle: record("uploadedBundle", () => "the bundle's text"),
       // DG-552: a draft's preview, a proposal's, and the sample set.
+      // DG-608 (C7): a draft's impact counts.
+      draftImpact: record("draftImpact", ({ documentId }) => ({
+        documentId,
+        published: true,
+        valid: true,
+        follows: 2,
+        stays: 0,
+        pinned: 1,
+        complete: true,
+      })),
       draftPreview: record("draftPreview", ({ documentId }) => ({
         documentId,
         package: null,
@@ -333,12 +365,40 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         },
         etag: '"d-2"',
       })),
+      // DG-611: a folder's design-system setting (folder-design-system-services.mjs).
+      getFolderDesignSystem: record("getFolderDesignSystem", ({ folderId }) =>
+        folderSetting(folderId, null),
+      ),
+      setFolderDesignSystem: record(
+        "setFolderDesignSystem",
+        ({ folderId, input }) => folderSetting(folderId, input.packageId),
+      ),
+      clearFolderDesignSystem: record(
+        "clearFolderDesignSystem",
+        ({ folderId }) => folderSetting(folderId, null),
+      ),
     },
     proposals: {
       getPublishedDocument: record("getPublishedDocument", () => ({
         value: { snapshot: { root: { yaml: PUBLISHED_TEXT } } },
       })),
+      // DG-611: a folder design system published in place (routes/proposals.mjs adapter).
+      publishFolderSystem: record("publishFolderSystem", ({ systemId }) => ({
+        value: { id: PUBLICATION, documentId: systemId },
+        etag: '"p-1"',
+      })),
     },
+  };
+}
+
+/** DG-611: a FolderDesignSystem answer with `packageId` as the folder's own setting. */
+function folderSetting(folderId, packageId) {
+  return {
+    folderId,
+    own: packageId
+      ? { packageId, setBy: PERSON, setAt: "2026-12-19T10:00:00.000Z" }
+      : null,
+    nearest: packageId ? { packageId, folderId, inherited: false } : null,
   };
 }
 
@@ -360,6 +420,7 @@ test("design follows the facade convention in group documents", async () => {
   assert.deepEqual(Object.keys(tool.facade.verbs), [
     "area",
     "draft",
+    "import",
     "read",
     "write",
     "impact",
@@ -375,6 +436,10 @@ test("design follows the facade convention in group documents", async () => {
     "upload-links",
     "bundle-import",
     "bundle-export",
+    "publish",
+    "folder-get",
+    "folder-set",
+    "folder-clear",
   ]);
   for (const spec of Object.values(tool.facade.verbs))
     for (const code of spec.errors)
@@ -385,6 +450,7 @@ test("design follows the facade convention in group documents", async () => {
   for (const verb of [
     "area",
     "draft",
+    "import",
     "write",
     "artwork-add",
     "artwork-replace",
@@ -396,6 +462,7 @@ test("design follows the facade convention in group documents", async () => {
     assert.equal(tool.writeFor({ verb }), true, verb);
   assert.equal(tool.costFor({ verb: "area" }), 2);
   assert.equal(tool.costFor({ verb: "draft" }), 3);
+  assert.equal(tool.costFor({ verb: "import" }), 4);
   assert.equal(tool.costFor({ verb: "artwork-add" }), 4);
   assert.equal(tool.costFor({ verb: "artwork-retire" }), 2);
   assert.equal(tool.costFor({ verb: "read" }), 2);
@@ -445,7 +512,8 @@ test("artwork data has the upload route's 512 KiB cap and picture types", async 
     assert.equal(validate(missing), false, key);
   }
   assert.equal(validate({ verb: "area", documentId: DRAFT }), false);
-  assert.equal(validate({ verb: "impact" }), false);
+  // DG-608: impact takes documentId or proposalId; the run refuses neither and both.
+  assert.equal(validate({ verb: "impact", documentId: DRAFT }), true);
   // The tool body is the route's, inside the tool-call envelope.
   const envelopes = [];
   const [offered] = designAreaTools({
@@ -982,6 +1050,29 @@ test("DG-552: preview of a proposal is the approver's preview; exactly one of th
   assert.deepEqual([decided.status, decided.code], [409, "conflict"]);
 });
 
+// DG-608 (C7, F7): impact with documentId counts the person's draft as its route does.
+test("DG-608: impact of a draft is the route's counts; exactly one of the two ids", async () => {
+  const { tool, calls } = await facadeOf();
+  const answer = await run(tool, { verb: "impact", documentId: DRAFT });
+  assert.deepEqual(calls, [
+    ["draftImpact", { actor: ACTOR, documentId: DRAFT }],
+  ]);
+  assert.deepEqual(
+    [answer.documentId, answer.follows, answer.pinned, answer.complete],
+    [DRAFT, 2, 1, true],
+  );
+  for (const args of [{}, { documentId: DRAFT, proposalId: PROPOSAL }])
+    await assert.rejects(run(tool, { verb: "impact", ...args }), {
+      name: "ToolArgumentError",
+    });
+  assert.equal(calls.length, 1);
+  // A draft the person may not change is the route's not-found.
+  const hidden = tool.mapErrorFor({ verb: "impact" })(
+    new StoreError("not-found"),
+  );
+  assert.deepEqual([hidden.status, hidden.code], [404, "not-found"]);
+});
+
 test("DG-552: samples sets the set as the route does; a refusal is the route's", async () => {
   const { tool, calls } = await facadeOf();
   const answer = await run(tool, {
@@ -1062,16 +1153,144 @@ test("DG-552: without the preview services, preview and samples are unavailable"
     await assert.rejects(run(bare, args), { code: "unavailable" });
 });
 
+// DG-609: a design system's package text with two open "check this" marks.
+const MARKED_PACKAGE = `package: harbour
+label: Harbour
+version: 1.0.0
+theme: harbour
+checks:
+  - part: colours
+    key: slide.title
+    from: slide 1
+  - part: type
+    key: body
+    from: slide 2
+`;
+
+test("import calls the import service with the file as the route takes it", async () => {
+  const { tool, calls } = await facadeOf();
+  const imported = await run(tool, {
+    verb: "import",
+    newPackage: { name: "harbour", label: "Harbour" },
+    designMd: "# Harbour\n",
+  });
+  await run(tool, {
+    verb: "import",
+    newPackage: { name: "harbour", label: "Harbour" },
+    folderId: DRAFT,
+    basedOn: "base",
+    file: { format: "pptx", data: PNG_BASE64 },
+  });
+  assert.deepEqual(names(calls), ["importDesignSystem", "importDesignSystem"]);
+  assert.deepEqual(calls[0][1], {
+    actor: ACTOR,
+    input: {
+      format: "design-md",
+      name: "harbour",
+      label: "Harbour",
+      text: "# Harbour\n",
+    },
+    requestId: "req-1",
+  });
+  assert.deepEqual(calls[1][1].input, {
+    format: "pptx",
+    name: "harbour",
+    label: "Harbour",
+    folderId: DRAFT,
+    basedOn: "base",
+    file: PNG_BASE64,
+  });
+  assert.deepEqual(imported.system, {
+    documentId: DRAFT,
+    kind: "design-package",
+  });
+  assert.equal(imported.report.brought.colours, 2);
+});
+
+test("import refuses both or neither file, and basedOn alone, before the service", async () => {
+  const { tool, calls } = await facadeOf();
+  const newPackage = { name: "harbour", label: "Harbour" };
+  for (const args of [
+    { newPackage },
+    {
+      newPackage,
+      designMd: "# Harbour\n",
+      file: { format: "pdf", data: PNG_BASE64 },
+    },
+    { newPackage, designMd: "# Harbour\n", basedOn: "base" },
+  ])
+    await assert.rejects(run(tool, { verb: "import", ...args }), {
+      name: "ToolArgumentError",
+    });
+  assert.equal(calls.length, 0, "nothing reached the import service");
+});
+
+test("an import file past its bound is request-too-large over MCP, never internal", async () => {
+  const tooLarge = extractorRefusal({ status: 413 });
+  const { tool } = await facadeOf({
+    answers: { importDesignSystem: tooLarge },
+  });
+  const error = await run(tool, {
+    verb: "import",
+    newPackage: { name: "harbour", label: "Harbour" },
+    file: { format: "pptx", data: PNG_BASE64 },
+  }).then(
+    () => assert.fail("the import was refused"),
+    (failure) => failure,
+  );
+  const failure = toolFailure(error, tool.mapErrorFor({ verb: "import" }));
+  assert.equal(failure.status, 413);
+  assert.equal(failure.code, "request-too-large");
+  assert.ok(TOOL_ERROR_CODES.includes(failure.code), failure.code);
+  assert.ok(
+    tool.facade.verbs.import.errors.includes("request-too-large"),
+    "the verb lists the code",
+  );
+});
+
+test("read without part of a design system answers its open checks", async () => {
+  const pkg = {
+    id: DRAFT,
+    kind: "design-package",
+    visibility: "private",
+    ownerId: PERSON,
+    headRevisionId: HEAD,
+    publicationId: null,
+  };
+  const { tool } = await facadeOf({
+    text: MARKED_PACKAGE,
+    answers: { getDocument: { value: pkg, etag: ETAG } },
+  });
+  const read = await run(tool, { verb: "read", documentId: DRAFT });
+  assert.equal(read.kind, "design-package");
+  assert.deepEqual(read.checks, [
+    { part: "colours", key: "slide.title", from: "slide 1" },
+    { part: "type", key: "body", from: "slide 2" },
+  ]);
+  // A theme's read has no checks.
+  const { tool: themes } = await facadeOf();
+  const theme = await run(themes, { verb: "read", documentId: DRAFT });
+  assert.equal(theme.kind, "theme");
+  assert.equal("checks" in theme, false);
+});
+
 test("failures map through the routes' own mappers", async () => {
   const { uploadError } = await artworkRoutes();
   const { tool } = await facadeOf();
   assert.equal(tool.mapErrorFor({ verb: "area" }), domainError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-list" }), domainError);
   assert.equal(tool.mapErrorFor({ verb: "draft" }), copyError);
+  // DG-609: the import route's mapper, which answers a file's own refusal.
+  assert.equal(tool.mapErrorFor({ verb: "import" }), designImportError);
   assert.equal(tool.mapErrorFor({ verb: "impact" }), templateError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-add" }), uploadError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-replace" }), uploadError);
   assert.equal(tool.mapErrorFor({ verb: "artwork-retire" }), writeError);
+  // DG-611: the publish route's and the folder routes' mappers.
+  assert.equal(tool.mapErrorFor({ verb: "publish" }), approvalError);
+  assert.equal(tool.mapErrorFor({ verb: "folder-get" }), domainError);
+  assert.equal(tool.mapErrorFor({ verb: "folder-set" }), writeError);
+  assert.equal(tool.mapErrorFor({ verb: "folder-clear" }), writeError);
   for (const verb of Object.keys(tool.facade.verbs)) {
     const missing = tool.mapErrorFor({ verb })(new StoreError("not-found"));
     assert.deepEqual([missing.status, missing.code], [404, "not-found"], verb);
@@ -1160,6 +1379,7 @@ test("composition offers the facade with the design services; mcpAdapter fails c
   assert.equal(typeof composed.dependencies.design, "object");
   assert.ok(Object.isFrozen(composed.dependencies.design));
   assert.deepEqual(Object.keys(composed.dependencies.design).sort(), [
+    "draftImpact",
     "draftPreview",
     "exportBundle",
     "impact",
@@ -1203,6 +1423,17 @@ test("the contract lists the facade with its operations, actions and version", (
     // DG-603: read part overview.
     "getDesignSystems",
     "getDesignSystem",
+    // DG-607: read part design-md is the export's text.
+    "getDesignSystemExport",
+    // DG-611: publish and folder-get, folder-set, folder-clear.
+    "publishFolderDesignSystem",
+    "getFolderDesignSystem",
+    "setFolderDesignSystem",
+    "clearFolderDesignSystem",
+    // DG-608: impact with documentId.
+    "getDesignDraftImpact",
+    // DG-609: verb import.
+    "importDesignSystem",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -1211,7 +1442,7 @@ test("the contract lists the facade with its operations, actions and version", (
     ),
   ]);
   assert.ok(mcp.facades.offered.includes("design"));
-  for (const family of ["design-area", "theme-artwork"])
+  for (const family of ["design-area", "theme-artwork", "folder-design-system"])
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
@@ -1737,10 +1968,19 @@ test("read refuses another part, base without part, and base on every other verb
     (error) =>
       error.name === "ToolArgumentError" &&
       error.issues.some((d) =>
-        /supported values are overview, colours, type, artwork, logos/.test(d),
+        /supported values are overview, colours, type, artwork, logos, slides, documents, diagrams, usage, design-md\./.test(
+          d,
+        ),
       ),
   );
-  for (const part of ["colours", "type", "artwork", "logos"])
+  for (const part of [
+    "colours",
+    "type",
+    "artwork",
+    "logos",
+    "usage",
+    "design-md",
+  ])
     await assert.rejects(
       run(tool, { verb: "read", part }),
       (error) =>
@@ -1756,6 +1996,13 @@ test("read refuses another part, base without part, and base on every other verb
     (branch) => branch.if.properties.verb.const === "write",
   );
   assert.ok(!new RegExp(write.then.properties.documentId.pattern).test("base"));
+  // DG-608: impact's documentId is a draft, never base (reviewer F2).
+  const impact = tool.inputSchema.allOf.find(
+    (branch) => branch.if.properties.verb.const === "impact",
+  );
+  assert.ok(
+    !new RegExp(impact.then.properties.documentId.pattern).test("base"),
+  );
   const read = tool.inputSchema.allOf.find(
     (branch) => branch.if.properties.verb.const === "read",
   );
@@ -1973,4 +2220,865 @@ test("read part slides, documents and diagrams give that part of the design syst
   await assert.rejects(run(tool, { verb: "read", part: "diagrams" }), {
     name: "ToolArgumentError",
   });
+});
+
+// DG-607: read part usage answers the usage and health of the same design system read, and read
+// part design-md answers that read written as DESIGN.md, the text the export route downloads.
+test("read part usage and part design-md give the usage and health, and the DESIGN.md text", async () => {
+  const { tool, calls } = await facadeOf();
+  const output = compileInput(tool.outputSchema).validate;
+  const { DESIGN_SYSTEM_PARTS } = await facadeModule();
+  assert.deepEqual(
+    ["usage", "design-md"].filter((part) => DESIGN_SYSTEM_PARTS.includes(part)),
+    ["usage", "design-md"],
+  );
+  const usage = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "usage",
+  });
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: PUBLISHED },
+  ]);
+  assert.deepEqual(usage.usage, { total: 0, byVersion: [], byKind: [] });
+  assert.deepEqual(usage.health, []);
+  assert.equal(usage.label, "Harbour");
+  assert.equal(usage.version, "1.2.0");
+  assert.equal(usage.colours, undefined, "only the part asked for");
+  assert.equal(usage.text, undefined);
+  const designMd = await run(tool, {
+    verb: "read",
+    documentId: "base",
+    part: "design-md",
+  });
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: "base" },
+  ]);
+  assert.equal(designMd.id, "base");
+  assert.equal(designMd.label, "Harbour");
+  assert.equal(designMd.version, "1.2.0");
+  assert.equal(typeof designMd.text, "string");
+  assert.ok(designMd.text.startsWith("# Harbour (version 1.2.0)\n"));
+  assert.match(designMd.text, /\n## Colours\n/);
+  assert.match(designMd.text, /\n- Logo clear space: Half its height\n/);
+  assert.match(designMd.text, /\n- Logo minimum width: 80 px\.\n/);
+  assert.equal(designMd.usage, undefined, "only the part asked for");
+  assert.equal(designMd.logos, undefined);
+  for (const result of [usage, designMd])
+    assert.ok(output({ ...result, verb: "read" }));
+  assert.ok(!names(calls).includes("getDocument"));
+});
+
+test("read part design-md writes exactly what the export module writes for the same read", async () => {
+  const { designMdOf } = await import("../../server/managed/design-md.mjs");
+  const system = {
+    id: PUBLISHED,
+    name: "harbour",
+    label: "Harbour | Blue",
+    version: "2.0.0",
+    description: "Calm.",
+    colours: {
+      families: [
+        {
+          groups: [
+            {
+              rows: [
+                {
+                  role: "accent",
+                  label: "Accent",
+                  light: { hex: "#1a6fb0" },
+                  dark: { hex: "#5aa9e6" },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const { tool } = await facadeOf({ answers: { designSystem: system } });
+  const result = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "design-md",
+  });
+  assert.equal(result.text, designMdOf(system));
+  assert.ok(
+    result.text.includes("| accent | Accent | \\#1a6fb0 | \\#5aa9e6 |"),
+  );
+  assert.ok(result.text.startsWith("# Harbour \\| Blue (version 2.0.0)\n"));
+});
+
+test("read part usage and part design-md map an unreadable design system to not-found", async () => {
+  const { tool } = await facadeOf({
+    answers: { designSystem: new StoreError("not-found") },
+  });
+  for (const part of ["usage", "design-md"])
+    await assert.rejects(
+      run(tool, { verb: "read", documentId: PUBLISHED, part }),
+      { code: "not-found" },
+      part,
+    );
+});
+
+// DG-611: a design system in a Personal or team folder.
+const FOLDER = "17171717-1717-4717-8717-171717171717";
+const PACKAGE_REVISION = "18181818-1818-4818-8818-181818181818";
+const RETRY_KEY = "19191919-1919-4919-8919-191919191919";
+
+test("DG-611: draft with newPackage and folderId starts the design system in that folder", async () => {
+  const { tool, calls } = await facadeOf();
+  const newPackage = { name: "harbour", label: "Harbour" };
+  await run(tool, { verb: "draft", newPackage, folderId: FOLDER });
+  assert.deepEqual(calls, [
+    [
+      "createDesignDraft",
+      {
+        actor: ACTOR,
+        input: { newPackage, folderId: FOLDER },
+        requestId: "req-1",
+      },
+    ],
+  ]);
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(validate({ verb: "draft", newPackage, folderId: FOLDER }), true);
+  assert.equal(
+    validate({ verb: "draft", newPackage, folderId: "not-an-id" }),
+    false,
+  );
+});
+
+test("DG-611: publish calls the publish route's service with the retry key and answers the publication", async () => {
+  const { tool, calls } = await facadeOf();
+  const spec = tool.facade.verbs.publish;
+  assert.equal(spec.hint, "write");
+  assert.equal(spec.retry, "service");
+  assert.equal(tool.writeFor({ verb: "publish" }), true);
+  assert.equal(tool.costFor({ verb: "publish" }), 5);
+  const answer = await run(tool, {
+    verb: "publish",
+    packageId: PACKAGE,
+    submittedRevisionId: PACKAGE_REVISION,
+    expectedPublicationId: null,
+    summary: "First version",
+    idempotencyKey: RETRY_KEY,
+  });
+  assert.deepEqual(calls, [
+    [
+      "publishFolderSystem",
+      {
+        actor: ACTOR,
+        systemId: PACKAGE,
+        input: {
+          submittedRevisionId: PACKAGE_REVISION,
+          expectedPublicationId: null,
+          summary: "First version",
+        },
+        idempotencyKey: RETRY_KEY,
+        requestId: "req-1",
+      },
+    ],
+  ]);
+  assert.deepEqual(answer, {
+    verb: "publish",
+    publication: { id: PUBLICATION, documentId: PACKAGE },
+    etag: '"p-1"',
+  });
+  const output = compileInput(tool.outputSchema).validate;
+  assert.ok(output(answer));
+  // No summary is the route's empty summary.
+  const plain = await facadeOf();
+  await run(plain.tool, {
+    verb: "publish",
+    packageId: PACKAGE,
+    submittedRevisionId: PACKAGE_REVISION,
+    expectedPublicationId: PACKAGE_PUBLICATION,
+  });
+  assert.equal(plain.calls[0][1].input.summary, "");
+  assert.equal(
+    plain.calls[0][1].input.expectedPublicationId,
+    PACKAGE_PUBLICATION,
+  );
+  // The strict request model refuses before the service runs, as the route does.
+  const refused = await facadeOf();
+  await assert.rejects(
+    run(refused.tool, {
+      verb: "publish",
+      packageId: PACKAGE,
+      submittedRevisionId: PACKAGE_REVISION,
+      expectedPublicationId: null,
+      summary: "a\u0000b",
+    }),
+    { name: "StoreError", code: "invalid-input" },
+  );
+  assert.equal(refused.calls.length, 0);
+  const { validate } = compileInput(tool.inputSchema);
+  const publish = {
+    verb: "publish",
+    packageId: PACKAGE,
+    submittedRevisionId: PACKAGE_REVISION,
+    expectedPublicationId: null,
+  };
+  assert.equal(validate(publish), true);
+  for (const key of [
+    "packageId",
+    "submittedRevisionId",
+    "expectedPublicationId",
+  ]) {
+    const { [key]: _gone, ...without } = publish;
+    assert.equal(validate(without), false, key);
+  }
+  assert.equal(validate({ ...publish, folderId: FOLDER }), false);
+});
+
+test("DG-611: folder-get, folder-set and folder-clear call the folder routes' services", async () => {
+  const { tool, calls } = await facadeOf();
+  assert.equal(tool.facade.verbs["folder-get"].hint, "read");
+  assert.equal(tool.writeFor({ verb: "folder-get" }), false);
+  for (const verb of ["folder-set", "folder-clear"]) {
+    // A repeat leaves the same setting: an idempotent write, no retry key; never
+    // destructive (it removes a setting, not content).
+    assert.equal(tool.facade.verbs[verb].hint, "write", verb);
+    assert.equal(tool.facade.verbs[verb].idempotent, true, verb);
+    assert.equal(tool.writeFor({ verb }), true, verb);
+  }
+  assert.equal(tool.annotations.destructiveHint, false);
+  const output = compileInput(tool.outputSchema).validate;
+  const read = await run(tool, { verb: "folder-get", folderId: FOLDER });
+  assert.deepEqual(read, {
+    verb: "folder-get",
+    folderId: FOLDER,
+    own: null,
+    nearest: null,
+  });
+  const set = await run(tool, {
+    verb: "folder-set",
+    folderId: FOLDER,
+    packageId: PACKAGE,
+  });
+  assert.equal(set.own.packageId, PACKAGE);
+  const cleared = await run(tool, { verb: "folder-clear", folderId: FOLDER });
+  assert.equal(cleared.own, null);
+  assert.deepEqual(calls, [
+    ["getFolderDesignSystem", { actor: ACTOR, folderId: FOLDER }],
+    [
+      "setFolderDesignSystem",
+      {
+        actor: ACTOR,
+        folderId: FOLDER,
+        input: { packageId: PACKAGE },
+        requestId: "req-1",
+      },
+    ],
+    [
+      "clearFolderDesignSystem",
+      { actor: ACTOR, folderId: FOLDER, requestId: "req-1" },
+    ],
+  ]);
+  for (const [verb, result] of [
+    ["folder-get", read],
+    ["folder-set", set],
+    ["folder-clear", cleared],
+  ])
+    assert.ok(output({ ...result, verb }), verb);
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(validate({ verb: "folder-get", folderId: FOLDER }), true);
+  assert.equal(validate({ verb: "folder-get" }), false);
+  assert.equal(
+    validate({ verb: "folder-get", folderId: FOLDER, packageId: PACKAGE }),
+    false,
+  );
+  assert.equal(validate({ verb: "folder-set", folderId: FOLDER }), false);
+  assert.equal(
+    validate({ verb: "folder-set", folderId: FOLDER, packageId: PACKAGE }),
+    true,
+  );
+  assert.equal(
+    validate({ verb: "folder-clear", folderId: FOLDER, packageId: PACKAGE }),
+    false,
+  );
+  assert.equal(validate({ verb: "folder-clear", folderId: "nope" }), false);
+});
+
+test("DG-611-c (F-a2): folder-get passes include counts through; without it no include is sent", async () => {
+  const { tool, calls } = await facadeOf();
+  await run(tool, {
+    verb: "folder-get",
+    folderId: FOLDER,
+    include: ["counts"],
+  });
+  await run(tool, { verb: "folder-get", folderId: FOLDER });
+  assert.deepEqual(calls, [
+    [
+      "getFolderDesignSystem",
+      { actor: ACTOR, folderId: FOLDER, include: ["counts"] },
+    ],
+    ["getFolderDesignSystem", { actor: ACTOR, folderId: FOLDER }],
+  ]);
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(
+    validate({ verb: "folder-get", folderId: FOLDER, include: ["counts"] }),
+    true,
+  );
+  for (const include of [["usage"], ["counts", "counts"], "counts"])
+    assert.equal(
+      validate({ verb: "folder-get", folderId: FOLDER, include }),
+      false,
+      JSON.stringify(include),
+    );
+  // Only folder-get takes it.
+  assert.equal(
+    validate({ verb: "folder-clear", folderId: FOLDER, include: ["counts"] }),
+    false,
+  );
+  // The answer with counts still meets the output schema.
+  const output = compileInput(tool.outputSchema).validate;
+  assert.ok(
+    output({
+      verb: "folder-get",
+      folderId: FOLDER,
+      own: null,
+      nearest: null,
+      counts: { follow: 1, own: 0, complete: true },
+    }),
+  );
+});
+
+test("DG-611: without the publish or folder services the verbs are unavailable", async () => {
+  const { designFacade } = await facadeModule();
+  const fakes = adapters();
+  const {
+    getFolderDesignSystem: _g,
+    setFolderDesignSystem: _s,
+    clearFolderDesignSystem: _c,
+    ...writes
+  } = fakes.writes;
+  const { publishFolderSystem: _p, ...proposals } = fakes.proposals;
+  const bare = designFacade({
+    ...fakes,
+    writes,
+    proposals,
+    maxBodyBytes: 1,
+  });
+  for (const args of [
+    {
+      verb: "publish",
+      packageId: PACKAGE,
+      submittedRevisionId: PACKAGE_REVISION,
+      expectedPublicationId: null,
+    },
+    { verb: "folder-get", folderId: FOLDER },
+    { verb: "folder-set", folderId: FOLDER, packageId: PACKAGE },
+    { verb: "folder-clear", folderId: FOLDER },
+  ])
+    await assert.rejects(run(bare, args), { code: "unavailable" }, args.verb);
+  assert.equal(fakes.calls.length, 0);
+});
+
+// DG-608 C8: draft with colours sets a theme draft's colours by role, as the design system
+// page's editor does (one guarded splice per role, one revision). Checks run before anything is
+// written; K3 (lead call 2026-12-20, option c): an approved or archived draft is conflict, a
+// trashed one not-found, and a draft whose proposal is open still takes changes.
+const colourModule = () =>
+  import("../../server/managed/mcp/design-role-colours.mjs");
+const SUBMITTED = "f0f0f0f0-f0f0-4f0f-8f0f-f0f0f0f0f0f0";
+const COLOUR_TEXT = `# The harbour theme: keep this comment.
+theme: harbour
+label: Harbour
+brand:
+  accent: "#0F62FE" # the harbour blue
+  ink:
+    light: "#111111"
+    dark: "#EEEEEE"
+artwork:
+  wave:
+    image: ${WAVE}
+    format: svg
+`;
+
+/**
+ * The facade over `adapters()` for draft with colours: `existing` answers the draft as one the
+ * person already had open, `draft` changes the draft document (lineage, publishedAs, deletedAt),
+ * `sourceKind` the kind of the publication's document, `liveRevision` the revision the design
+ * publishes now, `text` the draft's head text (null: unreadable).
+ */
+async function colourFacade({
+  existing = false,
+  draft = {},
+  sourceKind = "theme",
+  liveRevision = SUBMITTED,
+  createError,
+  text = COLOUR_TEXT,
+} = {}) {
+  const { designFacade } = await facadeModule();
+  const fakes = adapters({ text });
+  const { calls } = fakes;
+  const documents = {
+    ...DOCUMENTS,
+    [PUBLISHED]: { ...DOCUMENTS[PUBLISHED], kind: sourceKind },
+    [DRAFT]: {
+      ...DOCUMENTS[DRAFT],
+      lineage: {
+        sourceDocumentId: PUBLISHED,
+        sourcePublicationId: PUBLICATION,
+        sourceRevisionId: SUBMITTED,
+      },
+      publishedAs: null,
+      deletedAt: null,
+      ...draft,
+    },
+  };
+  fakes.reads.getDocument = async (input) => {
+    calls.push(["getDocument", input]);
+    const document = documents[input.documentId];
+    if (!document) throw new StoreError("not-found");
+    return { value: document, etag: ETAG };
+  };
+  fakes.copies.createDesignDraft = async (input) => {
+    calls.push(["createDesignDraft", input]);
+    if (createError) throw createError;
+    return {
+      value: {
+        documentId: DRAFT,
+        kind: "theme",
+        basePublicationId: PUBLICATION,
+      },
+      etag: ETAG,
+      ...(existing ? { existing: true } : {}),
+    };
+  };
+  fakes.proposals.getPublicationSnapshot = async (input) => {
+    calls.push(["getPublicationSnapshot", input]);
+    return { publication: { id: PUBLICATION, documentId: PUBLISHED } };
+  };
+  fakes.proposals.getPublishedDocument = async (input) => {
+    calls.push(["getPublishedDocument", input]);
+    return {
+      value: {
+        publication: { id: PUBLICATION, revisionId: liveRevision },
+        snapshot: { root: { yaml: PUBLISHED_TEXT } },
+      },
+    };
+  };
+  return { tool: designFacade({ ...fakes, maxBodyBytes: 1 }), calls };
+}
+const refusalOf = (tool, args) =>
+  run(tool, args).then(
+    () => assert.fail("expected a refusal"),
+    (error) => error,
+  );
+
+test("DG-608 C8: draft with colours saves every role into the new theme draft as one revision", async () => {
+  const { tool, calls } = await colourFacade();
+  const answer = await run(tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: {
+      "brand.accent": { light: "#ff6600", dark: "#FF6600" },
+      "slide.background": { dark: "oklch(0.2 0.02 250)" },
+      "brand.ink": { light: "#111" },
+    },
+  });
+  assert.deepEqual(names(calls), [
+    "getPublicationSnapshot",
+    "getDocument",
+    "createDesignDraft",
+    "getDocument",
+    "getPublishedDocument",
+    "getRevision",
+    "saveRevision",
+  ]);
+  // The service gets exactly the mode, never the colours.
+  assert.deepEqual(calls[2][1].input, { sourcePublicationId: PUBLICATION });
+  const save = calls[6][1];
+  assert.equal(save.documentId, DRAFT);
+  assert.equal(save.ifMatch, ETAG);
+  assert.equal(save.input.expectedRevisionId, HEAD);
+  assert.equal(save.input.schemaVersion, assetKind("theme").schemaVersion);
+  assert.match(save.input.summary, /brand\.accent, slide\.background \(dark\)/);
+  const saved = parse(save.input.yaml);
+  assert.equal(saved.brand.accent, "#FF6600");
+  assert.deepEqual(saved.slide.surface, { dark: "oklch(0.2 0.02 250)" });
+  // The same value as stored (#111 is #111111) writes nothing for that role.
+  assert.deepEqual(saved.brand.ink, { light: "#111111", dark: "#EEEEEE" });
+  assert.equal(saved.artwork.wave.image, WAVE);
+  // Comments stay as written.
+  assert.ok(
+    save.input.yaml.startsWith("# The harbour theme: keep this comment."),
+  );
+  assert.match(save.input.yaml, /# the harbour blue/);
+  assert.deepEqual(answer.changed, [
+    { role: "brand.accent", scheme: "both", was: "#0F62FE", now: "#FF6600" },
+    {
+      role: "slide.background",
+      scheme: "dark",
+      was: null,
+      now: "oklch(0.2 0.02 250)",
+    },
+  ]);
+  assert.equal(answer.documentId, DRAFT);
+  assert.equal(answer.basePublicationId, PUBLICATION);
+  assert.equal(answer.revision.id, NEW_REVISION);
+  assert.equal("yaml" in answer.revision, false);
+  assert.equal(answer.revisionId, NEW_REVISION);
+  assert.equal(answer.diagnosticCount, 0);
+});
+
+test("DG-608 C8: a new theme takes colours without expectedRevision; every value already set writes nothing", async () => {
+  const { tool, calls } = await colourFacade({ draft: { lineage: null } });
+  const answer = await run(tool, {
+    verb: "draft",
+    newTheme: { name: "harbour", label: "Harbour" },
+    colours: { "brand.accent": { light: "#0f62fe", dark: "#0F62FE" } },
+  });
+  assert.deepEqual(names(calls), [
+    "createDesignDraft",
+    "getDocument",
+    "getRevision",
+  ]);
+  assert.deepEqual(answer.changed, []);
+  assert.equal(answer.revision, null);
+  assert.equal(answer.revisionId, HEAD);
+});
+
+test("DG-608 C8: a draft already open needs its head as expectedRevision", async () => {
+  const missing = await colourFacade({ existing: true });
+  const refused = await refusalOf(missing.tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  });
+  assert.equal(refused.name, "ToolArgumentError");
+  assert.match(refused.issues[0], /^expectedRevision:/);
+  assert.equal(names(missing.calls).includes("saveRevision"), false);
+  assert.equal(names(missing.calls).includes("getRevision"), false);
+
+  const stale = await colourFacade({ existing: true });
+  const conflict = await refusalOf(stale.tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    expectedRevision: NEW_REVISION,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  });
+  assert.deepEqual([conflict.name, conflict.code], ["StoreError", "conflict"]);
+  assert.equal(names(stale.calls).includes("saveRevision"), false);
+  assert.equal(
+    stale.tool.mapErrorFor({ verb: "draft" })(conflict).code,
+    "conflict",
+  );
+
+  const current = await colourFacade({ existing: true });
+  const answer = await run(current.tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    expectedRevision: HEAD,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  });
+  assert.equal(answer.revision.id, NEW_REVISION);
+  assert.equal(names(current.calls).at(-1), "saveRevision");
+});
+
+test("DG-608 C8: colours are checked before anything is read or written", async () => {
+  const cases = [
+    [
+      "an unknown role names the nearest roles",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "brand.acent": { light: "#FFFFFF" } },
+      },
+      /^colours: "brand\.acent" is no colour role of a theme; nearest: brand\.accent/,
+    ],
+    [
+      "a value that is no colour",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "brand.accent": { light: "blue" } },
+      },
+      /^colours\.brand\.accent\.light: "blue" is no colour/,
+    ],
+    [
+      "a role with no colour of its own",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "document.page": { light: "#FFFFFF" } },
+      },
+      /^colours\.document\.page: document\.page has no colour of its own/,
+    ],
+    [
+      "the same role twice",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: {
+          "slide.surface": { light: "#FFFFFF" },
+          "slide.background": { dark: "#000000" },
+        },
+      },
+      /^colours\.slide\.background: slide\.background is the role slide\.surface already names/,
+    ],
+    [
+      "a key other than light and dark",
+      {
+        sourcePublicationId: PUBLICATION,
+        colours: { "brand.accent": { both: "#FFFFFF" } },
+      },
+      /^colours\.brand\.accent: light, dark or the two of them, nothing else/,
+    ],
+    [
+      "a package",
+      {
+        packageId: PUBLISHED,
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with packageId/,
+    ],
+    [
+      "a package draft",
+      {
+        newStoryDesign: { name: "a", label: "A" },
+        packageDraftId: DRAFT,
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with packageDraftId, newStoryDesign/,
+    ],
+    [
+      "a new package",
+      {
+        newPackage: { name: "a", label: "A" },
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with newPackage/,
+    ],
+    [
+      "a new document design",
+      {
+        newDocumentDesign: { name: "a", label: "A" },
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^sourcePublicationId: .*never with newDocumentDesign/,
+    ],
+    [
+      "expectedRevision without colours",
+      { sourcePublicationId: PUBLICATION, expectedRevision: HEAD },
+      /^expectedRevision: only with colours/,
+    ],
+    [
+      "expectedRevision with a new theme",
+      {
+        newTheme: { name: "harbour", label: "Harbour" },
+        expectedRevision: HEAD,
+        colours: { "brand.accent": { light: "#FFFFFF" } },
+      },
+      /^expectedRevision: a new theme has no revision yet/,
+    ],
+  ];
+  for (const [label, args, issue] of cases) {
+    const { tool, calls } = await colourFacade();
+    const refused = await refusalOf(tool, { verb: "draft", ...args });
+    assert.equal(refused.name, "ToolArgumentError", label);
+    assert.match(refused.issues[0], issue, label);
+    assert.deepEqual(names(calls), [], label);
+  }
+});
+
+// 6a F2: once the call opened a new draft, "nothing was written" would be false: the refusal
+// names the draft that stays and its head, the one expectedRevision the next call needs.
+test("DG-608 C8: a new draft whose text cannot take the colours is named, not called unwritten", async () => {
+  const args = {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FF6600" } },
+  };
+  for (const [label, text, why] of [
+    [
+      "unparsable",
+      "theme: harbour\nbrand: [\n",
+      /^colours: brand\.accent cannot be set in this draft's text/,
+    ],
+    ["unreadable", null, /^colours: the new draft's text could not be read/],
+  ]) {
+    const { tool, calls } = await colourFacade({ text });
+    const refused = await refusalOf(tool, args);
+    assert.equal(refused.name, "ToolArgumentError", label);
+    assert.match(refused.issues[0], why, label);
+    assert.match(
+      refused.issues[0],
+      new RegExp(
+        `Your new draft ${DRAFT} stays open at revision ${HEAD}; call draft again with expectedRevision ${HEAD}\\.$`,
+      ),
+      label,
+    );
+    assert.doesNotMatch(refused.issues[0], /[Nn]othing was written/, label);
+    assert.equal(names(calls).includes("createDesignDraft"), true, label);
+    assert.equal(names(calls).includes("saveRevision"), false, label);
+  }
+  // The same text in a draft already open writes nothing and says so.
+  const open = await colourFacade({
+    existing: true,
+    text: "theme: harbour\nbrand: [\n",
+  });
+  const refused = await refusalOf(open.tool, {
+    ...args,
+    expectedRevision: HEAD,
+  });
+  assert.match(refused.issues[0], /Nothing was written\.$/);
+});
+
+// 6a N1: the kind check reads the publication before the create's permission rule, so a person
+// who may not draft and names a story design's publication learns its kind (invalid-request), not
+// not-found. It says no more than the publication's own read already did: getPublicationSnapshot
+// and getDocument ran as that person and answered.
+test("DG-608 C8: a publication of another kind is refused before a draft opens", async () => {
+  const { tool, calls } = await colourFacade({ sourceKind: "story-template" });
+  const refused = await refusalOf(tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FFFFFF" } },
+  });
+  assert.equal(refused.name, "ToolArgumentError");
+  assert.match(
+    refused.issues[0],
+    /^sourcePublicationId: colours change a theme; this publication is a story-template/,
+  );
+  assert.deepEqual(names(calls), ["getPublicationSnapshot", "getDocument"]);
+});
+
+test("DG-608 C8: anyone who may not draft is not-found and nothing is written", async () => {
+  const { tool, calls } = await colourFacade({
+    createError: new StoreError("not-found"),
+  });
+  const refused = await refusalOf(tool, {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    colours: { "brand.accent": { light: "#FFFFFF" } },
+  });
+  assert.deepEqual([refused.name, refused.code], ["StoreError", "not-found"]);
+  assert.equal(names(calls).includes("saveRevision"), false);
+});
+
+// 6a F1: "approved" here is a draft whose head is what its design publishes now. An approval
+// through the merged or package-plan path publishes a new appended revision, and an older
+// submitted revision can be approved while the head moved on: neither is detected (known gaps,
+// DG-608 log), so the verb text promises only the first.
+// 6a N3: through the real create, a trashed member draft of a theme in a package is refused
+// first by createDesignDraft (template-version-refused); this fake answers the draft, so the
+// trashed case reaches colourDraft's not-found.
+test("DG-608 K3: approved or archived is conflict, trashed not-found, an open proposal's draft still takes colours", async () => {
+  const colours = { "brand.accent": { light: "#FF6600" } };
+  const args = {
+    verb: "draft",
+    sourcePublicationId: PUBLICATION,
+    expectedRevision: HEAD,
+    colours,
+  };
+  const states = [
+    ["approved", { draft: { publishedAs: PUBLISHED } }, "conflict"],
+    ["archived", { liveRevision: HEAD }, "conflict"],
+    [
+      "trashed",
+      { draft: { deletedAt: "2026-12-20T10:00:00.000Z" } },
+      "not-found",
+    ],
+  ];
+  for (const [label, options, code] of states) {
+    const { tool, calls } = await colourFacade({ existing: true, ...options });
+    const refused = await refusalOf(tool, args);
+    assert.deepEqual([refused.name, refused.code], ["StoreError", code], label);
+    // The refusal comes before any splice: the draft's text is never read.
+    assert.equal(names(calls).includes("getRevision"), false, label);
+    assert.equal(names(calls).includes("saveRevision"), false, label);
+    assert.equal(
+      tool.mapErrorFor({ verb: "draft" })(refused).code,
+      code,
+      label,
+    );
+  }
+  // An open proposal pins the revision it submitted (SUBMITTED, not yet what the design
+  // publishes): the draft keeps moving.
+  const open = await colourFacade({ existing: true });
+  const answer = await run(open.tool, args);
+  assert.equal(answer.revision.id, NEW_REVISION);
+  assert.equal(names(open.calls).at(-1), "saveRevision");
+});
+
+test("DG-608 C8: the colour roles are the theme's stored colour roles and the editor's names", async () => {
+  const { THEME_COLOUR_ROLES, nearestRoles, applyColours, colourEdits } =
+    await colourModule();
+  for (const role of [
+    "brand.accent",
+    "slide.surface",
+    "slide.background",
+    "document.heading-2",
+    "diagram.zone-sources",
+    "illustration.ink-mark",
+  ])
+    assert.ok(THEME_COLOUR_ROLES.includes(role), role);
+  assert.equal(THEME_COLOUR_ROLES.includes("diagram.technical"), false);
+  assert.equal(THEME_COLOUR_ROLES.includes("fonts.display"), false);
+  assert.equal(nearestRoles("brand.acent").length, 3);
+  assert.equal(nearestRoles("brand.acent")[0], "brand.accent");
+  // Light and dark both differing: "both" reads no single was, and sets both entries of the pair.
+  const checked = colourEdits({
+    "brand.ink": { light: "#222222", dark: "#222222" },
+  });
+  assert.equal(checked.ok, true);
+  const applied = applyColours(COLOUR_TEXT, checked.edits);
+  assert.equal(applied.ok, true);
+  assert.deepEqual(applied.changed, [
+    { role: "brand.ink", scheme: "both", was: null, now: "#222222" },
+  ]);
+  assert.deepEqual(parse(applied.text).brand.ink, {
+    light: "#222222",
+    dark: "#222222",
+  });
+});
+
+test("DG-608 C8: the draft verb's schema takes colours and expectedRevision", async () => {
+  const { tool } = await facadeOf();
+  const schema = tool.inputSchema;
+  assert.equal(schema.properties.colours.type, "object");
+  assert.deepEqual(
+    Object.keys(schema.properties.colours.additionalProperties.properties),
+    ["light", "dark"],
+  );
+  assert.equal(
+    schema.properties.colours.additionalProperties.additionalProperties,
+    false,
+  );
+  assert.ok(schema.properties.expectedRevision);
+  const { validate } = compileInput(schema);
+  assert.equal(
+    validate({
+      verb: "draft",
+      sourcePublicationId: PUBLICATION,
+      colours: { "brand.accent": { light: "#0F62FE" } },
+    }),
+    true,
+  );
+  assert.equal(
+    validate({
+      verb: "draft",
+      sourcePublicationId: PUBLICATION,
+      colours: { "brand.accent": { light: "#0F62FE", ink: "#000000" } },
+    }),
+    false,
+  );
+});
+
+test("DG-608 C8: the saved text equals the editor's splice for the same edit", async () => {
+  const { applyColours, colourEdits } = await colourModule();
+  const { editThemeRole } = await import("../../src/design/theme-edit.mjs");
+  const cases = [
+    ["brand.accent", { light: "#FF6600", dark: "#FF6600" }, "both", "#FF6600"],
+    ["slide.background", { dark: "#101010" }, "dark", "#101010"],
+    ["brand.ink", { light: "#222222" }, "light", "#222222"],
+  ];
+  for (const [role, entry, scheme, value] of cases) {
+    const checked = colourEdits({ [role]: entry });
+    const applied = applyColours(COLOUR_TEXT, checked.edits);
+    const editor = editThemeRole(COLOUR_TEXT, COLOUR_TEXT, role, scheme, value);
+    assert.equal(editor.ok, true, role);
+    assert.equal(applied.text, editor.text, role);
+  }
 });

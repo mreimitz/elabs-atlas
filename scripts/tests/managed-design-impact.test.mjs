@@ -23,6 +23,7 @@ import {
   clearDesignResolutionCache,
   designIdentity,
 } from "../../server/managed/design-resolution.mjs";
+import { loadDesignSystems } from "../../server/managed/design-systems.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
@@ -166,6 +167,8 @@ function world() {
           ),
       ),
     },
+    // DG-605: a one-system design read measures its artwork from the stored pictures.
+    themeArtwork: { facts: async () => new Map() },
   };
   return { tx, publish, follower, defaults, calls, records, candidates };
 }
@@ -963,4 +966,205 @@ test("DG-552: an impact report samples the chosen documents, however many are ne
     ).samples.map((s) => s.title),
     (await of({})).samples.map((s) => s.title),
   );
+});
+
+test("DG-611: an official theme's report counts what draws through a folder design system based on it", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  const t1 = w.publish("theme", themeAt("1.0.0"));
+  // A folder's design system: its own theme, which starts from the official one.
+  const acme = w.publish(
+    "theme",
+    YAML.stringify({ ...theme, theme: "acme", extends: "corporate" }),
+  );
+  const packText = YAML.stringify({
+    package: "acme-pack",
+    version: "1.0.0",
+    theme: "acme",
+    "theme-version": "1.0.0",
+  });
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId: randomUUID(),
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: packText,
+    members: [
+      {
+        kind: "theme",
+        name: "acme",
+        version: "1.0.0",
+        memberPublicationId: acme.publicationId,
+        memberDocumentId: acme.documentId,
+      },
+    ],
+  };
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  const folderId = randomUUID();
+  const inside = w.follower("diagram", "nodes: []\n", { title: "Inside" });
+  w.follower("diagram", "nodes: []\n", { title: "Outside" });
+  w.tx.folderDesignSystems = {
+    forDocuments: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => id === inside.documentId)
+          .map((id) => [
+            id,
+            { folderId, packageId: pack.documentId, depth: 0 },
+          ]),
+      ),
+  };
+  const body = await report(w, t1, themeData("1.1.0"));
+  assert.equal(
+    body.followers.diagrams.count,
+    1,
+    "the folder's diagram follows",
+  );
+  assert.deepEqual(
+    body.followers.diagrams.samples.map((s) => s.documentId),
+    [inside.documentId],
+  );
+  assert.equal(body.followers.designs.count, 1, "the folder's own theme");
+});
+
+// DG-611 (MCP item, job e): the design-system overview built its follower index without each
+// subject's nearest folder system, so content following a folder design system resolved as if
+// it followed the default and was never counted as that system's use. It now builds the index
+// with design-impact's `indexSubject`, as the impact report does.
+test("DG-611: the design-system overview counts content that follows a folder design system", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  w.publish("theme", themeAt("1.0.0"));
+  const acme = w.publish(
+    "theme",
+    YAML.stringify({ ...theme, theme: "acme", extends: "corporate" }),
+  );
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId: randomUUID(),
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: YAML.stringify({
+      package: "acme-pack",
+      version: "1.0.0",
+      theme: "acme",
+      "theme-version": "1.0.0",
+    }),
+    members: [
+      {
+        kind: "theme",
+        name: "acme",
+        version: "1.0.0",
+        memberPublicationId: acme.publicationId,
+        memberDocumentId: acme.documentId,
+      },
+    ],
+  };
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  const folderId = randomUUID();
+  const inside = w.follower("diagram", "nodes: []\n", { title: "Inside" });
+  w.follower("diagram", "nodes: []\n", { title: "Outside" });
+  w.tx.folderDesignSystems = {
+    forDocuments: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => id === inside.documentId)
+          .map((id) => [
+            id,
+            { folderId, packageId: pack.documentId, depth: 0 },
+          ]),
+      ),
+  };
+  const [listed] = await loadDesignSystems(w.tx, {
+    tenantId: TENANT,
+    only: pack.documentId,
+    mayRead: everyone,
+    defaultThemeId: null,
+    place: async () => ({
+      official: false,
+      lives: null,
+      owners: [],
+      lastPublished: null,
+    }),
+    readsContent: everyone,
+  });
+  assert.equal(listed.system.id, pack.documentId);
+  assert.equal(
+    listed.usage.total,
+    1,
+    "the folder's diagram, not the other one",
+  );
+  assert.deepEqual(listed.usage.byKind, [{ kind: "diagram", count: 1 }]);
+});
+
+test("DG-611 review (DG-603 carry-over 3): a one-system read draws no member design the reader may not read", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  const corporate = w.publish("theme", themeAt("1.0.0"));
+  const paper = w.publish("document-design", whitepaperAt("1.0.0"));
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId: randomUUID(),
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: YAML.stringify({
+      package: "house-pack",
+      version: "1.0.0",
+      theme: "corporate",
+      "theme-version": "1.0.0",
+      "document-designs": { whitepaper: "1.0.0" },
+    }),
+    members: [
+      {
+        kind: "theme",
+        name: "corporate",
+        version: "1.0.0",
+        memberPublicationId: corporate.publicationId,
+        memberDocumentId: corporate.documentId,
+      },
+      {
+        kind: "document-design",
+        name: "whitepaper",
+        version: "1.0.0",
+        memberPublicationId: paper.publicationId,
+        memberDocumentId: paper.documentId,
+      },
+    ],
+  };
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  const read = (mayRead) =>
+    loadDesignSystems(w.tx, {
+      tenantId: TENANT,
+      only: pack.documentId,
+      mayRead,
+      defaultThemeId: null,
+      place: async () => ({
+        official: false,
+        lives: null,
+        owners: [],
+        lastPublished: null,
+      }),
+      readsContent: everyone,
+    });
+  // A reader of every member gets the document design's stored manifest.
+  const [all] = await read(everyone);
+  assert.deepEqual(
+    all.system.members.map((m) => m.kind),
+    ["theme", "document-design"],
+  );
+  assert.equal(all.manifests.has(paper.documentId), true);
+  // A reader who may not read it: neither listed nor drawn into the parts' manifests.
+  const [some] = await read(async (id) => id !== paper.publicationId);
+  assert.deepEqual(
+    some.system.members.map((m) => m.kind),
+    ["theme"],
+  );
+  assert.equal(some.manifests.has(paper.documentId), false);
+  assert.deepEqual([...some.manifests.keys()], []);
 });

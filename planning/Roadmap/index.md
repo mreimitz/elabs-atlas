@@ -25,7 +25,6 @@
 * [Whiteboard editor study and foundation decision](DG-532-whiteboard-editor-study/) - Browse whiteboard editor study and foundation decision.
 * [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
-* [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
 * [Table editor](DG-585-table-editor/) - Browse table editor.
 * [Links, lookups, rollups and colour rules](DG-586-table-links-and-colour/) - Browse links, lookups, rollups and colour rules.
 * [Workbooks, templates and the Create window](DG-587-table-workbooks-and-create/) - Browse workbooks, templates and the create window.
@@ -42,7 +41,6 @@
 * [Start a design system from DESIGN.md, PowerPoint or PDF](DG-609-design-system-import/) - Browse start a design system from design.md, powerpoint or pdf.
 * [On brand by default, off brand per asset](DG-610-design-system-restrictions/) - Browse on brand by default, off brand per asset.
 * [Design system as an asset kind in folders; the nearest design system](DG-611-design-system-in-folders/) - Browse design system as an asset kind in folders; the nearest design system.
-* [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.

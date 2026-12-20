@@ -71,6 +71,8 @@ import {
   parseDesignArea,
   parseDesignSystem,
   parseDesignSystemList,
+  parseFolderDesignSystem,
+  parseDesignSystemNames,
   parseDesignDefaults,
   parsePublicArea,
   parseProposal,
@@ -109,6 +111,8 @@ import {
   type DesignAreaBody,
   type DesignSystem,
   type DesignSystemList,
+  type FolderDesignSystem,
+  type DesignSystemNames,
   type DesignDefaults,
   type PublicAreaBody,
   type PrincipalDisplay,
@@ -139,12 +143,18 @@ import {
   type ManagedRevision,
   type Page,
   parseDesignDraft,
+  parseDesignChecksConfirmation,
+  parseDesignSystemImport,
+  parseDesignDraftImpact,
   parseDesignDraftPackage,
   parseDesignImpact,
   parseDesignDraftPreview,
   parseDesignPreview,
   parseDesignSamples,
   type DesignDraft,
+  type DesignChecksConfirmation,
+  type DesignSystemImport,
+  type DesignDraftImpact,
   type DesignDraftPackage,
   type DesignImpact,
   type DesignDraftPreview,
@@ -410,6 +420,13 @@ export const MANAGED_RULE_MESSAGES = {
     "This document's title is longer than Atlas allows (512 characters). Rename it, then propose it again.",
   "design-package-member":
     "This design belongs to a theme package. Propose the theme package, and your change goes with it.",
+  // DG-609: a design system started from a file.
+  "import-unconfirmed":
+    "This design system has imported values still marked Check this. Confirm them, then send it again.",
+  "import-checks-confirm-only":
+    "A Check this mark leaves only when you confirm it. Use Confirm on the value.",
+  "import-format-unavailable":
+    "Atlas cannot read this kind of file here yet. Import a DESIGN.md file instead.",
 } as const;
 
 /** A contract error code: lowercase words joined by hyphens. */
@@ -1494,14 +1511,29 @@ export interface ManagedClient {
   createDesignDraft(
     input:
       | { sourcePublicationId: string; title?: string }
-      | { sourcePublicationId: string; asNew: { name: string; label: string } }
-      | { packageId: string; asNew?: { name: string; label: string } }
+      | {
+          packageId: string;
+          asNew?: { name: string; label: string };
+          /** DG-611-d: with `asNew`, the copy of a design system lands in this folder. */
+          folderId?: string;
+        }
       | { newTheme: { name: string; label: string } }
       | {
           newStoryDesign: { name: string; label: string };
           packageDraftId?: string;
         }
-      | { newPackage: { name: string; label: string } }
+      | {
+          newPackage: { name: string; label: string };
+          folderId?: string;
+          /** DG-611-d: an official design system the new one starts from and follows. */
+          basedOn?: string;
+        }
+      | {
+          sourcePublicationId: string;
+          asNew: { name: string; label: string };
+          /** DG-611-d: copy a design system into this folder. */
+          folderId?: string;
+        }
       | {
           newDocumentDesign: {
             name: string;
@@ -1511,6 +1543,27 @@ export interface ManagedClient {
           packageDraftId?: string;
         },
   ): Promise<DesignDraft>;
+  /**
+   * DG-609: `POST /api/v1/design-systems/imports` (`importDesignSystem`): a new design system
+   * started from a DESIGN.md (`text`) or a PowerPoint or PDF (`file`, base64, at most 5 MiB), as
+   * "Empty, from Base" starts one. Answers the started system and the report (201). A file over
+   * the bound is a 413, an unreadable one or a format not available yet a 422.
+   */
+  importDesignSystem(
+    input: ImportDesignSystemInput,
+  ): Promise<DesignSystemImport>;
+  /**
+   * DG-609: `POST /api/v1/design-drafts/{documentId}/checks/confirm` (`confirmDesignChecks`):
+   * removes the named "check this" marks (or all) from a design system's text and saves the next
+   * revision. A person's act: a personal API key is refused.
+   */
+  confirmDesignChecks(
+    documentId: string,
+    input: {
+      keys: readonly { part: string; key: string }[] | "all";
+      expectedRevisionId?: string;
+    },
+  ): Promise<DesignChecksConfirmation>;
   /**
    * DG-547: `GET /api/v1/design-drafts/{documentId}/package` (`getDesignDraftPackage`): the theme
    * package of a design draft, and what submitting the saved package draft would publish.
@@ -1586,8 +1639,32 @@ export interface ManagedClient {
   getDesignArea(options?: DesignAreaOptions): Promise<Tagged<DesignAreaBody>>;
   /** DG-603: `GET /api/v1/design-systems`, every design system the caller may read. */
   getDesignSystems(signal?: AbortSignal): Promise<DesignSystemList>;
+  /**
+   * DG-619: `GET /api/v1/design-systems?view=names`, the same systems by name only: the server
+   * counts no usage for it, so a list that shows only names (the sidebar) does not wait on that.
+   */
+  getDesignSystemNames(signal?: AbortSignal): Promise<DesignSystemNames>;
   /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
   getDesignSystem(system: string, signal?: AbortSignal): Promise<DesignSystem>;
+  /** DG-611: `GET /api/v1/folders/{folderId}/design-system`, the folder's own and nearest setting. */
+  getFolderDesignSystem(
+    folderId: string,
+    signal?: AbortSignal,
+    /** DG-611-d: also ask for the counts of assets that follow or keep their own choice. */
+    withCounts?: boolean,
+  ): Promise<FolderDesignSystem>;
+  /** DG-611: `PUT` the design system (a design-package document ID) a folder names; owners only. */
+  setFolderDesignSystem(
+    folderId: string,
+    packageId: string,
+  ): Promise<FolderDesignSystem>;
+  /** DG-611: `DELETE` the folder's own setting; the folder then follows the one above it. */
+  clearFolderDesignSystem(folderId: string): Promise<FolderDesignSystem>;
+  /**
+   * DG-607: `GET /api/v1/design-systems/{system}/export?format=design-md`, the system's DESIGN.md
+   * as text (the same file for Download and Copy).
+   */
+  getDesignSystemExport(system: string, signal?: AbortSignal): Promise<string>;
   /**
    * DG-325: makes the published design of `kind` named `name` the tenant's default of its kind
    * (`PUT /api/v1/admin/design-defaults`, administrators only); the defaults after the change.
@@ -2072,6 +2149,15 @@ export interface ManagedClient {
     signal?: AbortSignal,
   ): Promise<DesignDraftPreview>;
   /**
+   * DG-608: `GET /api/v1/design-drafts/{documentId}/impact` (`getDesignDraftImpact`): how many
+   * documents publishing the caller's design draft would move, counted as its proposal's report
+   * counts them.
+   */
+  getDesignDraftImpact(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<DesignDraftImpact>;
+  /**
    * DG-552: `PUT /api/v1/design-drafts/{documentId}/samples` (`setDesignSamples`): replaces the
    * documents, at most 12 and in order, that the draft's design is tried out on.
    */
@@ -2354,6 +2440,18 @@ function invalid(): ManagedApiError {
   );
 }
 
+/** DG-609: the body of `importDesignSystem`: a DESIGN.md as `text`, a PowerPoint or PDF as `file` (base64). */
+export type ImportDesignSystemInput = {
+  name: string;
+  label: string;
+  folderId?: string;
+  /** An official design system the new one starts from; needs `folderId`. */
+  basedOn?: string;
+} & (
+  | { format: "design-md"; text: string }
+  | { format: "pptx" | "pdf"; file: string }
+);
+
 /** Exactly one way to start, and only its own fields: the server refuses any other mix. */
 function designDraftBody(
   input: Parameters<ManagedClient["createDesignDraft"]>[0],
@@ -2369,7 +2467,12 @@ function designDraftBody(
   if ("newTheme" in input) return { newTheme: named(input.newTheme) };
   if ("newStoryDesign" in input)
     return { newStoryDesign: named(input.newStoryDesign), ...inPackage };
-  if ("newPackage" in input) return { newPackage: named(input.newPackage) };
+  if ("newPackage" in input)
+    return {
+      newPackage: named(input.newPackage),
+      ...(input.folderId ? { folderId: id(input.folderId) } : {}),
+      ...(input.basedOn ? { basedOn: id(input.basedOn) } : {}),
+    };
   if ("newDocumentDesign" in input) {
     const { family } = input.newDocumentDesign;
     return {
@@ -2381,7 +2484,14 @@ function designDraftBody(
     };
   }
   const asNew =
-    "asNew" in input && input.asNew ? { asNew: named(input.asNew) } : {};
+    "asNew" in input && input.asNew
+      ? {
+          asNew: named(input.asNew),
+          ...("folderId" in input && input.folderId
+            ? { folderId: id(input.folderId) }
+            : {}),
+        }
+      : {};
   if ("packageId" in input) return { packageId: id(input.packageId), ...asNew };
   return {
     sourcePublicationId: id(input.sourcePublicationId),
@@ -3207,6 +3317,39 @@ export function createManagedClient(
         }),
         parseDesignDraft,
       ),
+    importDesignSystem: async (input) =>
+      json(
+        await command("POST", `${V1}/design-systems/imports`, {
+          body: {
+            format: input.format,
+            name: input.name,
+            label: input.label,
+            ...(input.folderId ? { folderId: id(input.folderId) } : {}),
+            ...(input.basedOn ? { basedOn: id(input.basedOn) } : {}),
+            ...("text" in input ? { text: input.text } : { file: input.file }),
+          },
+        }),
+        parseDesignSystemImport,
+      ),
+    confirmDesignChecks: async (documentId, input) =>
+      json(
+        await command(
+          "POST",
+          `${V1}/design-drafts/${id(documentId)}/checks/confirm`,
+          {
+            body: {
+              keys:
+                input.keys === "all"
+                  ? "all"
+                  : input.keys.map(({ part, key }) => ({ part, key })),
+              ...(input.expectedRevisionId
+                ? { expectedRevisionId: id(input.expectedRevisionId) }
+                : {}),
+            },
+          },
+        ),
+        parseDesignChecksConfirmation,
+      ),
     createCopy: async (input) =>
       json(
         await command("POST", `${V1}/copies`, {
@@ -3585,11 +3728,40 @@ export function createManagedClient(
       ),
     getDesignSystems: async (signal) =>
       get(`${V1}/design-systems`, parseDesignSystemList, signal),
+    getDesignSystemNames: async (signal) =>
+      get(`${V1}/design-systems?view=names`, parseDesignSystemNames, signal),
     getDesignSystem: async (system, signal) =>
       get(
         `${V1}/design-systems/${encodeURIComponent(system)}`,
         parseDesignSystem,
         signal,
+      ),
+    getDesignSystemExport: async (system, signal) =>
+      (
+        await send(
+          `${V1}/design-systems/${encodeURIComponent(system)}/export?format=design-md`,
+          { signal, headers: { Accept: "text/markdown" } },
+        )
+      ).text(),
+    getFolderDesignSystem: async (folderId, signal, withCounts) =>
+      get(
+        withCounts
+          ? `${V1}/folders/${id(folderId)}/design-system?include=counts`
+          : `${V1}/folders/${id(folderId)}/design-system`,
+        parseFolderDesignSystem,
+        signal,
+      ),
+    setFolderDesignSystem: async (folderId, packageId) =>
+      json(
+        await command("PUT", `${V1}/folders/${id(folderId)}/design-system`, {
+          body: { packageId: id(packageId) },
+        }),
+        parseFolderDesignSystem,
+      ),
+    clearFolderDesignSystem: async (folderId) =>
+      json(
+        await command("DELETE", `${V1}/folders/${id(folderId)}/design-system`),
+        parseFolderDesignSystem,
       ),
     setDesignDefault: async ({ kind, name }) =>
       json(
@@ -4296,6 +4468,12 @@ export function createManagedClient(
       get(
         `${V1}/design-drafts/${id(documentId)}/preview`,
         parseDesignDraftPreview,
+        signal,
+      ),
+    getDesignDraftImpact: async (documentId, signal) =>
+      get(
+        `${V1}/design-drafts/${id(documentId)}/impact`,
+        parseDesignDraftImpact,
         signal,
       ),
     setDesignSamples: async (documentId, documentIds) =>

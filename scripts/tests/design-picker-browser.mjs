@@ -6,11 +6,16 @@
 // - Create: the tenant's default is preselected; each starter and a document write the chosen
 //   design's name; several designs and no default: none selected and Create waits, saying why;
 //   loading, refused then Try again, none published.
-// - Properties: one line and no theme pin; Switch and Pin change one line and keep the comment;
-//   naming no design shows "Uses the default design"; each of restricted, conflict, read-only and
-//   outside Edit; a diagram's Theme writes its root line and offers no pin.
-// - Keyboard: the whole flow with Tab, arrows and Enter, a visible focus ring 3:1 against the
-//   page, Escape closes. Reduced motion removes the pictures' transition.
+// - Properties (DG-611: the design cards, `design-choice-panel`, replace the old Switch): the status
+//   line holds only version, theme and pin mode (the design's name is on the selected card, once);
+//   a card changes one line and keeps the comment, drops a pin in the same change, and Undo puts it
+//   back; Follow the folder removes the line; naming none shows Follow selected and what draws it;
+//   Pin and Follow latest still change one line; an own choice no readable system provides selects
+//   no card and says so; with no right to change (read-only, outside Edit, reader) every card is
+//   disabled and one line gives the reason; a conflict notice stands above the cards; a refused
+//   read says so with Try again; a diagram's choice writes its root line and offers no pin.
+// - Keyboard: the whole flow with Tab, arrows and Enter; Tab and an arrow choose a card, then reach
+//   Pin; a visible focus ring 3:1 against the page, Escape closes. Reduced motion removes the pictures' transition.
 // - Every screen and state, light and dark, 1280 and 390 px: no sideways scroll, text contrast AA,
 //   no page or console error.
 // - Arrival: held reads draw the ready rows, so the window keeps its height and top when they come;
@@ -630,15 +635,24 @@ try {
     },
   );
 
+  // DG-611: Properties › Design is the choice panel (radio cards); the old Switch is gone. The
+  // old blocks below it keep the status line, the thumbnail, Pin and the version controls.
+  const panelOf = (dialog) => dialog.locator("[data-slot=design-choice-panel]");
+  const choiceRadio = (dialog, name) =>
+    panelOf(dialog).getByRole("radio", { name, exact: true });
+  /** The Pin and Follow latest radios of the old block: every radio outside the choice panel. */
+  const pinRadios = (dialog) =>
+    dialog.locator("[role=radio]:not([data-slot=design-choice-panel] *)");
+
   await check("Properties, story: one line and no theme pin", async () => {
     const dialog = await show(page, "story-props", "filled");
     const line = dialog.locator("[data-design-line]").first();
     await line.waitFor();
-    assert.match(
-      (await line.innerText()).replace(/\s+/g, " "),
-      /Design\s+Corporate 1\.4\s+· Theme corporate 1\.2\s+· following latest/i,
-    );
-    assert.equal(await dialog.getByRole("radio").count(), 2);
+    // The cards name the design once: the line holds only version, theme and pin mode.
+    const said = (await line.innerText()).replace(/\s+/g, " ").trim();
+    assert.equal(said, "Version 1.4 · Theme Corporate 1.2 · following latest");
+    assert.doesNotMatch(said, /Design|Corporate(?! 1\.2)/);
+    assert.equal(await pinRadios(dialog).count(), 2);
     assert.equal(
       await dialog.getByRole("radio", { name: "Follow latest" }).count(),
       1,
@@ -651,35 +665,35 @@ try {
       await dialog.getByRole("radio", { name: /Pin 1\.2/ }).count(),
       0,
     );
+    // The panel shows the own choice: Corporate is the one selected card.
+    await expect(choiceRadio(dialog, "Corporate")).toBeChecked();
+    await expect(choiceRadio(dialog, "Follow the folder")).not.toBeChecked();
   });
 
   await check("Properties, document: one line and no theme pin", async () => {
     const dialog = await show(page, "document-props", "filled");
     const line = dialog.locator("[data-design-line]").first();
     await line.waitFor();
-    assert.match(
-      (await line.innerText()).replace(/\s+/g, " "),
-      /Design\s+Plain 1\.1\s+· Theme corporate 1\.2\s+· following latest/i,
-    );
+    const said = (await line.innerText()).replace(/\s+/g, " ").trim();
+    assert.equal(said, "Version 1.1 · Theme Corporate 1.2 · following latest");
+    assert.doesNotMatch(said, /Plain|Design/);
     assert.equal(
       await dialog.getByRole("radio", { name: /Pin 1\.2/ }).count(),
       0,
     );
+    await expect(choiceRadio(dialog, "Corporate")).toBeChecked();
   });
 
-  for (const [view, key, from, to, label] of [
-    ["story-props", "template", "corporate", "summit", /Summit/],
-    ["document-props", "design", "plain", "whitepaper", /Whitepaper/],
+  for (const [view, key, from, to] of [
+    ["story-props", "template", "corporate", "summit"],
+    ["document-props", "design", "plain", "whitepaper"],
   ]) {
     await check(
-      `Properties, ${view}: Switch changes one line and keeps the comment`,
+      `Properties, ${view}: a choice changes one line, keeps the comment, and Undo puts it back`,
       async () => {
         const dialog = await show(page, view, "filled");
         const before = await page.getByTestId("source").textContent();
-        await dialog
-          .locator("[data-slot=design-switch] [role=combobox]")
-          .click();
-        await page.getByRole("option", { name: label }).click();
+        await choiceRadio(dialog, "Summit 2026").click();
         await page.waitForFunction(() => window.__edits.length > 0);
         const [after, ...more] = await edits(page);
         assert.deepEqual(more, []);
@@ -689,6 +703,52 @@ try {
           new RegExp(`^${key}: ${to} # the house look$`, "m"),
         );
         assert.equal(after.includes(`${key}: ${from}`), false);
+        await expect(choiceRadio(dialog, "Summit 2026")).toBeChecked();
+        await page.getByText("Now uses Summit 2026").waitFor();
+        await page.getByRole("button", { name: "Undo", exact: true }).click();
+        await page.waitForFunction(() => window.__edits.length === 2);
+        // Undo is on the toast, outside the window: the window stays open (a close would have
+        // started by now; while it animates the window is still visible, so read its state).
+        await page.waitForTimeout(400);
+        await expect(dialog).toHaveAttribute("data-state", "open");
+        const restored = (await edits(page))[1];
+        assert.ok(oneLineApart(after, restored), restored);
+        assert.match(
+          restored,
+          new RegExp(`^${key}: ${from} # the house look$`, "m"),
+        );
+      },
+    );
+    await check(
+      `Properties, ${view}: Follow the folder removes the line, one change`,
+      async () => {
+        const dialog = await show(page, view, "filled");
+        const before = await page.getByTestId("source").textContent();
+        await choiceRadio(dialog, "Follow the folder").click();
+        await page.waitForFunction(() => window.__edits.length > 0);
+        const [after, ...more] = await edits(page);
+        assert.deepEqual(more, []);
+        assert.ok(oneLineApart(before, after), after);
+        assert.equal(new RegExp(`^${key}:`, "m").test(after), false, after);
+        await expect(choiceRadio(dialog, "Follow the folder")).toBeChecked();
+      },
+    );
+    await check(
+      `Properties, ${view}: a choice drops the pin, in the same change`,
+      async () => {
+        const dialog = await show(page, view, "pinned");
+        const before = await page.getByTestId("source").textContent();
+        assert.match(before, new RegExp(`^${key}-version: `, "m"));
+        await choiceRadio(dialog, "Summit 2026").click();
+        await page.waitForFunction(() => window.__edits.length > 0);
+        const [after, ...more] = await edits(page);
+        assert.deepEqual(more, []);
+        assert.match(after, new RegExp(`^${key}: ${to}`, "m"));
+        assert.equal(
+          new RegExp(`^${key}-version:`, "m").test(after),
+          false,
+          after,
+        );
       },
     );
     await check(
@@ -707,28 +767,62 @@ try {
       },
     );
     await check(
-      `Properties, ${view}: naming none shows the default and the diagnostic`,
+      `Properties, ${view}: naming none follows the folder and says what draws it`,
       async () => {
         const dialog = await show(page, view, "unnamed");
-        await dialog.locator("[data-slot=design-default-note]").waitFor();
-        assert.match(
-          await dialog.locator("[data-slot=design-default-note]").innerText(),
-          /Uses the default design/,
+        await expect(choiceRadio(dialog, "Follow the folder")).toBeChecked();
+        await panelOf(dialog)
+          .getByText(
+            "No folder design system; the workspace default draws it",
+            { exact: true },
+          )
+          .waitFor();
+        // The panel says it once: the old block's default note is not drawn beside it.
+        assert.equal(
+          await dialog.locator("[data-slot=design-default-note]").count(),
+          0,
         );
+        // With a folder design system, Follow names it and where it lives.
+        const folder = await show(page, view, "unnamed&folder=corporate");
+        await panelOf(folder)
+          .getByText("Brand · Corporate", { exact: true })
+          .waitFor();
       },
     );
     await check(`Properties, ${view}: each state says what it is`, async () => {
       for (const [state, slot] of [
-        ["none", "design-none"],
         ["restricted", "design-restricted"],
         ["conflict", "design-conflict"],
-        ["readonly", "design-read-only"],
       ]) {
         const shown = await show(page, view, state);
         await shown.locator(`[data-slot=${slot}]`).first().waitFor();
       }
+      // A choice no readable design system provides: no card is selected, and the panel says so.
+      const restricted = await show(page, view, "restricted");
+      await restricted.locator("[data-slot=design-choice-unknown]").waitFor();
+      assert.equal(
+        await panelOf(restricted).getByRole("radio", { checked: true }).count(),
+        0,
+      );
+      // Nothing readable: Follow is selected and the list says none matches.
+      const none = await show(page, view, "none");
+      await expect(choiceRadio(none, "Follow the folder")).toBeChecked();
+      await panelOf(none)
+        .getByText("No design system matches", { exact: true })
+        .waitFor();
+      // Designs are readable, only none is the default: nobody is sent to ask for one. Wait for
+      // the block to settle first; while it loads it shows neither.
+      await none.locator('[data-design-state="none"]').waitFor();
+      assert.equal(
+        await none.locator("[data-slot=design-none-ask]").count(),
+        0,
+        `${view}: no "ask" line beside readable designs`,
+      );
+      assert.doesNotMatch(await none.innerText(), /Ask someone/);
+      // Reading: the cards wait, disabled, and the old block says it is loading.
       const loading = await show(page, view, "loading");
       await loading.locator('[data-design-state="loading"]').first().waitFor();
+      await expect(choiceRadio(loading, "Follow the folder")).toBeDisabled();
     });
     await check(
       `Properties, ${view}: read-only offers no control that writes`,
@@ -736,36 +830,137 @@ try {
         for (const state of ["readonly", "notediting"]) {
           const dialog = await show(page, view, state);
           await dialog.locator("[data-design-line]").first().waitFor();
-          assert.equal(await dialog.getByRole("radio").count(), 0, state);
+          const cards = panelOf(dialog).getByRole("radio");
+          await expect(choiceRadio(dialog, "Follow the folder")).toBeDisabled();
+          const total = await cards.count();
+          assert.ok(total >= 3, `${state}: the cards are drawn`);
+          for (let i = 0; i < total; i += 1)
+            await expect(cards.nth(i)).toBeDisabled();
+          await panelOf(dialog)
+            .getByText("You can read this choice but not change it.", {
+              exact: true,
+            })
+            .waitFor();
+          // No Pin or Follow latest either.
+          assert.equal(await pinRadios(dialog).count(), 0, state);
+          await choiceRadio(dialog, "Summit 2026").click({ force: true });
+          assert.deepEqual(await edits(page), [], state);
+        }
+      },
+    );
+    await check(
+      `Properties, ${view}: with no right to change, the cards are read-only and one line says why`,
+      async () => {
+        const reason = "You can read this choice but not change it.";
+        for (const state of ["readonly", "notediting", "reader"]) {
+          const dialog = await show(page, view, state);
+          await expect(choiceRadio(dialog, "Follow the folder")).toBeDisabled();
+          // Once: in the panel, and not again as the old block's note.
+          assert.equal(await dialog.getByText(reason).count(), 1, state);
+          await panelOf(dialog).getByText(reason, { exact: true }).waitFor();
           assert.equal(
-            await dialog.locator("[data-slot=design-switch]").count(),
+            await dialog.locator("[data-slot=design-read-only]").count(),
             0,
             state,
           );
-          assert.deepEqual(await edits(page), []);
         }
+      },
+    );
+    await check(
+      `Properties, ${view}: the conflict notice stands above the cards, once`,
+      async () => {
+        const dialog = await show(page, view, "conflict");
+        const notice = dialog.locator("[data-slot=design-conflict]");
+        await notice.waitFor();
+        await choiceRadio(dialog, "Follow the folder").waitFor();
+        assert.equal(await notice.count(), 1);
+        const [above, cards] = [
+          await notice.boundingBox(),
+          await panelOf(dialog).boundingBox(),
+        ];
+        assert.ok(
+          above.y + above.height <= cards.y + 1,
+          `notice ${above.y + above.height} below cards ${cards.y}`,
+        );
+        // The line keeps the missing version and does not name the design.
+        const said = (
+          await dialog.locator("[data-design-line]").first().innerText()
+        )
+          .replace(/\s+/g, " ")
+          .trim();
+        assert.match(said, /version 9\.9\.9 not found$/);
+        assert.doesNotMatch(said, /Design|Plain/);
+        assert.equal(said, "Theme Corporate 1.2 · version 9.9.9 not found");
+        // The cards still choose: a choice settles it.
+        await expect(choiceRadio(dialog, "Summit 2026")).toBeEnabled();
       },
     );
     await check(`Properties, ${view}: refused, then Try again`, async () => {
       const dialog = await show(page, view, "error");
-      const retry = dialog.getByRole("button", { name: /Try again/ }).first();
-      await retry.waitFor();
+      // The panel's own read: it says so and offers Try again.
+      const failed = dialog.locator("[data-slot=design-choice-failed]");
+      await failed.waitFor();
+      const retry = dialog
+        .getByRole("button", { name: /Try again/ })
+        .and(
+          dialog.locator("button:not([data-slot=design-choice-failed] button)"),
+        );
+      await retry.first().waitFor();
       await page.evaluate(() => {
         window.__designsOk = true;
       });
-      await retry.click();
+      await failed.getByRole("button", { name: "Try again" }).click();
+      await choiceRadio(dialog, "Follow the folder").waitFor();
+      await retry.first().click();
       await dialog.locator("[data-design-line]").first().waitFor();
     });
     await check(
-      `Properties, ${view}: keyboard, a visible ring, Escape closes`,
+      `Properties, ${view}: keyboard, arrows choose, a visible ring, Escape closes`,
       async () => {
         const dialog = await show(page, view, "filled");
-        await dialog.getByRole("radio", { name: "Follow latest" }).waitFor();
+        await expect(choiceRadio(dialog, "Corporate")).toBeChecked();
         let reached = false;
         for (let i = 0; i < 25 && !reached; i += 1) {
           await page.keyboard.press("Tab");
           reached = await page.evaluate(
-            () => document.activeElement?.getAttribute("role") === "radio",
+            () =>
+              document.activeElement?.getAttribute("role") === "radio" &&
+              !!document.activeElement.closest(
+                "[data-slot=design-choice-panel]",
+              ),
+          );
+        }
+        assert.ok(reached, "Tab reaches the choice cards");
+        const ring = await focusRing(page);
+        assert.ok(
+          ring.contrast >= 3,
+          `ring ${ring.contrast} ${JSON.stringify(ring)}`,
+        );
+        // Arrow Up moves to Follow the folder and chooses it: one change, the line removed.
+        await page.keyboard.press("ArrowUp", { delay: 60 });
+        await page.waitForFunction(() => window.__edits.length === 1);
+        assert.equal(
+          new RegExp(`^${key}:`, "m").test((await edits(page))[0]),
+          false,
+        );
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+      },
+    );
+    await check(
+      `Properties, ${view}: keyboard reaches Pin after the cards, a ring, an arrow pins`,
+      async () => {
+        const dialog = await show(page, view, "filled");
+        await dialog.getByRole("radio", { name: "Follow latest" }).waitFor();
+        let reached = false;
+        for (let i = 0; i < 40 && !reached; i += 1) {
+          await page.keyboard.press("Tab");
+          reached = await page.evaluate(
+            () =>
+              document.activeElement?.getAttribute("role") === "radio" &&
+              !document.activeElement.closest(
+                "[data-slot=design-choice-panel]",
+              ),
           );
         }
         assert.ok(reached, "Tab reaches Follow or Pin");
@@ -791,13 +986,16 @@ try {
     async () => {
       const dialog = await show(page, "diagram-props", "filled");
       const before = await page.getByTestId("source").textContent();
-      await dialog.locator("[data-slot=theme-choice] [role=combobox]").click();
-      await page.getByRole("option", { name: /Summit 2026/ }).click();
+      await expect(choiceRadio(dialog, "Corporate")).toBeChecked();
+      await choiceRadio(dialog, "Summit 2026").click();
       await page.waitForFunction(() => window.__edits.length > 0);
-      const [after] = await edits(page);
+      const [after, ...more] = await edits(page);
+      assert.deepEqual(more, []);
       assert.ok(oneLineApart(before, after), after);
       assert.match(after, /^theme: event # house$/m);
       assert.equal(await dialog.getByRole("radio", { name: /Pin/ }).count(), 0);
+      // The old picker is not drawn.
+      assert.equal(await dialog.locator("[data-slot=theme-choice]").count(), 0);
     },
   );
 
@@ -806,9 +1004,9 @@ try {
     async () => {
       const dialog = await show(page, "diagram-props", "unnamed");
       await dialog.locator("[data-slot=design-default-note]").waitFor();
+      await expect(choiceRadio(dialog, "Follow the folder")).toBeChecked();
       const before = await page.getByTestId("source").textContent();
-      await dialog.locator("[data-slot=theme-choice] [role=combobox]").click();
-      await page.getByRole("option", { name: /Summit 2026/ }).click();
+      await choiceRadio(dialog, "Summit 2026").click();
       await page.waitForFunction(() => window.__edits.length > 0);
       const [after] = await edits(page);
       assert.ok(oneLineApart(before, after), after);
@@ -822,11 +1020,14 @@ try {
       for (const state of ["readonly", "notediting"]) {
         const dialog = await show(page, "diagram-props", state);
         await dialog.locator("[data-design-line]").first().waitFor();
+        await expect(choiceRadio(dialog, "Follow the folder")).toBeDisabled();
+        await expect(choiceRadio(dialog, "Corporate")).toBeDisabled();
         assert.equal(
           await dialog.locator("[data-slot=theme-choice]").count(),
           0,
           state,
         );
+        assert.deepEqual(await edits(page), [], state);
       }
     },
   );
@@ -959,25 +1160,33 @@ try {
   );
 
   await check(
-    "Default: Properties says who set it and what following it means",
+    "Default: Properties says what draws an asset that names no design",
     async () => {
-      for (const [view, line] of [
-        [
-          "story-props",
-          "This story names no design, so it uses the default your administrators set, and changes when they change it. Choose a design to keep this one.",
-        ],
-        [
-          "document-props",
-          "This document names no design, so it uses the default your administrators set, and changes when they change it. Choose a design to keep this one.",
-        ],
-        [
-          "diagram-props",
-          "This diagram names no theme, so it uses the default your administrators set, and changes when they change it. Choose a theme to keep this one.",
-        ],
-      ]) {
+      // A story and a document: the choice panel says it once (Follow the folder, selected).
+      for (const view of ["story-props", "document-props"]) {
         const dialog = await show(page, view, "unnamed");
-        await dialog.getByText(line, { exact: true }).waitFor();
+        await expect(choiceRadio(dialog, "Follow the folder")).toBeChecked();
+        await panelOf(dialog)
+          .getByText(
+            "No folder design system; the workspace default draws it",
+            { exact: true },
+          )
+          .waitFor();
+        assert.equal(
+          await dialog.locator("[data-slot=design-default-note]").count(),
+          0,
+          view,
+        );
       }
+      // A diagram keeps the note on the default theme beside the panel.
+      const dialog = await show(page, "diagram-props", "unnamed");
+      await dialog
+        .getByText(
+          "This diagram names no theme, so it uses the default your administrators set, and changes when they change it. Choose a theme to keep this one.",
+          { exact: true },
+        )
+        .waitFor();
+      await expect(choiceRadio(dialog, "Follow the folder")).toBeChecked();
     },
   );
 
@@ -1014,50 +1223,32 @@ try {
   );
 
   await check(
-    "Switch design: the field says what the line says, and what a switch does",
+    "Choice: the selected card says what the line says; no old Switch or hint is drawn",
     async () => {
-      for (const [view, state, trigger, hint] of [
-        [
-          "story-props",
-          "pinned",
-          "Corporate 1.0 (default)",
-          "Switching redraws every slide now and clears the pin. Undo brings it back.",
-        ],
-        [
-          "story-props",
-          "filled",
-          "Corporate 1.4 (default)",
-          "Switching redraws every slide now. Undo brings it back.",
-        ],
-        [
-          "document-props",
-          "pinned",
-          "Plain 1.0 (default)",
-          "Switching redraws every page now and clears the pin. Undo brings it back.",
-        ],
+      for (const [view, state, card] of [
+        ["story-props", "pinned", "Corporate"],
+        ["story-props", "filled", "Corporate"],
+        ["document-props", "pinned", "Corporate"],
       ]) {
         const dialog = await show(page, view, state);
-        const field = switchField(dialog);
-        await field.waitFor();
+        await expect(choiceRadio(dialog, card)).toBeChecked();
         assert.equal(
-          (await field.locator("[role=combobox]").innerText()).trim(),
-          trigger,
+          await dialog.locator("[data-slot=design-switch]").count(),
+          0,
           `${view} ${state}`,
         );
         assert.equal(
-          await field.locator("[data-slot=design-switch-hint]").innerText(),
-          hint,
-        );
-      }
-      for (const state of ["readonly", "notediting", "unnamed"]) {
-        const dialog = await show(page, "story-props", state);
-        await settled(dialog);
-        assert.equal(
           await dialog.locator("[data-slot=design-switch-hint]").count(),
           0,
-          state,
+          `${view} ${state}`,
         );
       }
+      // What a switch does is said by the change itself: a toast with Undo (checked above), and
+      // a pin goes with it (checked above). Once chosen, the line says the same.
+      const dialog = await show(page, "story-props", "filled");
+      await choiceRadio(dialog, "Summit 2026").click();
+      await page.getByText("Now uses Summit 2026").waitFor();
+      await page.getByRole("button", { name: "Undo", exact: true }).waitFor();
     },
   );
 
@@ -1232,13 +1423,15 @@ try {
       const open = dialog.locator("[data-slot=story-template-open]");
       await open.waitFor();
       const [width, left, edge] = await open.evaluate((node) => {
-        const line = node
-          .closest("[data-slot=story-template-source]")
-          .querySelector("[data-slot=design-switch]");
+        // The block's own edge: where its picture starts (the line stands right of the picture).
+        const block = node.closest("[data-slot=story-template-source]");
+        const style = getComputedStyle(block);
         return [
           getComputedStyle(node).borderTopWidth,
           node.getBoundingClientRect().left,
-          line.getBoundingClientRect().left,
+          block.getBoundingClientRect().left +
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(style.paddingLeft),
         ];
       });
       assert.equal(width, "1px");
@@ -1267,72 +1460,42 @@ try {
   });
 
   await check(
-    "Field labels say what is open: choose when none is named, switch when one is",
+    "The cards say what is open: Follow when none is named, the system's card when one is, none when no system provides it",
     async () => {
-      for (const [view, state, slot, label, trigger] of [
-        [
-          "story-props",
-          "unnamed",
-          "design-switch",
-          "Choose a design",
-          "No design chosen",
-        ],
-        [
-          "story-props",
-          "restricted",
-          "design-switch",
-          "Switch design",
-          "Choose another design",
-        ],
-        [
-          "document-props",
-          "unnamed",
-          "design-switch",
-          "Choose a design",
-          "No design chosen",
-        ],
-        ["diagram-props", "filled", "theme-choice", "Switch theme", null],
-        [
-          "diagram-props",
-          "unnamed",
-          "theme-choice",
-          "Choose a theme",
-          "No theme chosen",
-        ],
-        [
-          "diagram-props",
-          "restricted",
-          "theme-choice",
-          "Switch theme",
-          "Choose another theme",
-        ],
+      for (const [view, state, card] of [
+        ["story-props", "unnamed", "Follow the folder"],
+        ["story-props", "filled", "Corporate"],
+        ["document-props", "unnamed", "Follow the folder"],
+        ["document-props", "filled", "Corporate"],
+        ["diagram-props", "filled", "Corporate"],
+        ["diagram-props", "unnamed", "Follow the folder"],
+        ["story-props", "restricted", null],
+        ["diagram-props", "restricted", null],
       ]) {
         const dialog = await show(page, view, state);
-        const field = dialog.locator(`[data-slot=${slot}]`);
-        await field.waitFor();
-        assert.equal(await field.locator("label").innerText(), label);
-        if (trigger)
-          assert.equal(
-            (await field.locator("[role=combobox]").innerText()).trim(),
-            trigger,
-            `${view} ${state}`,
-          );
+        await choiceRadio(dialog, "Follow the folder").waitFor();
+        const checked = panelOf(dialog).getByRole("radio", { checked: true });
+        if (card) await expect(choiceRadio(dialog, card)).toBeChecked();
+        else
+          await dialog.locator("[data-slot=design-choice-unknown]").waitFor();
+        assert.equal(await checked.count(), card ? 1 : 0, `${view} ${state}`);
       }
     },
   );
 
   await check(
-    "No design and no way to choose one: Properties says who to ask",
+    "No design to choose: the panel says none matches, and follows the folder",
     async () => {
       const dialog = await show(page, "story-props", "empty");
-      const none = dialog.locator("[data-slot=design-none]");
-      await none.waitFor();
-      assert.match(await none.innerText(), /Ask someone who manages designs\./);
-      await none.locator("[data-slot=design-owners]").waitFor();
-      const can = await show(page, "story-props", "none");
-      const offered = can.locator("[data-slot=design-none]");
-      await offered.waitFor();
-      assert.doesNotMatch(await offered.innerText(), /Ask someone/);
+      await expect(choiceRadio(dialog, "Follow the folder")).toBeChecked();
+      await panelOf(dialog)
+        .getByText("No design system matches", { exact: true })
+        .waitFor();
+      // Nobody here can read a design: the block still says who to ask, once.
+      const ask = dialog.locator("[data-slot=design-none-ask]");
+      await ask.getByText("Ask someone who manages designs.").waitFor();
+      await ask.getByText("Dana Reyes").waitFor();
+      assert.equal(await dialog.locator("[data-slot=design-none]").count(), 0);
     },
   );
 
@@ -1531,17 +1694,19 @@ try {
     async () => {
       const dialog = await show(page, "story-props", "unnamed");
       await settled(dialog);
-      const trigger = switchField(dialog).getByRole("combobox");
-      await trigger.focus();
-      await page.keyboard.press("Enter");
-      await page.getByRole("option", { name: /Summit/ }).click();
+      const card = choiceRadio(dialog, "Summit 2026");
+      await expect(card).toBeEnabled();
+      await card.focus();
+      await page.keyboard.press("Space");
       await page.waitForFunction(() => window.__edits.length > 0);
       assert.equal(
         await dialog.locator("[data-design-state=loading]").count(),
         0,
       );
       await page.waitForFunction(
-        () => document.activeElement?.getAttribute("role") === "combobox",
+        () =>
+          document.activeElement?.getAttribute("role") === "radio" &&
+          !!document.activeElement.closest("[data-slot=design-choice-panel]"),
       );
       await page.waitForTimeout(300);
       assert.equal(
@@ -1755,23 +1920,25 @@ try {
   });
 
   await check(
-    "P4: a long name leaves the chevron its size and place",
+    "P4: a long name leaves the card's radio its size and place",
     async () => {
-      const chevron = async (state) => {
+      const radio = async (state) => {
         const dialog = await show(page, "story-props", state);
-        await switchField(dialog).waitFor();
-        return switchField(dialog)
-          .getByRole("combobox")
+        await choiceRadio(dialog, "Follow the folder").waitFor();
+        return panelOf(dialog)
+          .locator('[data-design-choice="sys-corporate"] [role=radio]')
           .evaluate((node) => {
-            const svg = node.querySelector("svg").getBoundingClientRect();
+            const box = node.getBoundingClientRect();
+            const card = node.closest("[data-design-choice]");
             return {
-              width: svg.width,
-              fromEnd: node.getBoundingClientRect().right - svg.right,
+              width: box.width,
+              fromStart: box.left - card.getBoundingClientRect().left,
+              sideways: card.scrollWidth > card.clientWidth,
             };
           });
       };
-      const normal = await chevron("filled");
-      const long = await chevron("long");
+      const normal = await radio("filled");
+      const long = await radio("long");
       assert.deepEqual(long, normal);
     },
   );
@@ -2087,7 +2254,7 @@ try {
           );
           await tab.close();
           await open.close();
-          // Nothing kept: the first opening draws several designs' shape, as before.
+          // Nothing kept: the first opening draws the same shape (the cards hold the designs).
           const cold = await openPage({
             width,
             height: width < 500 ? 844 : 900,
@@ -2096,8 +2263,10 @@ try {
           await first.locator("[data-design-state=loading]").first().waitFor();
           await cold.page.waitForTimeout(200);
           const several = await contentHeight(cold.page);
+          // DG-611: the cards, not a Switch field, show the designs: the count the account kept
+          // no longer decides the window's size, and nothing kept draws the same shape.
           assert.ok(
-            several > one + 20,
+            Math.abs(several - one) < 1,
             `${what}: nothing kept draws ${several} against ${one}`,
           );
           await cold.close();
@@ -2146,14 +2315,20 @@ try {
     );
 
   await check(
-    "F7: the line names a story's design as it is listed, not by its stored title",
+    "F7: the card names a story's design as it is listed, and the line does not repeat it",
     async () => {
       const dialog = await show(page, "story-props", "filled");
       const line = dialog.locator("[data-design-line]").first();
       await line.waitFor();
-      assert.match(
-        (await line.innerText()).replace(/\s+/g, " "),
-        /Design Corporate 1\.4/,
+      await expect(choiceRadio(dialog, "Corporate")).toBeChecked();
+      assert.doesNotMatch(await line.innerText(), /Design|Corporate(?! 1\.2)/);
+      // Neither the stored title above the line: the design's name is said once.
+      assert.equal(
+        await dialog
+          .locator("[data-slot=story-template-source]")
+          .getByText("corporate", { exact: true })
+          .count(),
+        0,
       );
     },
   );
@@ -2250,7 +2425,7 @@ try {
             const reached = await open.page.evaluate(() =>
               Boolean(
                 document.activeElement?.closest(
-                  "[data-slot=story-template-source]",
+                  "[data-slot=design-choice-panel]",
                 ),
               ),
             );
@@ -2788,11 +2963,14 @@ try {
           [
             ["story-props", "pinned&changes=8", true],
             ["story-props", "pinned&changes=10", true],
-            ["story-props", "pinned&changes=1&summary=long", false],
+            // DG-611: the design cards stand above the block, so this no longer fits 900 px.
+            ["story-props", "pinned&changes=1&summary=long", true],
             ["document-props", "pinned&changes=8", true],
             ["document-props", "pinned&changes=10", true],
           ],
         ],
+        // Tall enough for the cards and the block: nothing is hidden, so nothing fades.
+        [1280, 1300, [["story-props", "pinned&changes=1&summary=long", false]]],
         // The phone the critic saw end on half a line.
         [390, 844, [["story-props", "pinned&changes=1&summary=long", true]]],
       ]) {
@@ -2893,6 +3071,13 @@ try {
       const on = lines.find(
         (line) => line.top <= middle && middle <= line.bottom,
       );
+      // A design's picture under the fade: a part of the body, not the room between two parts.
+      const picture = [...node.querySelectorAll("[data-design-picture]")].some(
+        (part) => {
+          const rect = part.getBoundingClientRect();
+          return rect.top <= middle && middle <= rect.bottom;
+        },
+      );
       const near = lines
         .map((line) => ({
           words: line.words,
@@ -2914,6 +3099,7 @@ try {
         height: Math.round(box.height),
         middle: Math.round(middle - box.top),
         on: on ? on.words : null,
+        picture,
         near,
       };
     });
@@ -2986,9 +3172,14 @@ try {
             if (seen.clipped === 0) continue;
             faded += 1;
             assert.ok(seen.more, `${what}: marked more below`);
+            // DG-329 P35: the body ends where the fade's middle falls on a line of text, "never in
+            // the room between two parts"; it "ends at most 32 px short of its room (it then keeps
+            // its room)" (40 since 7247cc671). DG-611: on a short phone the cards push a design's
+            // picture under the fold, with no line within that reach: the body keeps its room and
+            // the fade falls on the picture, a part, never on the room between two parts.
             assert.ok(
-              seen.on,
-              `${what}: the fade's middle, ${seen.middle} px down, falls on no line of text (${JSON.stringify(seen.near)})`,
+              seen.on || seen.picture,
+              `${what}: the fade's middle, ${seen.middle} px down, falls on no line of text and no picture (${JSON.stringify(seen.near)})`,
             );
           }
         }
@@ -3799,13 +3990,7 @@ try {
           for (const view of ["story-props", "document-props"]) {
             const dialog = await show(open.page, view, "pinned", theme);
             await dialog.locator("[data-slot=story-template-switch]").waitFor();
-            const trigger = switchField(dialog).locator("[role=combobox]");
-            await trigger.click();
-            await open.page.getByRole("option").first().waitFor();
-            await open.page.waitForTimeout(250);
-            await save(`${view}--open-select`);
-            await open.page.keyboard.press("Escape");
-            await open.page.waitForTimeout(250);
+            await save(`${view}--choice-cards`);
             const menu = dialog.locator("[data-slot=story-template-switch]");
             await menu.click();
             await open.page.getByRole("option").first().waitFor();
@@ -3873,17 +4058,13 @@ try {
             await reveal(pin);
             await open.page.waitForTimeout(200);
             await save("story-props--focus-segment");
-            const field = switchField(props).locator("[role=combobox]");
+            const field = choiceRadio(props, "Corporate");
             await field.focus();
             await open.page.keyboard.press("Tab");
             await open.page.keyboard.press("Shift+Tab");
             await reveal(field);
             await open.page.waitForTimeout(200);
-            await save("story-props--focus-switch");
-            await open.page.keyboard.press("Enter");
-            await open.page.getByRole("option").first().waitFor();
-            await open.page.waitForTimeout(250);
-            await save("story-props--keyboard-select");
+            await save("story-props--focus-card");
           }
           problems.push(...open.errors);
           await open.close();

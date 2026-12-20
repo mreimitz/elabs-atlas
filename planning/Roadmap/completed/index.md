@@ -509,6 +509,7 @@
 * [Create window: the live sheet](DG-580-create-window-the-live/) - Browse create window: the live sheet.
 * [A document design decorates the closing band](DG-581-closing-band-artwork/) - Browse a document design decorates the closing band.
 * [Sharing changes get their turn under load](DG-582-sharing-changes-turn-under-load/) - Browse sharing changes get their turn under load.
+* [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
 * [Table row store and table kind](DG-584-table-row-store/) - Browse table row store and table kind.
 * [Table history, restore and erasure](DG-594-table-history-and-erasure/) - Browse table history, restore and erasure.
 * [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.
@@ -526,6 +527,7 @@
 * [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.
 * [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.
 * [Dialog footer buttons follow the controls rule](DG-614-dialog-footer-buttons-follow/) - Browse dialog footer buttons follow the controls rule.
+* [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome](DG-616-phone-hit-areas-of/) - Browse phone hit areas of at least 44 px in the shared top bar, story reader and document chrome.
 * [SCIM in use from the first successful SCIM write, not the first token](DG-617-scim-in-use-from/) - Browse scim in use from the first successful scim write, not the first token.
 * [Base theme roles pass Health](DG-618-base-theme-roles-pass-health/) - Browse base theme roles pass health.

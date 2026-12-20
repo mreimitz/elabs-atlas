@@ -10,6 +10,7 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -24,6 +25,8 @@ import {
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { DesignNoticeSlot } from "./design-notice-slot";
 import { parse } from "yaml";
 import {
   Alert,
@@ -265,6 +268,8 @@ export interface DesignBlockProps {
   status: "ready" | "loading" | "failed";
   failure?: string | null | undefined;
   chosenByKind?: boolean | undefined;
+  /** DG-611: the design cards above choose the design: no picker, no default or none note. The status line, pin and versions stay. */
+  hideChoice?: boolean | undefined;
   canWrite: boolean;
   readOnlyNote?: string | null | undefined;
   onPin: (version: string | null) => void;
@@ -344,6 +349,7 @@ export function DesignBlock({
   status,
   failure,
   chosenByKind = false,
+  hideChoice = false,
   canWrite,
   readOnlyNote,
   onPin,
@@ -353,6 +359,7 @@ export function DesignBlock({
   openHref,
 }: DesignBlockProps) {
   const labels = DESIGN_PROPERTIES_LABELS;
+  const noticeSlot = useContext(DesignNoticeSlot);
   const data = designs.status === "ready" ? designs.hosted.data : null;
   if (status === "loading")
     return (
@@ -364,6 +371,7 @@ export function DesignBlock({
         chosenByKind={chosenByKind}
         canWrite={canWrite}
         readOnlyNote={readOnlyNote}
+        hideChoice={hideChoice}
       />
     );
   const theme = themeOf(data, listed?.theme ?? null);
@@ -403,6 +411,7 @@ export function DesignBlock({
             ? "read-only"
             : "ready";
   const offerSwitch =
+    !hideChoice &&
     canWrite &&
     data !== null &&
     list.length > 0 &&
@@ -423,7 +432,10 @@ export function DesignBlock({
           )}
         >
           {listed && data ? (
-            <span className="block overflow-hidden rounded-sm border border-border bg-background">
+            <span
+              className="block overflow-hidden rounded-sm border border-border bg-background"
+              data-design-picture=""
+            >
               <Suspense fallback={<Skeleton className="aspect-video w-full" />}>
                 <DesignThumbnail
                   section={section}
@@ -435,7 +447,7 @@ export function DesignBlock({
             </span>
           ) : null}
           <div className="flex min-w-0 flex-col gap-1">
-            {title ? (
+            {title && !hideChoice ? (
               <Text
                 variant="meta"
                 tone="muted"
@@ -446,19 +458,31 @@ export function DesignBlock({
               </Text>
             ) : null}
             <DesignLine>
-              <LinePart first strong slot="story-template-version">
-                {labels.design} {label}
-                {version && !conflict ? ` ${shortVersion(version)}` : ""}
-              </LinePart>
+              {hideChoice ? (
+                // The selected card names the design; the line says only what the cards do not.
+                version && !conflict ? (
+                  <LinePart first strong slot="story-template-version">
+                    {labels.versionLine(shortVersion(version))}
+                  </LinePart>
+                ) : null
+              ) : (
+                <LinePart first strong slot="story-template-version">
+                  {labels.design} {label}
+                  {version && !conflict ? ` ${shortVersion(version)}` : ""}
+                </LinePart>
+              )}
               {theme ? (
                 <>
                   {" "}
-                  <LinePart slot="design-line-theme">
+                  <LinePart
+                    first={hideChoice && !(version && !conflict)}
+                    slot="design-line-theme"
+                  >
                     {labels.themeLine(theme.label, theme.version)}
                   </LinePart>
                 </>
               ) : null}{" "}
-              <LinePart>
+              <LinePart first={hideChoice && !theme && !(version && !conflict)}>
                 <span data-slot="story-template-mode">
                   {conflict
                     ? labels.versionMissing(shortVersion(pinned ?? ""))
@@ -506,7 +530,23 @@ export function DesignBlock({
             ) : null}
           </AlertDescription>
         </Alert>
-      ) : !known ? (
+      ) : hideChoice && !known ? (
+        // None named. The cards above offer the readable designs: when there are some, they
+        // are the way forward and this says nothing. Only with none readable does it say who
+        // to ask.
+        list.length > 0 ? null : (
+          <div data-slot="design-none-ask" className="flex flex-col">
+            <Text variant="meta" tone="muted">
+              {labels.noneAsk}
+            </Text>
+            {data ? (
+              <Suspense fallback={null}>
+                <DesignOwners data={data} />
+              </Suspense>
+            ) : null}
+          </div>
+        )
+      ) : hideChoice && defaulted ? null : !known ? (
         <Alert variant="info" data-slot="design-none">
           <Info aria-hidden="true" />
           <AlertTitle>{labels.noneTitle}</AlertTitle>
@@ -532,18 +572,25 @@ export function DesignBlock({
           <AlertDescription>{labels.usesDefault(section)}</AlertDescription>
         </Alert>
       ) : null}
-      {conflict && pinned ? (
-        <Alert variant="warning" data-slot="design-conflict">
-          <TriangleAlert aria-hidden="true" />
-          <AlertTitle>{labels.conflictTitle(pinned)}</AlertTitle>
-          <AlertDescription>
-            {labels.conflict(section, pinned, conflict)}
-            {canWrite ? ` ${labels.conflictSettle}` : null}
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      {conflict && pinned
+        ? (() => {
+            const notice = (
+              <Alert variant="warning" data-slot="design-conflict">
+                <TriangleAlert aria-hidden="true" />
+                <AlertTitle>{labels.conflictTitle(pinned)}</AlertTitle>
+                <AlertDescription>
+                  {labels.conflict(section, pinned, conflict)}
+                  {canWrite ? ` ${labels.conflictSettle}` : null}
+                </AlertDescription>
+              </Alert>
+            );
+            return hideChoice && noticeSlot
+              ? createPortal(notice, noticeSlot)
+              : notice;
+          })()
+        : null}
       {conflict ? null : changes}
-      {!canWrite && readOnlyNote ? (
+      {!canWrite && readOnlyNote && !hideChoice ? (
         <Text variant="meta" tone="muted" data-slot="design-read-only">
           {readOnlyNote}
         </Text>
@@ -864,6 +911,7 @@ export function DocumentDesignPanel({
   readOnly,
   editing,
   load,
+  hideChoice = false,
   client = managedClient,
 }: {
   text: string;
@@ -872,6 +920,8 @@ export function DocumentDesignPanel({
   readOnly: boolean;
   editing: boolean;
   load?: () => Promise<HostedDesign>;
+  /** DG-611: the design cards above choose it; this panel keeps the version pin. */
+  hideChoice?: boolean;
   client?: () => VersionsClient;
 }) {
   const labels = DESIGN_PROPERTIES_LABELS;
@@ -975,6 +1025,7 @@ export function DocumentDesignPanel({
       </h3>
       <DesignBlock
         section="document"
+        hideChoice={hideChoice}
         named={named}
         listed={listed}
         label={listed?.label ?? null}
@@ -1123,12 +1174,15 @@ export function DiagramThemePanel({
   readOnly,
   editing,
   load,
+  hideChoice = false,
 }: {
   text: string;
   onChange: (next: string) => void;
   readOnly: boolean;
   editing: boolean;
   load?: () => Promise<HostedDesign>;
+  /** DG-611: the design cards above choose the theme; this panel keeps the status line. */
+  hideChoice?: boolean;
 }) {
   const labels = DESIGN_PROPERTIES_LABELS;
   const headingId = useId();
@@ -1221,7 +1275,7 @@ export function DiagramThemePanel({
                 </AlertDescription>
               </Alert>
             ) : null}
-            {canWrite && summaries.length > 0 ? (
+            {!hideChoice && canWrite && summaries.length > 0 ? (
               <div className="flex flex-col gap-1.5" data-slot="theme-choice">
                 <Label htmlFor={fieldId}>
                   {named ? labels.switchTheme : labels.chooseTheme}

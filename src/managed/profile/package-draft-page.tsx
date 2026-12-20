@@ -40,6 +40,7 @@ import {
   managedErrorMessage,
   refusalDetail,
 } from "../client";
+import { BlockedAction } from "../../design/design-shared";
 import { openPackageDraft } from "../design-draft-package";
 import { useShownManagedDocument } from "../document-store";
 import { markdownTextActions } from "../editing/use-managed-editing";
@@ -55,6 +56,8 @@ import {
 } from "./package-draft-model";
 import type { ProfilePageProps } from "./profile-area";
 import { PROFILE_PHONE_TARGET, ProfilePageFrame } from "./profile-page";
+import { PackageChecks } from "./package-draft-checks";
+import { CHECK_WORDS, readPackageChecks } from "./package-checks-model";
 import { useHostedDesign } from "./use-hosted-design";
 
 export const PACKAGE_DRAFT_LABELS = {
@@ -128,6 +131,8 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
     (entry) => entry.documentId === packageId,
   );
   const draft = useMemo(() => readPackageDraft(text), [text]);
+  // DG-609: the imported values still marked Check this; none until a file was imported.
+  const marks = useMemo(() => readPackageChecks(text), [text]);
   const rows = useMemo(
     () => packageDraftRows(draft, pack, bump),
     [draft, pack, bump],
@@ -175,24 +180,37 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
           {draft?.description ? <Text>{draft.description}</Text> : null}
         </div>
         {/* While editing, the bar's Done is the screen's one accent. */}
-        {!form && mayEdit && shown && maySubmit ? (
-          <Button
-            className={PROFILE_PHONE_TARGET}
-            aria-haspopup="dialog"
-            disabled={!current || !bump?.ok || outdated}
-            data-slot="package-submit"
-            onClick={() =>
-              openAction({
-                // DG-548: a new package has no published one to change: it is proposed into Design.
-                kind: shown.document.lineage ? "submit" : "publish",
-                document: shown.document,
-                head: shown.head,
-              })
-            }
-          >
-            {PACKAGE_DRAFT_LABELS.submit}
-          </Button>
-        ) : null}
+        {!form && mayEdit && shown && maySubmit
+          ? (() => {
+              const submit = (
+                <Button
+                  className={PROFILE_PHONE_TARGET}
+                  aria-haspopup="dialog"
+                  disabled={
+                    !current || !bump?.ok || outdated || marks.length > 0
+                  }
+                  data-slot="package-submit"
+                  onClick={() =>
+                    openAction({
+                      // DG-548: a new package has no published one to change: it is proposed into Design.
+                      kind: shown.document.lineage ? "submit" : "publish",
+                      document: shown.document,
+                      head: shown.head,
+                    })
+                  }
+                >
+                  {PACKAGE_DRAFT_LABELS.submit}
+                </Button>
+              );
+              return marks.length > 0 ? (
+                <BlockedAction reason={CHECK_WORDS.submitReason(marks.length)}>
+                  {submit}
+                </BlockedAction>
+              ) : (
+                submit
+              );
+            })()
+          : null}
       </header>
       {draft === null ? (
         <Alert variant="destructive" data-slot="package-unreadable">
@@ -246,6 +264,14 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
             problems={bump?.problems ?? []}
           />
         )
+      ) : null}
+      {shown && marks.length > 0 ? (
+        <PackageChecks
+          marks={marks}
+          documentId={shown.document.id}
+          headId={head?.id ?? null}
+          mayConfirm={mayEdit && Boolean(shown.settled)}
+        />
       ) : null}
       <section
         aria-label={PACKAGE_DRAFT_LABELS.designs}

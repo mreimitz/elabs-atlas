@@ -446,3 +446,78 @@ test("a hosted diagram's canvas waits for its theme and never draws the default 
   const scope = host.querySelector('[data-slot="content-theme"]');
   assert.equal(scope?.getAttribute("data-atlas-theme"), "event");
 });
+
+// ── DG-608 (reviewer N5): a theme draft's Published samples ───────────────────
+
+test("a theme draft's Published samples read the version they are labelled with, an older one included", async () => {
+  // Event is published at 1.1.0 now, in another accent; 1.0.0 is the publication before it.
+  const NEWER_ACCENT = { light: "#1F6F43", dark: "#6CC28F" };
+  const newer = {
+    ...EVENT,
+    version: "1.1.0",
+    brand: { ...EVENT.brand, accent: NEWER_ACCENT },
+  };
+  const client = fakeClient([CORPORATE_THEME, newer], {
+    defaultName: CORPORATE_THEME.theme,
+  });
+  const asked = [];
+  client.listPublications = async (documentId) => {
+    asked.push(documentId);
+    return {
+      items: [
+        { id: "pub-event" },
+        { id: "pub-event-1.0.0", createdAt: "2026-11-01T00:00:00Z" },
+      ],
+    };
+  };
+  client.getPublicationSnapshot = async (id) => {
+    assert.equal(id, "pub-event-1.0.0");
+    return {
+      publication: { id, createdAt: "2026-11-01T00:00:00Z" },
+      snapshot: { root: { yaml: YAML.stringify(EVENT) } },
+    };
+  };
+  const read = standalone.loadThemeVersion;
+  const older = await standalone.loadPublishedThemeVersion(
+    client,
+    "event",
+    "1.0.0",
+    read,
+  );
+  assert.equal(accentOf(older, "light"), ACCENT.light);
+  assert.equal(accentOf(older, "dark"), ACCENT.dark);
+  assert.deepEqual(asked, ["doc-event"]);
+  const current = await standalone.loadPublishedThemeVersion(
+    client,
+    "event",
+    "1.1.0",
+    read,
+  );
+  assert.equal(accentOf(current, "light"), NEWER_ACCENT.light);
+  assert.deepEqual(
+    asked,
+    ["doc-event"],
+    "the current version reads no history",
+  );
+  // Kept per version: asking again reads nothing.
+  await standalone.loadPublishedThemeVersion(client, "event", "1.0.0", read);
+  assert.equal(client.calls.area, 2);
+
+  // A read that fails draws no Published picture, and is not kept (N4).
+  const refused = fakeClient([CORPORATE_THEME, EVENT], { area: "forbidden" });
+  assert.equal(
+    await standalone.loadPublishedThemeVersion(refused, "event", "1.0.0", read),
+    null,
+  );
+
+  // The samples panel reads that version, never the theme published now.
+  const panel = readFileSync(
+    `${root}src/reviews/theme-samples-panel.tsx`,
+    "utf8",
+  );
+  assert.match(
+    panel,
+    /loadPublishedThemeVersion\(\s*managedClient\(\),\s*themeName,\s*publishedVersion,?\s*\)/,
+  );
+  assert.doesNotMatch(panel, /loadStandaloneTheme\(/);
+});

@@ -43,6 +43,11 @@ import {
   projectCatalogDocument,
 } from "./catalog-documents.mjs";
 import {
+  CATALOG_ROOT_SLOT,
+  DESIGN_ROOT_SLOT,
+  PUBLIC_ROOT_SLOT,
+} from "./area-slots.mjs";
+import {
   canonicalMetadata,
   createContentCompatibility,
   tableKeyChanges,
@@ -121,6 +126,7 @@ import {
 } from "./design-resolution.mjs";
 import {
   PACKAGE_MEMBER_KINDS,
+  packageChecks,
   packageOf,
   packageRows,
   parsePackage,
@@ -272,6 +278,11 @@ export const REVISION_PROPOSED_RULE = "revision-already-proposed";
  */
 export const PACKAGE_MEMBER_RULE = "design-package-member";
 /**
+ * DG-609: the rule a theme package proposed or published in place meets while its text holds an
+ * imported value's "check this" mark (409).
+ */
+export const IMPORT_UNCONFIRMED_RULE = "import-unconfirmed";
+/**
  * DG-567: the rule reconciling a whiteboard proposal meets (`invalid-input` with `rule` set to
  * this): a whiteboard is combined with the published board in the browser instead.
  */
@@ -285,6 +296,12 @@ export const WHITEBOARD_COMBINE_RULE = "whiteboard-combine";
 export const PROPOSAL_SUBMIT_OPERATION = "proposal.submit";
 /** DG-567: the idempotency operation of a combine of a stale whiteboard proposal. */
 export const PROPOSAL_COMBINE_OPERATION = "proposal.combine";
+/**
+ * DG-611: the idempotency operation of a keyed publish of a design system in a folder
+ * (`publishFolderSystem`). The stored result is the submit's `{ version: 1, proposalId }`; the
+ * approval in the same transaction keeps its own `publication.approve` record under the same key.
+ */
+export const FOLDER_SYSTEM_PUBLISH_OPERATION = "design-system.publish";
 export { COMBINED_COMMENT };
 // Production 2026-11-07: the one-time Public catch-up stops while this much
 // of its administrator's evidence is left (a head took up to 18 s live).
@@ -633,6 +650,25 @@ export function createReviewServices(config) {
     return folderProposalPlaceable(kind, slots);
   }
   /**
+   * DG-611 (owner decision 2026-12-19, RS-50 line 31): whether `folderId` may hold a design
+   * system in a folder, so lies in a Personal or team folder: its tree root is none of the curated
+   * roots (Public, Catalog, Design). Such a system publishes in place, without review
+   * (`publishFolderSystem`); the policy's reviewer rule (policy.mjs `folderDesignSystemFolder`)
+   * decides who may.
+   */
+  async function folderSystemPlace(tx, state, folderId) {
+    const slots = await boundedMetadata(tx, c, state, (r) =>
+      r.folders.areaSlots({
+        tenantId: c.settings.tenantId,
+        id: folderId,
+        maxDepth: c.settings.limits.maxFolderDepth - 1,
+      }),
+    );
+    return ![PUBLIC_ROOT_SLOT, CATALOG_ROOT_SLOT, DESIGN_ROOT_SLOT].includes(
+      slots.at(-1),
+    );
+  }
+  /**
    * `catalog-slot-taken` when another document already holds the catalog
    * entry `d`'s (role, vendor) slot (DG-129): a new entry goes into the
    * Catalog area (DG-299) only for a free slot; a change to the holder is a
@@ -722,11 +758,19 @@ export function createReviewServices(config) {
       throw new StoreError("invalid-input");
     // Themes and document designs publish only in their matching Design sections. A new
     // independent draft in Personal must target that section, never publish in place.
+    // DG-611: except a design system in a folder: the package itself, proposed in place in a
+    // Personal or team folder (`inPlace`), whose members its approval publishes where they lie.
+    let inPlace = false;
     if (
       ["theme", "document-design", "design-package"].includes(target.kind) &&
       !(await publicPlacement(tx, state, target.folderId, target.kind))
-    )
-      throw new StoreError("invalid-input");
+    ) {
+      inPlace =
+        target.kind === "design-package" &&
+        d.id === target.id &&
+        (await folderSystemPlace(tx, state, target.folderId));
+      if (!inPlace) throw new StoreError("invalid-input");
+    }
     // DG-315 (owner decision 2026-11-05): a suggestion to a Public document
     // of a kind that merges may be based on an earlier publication of it
     // (the owner saved since the copy was made); its approval merges it
@@ -764,6 +808,7 @@ export function createReviewServices(config) {
       f,
       d,
       target,
+      inPlace,
       ids: [
         target.id,
         ...Object.keys(f.documents),
@@ -872,11 +917,13 @@ export function createReviewServices(config) {
    * them, and every design and package version decided here costs a permission load.
    * DG-548: without a `target` the package is proposed for the first time, into a folder.
    */
-  async function submittedPackage(tx, actor, state, { f, d, target }) {
+  async function submittedPackage(tx, actor, state, { f, d, target, inPlace }) {
     const drafts = await memberDraftTexts(tx, d.id);
     const plan = await packagePlan(tx, {
       packageDocumentId: target?.id ?? d.id,
-      newPackage: target === null,
+      // DG-611: a design system in a folder is first published in place, so its own target.
+      newPackage:
+        target === null || (inPlace === true && target.publicationId === null),
       text: f.revisions[d.headRevisionId]?.yaml ?? "",
       drafts,
       readable: publicationReader(c, tx, actor, state),
@@ -914,6 +961,13 @@ export function createReviewServices(config) {
     const { f, d, target } = current;
     if (d.headRevisionId !== input.submittedRevisionId)
       throw new StoreError("conflict");
+    // DG-609 (lead decision 2026-12-20): an imported value marked "check this" is never proposed
+    // or published. Both a proposal (`submit`) and a folder system's publish in place
+    // (`publishFolderSystem`) submit through here, so neither passes an open mark.
+    if (packageChecks(f.revisions[d.headRevisionId]?.yaml ?? "").length)
+      throw Object.assign(new StoreError("conflict"), {
+        rule: IMPORT_UNCONFIRMED_RULE,
+      });
     const { plan, ids: needed } = await submittedPackage(
       tx,
       actor,
@@ -5234,7 +5288,20 @@ export function createReviewServices(config) {
     { f, p, comment, requestId, changes, profile, locked, publish },
   ) {
     const tenantId = c.settings.tenantId;
-    const newPackage = p.targetDocumentId === null;
+    // DG-611: a design system in a folder is proposed in place (`submitFacts` `inPlace`): its
+    // first version publishes the package itself, and its members stay where they lie.
+    const inFolder =
+      p.targetDocumentId !== null &&
+      p.targetDocumentId === p.submittedDocumentId &&
+      f.documents[p.targetDocumentId]?.kind === "design-package" &&
+      (await folderSystemPlace(
+        tx,
+        state,
+        f.documents[p.targetDocumentId].folderId,
+      ));
+    const newPackage =
+      p.targetDocumentId === null ||
+      (inFolder && f.documents[p.targetDocumentId].publicationId === null);
     const packageId = p.targetDocumentId ?? randomUUID();
     const { rows, isChanged, drafts } = await proposalSnapshot(tx, p.id);
     if (
@@ -5291,6 +5358,7 @@ export function createReviewServices(config) {
           changes,
           profile,
           packaged,
+          inFolder,
         });
         continue;
       }
@@ -5312,7 +5380,11 @@ export function createReviewServices(config) {
         submittedDocumentId: m.draftId,
         submittedRevisionId: m.draftRevisionId,
         expectedPublicationId: m.publicationId,
-        authorId: p.authorId,
+        // DG-611: in place, whoever wrote the member's revision is its author (a publication's
+        // author is its revision's, migration 001), not necessarily the package's publisher.
+        authorId: inFolder
+          ? await revisionAuthor(tx, m.draftRevisionId)
+          : p.authorId,
         tenantId,
         submittedTitle: target.title,
         submittedKind: target.kind,
@@ -5326,12 +5398,15 @@ export function createReviewServices(config) {
         kind: "proposal",
         id: member.id,
       });
+      // DG-611 (lead decision 2026-12-20): in place, the package was approved under the folder
+      // rule; each member needs only that the actor may edit the folder it lies in.
       requireDecision(
         authorizePublicationApprover({
           actor,
           proposalId: member.id,
           facts,
           now: state.now,
+          packageInPlace: inFolder,
         }),
       );
       await publishDocumentProposal(tx, actor, state, {
@@ -5357,17 +5432,62 @@ export function createReviewServices(config) {
     tx,
     actor,
     state,
-    { p, m, comment, requestId, changes, profile, packaged },
+    { p, m, comment, requestId, changes, profile, packaged, inFolder },
   ) {
     const draft = await documentRow(tx, m.draftId);
+    // DG-611 (lead decision 2026-12-20): a design system in a folder has no private draft (rule
+    // folder-design-system-in-place), so its new design need not be the publisher's own; any
+    // editor of the folders publishes it. Everywhere else the author must own the draft.
     if (
       !draft ||
       draft.deletedAt ||
-      draft.ownerId !== p.authorId ||
+      (!inFolder && draft.ownerId !== p.authorId) ||
       (draft.publishedAs ?? null) !== null
     )
       throw new StoreError("conflict");
     requireYamlBounds(m.kind, m.text);
+    // DG-611: a member of a design system in a folder is published in place, where it lies: an
+    // internal proposal of the draft to itself, nothing filed into a Design section.
+    if (inFolder) {
+      const member = await tx.proposals.insert({
+        targetDocumentId: draft.id,
+        submittedDocumentId: draft.id,
+        submittedRevisionId: m.draftRevisionId,
+        expectedPublicationId: null,
+        authorId: await revisionAuthor(tx, m.draftRevisionId),
+        tenantId: c.settings.tenantId,
+        submittedTitle: draft.title,
+        submittedKind: draft.kind,
+        submissionSummary: p.displayMetadata?.summary ?? "",
+        audit: {
+          ...commandAudit(actor, "publication.approve", requestId),
+          details: packaged.details,
+        },
+      });
+      const facts = await c.load(tx, actor, state, "publication.approve", {
+        kind: "proposal",
+        id: member.id,
+      });
+      requireDecision(
+        authorizePublicationApprover({
+          actor,
+          proposalId: member.id,
+          facts,
+          now: state.now,
+          packageInPlace: true,
+        }),
+      );
+      await publishDocumentProposal(tx, actor, state, {
+        f: facts,
+        p: facts.proposals[member.id],
+        comment,
+        requestId,
+        changes,
+        profile,
+        packaged,
+      });
+      return;
+    }
     const root = await tx.folders.designRoot();
     const section =
       root &&
@@ -5417,6 +5537,15 @@ export function createReviewServices(config) {
       { comment },
       { requestId, changes, profile, packaged },
     );
+  }
+  /**
+   * DG-611: who wrote revision `revisionId`, the author of the member proposal a design system
+   * in a folder publishes it through (a publication's author is its revision's, migration 001).
+   */
+  async function revisionAuthor(tx, revisionId) {
+    const r = await tx.revisions.get(revisionId);
+    if (!r) throw new StoreError("conflict");
+    return r.actorId;
   }
   /** One inbox entry per document that follows any of `members`, a migration first. */
   async function tellPackageFollowers(tx, actor, state, members) {
@@ -5500,442 +5629,569 @@ export function createReviewServices(config) {
         requestId,
       });
     const result = await withProjection(
-      async (tx, notify) => {
-        const state = await c.authenticate(tx, actor);
-        if (packageProposal)
-          await tx.designRecords.lockPackages(c.settings.tenantId);
-        const initial = await structuralProposal(
-          tx,
-          actor,
-          state,
+      async (tx, notify) =>
+        approveIn(tx, notify, actor, await c.authenticate(tx, actor), {
           proposalId,
-          "publication.approve",
-        );
-        requireDecision(
-          authorizePublicationApprover({
-            actor,
-            proposalId,
-            facts: initial,
-            now: state.now,
-          }),
-        );
-        const members = packageProposal
-          ? await tx.designRecords.proposalMembers(proposalId)
-          : [];
-        const ids = await lock(
-          tx,
-          actor,
-          state,
-          [
-            ...Object.keys(initial.documents),
-            ...members.flatMap((m) => [
-              m.memberDocumentId,
-              m.submittedDocumentId,
-            ]),
-          ],
-          proposalId,
-        );
-        await tx.idempotency.lockOnly(identity);
-        await c.refresh(tx, actor, state);
-        const f = await structuralProposal(
-            tx,
-            actor,
-            state,
-            proposalId,
-            "publication.approve",
-          ),
-          p = f.proposals[proposalId];
-        sameLocks(f, ids);
-        requireDecision(
-          authorizePublicationApprover({
-            actor,
-            proposalId,
-            facts: f,
-            now: state.now,
-          }),
-        );
-        const stored = await tx.idempotency.getBounded({
-          ...identity,
-          maxBytes: state.readBudget.metadataBytes,
-        });
-        charge(state, stored.metadataBytes);
-        if (stored.record) {
-          if (stored.record.fingerprint !== fingerprint)
-            throw new StoreError("conflict");
-          const binding = validateSuccessBinding(stored.record.result, {
-            tenantId: c.settings.tenantId,
-            proposalId,
-          });
-          if (
-            p.status !== "approved" ||
-            p.version !== binding.proposalVersion ||
-            p.decisionActorId !== actor.id
-          )
-            throw new StoreError("unavailable");
-          const read = await authorized(tx, actor, state, "publication.read", {
-              kind: "publication",
-              id: binding.publicationId,
-            }),
-            pub = read.publications[binding.publicationId];
-          // A folder proposal's publication (DG-128) is of the document
-          // its approval created, from that document's own revision; a
-          // switched approval's (DG-181) of the target's own revision.
-          const folder = p.targetDocumentId === null,
-            switched = (p.approvedRevisionId ?? null) !== null;
-          if (
-            pub.proposalId !== p.id ||
-            pub.documentId !==
-              (folder ? p.createdDocumentId : p.targetDocumentId) ||
-            pub.revisionDocumentId !==
-              (folder
-                ? p.createdDocumentId
-                : switched
-                  ? p.targetDocumentId
-                  : p.submittedDocumentId) ||
-            pub.revisionId !==
-              (folder
-                ? p.createdRevisionId
-                : switched
-                  ? p.approvedRevisionId
-                  : p.submittedRevisionId) ||
-            pub.authorId !== p.authorId ||
-            pub.approverId !== actor.id
-          )
-            throw new StoreError("unavailable");
-          return withMigration(tx, actor, state, {
-            value: publicationDto(pub),
-            etag: binding.etag,
-          });
-        }
-        if (p.status !== "submitted") throw new StoreError("conflict");
-        preconditions.requireIfMatch({
           ifMatch,
-          tenantId: c.settings.tenantId,
-          kind: "proposal",
-          id: proposalId,
-          lockedVersion: p.version,
-        });
-        // Delivered only if the approval commits; a replay above notifies no one.
-        notify(decidedNote(actor, p));
-        if (
-          input.expectedPublicationId !== p.expectedPublicationId ||
-          input.submittedRevisionId !== p.submittedRevisionId
-        )
-          throw new StoreError("conflict");
-        const target =
-          p.targetDocumentId === null ? null : f.documents[p.targetDocumentId];
-        // DG-441: a submitted revision of a YAML kind past its kind's YAML
-        // resource bounds (one stored before DG-64) is refused, 422
-        // `invalid-content` with the `content-unreadable` diagnostic and
-        // `yamlLimit` (safe-yaml.mjs `requireYamlBounds`), before any check
-        // below reads its text and before anything is written; the
-        // transaction then commits nothing. A stale proposal's too: its merge
-        // never parses such a text (proposal-merge.mjs).
-        requireYamlBounds(
-          (target ?? f.documents[p.submittedDocumentId]).kind,
-          f.revisions[p.submittedRevisionId].yaml,
-        );
-        let folderPlan = null,
-          folderRun = null;
-        if (target === null) {
-          // A stale folder target (DG-128): the folder no longer fits the
-          // submitted kind (DG-129), or the submitted document changed hands
-          // or was published into Public by another proposal. A deleted
-          // target folder has no reviewer and is already `not-found`.
-          const d = f.documents[p.submittedDocumentId];
-          if (
-            d.ownerId !== p.authorId ||
-            (d.publishedAs ?? null) !== null ||
-            !(await publicPlacement(tx, state, p.targetFolderId, d.kind))
-          )
-            throw new StoreError("invalid-input");
-          await freeCatalogSlot(tx, d);
-          // DG-260: the folder may have changed since the submission.
-          await profilesPlaceable(tx, c, state, p.targetFolderId, [d.kind]);
-          await freeProjectSlug(tx, {
-            kind: d.kind,
-            text: f.revisions[p.submittedRevisionId].yaml,
-          });
-          await freeCatalogBinding(tx, c, actor, state, {
-            kind: d.kind,
-            text: f.revisions[p.submittedRevisionId].yaml,
-            except: [d.id],
-          });
-          // DG-315: the parts the document pins as drafts are published
-          // with it, the author's own Personal ones copied into the folder
-          // (migration 072: its text then names those copies only).
-          folderRun = togetherRun({
-            requestId,
-            changes,
-            profile,
-            notify,
-            active: [d.id],
-          });
-          folderPlan = await draftPlan(tx, actor, state, folderRun, {
-            revision: f.revisions[p.submittedRevisionId],
-            kind: d.kind,
-            selfIds: [d.id],
-            folderId: p.targetFolderId,
-            authorId: p.authorId,
-            createsFrom: d.id,
-          });
-          // DG-256: a Public product names published defaults only.
-          await productDefaultsPublished(tx, c, actor, state, {
-            kind: d.kind,
-            text: await plannedText(
-              f.revisions[p.submittedRevisionId].yaml,
-              folderPlan,
-            ),
-            folderId: p.targetFolderId,
-          });
-        } else if (target.publicationId !== p.expectedPublicationId) {
-          const against =
-            merge !== null &&
-            merge.targetDocumentId === target.id &&
-            merge.currentPublicationId === target.publicationId &&
-            merge.headRevisionId === target.headRevisionId &&
-            merge.version === String(target.version);
-          if (!against) throw new StoreError("conflict");
-          if (merge.outcome === "conflicts")
-            throw new StoreError("merge-conflict");
-        }
-        if (target === null) {
-          await approvalPolicy(
-            tx,
-            actor,
-            state,
-            f,
-            p,
-            folderPlan,
-            // DG-574: its own charts are published with it (`intoFolder`).
-            new Set(folderPlan.own.keys()),
-          );
-          preparation.assertRetainedCompatible(f, proposalId, profile);
-          const publish = (createdId) =>
-            approveIntoFolder(tx, actor, state, f, p, input, {
-              identity,
-              fingerprint,
-              requestId,
-              changes,
-              profile,
-              plan: planned(folderPlan) ? folderPlan : null,
-              run: folderRun,
-              createdId,
-            });
-          return packageProposal
-            ? publishPackageProposal(tx, actor, state, {
-                f,
-                p,
-                comment: input.comment,
-                requestId,
-                changes,
-                profile,
-                locked: ids,
-                publish,
-              })
-            : publish();
-        }
-        // DG-315: the text published is the merge when the proposal was
-        // stale (checked above to be still current), else the submission.
-        const merging = target.publicationId !== p.expectedPublicationId,
-          text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
-        // DG-260: a published project's new slug must be free in Public.
-        await freeProjectSlug(tx, {
-          kind: target.kind,
-          text,
-          except: target.id,
-        });
-        // DG-258: one Public product per catalog entry (RS-22 §3).
-        await freeCatalogBinding(tx, c, actor, state, {
-          kind: target.kind,
-          text,
-          except: [target.id, p.submittedDocumentId],
-        });
-        // DG-584: a table's approval keeps the column keys of the target's head, as a save of
-        // the target does (a merge is that save, checked there): the target's rows name them.
-        if (!merging) await tableKeysKept(tx, target, text);
-        // DG-315: the parts the document pins as drafts are published with
-        // it, so a product's defaults are checked as it will name them.
-        const run = togetherRun({
-            requestId,
-            changes,
-            profile,
-            notify,
-            active: [target.id, p.submittedDocumentId],
-          }),
-          // A stale proposal's merge is saved as the approver wrote it; its
-          // parts are taken along below, from what that save pinned.
-          drafts = merging
-            ? null
-            : await draftPlan(tx, actor, state, run, {
-                revision: f.revisions[p.submittedRevisionId],
-                kind: target.kind,
-                selfIds: [target.id, p.submittedDocumentId],
-                folderId: target.folderId,
-                authorId: p.authorId,
-                taken: (await publicCopySwitch(tx, f, p))?.pins ?? null,
-                parentId: target.id,
-                sourceId: p.submittedDocumentId,
-              });
-        if (!merging)
-          await productDefaultsPublished(tx, c, actor, state, {
-            kind: target.kind,
-            text: await plannedText(text, drafts),
-            folderId: target.folderId,
-          });
-        let merged = null;
-        if (merging) {
-          // The merged text is saved to the target as the approver's save
-          // (the content services' prepared save, rechecked under the locks
-          // here: inspected, its references captured); a change since the
-          // merge is the same `conflict`.
-          try {
-            await config.contentServices.preparedCommands.execute(tx, {
-              actor,
-              prepared: merge.handle,
-            });
-          } catch (e) {
-            if (e instanceof StoreError && e.code === "precondition-failed")
-              throw new StoreError("conflict");
-            throw e;
-          }
-          // A publication is of a revision its proposal's author wrote
-          // (the database's publication_content check), as a switched
-          // approval's (`appendSwitched`): that save is appended once more,
-          // unchanged, as the suggester's revision against the proposal's
-          // base (the policy's publication check), and that one published.
-          const saved = await tx.documents.get(target.id),
-            r = await tx.revisions.get(saved.headRevisionId),
-            bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [];
-          // DG-315: the parts the merge pins as drafts are published with
-          // it (`draftPlan`), and the appended revision pins them so.
-          const along = await draftPlan(tx, actor, state, run, {
-              revision: r,
-              kind: target.kind,
-              selfIds: [target.id, p.submittedDocumentId],
-              folderId: target.folderId,
-              authorId: p.authorId,
-              parentId: target.id,
-            }),
-            engine = along.ids.size ? await contentEngine() : null,
-            next = planned(along)
-              ? publicRevision(engine, r, bases, along)
-              : null,
-            // DG-434: its headings' ids, as the Public document names them
-            // (a merge saved since DG-317 has them already). DG-437: the
-            // merged save's bytes with nothing else changed; the merge
-            // itself is the approver's save just above, not the submission.
-            published = checkedUpdate(
-              engine,
-              target.kind,
-              r,
-              next,
-              target.id,
-              along.ids,
-            );
-          await productDefaultsPublished(tx, c, actor, state, {
-            kind: target.kind,
-            text: await plannedText(text, along),
-            folderId: target.folderId,
-          });
-          const d = await tx.documents.append({
-            documentId: target.id,
-            expectedHeadRevisionId: saved.headRevisionId,
-            expectedVersion: saved.version,
-            revision: {
-              sourceBytes: published.sourceBytes,
-              actorId: p.authorId,
-              schemaVersion: r.schemaVersion,
-              rendererVersion: r.rendererVersion,
-              summary: "",
-              valid: r.valid,
-              diagnostics: published.diagnostics,
-              reviewBasePublicationId: p.expectedPublicationId,
-              dependencies: next?.dependencies ?? r.dependencies.map(pinFields),
-              overrideBases:
-                next?.overrideBases ??
-                bases.map((base) => ({
-                  directive: base.directive,
-                  reference: base.reference,
-                  fragment: base.fragment,
-                  occurrence: base.occurrence,
-                  bodyHash: base.bodyHash,
-                  sourceHash: base.sourceHash ?? null,
-                  basisRevisionId: base.basisRevisionId ?? null,
-                })),
-              manifest: r.manifest.version === 2 ? r.manifest : undefined,
-              assetIds: r.assetIds,
-              // DG-165: the blocks the merged save pins.
-              pinsFromRevisionId: r.id,
-              pinsRefIds: next?.pinsRefIds ?? null,
-            },
-            audit: commandAudit(actor, "publication.approve", requestId),
-          });
-          merged = {
-            headRevisionId: d.headRevisionId,
-            version: d.version,
-            rendererVersion: r.rendererVersion,
-          };
-        }
-        const { q, pub } = packageProposal
-          ? await publishPackageProposal(tx, actor, state, {
-              f,
-              p,
-              comment: input.comment,
-              requestId,
-              changes,
-              profile,
-              locked: ids,
-              publish: () =>
-                publishDocumentProposal(tx, actor, state, {
-                  f,
-                  p,
-                  comment: input.comment,
-                  requestId,
-                  changes,
-                  profile,
-                }),
-            })
-          : await publishDocumentProposal(tx, actor, state, {
-              f,
-              p,
-              comment: input.comment,
-              requestId,
-              changes,
-              profile,
-              merged,
-              run,
-              drafts,
-              packaged: args.serverRelease === true ? {} : null,
-            });
-        // DG-262: a publication of a project's releases document tells the
-        // project's members and followers (contract §5).
-        notify(
-          await releaseNote(tx, {
-            actorId: actor.id,
-            document: target,
-            text: merging
-              ? merge.text
-              : (f.revisions[pub.revisionId]?.yaml ??
-                f.revisions[p.submittedRevisionId]?.yaml),
-            publicationId: pub.id,
-          }),
-        );
-        return withMigration(
-          tx,
-          actor,
-          state,
-          await finishApproval(tx, actor, state, p, q, pub, {
-            identity,
-            fingerprint,
-          }),
-        );
-      },
+          input,
+          requestId,
+          identity,
+          fingerprint,
+          changes,
+          profile,
+          packageProposal,
+          merge,
+          serverRelease: args.serverRelease,
+        }),
       {
         registry: registers,
         ...(merge?.policyMutation ? { policyMutation: true } : {}),
       },
     );
+    if (changes.catalog) catalogChanged();
+    return result;
+  }
+  /**
+   * The approval itself, in the caller's write transaction (`approve`, and DG-611's
+   * `publishFolderSystem`, which approves the proposal it submitted in the same transaction).
+   * `input` is the validated ApproveRequest; `identity` and `fingerprint` the approval's retry
+   * record; `changes`, `profile`, `packageProposal` and `merge` what `approve` reads before its
+   * transaction. `sameTransaction: true` skips the If-Match: the proposal was submitted in this
+   * transaction. Returns `{ value, etag }`.
+   */
+  async function approveIn(
+    tx,
+    notify,
+    actor,
+    state,
+    {
+      proposalId,
+      ifMatch,
+      input,
+      requestId,
+      identity,
+      fingerprint,
+      changes,
+      profile,
+      packageProposal,
+      merge,
+      serverRelease,
+      sameTransaction,
+    },
+  ) {
+    if (packageProposal)
+      await tx.designRecords.lockPackages(c.settings.tenantId);
+    const initial = await structuralProposal(
+      tx,
+      actor,
+      state,
+      proposalId,
+      "publication.approve",
+    );
+    requireDecision(
+      authorizePublicationApprover({
+        actor,
+        proposalId,
+        facts: initial,
+        now: state.now,
+      }),
+    );
+    const members = packageProposal
+      ? await tx.designRecords.proposalMembers(proposalId)
+      : [];
+    const ids = await lock(
+      tx,
+      actor,
+      state,
+      [
+        ...Object.keys(initial.documents),
+        ...members.flatMap((m) => [m.memberDocumentId, m.submittedDocumentId]),
+      ],
+      proposalId,
+    );
+    await tx.idempotency.lockOnly(identity);
+    await c.refresh(tx, actor, state);
+    const f = await structuralProposal(
+        tx,
+        actor,
+        state,
+        proposalId,
+        "publication.approve",
+      ),
+      p = f.proposals[proposalId];
+    sameLocks(f, ids);
+    requireDecision(
+      authorizePublicationApprover({
+        actor,
+        proposalId,
+        facts: f,
+        now: state.now,
+      }),
+    );
+    const stored = await tx.idempotency.getBounded({
+      ...identity,
+      maxBytes: state.readBudget.metadataBytes,
+    });
+    charge(state, stored.metadataBytes);
+    if (stored.record) {
+      if (stored.record.fingerprint !== fingerprint)
+        throw new StoreError("conflict");
+      const binding = validateSuccessBinding(stored.record.result, {
+        tenantId: c.settings.tenantId,
+        proposalId,
+      });
+      if (
+        p.status !== "approved" ||
+        p.version !== binding.proposalVersion ||
+        p.decisionActorId !== actor.id
+      )
+        throw new StoreError("unavailable");
+      const read = await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id: binding.publicationId,
+        }),
+        pub = read.publications[binding.publicationId];
+      // A folder proposal's publication (DG-128) is of the document
+      // its approval created, from that document's own revision; a
+      // switched approval's (DG-181) of the target's own revision.
+      const folder = p.targetDocumentId === null,
+        switched = (p.approvedRevisionId ?? null) !== null;
+      if (
+        pub.proposalId !== p.id ||
+        pub.documentId !==
+          (folder ? p.createdDocumentId : p.targetDocumentId) ||
+        pub.revisionDocumentId !==
+          (folder
+            ? p.createdDocumentId
+            : switched
+              ? p.targetDocumentId
+              : p.submittedDocumentId) ||
+        pub.revisionId !==
+          (folder
+            ? p.createdRevisionId
+            : switched
+              ? p.approvedRevisionId
+              : p.submittedRevisionId) ||
+        pub.authorId !== p.authorId ||
+        pub.approverId !== actor.id
+      )
+        throw new StoreError("unavailable");
+      return withMigration(tx, actor, state, {
+        value: publicationDto(pub),
+        etag: binding.etag,
+      });
+    }
+    if (p.status !== "submitted") throw new StoreError("conflict");
+    // DG-611: a proposal submitted in this transaction (`publishFolderSystem`) has no ETag
+    // the caller could have read; its version is the one just written.
+    if (sameTransaction !== true)
+      preconditions.requireIfMatch({
+        ifMatch,
+        tenantId: c.settings.tenantId,
+        kind: "proposal",
+        id: proposalId,
+        lockedVersion: p.version,
+      });
+    // Delivered only if the approval commits; a replay above notifies no one.
+    notify(decidedNote(actor, p));
+    if (
+      input.expectedPublicationId !== p.expectedPublicationId ||
+      input.submittedRevisionId !== p.submittedRevisionId
+    )
+      throw new StoreError("conflict");
+    const target =
+      p.targetDocumentId === null ? null : f.documents[p.targetDocumentId];
+    // DG-441: a submitted revision of a YAML kind past its kind's YAML
+    // resource bounds (one stored before DG-64) is refused, 422
+    // `invalid-content` with the `content-unreadable` diagnostic and
+    // `yamlLimit` (safe-yaml.mjs `requireYamlBounds`), before any check
+    // below reads its text and before anything is written; the
+    // transaction then commits nothing. A stale proposal's too: its merge
+    // never parses such a text (proposal-merge.mjs).
+    requireYamlBounds(
+      (target ?? f.documents[p.submittedDocumentId]).kind,
+      f.revisions[p.submittedRevisionId].yaml,
+    );
+    let folderPlan = null,
+      folderRun = null;
+    if (target === null) {
+      // A stale folder target (DG-128): the folder no longer fits the
+      // submitted kind (DG-129), or the submitted document changed hands
+      // or was published into Public by another proposal. A deleted
+      // target folder has no reviewer and is already `not-found`.
+      const d = f.documents[p.submittedDocumentId];
+      if (
+        d.ownerId !== p.authorId ||
+        (d.publishedAs ?? null) !== null ||
+        !(await publicPlacement(tx, state, p.targetFolderId, d.kind))
+      )
+        throw new StoreError("invalid-input");
+      await freeCatalogSlot(tx, d);
+      // DG-260: the folder may have changed since the submission.
+      await profilesPlaceable(tx, c, state, p.targetFolderId, [d.kind]);
+      await freeProjectSlug(tx, {
+        kind: d.kind,
+        text: f.revisions[p.submittedRevisionId].yaml,
+      });
+      await freeCatalogBinding(tx, c, actor, state, {
+        kind: d.kind,
+        text: f.revisions[p.submittedRevisionId].yaml,
+        except: [d.id],
+      });
+      // DG-315: the parts the document pins as drafts are published
+      // with it, the author's own Personal ones copied into the folder
+      // (migration 072: its text then names those copies only).
+      folderRun = togetherRun({
+        requestId,
+        changes,
+        profile,
+        notify,
+        active: [d.id],
+      });
+      folderPlan = await draftPlan(tx, actor, state, folderRun, {
+        revision: f.revisions[p.submittedRevisionId],
+        kind: d.kind,
+        selfIds: [d.id],
+        folderId: p.targetFolderId,
+        authorId: p.authorId,
+        createsFrom: d.id,
+      });
+      // DG-256: a Public product names published defaults only.
+      await productDefaultsPublished(tx, c, actor, state, {
+        kind: d.kind,
+        text: await plannedText(
+          f.revisions[p.submittedRevisionId].yaml,
+          folderPlan,
+        ),
+        folderId: p.targetFolderId,
+      });
+    } else if (target.publicationId !== p.expectedPublicationId) {
+      const against =
+        merge !== null &&
+        merge.targetDocumentId === target.id &&
+        merge.currentPublicationId === target.publicationId &&
+        merge.headRevisionId === target.headRevisionId &&
+        merge.version === String(target.version);
+      if (!against) throw new StoreError("conflict");
+      if (merge.outcome === "conflicts") throw new StoreError("merge-conflict");
+    }
+    if (target === null) {
+      await approvalPolicy(
+        tx,
+        actor,
+        state,
+        f,
+        p,
+        folderPlan,
+        // DG-574: its own charts are published with it (`intoFolder`).
+        new Set(folderPlan.own.keys()),
+      );
+      preparation.assertRetainedCompatible(f, proposalId, profile);
+      const publish = (createdId) =>
+        approveIntoFolder(tx, actor, state, f, p, input, {
+          identity,
+          fingerprint,
+          requestId,
+          changes,
+          profile,
+          plan: planned(folderPlan) ? folderPlan : null,
+          run: folderRun,
+          createdId,
+        });
+      return packageProposal
+        ? publishPackageProposal(tx, actor, state, {
+            f,
+            p,
+            comment: input.comment,
+            requestId,
+            changes,
+            profile,
+            locked: ids,
+            publish,
+          })
+        : publish();
+    }
+    // DG-315: the text published is the merge when the proposal was
+    // stale (checked above to be still current), else the submission.
+    const merging = target.publicationId !== p.expectedPublicationId,
+      text = merging ? merge.text : f.revisions[p.submittedRevisionId].yaml;
+    // DG-260: a published project's new slug must be free in Public.
+    await freeProjectSlug(tx, {
+      kind: target.kind,
+      text,
+      except: target.id,
+    });
+    // DG-258: one Public product per catalog entry (RS-22 §3).
+    await freeCatalogBinding(tx, c, actor, state, {
+      kind: target.kind,
+      text,
+      except: [target.id, p.submittedDocumentId],
+    });
+    // DG-584: a table's approval keeps the column keys of the target's head, as a save of
+    // the target does (a merge is that save, checked there): the target's rows name them.
+    if (!merging) await tableKeysKept(tx, target, text);
+    // DG-315: the parts the document pins as drafts are published with
+    // it, so a product's defaults are checked as it will name them.
+    const run = togetherRun({
+        requestId,
+        changes,
+        profile,
+        notify,
+        active: [target.id, p.submittedDocumentId],
+      }),
+      // A stale proposal's merge is saved as the approver wrote it; its
+      // parts are taken along below, from what that save pinned.
+      drafts = merging
+        ? null
+        : await draftPlan(tx, actor, state, run, {
+            revision: f.revisions[p.submittedRevisionId],
+            kind: target.kind,
+            selfIds: [target.id, p.submittedDocumentId],
+            folderId: target.folderId,
+            authorId: p.authorId,
+            taken: (await publicCopySwitch(tx, f, p))?.pins ?? null,
+            parentId: target.id,
+            sourceId: p.submittedDocumentId,
+          });
+    if (!merging)
+      await productDefaultsPublished(tx, c, actor, state, {
+        kind: target.kind,
+        text: await plannedText(text, drafts),
+        folderId: target.folderId,
+      });
+    let merged = null;
+    if (merging) {
+      // The merged text is saved to the target as the approver's save
+      // (the content services' prepared save, rechecked under the locks
+      // here: inspected, its references captured); a change since the
+      // merge is the same `conflict`.
+      try {
+        await config.contentServices.preparedCommands.execute(tx, {
+          actor,
+          prepared: merge.handle,
+        });
+      } catch (e) {
+        if (e instanceof StoreError && e.code === "precondition-failed")
+          throw new StoreError("conflict");
+        throw e;
+      }
+      // A publication is of a revision its proposal's author wrote
+      // (the database's publication_content check), as a switched
+      // approval's (`appendSwitched`): that save is appended once more,
+      // unchanged, as the suggester's revision against the proposal's
+      // base (the policy's publication check), and that one published.
+      const saved = await tx.documents.get(target.id),
+        r = await tx.revisions.get(saved.headRevisionId),
+        bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [];
+      // DG-315: the parts the merge pins as drafts are published with
+      // it (`draftPlan`), and the appended revision pins them so.
+      const along = await draftPlan(tx, actor, state, run, {
+          revision: r,
+          kind: target.kind,
+          selfIds: [target.id, p.submittedDocumentId],
+          folderId: target.folderId,
+          authorId: p.authorId,
+          parentId: target.id,
+        }),
+        engine = along.ids.size ? await contentEngine() : null,
+        next = planned(along) ? publicRevision(engine, r, bases, along) : null,
+        // DG-434: its headings' ids, as the Public document names them
+        // (a merge saved since DG-317 has them already). DG-437: the
+        // merged save's bytes with nothing else changed; the merge
+        // itself is the approver's save just above, not the submission.
+        published = checkedUpdate(
+          engine,
+          target.kind,
+          r,
+          next,
+          target.id,
+          along.ids,
+        );
+      await productDefaultsPublished(tx, c, actor, state, {
+        kind: target.kind,
+        text: await plannedText(text, along),
+        folderId: target.folderId,
+      });
+      const d = await tx.documents.append({
+        documentId: target.id,
+        expectedHeadRevisionId: saved.headRevisionId,
+        expectedVersion: saved.version,
+        revision: {
+          sourceBytes: published.sourceBytes,
+          actorId: p.authorId,
+          schemaVersion: r.schemaVersion,
+          rendererVersion: r.rendererVersion,
+          summary: "",
+          valid: r.valid,
+          diagnostics: published.diagnostics,
+          reviewBasePublicationId: p.expectedPublicationId,
+          dependencies: next?.dependencies ?? r.dependencies.map(pinFields),
+          overrideBases:
+            next?.overrideBases ??
+            bases.map((base) => ({
+              directive: base.directive,
+              reference: base.reference,
+              fragment: base.fragment,
+              occurrence: base.occurrence,
+              bodyHash: base.bodyHash,
+              sourceHash: base.sourceHash ?? null,
+              basisRevisionId: base.basisRevisionId ?? null,
+            })),
+          manifest: r.manifest.version === 2 ? r.manifest : undefined,
+          assetIds: r.assetIds,
+          // DG-165: the blocks the merged save pins.
+          pinsFromRevisionId: r.id,
+          pinsRefIds: next?.pinsRefIds ?? null,
+        },
+        audit: commandAudit(actor, "publication.approve", requestId),
+      });
+      merged = {
+        headRevisionId: d.headRevisionId,
+        version: d.version,
+        rendererVersion: r.rendererVersion,
+      };
+    }
+    const { q, pub } = packageProposal
+      ? await publishPackageProposal(tx, actor, state, {
+          f,
+          p,
+          comment: input.comment,
+          requestId,
+          changes,
+          profile,
+          locked: ids,
+          publish: () =>
+            publishDocumentProposal(tx, actor, state, {
+              f,
+              p,
+              comment: input.comment,
+              requestId,
+              changes,
+              profile,
+            }),
+        })
+      : await publishDocumentProposal(tx, actor, state, {
+          f,
+          p,
+          comment: input.comment,
+          requestId,
+          changes,
+          profile,
+          merged,
+          run,
+          drafts,
+          packaged: serverRelease === true ? {} : null,
+        });
+    // DG-262: a publication of a project's releases document tells the
+    // project's members and followers (contract §5).
+    notify(
+      await releaseNote(tx, {
+        actorId: actor.id,
+        document: target,
+        text: merging
+          ? merge.text
+          : (f.revisions[pub.revisionId]?.yaml ??
+            f.revisions[p.submittedRevisionId]?.yaml),
+        publicationId: pub.id,
+      }),
+    );
+    return withMigration(
+      tx,
+      actor,
+      state,
+      await finishApproval(tx, actor, state, p, q, pub, {
+        identity,
+        fingerprint,
+      }),
+    );
+  }
+  /**
+   * DG-611 (owner decision 2026-12-19, RS-50 asset and scope, line 31): publishes the next version
+   * of a design system in a folder without review. `input` is a CreateProposal of the package
+   * draft to itself (`targetDocumentId` = `submittedDocumentId`); the submit (`submitIn`, with its
+   * package plan and member snapshot) and the approval (`approveIn`) run in ONE transaction, so
+   * either the package version and every member it changes are published, or nothing is written.
+   *
+   * Only a package in a Personal or team folder (`folderSystemPlace`) publishes this way; an
+   * official package (Design area) or one in Public is `invalid-input` and keeps its review.
+   * Who may is the policy's reviewer rule (policy.mjs `folderDesignSystemFolder`): whoever may
+   * edit every changed member's folder, and the package folder unless they are its owner of
+   * record. Each changed member is approved only for someone who may edit its folder
+   * (`folderSystemMember`, lead decision 2026-12-20), so an owner of record who may only read the
+   * folder publishes only a version that changes no member. Anyone else is refused by
+   * `authorizePublicationApprover` and the transaction writes nothing.
+   *
+   * `idempotencyKey` is required: a retry with the same key and request answers the same
+   * publication (the submit's record finds the proposal, the approval's record its publication);
+   * the same key with another request is `conflict`. Returns `{ value, etag }` as `approve`.
+   */
+  async function publishFolderSystem(args) {
+    closedInput(args, ["actor", "input", "idempotencyKey", "requestId"]);
+    const { actor, requestId, idempotencyKey } = args,
+      asked = structuredClone(validateRequest("CreateProposal", args.input));
+    commandAudit(actor, "publication.approve", requestId);
+    requireUuid(idempotencyKey);
+    if (
+      asked.targetDocumentId === undefined ||
+      asked.targetDocumentId !== asked.submittedDocumentId
+    )
+      throw new StoreError("invalid-input");
+    const retry = submitRetry(
+        actor,
+        idempotencyKey,
+        asked,
+        FOLDER_SYSTEM_PUBLISH_OPERATION,
+      ),
+      profile = await preparation.prepareCompatibility(),
+      changes = { catalog: false };
+    const result = await withProjection(async (tx, notify) => {
+      const state = await c.authenticate(tx, actor);
+      // Concurrent duplicates serialize on the key's lock; the second replays below.
+      const submitted =
+        (await submittedBefore(tx, actor, state, retry, true)) ??
+        (await submitIn(
+          tx,
+          // Nobody is asked to review: the approval follows in this transaction.
+          (note) => note?.event !== "review-requested" && notify(note),
+          actor,
+          state,
+          { asked, retry, requestId },
+        ));
+      // Under the submit's locks: only a package in a Personal or team folder.
+      const pkg = await tx.documents.get(asked.targetDocumentId);
+      if (
+        pkg?.kind !== "design-package" ||
+        !(await folderSystemPlace(tx, state, pkg.folderId))
+      )
+        throw new StoreError("invalid-input");
+      const input = validateRequest("ApproveRequest", {
+        expectedPublicationId: submitted.expectedPublicationId,
+        submittedRevisionId: submitted.submittedRevisionId,
+      });
+      return approveIn(tx, notify, actor, state, {
+        proposalId: submitted.id,
+        ifMatch: undefined,
+        input,
+        requestId,
+        identity: {
+          tenantId: c.settings.tenantId,
+          actorId: actor.id,
+          operation: "publication.approve",
+          key: idempotencyKey,
+        },
+        fingerprint: approvalFingerprint({
+          tenantId: c.settings.tenantId,
+          actorId: actor.id,
+          proposalId: submitted.id,
+          input,
+        }),
+        changes,
+        profile,
+        packageProposal: true,
+        merge: null,
+        sameTransaction: true,
+      });
+    });
     if (changes.catalog) catalogChanged();
     return result;
   }
@@ -6457,6 +6713,7 @@ export function createReviewServices(config) {
     submit,
     decide,
     approve,
+    publishFolderSystem,
     mergePreview,
     proposal,
     reconcilePlan,

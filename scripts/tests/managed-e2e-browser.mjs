@@ -371,7 +371,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { availableParallelism, constants, loadavg, tmpdir } from "node:os";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { layeredStarterRoot } from "../integration/helpers/active-pack.mjs";
 import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -419,6 +419,7 @@ import {
 import { pdfPageCount } from "../../services/render/service.mjs";
 import { pdfPageExtents } from "./helpers/pdf-page-extent.mjs";
 import { jpegPicture } from "./helpers/theme-pictures.mjs";
+import { deck } from "./helpers/presentation-deck.mjs";
 import { startFakeGitHub } from "./helpers/fake-github.mjs";
 import { FAKE_ENTRA, fakeEntraAuthorize } from "../dev-entra-fake.mjs";
 import { ORGANIZATION_META } from "../../server/managed/organization-meta.mjs";
@@ -110542,6 +110543,11 @@ function walkSteps(origin) {
         await giveBack();
       }
     }),
+    // DG-611: a folder's design system, the banner, the Properties choice and the header badge.
+    step(folderDesignWalk, async (w) => {
+      await w.ensureStarterContent();
+      return folderDesignWalk(origin, await w.admin());
+    }),
     step(designAreaWalk, async (w) => {
       await w.ensureStarterContent();
       const people = await w.admin();
@@ -110574,6 +110580,16 @@ function walkSteps(origin) {
         ...(await w.admin()),
         ...(await chris(w)),
       });
+    }),
+    // DG-608: the design system editor (search, was marks, picker, bar, samples) on a packaged theme.
+    step(designSystemEditorWalk, async (w) => {
+      await w.ensureStarterContent();
+      return designSystemEditorWalk(origin, await w.admin());
+    }),
+    // DG-609: a design system started from a DESIGN.md file through the New design system dialog.
+    step(designImportWalk, async (w) => {
+      await w.ensureStarterContent();
+      return designImportWalk(origin, await w.admin());
     }),
     step(storyDesignEditorWalk, async (w) => {
       await w.ensureStarterContent();
@@ -110879,8 +110895,8 @@ function walkSteps(origin) {
 }
 
 /**
- * DG-604: a package's Colours page keeps "New theme" and "New draft" in its bar's More menu
- * (`data-colours-more`). DG-606: its Slides and Documents pages keep "New story design" or "New
+ * DG-604: a package's Colours page keeps its create action in its bar's More menu
+ * (`data-colours-more`): DG-608 (C2) made it one "New design system". DG-606: its Slides and Documents pages keep "New story design" or "New
  * document design", "New draft" and an administrator's "Set <design> as default" in theirs
  * (`data-page-more`). Opens the page's More menu where it has one, and waits for the menu; a
  * page offering none of these (a reader's) has no More trigger, and nothing opens.
@@ -111064,7 +111080,7 @@ async function designReviewWalk(
   };
   const newDrafts = (page) =>
     page.locator(
-      "[data-design-area] main [data-create-draft], [data-slot=page-toolbar-actions] [data-create-draft], [role=menuitem][data-create-draft]",
+      "[data-slot=page-toolbar-actions] [data-create-draft], [role=menuitem][data-create-draft]",
     );
 
   /**
@@ -111264,13 +111280,19 @@ async function designReviewWalk(
             designs: 5,
           }),
       );
-      await startDraft(
-        admin,
-        "themes",
-        world.of.theme.title,
-        "package",
-        world.of.theme.name,
+      // DG-608 (C1): Edit opens the theme's draft inside the package draft; the package draft
+      // is one step away.
+      await openSection(admin, "themes", world.of.theme.name, "package");
+      const edited = await editSystemTheme(admin);
+      check(
+        `${who}: Edit on the package's Colours page starts its theme's draft (201)`,
+        edited.status === 201 && Boolean(edited.packageDraftId),
+        JSON.stringify(edited),
       );
+      world.drafts.add(edited.draftId);
+      await admin.goto(`${origin}/#m/doc/${edited.packageDraftId}`, {
+        waitUntil: "domcontentloaded",
+      });
       await expect(draftPage).toBeVisible({ timeout: 30_000 });
       const packageDraftId = await shownId();
       world.drafts.add(packageDraftId);
@@ -111842,23 +111864,28 @@ async function designReviewWalk(
     );
     if (!setup.every((answer) => answer.status === 201)) return;
 
-    // New draft: where each person may draft, and nowhere else.
+    // New draft: where each person may draft, and nowhere else. DG-608 (C1, C2): on the
+    // Colours page, Edit is how a theme's draft starts.
+    const drafts = (section) => (page) =>
+      section === "themes"
+        ? page.locator("[data-colours-edit]")
+        : newDrafts(page);
     for (const section of ["themes", "stories", "documents"]) {
       await openSection(admin, section, DESIGN_SUBJECT[section], "package");
-      await openPageMore(admin);
+      if (section !== "themes") await openPageMore(admin);
       check(
         `${who}: the administrator sees New draft in ${section}`,
-        (await newDrafts(admin).count()) > 0,
+        (await drafts(section)(admin).count()) > 0,
       );
       await openSection(reader, section, DESIGN_SUBJECT[section], "package");
-      await openPageMore(reader);
+      if (section !== "themes") await openPageMore(reader);
       check(
         `${who}: ${readerName} sees no New draft in ${section}`,
-        (await newDrafts(reader).count()) === 0,
+        (await drafts(section)(reader).count()) === 0,
       );
       await openSection(owner, section, DESIGN_SUBJECT[section], "package");
-      await openPageMore(owner);
-      const seen = await newDrafts(owner).count();
+      if (section !== "themes") await openPageMore(owner);
+      const seen = await drafts(section)(owner).count();
       check(
         `${who}: ${ownerName} sees New draft in ${section} only if it is Document designs`,
         section === "documents" ? seen > 0 : seen === 0,
@@ -112426,10 +112453,13 @@ async function designReviewWalk(
   }
 }
 
+/** Text as a regular expression matches it literally. */
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * designPickerWalk (DG-329): the design and theme choice, in hosted Atlas. Create writes the chosen
  * design's name: a story from a starter (`template:`) and a document (`design:`), the tenant's
- * default preselected. Properties shows one line and no theme pin, Pin and Switch change one line,
+ * default preselected. Properties shows one line (version, theme, pin mode; the design's name is on its card) and no theme pin, Pin and Switch change one line,
  * one undo takes it back. A story and a document naming none show the default and "Uses the default
  * design"; a diagram offers its Theme and writes its root line; outside Edit nothing writes; a
  * project still offers no Properties. On a phone the window does not scroll sideways. Calls its
@@ -112492,6 +112522,35 @@ async function designPickerWalk(origin, { admin, adminName }) {
     await admin.locator(".monaco-editor textarea").first().focus();
     await admin.keyboard.press("ControlOrMeta+z");
   };
+  // DG-611: Properties chooses a design through the design cards (the old Switch list is hidden).
+  // The card of a system writes the member of it that the folder step would use: the one named
+  // like the system, else the first by name (`folderChoice`). So the target is a system whose
+  // document-design member is that name, and the check says what the text must then hold.
+  const switchTarget = async (current) => {
+    const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
+    const found = [];
+    for (const system of list.body?.systems ?? []) {
+      if (system.id === "base") continue;
+      const full = await apiRaw(
+        admin,
+        "GET",
+        `/api/v1/design-systems/${system.id}`,
+      );
+      const names = (full.body?.members ?? [])
+        .filter((member) => member.kind === "document-design")
+        .map((member) => member.name)
+        .sort();
+      const name = names.includes(system.name) ? system.name : names[0];
+      if (name && name !== current) found.push({ system, name });
+    }
+    return found.find((entry) => entry.name === "plain") ?? found[0];
+  };
+  const chooseSystem = async ({ system }) => {
+    const panel = properties.locator('[data-slot="design-choice-panel"]');
+    await expect(panel).toBeVisible({ timeout: 30000 });
+    if (!system.official) await panel.getByRole("searchbox").fill(system.label);
+    await panel.getByRole("radio", { name: system.label, exact: true }).click();
+  };
 
   // Pin writes the version of the design's theme package.
   await starterPackages(admin, who);
@@ -112546,15 +112605,20 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await verify(
     `${who}: Properties shows one line with the design, the theme and following latest, and no theme pin`,
     async () => {
-      await expect(properties).toContainText("Design", { timeout: 30000 });
-      await expect(line).toContainText(/Corporate \d+\.\d+/, {
+      // The cards name the design once; the line says only its version, theme and pin mode.
+      await expect(line).toContainText(/^Version \d+\.\d+ · Theme/, {
         timeout: 30000,
       });
+      await expect(line).not.toContainText(/Corporate \d/);
       await expect(line).toContainText(/Theme\s*corporate \d+\.\d+/i);
       await expect(line).toContainText("following latest");
-      await expect(properties.getByRole("radio")).toHaveCount(2);
+      // The version controls (DG-611: the design cards above carry their own radios).
+      const pinControls = properties.locator(
+        '[data-slot="story-template-source"]',
+      );
+      await expect(pinControls.getByRole("radio")).toHaveCount(2);
       await expect(
-        properties.getByRole("radio", { name: "Follow latest" }),
+        pinControls.getByRole("radio", { name: "Follow latest" }),
       ).toBeVisible();
     },
   );
@@ -112651,16 +112715,12 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await chooseSourceEditor(admin);
   await openProperties();
   // A blank document leaves no field open; its order is checked on the fields' document below.
-  await properties
-    .locator('[data-slot="design-switch"] [role="combobox"]')
-    .click();
-  await admin.getByRole("option", { name: /^Plain/ }).click();
-  // The picked list fades out still holding focus, and its Radix layer still takes an Escape
-  // (measured: 10 ms after the click, `data-state="closed"`, key used; gone by 300 ms). The window's
-  // Escape waits until it is gone, as `fileMenu` does for a closing menu.
-  await expect(admin.locator('[role="listbox"]')).toHaveCount(0, {
-    timeout: 10000,
-  });
+  const target = await switchTarget("whitepaper");
+  check(
+    `${who}: a design system offers another document design to switch to`,
+    Boolean(target),
+  );
+  await chooseSystem(target);
   await closeProperties();
   const switched = await savedAfter(documentId, documentText);
   check(
@@ -112669,7 +112729,7 @@ async function designPickerWalk(origin, { admin, adminName }) {
       frontMatterOf(switched) ===
         frontMatterOf(documentText).replace(
           /^design: whitepaper$/m,
-          "design: plain",
+          `design: ${target.name}`,
         ) &&
       oneLineApart(
         withoutHeadingIds(documentText),
@@ -112690,20 +112750,16 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await closeProperties();
   const pinnedDocument = await savedAfter(documentId, switchedBack);
   await openProperties();
-  await properties
-    .locator('[data-slot="design-switch"] [role="combobox"]')
-    .click();
-  await admin.getByRole("option", { name: /^Plain/ }).click();
-  await expect(admin.locator('[role="listbox"]')).toHaveCount(0, {
-    timeout: 10000,
-  });
+  await chooseSystem(target);
   await closeProperties();
   const switchedPinned = await savedAfter(documentId, pinnedDocument);
   check(
     `${who}: a switch of a pinned document names the new design and drops the pin`,
     /^package-version: /m.test(pinnedDocument) &&
       !/^design-version: /m.test(pinnedDocument) &&
-      /^design: plain$/m.test(switchedPinned) &&
+      new RegExp(`^design: ${escapeRegExp(target.name)}$`, "m").test(
+        switchedPinned,
+      ) &&
       !/^(design|package)-version: /m.test(switchedPinned),
     JSON.stringify(switchedPinned.slice(0, 200)),
   );
@@ -112762,11 +112818,19 @@ async function designPickerWalk(origin, { admin, adminName }) {
     await openDocumentEditor(admin);
     await openProperties();
     await verify(
-      `${who}: a ${label} naming no design shows its default with "Uses the default design"`,
+      `${who}: a ${label} naming no design follows the folder and says the workspace default draws it`,
       async () => {
+        // DG-611: the design cards say it; the old note is hidden beside them.
+        const cards = properties.locator('[data-slot="design-choice-panel"]');
         await expect(
-          properties.locator('[data-slot="design-default-note"]'),
-        ).toContainText("Uses the default design", { timeout: 30000 });
+          cards.getByRole("radio", { name: "Follow the folder" }),
+        ).toBeChecked({ timeout: 30000 });
+        await expect(
+          cards.getByText(
+            "No folder design system; the workspace default draws it",
+            { exact: true },
+          ),
+        ).toBeVisible({ timeout: 30000 });
         await expect(line).toBeVisible();
       },
     );
@@ -113504,6 +113568,27 @@ async function openPackageMember(page, member) {
   await expect.poll(shownId, { timeout: 30000 }).not.toBe(packageDraftId);
   await designDraftReady(page, member.slice(0, member.indexOf(":")));
   return { packageDraftId, draftId: await shownId() };
+}
+
+/**
+ * DG-608 (C1): Edit on a system's Colours page opens the person's draft of its theme inside their
+ * package draft, starting both first when there is none, with no dialog. The draft's id, its
+ * package draft's id and the answer's status (201 for a new draft, 200 for an open one).
+ */
+async function editSystemTheme(page) {
+  const created = await responseTo(
+    page,
+    answers("POST", (path) => path === "/api/v1/design-drafts"),
+    () => page.locator("[data-colours-edit]").click(),
+  );
+  const body = await created.json().catch(() => ({}));
+  await page.waitForURL(/#m\/doc\//, { timeout: 30000 });
+  await designDraftReady(page, "theme");
+  return {
+    status: created.status(),
+    draftId: body.id ?? body.documentId,
+    packageDraftId: body.packageDraftId ?? null,
+  };
 }
 
 /** DG-547: what submitting the draft `id` (a package's, or a member's) would publish. */
@@ -114414,6 +114499,272 @@ async function designPackageWalk(origin, { admin }) {
 }
 
 /**
+ * DG-608 (C3–C6, K2): the design system editor on a packaged theme's draft. Edit on the
+ * Colours page opens it; the search finds a role, a changed colour carries "was #…" and is all
+ * "Only changed" lists, the picker shows contrast and offers the system's own colours first, the
+ * bar has Propose as its one accent, and the samples panel draws the saved head (or says there
+ * are no samples and offers the chooser). Light and dark at 1440; a phone only reads.
+ */
+async function designSystemEditorWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: design system editor (DG-608)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const colour = "#7A3EF0";
+  const editor = admin.locator('[data-design-draft="theme"]');
+  const row = (role) => editor.locator(`li[data-role="${role}"]`);
+  const holdsColour = (text) => text.toUpperCase().includes(colour);
+  const kept = await keepTheme(admin);
+  let edited = null;
+  try {
+    await starterPackages(admin, who);
+    await designSection(admin, origin, "themes", "corporate", "package");
+    edited = await editSystemTheme(admin);
+    check(
+      `${who}: Edit on the corporate Colours page opens its theme's draft (201 new, 200 open)`,
+      [200, 201].includes(edited.status) && Boolean(edited.draftId),
+      JSON.stringify(edited),
+    );
+    const draftId = edited.draftId;
+    await designDraftForm(admin, "theme");
+
+    // C3: the search finds a role across the tabs; nonsense finds nothing and says so.
+    const search = editor.locator("[data-system-search]");
+    await search.fill("accent");
+    await verify(`${who}: the search "accent" lists the Accent row`, () =>
+      expect(
+        editor.locator(
+          '[data-system-search-results] li[data-role="brand.accent"]',
+        ),
+      ).toBeVisible({ timeout: 10000 }),
+    );
+    await search.fill("zzqx nothing");
+    await verify(`${who}: a search that matches nothing says so`, () =>
+      expect(editor.locator("[data-search-empty]")).toBeVisible(),
+    );
+    await search.fill("");
+    await verify(
+      `${who}: the tabs read Colours, Type, Artwork, Layouts`,
+      async () => {
+        await expect(editor.locator("[data-system-tab]")).toHaveText([
+          "Colours",
+          "Type",
+          "Artwork",
+          "Layouts",
+        ]);
+        await editor.getByRole("tab", { name: "Colours", exact: true }).click();
+      },
+    );
+
+    // C4: a changed colour says what it was; "Only changed" lists exactly the marked rows.
+    const open = row("brand.accent").locator(":scope > button");
+    if ((await open.getAttribute("aria-expanded")) !== "true")
+      await open.click();
+    await expect(open).toHaveAttribute("aria-expanded", "true");
+    await row("brand.accent")
+      .locator('[data-hex-input^="brand.accent:"]')
+      .first()
+      .click();
+    await admin.keyboard.press("ControlOrMeta+A");
+    await admin.keyboard.type(colour, { delay: 20 });
+    await admin.keyboard.press("Tab");
+    const saved = await savedWhen(admin, draftId, holdsColour);
+    check(
+      `${who}: the colour set in the Form autosaves into the draft`,
+      saved !== null,
+      JSON.stringify(saved),
+    );
+    await verify(`${who}: the changed Accent row reads "was #…"`, () =>
+      expect(row("brand.accent").locator("[data-role-was]")).toHaveText(
+        // The scheme shown names the other one when only that one changed (6a, FIX note 4).
+        // The value reads as the theme stores it: hex upper-cased, oklch() as written (N6).
+        /^was (#[0-9A-F]{6}|oklch\([0-9. ]+\))( in (light|dark))?$/,
+      ),
+    );
+    const marked = await editor
+      .locator('[data-system-panel="colours"] li[data-role][data-changed]')
+      .evaluateAll((rows) => rows.map((li) => li.dataset.role));
+    const onlyChanged = editor.locator("[data-only-changed]");
+    await verify(
+      `${who}: "Only changed" counts the marked rows (${marked.length})`,
+      () =>
+        expect(onlyChanged).toContainText(`Only changed (${marked.length})`),
+    );
+    await onlyChanged.getByRole("switch").click();
+    const listed = await editor
+      .locator('[data-system-panel="colours"] li[data-role]')
+      .evaluateAll((rows) =>
+        rows
+          .filter((li) => li.getClientRects().length > 0)
+          .map((li) => li.dataset.role),
+      );
+    check(
+      `${who}: "Only changed" lists exactly the marked rows, Accent among them`,
+      marked.includes("brand.accent") &&
+        JSON.stringify([...listed].sort()) ===
+          JSON.stringify([...marked].sort()),
+      `marked ${marked.join(", ")}; listed ${listed.join(", ")}`,
+    );
+    await onlyChanged.getByRole("switch").click();
+
+    // C5: the picker shows contrast and offers the system's own colours before the base's.
+    await row("brand.accent").locator("[data-swatch-trigger]").first().click();
+    const picker = admin.locator("[data-radix-popper-content-wrapper]").last();
+    await verify(
+      `${who}: the picker shows contrast and offers this system's colours first`,
+      async () => {
+        await expect(picker.locator("[data-picker-contrast]")).toBeVisible({
+          timeout: 10000,
+        });
+        await expect(
+          picker.locator("[data-suggestion]").first(),
+        ).toHaveAttribute("data-suggestion", "own");
+      },
+    );
+    await admin.keyboard.press("Escape");
+
+    // C3 bar: Propose is the one accent while editing, Done a plate, the save state shown.
+    const propose = admin.locator('[data-slot="design-draft-propose"]');
+    const done = admin.locator('button[aria-keyshortcuts="E"]').first();
+    await verify(
+      `${who}: the bar shows the save state and Propose`,
+      async () => {
+        await expect(
+          admin.locator('[data-slot="managed-save-status"]'),
+        ).toBeVisible();
+        await expect(propose).toBeVisible();
+      },
+    );
+    const fills = await propose.evaluate((button) => {
+      const fill = (element) => getComputedStyle(element).backgroundColor;
+      const accent = fill(button);
+      const bar = button.closest("header") ?? document.body;
+      const same = [...bar.querySelectorAll("button")].filter(
+        (other) => other.getClientRects().length > 0 && fill(other) === accent,
+      ).length;
+      const edit = bar.querySelector('button[aria-keyshortcuts="E"]');
+      return { accent, same, done: edit ? fill(edit) : null };
+    });
+    check(
+      `${who}: Propose is the bar's one accent and Done a different, filled plate`,
+      fills.same === 1 &&
+        fills.done !== null &&
+        fills.done !== fills.accent &&
+        fills.done !== "rgba(0, 0, 0, 0)",
+      JSON.stringify(fills),
+    );
+    await expect(done).toHaveAttribute("aria-label", "Done");
+
+    // C6, K2: the samples panel follows the saved head, at most once per quiet spell.
+    const head = (await headOf(admin, draftId)).document?.headRevisionId;
+    const samples = admin.locator("section[data-theme-samples]");
+    await samples.scrollIntoViewIfNeeded();
+    await verify(`${who}: the samples panel draws the saved head`, () =>
+      expect(samples).toHaveAttribute("data-head", String(head), {
+        timeout: 30000,
+      }),
+    );
+    const empty = samples.locator("[data-theme-samples-empty]");
+    const drafted = samples.locator(`[data-picture^="draft/${head}/"]`);
+    await verify(
+      `${who}: the panel shows the draft's pictures at that head, or offers to choose samples`,
+      () => expect(empty.or(drafted.first())).toBeVisible({ timeout: 30000 }),
+    );
+    if (await empty.isVisible())
+      await verify(`${who}: with no samples, Choose samples is offered`, () =>
+        expect(
+          empty.getByRole("button", { name: "Choose samples", exact: true }),
+        ).toBeVisible(),
+      );
+    else {
+      const compare = samples.getByText("Compare", { exact: true });
+      if ((await compare.count()) > 0) {
+        await compare.first().click();
+        await verify(
+          `${who}: Compare shows the draft and the published pictures`,
+          async () => {
+            await expect(
+              samples.locator('[data-picture-version="draft"]').first(),
+            ).toBeVisible({ timeout: 30000 });
+            await expect(
+              samples.locator('[data-picture-version="published"]').first(),
+            ).toBeVisible({ timeout: 30000 });
+          },
+        );
+      }
+    }
+
+    // C4: Undo takes the colour back; the row drops its mark. Before the reloads below: the
+    // page's undo history lives in the open page, and a reload starts it empty.
+    await editor.getByRole("tab", { name: "Colours", exact: true }).click();
+    await admin.evaluate(() => document.activeElement?.blur?.());
+    await admin.keyboard.press("ControlOrMeta+Z");
+    const undone = await savedWhen(
+      admin,
+      draftId,
+      (text) => !holdsColour(text),
+    );
+    check(
+      `${who}: Undo takes the colour back out of the draft`,
+      undone !== null,
+      JSON.stringify(undone),
+    );
+    await verify(`${who}: after Undo the Accent row has no "was" mark`, () =>
+      expect(row("brand.accent").locator("[data-role-was]")).toHaveCount(0),
+    );
+
+    // C3: light and dark at 1440.
+    await admin.setViewportSize(VIEWPORT);
+    for (const scheme of ["light", "dark"]) {
+      const theme = scheme === "dark" ? DARK : LIGHT;
+      await preferTheme(admin, theme);
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect
+        .poll(() => appliedTheme(admin), { timeout: 15000 })
+        .toBe(theme);
+      await designDraftForm(admin, "theme");
+      await shot(admin, `design-system-editor-${scheme}`);
+    }
+    await restoreTheme(admin, kept);
+
+    // A phone reads only: no Form, no colour field, no Propose.
+    await admin.setViewportSize(PHONE);
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await designDraftReady(admin, "theme");
+    await verify(`${who} (390 px): the draft only reads`, async () => {
+      await expect(admin.locator("[data-design-draft-editable]")).toHaveCount(
+        0,
+      );
+      await expect(admin.locator("[data-hex-input]")).toHaveCount(0);
+      await expect(propose).toHaveCount(0);
+    });
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+    await restoreTheme(admin, kept);
+    // Only what this step started: an open draft from before stays.
+    if (edited?.status === 201) {
+      const removed = await deleteDocuments(admin, [
+        edited.draftId,
+        edited.packageDraftId,
+      ]);
+      check(
+        `${who}: the walk's theme draft and package draft are deleted`,
+        removed.every((status) => status === 204 || status === 404),
+        removed.join(", "),
+      );
+    }
+  }
+  check(
+    `${who}: no page or server error`,
+    admin.errors.length === errorsBefore &&
+      admin.serverErrors.length === serverErrorsBefore,
+    [
+      ...admin.errors.slice(errorsBefore),
+      ...admin.serverErrors.slice(serverErrorsBefore),
+    ].join(" | "),
+  );
+}
+
+/**
  * themeEditorWalk (DG-327): the theme editor on a theme draft's page in Personal. As the
  * administrator (a design owner of every section), on Design › Themes: New theme opens its
  * dialog, which shows the id derived from the name and starts the draft; the page that opens is
@@ -114441,28 +114792,23 @@ async function themeEditorWalk(
   const editor = admin.locator('[data-design-draft="theme"]');
   const row = (role) => editor.locator(`li[data-role="${role}"]`);
   const status = (role) => row(role).locator("[data-row-status]");
-  const TABS = ["Brand", "Slides", "Documents", "Diagrams", "Illustrations"];
-  /** Every row's status, tab by tab, as `role: status`. */
+  /**
+   * Every row's status as `role: status`. DG-608 (C3): the draft's Colours tab lists every group
+   * at once, under its heading.
+   */
   const rowStatuses = async () => {
-    const all = [];
-    for (const tab of TABS) {
-      const button = editor.getByRole("tab", { name: tab, exact: true });
-      await button.click();
-      await expect(button).toHaveAttribute("aria-selected", "true");
-      await editor.locator("[data-row-status]").first().waitFor();
-      all.push(
-        ...(await editor
-          .locator("li[data-role]")
-          .evaluateAll((rows) =>
-            rows.map(
-              (li) =>
-                `${li.getAttribute("data-role")}: ${li.querySelector("[data-row-status]")?.textContent ?? ""}`,
-            ),
-          )),
+    const button = editor.getByRole("tab", { name: "Colours", exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-selected", "true");
+    await editor.locator("[data-row-status]").first().waitFor();
+    return editor
+      .locator("li[data-role]")
+      .evaluateAll((rows) =>
+        rows.map(
+          (li) =>
+            `${li.getAttribute("data-role")}: ${li.querySelector("[data-row-status]")?.textContent ?? ""}`,
+        ),
       );
-    }
-    await editor.getByRole("tab", { name: "Brand", exact: true }).click();
-    return all;
   };
   const overridden = (statuses) =>
     statuses.filter((line) => line.endsWith(": Overridden"));
@@ -114491,11 +114837,12 @@ async function themeEditorWalk(
     // DG-604: the package's theme opens from the Colours page's Edit, not a card.
     await admin.locator("[data-colours-edit]").waitFor({ timeout: 30000 });
     await openPageMore(admin);
+    // DG-608 (C2): one "New design system" opens the New theme dialog.
     const newTheme = admin.getByRole("menuitem", {
-      name: "New theme",
+      name: "New design system",
       exact: true,
     });
-    await verify(`${who}: Design › Themes offers New theme`, () =>
+    await verify(`${who}: Design › Themes offers New design system`, () =>
       expect(newTheme).toBeVisible({ timeout: 15000 }),
     );
     await newTheme.click();
@@ -114765,7 +115112,7 @@ async function themeEditorWalk(
       `${who}: New draft of Corporate opens its package draft, and Edit there the theme editor on the theme's draft in Personal`,
       async () => {
         await expect(
-          editor.getByRole("tab", { name: "Brand", exact: true }),
+          editor.getByRole("tab", { name: "Colours", exact: true }),
         ).toBeVisible();
         expect(corporate.document?.kind).toBe("theme");
         expect(corporate.document?.folderId).toBe(personal);
@@ -114781,10 +115128,10 @@ async function themeEditorWalk(
       .locator('[data-surface="system-colours"]')
       .waitFor({ timeout: 30000 });
     check(
-      `${who}: ${readerName}, who may change no Design section, sees no New theme`,
+      `${who}: ${readerName}, who may change no Design section, sees no New design system`,
       (await reader.locator("[data-colours-more]").count()) === 0 &&
         (await reader
-          .getByRole("menuitem", { name: "New theme", exact: true })
+          .getByRole("menuitem", { name: "New design system", exact: true })
           .count()) === 0,
     );
   } finally {
@@ -115008,16 +115355,17 @@ async function designStartsWalk(
     // S1. An empty theme package.
     await designSection(admin, origin, "themes", "corporate", "package");
     await openPageMore(admin);
+    // DG-608 (C2): the Colours page's one create action.
     await admin
-      .getByRole("menuitem", { name: "New theme", exact: true })
+      .getByRole("menuitem", { name: "New design system", exact: true })
       .click();
     const newTheme = dialogNamed("New theme");
     await expect(newTheme).toBeVisible({ timeout: 15000 });
     await verify(
-      `${who}: New theme offers a theme on its own, chosen, and a theme package`,
+      `${who}: New design system offers a theme on its own, chosen, a theme package and a copy of this system`,
       async () => {
         const choices = newTheme.getByRole("radio");
-        await expect(choices).toHaveCount(2);
+        await expect(choices).toHaveCount(3);
         await expect(
           newTheme.getByRole("radio", {
             name: "A theme on its own",
@@ -115262,41 +115610,31 @@ async function designStartsWalk(
     const before = await publications();
     await designSection(admin, origin, "themes", "corporate", "package");
     await openPageMore(admin);
+    // DG-608 (C2): a separate copy of the system starts from New design system, the same dialog
+    // as the Design home's (DG-611), here starting at a copy of this system; its next version is
+    // the Colours page's Edit. Where is the workspace, so the copy is a private draft for review.
     await admin
-      .getByRole("menuitem", { name: "New draft", exact: true })
+      .getByRole("menuitem", { name: "New design system", exact: true })
       .click();
-    const newDraft = dialogNamed("New theme draft");
+    const newDraft = dialogNamed("New design system");
     await expect(newDraft).toBeVisible({ timeout: 15000 });
-    await newDraft
-      .getByRole("combobox", { name: "Theme", exact: true })
-      .click();
+    await newDraft.locator('[data-slot="new-system-where"]').click();
     await admin
-      .getByRole("group", { name: "Theme packages", exact: true })
-      .getByRole("option", { name: /^corporate$/i })
+      .getByRole("option", { name: "Workspace (your own area)", exact: true })
       .click();
-    await expect(admin.getByRole("listbox")).toHaveCount(0);
-    await verify(
-      `${who}: New draft of the package starts from its version, as its next version unless a separate one is chosen`,
-      async () => {
-        await expect(
-          newDraft.locator('[data-slot="new-draft-whole"]'),
-        ).toContainText("latest");
-        await expect(
-          newDraft.getByRole("radio", {
-            name: "The next version",
-            exact: true,
-          }),
-        ).toBeChecked();
-      },
-    );
-    await newDraft
-      .getByRole("radio", { name: "A separate theme package", exact: true })
-      .click();
+    await expect(
+      newDraft.getByRole("radio", {
+        name: /^Copy of another design system/,
+      }),
+    ).toBeChecked({ timeout: 15000 });
+    await expect(
+      newDraft.locator('[data-slot="new-system-copy-of"]'),
+    ).toContainText("Corporate");
     await newDraft
       .getByRole("textbox", { name: "Name", exact: true })
       .fill("Corporate");
     const startDraft = newDraft.getByRole("button", {
-      name: "Start draft",
+      name: "Create and edit",
       exact: true,
     });
     await startDraft.click();
@@ -115420,6 +115758,284 @@ async function designStartsWalk(
         rest.every((result) => result === "204"),
       `${ofDrafts.join(" ")} | ${rest.join(" ")}`,
     );
+  }
+  const fresh = admin.errors.slice(errorsBefore);
+  check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${who}: no server error (5xx)`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
+ * designImportWalk (DG-609): the New design system dialog's "Import a file" start. A file that is
+ * not a DESIGN.md, PowerPoint or PDF, and one over 5 MB, are refused in the dialog before anything
+ * is sent; a small DESIGN.md creates the system (the page of its draft opens, the toast reports the
+ * values brought in), and a DESIGN.md carries no "Check this" marks, so the page shows none.
+ * Then a PowerPoint built here from code (helpers/presentation-deck.mjs, a few KB) is imported: the
+ * page shows the "Check this" marks with their count, Submit package is blocked while any is open,
+ * and "Confirm all" clears the marks, the count and the block. A PDF is not walked (it needs the
+ * convert service). Calls its own setup; it deletes what it made.
+ */
+async function designImportWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: design system import (DG-609)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const stamp = randomUUID().slice(0, 6);
+  const label = `Walk Import ${stamp}`;
+  const made = [];
+  const dialog = admin.getByRole("dialog", {
+    name: "New design system",
+    exact: true,
+  });
+  const markdown = [
+    "# Walk import",
+    "",
+    "## Colours",
+    "",
+    "| Role | Name | Light | Dark |",
+    "| --- | --- | --- | --- |",
+    "| brand.accent | Accent | #7A3EF0 | #A98BFF |",
+    "",
+  ].join("\n");
+  const openImportDialog = async () => {
+    await starterPackages(admin, who);
+    await designSection(admin, origin, "themes", "corporate", "package");
+    await openPageMore(admin);
+    await admin
+      .getByRole("menuitem", { name: "New design system", exact: true })
+      .click();
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await dialog.locator('[data-slot="new-system-where"]').click();
+    await admin
+      .getByRole("option", { name: "Workspace (your own area)", exact: true })
+      .click();
+    await dialog.getByRole("radio", { name: /^Import a file/ }).waitFor();
+  };
+  try {
+    await openImportDialog();
+    await verify(`${who}: Start from offers Import a file`, () =>
+      expect(dialog.getByRole("radio", { name: /^Import a file/ })).toBeVisible(
+        { timeout: 15000 },
+      ),
+    );
+    await dialog.getByRole("radio", { name: /^Import a file/ }).click();
+    const file = dialog.locator('[data-slot="new-system-import-file"]');
+    const start = dialog.getByRole("button", {
+      name: "Create and edit",
+      exact: true,
+    });
+    await dialog
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(label);
+    await verify(`${who}: no file chosen, the one action waits`, () =>
+      expect(start).toBeDisabled(),
+    );
+    await file.setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("x"),
+    });
+    await verify(
+      `${who}: another kind of file is refused in the dialog`,
+      async () => {
+        await expect(
+          dialog.locator('[data-slot="new-system-import-problem"]'),
+        ).toContainText("Choose one of those");
+        await expect(start).toBeDisabled();
+      },
+    );
+    await file.setInputFiles({
+      name: "big.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.alloc(5 * 1024 * 1024 + 1),
+    });
+    await verify(
+      `${who}: a file over 5 MB is refused before it is sent`,
+      async () => {
+        await expect(
+          dialog.locator('[data-slot="new-system-import-problem"]'),
+        ).toContainText("larger than 5 MB");
+        await expect(start).toBeDisabled();
+      },
+    );
+    await file.setInputFiles({
+      name: "DESIGN.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(markdown),
+    });
+    await expect(start).toBeEnabled();
+    await shot(admin, "design-import-dialog");
+    await start.click();
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    made.push(
+      await admin.evaluate(
+        () => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1] ?? "",
+      ),
+    );
+    await verify(`${who}: the system is created and its page opens`, () =>
+      expect(admin.locator('[data-slot="package-draft"]')).toBeVisible({
+        timeout: 30000,
+      }),
+    );
+    await verify(`${who}: the toast says how many values came in, once`, () =>
+      expect(
+        admin.getByText(/Design system created\. \d+ values? brought in\./),
+      ).toHaveCount(1, { timeout: 15000 }),
+    );
+    check(
+      `${who}: a DESIGN.md carries no Check this marks`,
+      (await admin.locator('[data-slot="package-checks"]').count()) === 0,
+    );
+    await shot(admin, "design-import-created");
+
+    // A PowerPoint: every value it gives carries a Check this mark.
+    await openImportDialog();
+    await dialog.getByRole("radio", { name: /^Import a file/ }).click();
+    await dialog
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(`${label} deck`);
+    await dialog.locator('[data-slot="new-system-import-file"]').setInputFiles({
+      name: "brand.pptx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      buffer: Buffer.from(deck({ realContrail: true })),
+    });
+    await expect(start).toBeEnabled();
+    await start.click();
+    await verify(
+      `${who}: the deck's system is created and its page opens`,
+      () =>
+        expect(
+          admin
+            .getByText(/Design system created\. \d+ values? brought in\./)
+            .last(),
+        ).toBeVisible({
+          timeout: 30000,
+        }),
+    );
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    made.push(
+      await admin.evaluate(
+        () => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1] ?? "",
+      ),
+    );
+    const checks = admin.locator('[data-slot="package-checks"]');
+    await verify(`${who}: a PowerPoint's page shows the Check this marks`, () =>
+      expect(checks).toBeVisible({ timeout: 30000 }),
+    );
+    const open = Number(await checks.getAttribute("data-open-checks"));
+    check(`${who}: at least two values are marked`, open >= 2, String(open));
+    await verify(
+      `${who}: the count is named once and matches the marks`,
+      async () => {
+        await expect(checks.getByRole("status")).toHaveText(
+          `${open} values read from your file need checking.`,
+        );
+        await expect(checks.locator("[data-check]")).toHaveCount(open);
+      },
+    );
+    const submit = admin.locator('[data-slot="package-submit"]');
+    await verify(
+      `${who}: Submit package is blocked while marks are open`,
+      async () => {
+        await expect(submit).toBeDisabled();
+        await expect(
+          admin.locator("[data-blocked-action]").filter({ has: submit }),
+        ).toHaveAttribute(
+          "aria-label",
+          new RegExp(`^Confirm the ${open} values marked Check this`),
+        );
+      },
+    );
+    await shot(admin, "design-import-marks");
+
+    // The theme draft's own editor shows the marks of the values it holds, with a bare Confirm.
+    const packageId = made.filter(Boolean).at(-1);
+    const markCount = async () =>
+      (parseYaml((await headOf(admin, packageId)).yaml ?? "")?.checks ?? [])
+        .length;
+    await admin
+      .locator('[data-package-member^="theme:"]')
+      .first()
+      .locator('[data-slot="package-member-edit"]')
+      .click();
+    await designDraftReady(admin, "theme");
+    const rowMarks = admin.locator(
+      '[data-design-draft="theme"] [data-row-check]',
+    );
+    await verify(`${who}: the theme editor's rows show a Check this mark`, () =>
+      expect(rowMarks.first()).toBeVisible({ timeout: 30000 }),
+    );
+    const shownMarks = () =>
+      rowMarks.evaluateAll((all) =>
+        all.map((row) => row.getAttribute("data-row-check")),
+      );
+    const marksBefore = await shownMarks();
+    await shot(admin, "design-import-row-marks");
+    await rowMarks.first().locator('[data-slot="row-check-confirm"]').click();
+    await verify(
+      `${who}: Confirm on a row clears that row's mark and no other`,
+      async () => {
+        await expect
+          .poll(shownMarks, { timeout: 30000 })
+          .toEqual(marksBefore.slice(1));
+        await expect.poll(markCount, { timeout: 30000 }).toBe(open - 1);
+      },
+    );
+    // The contrail is a real picture here, so it is a piece of the theme with a mark on its card.
+    await admin
+      .locator('[data-design-draft="theme"]')
+      .getByRole("tab", { name: "Artwork", exact: true })
+      .click();
+    await verify(`${who}: an artwork card shows its Check this mark`, () =>
+      expect(
+        admin.locator(
+          '[data-design-draft="theme"] [data-artwork] [data-row-check^="artwork:"]',
+        ),
+      ).toHaveCount(1, { timeout: 30000 }),
+    );
+    check(
+      `${who}: the other marks stay on the package`,
+      (await markCount()) >= 1,
+      String(await markCount()),
+    );
+    await admin.goto(`${origin}/#m/doc/${packageId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await verify(`${who}: the package page counts one mark fewer`, () =>
+      expect(checks).toHaveAttribute("data-open-checks", String(open - 1), {
+        timeout: 30000,
+      }),
+    );
+    await checks
+      .getByRole("button", { name: "Confirm all", exact: true })
+      .click();
+    await verify(
+      `${who}: Confirm all clears the marks and the count`,
+      async () => {
+        await expect(checks).toHaveCount(0, { timeout: 15000 });
+        await expect(admin.getByText(/values read from your file/)).toHaveCount(
+          0,
+        );
+      },
+    );
+    await verify(`${who}: Submit package is no longer blocked by marks`, () =>
+      expect(
+        admin.locator("[data-blocked-action]").filter({ has: submit }),
+      ).toHaveCount(0),
+    );
+    await shot(admin, "design-import-confirmed");
+  } finally {
+    for (const id of made.filter(Boolean)) {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      if (current.status === 404) continue;
+      await api(admin, "DELETE", `/api/v1/documents/${id}`, undefined, {
+        "If-Match": current.etag ?? "",
+      });
+    }
   }
   const fresh = admin.errors.slice(errorsBefore);
   check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));
@@ -116482,9 +117098,10 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     await admin.reload({ waitUntil: "domcontentloaded" });
     await designDraftReady(admin, "theme");
     await designDraftForm(admin, "theme");
+    // DG-608 (C3): a draft's artwork is its own tab.
     const brand = admin
       .locator('[data-design-draft="theme"]')
-      .getByRole("tab", { name: "Brand", exact: true });
+      .getByRole("tab", { name: "Artwork", exact: true });
     if ((await brand.getAttribute("aria-selected")) !== "true")
       await brand.click();
     const section = admin.locator("[data-artwork-section]");
@@ -116840,6 +117457,368 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
  * reader the restricted state, since its editors are read-only for everyone until DG-327 and
  * DG-328.
  */
+// ---------------------------------------------------------------------------
+// DG-611: a folder's design system, through the UI, checked against the API read.
+// ---------------------------------------------------------------------------
+
+/**
+ * Step folderDesignWalk (DG-611): an administrator names a design system for a new Personal
+ * subfolder, sees the folder banner, opens a document's Properties, picks an own design and sees
+ * the header badge, switches back to follow and clears the folder setting. Then (DG-611 rest) it
+ * opens Design home's New design system and checks the Start from choices, and names a design
+ * system in the Trash for a subfolder to see Design home's trashed-choice warning. Every value is
+ * read from the API (`getFolderDesignSystem`, the design systems list), never a fixed label.
+ */
+async function folderDesignWalk(origin, { admin }) {
+  const who = "folderDesignWalk";
+  const root = await personalRootId(admin);
+  const stamp = Date.now();
+  const folder = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: root,
+    name: `Folder design ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(`${who}: the folder is made`, folder.status === 201, folder.status);
+  const folderId = folder.body.id;
+  // DG-611-d: a subfolder with no choice of its own; it inherits the folder's system.
+  const inheriting = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: folderId,
+    name: `Inheriting ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(
+    `${who}: the inheriting subfolder is made`,
+    inheriting.status === 201,
+    inheriting.status,
+  );
+  const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
+  const systems = (list.body?.systems ?? []).filter(
+    (system) => system.id !== "base" && system.publicationId,
+  );
+  check(`${who}: a published design system exists`, systems.length > 0);
+  const picked = systems.find((system) => system.official) ?? systems[0];
+  const state = async () =>
+    (await apiRaw(admin, "GET", `/api/v1/folders/${folderId}/design-system`))
+      .body;
+  const document = await apiRaw(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Design walk ${stamp}`,
+    kind: "doc",
+    yaml: "# Design walk\n",
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `${who}: the document is made`,
+    document.status === 201,
+    document.status,
+  );
+  // The saved text of the document, read through the API (autosave may lag: poll for a match).
+  const savedText = async (accept) => {
+    let text = "";
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const head = await apiRaw(
+        admin,
+        "GET",
+        `/api/v1/documents/${document.body.id}`,
+      );
+      const revision = head.body?.headRevisionId;
+      const read = revision
+        ? await apiRaw(
+            admin,
+            "GET",
+            `/api/v1/documents/${document.body.id}/revisions/${revision}`,
+          )
+        : null;
+      text = read?.body?.yaml ?? "";
+      if (accept(text)) return text;
+      await admin.waitForTimeout(500);
+    }
+    return text;
+  };
+  // The radio's exact accessible name: an official system says so after its label.
+  // A system with no first version yet adds " · Not published yet" to its label.
+  const radioName = (system) =>
+    new RegExp(
+      `^${escapeRegExp(
+        system.official ? `${system.label} · Official` : system.label,
+      )}( · Not published yet)?$`,
+    );
+  // 1. set the folder's design system through the UI. Personal is opened deterministically from
+  // the sidebar: the shortcut alone reopens whatever folder an earlier step left the explorer on.
+  await admin.goto(`${origin}/#home`);
+  await expandSidebar(admin);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+  const item = explorerItem(admin, folderId);
+  await item.waitFor({ timeout: 15_000 });
+  await item.dblclick();
+  const banner = admin.locator('[data-slot="folder-design-banner"]');
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Change design system" }).click();
+  const dialog = admin.getByRole("dialog", {
+    name: "Use this design system for the folder",
+  });
+  await dialog
+    .getByRole("radio", { name: radioName(picked), exact: true })
+    .click();
+  await dialog.locator('[data-slot="folder-design-choose-confirm"]').click();
+  // 2. the banner shows what the API read says
+  await admin
+    .locator(
+      `[data-slot="folder-design-banner"][data-design-system="${picked.id}"]`,
+    )
+    .waitFor({ timeout: 15_000 });
+  const set = await state();
+  check(
+    `${who}: the API read names the system the banner shows`,
+    set.own?.packageId === picked.id && set.nearest?.inherited === false,
+    JSON.stringify(set.nearest),
+  );
+  check(
+    `${who}: the banner carries the system's name`,
+    (await banner.innerText()).includes(picked.label),
+  );
+  // DG-611-d: the count sentence is the API's own counts, not a number written here.
+  const counted = await apiRaw(
+    admin,
+    "GET",
+    `/api/v1/folders/${folderId}/design-system?include=counts`,
+  );
+  const counts = counted.body?.counts;
+  const sentence = counts
+    ? `${counts.complete ? `${counts.follow} of ${counts.follow + counts.own}` : `At least ${counts.follow}`} assets follow it`
+    : "";
+  check(
+    `${who}: the banner's count sentence matches the counts read`,
+    !!counts &&
+      (await banner.innerText()).toLowerCase().includes(sentence.toLowerCase()),
+    `${sentence} | ${await banner.innerText()}`,
+  );
+  // DG-611-d: in list view the inheriting subfolder's row carries the design chip.
+  await chooseLayout(admin, "List view");
+  const inheritingChip = explorerItem(admin, inheriting.body.id).locator(
+    "[data-design-chip]",
+  );
+  await inheritingChip.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the list row of a subfolder that inherits shows "<name> · from parent"`,
+    (await inheritingChip.innerText()).trim() ===
+      `${picked.label} · from parent`,
+    await inheritingChip.innerText(),
+  );
+  await chooseLayout(admin, "Grid view");
+  // 3. Properties > Design: an own choice
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#m/document/${document.body.id}`);
+  await admin.getByRole("button", { name: "File", exact: true }).click();
+  await admin.getByRole("menuitem", { name: /Properties/ }).click();
+  const choice = admin.locator('[data-slot="design-choice-panel"]');
+  await choice.waitFor({ timeout: 15_000 });
+  const own = systems.find((system) => system.id !== picked.id) ?? picked;
+  if (!own.official) await choice.getByRole("searchbox").fill(own.label);
+  await choice.getByRole("radio", { name: own.label, exact: true }).click();
+  // 4. the header badge shows an own choice only
+  const badge = admin.locator('[data-slot="design-chosen-badge"]');
+  await badge.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the header badge says the choice was made`,
+    (await badge.innerText()).endsWith("· chosen"),
+  );
+  const ownText = await savedText((text) => /^design:\s*\S+/m.test(text));
+  check(
+    `${who}: the document's saved text names its own design`,
+    /^design:\s*(?!follow\b)\S+/m.test(ownText),
+    ownText.slice(0, 200),
+  );
+  // 5. back to follow: the badge goes
+  await choice.getByRole("radio", { name: "Follow the folder" }).click();
+  await badge.waitFor({ state: "detached", timeout: 15_000 });
+  const followText = await savedText((text) => !/^design:/m.test(text));
+  check(
+    `${who}: following saves the text with no design key`,
+    !/^design:/m.test(followText),
+    followText.slice(0, 200),
+  );
+  // 6. clear the folder setting through the banner's own button
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#home`);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+  await explorerItem(admin, folderId).dblclick();
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Clear design system" }).click();
+  await admin
+    .locator('[data-slot="folder-design-banner"][data-design-system]')
+    .waitFor({ state: "detached", timeout: 15_000 });
+  check(
+    `${who}: the read has no own setting again`,
+    (await state()).own === null,
+  );
+  // 7. (DG-611 rest) Design home's New design system: Start from offers Empty always, a copy
+  // when the list read has a published system other than Base, and an official system "with
+  // your changes" only once a folder is chosen and the read has an official one. Nothing is
+  // created: the dialog closes with Escape. The choices are read from the API list.
+  const listed = (await apiRaw(admin, "GET", "/api/v1/design-systems")).body
+    ?.systems;
+  const everySystem = Array.isArray(listed) ? listed : [];
+  const basable = everySystem.some(
+    (s) => s.official && s.id !== "base" && s.publicationId,
+  );
+  const copyable = everySystem.some((s) => s.id !== "base" && s.publicationId);
+  await admin.goto(`${origin}/#m/design`);
+  await admin
+    .getByRole("button", { name: "New design system" })
+    .first()
+    .click();
+  const startDialog = admin.getByRole("dialog", { name: "New design system" });
+  const fromGroup = startDialog.locator('[data-slot="new-system-from"]');
+  await fromGroup.waitFor({ timeout: 15_000 });
+  const offered = async (value) =>
+    fromGroup.locator(`[data-start-choice="${value}"]`).count();
+  // The list read lands after the dialog opens: wait for the copy choice when one is due.
+  if (copyable)
+    await fromGroup
+      .locator('[data-start-choice="copy"]')
+      .waitFor({ timeout: 15_000 });
+  check(`${who}: Start from offers Empty`, (await offered("empty")) === 1);
+  check(
+    `${who}: Start from offers a copy exactly when a published system other than Base is listed`,
+    (await offered("copy")) === (copyable ? 1 : 0),
+    `${await offered("copy")} | copyable ${copyable}`,
+  );
+  // The explorer's last folder (step 6 opened the walk folder, and it is kept per account)
+  // presets Where; choose the workspace for the no-folder checks, then the walk folder again.
+  const whereTrigger = startDialog.locator('[data-slot="new-system-where"]');
+  const presetWhere = (await whereTrigger.textContent())?.trim() ?? "";
+  check(
+    `${who}: Where starts at the explorer's last folder, the walk folder`,
+    new RegExp(`Folder design ${stamp}$`).test(presetWhere),
+    presetWhere,
+  );
+  await whereTrigger.click();
+  await admin
+    .getByRole("option", { name: "Workspace (your own area)", exact: true })
+    .click();
+  check(
+    `${who}: with no folder chosen, Start from offers no official system`,
+    (await offered("official")) === 0,
+  );
+  await whereTrigger.click();
+  await admin
+    .getByRole("option", {
+      name: new RegExp(`Folder design ${stamp}$`),
+    })
+    .click();
+  check(
+    `${who}: with a folder chosen, Start from offers an official system exactly when one is listed`,
+    (await offered("official")) === (basable ? 1 : 0),
+    `${await offered("official")} | basable ${basable}`,
+  );
+  await admin.keyboard.press("Escape");
+  await startDialog.waitFor({ state: "detached", timeout: 15_000 });
+  // 8. (DG-611 rest) a folder that names a design system now in the Trash: the Design home's
+  // health shows the trashed-choice warning with the API list's own words and a way to the
+  // Trash. A design system is started and published in the inheriting subfolder, named there,
+  // and moved to the Trash; the subfolder's setting is cleared again at the end.
+  const sub = inheriting.body.id;
+  const started = await apiRaw(admin, "POST", "/api/v1/design-drafts", {
+    newPackage: { name: `walktrash${stamp}`, label: `Walk trash ${stamp}` },
+    folderId: sub,
+  });
+  check(
+    `${who}: a design system is started in the subfolder`,
+    [200, 201].includes(started.status) && !!started.body?.documentId,
+    `${started.status} ${JSON.stringify(started.body).slice(0, 200)}`,
+  );
+  const doomed = started.body.documentId;
+  const doomedHead = await apiRaw(admin, "GET", `/api/v1/documents/${doomed}`);
+  const publishedDoomed = await apiRaw(
+    admin,
+    "POST",
+    `/api/v1/design-systems/${doomed}/publish`,
+    {
+      submittedRevisionId: doomedHead.body?.headRevisionId,
+      expectedPublicationId: null,
+      summary: "First version",
+    },
+    { "Idempotency-Key": randomUUID() },
+  );
+  check(
+    `${who}: the subfolder's design system is published in place`,
+    publishedDoomed.status === 201,
+    `${publishedDoomed.status} ${JSON.stringify(publishedDoomed.body).slice(0, 200)}`,
+  );
+  const named = await apiRaw(
+    admin,
+    "PUT",
+    `/api/v1/folders/${sub}/design-system`,
+    { packageId: doomed },
+  );
+  check(
+    `${who}: the subfolder names the new design system`,
+    [200, 204].includes(named.status),
+    named.status,
+  );
+  const doomedNow = await apiRaw(admin, "GET", `/api/v1/documents/${doomed}`);
+  const binned = await apiRaw(
+    admin,
+    "DELETE",
+    `/api/v1/documents/${doomed}`,
+    undefined,
+    { "If-Match": doomedNow.etag },
+  );
+  check(
+    `${who}: the named design system moves to the Trash`,
+    [200, 204].includes(binned.status),
+    binned.status,
+  );
+  const health = (await apiRaw(admin, "GET", "/api/v1/design-systems")).body
+    ?.health;
+  const trashedItem = Array.isArray(health)
+    ? health.find((item) => item.id === "trashed-choice")
+    : undefined;
+  check(
+    `${who}: the list read warns that a choice names a trashed design system`,
+    trashedItem?.status === "warning",
+    JSON.stringify(trashedItem),
+  );
+  await admin.goto(`${origin}/#m/design`);
+  const warning = admin.locator(
+    '[data-health-item="trashed-choice"][data-status="warning"]',
+  );
+  await warning.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: Design home shows the trashed-choice warning in the read's words`,
+    (await warning.innerText()).includes(trashedItem?.text ?? "\u0000"),
+    await warning.innerText(),
+  );
+  check(
+    `${who}: the trashed-choice warning leads to the Trash`,
+    (await warning
+      .getByRole("link", { name: "Open Trash" })
+      .getAttribute("href")) === "#m/trash",
+  );
+  const cleared = await apiRaw(
+    admin,
+    "DELETE",
+    `/api/v1/folders/${sub}/design-system`,
+  );
+  check(
+    `${who}: the subfolder's setting is cleared again`,
+    [200, 204].includes(cleared.status),
+    cleared.status,
+  );
+}
+
 async function designAreaWalk(
   origin,
   { admin, adminName, reader, owner, ownerName },
@@ -116862,9 +117841,10 @@ async function designAreaWalk(
       .waitFor({ state: "detached", timeout: 15_000 });
   };
   // DG-604: the Colours page's New theme and New draft are menu items of its open More menu.
+  // DG-619: the area has had no `main` since DG-328; its toolbar holds every page's actions.
   const createActions = async (page) =>
     (await page
-      .locator("[data-design-area] main, [data-slot=page-toolbar-actions]")
+      .locator("[data-slot=page-toolbar-actions]")
       .getByRole("button", { name: CREATE })
       .count()) +
     (await page.getByRole("menuitem", { name: CREATE }).count()) +
@@ -117699,6 +118679,90 @@ async function designAreaWalk(
       await expect(admin.locator('[data-surface="theme-editor"]')).toBeVisible({
         timeout: 15000,
       });
+    },
+  );
+  // DG-607: the Usage and export page: four cards, the DESIGN.md row's download and copy, and a
+  // Health badge that counts the warning items the read holds.
+  await verify(
+    "designAreaWalk: the Usage and export page has four cards, one DESIGN.md export row whose Download saves DESIGN.md and whose Copy fills the clipboard, and a Health badge counting the items to fix",
+    async () => {
+      const detail = await admin.evaluate(async (id) => {
+        const response = await fetch(`/api/v1/design-systems/${id}`, {
+          cache: "no-store",
+        });
+        return response.ok ? await response.json() : null;
+      }, corporatePack.documentId);
+      expect(detail?.health).toBeTruthy();
+      const view = await systemPageOf(admin, corporatePack.documentId, "usage");
+      for (const card of ["who", "health", "export", "mcp"])
+        await expect(view.locator(`[data-usage-card="${card}"]`)).toBeVisible({
+          timeout: 15000,
+        });
+      const open = detail.health.filter((item) => item.status !== "ok").length;
+      const badge = view.locator("[data-health-badge]");
+      if (open > 0) await expect(badge).toHaveText(`${open} to fix`);
+      else await expect(badge).toHaveCount(0);
+      await expect(view.locator("[data-health-item]")).toHaveCount(
+        detail.health.length,
+      );
+      // The Who uses it card equals the read: legend per version (current first), a row per
+      // kind in the read's order, and one bar segment per version that has uses.
+      expect(detail.usage?.byVersion).toBeTruthy();
+      const { byVersion, byKind, total } = detail.usage;
+      if (total === 0) {
+        await expect(view.locator("[data-usage-empty]")).toHaveCount(1);
+        await expect(view.locator("[data-usage-segment]")).toHaveCount(0);
+      } else {
+        const ordered = [
+          ...byVersion.filter((v) => v.current),
+          ...byVersion.filter((v) => !v.current),
+        ];
+        const legend = view.locator("[data-usage-legend] li");
+        await expect(legend).toHaveCount(ordered.length);
+        const legendText = (await legend.allInnerTexts()).map((t) =>
+          t.replace(/\s+/g, " ").trim(),
+        );
+        expect(legendText).toEqual(
+          ordered.map((v) => `${v.version} · ${v.count}`),
+        );
+        await expect(view.locator("[data-usage-segment]")).toHaveCount(
+          byVersion.filter((v) => v.count > 0).length,
+        );
+      }
+      const kindRows = view.locator("[data-usage-kind]");
+      await expect(kindRows).toHaveCount(byKind.length);
+      const shownKinds = await kindRows.evaluateAll((rows) =>
+        rows.map((row) => [
+          row.getAttribute("data-usage-kind"),
+          Number(row.querySelector(".tabular-nums")?.textContent),
+        ]),
+      );
+      expect(shownKinds).toEqual(byKind.map((k) => [k.kind, k.count]));
+      await expect(view.locator("[data-export-row]")).toHaveCount(1);
+      await expect(view.locator("[data-mcp-lines]")).toContainText(
+        `design read documentId=${corporatePack.documentId} part=design-md`,
+      );
+      await admin
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+      const [saved] = await Promise.all([
+        admin.waitForEvent("download", { timeout: 30000 }),
+        view.locator('[data-export-download="design-md"]').click(),
+      ]);
+      expect(saved.suggestedFilename()).toBe("DESIGN.md");
+      const path = await saved.path();
+      const text = path ? await readFile(path, "utf8") : "";
+      // The file opens with the system's title heading: its label (Markdown escapes removed).
+      const [title] = text.split("\n");
+      expect(title.startsWith("# ")).toBe(true);
+      expect(title.replace(/\\(.)/g, "$1")).toContain(detail.label);
+      await view.locator('[data-export-copy="design-md"]').click();
+      await expect
+        .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {
+          timeout: 30000,
+        })
+        .toBe(text);
+      await shot(admin, "design-system-usage");
     },
   );
   await verify(

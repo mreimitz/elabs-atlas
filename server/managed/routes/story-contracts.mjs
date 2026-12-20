@@ -26,7 +26,8 @@ import { MAX_DESIGN_SAMPLES } from "../repositories/design-samples.mjs";
  * `GET /api/v1/proposals/{p}/design-preview` (DG-552, the proposed designs as they would look),
  * `GET /api/v1/stories/{d}/template`, `GET /api/v1/stories/{d}/template-migrations/{p}`,
  * `GET /api/v1/design-drafts/{d}/package` (DG-547, the theme package a design draft belongs to),
- * `GET /api/v1/design-drafts/{d}/preview` (DG-552, what a design draft looks like);
+ * `GET /api/v1/design-drafts/{d}/preview` (DG-552, what a design draft looks like),
+ * `GET /api/v1/design-drafts/{d}/impact` (DG-608, how many followers publishing it moves);
  * the write `POST /api/v1/proposals/{p}/template-review-stories` (Origin, CSRF, no If-Match, body
  * `{ documentIds }` with 1 to 5 distinct UUIDs, else 400; 201). `templateError` maps a refused
  * content check (`invalid-content`) to 422 `validation-failed`, a non-author's choice to 403
@@ -235,6 +236,12 @@ export const storyContractRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/design-drafts/{documentId}/preview",
     handler: templateRead("draftPreview"),
+  },
+  {
+    name: "design-draft-impact",
+    method: "GET",
+    path: "/api/v1/design-drafts/{documentId}/impact",
+    handler: templateRead("draftImpact"),
   },
   {
     name: "design-draft-samples",

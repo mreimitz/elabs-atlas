@@ -1,4 +1,4 @@
-import { StoreError } from "./store-errors.mjs";
+import { isRefusal, StoreError } from "./store-errors.mjs";
 import {
   normalizeTag,
   SEARCH_TAG_TERMS,
@@ -50,10 +50,12 @@ import { MAX_DESIGN_PUBLICATIONS } from "./design-resolution.mjs";
 import { followerReader } from "./design-impact.mjs";
 import {
   BASE_SYSTEM,
-  loadDesignSystems,
+  loadDesignHome,
+  loadDesignSystemNames,
   systemDetail,
   systemSummary,
 } from "./design-systems.mjs";
+import { designMdOf } from "./design-md.mjs";
 import { withPackageMembers } from "./package-plan.mjs";
 import {
   documentSharing,
@@ -108,6 +110,7 @@ import {
 import { CursorError } from "./cursors.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { earlierProposalIds } from "./whiteboard-combine-services.mjs";
+import { documentDesigns, folderDesigns } from "./listing-designs.mjs";
 import {
   commentQueryWords,
   createCommentSearch,
@@ -2036,6 +2039,8 @@ export function createManagedReadServices(config) {
           });
           // DG-319: the area's folders carry their tags.
           await attachTags(tx, "folder", page.items ?? []);
+          // DG-611-c: and their nearest design system.
+          await withListingDesigns(tx, actor, now, ledger, "folder", page);
           const rootDto = sharedFolder(
             folderDto(row, facts, actor, now),
             facts,
@@ -2119,38 +2124,48 @@ export function createManagedReadServices(config) {
      * DG-603: the design systems `actor` may read (`DesignSystemList`): every theme package whose
      * current publication they may read, and the built-in `base`. Usage counts only content the
      * actor may read.
+     *
+     * DG-619: `view: "names"` answers only their names (`DesignSystemNames`), for a list that
+     * shows nothing else (the sidebar): no content read, no usage count, no theme resolution.
      */
     designSystems(input) {
-      return execute(input, ["actor"], async (tx, actor, now) => ({
-        systems: (await designSystemsOf(tx, actor, now, null)).map(
-          ({ system, effective, usage }) =>
+      return execute(input, ["actor", "view"], async (tx, actor, now) => {
+        if (input.view !== undefined && input.view !== "names")
+          throw new ManagedReadError("invalid-input");
+        if (input.view === "names")
+          return { systems: await designSystemNamesOf(tx, actor, now) };
+        const home = await designHomeOf(tx, actor, now, null);
+        return {
+          systems: home.systems.map(({ system, effective, usage }) =>
             systemSummary(system, effective, usage),
-        ),
-      }));
+          ),
+          // DG-611-c (milestone 5): the workspace health of the Design home.
+          ...(home.health ? { health: home.health } : {}),
+        };
+      });
     },
     /**
      * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID
      * or `base`. A package the actor may not read answers `not-found`, as an unknown one does.
      */
     designSystem(input) {
+      return execute(input, ["actor", "system"], (tx, actor, now) =>
+        designSystemDetail(tx, actor, now, input.system),
+      );
+    },
+    /**
+     * DG-607: one design system as DESIGN.md (`design-md.mjs`), `{ name, version, text }`: the
+     * same read as `designSystem` (same permissions: an unknown or unreadable package is
+     * `not-found`, never forbidden; `base` allowed), written from that body alone.
+     */
+    designSystemExport(input) {
       return execute(input, ["actor", "system"], async (tx, actor, now) => {
-        const only =
-          input.system === BASE_SYSTEM
-            ? BASE_SYSTEM
-            : requireUuid(input.system);
-        const [found] = await designSystemsOf(tx, actor, now, only);
-        if (!found) throw new ManagedReadError("not-found");
-        // DG-605: the artwork's usage, authors and colours, measured on this one-system read.
-        // DG-606: the members' stored manifests draw the Slides and Documents parts.
-        return systemDetail(
-          found.system,
-          found.effective,
-          found.usage,
-          found.pieces,
-          found.manifests,
-          // DG-623: the uses of each story design's layouts and each document design.
-          found.designUses,
-        );
+        const detail = await designSystemDetail(tx, actor, now, input.system);
+        return {
+          name: detail.name,
+          version: detail.version ?? null,
+          text: designMdOf(detail),
+        };
       });
     },
     /**
@@ -2175,69 +2190,80 @@ export function createManagedReadServices(config) {
           await areaTree(tx);
           const ledger = scanLedger(tx);
           // DG-260: a colleague's shared project folder shows its profile.
-          return withFolderProfiles(
+          // DG-611-c: and its nearest design system.
+          return withListingDesigns(
             tx,
             actor,
-            await policyScan(tx, {
-              ledger,
-              limit,
-              position,
-              fetch: (reads, after, n) =>
-                reads.folders.listGrantedCandidates({
-                  tenantId: settings.tenantId,
-                  subjectId: requireUuid(actor.id),
-                  objectId: requireUuid(actor.objectId),
-                  groupIds: Array.isArray(actor.groupIds) ? actor.groupIds : [],
-                  after,
-                  limit: n,
-                }),
-              load: (c) => folderFacts(tx, actor, now, ledger, c.id),
-              decide: (f, r) => policyDecision(f, actor, now, "folder.read", r),
-              toItem: async (c, f) => {
-                const dto = folderDto(f.folders[c.id], f, actor, now);
-                // Only top-most readable folders; a readable parent lists it.
-                if (dto.parentId !== null) return undefined;
-                if (f.folders[c.id].personalOwnerId === actor.id)
-                  return undefined;
-                // The Public and Catalog roots are read through GET
-                // /api/v1/public and GET /api/v1/catalog-area (DG-299).
-                if (curatedRootSlot(f.folders[c.id].slot)) return undefined;
-                const reads = tx.readModels.withMetadataBudget({
-                  maxBytes: ledger.remaining.metadataBytes,
-                });
-                const area = await reads.folders.personalArea({
-                  tenantId: settings.tenantId,
-                  id: c.id,
-                  maxDepth: settings.limits.maxFolderDepth - 1,
-                });
-                if (area === actor.id) {
+            now,
+            ledger,
+            "folder",
+            await withFolderProfiles(
+              tx,
+              actor,
+              await policyScan(tx, {
+                ledger,
+                limit,
+                position,
+                fetch: (reads, after, n) =>
+                  reads.folders.listGrantedCandidates({
+                    tenantId: settings.tenantId,
+                    subjectId: requireUuid(actor.id),
+                    objectId: requireUuid(actor.objectId),
+                    groupIds: Array.isArray(actor.groupIds)
+                      ? actor.groupIds
+                      : [],
+                    after,
+                    limit: n,
+                  }),
+                load: (c) => folderFacts(tx, actor, now, ledger, c.id),
+                decide: (f, r) =>
+                  policyDecision(f, actor, now, "folder.read", r),
+                toItem: async (c, f) => {
+                  const dto = folderDto(f.folders[c.id], f, actor, now);
+                  // Only top-most readable folders; a readable parent lists it.
+                  if (dto.parentId !== null) return undefined;
+                  if (f.folders[c.id].personalOwnerId === actor.id)
+                    return undefined;
+                  // The Public and Catalog roots are read through GET
+                  // /api/v1/public and GET /api/v1/catalog-area (DG-299).
+                  if (curatedRootSlot(f.folders[c.id].slot)) return undefined;
+                  const reads = tx.readModels.withMetadataBudget({
+                    maxBytes: ledger.remaining.metadataBytes,
+                  });
+                  const area = await reads.folders.personalArea({
+                    tenantId: settings.tenantId,
+                    id: c.id,
+                    maxDepth: settings.limits.maxFolderDepth - 1,
+                  });
+                  if (area === actor.id) {
+                    ledger.charge({
+                      metadataBytes: reads.metadataConsumption().total,
+                    });
+                    return undefined;
+                  }
+                  // A colleague's Personal folder carries the area owner's
+                  // display name as its label. It is added only here, to a
+                  // folder this page has just authorized for `folder.read`;
+                  // team folders (no area owner) carry none.
+                  const owner =
+                    area === null
+                      ? null
+                      : await reads.subjects.get({
+                          tenantId: settings.tenantId,
+                          id: area,
+                        });
                   ledger.charge({
                     metadataBytes: reads.metadataConsumption().total,
                   });
-                  return undefined;
-                }
-                // A colleague's Personal folder carries the area owner's
-                // display name as its label. It is added only here, to a
-                // folder this page has just authorized for `folder.read`;
-                // team folders (no area owner) carry none.
-                const owner =
-                  area === null
-                    ? null
-                    : await reads.subjects.get({
-                        tenantId: settings.tenantId,
-                        id: area,
+                  return owner === null
+                    ? dto
+                    : project.validateManagedModel("Folder", {
+                        ...dto,
+                        ownerDisplay: owner.displayName,
                       });
-                ledger.charge({
-                  metadataBytes: reads.metadataConsumption().total,
-                });
-                return owner === null
-                  ? dto
-                  : project.validateManagedModel("Folder", {
-                      ...dto,
-                      ownerDisplay: owner.displayName,
-                    });
-              },
-            }),
+                },
+              }),
+            ),
           );
         },
         withinRead,
@@ -2584,14 +2610,19 @@ export function createManagedReadServices(config) {
           if (namespace === "folders") {
             await withFolderProfiles(tx, actor, page);
             await nameListing(tx, page.items ?? []);
+            // DG-611-c: each folder's nearest design system (one read a page).
+            await withListingDesigns(tx, actor, now, ledger, "folder", page);
             return page;
           }
           // DG-319: documents and Public library items carry their tags.
           if (namespace === "documents" || collection === "library")
             await attachTags(tx, "document", page.items ?? []);
           // DG-508: batched people reads (DG-510) name the page's sharing summaries.
-          if (namespace === "documents")
+          if (namespace === "documents") {
             await nameListing(tx, page.items ?? []);
+            // DG-611-c: each document's design system (batched for the page).
+            await withListingDesigns(tx, actor, now, ledger, "document", page);
+          }
           if (namespace === "publications" && collection !== "library")
             await attachPackages(tx, page.items ?? []);
           return page;
@@ -3844,6 +3875,26 @@ export function createManagedReadServices(config) {
     }))();
   }
   /**
+   * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID or
+   * `base`. Shared by `designSystem` and its DESIGN.md export (DG-607).
+   */
+  async function designSystemDetail(tx, actor, now, system) {
+    const only = system === BASE_SYSTEM ? BASE_SYSTEM : requireUuid(system);
+    const [found] = await designSystemsOf(tx, actor, now, only);
+    if (!found) throw new ManagedReadError("not-found");
+    // DG-605: the artwork's usage, authors and colours, measured on this one-system read.
+    // DG-606: the members' stored manifests draw the Slides and Documents parts.
+    return systemDetail(
+      found.system,
+      found.effective,
+      found.usage,
+      found.pieces,
+      found.manifests,
+      // DG-623: the uses of each story design's layouts and each document design.
+      found.designUses,
+    );
+  }
+  /**
    * DG-625: the overview's designs, read in the area read's own transaction
    * and budget: for each listed section with a design kind
    * (`SECTION_DESIGN_KIND`), the current publications of its documents of
@@ -3936,16 +3987,16 @@ export function createManagedReadServices(config) {
    * by `followerReader`.
    */
   async function designSystemsOf(tx, actor, now, only) {
+    return (await designHomeOf(tx, actor, now, only)).systems;
+  }
+  /**
+   * DG-611-c (milestone 5): `designSystemsOf` with the Design home's health (`loadDesignHome`).
+   * A folder counts there only when the actor may read it (`folder.read`), an asset only when
+   * `followerReader` admits it, the rule of `usage.total`.
+   */
+  async function designHomeOf(tx, actor, now, only) {
     const ledger = scanLedger(tx);
-    const placed = new Map();
-    const mayRead = async (publicationId) => {
-      if (!placed.has(publicationId))
-        placed.set(
-          publicationId,
-          await publicationFactsFor(tx, actor, now, ledger, publicationId),
-        );
-      return placed.get(publicationId) !== null;
-    };
+    const { placed, mayRead } = systemReader(tx, actor, now, ledger);
     const authorized = async (action, resource) => {
       const facts = await factsFor(
         tx,
@@ -3960,13 +4011,23 @@ export function createManagedReadServices(config) {
       requireAllowed(policyDecision(facts, actor, now, action, resource));
     };
     const defaults = await readableDefaults(tx, actor, now, ledger);
-    return loadDesignSystems(tx, {
+    const readsFolder = async (folderId) => {
+      try {
+        await authorized("folder.read", { kind: "folder", id: folderId });
+        return true;
+      } catch (error) {
+        if (isRefusal(error)) return false;
+        throw error;
+      }
+    };
+    return loadDesignHome(tx, {
       tenantId: settings.tenantId,
       only,
       mayRead,
       defaultThemeId: defaults.theme,
       readsContent: followerReader(authorized),
       prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
+      readsFolder,
       place: async (entry) =>
         systemPlace(actor, now, entry, placed.get(entry.publicationId)),
     });
@@ -3996,23 +4057,73 @@ export function createManagedReadServices(config) {
         budget: prefetchBudget(ledger.remaining),
       });
   }
+  /**
+   * DG-619: the names of the design systems `actor` may read (`loadDesignSystemNames`), each
+   * package decided as `designSystemsOf` decides it, and nothing else read.
+   */
+  async function designSystemNamesOf(tx, actor, now) {
+    const ledger = scanLedger(tx);
+    const { placed, mayRead } = systemReader(tx, actor, now, ledger);
+    const defaults = await readableDefaults(tx, actor, now, ledger);
+    return loadDesignSystemNames(tx, {
+      mayRead,
+      defaultThemeId: defaults.theme,
+      prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
+      place: async (entry) =>
+        systemPlace(actor, now, entry, placed.get(entry.publicationId)),
+    });
+  }
+  /** `mayRead(publicationId)` by `publication.read`, its facts kept in `placed` for `systemPlace`. */
+  function systemReader(tx, actor, now, ledger) {
+    const placed = new Map();
+    const mayRead = async (publicationId) => {
+      if (!placed.has(publicationId))
+        placed.set(
+          publicationId,
+          await publicationFactsFor(tx, actor, now, ledger, publicationId),
+        );
+      return placed.get(publicationId) !== null;
+    };
+    return { placed, mayRead };
+  }
   /** DG-603: where a package lives, its design owners and its last publication. */
   function systemPlace(actor, now, entry, facts) {
     const publication = facts?.publications?.[entry.publicationId];
     const folderId = facts?.documents?.[entry.documentId]?.folderId ?? null;
+    // DG-603 reviewer carry-over 2: the path names only the folders the reader may read, from
+    // the package's folder up to the first one they may not (as `visibleFolderPath`); whether
+    // the package is official still looks at the whole chain.
     const path = [];
     let area = "folder";
+    let readable = true;
+    let depth = 0;
     for (
       let folder = folderId ? facts.folders?.[folderId] : undefined;
-      folder && path.length < 32;
+      folder && depth < 32;
       folder = folder.parentId ? facts.folders?.[folder.parentId] : undefined
     ) {
-      path.unshift(folder.name);
+      depth += 1;
+      readable =
+        readable &&
+        policyDecision(facts, actor, now, "folder.read", {
+          kind: "folder",
+          id: folder.id,
+        }).allowed;
+      if (readable) path.unshift(folder.name);
       if (folder.slot === "design-root") {
         area = "design";
         break;
       }
     }
+    const shownFolderId =
+      folderId &&
+      facts.folders?.[folderId] &&
+      policyDecision(facts, actor, now, "folder.read", {
+        kind: "folder",
+        id: folderId,
+      }).allowed
+        ? folderId
+        : null;
     let owners = [];
     if (folderId) {
       const v = designAreaViewer({ actor, facts, now, sectionIds: [folderId] });
@@ -4024,7 +4135,7 @@ export function createManagedReadServices(config) {
     }
     return {
       official: area === "design",
-      lives: { area, folderId, path },
+      lives: { area, folderId: shownFolderId, path },
       owners,
       lastPublished:
         publication?.approver && publication.createdAt
@@ -4059,6 +4170,56 @@ export function createManagedReadServices(config) {
     }
   }
   /** Whether `actor` may read publication `id`, charged to `ledger`; other failures propagate. */
+  /**
+   * DG-611-c: sets `design` on a listed page's folders (`kind` "folder") or documents
+   * ("document"), every decision charged to `ledger` (listing-designs.mjs). A folder names its
+   * nearest system's package only to a reader of that package document (FolderDesignSystem's
+   * rule); a document names its resolved system only to a reader of its current publication.
+   */
+  async function withListingDesigns(tx, actor, now, ledger, kind, page) {
+    const items = page?.items ?? [];
+    if (!items.length) return page;
+    if (kind === "folder")
+      await folderDesigns(tx, items, {
+        readsPackage: (id) => readsDesignPackage(tx, actor, now, ledger, id),
+      });
+    else {
+      const mayRead = (publicationId) =>
+        readsPublication(tx, actor, now, ledger, publicationId);
+      await documentDesigns(tx, items, {
+        readable: async ({ publicationId }) => mayRead(publicationId),
+        mayRead,
+        tenantId: settings.tenantId,
+      });
+    }
+    return page;
+  }
+  /** DG-611-c: whether `actor` may read live design-package document `id`. */
+  async function readsDesignPackage(tx, actor, now, ledger, id) {
+    const resource = { kind: "document", id };
+    try {
+      const facts = await factsFor(
+        tx,
+        actor,
+        now,
+        "document.read",
+        resource,
+        {},
+        ledger.remaining,
+      );
+      ledger.charge(facts.readConsumption);
+      const document = facts.documents?.[id];
+      if (document?.kind !== "design-package" || document.deletedAt != null)
+        return false;
+      requireAllowed(
+        policyDecision(facts, actor, now, "document.read", resource),
+      );
+      return true;
+    } catch (e) {
+      if (e.code !== "not-found" && e.code !== "forbidden") throw e;
+      return false;
+    }
+  }
   async function readsPublication(tx, actor, now, ledger, id) {
     const resource = { kind: "publication", id };
     try {

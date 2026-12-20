@@ -300,6 +300,11 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // splice it builds on (SHARED_SPEC_RUNTIME; both import the runtime dependency yaml).
   "src/spec/artwork-splice.mjs",
   "src/spec/design-splice.mjs",
+  // DG-608: the theme editor's role edit and colour field, which the hosted MCP design facade's
+  // draft colours (server/managed/mcp/design-role-colours.mjs) share with the editor; theme-edit
+  // imports the design splice, theme-colour nothing.
+  "src/design/theme-edit.mjs",
+  "src/design/theme-colour.mjs",
   // DG-551: the picture formats, kinds and limits a theme holds, which the server, the theme
   // schema, the backup and the Artwork splice read (SHARED_SPEC_RUNTIME; imports nothing).
   "src/spec/theme-artwork-rules.mjs",
@@ -1281,6 +1286,10 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // picture rules below only.
   "src/spec/artwork-splice.mjs",
   "src/spec/design-splice.mjs",
+  // DG-608: the theme editor's role edit (imports the design splice) and colour field (imports
+  // nothing) the hosted MCP design facade's draft colours share with the editor.
+  "src/design/theme-edit.mjs",
+  "src/design/theme-colour.mjs",
   // DG-551: the picture formats, kinds and limits a theme holds (imports nothing).
   "src/spec/theme-artwork-rules.mjs",
   // DG-549: the font rules (imports nothing) and the typeface splice the hosted MCP design facade

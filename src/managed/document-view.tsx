@@ -1855,6 +1855,7 @@ export function ManagedDocumentPage({
                     title: document.title,
                     folderId: document.folderId,
                     etag,
+                    kind: document.kind,
                   }
                 : null
             }

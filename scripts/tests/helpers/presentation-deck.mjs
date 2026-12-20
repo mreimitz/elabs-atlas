@@ -4,7 +4,7 @@
  * one master, a dark title-and-content layout (contrail, logo) and a quote layout (grouped frame,
  * quote glyphs, a gradient and a shadow). Used by the importer's unit tests and its DB suite.
  */
-import { crc32, deflateRawSync } from "node:zlib";
+import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 
 // ---------------------------------------------------------------------------------------------
 // A ZIP writer for the tests: `entries` [{ name, data, method?, flags?, size?, crc?, compressed? }]
@@ -121,7 +121,38 @@ const DARK_MAP = MAP.replace(
 export const SVG_LOGO =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 500"><rect width="900" height="500" fill="currentColor"/></svg>';
 
-export function deckEntries({ swap = false, extra = [] } = {}) {
+/** A 1 x 1 PNG the artwork store accepts (the deck's own PNGs are only their first bytes). */
+export function realPng() {
+  const chunk = (type, body) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, "ascii");
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), body])), 0);
+    return Buffer.concat([head, body, tail]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(1, 0);
+  ihdr.writeUInt32BE(1, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.from([0, 0x33, 0x66, 0x99, 0xff]))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/**
+ * `realContrail` makes the contrail (the master's first picture, read as artwork) a real PNG, so
+ * an import can store it; the default keeps the first-bytes stand-in the unit tests count on.
+ */
+export function deckEntries({
+  swap = false,
+  extra = [],
+  realContrail = false,
+} = {}) {
   const c = slotColours(swap);
   const slot = (name) =>
     name === "dk1" || name === "lt1"
@@ -209,7 +240,9 @@ export function deckEntries({ swap = false, extra = [] } = {}) {
     { name: "ppt/theme/theme1.xml", data: theme },
     {
       name: "ppt/media/image1.png",
-      data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]),
+      data: realContrail
+        ? realPng()
+        : Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]),
       method: 0,
     },
     {

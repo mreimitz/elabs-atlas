@@ -17,15 +17,20 @@ import {
 } from "../managed/navigation-freshness";
 import { tabChangeStream } from "../managed/tab-change-stream";
 import { useManagedSession } from "../managed/session";
-import type { DesignSystemSummary } from "../managed/guards";
+import type { DesignSystemName } from "../managed/guards";
 
-/** Listing only: the tree needs no colours, health or usage, just each system's name. */
+/**
+ * Listing only: the tree needs no colours, health or usage, just each system's name. DG-619: so
+ * it reads the names-only list, which counts no usage; the full list counts every system's usage
+ * over all readable content, and the sidebar read it whenever its Design branch was open, on
+ * every page and again on each re-read.
+ */
 export async function loadDesignNavigation(
-  client: Pick<ManagedClient, "getDesignSystems">,
+  client: Pick<ManagedClient, "getDesignSystemNames">,
   signal?: AbortSignal,
-): Promise<DesignSystemSummary[]> {
+): Promise<DesignSystemName[]> {
   try {
-    return (await client.getDesignSystems(signal)).systems;
+    return (await client.getDesignSystemNames(signal)).systems;
   } catch (error) {
     if (isManagedApiError(error) && error.status === 404) return [];
     throw error;
@@ -40,7 +45,7 @@ export function DesignNavigation({ open }: { open: boolean }) {
   const subject = useManagedSession()?.subject.id;
   const [loaded, setLoaded] = useState<{
     subject: string | undefined;
-    systems: DesignSystemSummary[];
+    systems: DesignSystemName[];
   } | null>(null);
   const systems =
     loaded?.subject === subject ? (loaded?.systems ?? null) : null;

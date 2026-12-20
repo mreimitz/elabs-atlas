@@ -238,6 +238,8 @@ test("every write tool and facade write verb takes an optional idempotencyKey, a
     "design area idempotent",
     "design bundle-export no-key",
     "design bundle-import idempotent",
+    "design folder-clear idempotent",
+    "design folder-set idempotent",
     "design samples idempotent",
     "design upload-links no-key",
     "inbox mark-all-read idempotent",
@@ -587,6 +589,12 @@ test("DG-504: the service-keyed tools are marked, and serviceRetryFor picks them
   }
   assert.equal(serviceRetryFor(story, { verb: "write" }), false);
   assert.equal(genericRetryFor(story, { verb: "write" }), true);
+  // DG-611: design's publish keeps its key in the publish route's service.
+  const design = byName.get("design");
+  assert.deepEqual([...design.serviceVerbs], ["publish"]);
+  assert.equal(serviceRetryFor(design, { verb: "publish" }), true);
+  assert.equal(genericRetryFor(design, { verb: "publish" }), false);
+  assert.equal(serviceRetryFor(design, { verb: "write" }), false);
   // Only a plain write verb may pass its key to its service.
   assert.deepEqual(facadeProblems(story), []);
   const marked = {

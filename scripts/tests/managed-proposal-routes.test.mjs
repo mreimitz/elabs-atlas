@@ -172,8 +172,23 @@ function fakeServices(state) {
 }
 
 function adapter(state) {
+  const services = fakeServices(state);
   return proposalAdapter({
-    ...fakeServices(state),
+    ...services,
+    // DG-611: the folder design-system publish, only where a test asks for it.
+    ...(state.folderPublish
+      ? {
+          reviewServices: {
+            ...services.reviewServices,
+            publishFolderSystem: async (input) => {
+              state.events.push("publishFolderSystem");
+              state.calls.push({ name: "publishFolderSystem", ...input });
+              if (state.fail) throw state.fail;
+              return { value: { id: "publication" }, etag: NEXT_ETAG };
+            },
+          },
+        }
+      : {}),
     ...(state.reconcile
       ? {
           reconcileServices: {
@@ -329,6 +344,12 @@ test("proposal fragment compiles with every route fragment and is mounted", () =
       `${p}/whiteboard-combine`,
       "POST",
       "proposals-whiteboard-combine",
+      PROPOSAL_BODY_BYTES,
+    ],
+    [
+      `/api/v1/design-systems/${id}/publish`,
+      "POST",
+      "design-systems-publish",
       PROPOSAL_BODY_BYTES,
     ],
     [
@@ -1212,6 +1233,104 @@ test("reconcile: If-Match required, body passed through, no ETag, errors mapped,
     state.fail = new StoreError(code);
     assertError(
       await post(port, path, body, { "If-Match": ETAG }),
+      status,
+      publicCode,
+    );
+  }
+  state.fail = null;
+});
+
+test("DG-611 folder design-system publish: retry key required, no If-Match, strict body, the package is target and submitted, 201 with the ETag", async (t) => {
+  const path = `/api/v1/design-systems/${id}/publish`;
+  const body = {
+    submittedRevisionId: ids[0],
+    expectedPublicationId: ids[1],
+    summary: "Next version",
+  };
+  const without = await running(t, { state: newState() });
+  assertError(
+    await post(without.port, path, body, { "Idempotency-Key": KEY }),
+    503,
+    "service-unavailable",
+  );
+
+  const state = { ...newState(), folderPublish: true };
+  const { port } = await running(t, { state });
+  // The retry key is required and canonical; If-Match is refused; the path names a UUID.
+  assertError(await post(port, path, body), 400, "invalid-request");
+  assertError(
+    await post(port, path, body, { "Idempotency-Key": "not-a-key" }),
+    400,
+    "invalid-request",
+  );
+  assertError(
+    await post(port, path, body, { "Idempotency-Key": KEY, "If-Match": ETAG }),
+    400,
+    "invalid-request",
+  );
+  assertError(
+    await post(port, "/api/v1/design-systems/base/publish", body, {
+      "Idempotency-Key": KEY,
+    }),
+    400,
+    "invalid-request",
+  );
+  // Strict body: no other target, no unknown field, nothing missing.
+  for (const wrong of [
+    { ...body, targetDocumentId: ids[2] },
+    { ...body, targetFolderId: ids[2] },
+    { ...body, extra: true },
+    { submittedRevisionId: ids[0], expectedPublicationId: null },
+  ])
+    assertError(
+      await post(port, path, wrong, { "Idempotency-Key": KEY }),
+      400,
+      "invalid-request",
+    );
+  assertError(
+    await post(port, path, body, {
+      "Idempotency-Key": KEY,
+      "X-CSRF-Token": OTHER_CSRF,
+    }),
+    403,
+    "csrf-invalid",
+  );
+  assert.equal(state.events.includes("publishFolderSystem"), false);
+  state.calls.length = 0;
+
+  const ok = await post(port, path, body, { "Idempotency-Key": KEY });
+  assert.equal(ok.status, 201, ok.body);
+  assert.equal(ok.headers.etag, NEXT_ETAG);
+  assert.equal(ok.headers["cache-control"], "no-store");
+  assert.deepEqual(ok.json, { id: "publication" });
+  const [call] = state.calls;
+  assert.equal(call.name, "publishFolderSystem");
+  assert.deepEqual(call.input, {
+    ...body,
+    targetDocumentId: id,
+    submittedDocumentId: id,
+  });
+  assert.equal(call.idempotencyKey, KEY);
+  assert.equal(call.actor.id, actor.id);
+  assert.match(call.requestId, UUID);
+  assert.deepEqual(Object.keys(call).sort(), [
+    "actor",
+    "idempotencyKey",
+    "input",
+    "name",
+    "requestId",
+  ]);
+
+  for (const [code, status, publicCode] of [
+    ["invalid-input", 400, "invalid-request"],
+    ["conflict", 409, "conflict"],
+    ["stale-base", 409, "conflict"],
+    ["not-found", 404, "not-found"],
+    ["transaction-retry-required", 503, "service-unavailable"],
+  ]) {
+    state.fail = new StoreError(code);
+    assertError(
+      await post(port, path, body, { "Idempotency-Key": KEY }),
       status,
       publicCode,
     );

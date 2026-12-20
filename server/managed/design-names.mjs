@@ -2,6 +2,23 @@ import { parse } from "yaml";
 
 /** A theme, story design or document design name (schema/theme.v1.json and its siblings). */
 export const DESIGN_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+
+/**
+ * DG-611: the front-matter word that follows the nearest folder's design system
+ * (`theme: follow`, `template: follow`, `design: follow`; src/spec/theme-resolution.mjs `FOLLOW`).
+ * No design or theme package may take it as its name, or such a choice could not be told apart.
+ */
+export const FOLLOW_KEYWORD = "follow";
+
+/**
+ * DG-611: the sentence that refuses `name` for a design or package (`noun`, as "theme" or "theme
+ * package"), or null when the name is not the follow keyword.
+ */
+export function followNameRefusal(name, noun) {
+  return name === FOLLOW_KEYWORD
+    ? `follow is a reserved word: front matter writes follow to use the folder's design system, so a ${noun} needs another name.`
+    : null;
+}
 const MANIFEST_NAME_KEY = Object.freeze({
   theme: "theme",
   "document-design": "design",

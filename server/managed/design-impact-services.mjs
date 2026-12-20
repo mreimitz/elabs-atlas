@@ -17,6 +17,7 @@ import {
   sampleSet,
 } from "./design-samples.mjs";
 import {
+  followerCounts,
   followerReader,
   impactReport,
   packageImpactReport,
@@ -444,6 +445,82 @@ export function createDesignImpactServices({ c, compatibility }) {
             ? ((await packageOf(tx, source))?.packageDocumentId ?? null)
             : null);
         return { documentId, packageId, bump };
+      });
+    },
+    /**
+     * DG-608 (C7): what publishing the saved draft `documentId` would do to the followers of its
+     * design (or of its package, for a draft in a package draft), counted the way the report of
+     * proposing it counts them (`designImpact`, `followerCounts`) and over the same documents.
+     * Only counts: no sample, title or look. Whoever may not write the draft gets the refusal a
+     * save gets (`openDraft`), before anything is counted. A design or package nobody published
+     * yet has no followers: `published` false and every count 0. A saved text that is no valid
+     * design counts nothing either: `valid` false.
+     */
+    draftImpact({ actor, documentId }) {
+      return read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const { draft, found, ownerId, published } = await openDraft(
+          tx,
+          actor,
+          state,
+          documentId,
+        );
+        const none = (valid) => ({
+          documentId,
+          published,
+          valid,
+          ...followerCounts({}),
+        });
+        if (!published) return none(true);
+        const counting = {
+          readable: publicationReader(c, tx, actor, state),
+          tenantId: c.settings.tenantId,
+          // Counts never depend on who may read a sample, so none is drawn.
+          mayRead: async () => false,
+          // The proposal's report reaches these first, however many are newer: so does this one.
+          chosen: await sampleIds(tx, ownerId),
+        };
+        let report;
+        if (found) {
+          const plan = await planOf(tx, actor, state, found, draft);
+          const changed = plan.members.filter((m) => m.change === "changed");
+          if (!plan.manifest || changed.some((m) => !m.manifest))
+            return none(false);
+          report = await packageImpactReport(tx, {
+            documentId: found.sourceId,
+            manifest: plan.manifest,
+            current: plan.current?.manifest ?? null,
+            proposed: changed.map((m) => ({
+              kind: m.kind,
+              documentId: m.memberDocumentId,
+              manifest: m.manifest,
+            })),
+            check: plan.check,
+            ...counting,
+          });
+        } else {
+          const texts = await tx.designRecords.revisionTexts([
+            draft.headRevisionId,
+          ]);
+          const manifest = subjectData(
+            draft.kind,
+            texts.get(draft.headRevisionId) ?? "",
+          );
+          if (!manifest || typeof manifest.version !== "string")
+            return none(false);
+          report = await impactReport(tx, {
+            kind: draft.kind,
+            documentId: draft.lineage.sourceDocumentId,
+            manifest,
+            ...counting,
+          });
+        }
+        return {
+          documentId,
+          published,
+          valid: true,
+          ...followerCounts(report.followers),
+        };
       });
     },
     designImpact({ actor, proposalId }) {

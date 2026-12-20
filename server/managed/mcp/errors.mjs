@@ -37,6 +37,16 @@ export const RULE_HINTS = Object.freeze({
     "Refused by rule whiteboard-combine: a whiteboard proposal made from an older publication is not reconciled here. Its author combines it with the published board in Atlas (the proposal's Combine with the published board, which proposes the combination again); an assistant cannot.",
   "design-package-member":
     "Refused by rule design-package-member: this design belongs to a theme package and is published with it. Propose the package's draft instead: design draft with the packageId answers it, and it carries your draft of this design.",
+  "folder-design-system-public":
+    "Refused by rule folder-design-system-public: a design system cannot be started in a Public folder yet. Start it in a Personal or team folder.",
+  "folder-design-system-in-place":
+    "Refused by rule folder-design-system-in-place: this design system lives in a folder and has no private draft. Its owner and editors change the package and its designs where they lie (their documentIds) and publish it with design verb publish and the packageId.",
+  "import-unconfirmed":
+    "Refused by rule import-unconfirmed: this design system still has imported values marked check this (design read without part lists them as checks). A person confirms them in Atlas on the design system's page; an assistant cannot. Then propose or publish it.",
+  "import-checks-confirm-only":
+    "Refused by rule import-checks-confirm-only: the checks list of a theme package changes only when a person confirms a mark in Atlas. Write the package text with its checks list as it was; every other change is taken.",
+  "import-format-unavailable":
+    "Refused by rule import-format-unavailable: this server cannot read that kind of file yet. Import a DESIGN.md text with format design-md instead.",
 });
 
 /** Invalid tool arguments; `issues` are bounded, value-free messages. */
@@ -389,6 +399,10 @@ const LIMIT_HINTS = Object.freeze({
     "The illustration builder is busy: wait a few seconds, then call the same tool again.",
   "file-imports-running":
     "This person has as many file imports running as one person may. Call file_import_status until one of them has finished, then start the import again. Narrowing the call does not help.",
+  // DG-609 D5: the convert service refused a PDF as busy (its 429 capacity-exceeded, which the
+  // HTTP import route answers with Retry-After); not this call's read budget.
+  "convert-busy":
+    "The convert service is busy. Wait about 30 seconds, then call the same tool again; nothing was written.",
 });
 
 /** The `reason` of `error` or one of its causes (at most five), if any. */
@@ -396,6 +410,8 @@ function limitReason(error) {
   let link = error;
   for (let depth = 0; depth < 5 && link && typeof link === "object"; depth++) {
     try {
+      if (link.name === "ConvertError" && link.code === "capacity-exceeded")
+        return "convert-busy";
       const reason = limitReasonOf(link);
       if (reason !== undefined && Object.hasOwn(LIMIT_HINTS, reason))
         return reason;

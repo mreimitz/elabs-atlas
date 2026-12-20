@@ -989,6 +989,18 @@ export function loadDiagramTheme(
   return loadDocumentTheme(client, manifest, "diagram");
 }
 
+/**
+ * DG-608 (reviewer N5): the published theme `name` exactly at `version`, a publication older than
+ * its current one included, resolved like a design pinning `theme-version: <version>`.
+ */
+export function loadThemeVersion(
+  client: ThemeLogoReader,
+  name: string,
+  version: string,
+): Promise<EffectiveTheme | null> {
+  return loadDocumentTheme(client, { theme: name, "theme-version": version });
+}
+
 const keptLogos = new WeakMap<
   object,
   Map<

@@ -251,8 +251,12 @@ test("managed OpenAPI references, operation IDs and path identities are complete
       if (op.operationId === "downloadMcpSkill" && name === "skill") {
         assert.match(parameter.schema.pattern, /^\^\[a-z\]/);
         assert.ok(parameter.schema.maxLength > 0);
-      } else if (op.operationId === "getDesignSystem" && name === "system") {
-        // DG-603: a design system is a theme package's document ID or base.
+      } else if (
+        ["getDesignSystem", "getDesignSystemExport"].includes(op.operationId) &&
+        name === "system"
+      ) {
+        // DG-603: a design system is a theme package's document ID or base (DG-607: its
+        // DESIGN.md export too).
         assert.equal(
           parameter.schema.pattern,
           "^(?:base|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
@@ -728,6 +732,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "DELETE /api/v1/documents/{documentId}/media/folders/{folderId}",
     "DELETE /api/v1/documents/{documentId}/media/items/{itemId}",
     "DELETE /api/v1/folders/{folderId}",
+    // DG-611: a folder's design system.
+    "DELETE /api/v1/folders/{folderId}/design-system",
     "DELETE /api/v1/me/api-keys/{keyId}",
     "GET /api/auth/callback",
     "GET /api/auth/csrf",
@@ -752,12 +758,14 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/deleted-folders",
     "GET /api/v1/deleted-folders/{folderId}",
     "GET /api/v1/design-area",
+    "GET /api/v1/design-drafts/{documentId}/impact",
     "GET /api/v1/design-drafts/{documentId}/package",
     "GET /api/v1/design-drafts/{documentId}/preview",
     "GET /api/v1/design-drafts/{documentId}/preview/page",
     "GET /api/v1/design-drafts/{documentId}/preview/pdf",
     "GET /api/v1/design-systems",
     "GET /api/v1/design-systems/{system}",
+    "GET /api/v1/design-systems/{system}/export",
     "GET /api/v1/design-transfers/{token}/{file}",
     "GET /api/v1/diagrams/{documentId}/render-image",
     "GET /api/v1/documents",
@@ -791,6 +799,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/folder-publications/{folderPublicationId}/items/{documentId}",
     "GET /api/v1/folders",
     "GET /api/v1/folders/{folderId}",
+    "GET /api/v1/folders/{folderId}/design-system",
     "GET /api/v1/folders/{folderId}/grants",
     "GET /api/v1/folders/{folderId}/principals",
     "GET /api/v1/home/announcement",
@@ -860,6 +869,10 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/admin/users/{subjectId}/suspension",
     "POST /api/v1/copies",
     "POST /api/v1/design-drafts",
+    // DG-609: a person confirms an import's "check this" marks; an import.
+    "POST /api/v1/design-drafts/{documentId}/checks/confirm",
+    "POST /api/v1/design-systems/imports",
+    "POST /api/v1/design-systems/{systemId}/publish",
     "POST /api/v1/documents",
     "POST /api/v1/documents/{documentId}/access/email",
     "POST /api/v1/documents/{documentId}/access/unreadable-parts",
@@ -925,6 +938,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "PUT /api/v1/documents/{documentId}/access",
     "PUT /api/v1/documents/{documentId}/owner",
     "PUT /api/v1/documents/{documentId}/watch",
+    "PUT /api/v1/folders/{folderId}/design-system",
     "PUT /api/v1/folders/{folderId}/grants",
     "PUT /api/v1/me/notification-settings",
     "PUT /api/v1/me/pins",
@@ -4016,6 +4030,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-567 (contract 1.120.0): a stale whiteboard proposal is combined in the browser only;
       // MCP keeps refusing it and names the combine (owner decision 2026-12-04, DG-533 K10).
       "whiteboard-combine": "2026-12-04",
+      // DG-609 (contract 1.999.0, placeholder): only a person confirms an imported design
+      // system's "check this" marks, on its page (owner decision 2026-12-05).
+      "design-checks-confirm": "2026-12-05",
     },
   );
   // DG-567: both combine operations are in the exclusion.
@@ -4196,6 +4213,17 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-607: read part design-md is the export's text.
+        "getDesignSystemExport",
+        // DG-611: verbs publish, folder-get, folder-set and folder-clear.
+        "publishFolderDesignSystem",
+        "getFolderDesignSystem",
+        "setFolderDesignSystem",
+        "clearFolderDesignSystem",
+        // DG-608: impact with documentId.
+        "getDesignDraftImpact",
+        // DG-609: verb import.
+        "importDesignSystem",
       ],
     ],
     [
@@ -4220,6 +4248,17 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-607: read part design-md is the export's text.
+        "getDesignSystemExport",
+        // DG-611: verbs publish, folder-get, folder-set and folder-clear.
+        "publishFolderDesignSystem",
+        "getFolderDesignSystem",
+        "setFolderDesignSystem",
+        "clearFolderDesignSystem",
+        // DG-608: impact with documentId.
+        "getDesignDraftImpact",
+        // DG-609: verb import.
+        "importDesignSystem",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.

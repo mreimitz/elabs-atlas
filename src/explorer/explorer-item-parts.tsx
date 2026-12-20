@@ -60,6 +60,7 @@ import {
 } from "./item-context-menu";
 import { PersonAvatar } from "../managed/person-avatar";
 import { TagList } from "../managed/item-tags";
+import { useDesignChip } from "./design-names";
 import { documentIdOf, ViewCount } from "../stats/view-count";
 import { ProjectCardView } from "../managed/project/project-card";
 import { CardFollow } from "../managed/project/project-follow";
@@ -276,7 +277,13 @@ export function ItemCard({
   const kind =
     item.kind === "folder" ? EXPLORER_LABELS.folderSummary(count) : facts.kind;
   const edited = itemTime(facts.updatedAt);
+  const designChip = useDesignChip(item);
   const chips = [
+    designChip ? (
+      <Badge key="design" variant="secondary" data-design-chip="">
+        {designChip}
+      </Badge>
+    ) : null,
     facts.status ? (
       // Over the cover: filled, so a drawing behind it never shows through.
       <Badge key="status" variant="outline" className="bg-background">

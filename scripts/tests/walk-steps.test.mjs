@@ -285,6 +285,31 @@ test("DG-597 r1: with room at once there is no wait", async () => {
   assert.deepEqual(fake.sleeps, []);
 });
 
+test("DG-597: when the slices can never fit, it starts at once and says why", async () => {
+  // 4 cores: the ceiling is 4, room for one slice of three even at load 0, so waiting for
+  // three slices could only end at the 20-minute limit.
+  const ceiling = walkLoadCeiling({ env: {}, cores: 4 });
+  assert.equal(ceiling, 4);
+  const fake = machine([0.5]);
+  const lines = [];
+  const plan = await waitForShardRoom(3, {
+    ...fake,
+    ceiling,
+    pollMs: 15_000,
+    waitMs: 20 * 60_000,
+    log: (line) => lines.push(line),
+  });
+  assert.deepEqual(fake.sleeps, [], "no wait");
+  assert.equal(plan.started, 1);
+  assert.equal(plan.allFit, false);
+  assert.equal(plan.waitedSeconds, 0);
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0],
+    /3 slices never fit below the ceiling 4 \(at most 1 at load 0/,
+  );
+});
+
 test("DG-597 r2: a slice start records the load before it and a minute after", async () => {
   const order = [];
   let reading = 4.111;

@@ -77,6 +77,10 @@ export const SHARD_WAIT_MS = 20 * 60_000;
  * DG-597 (supervisor decision 2026-12-20, r1): a sharded walk waits up to `waitMs` for a load at
  * which every requested slice fits below the ceiling, then starts with as many as fit then. It
  * returns the count and how the wait went, for the run's report.
+ *
+ * When the requested slices could not fit even at load 0 (a small machine: 4 cores leave room
+ * for one slice), no wait can make room, so it starts at once with what fits now and says why
+ * in one line, instead of waiting the whole `waitMs` first (reviewer nit, 2026-12-20).
  */
 export async function waitForShardRoom(
   requested,
@@ -91,12 +95,19 @@ export async function waitForShardRoom(
   } = {},
 ) {
   const started = now();
+  const most = shardsForLoad(requested, 0, ceiling);
+  const neverFits = most < requested;
   let said = -Infinity;
   for (;;) {
     const at = load();
     const fit = shardsForLoad(requested, at, ceiling);
     const waited = now() - started;
-    if (fit >= requested || waited >= waitMs)
+    if (neverFits)
+      log(
+        `${requested} slices never fit below the ceiling ${ceiling} (at most ${most} at load 0, ` +
+          `each slice about 3): starting at once with the ${fit} that fit at load ${at.toFixed(1)}.`,
+      );
+    if (neverFits || fit >= requested || waited >= waitMs)
       return {
         requested,
         started: fit,

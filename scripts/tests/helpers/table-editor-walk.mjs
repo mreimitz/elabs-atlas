@@ -589,6 +589,14 @@ export async function tableEditorWalk(
         expect(text.match(/\b5\b/g)?.length).toBe(1);
       },
     );
+    await verify(
+      `W6 ${who}: the row count shows once, in the footer, not again in the grid's bar`,
+      async () => {
+        await expect(footerCount).toHaveText(/\brows$/);
+        const text = (await statusBar.innerText()).replace(/\s+/g, " ");
+        expect(text).not.toMatch(/\brows?\b/);
+      },
+    );
 
     // ----- W7: the people search (the people slice must be on main) -----
     // Only the server half exists so far: the person cell's picker in the grid is a later DG-585

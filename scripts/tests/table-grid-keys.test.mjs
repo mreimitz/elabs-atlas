@@ -135,6 +135,28 @@ test("a reader gets the status bar with the range sum too; selecting is not edit
   assert.match(source, /^\s*showStatusBar$/m);
 });
 
+test("the library status bar's own row count is hidden, so the footer shows the count once; selection count and stats stay", async () => {
+  const { JSDOM } = await import("jsdom");
+  const wrapper = render(false).match(/data-slot="table-grid" class="([^"]*)"/);
+  assert.ok(wrapper, "wrapper class found");
+  const token = wrapper[1]
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+    .split(" ")
+    .find((t) => t.includes("data-table-status-bar"));
+  assert.ok(token, "the wrapper hides part of the status bar");
+  const m = token.match(/^\[&_(.*)\]:hidden$/);
+  assert.ok(m, "a descendant variant that sets hidden");
+  const selector = m[1];
+  const { document } = new JSDOM(
+    `<div data-slot="data-table-status-bar"><div class="flex items-center gap-3"><span id="count">2 rows</span><span id="sel">1 selected</span><dl id="stats"><dt>Sum</dt><dd>12</dd></dl></div></div>`,
+  ).window;
+  assert.equal(document.querySelector(selector)?.id, "count");
+  assert.equal(document.querySelectorAll(selector).length, 1);
+  assert.ok(!document.querySelector("#sel").matches(selector));
+  assert.ok(!document.querySelector("#stats").matches(selector));
+});
+
 test("a value typed offline is held as not saved and sent when the browser is back or with the next edit", () => {
   const source = read("src/managed/tables/table-grid.tsx");
   assert.match(source, /pending\.current\.set\(/);

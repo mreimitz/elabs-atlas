@@ -56,6 +56,7 @@ import {
   formulaSql,
   linkedValues,
   readPage,
+  resolveFilterMe,
   rowsOver,
   setRows,
   sumColumn,
@@ -1256,11 +1257,13 @@ export function createTableRowServices(config) {
               ? null
               : codec.decode(input.after, binding).position;
           const view = viewOf(table, request.view);
-          const filter = [...view.filter, ...(request.filter ?? [])];
+          const asked = [...view.filter, ...(request.filter ?? [])];
+          // DG-585: "@me" is the caller; with no person, no rows.
+          const filter = resolveFilterMe(asked, columns, actor.id);
           const sort = request.sort ?? view.sort;
           const today = formulaToday(state.now);
           const access = await formulaAccess(tx, actor, state, table);
-          refuseHidden(access, [sort?.key, ...filter.map((f) => f?.key)]);
+          refuseHidden(access, [sort?.key, ...asked.map((f) => f?.key)]);
           const found = await storeOf(tx, documentId);
           const answer = {
             documentId,
@@ -1283,7 +1286,7 @@ export function createTableRowServices(config) {
             nextCursor: null,
             people: {},
           };
-          if (!found) {
+          if (!found || filter === null) {
             if (after !== null) throw new CursorError();
             return answer;
           }
@@ -1397,7 +1400,10 @@ export function createTableRowServices(config) {
             documentId,
           );
           const view = viewOf(table, input.view ?? null);
-          const filter = [...view.filter, ...(input.filter ?? [])];
+          const asked = [...view.filter, ...(input.filter ?? [])];
+          // DG-585: "@me" is the caller; with no person, no rows, no sum and
+          // no group.
+          const filter = resolveFilterMe(asked, columns, actor.id);
           const today = formulaToday(state.now);
           const access = await formulaAccess(tx, actor, state, table);
           const keys = new Set([
@@ -1407,14 +1413,10 @@ export function createTableRowServices(config) {
           for (const key of [input.sum, input.groupBy])
             if (key != null && !keys.has(key))
               throw new TableRowsError("unknown-column", { key });
-          for (const item of filter)
+          for (const item of asked)
             if (!keys.has(item?.key))
               throw new TableRowsError("unknown-column", { key: item?.key });
-          const named = [
-            input.sum,
-            input.groupBy,
-            ...filter.map((f) => f?.key),
-          ];
+          const named = [input.sum, input.groupBy, ...asked.map((f) => f?.key)];
           refuseHidden(access, named);
           if (
             input.sum != null &&
@@ -1429,7 +1431,7 @@ export function createTableRowServices(config) {
               : input.groupBy == null
                 ? { column: input.sum, total: 0, n: 0, marked: 0 }
                 : { column: input.sum, groups: [] };
-          if (!found)
+          if (!found || filter === null)
             return {
               documentId,
               count: 0,

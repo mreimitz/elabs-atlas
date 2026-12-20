@@ -33,6 +33,10 @@ views:
   person cells hold. A filter on a person column (in `read`, `query` or a view's `filters`) names
   the person by the same id: `is` or `isNot` with it, or `empty`. The browser's filter picker
   writes the same id, and its chip shows the name.
+- `"@me"` as the value of `is` or `isNot` on a person column is the person your key acts as,
+  resolved by Atlas on every read ("Owner is me"). A view saved for everyone with it shows each
+  person their own rows, so use it, not your own id, for a "my rows" view. On any other column
+  `"@me"` is plain text.
 
 ## Create, change, copy
 

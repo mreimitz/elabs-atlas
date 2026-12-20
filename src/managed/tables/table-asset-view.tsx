@@ -819,6 +819,7 @@ function TableReady({
               people={{
                 known: knownPeople,
                 nameOf: personName,
+                ...(me !== null ? { me: me.id } : {}),
                 // A reader has no person search (the server refuses it): the people the table
                 // shows are theirs to pick from.
                 ...(canEdit ? { search: editing.searchPeople } : {}),

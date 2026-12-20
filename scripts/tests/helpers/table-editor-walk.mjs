@@ -156,6 +156,8 @@
  *  W145 (after W19) the reader adds an Owner condition: the field lists the reader by name with
  *      no address, the page never asks the people search, the chip names the reader and the
  *      footer equals the raw count; Remove filter brings every row back
+ *  W146 the reader picks "Me" (DG-585 "is me"): the chip reads "Owner is me", the footer equals
+ *      the raw count of the reader's own rows, and the server resolves "@me" to the reader
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -533,6 +535,7 @@ const WORDS = {
   conditionLabel: "Condition",
   isNot: "is not",
   findPerson: "Find a person",
+  me: "Me",
   openRow: "Open row (Space)",
   previousRow: "Previous row",
   nextRow: "Next row",
@@ -4296,6 +4299,62 @@ export async function tableEditorWalk(
       .getByRole("button", { name: WORDS.removeFilter })
       .click();
     await verify(`W145 ${readerWho}: Remove filter brings every row back`, () =>
+      expect(readerFooter).toHaveText(countLabel(readerTotal), {
+        timeout: 30000,
+      }),
+    );
+
+    // ----- W146: the reader picks "Me"; the server resolves "@me" to the reader -----
+    const readerMeCount = (
+      await readAll(
+        reader,
+        filterQuery([{ key: "owner", op: "is", value: "@me" }]),
+      )
+    ).length;
+    check(
+      `W146 ${readerWho}: the raw "@me" count equals the count of ${readerWho}'s id (${readerOwnedCount})`,
+      readerOwnedCount >= 1 && readerMeCount === readerOwnedCount,
+      `${readerMeCount}`,
+    );
+    await reader
+      .locator('[data-slot="table-toolbar"]')
+      .getByRole("button", { name: WORDS.filter, exact: true })
+      .click();
+    await readerMenu.getByRole("button", { name: WORDS.addCondition }).click();
+    await readerMenu.getByRole("combobox", { name: WORDS.columnLabel }).click();
+    await reader.getByRole("option", { name: "Owner", exact: true }).click();
+    await readerField.click();
+    const readerMe = reader
+      .locator('[data-slot="table-filter-person-option"]')
+      .filter({ visible: true })
+      .filter({ has: reader.locator(`span[title="${WORDS.me}"]`) });
+    await verify(`W146 ${readerWho}: "Me" heads the person list`, () =>
+      expect(readerMe.first()).toBeVisible({ timeout: 15000 }),
+    );
+    await readerMe.first().click();
+    await verify(`W146 ${readerWho}: the field shows "Me" after the pick`, () =>
+      expect(readerField).toHaveValue(WORDS.me),
+    );
+    await closeFilterMenu(reader, readerMenu);
+    await verify(
+      `W146 ${readerWho}: chip "Owner is me", footer ${readerOwnedCount} rows`,
+      async () => {
+        await expect(
+          reader.locator('[data-slot="table-chip"]').getByRole("button", {
+            name: "Owner is me",
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(readerFooter).toHaveText(countLabel(readerOwnedCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await reader
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W146 ${readerWho}: Remove filter brings every row back`, () =>
       expect(readerFooter).toHaveText(countLabel(readerTotal), {
         timeout: 30000,
       }),

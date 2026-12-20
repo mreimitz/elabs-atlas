@@ -193,6 +193,7 @@ export function TableTools({
     yes: TABLE_LABELS.yes,
     no: TABLE_LABELS.no,
     unknownPerson: TABLE_LABELS.unknownPerson,
+    me: TABLE_LABELS.meInChip,
   };
   const tool = (
     name: ToolName,

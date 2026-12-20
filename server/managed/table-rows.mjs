@@ -406,6 +406,43 @@ const FILTER_OPS = {
 const COMPARE = { lt: "<", lte: "<=", gt: ">", gte: ">=" };
 
 /**
+ * DG-585 "is me": the filter value that names the person reading. On a person
+ * column with `is` or `is-not` it stands for the caller's person, resolved on
+ * every read, so a view saved for everyone with it shows each reader their
+ * own rows. On any other column it is the plain text "@me".
+ */
+export const FILTER_ME = "@me";
+
+/**
+ * `filter` with `@me` on person columns (`is`, `is-not`) replaced by
+ * `personId`, the caller's subject id. Null when a condition names `@me` and
+ * the caller has no person: the read then answers no rows, never the rows
+ * without that condition.
+ */
+export function resolveFilterMe(filter, columns, personId) {
+  if (!Array.isArray(filter)) return filter;
+  const people = new Set(
+    columns.filter((column) => column.type === "person").map((c) => c.key),
+  );
+  const me =
+    typeof personId === "string" && UUID.test(personId)
+      ? personId.toLowerCase()
+      : null;
+  let nobody = false;
+  const resolved = filter.map((item) => {
+    if (
+      item?.value !== FILTER_ME ||
+      !people.has(item.key) ||
+      (item.op !== "is" && item.op !== "is-not")
+    )
+      return item;
+    if (me === null) nobody = true;
+    return { ...item, value: me };
+  });
+  return nobody ? null : resolved;
+}
+
+/**
  * The WHERE conditions of `filter` ([{ key, op, value }], all must hold) and
  * the condition "a filtered cell does not fit" (null without filter). A cell
  * that does not fit matches no comparison: it is skipped, and counted

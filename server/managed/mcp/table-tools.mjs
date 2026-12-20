@@ -501,7 +501,7 @@ const filterArgument = {
     additionalProperties: false,
   },
   description:
-    "Filters, all must hold, besides a view's: the format's operators; values are read as cells are.",
+    'Filters, all must hold, besides a view\'s: the format\'s operators; values are read as cells are. On a person column, is or isNot with value "@me" is the person this key acts as, resolved on every read; a view saved for everyone with "@me" shows each person their own rows.',
 };
 const operationsArgument = {
   type: "array",

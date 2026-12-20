@@ -402,6 +402,24 @@ const ACTION_LABELS = {
   open: "Open",
 } as const;
 
+/** One health item as a row, its action (one name per action) as a label and an address. */
+export function healthRow(
+  systemId: string,
+  item: DesignSystem["health"][number],
+): HealthRow {
+  return {
+    id: item.id,
+    status: item.status,
+    text: item.text,
+    action: item.action
+      ? {
+          label: ACTION_LABELS[item.action.kind],
+          href: `#m/design/${systemId}${item.action.page ? `/${item.action.page}` : ""}`,
+        }
+      : null,
+  };
+}
+
 export interface SystemOverview {
   id: string;
   label: string;
@@ -476,17 +494,7 @@ export function systemOverview(
       hex: swatch.light,
     })),
     allColours: `All ${rows.length} colours`,
-    health: system.health.map((item) => ({
-      id: item.id,
-      status: item.status,
-      text: item.text,
-      action: item.action
-        ? {
-            label: ACTION_LABELS[item.action.kind],
-            href: `#m/design/${system.id}${item.action.page ? `/${item.action.page}` : ""}`,
-          }
-        : null,
-    })),
+    health: system.health.map((item) => healthRow(system.id, item)),
     type: {
       heading: heading?.family ?? null,
       body: body?.family ?? null,

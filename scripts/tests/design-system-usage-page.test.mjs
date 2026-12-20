@@ -10,6 +10,9 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const server = await ssrTestServer(root);
 after(() => server.close());
 const model = await server.ssrLoadModule("/src/design/system-usage-model.ts");
+const overviewModel = await server.ssrLoadModule(
+  "/src/design/design-system-model.ts",
+);
 const page = await server.ssrLoadModule("/src/design/system-usage-page.tsx");
 const { TooltipProvider } = await server.ssrLoadModule(
   "@elabs-ai/components-ui",
@@ -81,20 +84,31 @@ test("the health badge counts the items to fix and is absent at zero", () => {
   assert.equal(model.healthBadge([]), null);
 });
 
-test("health actions: labels and addresses; none for the built-in base", () => {
-  assert.deepEqual(model.healthAction("sys-1", health[0]), {
-    label: "Fix in a draft",
+test("health rows share the overview's mapping, drop the link to this page, none for base", () => {
+  const rows = model.usageHealthRows("sys-1", [
+    ...health,
+    {
+      id: "adoption",
+      status: "warning",
+      text: "Older versions are in use",
+      action: { kind: "open", page: "usage" },
+    },
+    {
+      id: "other",
+      status: "warning",
+      text: "Open elsewhere",
+      action: { kind: "open", page: null },
+    },
+  ]);
+  assert.deepEqual(rows[0].action, {
+    label: "Fix",
     href: "#m/design/sys-1/colours",
   });
-  assert.equal(model.healthAction("sys-1", health[1]).label, "Upload");
-  assert.equal(
-    model.healthAction("sys-1", {
-      ...health[0],
-      action: { kind: "open", page: null },
-    }).href,
-    "#m/design/sys-1",
-  );
-  assert.equal(model.healthAction("base", health[2]), null);
+  assert.equal(rows[1].action.label, "Upload");
+  assert.equal(rows[2].action, null);
+  assert.equal(rows[3].action, null);
+  assert.equal(rows[4].action.href, "#m/design/sys-1");
+  assert.deepEqual(rows[0], overviewModel.healthRow("sys-1", health[0]));
 });
 
 test("the MCP lines name the system by document ID", () => {
@@ -135,5 +149,5 @@ test("the built-in base shows no health action links", () => {
     health: [{ ...health[2] }],
   });
   assert.doesNotMatch(markup, /to fix/);
-  assert.doesNotMatch(markup, /Fix in a draft|Upload/);
+  assert.doesNotMatch(markup, /Fix|Upload/);
 });

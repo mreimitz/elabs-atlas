@@ -4,6 +4,7 @@
  * and the action labels. The page (`system-usage-page.tsx`) only draws them.
  */
 import type { DesignSystem } from "../managed/guards";
+import { healthRow, type HealthRow } from "./design-system-model";
 
 export type UsageRead = DesignSystem["usage"];
 export type HealthRead = DesignSystem["health"][number];
@@ -65,22 +66,20 @@ export function healthBadge(health: readonly HealthRead[]): string | null {
   return open > 0 ? `${open} to fix` : null;
 }
 
-const ACTION_LABELS = {
-  "fix-in-draft": "Fix in a draft",
-  upload: "Upload",
-  open: "Open",
-} as const;
-
-/** The quiet link an item carries: its label and the page it goes to; null without an action. */
-export function healthAction(
+/**
+ * The health rows as this page draws them: the overview's rows (`healthRow`, one name per
+ * action), except that an action which opens this page itself is left out.
+ */
+export function usageHealthRows(
   systemId: string,
-  item: HealthRead,
-): { label: string; href: string } | null {
-  if (!item.action) return null;
-  return {
-    label: ACTION_LABELS[item.action.kind],
-    href: `#m/design/${systemId}${item.action.page ? `/${item.action.page}` : ""}`,
-  };
+  health: readonly HealthRead[],
+): HealthRow[] {
+  return health.map((item) => {
+    const row = healthRow(systemId, item);
+    return item.action?.kind === "open" && item.action.page === "usage"
+      ? { ...row, action: null }
+      : row;
+  });
 }
 
 /** The two lines the MCP card shows; they name the system by its document ID (or `base`). */

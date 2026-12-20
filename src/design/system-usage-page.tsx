@@ -24,10 +24,10 @@ import { managedClient } from "../managed/store";
 import { downloadText } from "./design-system-download";
 import {
   DESIGN_MD_NAME,
-  healthAction,
   healthBadge,
   kindRows,
   mcpLines,
+  usageHealthRows,
   usageSegments,
 } from "./system-usage-model";
 
@@ -101,6 +101,7 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
   const segments = usageSegments(system.usage);
   const rows = kindRows(system.usage);
   const badge = healthBadge(system.health);
+  const healthRows = usageHealthRows(system.id, system.health);
   const lines = mcpLines(system.id).join("\n");
 
   const exportText = () => managedClient().getDesignSystemExport(system.id);
@@ -184,19 +185,19 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-subtitle">{USAGE_LABELS.health}</h2>
           {badge ? (
-            <Badge variant="outline" data-health-badge="">
+            <Badge variant="warning" data-health-badge="">
               {badge}
             </Badge>
           ) : null}
         </div>
-        {system.health.length === 0 ? (
+        {healthRows.length === 0 ? (
           <p className="text-caption text-muted-foreground">
             {USAGE_LABELS.nothingToCheck}
           </p>
         ) : (
           <ul className="flex flex-col" data-health="">
-            {system.health.map((item) => {
-              const action = healthAction(system.id, item);
+            {healthRows.map((item) => {
+              const action = item.action;
               return (
                 <li
                   key={item.id}

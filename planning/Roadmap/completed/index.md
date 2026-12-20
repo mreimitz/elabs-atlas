@@ -518,6 +518,7 @@
 * [Search: a one-word search in one transaction at 20 ms](DG-601-search-one-word-20ms/) - Browse search: a one-word search in one transaction at 20 ms.
 * [Table edits at 1,000 a second](DG-602-table-edit-rate-1000/) - Browse table edits at 1,000 a second.
 * [Design system: routes, read model and overview page](DG-603-design-system-overview/) - Browse design system: routes, read model and overview page.
+* [Design system: Colours and Type pages](DG-604-design-system-colours-type/) - Browse design system: colours and type pages.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.
 * [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.

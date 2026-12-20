@@ -1,5 +1,13 @@
 # Design system: Colours and Type pages Update Log
 
+## 2026-12-20
+
+* **Landed**: the Colours and Type pages, the overview hero and Type block, and the MCP read parts landed on main as `6e9289059` (MCP contract 5.28.0, API 1.123.0). The reader's walk step expects no Edit on the Colours page, since only people who may change the system see it.
+* **Prototype check and polish**: screenshots of landed main against after-colours.jpg and after-overview.jpg at 1280, 1440 and 390 px, light and dark, found three defects: type samples on the Type page were clipped to one letter, the colour table was cut at 1280 px because the pairs panel sat beside it from the `xl` width, and the surface toggles used the outline style. The fix gives the sample cell the full width, moves the pairs panel beside the table only from 90rem, uses segmented toggles, and draws the specimen at the large display size. designAreaWalk now checks that the colour table fits its frame at 1280 and 1440 px and that the narrowest type sample is at least 200 px wide.
+* **Checks 2026-12-20**: design-system-colours-type-pages and design-area-screens (60 pass); typecheck; ESLint and Prettier on the changed files; UI audit; words check; designAreaWalk green at the fix (90 s). With only the two page files reverted the walk fails on the colour table check (640 px table in a 606 px frame), so that check is proven; the walk stops there, so the type sample width check is proven by the before screenshot only.
+* **Gaps at retirement**: 'Used by' is a per-kind count, not a per-role count; the contrast pairs matrix is light mode only; no per-row '…' menu on the colour table (lead decision 2026-12-19). None holds a milestone open.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-07. 6 milestone(s) ticked. (task board waived)
+
 ## 2026-12-19
 
 * **Initialization**: Created roadmap item [item.md](item.md).

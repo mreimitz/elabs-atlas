@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T20:27:10Z"
+timestamp: "2026-12-20T08:14:06Z"
 status: "current"
 ---
 
@@ -1154,6 +1154,22 @@ Completed 2026-12-19. Roadmap item: [DG-603](/Roadmap/completed/DG-603-design-sy
 
 - `src/design/`
 - `server/managed/design-systems.mjs`
+
+### DG-604 — Design system: Colours and Type pages
+
+Completed 2026-12-20. Roadmap item: [DG-604](/Roadmap/completed/DG-604-design-system-colours-type/item.md).
+
+**Shipped:** Each design system has a Colours page (roles by family, light and dark values with HEX and OKLCH, a contrast chip per row, a light-mode contrast pairs matrix, per-kind used-by counts, and for a package system a note of what differs from the base) and a Type page (families, weights, licence, download, type scale for slides, documents and diagrams), both computed by the server read model and served in GET /api/v1/design-systems/{system}. The overview gains a hero in the system's own colours and a Type block; the local navigation has icons. MCP design read takes part colours and type (contract 5.28.0, API 1.123.0). Landed as 6e9289059, polished in the following commit.
+
+**Planned vs delivered:** The package Colours page shows no theme cards: Edit opens the package's theme, New theme and New draft sit in its More menu
+
+**Known gaps:** 'Used by' counts per kind, not per role; The contrast pairs matrix is light mode only; No per-row menu on the colour table (lead decision 2026-12-19); The walk check that type samples are at least 200 px wide is proven by the before screenshot only, since the reverted walk stops at the colour table check
+
+**Where the code lives:**
+
+- `src/design/system-colours-page.tsx`
+- `src/design/system-type-page.tsx`
+- `server/managed/design-system-colours-type.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

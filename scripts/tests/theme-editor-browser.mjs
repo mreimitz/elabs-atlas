@@ -324,8 +324,12 @@ async function settled(page) {
   );
 }
 
-/** Opens a role's row (its button) by mouse, unless it is open. */
+/**
+ * Opens a role's row (its button) by mouse, unless it is open. DG-619: a draft's page lists every
+ * colour under its group's heading on the Colours tab (DG-608), so the row is found there.
+ */
 async function openRole(page, roleId) {
+  await chooseTab(page, "Colours");
   const row = editor(page).locator(`li[data-role="${roleId}"] > button`);
   if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   await expect(row).toHaveAttribute("aria-expanded", "true");
@@ -583,24 +587,21 @@ async function typeName(page, name) {
   await newThemeName(page).pressSequentially(name, { delay: 10 });
 }
 
-/** The rows of every tab of the theme editor, as their status reads. */
+/**
+ * The rows of the theme editor, as their status reads: every colour row and every font and logo
+ * row. DG-619: a draft's page lists every colour group on the Colours tab and the fonts and logos
+ * on the Type tab (DG-608); both panels stay drawn, so one read takes the rows the five role-group
+ * tabs gave one at a time. Artwork rows carry no row status.
+ */
 async function rowStatuses(page) {
+  await chooseTab(page, "Colours");
   const all = [];
-  for (const tab of [
-    "Brand",
-    "Slides",
-    "Documents",
-    "Diagrams",
-    "Illustrations",
-  ]) {
-    await chooseTab(page, tab);
+  for (const panel of ["colours", "type"])
     all.push(
       ...(await editor(page)
-        .locator("[data-row-status]")
+        .locator(`[data-system-panel="${panel}"] [data-row-status]`)
         .evaluateAll((els) => els.map((el) => el.textContent ?? ""))),
     );
-  }
-  await chooseTab(page, "Brand");
   return all;
 }
 
@@ -1433,15 +1434,18 @@ try {
     titleBefore && typeof titleBefore === "object"
       ? titleBefore.light
       : titleBefore;
-  const brandTab = editor(page).getByRole("tab", {
-    name: "Brand",
+  // DG-619: the arrow keys move between the draft's tabs (DG-608); Slide › Title is on Colours.
+  const coloursTab = editor(page).getByRole("tab", {
+    name: "Colours",
     exact: true,
   });
-  await brandTab.focus();
+  await coloursTab.focus();
   await page.keyboard.press("ArrowRight");
   await expect(
-    editor(page).getByRole("tab", { name: "Slides", exact: true }),
+    editor(page).getByRole("tab", { name: "Type", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(coloursTab).toHaveAttribute("aria-selected", "true");
   const titleRow = editor(page).locator('li[data-role="slide.title"] > button');
   await titleRow.focus();
   await page.keyboard.press("Enter");
@@ -1492,17 +1496,25 @@ try {
     await titleLight.inputValue(),
   );
 
-  // ---- 4. Keyboard: the headings' font (Fonts and logos close the Brand tab) ----
+  // ---- 4. Keyboard: the headings' font (fonts and logos are the Type tab, DG-608) ----
   before = (await saved(page, id)).yaml;
-  await editor(page).getByRole("tab", { name: "Slides", exact: true }).focus();
+  await editor(page).getByRole("tab", { name: "Layouts", exact: true }).focus();
   await page.keyboard.press("Home");
+  await expect(coloursTab).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowRight");
   await expect(
-    editor(page).getByRole("tab", { name: "Brand", exact: true }),
+    editor(page).getByRole("tab", { name: "Type", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
+  const partTabs = await editor(page).getByRole("tab").allInnerTexts();
   check(
-    "five role tabs; fonts and logos are the Brand tab's last section",
-    (await editor(page).getByRole("tab").count()) === 5 &&
-      (await editor(page).locator("[data-type-section]").count()) === 1,
+    "four part tabs (Colours, Type, Artwork, Layouts); fonts and logos are the Type tab, once",
+    JSON.stringify(partTabs.map((t) => t.trim())) ===
+      JSON.stringify(["Colours", "Type", "Artwork", "Layouts"]) &&
+      (await editor(page).locator("[data-type-list]").count()) === 1 &&
+      (await editor(page)
+        .locator('[data-system-panel="type"] [data-type-list]')
+        .count()) === 1,
+    JSON.stringify(partTabs),
   );
   const display = editor(page).locator('[data-font-select="display"]');
   // DG-619: a family other than the one shown; choosing the current one changes nothing, and
@@ -1579,7 +1591,10 @@ try {
       ),
     );
   }
-  await editor(page).locator("[data-type-section]").scrollIntoViewIfNeeded();
+  await chooseTab(page, "Type");
+  await editor(page)
+    .locator('[data-system-panel="type"]')
+    .scrollIntoViewIfNeeded();
   await logoCaptionCheck(page, "light");
   await settled(page);
   await page.screenshot({ path: join(out, "edit-type-light-1280.png") });
@@ -1678,7 +1693,10 @@ try {
   );
   const sourceOnly = editor(page).locator('[data-refusal="source-only"]');
   // DG-327 (critic round 2): the note sits in the row just edited, and nothing above it moves.
-  const roleTabs = editor(page).getByRole("tablist", { name: "Role groups" });
+  // DG-619: the draft's part tabs (DG-608) are the sticky row at the top of the list.
+  const roleTabs = editor(page).getByRole("tablist", {
+    name: "Design system parts",
+  });
   const tabsTop = async () => (await roleTabs.boundingBox())?.y ?? -1;
   let topBefore = await tabsTop();
   await visited.fill("#ABCDEF");
@@ -1701,7 +1719,7 @@ try {
     (await sourceOnly.innerText()).replace(/\s+/g, " "),
   );
   check(
-    "the refusal moves nothing at the top of the page (the role tabs stay put)",
+    "the refusal moves nothing at the top of the page (the part tabs stay put)",
     topBefore >= 0 && Math.abs(topAfter - topBefore) < 1,
     `tabs top ${topBefore} then ${topAfter}`,
   );
@@ -2110,7 +2128,6 @@ try {
   await openDraft(page, origin, id);
   await setEdit(page, true);
   await chooseEditor(page, "visual");
-  await chooseTab(page, "Slides");
   await openRole(page, "slide.title");
   // DG-327 (critic round 3): split by scheme, each line says its own scheme's status: the dark
   // title this draft changed says so; the light one, overridden as published, says that.
@@ -2131,8 +2148,10 @@ try {
   );
   await settled(page);
   await page.screenshot({ path: join(out, "edit-scheme-dark-1280.png") });
-  await chooseTab(page, "Brand");
-  await editor(page).locator("[data-type-section]").scrollIntoViewIfNeeded();
+  await chooseTab(page, "Type");
+  await editor(page)
+    .locator('[data-system-panel="type"]')
+    .scrollIntoViewIfNeeded();
   await logoCaptionCheck(page, "dark");
   await settled(page);
   await page.screenshot({ path: join(out, "edit-type-dark-1280.png") });
@@ -2248,21 +2267,7 @@ try {
   await chooseEditor(page, "visual");
   // The note says the theme follows its parent for everything; every row agrees (none reads
   // Changed or Overridden, though the published theme sets most of them).
-  const emptyStatus = [];
-  for (const tab of [
-    "Brand",
-    "Slides",
-    "Documents",
-    "Diagrams",
-    "Illustrations",
-  ]) {
-    await chooseTab(page, tab);
-    emptyStatus.push(
-      ...(await editor(page)
-        .locator("[data-row-status]")
-        .evaluateAll((els) => els.map((el) => el.textContent ?? ""))),
-    );
-  }
+  const emptyStatus = await rowStatuses(page);
   const contradicting = emptyStatus.filter(
     (text) => !/^(Inherited from |Follows )\S/.test(text),
   );
@@ -2271,7 +2276,6 @@ try {
     emptyStatus.length > 20 && contradicting.length === 0,
     contradicting.join(" | "),
   );
-  await chooseTab(page, "Brand");
   await setEdit(page, false);
   await page.route("**/api/v1/design-area**", async (route) => {
     await new Promise((done) => setTimeout(done, 4000));

@@ -825,14 +825,15 @@ export function createTableHistoryServices(config) {
               limit: "rowsPerRestore",
               max: limits.rowsPerRestore,
             });
-          // Who first added each row that comes back: its add, if the log
-          // still has it.
+          // Who first added each row that comes back: its first add still in
+          // the log. A restore's own add is logged with the restorer as its
+          // actor, so the latest add would name whoever last restored it.
           const creators = new Map();
           if (plan.add.length) {
             const { rows } = await tx.query(
               `SELECT DISTINCT ON (row_id) row_id, actor FROM table_row_changes
                 WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND seq <= $3::bigint AND before IS NULL
-                ORDER BY row_id, seq DESC`,
+                ORDER BY row_id, seq ASC`,
               [store, plan.add.map((r) => r.id), seq],
             );
             for (const r of rows) creators.set(r.row_id, r.actor);

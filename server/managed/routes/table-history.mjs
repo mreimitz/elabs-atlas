@@ -47,9 +47,10 @@ import { HISTORY_PAGE_MAX } from "../table-history.mjs";
  * by someone limited to their own rows, and a row someone else added under
  * `rows.own`, a deleted row among them); a state older than the 90 days
  * kept, or a row that did not exist then, 409 `conflict` (a row restore of a
- * row that does not exist now and did not then is 404, as an unknown row); a table changed since `basedOn` 409
- * `cell-changed`; a column the head does not have 422 `unknown-column`; too
- * much to restore at once 429 `capacity-exceeded` (`limit`
+ * row that does not exist now and did not then is 404, as an unknown row); a
+ * table changed since `basedOn` 409 `cell-changed`; a column the head does
+ * not have 422 `unknown-column`; too much to restore at once 429
+ * `capacity-exceeded` (`limit`
  * `changesPerRestore`, `bytesPerRestore` or `rowsPerRestore`, each an
  * operator setting); then the rows API's mapping.
  */

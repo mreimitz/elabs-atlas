@@ -32,6 +32,7 @@ import {
 // DG-615: eraseRows is read through the namespace, so this file still loads
 // where it is missing and only its subtests fail.
 import * as tableRows from "../../server/managed/table-rows.mjs";
+import { pruneTableChanges } from "../../server/managed/table-changes-prune.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 const tableText = (rows, { days = true } = {}) => `table: 1
@@ -991,7 +992,11 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       });
       assert.equal(deleted.deleted, 1);
       // A private answer whose add alone carries the mark: its delete,
-      // written by hand without one, still never lists it.
+      // written by hand without one, still never lists it. `secret` (its
+      // delete marked) is caught by every check; `marked` alone proves the
+      // checks that read the whole row's log: the list's SQL mark check and,
+      // in a restore, `seen.private`. The restore's later check on what it
+      // read (`then` and `privateRows`) is defence in depth behind it.
       const marked = randomUUID();
       const at = Number((await storeOf(doc)).change_seq);
       await w.db.query(
@@ -1112,6 +1117,129 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       });
       assert.equal(theirsBack.status, 200, theirsBack.body);
       assert.equal((await rows(owner, doc)).has(theirs), true);
+
+      // The row's first add names whose it is, not a restore's add (logged
+      // with the restorer as its actor): the owner brings back the
+      // contributor's deleted row, the contributor deletes it again and
+      // brings it back as theirs, still theirs.
+      const [cycled] = await add(author, doc, [{ no: "cycled", days: 3 }]);
+      await remove(owner, doc, [cycled]);
+      const ownerBack = await restore(owner, doc, {
+        scope: "row",
+        rowId: cycled,
+        seq: (await deleteSeqs(store.id)).get(cycled) - 1,
+      });
+      assert.equal(ownerBack.status, 200, ownerBack.body);
+      await remove(author, doc, [cycled]);
+      const cycledBack = await restore(author, doc, {
+        scope: "row",
+        rowId: cycled,
+        seq: (await deleteSeqs(store.id)).get(cycled) - 1,
+      });
+      assert.equal(cycledBack.status, 200, cycledBack.body);
+      const creator = await w.db.query(
+        "SELECT created_by FROM table_rows WHERE store_id=$1 AND id=$2",
+        [store.id, cycled],
+      );
+      assert.equal(creator.rows[0].created_by, author.actor.id);
+
+      // A row whose add the log no longer keeps (pruned after the 90 days)
+      // has no known first author: under rows.own it is no one's own.
+      const aged = randomUUID();
+      const at = Number((await storeOf(doc)).change_seq);
+      await w.db.query(
+        `INSERT INTO table_row_changes (store_id, seq, row_id, actor, via, before, after, at)
+         VALUES ($1, $2, $3, $4, 'browser', NULL, '{"no":"aged","@position":"9000"}', now() - interval '100 days'),
+                ($1, $5, $3, $4, 'browser', '{"no":"aged","@position":"9000"}', NULL, now())`,
+        [store.id, at + 1, aged, author.actor.id, at + 2],
+      );
+      await w.db.query("UPDATE table_stores SET change_seq=$2 WHERE id=$1", [
+        store.id,
+        at + 2,
+      ]);
+      const pruned = await pruneTableChanges({ store: w.store });
+      assert.ok(pruned.pruned >= 1, JSON.stringify(pruned));
+      assert.deepEqual(
+        (await log(store.id))
+          .filter((c) => c.row_id === aged)
+          .map((c) => Number(c.seq)),
+        [at + 2],
+      );
+      assert.equal(
+        (await deletedRows(author, doc)).json.rows[0].rowId,
+        aged,
+        "the row is listed",
+      );
+      const agedLogged = await log(store.id);
+      refused(
+        await restore(author, doc, {
+          scope: "row",
+          rowId: aged,
+          seq: at + 1,
+        }),
+        403,
+        "forbidden",
+      );
+      assert.deepEqual(await log(store.id), agedLogged);
+      assert.equal((await rows(owner, doc)).has(aged), false);
+    },
+  );
+
+  await t.test(
+    "a delete beyond a restore's reach is not listed; a removed column's cells stay out of the list (DG-585)",
+    async () => {
+      const doc = await table("Deleted reach", { change: "contributors" });
+      const [far] = await add(owner, doc, [{ no: "far", days: 1 }]);
+      await remove(owner, doc, [far]);
+      const store = await storeOf(doc);
+      const farSeq = (await deleteSeqs(store.id)).get(far);
+      assert.deepEqual(
+        (await deletedRows(owner, doc)).json.rows.map((r) => [
+          r.rowId,
+          r.cells,
+        ]),
+        [[far, { no: "far", days: 1 }]],
+      );
+
+      // A removed column: its cells, which the delete kept, are not listed.
+      const saved = await w.save(
+        owner,
+        doc,
+        tableText({ change: "contributors" }, { days: false }),
+      );
+      assert.ok(saved, "the head without the column saved");
+      const narrowed = await deletedRows(owner, doc);
+      assert.equal(narrowed.status, 200, narrowed.body);
+      assert.deepEqual(
+        narrowed.json.rows.map((r) => [r.rowId, r.cells]),
+        [[far, { no: "far" }]],
+      );
+      assert.ok(!narrowed.body.includes('"days"'), narrowed.body);
+
+      // CHANGES_PER_RESTORE changes later, the change before the delete is
+      // out of a restore's reach (429), and the delete is no longer listed.
+      await add(
+        owner,
+        doc,
+        Array.from({ length: CHANGES_PER_RESTORE }, (_, i) => ({
+          no: `n${i}`,
+        })),
+      );
+      assert.ok(
+        Number((await storeOf(doc)).change_seq) - (farSeq - 1) >
+          CHANGES_PER_RESTORE,
+      );
+      const listed = await deletedRows(owner, doc);
+      assert.equal(listed.status, 200, listed.body);
+      assert.deepEqual(listed.json.rows, []);
+      const tooFar = await restore(owner, doc, {
+        scope: "row",
+        rowId: far,
+        seq: farSeq - 1,
+        dryRun: true,
+      });
+      refused(tooFar, 429, "capacity-exceeded");
+      assert.equal(tooFar.json.limit, "changesPerRestore");
     },
   );
 

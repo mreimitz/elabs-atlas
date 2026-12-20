@@ -210,12 +210,33 @@ function TableReady({
     (key: string) => dispatchLook({ type: "setHidden", key, hidden: true }),
     [dispatchLook],
   );
+  // After Add the focus goes into the new column's first cell, once the grid has drawn it.
+  const [addedKey, setAddedKey] = useState<string | null>(null);
   const columnCard = useColumnCard(tableId, canEdit, columns, {
     onHide: hideColumn,
     onRowsChanged: reload,
     // A formula's result in the card is shown for the first row the page holds.
     firstRow: rows[0] ?? null,
+    onAdded: setAddedKey,
   });
+  useEffect(() => {
+    if (addedKey === null) return;
+    // The new column reaches the grid with the reloaded definition: look again for a few seconds.
+    let tries = 0;
+    let timer = 0;
+    const look = () => {
+      const cell = document.querySelector<HTMLElement>(
+        `[data-slot="table-grid"] tbody [data-grid-col="${CSS.escape(addedKey)}"]`,
+      );
+      if (cell) {
+        cell.focus();
+        setAddedKey(null);
+      } else if (++tries < 50) timer = window.setTimeout(look, 100);
+      else setAddedKey(null);
+    };
+    look();
+    return () => window.clearTimeout(timer);
+  }, [addedKey, columns]);
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
   }, [held.state, tableId, view, saved]);

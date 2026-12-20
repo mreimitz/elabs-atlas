@@ -7,7 +7,10 @@
  * question offers no "anyway". Cancelling the question keeps the card open as the person left it.
  * "At the bottom" (the column's total) is offered for number, formula and rollup columns only,
  * starts from the column's total, and is set or cleared through the same define.
- * The walk drives the card in the hosted page (W50 and up; At the bottom W64 to W69).
+ * Adding a column, the name guesses the type (`guessType`) until the person picks one, and Add
+ * hands the new key on so the page can put the focus in its first cell.
+ * The walk drives the card in the hosted page (W50 and up; At the bottom W64 to W69; the guess
+ * W57a).
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-column-card.test.mjs
  */
@@ -322,7 +325,10 @@ test("Add saves the bare key; refused as an earlier column's key, it tries once 
   );
   assert.equal(retried.calls.saves.length, 2);
   assert.match(retried.calls.saves[1].input.yaml, /key: size_aaaa\b/);
-  assert.deepEqual(saved, { from: "rev-1", to: "rev-3" });
+  assert.deepEqual(saved, {
+    key: "size_aaaa",
+    saved: { from: "rev-1", to: "rev-3" },
+  });
 
   const twice = liveDeps(TABLE.replace(/\n {2}- \{ key: size.*\n/, "\n"), [
     keyRemoved(),
@@ -335,6 +341,66 @@ test("Add saves the bare key; refused as an earlier column's key, it tries once 
       labels.INTERNAL_LABELS.keyRemoved,
   );
   assert.equal(twice.calls.saves.length, 2);
+});
+
+test("the name guesses the type: dates, numbers, ticks and people by their usual words; anything else is text", () => {
+  const guesses = {
+    "Due date": "date",
+    Startdate: "date",
+    Deadline: "date",
+    Update: "text",
+    Candidate: "text",
+    // Reviewer 17 (N1, N2): whole words, in the order the guess reads them.
+    Start: "text",
+    "Update date": "date",
+    "Last update date": "date",
+    "Approved on": "date",
+    Birthday: "date",
+    "When?": "date",
+    "End user": "text",
+    "Front end": "text",
+    "Day of week": "text",
+    "Approved by": "person",
+    "Done by": "person",
+    "Price?": "number",
+    "How many?": "text",
+    "Can edit?": "check",
+    "Should ship": "check",
+    "Number of persons": "number",
+    "Person days": "number",
+    "Contact email": "text",
+    "Contact phone": "text",
+    Contact: "person",
+    "T-shirt size": "text",
+    "Opening hours": "text",
+    // Reviewer 17 (F2): a number that names something is text: leading zeros, "+49" and "INV-001".
+    "Phone number": "text",
+    "Invoice number": "text",
+    "Order number": "text",
+    "Account number": "text",
+    "Serial number": "text",
+    "Customer ID": "text",
+    Reference: "text",
+    "ZIP code": "text",
+    "Postal code": "text",
+    Number: "number",
+    Price: "number",
+    Hours: "number",
+    Count: "number",
+    "# of seats": "number",
+    "Budget €": "number",
+    Days: "number",
+    Done: "check",
+    "Is paid": "check",
+    "Approved?": "check",
+    Owner: "person",
+    Assignee: "person",
+    Reviewers: "person",
+    Notes: "text",
+    "": "text",
+  };
+  for (const [name, type] of Object.entries(guesses))
+    assert.equal(define.guessType(name), type, name);
 });
 
 test("a formula's first-row result and its refusals read as the editor's sample line", () => {
@@ -354,7 +420,7 @@ test("a formula's first-row result and its refusals read as the editor's sample 
 });
 
 // The hook, mounted: the card, the question, and what Cancel leaves.
-function mount(deps) {
+function mount(deps, extra = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const node = createRoot(container);
@@ -371,6 +437,7 @@ function mount(deps) {
       onRowsChanged: () => undefined,
       deps,
       notify,
+      ...extra,
     });
     got.controls = controls;
     return controls.view;
@@ -470,6 +537,53 @@ test("the card shows At the bottom for a number or formula column, never for tex
     );
     assert.ok(slot("table-column-total"));
     close(dialog);
+  } finally {
+    page.unmount();
+  }
+});
+
+test("adding, the type follows the name until the person picks one; Add hands on the new key", async () => {
+  const live = liveDeps(TABLE);
+  const added = [];
+  const page = mount(live.deps, { onAdded: (key) => added.push(key) });
+  const typeName = (dialog, value) => {
+    const input = dialog.querySelector("input");
+    React.act(() => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set.call(input, value);
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+  };
+  const checked = (dialog) =>
+    dialog.querySelector('button[role="radio"][aria-checked="true"]')?.value;
+  try {
+    const add = page.got.controls
+      .items(COLUMNS[1], false)
+      .find((i) => i.id === "add-column-after");
+    React.act(() => add.onSelect());
+    const dialog = slot("table-column-card");
+    assert.equal(checked(dialog), "text", "a new column starts as text");
+    typeName(dialog, "Due date");
+    assert.equal(checked(dialog), "date", "Due date guesses a date");
+    typeName(dialog, "Hours");
+    assert.equal(checked(dialog), "number", "the guess follows the name");
+    React.act(() =>
+      dialog.querySelector('button[role="radio"][value="text"]').click(),
+    );
+    typeName(dialog, "Due date");
+    assert.equal(checked(dialog), "text", "a picked type stays");
+    await React.act(async () =>
+      buttonNamed(dialog, labels.COLUMN_LABELS.add).click(),
+    );
+    await settle();
+    assert.deepEqual(added, ["due_date"]);
+    // The saved column is the picked type: its key's line and the two after it say text.
+    const lines = live.calls.saves.at(-1).input.yaml.split("\n");
+    const at = lines.findIndex((line) => line.includes("due_date"));
+    const own = lines.slice(at, at + 3).join("\n");
+    assert.ok(at >= 0 && own.includes("type: text"), own);
   } finally {
     page.unmount();
   }

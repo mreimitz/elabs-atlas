@@ -158,8 +158,11 @@ export const REFUSAL_RULES = Object.freeze({
   "design-package-member": 409,
   // DG-567: reconciling a whiteboard proposal; it is combined in the browser instead.
   "whiteboard-combine": 400,
-  // DG-611: a design system started in a Public folder, until DG-610 decides about Public.
+  // DG-611, DG-610: a design system started in a Public folder, or an asset drawn with a
+  // folder's design system going to Public, while the workspace's brand settings refuse it.
   "folder-design-system-public": 400,
+  // DG-610: an off-brand asset (`brand: off`) going to Public while the settings refuse it.
+  "off-brand-public": 400,
   // DG-611: a private draft of a design system in a folder; it is changed in place instead.
   "folder-design-system-in-place": 400,
   // DG-609: a design system proposed or published while an imported value is unconfirmed.

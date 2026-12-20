@@ -38,7 +38,9 @@ export const RULE_HINTS = Object.freeze({
   "design-package-member":
     "Refused by rule design-package-member: this design belongs to a theme package and is published with it. Propose the package's draft instead: design draft with the packageId answers it, and it carries your draft of this design.",
   "folder-design-system-public":
-    "Refused by rule folder-design-system-public: a design system cannot be started in a Public folder yet. Start it in a Personal or team folder.",
+    "Refused by rule folder-design-system-public: this workspace does not allow folder design systems in Public (an administrator's brand setting). A design system cannot be started in a Public folder, and an asset drawn with a folder's design system cannot go to Public. Start the system in a Personal or team folder, or have the asset name a design of the official system, then propose again.",
+  "off-brand-public":
+    "Refused by rule off-brand-public: this asset is off brand (brand: off in its front matter) and this workspace does not allow off-brand assets in Public (an administrator's brand setting). Remove brand: off so the asset follows its design system, then propose again.",
   "folder-design-system-in-place":
     "Refused by rule folder-design-system-in-place: this design system lives in a folder and has no private draft. Its owner and editors change the package and its designs where they lie (their documentIds) and publish it with design verb publish and the packageId.",
   "import-unconfirmed":

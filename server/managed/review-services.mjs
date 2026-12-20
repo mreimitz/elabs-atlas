@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError, storeError } from "./store-errors.mjs";
 import { TITLE_TOO_LONG_RULE, titleTooLong } from "./shown-title.mjs";
+import { publicBrandRefusal } from "./brand-public.mjs";
 import { historySchema } from "./repositories/common.mjs";
 import {
   closedInput,
@@ -1218,6 +1219,16 @@ export function createReviewServices(config) {
       throw Object.assign(new StoreError("invalid-input"), {
         rule: TITLE_TOO_LONG_RULE,
       });
+    // DG-610: an off-brand asset, or one drawn with a folder's design system, goes to Public
+    // only when the workspace's brand settings allow it (rules `off-brand-public`,
+    // `folder-design-system-public`, 400); approval decides again (brand-public.mjs).
+    const brandRefused = await publicBrandRefusal(tx, c, state, {
+      documentId: input.targetDocumentId ?? input.submittedDocumentId,
+      kind: current.d.kind,
+      text: current.f.revisions[input.submittedRevisionId]?.yaml,
+      folderId: input.targetFolderId ?? current.target?.folderId ?? null,
+    });
+    if (brandRefused) throw brandRefused;
     // DG-574: with the last saved state of the document's own charts. The
     // proposal then names the revision appended here.
     const submittedRevisionId = await repinOwned(tx, actor, state, {
@@ -5832,6 +5843,14 @@ export function createReviewServices(config) {
       (target ?? f.documents[p.submittedDocumentId]).kind,
       f.revisions[p.submittedRevisionId].yaml,
     );
+    // DG-610: the Public brand check again, authoritative: the settings at approval decide.
+    const brandRefused = await publicBrandRefusal(tx, c, state, {
+      documentId: p.targetDocumentId ?? p.submittedDocumentId,
+      kind: (target ?? f.documents[p.submittedDocumentId]).kind,
+      text: f.revisions[p.submittedRevisionId].yaml,
+      folderId: target?.folderId ?? p.targetFolderId ?? null,
+    });
+    if (brandRefused) throw brandRefused;
     let folderPlan = null,
       folderRun = null;
     if (target === null) {

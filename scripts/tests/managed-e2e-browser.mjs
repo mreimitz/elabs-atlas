@@ -114517,7 +114517,8 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
   const holdsColour = (text) => text.toUpperCase().includes(colour);
   const kept = await keepTheme(admin);
   let edited = null;
-  // DG-TBD: the drafts of the walk's copy of the corporate package, deleted at the end.
+  // DG-TBD: the walk's copy of the corporate package: its theme draft, then its package draft
+  // last. The finally deletes these and the copy's other member drafts.
   const copied = [];
   try {
     await starterPackages(admin, who);
@@ -114807,9 +114808,18 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
   } finally {
     await admin.setViewportSize(VIEWPORT);
     await restoreTheme(admin, kept);
-    // DG-TBD: the copy's theme draft, then its package draft.
+    // DG-TBD: every member draft of the copy (theme, story and document designs), then its
+    // package draft, so the walk leaves nothing behind.
     if (copied.length) {
-      const removed = await deleteDocuments(admin, copied);
+      const packageDraft = copied.at(-1);
+      const asked = await draftPackage(admin, packageDraft).catch(() => null);
+      const memberDrafts = (asked?.body?.bump?.members ?? [])
+        .map((member) => member.draftId)
+        .filter(Boolean);
+      const removed = await deleteDocuments(admin, [
+        ...new Set([...memberDrafts, ...copied.slice(0, -1)]),
+        packageDraft,
+      ]);
       check(
         `${who}: the walk's copied drafts are deleted`,
         removed.every((status) => status === 204 || status === 404),

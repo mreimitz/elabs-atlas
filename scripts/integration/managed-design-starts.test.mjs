@@ -19,7 +19,7 @@ import { call } from "./template-versions-fixture.mjs";
  * - DG-552: whoever decides on a new package sees every design in it first, and no one else does.
  * - DG-551: an open package draft takes a further new design, or stays as it was.
  * - DG-TBD: a copy records the publication each of its drafts came from; a copy of a copied
- *   package keeps the first source.
+ *   package, or of a copied single design, keeps the first source.
  */
 function refused(response, status, code) {
   assert.equal(response.status, status, response.body);
@@ -352,6 +352,55 @@ test("S2: an empty story design is published on its own and a story uses it", as
   d.published(await w.approve(erin, submitted.json));
   const story = await d.story("A pitch", { template: "pitch" });
   assert.deepEqual((await d.versions(story)).slice(0, 2), [null, "1.0.0"]);
+});
+
+test("DG-TBD: a copy as a new design records its source; a copy of that copy keeps the first", async (t) => {
+  const d = await startsWorld(t);
+  const { w, erin, paula } = d;
+  const house = (await w.record(d.ids.house)).publicationId;
+  const copy = await d.draftOf(paula, {
+    sourcePublicationId: house,
+    asNew: { name: "harbour", label: "Harbour" },
+  });
+  assert.equal(copy.kind, "story-template");
+  assert.equal(copy.packageDraftId ?? null, null);
+  assert.equal(copy.copiedFromPublicationId, house);
+  const sources = await d.copySources(copy.documentId);
+  assert.equal(sources.length, 1);
+  assert.equal(sources[0].draft_kind, "story-template");
+  assert.equal(sources[0].source_publication_id, house);
+  assert.equal(sources[0].source_document_id, d.ids.house);
+  const read = await w.get(paula, `/api/v1/documents/${copy.documentId}`);
+  assert.equal(read.status, 200, read.body);
+  assert.equal(read.json.copiedFromPublicationId, house);
+
+  // Published as a design of its own, then copied again: the source is still the house design.
+  const submitted = await d.proposeNew(paula, copy.documentId);
+  assert.equal(submitted.status, 201, submitted.body);
+  d.published(await w.approve(erin, submitted.json));
+  const { rows } = await w.db.query(
+    "SELECT published_as FROM documents WHERE id=$1",
+    [copy.documentId],
+  );
+  const harbour = rows[0]?.published_as;
+  assert.ok(harbour, "the copy was published as a document of its own");
+  const harbourPublication = (await w.record(harbour)).publicationId;
+  assert.ok(harbourPublication);
+  assert.notEqual(harbourPublication, house);
+  const again = await d.draftOf(paula, {
+    sourcePublicationId: harbourPublication,
+    asNew: { name: "pier", label: "Pier" },
+  });
+  assert.equal(again.copiedFromPublicationId, house);
+  const first = await d.copySources(again.documentId);
+  assert.equal(first.length, 1);
+  assert.equal(first[0].source_publication_id, house);
+  assert.equal(first[0].source_document_id, d.ids.house);
+  assert.equal(
+    (await w.record(d.ids.house)).publicationId,
+    house,
+    "the original did not move",
+  );
 });
 
 test("S3, S4: a copy is the same package's next version, or a package of its own", async (t) => {

@@ -1250,6 +1250,116 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
 }
 
 /**
+ * DG-615 (RS-45 contract, section 4.4): erases rows of one table for good.
+ * Each row goes with its private answer, all of its changes (so no restore
+ * brings it back) and its link entries both ways; a receipt without content
+ * (`table_erasures`: store, row, actor, time) records each erased row. The
+ * delete itself is the SECURITY DEFINER `erase_table_rows` (migration 164):
+ * the runtime holds no DELETE on the append-only changes.
+ *
+ * Built and switched off (owner decision 2026-12-19): unless `enabled` is
+ * exactly `true` (the operator's ATLAS_TABLE_ERASURE=on, config.mjs) it
+ * throws `erasure-off` before any statement, so nothing is deleted until the
+ * owner approves the retention rules (G-RETENTION) and switches it on.
+ * Its one caller is table-row-services' `erase` (slice S5: the route
+ * `POST /api/v1/tables/{tableId}/rows/erase` and the MCP `table` verb
+ * `erase`), inside its `write` (the rights check and `ownOnly`), as `remove`
+ * calls `deleteRows`; nothing else calls this
+ * (managed-table-erasure.test.mjs holds it to one call site).
+ *
+ * The write is guarded like every row write (`guardSql`). With `ownOnly`,
+ * every named row must exist and be created by the actor, else
+ * `not-own-row` and nothing is erased (an already erased row counts as not
+ * own: fail closed). Returns `{ erased }`, the rows anything was erased of;
+ * erasing them again erases 0.
+ */
+export async function eraseRows(
+  db,
+  { storeId, guard, rows, enabled, ownOnly = false },
+) {
+  if (enabled !== true) throw new TableRowsError("erasure-off");
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  const ids = [...new Set(batch(rows).map((row) => uuid(row?.id, "row")))];
+  if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const list = `${bind(ids)}::uuid[]`;
+  const foreign = foreignErased(G, list, ownOnly);
+  // Sent unnamed: it runs rarely, and its one write is the function call.
+  const sql = `WITH ${[
+    ...G.ctes,
+    `chk AS (SELECT s.id, ${foreign} AS foreign_rows FROM s)`,
+    `e AS (SELECT public.erase_table_rows(chk.id, ${list}, ${G.actor}) AS n FROM chk WHERE chk.foreign_rows=0)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT n FROM e) AS erased`;
+  const row = (await runStatement(db, sql, values)).rows[0];
+  refused(row);
+  notOwn(row.chk);
+  if (row.erased == null) throw new TableRowsError("table-gone");
+  return { erased: row.erased };
+}
+
+/**
+ * With `ownOnly`, the count of named rows that do not exist in the store or
+ * were not created by the actor (fail closed); without it, always 0.
+ */
+function foreignErased(G, list, ownOnly) {
+  return ownOnly
+    ? `(SELECT count(*) FROM unnest(${list}) AS i(id) WHERE NOT EXISTS (SELECT 1 FROM table_rows r WHERE r.store_id=${G.s} AND r.id=i.id AND r.created_by=${G.actor}))::int`
+    : "0";
+}
+
+/**
+ * DG-615 (slice S5): what `eraseRows` of the same rows would erase, read
+ * without writing: `{ rows, changes, links, threads, pictures }`. `rows` is
+ * the number `eraseRows` answers as `erased` (the named rows anything
+ * would go of); `changes` the rows' changes; `links` the link entries both
+ * ways; `threads` the comment threads on the rows; `pictures` the distinct
+ * pictures of those threads' entries. The predicates are those of
+ * `erase_table_rows` and `erase_row_comments` (migration 166). Guarded and
+ * refused as `eraseRows` is (`refused`, then `not-own-row` with `ownOnly`);
+ * it takes the store's lock but locks no row or thread. Run in the erase's
+ * own transaction just before it, its counts are what that snapshot held:
+ * a thread another transaction commits in between can still go with the
+ * erase. Sent unnamed, as `eraseRows` is.
+ */
+export async function countErasure(
+  db,
+  { storeId, guard, rows, ownOnly = false },
+) {
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  const ids = [...new Set(batch(rows).map((row) => uuid(row?.id, "row")))];
+  if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const list = `${bind(ids)}::uuid[]`;
+  const foreign = foreignErased(G, list, ownOnly);
+  const sql = `WITH ${[
+    ...G.ctes,
+    `chk AS (SELECT s.id, ${foreign} AS foreign_rows FROM s)`,
+    `cr AS (SELECT r.id FROM table_rows r JOIN s ON r.store_id=s.id WHERE r.id=ANY(${list}))`,
+    `cc AS (SELECT h.row_id FROM table_row_changes h JOIN s ON h.store_id=s.id WHERE h.row_id=ANY(${list}))`,
+    `cl AS (SELECT CASE WHEN k.store_id=s.id AND k.row_id=ANY(${list}) THEN k.row_id ELSE k.target_row_id END AS row_id FROM table_links k JOIN s ON (k.store_id=s.id AND k.row_id=ANY(${list})) OR (k.target_store_id=s.id AND k.target_row_id=ANY(${list})))`,
+    `ct AS (SELECT t.id, t.anchor->>'rowId' AS row_id FROM comment_threads t JOIN table_stores st ON st.document_id=t.document_id JOIN s ON st.id=s.id WHERE t.anchor->>'kind'='row' AND t.anchor->>'rowId'=ANY(${list}::text[]))`,
+    `cp AS (SELECT DISTINCT e.picture_id FROM comment_entries e JOIN ct ON e.thread_id=ct.id WHERE e.picture_id IS NOT NULL)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM (SELECT id::text FROM cr UNION SELECT row_id::text FROM cc UNION SELECT row_id::text FROM cl UNION SELECT row_id FROM ct) u)::int AS rows, (SELECT count(*) FROM cc)::int AS changes, (SELECT count(*) FROM cl)::int AS links, (SELECT count(*) FROM ct)::int AS threads, (SELECT count(*) FROM cp)::int AS pictures`;
+  const row = (await runStatement(db, sql, values)).rows[0];
+  refused(row);
+  notOwn(row.chk);
+  if (row.chk == null) throw new TableRowsError("table-gone");
+  return {
+    rows: row.rows,
+    changes: row.changes,
+    links: row.links,
+    threads: row.threads,
+    pictures: row.pictures,
+  };
+}
+
+/**
  * The step after the owner confirmed a column's removal: every cell of
  * `key` leaves `cells`, each kept in its row's change (`before`) for the 90
  * days changes are kept; a private answer's change is marked

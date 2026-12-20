@@ -7,6 +7,8 @@
 // a document of another tenant, a store id held by another document or tenant, a document's other
 // store and a link into another tenant's store are each refused, and a write that lands between
 // the restore's check and its write is never overwritten.
+// DG-615 milestone 5: a restore never brings an erased row back, whether the receipts survive in
+// the server or come from an exported file.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -31,7 +33,10 @@ import {
   setRows,
 } from "../../server/managed/table-rows.mjs";
 import { runTableRowsDump } from "../backup-table-rows.mjs";
-import { runTableRowsRestore } from "../restore-table-rows.mjs";
+import {
+  runErasureReceipts,
+  runTableRowsRestore,
+} from "../restore-table-rows.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 const adminUrl = process.env.ATLAS_DB_TEST_URL,
@@ -530,6 +535,357 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
         .catch(() => {});
     await source.drop().catch(() => {});
     await empty.drop().catch(() => {});
+    if (runtimeMade)
+      await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`).catch(() => {});
+    await admin.end().catch(() => {});
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+});
+
+// DG-615 milestone 5: a restore never brings an erased row back. The dump is taken before the
+// erasure; the row dump restore into a database that lost the tables erases the row again from
+// its receipt, and a restore to a moment before the erasure gets the receipts carried over and
+// erases again too. The person who erased is gone (no subject row anywhere afterwards), and the
+// switch is not read: a receipt is a promise already made, and it must hold even if the switch is
+// later turned off. Applying the same receipts again writes nothing and erases nothing.
+const RECEIPTS =
+  "SELECT store_id, row_id, tenant_id, actor, at::text FROM table_erasures ORDER BY store_id, row_id";
+
+test("an erased row stays erased after a row dump restore and after a restore to a moment, whoever erased it (DG-615)", async () => {
+  const source = await createLoadDatabase(adminUrl);
+  const node = await openLoadNode({ url: source.url });
+  const admin = new pg.Client({ connectionString: adminUrl });
+  admin.on("error", () => {});
+  await admin.connect();
+  const copy = (what) =>
+    withDatabase(
+      adminUrl,
+      `atlas_erase_${what}_${randomUUID().replaceAll("-", "")}`,
+    );
+  const pit = copy("pit"),
+    lost = copy("lost"),
+    bare = copy("bare");
+  const copies = [];
+  const pools = [];
+  const openPool = (connectionString, max = 2) => {
+    const p = new pg.Pool({ connectionString, max });
+    p.on("error", () => {});
+    pools.push(p);
+    return p;
+  };
+  let dir;
+  const password = randomBytes(24).toString("hex");
+  const runtimeRole = `atlas_rt_${randomBytes(8).toString("hex")}`,
+    runtimePassword = randomBytes(24).toString("hex");
+  let runtimeMade = false;
+  // The person who erases: a member of the workspace when erasing, gone afterwards.
+  const ghost = randomUUID();
+  try {
+    const fixture = await node.seed({ people: 1, documents: 2 });
+    const [alice] = fixture.typists;
+    await node.close();
+    const grants = (
+      await readFile(
+        new URL("../../infra/azure/sql/20-runtime-grants.sql", import.meta.url),
+        "utf8",
+      )
+    ).replaceAll("atlas_runtime", runtimeRole);
+    const [docA, docB] = fixture.documents;
+    await withClient(source.url, async (c) => {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
+      await c.query("UPDATE documents SET kind='table' WHERE id = ANY($1)", [
+        [docA, docB],
+      ]);
+      await c.query("COMMIT");
+      await c.query(
+        `CREATE ROLE ${runtimeRole} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${runtimePassword}'`,
+      );
+      runtimeMade = true;
+      await c.query(`BEGIN; ${grants}; COMMIT;`);
+    });
+    const runtime = (url) => as(url, runtimeRole, runtimePassword);
+
+    let pool = openPool(source.url, 4);
+    const guard = async () => ({
+      actorId: alice.id,
+      epoch: Number(
+        (await pool.query("SELECT epoch FROM policy_state WHERE singleton"))
+          .rows[0].epoch,
+      ),
+      credential: {
+        kind: "session",
+        id: alice.sessionId,
+        version: alice.sessionVersion,
+      },
+    });
+    const a = (await createStore(pool, { tenantId, documentId: docA })).storeId;
+    const b = (await createStore(pool, { tenantId, documentId: docB })).storeId;
+    const rowsA = (
+      await addRows(pool, {
+        storeId: a,
+        guard: await guard(),
+        columns: COLUMNS,
+        via: "browser",
+        rows: Array.from({ length: 4 }, (_, i) => ({
+          cells: { Name: `Row ${i + 1}`, Amount: i + 0.5 },
+        })),
+      })
+    ).rows.map((r) => r.id);
+    const rowsB = (
+      await addRows(pool, {
+        storeId: b,
+        guard: await guard(),
+        columns: COLUMNS,
+        via: "browser",
+        rows: [{ cells: { Name: "Other" } }, { cells: { Name: "Odd é中" } }],
+      })
+    ).rows.map((r) => r.id);
+    await setRows(pool, {
+      storeId: a,
+      guard: await guard(),
+      columns: COLUMNS,
+      via: "mcp",
+      rows: [{ id: rowsA[1], version: 1, cells: { Amount: 99 } }],
+    });
+    // Links from and to the rows erased below, across both tables.
+    await pool.query(
+      "INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) VALUES ($1,$2,'Next',$3,$4), ($3,$5,'Next',$1,$6), ($1,$7,'Next',$1,$6), ($1,$8,'Next',$3,$5)",
+      [a, rowsA[0], b, rowsB[0], rowsB[1], rowsA[1], rowsA[2], rowsA[3]],
+    );
+    const beforeErasure = await everything(pool);
+
+    // A copy as the database stood before the erasure: what a restore to a moment brings back.
+    await pool.end();
+    await admin.query(
+      `CREATE DATABASE ${nameOf(pit)} TEMPLATE ${nameOf(source.url)}`,
+    );
+    copies.push(pit);
+
+    // The nightly dump, taken before the erasure.
+    await withClient(source.url, async (owner) => {
+      const exists = (
+        await owner.query("SELECT 1 FROM pg_roles WHERE rolname='atlas_backup'")
+      ).rowCount;
+      if (exists)
+        await owner.query(`ALTER ROLE atlas_backup PASSWORD '${password}'`);
+      else
+        await owner.query(
+          `CREATE ROLE atlas_backup LOGIN PASSWORD '${password}'`,
+        );
+      await owner.query(
+        await readFile(
+          new URL("../../infra/azure/sql/30-backup-role.sql", import.meta.url),
+          "utf8",
+        ),
+      );
+    });
+    dir = await mkdtemp(join(tmpdir(), "atlas-erase-restore-"));
+    await chmod(dir, 0o700);
+    await runTableRowsDump({
+      argv: ["--out-dir", dir],
+      env: {
+        ATLAS_BACKUP_DATABASE_URL: as(source.url, "atlas_backup", password),
+        ATLAS_BACKUP_DATABASE_TLS: "disable",
+        ATLAS_BACKUP_TENANT_ID: tenantId,
+      },
+    });
+    const [dumpName] = await readdir(dir);
+    const dump = join(dir, dumpName);
+
+    // The erasure, by a person who is then removed from the workspace and the database.
+    pool = openPool(source.url, 4);
+    const since = (await pool.query("SELECT clock_timestamp() AS t")).rows[0].t;
+    await pool.query(
+      "INSERT INTO subjects (id, tenant_id, object_id, display_name) VALUES ($1, $2, $3, 'Leaves soon')",
+      [ghost, tenantId, randomUUID()],
+    );
+    await withClient(runtime(source.url), async (rt) => {
+      for (const [store, rows] of [
+        [a, [rowsA[1]]],
+        [b, [rowsB[0]]],
+      ])
+        assert.equal(
+          (
+            await rt.query(
+              "SELECT public.erase_table_rows($1, $2::uuid[], $3) AS n",
+              [store, rows, ghost],
+            )
+          ).rows[0].n,
+          1,
+        );
+    });
+    await withClient(source.url, async (c) => {
+      await c.query("BEGIN");
+      await c.query("SET LOCAL session_replication_role = replica");
+      await c.query("DELETE FROM subjects WHERE id = $1", [ghost]);
+      await c.query("COMMIT");
+    });
+    const truth = await everything(pool);
+    const receipts = (await pool.query(RECEIPTS)).rows;
+    assert.equal(receipts.length, 2);
+    assert.equal(truth.table_rows.length, beforeErasure.table_rows.length - 2);
+    assert.ok(
+      truth.table_links.every(
+        (l) =>
+          ![l.row_id, l.target_row_id].some(
+            (r) => r === rowsA[1] || r === rowsB[0],
+          ),
+      ),
+    );
+    assert.ok(truth.table_links.length >= 1);
+
+    // Two databases that lost both tables (their stores, rows, changes and links): "lost" kept
+    // the receipts, which have no foreign key and outlive the table (a row dump restore into the
+    // same server); "bare" lost them too, as a server rebuilt from the backups does, which carry
+    // no receipts (content-coverage: excluded).
+    await pool.end();
+    for (const url of [lost, bare]) {
+      await admin.query(
+        `CREATE DATABASE ${nameOf(url)} TEMPLATE ${nameOf(source.url)}`,
+      );
+      copies.push(url);
+      await withClient(url, async (c) => {
+        await c.query("BEGIN");
+        await c.query("SET LOCAL session_replication_role = replica");
+        for (const table of ["table_links", "table_row_changes", "table_rows"])
+          await c.query(`DELETE FROM ${table}`);
+        await c.query("DELETE FROM table_stores");
+        if (url === bare) await c.query("DELETE FROM table_erasures");
+        await c.query("COMMIT");
+      });
+    }
+    pool = openPool(source.url, 2);
+    const lostPool = openPool(lost);
+    const barePool = openPool(bare);
+    const pitPool = openPool(pit);
+    assert.deepEqual(await everything(lostPool), nothing);
+    assert.deepEqual(await everything(barePool), nothing);
+    assert.deepEqual((await lostPool.query(RECEIPTS)).rows, receipts);
+    assert.deepEqual((await barePool.query(RECEIPTS)).rows, []);
+    // Nobody of that name exists where the restores run.
+    for (const p of [lostPool, barePool, pitPool])
+      assert.equal(
+        (await p.query("SELECT 1 FROM subjects WHERE id = $1", [ghost]))
+          .rowCount,
+        0,
+      );
+
+    const env = (url, tenant = tenantId) => ({
+      ATLAS_RESTORE_DATABASE_URL: runtime(url),
+      ATLAS_RESTORE_DATABASE_TLS: "disable",
+      ATLAS_RESTORE_TENANT_ID: tenant,
+    });
+
+    // The receipts live in the database that is being replaced, never in a backup: the operator
+    // exports those written since the restore point (or since the dump's day) from it before it
+    // is set aside, and supplies the file to the restored database.
+    const file = join(dir, "receipts.json");
+    const exported = await runErasureReceipts({
+      argv: [
+        "erasures",
+        "export",
+        "--since",
+        new Date(since).toISOString(),
+        "--out",
+        file,
+      ],
+      env: env(source.url),
+    });
+    assert.deepEqual(exported, { tableErasures: "exported", receipts: 2 });
+
+    // 1. The row dump restore: the preview says what it would erase again and writes nothing;
+    // the restore brings the tables back without the erased rows, counters matching.
+    const preview = await runTableRowsRestore({
+      argv: ["--file", dump],
+      env: env(lost),
+    });
+    assert.equal(preview.reErased, 2);
+    assert.deepEqual(await everything(lostPool), nothing);
+    const restored = await runTableRowsRestore({
+      argv: ["--file", dump, "--apply"],
+      env: env(lost),
+    });
+    assert.equal(restored.tableRowsRestore, "applied");
+    assert.equal(restored.restored.rows, beforeErasure.table_rows.length);
+    assert.equal(restored.reErased, 2);
+    assert.deepEqual(await everything(lostPool), truth);
+    assert.deepEqual((await lostPool.query(RECEIPTS)).rows, receipts);
+    // Again: nothing more to erase, the report says 0.
+    const again = await runErasureReceiptsApply(lost);
+    assert.deepEqual([again.recorded, again.reErased], [0, 0]);
+    assert.deepEqual(await everything(lostPool), truth);
+
+    // 1b. The same dump restored into a server rebuilt without any receipt: the rows come back,
+    // erased ones too, and the receipts file erases them again.
+    const bareRestored = await runTableRowsRestore({
+      argv: ["--file", dump, "--apply"],
+      env: env(bare),
+    });
+    assert.equal(bareRestored.reErased, 0);
+    assert.deepEqual(await everything(barePool), beforeErasure);
+    const bareApplied = await runErasureReceiptsApply(bare, file);
+    assert.deepEqual(
+      [bareApplied.tableErasures, bareApplied.recorded, bareApplied.reErased],
+      ["applied", 2, 2],
+    );
+    assert.deepEqual(await everything(barePool), truth);
+    assert.deepEqual((await barePool.query(RECEIPTS)).rows, receipts);
+
+    // 2. A restore to a moment before the erasure: the receipts written since then, exported
+    // above from the database being replaced, are applied to the restored one.
+    assert.deepEqual(await everything(pitPool), beforeErasure);
+    const pitPreview = await runErasureReceipts({
+      argv: ["erasures", "apply", "--file", file],
+      env: env(pit),
+    });
+    assert.deepEqual([pitPreview.recorded, pitPreview.reErased], [2, 2]);
+    assert.deepEqual(await everything(pitPool), beforeErasure);
+    assert.deepEqual((await pitPool.query(RECEIPTS)).rows, []);
+    const pitApplied = await runErasureReceiptsApply(pit, file);
+    assert.deepEqual(
+      [pitApplied.tableErasures, pitApplied.recorded, pitApplied.reErased],
+      ["applied", 2, 2],
+    );
+    assert.deepEqual(await everything(pitPool), truth);
+    // The same receipts, with their person and time, though that person is gone.
+    assert.deepEqual((await pitPool.query(RECEIPTS)).rows, receipts);
+    const twice = await runErasureReceiptsApply(pit, file);
+    assert.deepEqual([twice.recorded, twice.reErased], [0, 0]);
+    assert.deepEqual(await everything(pitPool), truth);
+
+    // 3. Receipts never cross a workspace: a file naming this workspace's tables, applied as
+    // another workspace, is refused and writes nothing.
+    const otherTenant = randomUUID();
+    const foreignFile = join(dir, "foreign.json");
+    await writeFile(
+      foreignFile,
+      JSON.stringify({
+        ...JSON.parse(await readFile(file, "utf8")),
+        tenantId: otherTenant,
+      }),
+    );
+    await assert.rejects(
+      runErasureReceiptsApply(pit, foreignFile, otherTenant),
+      (e) => e.code === "22023",
+    );
+    assert.deepEqual((await pitPool.query(RECEIPTS)).rows, receipts);
+    assert.deepEqual(await everything(pitPool), truth);
+
+    async function runErasureReceiptsApply(url, path = file, tenant) {
+      return runErasureReceipts({
+        argv: ["erasures", "apply", "--file", path, "--apply"],
+        env: env(url, tenant),
+      });
+    }
+  } finally {
+    for (const p of pools) await p.end().catch(() => {});
+    await node.close().catch(() => {});
+    for (const url of copies)
+      await admin
+        .query(`DROP DATABASE IF EXISTS ${nameOf(url)} WITH (FORCE)`)
+        .catch(() => {});
+    await source.drop().catch(() => {});
     if (runtimeMade)
       await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`).catch(() => {});
     await admin.end().catch(() => {});

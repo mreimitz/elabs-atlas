@@ -1409,6 +1409,9 @@ test("nightly backup of every live document as the atlas_backup role against act
       "SELECT * FROM provisioning_tokens LIMIT 1",
       "SELECT secret_hash FROM provisioning_tokens LIMIT 1",
       "SELECT * FROM subject_directory_blocks LIMIT 1",
+      // DG-615: erasure receipts are not in the backup.
+      "SELECT * FROM table_erasures LIMIT 1",
+      "SELECT * FROM table_erasure_runs LIMIT 1",
       "SELECT * FROM login_attempts LIMIT 1",
       "SELECT * FROM folder_grants LIMIT 1",
       "SELECT * FROM folder_owners LIMIT 1",

@@ -236,6 +236,9 @@ const LOCK_SITES = {
   // DG-203: a thread before its resolve, reopen or re-attach; an entry
   // before its edit or deletion.
   "repositories/comments.mjs": ["comment_threads", "comment_entries"],
+  // DG-615: a row comment holds its row until it commits, so an erasure of
+  // the row waits and then erases the new thread too.
+  "comment-anchors-table.mjs": ["table_rows"],
   // DG-157 added the shared document lock every Media write holds
   // (documents.lockShared, FOR SHARE).
   "repositories/content.mjs": ["documents", "documents", "documents"],
@@ -283,7 +286,11 @@ const hasUpdate = (table, column) =>
 test("every table of the migrations has an explicit runtime decision", () => {
   const decided = [...Object.keys(grants.tables), ...grants.noGrant].sort();
   assert.deepEqual(decided, TABLES);
-  assert.deepEqual(grants.noGrant, ["backup_runs", "trash_purges"]);
+  assert.deepEqual(grants.noGrant, [
+    "backup_runs",
+    "table_erasure_runs",
+    "trash_purges",
+  ]);
   for (const column of Object.keys(grants.columns))
     assert.ok(known.has(column.split(".")[0]), column);
   assert.equal(grants.schemaUsage, true);
@@ -550,6 +557,9 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
     // DG-141: a record's part seal, closed at commit by its SECURITY DEFINER trigger.
     "export_part_seals",
     "schema_migrations",
+    // DG-615: an erased row's receipt, written only by the SECURITY DEFINER
+    // erase_table_rows.
+    "table_erasures",
   ]) {
     assert.deepEqual([...grants.tables[table]], ["SELECT"], table);
     assert.ok(
@@ -918,8 +928,11 @@ test("no privilege beyond what the server and its triggers use", () => {
   assert.deepEqual(grants.functions, [
     "atlas_restoring_history()",
     "canonical_catalog_json(jsonb)",
+    "erase_table_rows(uuid,uuid[],uuid)",
     "prune_idempotency_results(integer)",
     "prune_table_row_changes(integer,integer)",
+    "reapply_table_erasures(uuid)",
+    "restore_table_erasures(uuid,jsonb)",
     "valid_catalog_descriptor(text,text)",
     "valid_catalog_metadata(jsonb)",
   ]);

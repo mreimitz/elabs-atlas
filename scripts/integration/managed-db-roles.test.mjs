@@ -1080,6 +1080,16 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
           "DELETE FROM public.schema_migrations",
           "DELETE FROM public.api_keys",
           "DELETE FROM public.provisioning_tokens",
+          // DG-615: erasure receipts are written only by erase_table_rows.
+          "INSERT INTO public.table_erasures SELECT * FROM public.table_erasures LIMIT 1",
+          "UPDATE public.table_erasures SET at = at",
+          "DELETE FROM public.table_erasures",
+          "TRUNCATE public.table_erasures",
+          // DG-615 (schema 166): the comment-picture unlock receipts are
+          // written only by erase_row_comments; the runtime cannot read them.
+          "SELECT * FROM public.table_erasure_runs",
+          "INSERT INTO public.table_erasure_runs(id, tenant_id, store_id, pictures) VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 1)",
+          "SELECT public.erase_row_comments(gen_random_uuid(), ARRAY[gen_random_uuid()])",
           // DG-400: a directory block is deleted, never rewritten.
           "UPDATE public.subject_directory_blocks SET blocked_at = blocked_at",
           "DELETE FROM public.administrator_grants",

@@ -1,7 +1,8 @@
 // DG-584: the nightly row dump of user tables (server/managed/table-rows-dump.mjs and
 // scripts/backup-table-rows.mjs) against a fake snapshot, and the restore's argument and
 // configuration checks. The dump and restore against a real PostgreSQL are in
-// scripts/integration/managed-table-rows-dump.test.mjs.
+// scripts/integration/managed-table-rows-dump.test.mjs. DG-615: a restore applies the
+// erasure receipts again, and the receipts mode carries them across a restore to a moment.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -34,7 +35,10 @@ import {
 } from "../backup-table-rows.mjs";
 import {
   applyTableRowsDump,
+  checkReceiptsFile,
+  parseErasureArgs,
   parseRestoreArgs,
+  runErasureReceipts,
   runTableRowsRestore,
 } from "../restore-table-rows.mjs";
 
@@ -452,13 +456,15 @@ const other = "44444444-4444-4444-8444-444444444444";
 /**
  * A fake restore transaction over a database of `documents` (live tables of a tenant, as
  * "document|tenant") and `stores`. `fill` is the row count the conditional fill answers (0: the
- * store was used between the check and the write); `wrong` makes the counter check find a store.
+ * store was used between the check and the write); `wrong` makes the counter check find a store;
+ * `reErased` is what applying the erasure receipts again answers (DG-615).
  */
 function restoreTx({
   documents = [],
   stores = [],
   fill = 1,
   wrong = false,
+  reErased = 0,
 } = {}) {
   const calls = [];
   const isWrite = (sql) => /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql);
@@ -495,6 +501,8 @@ function restoreTx({
         return { rowCount: wrong ? 1 : 0, rows: wrong ? [{ id: id(1) }] : [] };
       if (sql.startsWith("INSERT INTO public.table_"))
         return { rowCount: 1, rows: [] };
+      if (sql.includes("public.reapply_table_erasures("))
+        return { rowCount: 1, rows: [{ erased: reErased }] };
       throw new Error(`unexpected statement ${sql}`);
     },
   };
@@ -545,6 +553,7 @@ test("a restore sets ISO dates, writes a new store with its tail, and never inse
       { documentId: id(1001), storeId: id(1), rows: 2 },
       { documentId: id(1002), storeId: id(2), rows: 0 },
     ],
+    reErased: 0,
   });
   assert.equal(
     tx.calls[0].sql,
@@ -587,6 +596,7 @@ test("a restore limited to some documents passes every other store over, unwritt
     restored: { stores: 1, rows: 0, links: 0, changes: 0 },
     skipped: [],
     documents: [{ documentId: id(1002), storeId: id(2), rows: 0 }],
+    reErased: 0,
   });
   // Store 1 was never looked at, so nothing of it is locked or written.
   assert.ok(
@@ -743,4 +753,217 @@ test("a dump that names one store twice writes nothing it keeps", async () => {
     }),
     (e) => e.code === "table-rows-dump-invalid",
   );
+});
+
+test("a restore applies the erasure receipts again, last, for its tenant, and only when a store came back (DG-615)", async () => {
+  const { lines } = await aDump();
+  const tx = restoreTx({ documents: [ours(1), ours(2)], reErased: 2 });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  assert.equal(report.reErased, 2);
+  const at = tx.calls.findIndex((c) =>
+    c.sql.includes("public.reapply_table_erasures("),
+  );
+  // After every write and after the counter check, so the counters it lowers
+  // are the ones the check proved.
+  assert.equal(at, tx.calls.length - 1);
+  assert.ok(tx.calls.slice(0, at).some((c) => c.sql.includes("s.id = ANY")));
+  assert.deepEqual(tx.calls[at].values, [tenant]);
+  // It reads no switch and names no person: the receipt is the authority.
+  assert.doesNotMatch(tx.calls[at].sql, /ATLAS_TABLE_ERASURE|actor/);
+  // Nothing came back: nothing to erase again, and no call.
+  const none = restoreTx({ reErased: 5 });
+  const skipped = await applyTableRowsDump(none, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  assert.equal(skipped.reErased, 0);
+  assert.ok(none.calls.every((c) => !c.sql.includes("reapply_table_erasures")));
+});
+
+test("the receipts mode: arguments and the file are checked before any database work (DG-615)", () => {
+  assert.deepEqual(
+    parseErasureArgs([
+      "erasures",
+      "export",
+      "--since",
+      "2026-12-01T00:00:00Z",
+      "--out",
+      "r.json",
+    ]),
+    {
+      mode: "export",
+      since: "2026-12-01T00:00:00Z",
+      out: "r.json",
+      file: null,
+      apply: false,
+    },
+  );
+  assert.deepEqual(
+    parseErasureArgs(["erasures", "apply", "--file", "r.json", "--apply"]),
+    { mode: "apply", since: null, out: null, file: "r.json", apply: true },
+  );
+  for (const argv of [
+    ["erasures"],
+    ["erasures", "wipe"],
+    ["erasures", "export", "--out", "r.json"],
+    ["erasures", "export", "--since", "yesterday", "--out", "r.json"],
+    ["erasures", "export", "--since", "2026-12-01T00:00:00Z"],
+    ["erasures", "apply"],
+    ["erasures", "apply", "--file", "a", "--file", "b"],
+    ["erasures", "apply", "--file", "a", "--since", "2026-12-01T00:00:00Z"],
+    [
+      "erasures",
+      "export",
+      "--since",
+      "2026-12-01T00:00:00Z",
+      "--out",
+      "r",
+      "--apply",
+    ],
+  ])
+    assert.throws(
+      () => parseErasureArgs(argv),
+      { code: "usage" },
+      argv.join(" "),
+    );
+  const receipt = {
+    store: id(1),
+    row: id(5001),
+    actor: id(9),
+    at: "2026-12-02T10:00:00.5+00:00",
+  };
+  const file = (over = {}) =>
+    JSON.stringify({
+      kind: "atlas-table-erasures",
+      version: 1,
+      tenantId: tenant,
+      receipts: [receipt],
+      ...over,
+    });
+  assert.deepEqual(checkReceiptsFile(file(), tenant), [receipt]);
+  for (const text of [
+    "not json",
+    file({ kind: "other" }),
+    file({ version: 2 }),
+    file({ receipts: {} }),
+    file({ receipts: [{ ...receipt, row: "1; DROP" }] }),
+    file({ receipts: [{ ...receipt, actor: null }] }),
+    file({ receipts: [{ ...receipt, at: "soon" }] }),
+  ])
+    assert.throws(() => checkReceiptsFile(text, tenant), {
+      code: "table-erasures-file-invalid",
+    });
+  assert.throws(() => checkReceiptsFile(file(), other), {
+    code: "table-erasures-tenant-mismatch",
+  });
+});
+
+test("the receipts mode writes a new private file, never overwrites, and applies in one transaction kept only with --apply (DG-615)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "erasure-receipts-"));
+  try {
+    const calls = [];
+    const receipt = {
+      store: id(1),
+      row: id(5001),
+      actor: id(9),
+      at: "2026-12-02T10:00:00+00:00",
+    };
+    let connected = 0;
+    const deps = {
+      createClient: () => ({
+        connect: async () => connected++,
+        async query(sql, values = []) {
+          calls.push({ sql, values });
+          if (sql.includes("FROM public.table_erasures"))
+            return { rows: [{ ...receipt }] };
+          if (sql.includes("restore_table_erasures("))
+            return { rows: [{ recorded: 1 }] };
+          if (sql.includes("reapply_table_erasures("))
+            return { rows: [{ erased: 1 }] };
+          return { rows: [] };
+        },
+        end: async () => {},
+      }),
+    };
+    const env = {
+      ATLAS_RESTORE_DATABASE_URL: "postgresql://x@127.0.0.1/db",
+      ATLAS_RESTORE_DATABASE_TLS: "disable",
+      ATLAS_RESTORE_TENANT_ID: tenant,
+    };
+    const out = join(dir, "receipts.json");
+    const exportArgs = [
+      "erasures",
+      "export",
+      "--since",
+      "2026-12-01T00:00:00Z",
+      "--out",
+      out,
+    ];
+    const exported = await runErasureReceipts({
+      argv: exportArgs,
+      env,
+      deps,
+      now: () => new Date("2026-12-03T00:00:00Z"),
+    });
+    assert.deepEqual(exported, { tableErasures: "exported", receipts: 1 });
+    assert.equal((await stat(out)).mode & 0o777, 0o600);
+    const read = calls.find((c) =>
+      c.sql.includes("FROM public.table_erasures"),
+    );
+    assert.deepEqual(read.values, [tenant, "2026-12-01T00:00:00Z"]);
+    // Export reads only: its transaction is rolled back.
+    const ends = (list) =>
+      list
+        .map((c) => c.sql)
+        .filter((q) => q === "BEGIN" || q === "COMMIT" || q === "ROLLBACK");
+    assert.deepEqual(ends(calls), ["BEGIN", "ROLLBACK"]);
+    await assert.rejects(runErasureReceipts({ argv: exportArgs, env, deps }), {
+      code: "table-erasures-file-exists",
+    });
+    calls.length = 0;
+    const preview = await runErasureReceipts({
+      argv: ["erasures", "apply", "--file", out],
+      env,
+      deps,
+    });
+    assert.deepEqual(preview, {
+      tableErasures: "preview",
+      receipts: 1,
+      recorded: 1,
+      reErased: 1,
+    });
+    assert.deepEqual(
+      calls.map((c) => c.sql.split(" ")[0]),
+      ["BEGIN", "SELECT", "SELECT", "ROLLBACK"],
+    );
+    // Receipts first, then the erasure again, for this tenant.
+    assert.match(calls[1].sql, /restore_table_erasures\(/);
+    assert.deepEqual(calls[1].values, [tenant, JSON.stringify([receipt])]);
+    assert.match(calls[2].sql, /reapply_table_erasures\(/);
+    assert.deepEqual(calls[2].values, [tenant]);
+    calls.length = 0;
+    const applied = await runErasureReceipts({
+      argv: ["erasures", "apply", "--file", out, "--apply"],
+      env,
+      deps,
+    });
+    assert.equal(applied.tableErasures, "applied");
+    assert.equal(calls.at(-1).sql, "COMMIT");
+    // Another installation's file never reaches the database.
+    const before = connected;
+    await assert.rejects(
+      runErasureReceipts({
+        argv: ["erasures", "apply", "--file", out],
+        env: { ...env, ATLAS_RESTORE_TENANT_ID: other },
+        deps,
+      }),
+      { code: "table-erasures-tenant-mismatch" },
+    );
+    assert.equal(connected, before);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

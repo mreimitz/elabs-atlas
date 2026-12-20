@@ -377,4 +377,204 @@ test("DG-594 table history and restore over MCP, as the key's person", async (t)
       assert.equal(last.via, "mcp");
     },
   );
+  await t.test(
+    "while erasure is switched off the verb erase answers erasure-off and changes nothing, its dryRun too (DG-615 S5)",
+    async () => {
+      const doc = await table("Erase off over MCP", { change: "contributors" });
+      const [row] = await add(owner, doc, [{ no: "MCP-KEEP", days: 1 }]);
+      const talk = await w.post(owner, `/api/v1/documents/${doc}/comments`, {
+        anchor: { kind: "row", rowId: row },
+        body: "MCP-OFF-TALK",
+      });
+      assert.equal(talk.status, 201, talk.body);
+      const state = async () => ({
+        rows: [...(await rows(owner, doc)).keys()],
+        log: await log(doc),
+        ...(
+          await w.db.query(
+            `SELECT (SELECT count(*)::int FROM comment_threads WHERE document_id=$1) AS threads,
+                    (SELECT count(*)::int FROM table_erasures e JOIN table_stores s ON s.id=e.store_id
+                      WHERE s.document_id=$1) AS receipts,
+                    (SELECT count(*)::int FROM audit WHERE action='table.rows.erase') AS audit`,
+            [doc],
+          )
+        ).rows[0],
+      });
+      const before = await state();
+      assert.deepEqual(before.rows, [row]);
+      assert.equal(before.threads, 1);
+      for (const dryRun of [true, false])
+        refused(
+          await tool(owner, {
+            verb: "erase",
+            table: doc,
+            rows: [{ rowId: row }],
+            dryRun,
+          }),
+          "erasure-off",
+        );
+      assert.deepEqual(await state(), before);
+    },
+  );
+});
+
+test("DG-615 S5 the table tool's erase over MCP, switched on: the dryRun's counts, the erase, the audit, the delete's rights", async (t) => {
+  const w = await templateWorld(t, {
+    services: { apiKeyPepper, mcpEnabled: true, tableErasure: true },
+  });
+  const { owner } = w;
+  const reader = await w.employee("Reader");
+  const made = await w.store.transaction((tx) =>
+    tx.documents.createWithRevision({
+      folderId: w.brand.id,
+      ownerId: owner.actor.id,
+      title: "Erase over MCP",
+      kind: "table",
+      visibility: "shared",
+      revision: {
+        sourceBytes: Buffer.from(tableText({ change: "contributors" })),
+        actorId: owner.actor.id,
+        valid: true,
+        schemaVersion: "1",
+        rendererVersion: CONTENT_RENDERER,
+      },
+      audit: {
+        actorId: owner.actor.id,
+        action: "table-erasure.fixture",
+        requestId: randomUUID(),
+      },
+    }),
+  );
+  const doc = made.document?.id ?? made.id;
+  await w.store.transaction(
+    async (tx) => {
+      await tx.query(
+        "INSERT INTO asset_grants (id,document_id,tenant_id,principal_type,object_id,role) VALUES ($1,$2,$3,'user',$4,'reader')",
+        [randomUUID(), doc, tenantId, reader.actor.objectId],
+      );
+      await tx.query(
+        "INSERT INTO asset_access (document_id,tenant_id,version) VALUES ($1,$2,2) ON CONFLICT (document_id) DO UPDATE SET version=asset_access.version+1, updated_at=clock_timestamp()",
+        [doc, tenantId],
+      );
+    },
+    { policyMutation: true },
+  );
+  const added = await w.post(owner, `/api/v1/tables/${doc}/rows`, {
+    rows: [
+      { cells: { no: "MCP-GONE", days: 1 } },
+      { cells: { no: "MCP-STAYS", days: 2 } },
+    ],
+  });
+  assert.equal(added.status, 201, added.body);
+  const [gone, kept] = added.json.rows.map((r) => r.id);
+  const talk = await w.post(owner, `/api/v1/documents/${doc}/comments`, {
+    anchor: { kind: "row", rowId: gone },
+    body: "MCP-ERASE-TALK",
+  });
+  assert.equal(talk.status, 201, talk.body);
+
+  const keys = new Map();
+  for (const who of [owner, reader]) {
+    const key = await w.post(who, "/api/v1/me/api-keys", {
+      name: "erase",
+      validity: "7d",
+    });
+    assert.equal(key.status, 201, key.body);
+    keys.set(who, key.json.secret);
+  }
+  let rpcId = 1;
+  const tool = async (who, args) => {
+    const text = JSON.stringify({
+      jsonrpc: "2.0",
+      id: rpcId++,
+      method: "tools/call",
+      params: { name: "table", arguments: args },
+    });
+    const response = await call(w.port, MCP_PATH, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${keys.get(who)}`,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "Content-Length": String(Buffer.byteLength(text)),
+        "Atlas-Tool-Groups": "tables",
+      },
+      body: text,
+    });
+    assert.equal(response.status, 200, response.body);
+    const result = response.json.result;
+    assert.ok(result, response.body);
+    return {
+      ok: result.isError !== true,
+      value: JSON.parse(result.content[0].text),
+    };
+  };
+  const state = async () =>
+    (
+      await w.db.query(
+        `SELECT (SELECT count(*)::int FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.document_id=$1) AS rows,
+                (SELECT count(*)::int FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id WHERE s.document_id=$1) AS changes,
+                (SELECT count(*)::int FROM comment_threads WHERE document_id=$1) AS threads,
+                (SELECT count(*)::int FROM table_erasures e JOIN table_stores s ON s.id=e.store_id WHERE s.document_id=$1) AS receipts,
+                (SELECT count(*)::int FROM audit WHERE action='table.rows.erase' AND resource_id::text=$1::text) AS audit`,
+        [doc],
+      )
+    ).rows[0];
+  const before = await state();
+  const erase = (who, extra = {}) =>
+    tool(who, { verb: "erase", table: doc, rows: [{ rowId: gone }], ...extra });
+
+  // A Reader is refused as the delete refuses them, its dryRun too.
+  for (const extra of [{}, { dryRun: true }]) {
+    const answer = await erase(reader, extra);
+    assert.equal(answer.ok, false, JSON.stringify(answer.value));
+    assert.equal(answer.value.code, "forbidden", JSON.stringify(answer.value));
+  }
+  assert.deepEqual(await state(), before);
+
+  const dry = await erase(owner, { dryRun: true });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.equal(dry.value.verb, "erase");
+  assert.equal(dry.value.table.id, doc);
+  assert.equal(dry.value.dryRun, true);
+  assert.deepEqual(dry.value.counts, {
+    rows: 1,
+    changes: 1,
+    links: 0,
+    threads: 1,
+    pictures: 0,
+  });
+  assert.equal(dry.value.erased, 1);
+  assert.deepEqual(await state(), before, "the dryRun wrote nothing");
+
+  const real = await erase(owner);
+  assert.equal(real.ok, true, JSON.stringify(real.value));
+  assert.equal(real.value.erased, 1);
+  assert.equal(real.value.counts, undefined);
+  assert.ok(!JSON.stringify(real.value).includes("MCP-GONE"));
+  const after = await state();
+  assert.deepEqual(
+    {
+      rows: before.rows - after.rows,
+      changes: before.changes - after.changes,
+      threads: before.threads - after.threads,
+    },
+    { rows: 1, changes: 1, threads: 1 },
+  );
+  assert.equal(after.receipts - before.receipts, 1);
+  assert.equal(after.audit - before.audit, 1);
+  const [event] = (
+    await w.db.query(
+      "SELECT actor_id, details FROM audit WHERE action='table.rows.erase' AND resource_id::text=$1",
+      [doc],
+    )
+  ).rows;
+  assert.equal(event.actor_id, owner.actor.id);
+  assert.deepEqual(event.details.rowIds, [gone]);
+  assert.ok(!JSON.stringify(event).includes("MCP-"));
+  const left = await w.get(owner, `/api/v1/tables/${doc}/rows`);
+  assert.deepEqual(
+    left.json.rows.map((r) => r.id),
+    [kept],
+  );
 });

@@ -333,6 +333,9 @@ export const ERROR_HINTS = Object.freeze({
     "The table has no column of that key (key). Read describe for the column keys.",
   "rows-not-at-publication":
     "That publication's columns are no longer the table's: copy with rows empty, or copy the current publication.",
+  // DG-615 (slice S5): table erase while switched off.
+  "erasure-off":
+    "Erasing rows is switched off on this server; nothing was erased. Retrying does not help until the operator switches it on: delete the rows instead, or ask the operator.",
   "directory-sign-in-required":
     "Looking people up needs this person's Microsoft sign-in. They must sign in to Atlas in a browser once more; then retry.",
 });

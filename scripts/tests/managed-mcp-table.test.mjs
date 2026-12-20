@@ -115,6 +115,9 @@ function tableWorld({
     add: async (input) => record("add")(input),
     change: async (input) => record("change")(input),
     remove: async (input) => record("remove")(input),
+    // DG-615 S5: switched off unless a test switches it on.
+    erase: async (input) => record("erase")(input),
+    erasureOn: () => rowOverrides.erasureOn?.() === true,
     findRows: async (input) => {
       calls.push(["findRows", input]);
       return rowOverrides.findRows?.(input) ?? { rows: [], truncated: false };
@@ -1135,4 +1138,68 @@ test("without the history services, history and restore are service-unavailable"
     const value = JSON.parse(response.result.content[0].text);
     assert.equal(value.code, "service-unavailable", JSON.stringify(value));
   }
+});
+
+// DG-615 S5: the verb erase. PostgreSQL parity, with real keys, rights and the
+// switch: scripts/integration/managed-mcp-table-history.test.mjs.
+test("erase answers erasure-off while switched off, before it reads the table", async () => {
+  const w = tableWorld();
+  for (const dryRun of [true, false]) {
+    const before = w.calls.length;
+    const answer = await w.call("table", {
+      verb: "erase",
+      table: TABLE,
+      rows: [{ rowId: ROW }],
+      dryRun,
+    });
+    assert.equal(answer.ok, false);
+    assert.equal(
+      answer.value.code,
+      "erasure-off",
+      JSON.stringify(answer.value),
+    );
+    assert.equal(w.calls.length, before, "nothing was read or called");
+  }
+  assert.deepEqual(w.rowCalls("erase"), []);
+});
+
+test("erase, switched on, passes the person, the table and the rows to the service and answers its counts", async () => {
+  const counts = { rows: 1, changes: 2, links: 0, threads: 1, pictures: 0 };
+  const w = tableWorld({
+    rows: {
+      erasureOn: () => true,
+      erase: (input) => ({
+        documentId: input.documentId,
+        erased: 1,
+        ...(input.dryRun ? { counts, dryRun: true } : {}),
+      }),
+    },
+  });
+  const dry = await w.call("table", {
+    verb: "erase",
+    table: TABLE,
+    rows: [{ rowId: ROW }],
+    dryRun: true,
+  });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.equal(dry.value.verb, "erase");
+  assert.equal(dry.value.table.id, TABLE);
+  assert.equal(dry.value.erased, 1);
+  assert.deepEqual(dry.value.counts, counts);
+  assert.equal(dry.value.dryRun, true);
+  const [input] = w.rowCalls("erase");
+  assert.equal(input.actor, w.author);
+  assert.equal(input.documentId, TABLE);
+  assert.deepEqual(input.rows, [{ rowId: ROW }]);
+  assert.equal(input.dryRun, true);
+  assert.equal(typeof input.requestId, "string");
+
+  const duplicate = await w.call("table", {
+    verb: "erase",
+    table: TABLE,
+    rows: [{ rowId: ROW }, { rowId: ROW }],
+  });
+  assert.equal(duplicate.ok, false);
+  assert.equal(duplicate.value.code, "invalid-request");
+  assert.equal(w.rowCalls("erase").length, 1);
 });

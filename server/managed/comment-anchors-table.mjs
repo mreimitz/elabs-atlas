@@ -20,6 +20,11 @@ import { exactKeys, registerAnchorStrategy } from "./comment-anchors.mjs";
  * - the row is not deleted (a deleted row leaves the store) and is no private
  *   form answer.
  *
+ * The check holds the row (FOR KEY SHARE) until the comment commits. An
+ * erasure of the row (erase_table_rows, migration 166) waits for it and then
+ * finds the new thread, so no comment is left on an erased row (DG-615). An
+ * edit of the row's cells does not wait.
+ *
  * Nothing re-anchors a row thread: no revision changes a row. A reader's copy
  * never follows a row (its `exists` is false for a publication), so a row
  * never reaches a reader. The anchor is user data: stored and returned, never
@@ -50,7 +55,8 @@ const row = {
          JOIN public.table_rows r ON r.store_id = s.id
         WHERE s.document_id = $1::uuid AND r.id = $2::uuid
           AND NOT r.private_answer
-        LIMIT 1`,
+        LIMIT 1
+          FOR KEY SHARE OF r`,
       [document.id, anchor.rowId],
     );
     return rows.length === 1;

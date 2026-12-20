@@ -271,6 +271,12 @@ GRANT UPDATE (seen_at) ON public.asset_presence TO atlas_runtime;
 -- role can never satisfy the purge unlock in forbid_immutable_change().
 -- public.trash_purges: no privilege.
 
+-- Erasure unlock receipts (DG-615, schema 166): written only by
+-- erase_row_comments(), which the erase and re-erase functions call as their
+-- owner, when an erased row's comments had pictures. Without SELECT here the
+-- runtime role can never satisfy that unlock in forbid_immutable_change().
+-- public.table_erasure_runs: no privilege.
+
 -- Hosted catalog (schema 12). versions: the seed claims a tenant's row, every
 -- change locks it (FOR UPDATE, hence UPDATE) and bumps the version. sources:
 -- current texts, inserted for a new vendor file and updated on every change;
@@ -357,6 +363,9 @@ GRANT SELECT, INSERT, UPDATE ON public.table_stores TO atlas_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.table_rows TO atlas_runtime;
 GRANT SELECT, INSERT ON public.table_row_changes TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.table_links TO atlas_runtime;
+-- DG-615 (schema 164): erasure receipts are read only; erase_table_rows
+-- (below) writes them.
+GRANT SELECT ON public.table_erasures TO atlas_runtime;
 
 -- Layout folds (schema 95, DG-328 F): one row per tenant and document design
 -- once the starter run carried its frozen DG-178 layout into the stored
@@ -692,6 +701,17 @@ GRANT EXECUTE ON FUNCTION public.prune_idempotency_results(integer) TO atlas_run
 -- SECURITY DEFINER function, which refuses fewer than 90 days. atlas_runtime
 -- holds no DELETE on table_row_changes.
 GRANT EXECUTE ON FUNCTION public.prune_table_row_changes(integer, integer) TO atlas_runtime;
+-- DG-615 (schema 164): a table row or answer is erased for good (its row,
+-- changes, link entries, and a receipt without content) only through this
+-- SECURITY DEFINER function. Built and switched off: the server calls it only
+-- with ATLAS_TABLE_ERASURE=on, set once the retention rules are approved.
+GRANT EXECUTE ON FUNCTION public.erase_table_rows(uuid, uuid[], uuid) TO atlas_runtime;
+-- DG-615 (schema 165): a restore applies the erasure receipts again, so an
+-- erased row stays erased. These read no switch: a receipt is a promise
+-- already made, and it must hold even if the switch is later turned off. The
+-- row dump restore and its receipts mode run as atlas_runtime.
+GRANT EXECUTE ON FUNCTION public.reapply_table_erasures(uuid) TO atlas_runtime;
+GRANT EXECUTE ON FUNCTION public.restore_table_erasures(uuid, jsonb) TO atlas_runtime;
 -- DG-572 (schema 143): ten integrity triggers ask this function in their WHEN
 -- condition whether the transaction restores history from a backup. It answers
 -- yes only after the transaction wrote its own operator.restore.history audit

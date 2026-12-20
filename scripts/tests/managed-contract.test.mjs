@@ -299,6 +299,8 @@ const TABLE_HISTORY_OPERATIONS = Object.freeze([
 ]);
 // DG-585: the people search of a table's person cells takes them too.
 const TABLE_PEOPLE_OPERATIONS = Object.freeze(["searchTablePeople"]);
+// DG-615 (slice S5): erasing rows takes the rows API's credentials.
+const TABLE_ERASURE_OPERATIONS = Object.freeze(["eraseTableRows"]);
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   "getStoryRenderImage",
   "getChartRenderImage",
@@ -309,6 +311,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   ...TABLE_ROW_OPERATIONS,
   ...TABLE_HISTORY_OPERATIONS,
   ...TABLE_PEOPLE_OPERATIONS,
+  ...TABLE_ERASURE_OPERATIONS,
 ]);
 
 /**
@@ -692,6 +695,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_ROW_ROUTES[route] &&
       !TABLE_HISTORY_ROUTES[route] &&
       !TABLE_PEOPLE_ROUTES[route] &&
+      !TABLE_ERASURE_ROUTES[route] &&
       !PROJECT_ROUTES[route] &&
       !PRODUCT_ROUTES[route] &&
       !SHARED_ARRANGEMENT_ROUTES[route] &&
@@ -2594,6 +2598,11 @@ const TABLE_PEOPLE_ROUTES = {
   "GET /api/v1/tables/{tableId}/people": "table-people",
 };
 
+// DG-615: erasing rows for good (asserted in its own test below).
+const TABLE_ERASURE_ROUTES = {
+  "POST /api/v1/tables/{tableId}/rows/erase": "table-rows-erase",
+};
+
 test("DG-585 table people: mounted, session or one API key, table.rows.write, at most 20 of exactly three keys", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const ops = operations.filter((op) =>
@@ -2642,7 +2651,8 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
     (op) =>
       op.path.startsWith("/api/v1/tables/") &&
       !TABLE_HISTORY_OPERATIONS.includes(op.operationId) &&
-      !TABLE_PEOPLE_OPERATIONS.includes(op.operationId),
+      !TABLE_PEOPLE_OPERATIONS.includes(op.operationId) &&
+      !TABLE_ERASURE_OPERATIONS.includes(op.operationId),
   );
   assert.deepEqual(
     rowOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
@@ -2753,6 +2763,58 @@ test("DG-594 history and restore: mounted, session or one API key, decided actio
   );
   for (const operationId of TABLE_HISTORY_OPERATIONS)
     assert.ok(tableTool.operations.includes(operationId), operationId);
+});
+
+// DG-615 (slice S5): erasing rows for good, switched off by default.
+test("DG-615 erase: mounted, session or one API key, the delete's action, erasure-off, on the table tool", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) =>
+    TABLE_ERASURE_OPERATIONS.includes(op.operationId),
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`),
+    ["POST /api/v1/tables/{tableId}/rows/erase"],
+  );
+  const [op] = ops;
+  const route = managedRoute(
+    op.path.replace(/\{[^}]+\}/g, sample),
+    op.method.toUpperCase(),
+  );
+  assert.equal(route?.name, "table-rows-erase");
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-615");
+  assert.deepEqual(op.security, [
+    { managedSession: [] },
+    { personalApiKey: [] },
+  ]);
+  // Owner decision 2026-12-20 (P1): the delete's action and check.
+  assert.equal(
+    op["x-authorization-action"],
+    contract.paths["/api/v1/tables/{tableId}/rows"].delete[
+      "x-authorization-action"
+    ],
+  );
+  for (const code of [400, 401, 403, 404, 409, 429, 500, 503])
+    assert.ok(op.responses[code], code);
+  const refs = (op.parameters ?? []).map((p) => p.$ref).filter(Boolean);
+  for (const name of ["Csrf", "Origin"])
+    assert.ok(refs.includes(`#/components/parameters/${name}`), name);
+  assert.match(op.description, /409 erasure-off/);
+  assert.match(op.description, /ATLAS_TABLE_ERASURE=on/);
+  assert.ok(schemas.Error.properties.code.description.includes("erasure-off"));
+  assert.equal(schemas.TableRowsErase.properties.rows.maxItems, 500);
+  assert.equal(schemas.TableRowsErase.additionalProperties, false);
+  // The answer carries counts, never row content.
+  assert.deepEqual(Object.keys(schemas.TableRowsErased.properties).sort(), [
+    "counts",
+    "documentId",
+    "dryRun",
+    "erased",
+  ]);
+  const tableTool = contract["x-managed-mcp"].tools.find(
+    (tool) => tool.name === "table",
+  );
+  assert.ok(tableTool.operations.includes("eraseTableRows"));
 });
 
 const LOCK_ROUTES = {
@@ -3406,7 +3468,8 @@ test("personal API keys: the contract is exactly the mounted routes, models and 
     // person); every other key operation is a read.
     if (
       !TABLE_ROW_OPERATIONS.includes(operationId) &&
-      operationId !== "restoreTable"
+      operationId !== "restoreTable" &&
+      !TABLE_ERASURE_OPERATIONS.includes(operationId)
     )
       assert.equal(op.method, "get", operationId);
     assert.ok(op.responses[401], operationId);

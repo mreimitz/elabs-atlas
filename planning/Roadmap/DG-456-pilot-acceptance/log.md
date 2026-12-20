@@ -9,6 +9,7 @@
 
 ## 2026-12-19
 
+* **Added from DG-615 (table erasure, slice S2)**: an owner-only step: once the retention rules are approved (G-RETENTION) and a restore applies erasure receipts again (DG-615 milestone 5), the owner sets `ATLAS_TABLE_ERASURE=on`. Erasure is built switched off, like the DG-125 purge (owner decision 2026-12-19, 23:27).
 * **Added from DG-400 (retirement)**: the owner confirms the SCIM provisioning-token limits (5 active; 1, 365 and 730 days), and a live check that the pilot identity provider's SCIM group push sends a group `externalId`.
 * **Added from DG-294 (retirement)**: the authoring study's §12 demonstrations 2 to 5 and 7 with the owner on the real app, the item's observed evidence, which needs the owner. The live check on reusable sections was already listed.
 * **Added from DG-594 (table history and restore)**: a fresh assistant session with only the hosted MCP and the served skill restores a table to an hour ago after a `dryRun` and reads one row's changes; the MCP suites prove each verb.

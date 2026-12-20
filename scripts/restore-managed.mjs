@@ -725,6 +725,12 @@ function tableRowsWords(t) {
         .join(", ");
       return `  document ${printable(table.sourceDocumentId)}: ${TABLE_ROWS_WORDS[result](table.rows)}${extra ? ` (${extra})` : ""}`;
     }),
+    // DG-615: an erased row the dump still held is erased again.
+    ...(t.reErased
+      ? [
+          `  ${t.reErased} erased ${t.reErased === 1 ? "row" : "rows"} erased again from their receipts`,
+        ]
+      : []),
   ];
 }
 
@@ -926,6 +932,8 @@ async function restoreTableRows(report, dump, { store, tenantId }) {
     ...plan,
     result: "applied",
     restored: applied?.restored ?? { stores: 0, rows: 0, links: 0, changes: 0 },
+    // DG-615: rows erased after the dump was taken, erased again.
+    reErased: applied?.reErased ?? 0,
   };
 }
 

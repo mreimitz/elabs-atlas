@@ -107,7 +107,7 @@ export function parseRuntimeGrants(text) {
       tables[match[2]] = new Set(privileges);
     } else if (
       (match = statement.match(
-        /^GRANT EXECUTE ON FUNCTION public\.([a-z_]+)\(([a-z, ]*)\) TO atlas_runtime$/,
+        /^GRANT EXECUTE ON FUNCTION public\.([a-z_]+)\(([a-z, [\]]*)\) TO atlas_runtime$/,
       ))
     )
       functions.push(`${match[1]}(${match[2].replace(/\s+/g, "")})`);

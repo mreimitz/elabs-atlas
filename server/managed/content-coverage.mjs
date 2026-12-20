@@ -363,6 +363,17 @@ export const TABLE_COVERAGE = Object.freeze({
   table_rows: { backup: "carried", restore: "restored" },
   table_row_changes: { backup: "carried", restore: "restored" },
   table_links: { backup: "carried", restore: "restored" },
+  // DG-615: the receipts of erased rows (built and switched off).
+  table_erasures: {
+    backup: "excluded",
+    reason:
+      "receipts of erased table rows hold no content; after a restore they are exported from the database being replaced and applied to the restored one, which erases those rows again (DG-615, runbook 8c)",
+  },
+  table_erasure_runs: {
+    backup: "excluded",
+    reason:
+      "receipts that unlocked the removal of an erased row's comment pictures; ids and a count, no content (DG-615)",
+  },
   hosted_design_art: {
     backup: "carried",
     restore: "context",

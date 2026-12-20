@@ -45,6 +45,12 @@ import { TableRowsError, PAGE_MAX, ROWS_PER_CALL } from "../table-rows.mjs";
  *   cell can name, `{people: [{id, displayName, email}]}`, for those who may
  *   change rows; `q` is 2 to 100 characters after trimming, at most 20
  *   answer, and each search counts against the principal search limit.
+ * - `POST /api/v1/tables/{tableId}/rows/erase` (DG-615, slice S5): `{rows:
+ *   [{rowId}], dryRun?}`, 1 to 500 rows; erases them for good (with their
+ *   changes, link entries and comments), under the same rights as the
+ *   delete. Answers `{documentId, erased}`, a dry run `{documentId, erased,
+ *   counts, dryRun: true}`; never row content. Switched off (the default,
+ *   ATLAS_TABLE_ERASURE) it is 409 `erasure-off` before any table is read.
  *
  * Each accepts exactly one credential: the browser session (commands need
  * the exact Origin and the session's `X-CSRF-Token`) or one personal API key
@@ -71,6 +77,10 @@ const ADAPTER_METHODS = Object.freeze([
   "remove",
   "people",
 ]);
+// DG-615 (slice S5): the erase route's methods. Optional in the adapter
+// (a services double without them keeps the other routes); without them the
+// erase route answers 503.
+const ERASE_METHODS = Object.freeze(["erase", "erasureOn"]);
 export const ROWS_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
 export const QUERY_BODY_BYTES = 64 * 1024;
 const FILTER_QUERY_CHARS = 4096;
@@ -83,7 +93,12 @@ export function tableRowsAdapter({ tableRows } = {}) {
     throw new Error("Table row routes require the table row services.");
   return Object.freeze(
     Object.fromEntries(
-      ADAPTER_METHODS.map((name) => [name, (input) => tableRows[name](input)]),
+      [
+        ...ADAPTER_METHODS,
+        ...ERASE_METHODS.filter(
+          (name) => typeof tableRows[name] === "function",
+        ),
+      ].map((name) => [name, (input) => tableRows[name](input)]),
     ),
   );
 }
@@ -164,6 +179,14 @@ export function tableRowsError(error) {
           403,
           "forbidden",
           "You may change only rows you added.",
+        );
+      case "erasure-off":
+        // DG-615: 409 as `email-invitations-off`: an operator's setting, not
+        // an outage; the same request stays refused until it changes.
+        return new TransportError(
+          409,
+          "erasure-off",
+          "Erasing rows is switched off on this server.",
         );
       case "credential-revoked":
         return anonymous();
@@ -485,6 +508,17 @@ export const BODIES = Object.freeze({
     if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw invalid();
     return { dryRun: optionalBoolean(body.dryRun), rows };
   },
+  // DG-615 (slice S5): an erase names rows only; no version (a row erased
+  // goes whatever it holds).
+  erase(body) {
+    closed(body, ["rows", "dryRun"], ["rows"]);
+    const rows = rowsOf(body.rows, (row) => {
+      closed(row, ["rowId"], ["rowId"]);
+      return { rowId: rowId(row.rowId) };
+    });
+    if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw invalid();
+    return { dryRun: optionalBoolean(body.dryRun), rows };
+  },
 });
 
 /**
@@ -530,6 +564,9 @@ function rowsRoute(
       // the full check in a transaction of its own runs first otherwise.
       const deferred = deferredSession({ req, dependencies, unsafe });
       let actor = deferred ? deferred.credential : await fullCheck();
+      // The id a command's audit event carries (the erase's, DG-615); the
+      // log line below names it.
+      const auditRequestId = randomUUID();
       let result;
       try {
         let parsed = null;
@@ -547,7 +584,7 @@ function rowsRoute(
             input = BODIES[body](await readJsonBody(req, bodyLimit));
           }
           parsed = { tableId, body: input, query, key };
-          result = await run({ actor, ...parsed, tableRows });
+          result = await run({ actor, ...parsed, tableRows, auditRequestId });
         } catch (error) {
           // A deferred session the service did not accept: the full check
           // answers first, so the request gets the answer it got before
@@ -558,14 +595,14 @@ function rowsRoute(
           actor = await fullCheck();
           if (parsed === null || deferred.outcome() !== "full-check")
             throw error;
-          result = await run({ actor, ...parsed, tableRows });
+          result = await run({ actor, ...parsed, tableRows, auditRequestId });
         }
         const input = parsed.body;
         if (unsafe && logger && input?.dryRun !== true)
           logSafely(logger, {
             event: "command-audited",
             requestId,
-            auditRequestId: randomUUID(),
+            auditRequestId,
           });
       } catch (error) {
         const mapped =
@@ -706,6 +743,30 @@ export const tableRowRoutes = defineRoutes([
           dryRun: body.dryRun,
         }),
       }),
+    ),
+  },
+  {
+    // DG-615 (slice S5): switched off unless the operator's
+    // ATLAS_TABLE_ERASURE=on; then the rows' rights decide, as the delete's.
+    name: "table-rows-erase",
+    method: "POST",
+    path: `${ROWS}/erase`,
+    maxBodyBytes: QUERY_BODY_BYTES,
+    handler: rowsRoute(
+      { unsafe: true, body: "erase" },
+      async ({ actor, tableId, body, tableRows, auditRequestId }) => {
+        if (typeof tableRows.erase !== "function") throw unavailable();
+        return {
+          status: 200,
+          body: await tableRows.erase({
+            actor,
+            documentId: tableId,
+            rows: body.rows,
+            dryRun: body.dryRun,
+            requestId: auditRequestId,
+          }),
+        };
+      },
     ),
   },
 ]);

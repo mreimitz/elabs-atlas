@@ -103,6 +103,9 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "cell-changed",
   "unknown-column",
   "rows-not-at-publication",
+  // DG-615 (slice S5): table verb erase while the operator has not switched
+  // erasure on (ATLAS_TABLE_ERASURE).
+  "erasure-off",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

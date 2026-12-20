@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
-import { createServiceContext } from "./service-context.mjs";
+import { commandAudit, createServiceContext } from "./service-context.mjs";
 import { requireUuid } from "./facts.mjs";
 import { draftAccess, effectiveDocumentAccess } from "./policy.mjs";
 import { CursorError, cursorContextFromActor } from "./cursors.mjs";
@@ -16,9 +16,11 @@ import {
   TableRowsError,
   addRows,
   columnRanges,
+  countErasure,
   countRows,
   createStore,
   deleteRows,
+  eraseRows,
   findInRows,
   readPage,
   setRows,
@@ -882,7 +884,87 @@ export function createTableRowServices(config) {
         };
       });
     },
+
+    /**
+     * DG-615 (slice S5): whether erasure is switched on (the operator's
+     * ATLAS_TABLE_ERASURE=on, config.mjs). The MCP verb asks before it
+     * resolves a table, so its off answer runs no statement either.
+     */
+    erasureOn() {
+      return config.tableErasure === true;
+    },
+
+    /**
+     * DG-615 (slice S5): erases rows for good: `{ actor, documentId, rows:
+     * [{ rowId }], dryRun?, requestId }`. The same `write` as `remove`: the
+     * same rights (`table.rows.write`, with `rows.own` the whole batch is
+     * refused when one row is not the caller's) and the same guard.
+     * Switched off (the default) it throws `erasure-off` before any
+     * statement, dry run included. A dry run answers what would go and
+     * writes nothing: `{ documentId, erased, counts: { rows, changes,
+     * links, threads, pictures }, dryRun: true }`; the erase answers `{
+     * documentId, erased }` and appends one audit event `table.rows.erase`
+     * (table, row ids, counts, actor; never content) in its transaction.
+     * A row id the table does not hold counts 0.
+     */
+    async erase(input) {
+      const enabled = config.tableErasure === true;
+      if (!enabled) throw new TableRowsError("erasure-off");
+      const dryRun = input.dryRun === true;
+      if (
+        !Array.isArray(input.rows) ||
+        input.rows.length < 1 ||
+        input.rows.length > ROWS_PER_CALL
+      )
+        throw new TableRowsError("invalid-input", {
+          reason: "rows",
+          max: ROWS_PER_CALL,
+        });
+      const rows = input.rows.map((row) => ({ id: requireUuid(row?.rowId) }));
+      const rowIds = [...new Set(rows.map((row) => row.id))];
+      return write(input, {}, async (tx, w) => {
+        // The authenticated person (a deferred session is checked by
+        // `write`), and the request id checked before anything is read.
+        const audit = dryRun
+          ? null
+          : commandAudit(w.actor, ERASE_AUDIT_ACTION, input.requestId);
+        const counts = w.store
+          ? await countErasure(tx, {
+              storeId: w.store,
+              guard: w.guard,
+              rows,
+              ownOnly: w.ownOnly,
+            })
+          : { rows: 0, changes: 0, links: 0, threads: 0, pictures: 0 };
+        if (dryRun)
+          return { documentId: input.documentId, erased: counts.rows, counts };
+        const { erased } = w.store
+          ? await eraseRows(tx, {
+              storeId: w.store,
+              guard: w.guard,
+              rows,
+              enabled,
+              ownOnly: w.ownOnly,
+            })
+          : { erased: 0 };
+        await tx.audit.append({
+          ...audit,
+          resourceId: input.documentId,
+          details: {
+            tableId: input.documentId,
+            storeId: w.store,
+            rowIds,
+            erased,
+            counted: counts,
+          },
+        });
+        return { documentId: input.documentId, erased };
+      });
+    },
   });
 }
+
+/** DG-615: the audit action of an erase (one event per erase). */
+export const ERASE_AUDIT_ACTION = "table.rows.erase";
 
 export { ROWS_PER_CALL };

@@ -93,6 +93,22 @@ overwrite someone else's change without saying so.
   once: `limit-reached` with `limit` and `max`; waiting does not help, restore single rows or a
   later moment.
 
+## Erasing rows
+
+- `erase` (`rows: [{rowId}]`, 1 to 500, `dryRun?`) removes rows for good: each row with its
+  private answer, all of its changes (no restore brings it back), its link entries both ways and
+  the comments on it with their replies and pictures. A receipt without content stays, and a
+  later restore of a backup erases those rows again. It cannot be undone.
+- It is switched off unless the server's operator turns it on. While off it answers
+  `erasure-off`, even with `dryRun`, and erases nothing: retrying does not help, delete the rows
+  with `write` instead or ask the operator.
+- Always erase in two steps: first `dryRun: true`, which writes nothing and answers `counts`
+  (`rows`, `changes`, `links`, `threads`, `pictures`); then the erase, which answers `erased`, the
+  actual number of rows erased. The counts are an estimate: rows can change in between.
+  Neither answer holds a row's content.
+- The rights are the delete's: a Reader gets `forbidden`, and under `own: true` one row added by
+  someone else refuses the whole call. A row id of another table counts 0 and is no error.
+
 ## Trash and links
 
 A table in the Trash keeps its rows. Link cells of other tables that point into it show the linked

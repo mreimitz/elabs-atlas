@@ -15,8 +15,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { crc32, deflateSync } from "node:zlib";
+import pg from "pg";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
+import { anchorFound } from "../../server/managed/comment-anchors.mjs";
+// The row anchor (DG-584) registers itself; the L2 tests call its check.
+import "../../server/managed/comment-anchors-table.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import {
   copyRows,
@@ -24,6 +29,9 @@ import {
   deleteRows,
   removeColumnCells,
 } from "../../server/managed/table-rows.mjs";
+// DG-615: eraseRows is read through the namespace, so this file still loads
+// where it is missing and only its subtests fail.
+import * as tableRows from "../../server/managed/table-rows.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 const tableText = (rows, { days = true } = {}) => `table: 1
@@ -35,6 +43,34 @@ ${days ? "  - { key: days, label: Days, type: number }\n" : ""}rows: ${JSON.stri
 views:
   - { id: all, name: All orders, kind: grid }
 `;
+
+/** A PNG chunk, for the comment picture below. */
+function pngChunk(type, data = Buffer.alloc(0)) {
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  chunk.write(type, 4, "latin1");
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(
+    crc32(chunk.subarray(4, 8 + data.length)),
+    8 + data.length,
+  );
+  return chunk;
+}
+/** A well-formed one-pixel PNG; `mark` makes each one's bytes distinct. */
+function png(mark) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("tEXt", Buffer.from(`Comment\0${mark}`, "latin1")),
+    pngChunk("IDAT", deflateSync(Buffer.from([0, 255, 0, 0, 255]))),
+    pngChunk("IEND"),
+  ]);
+}
 
 /** Restore limits small enough to reach here, large enough for every other test. */
 const CHANGES_PER_RESTORE = 30;
@@ -929,6 +965,1266 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         assert.equal(res.json.limit, "changesPerRestore");
         assert.equal(res.json.max, CHANGES_PER_RESTORE);
       }
+    },
+  );
+
+  // DG-615 (RS-45 contract, section 4.4): erasure, built and switched off
+  // (owner decision 2026-12-19). No route reaches it yet; these call the
+  // row store's eraseRows as a route would, with the setting's value.
+  const guardFor = async (who) => ({
+    actorId: who.actor.id,
+    epoch: Number(
+      (await w.db.query("SELECT epoch FROM policy_state WHERE singleton"))
+        .rows[0].epoch,
+    ),
+    credential: {
+      kind: "session",
+      id: who.actor.sessionId,
+      version: who.actor.sessionVersion,
+    },
+  });
+  const addSecret = async (storeId, text) => {
+    const id = randomUUID();
+    const cells = JSON.stringify({ no: text, days: 777 });
+    await w.db.query(
+      `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
+         VALUES ($1, $2, 1000, $3::jsonb, $4, $4, true)`,
+      [storeId, id, cells, owner.actor.id],
+    );
+    await w.db.query(
+      "UPDATE table_stores SET row_count=row_count+1, bytes=bytes+octet_length($2::jsonb::text) WHERE id=$1",
+      [storeId, cells],
+    );
+    return id;
+  };
+  const link = (storeId, rowId, targetStore, targetRow) =>
+    w.db.query(
+      `INSERT INTO table_links (store_id, row_id, column_key, target_store_id, target_row_id)
+         VALUES ($1, $2, 'ref', $3, $4)`,
+      [storeId, rowId, targetStore, targetRow],
+    );
+  // Everything an erasure could touch, for the stores named.
+  const erasable = async (stores) => {
+    const q = async (sql) =>
+      (await w.db.query(sql, [stores])).rows.map((r) => JSON.stringify(r));
+    return {
+      rows: await q(
+        "SELECT store_id, id, cells, private_answer FROM table_rows WHERE store_id = ANY($1::uuid[]) ORDER BY store_id, id",
+      ),
+      changes: await q(
+        "SELECT store_id, seq, row_id FROM table_row_changes WHERE store_id = ANY($1::uuid[]) ORDER BY store_id, seq",
+      ),
+      links: await q(
+        "SELECT store_id, row_id, target_store_id, target_row_id FROM table_links WHERE store_id = ANY($1::uuid[]) OR target_store_id = ANY($1::uuid[]) ORDER BY 1, 2, 3, 4",
+      ),
+      receipts: await q(
+        "SELECT store_id, row_id FROM table_erasures WHERE store_id = ANY($1::uuid[]) ORDER BY 1, 2",
+      ),
+      counters: await q(
+        "SELECT id, row_count, bytes, change_seq FROM table_stores WHERE id = ANY($1::uuid[]) ORDER BY id",
+      ),
+    };
+  };
+  const isErasureOff = (error) =>
+    error instanceof tableRows.TableRowsError && error.code === "erasure-off";
+
+  await t.test(
+    "while erasure is switched off nothing is deleted, by default or with any value but on (DG-615)",
+    async () => {
+      const doc = await table("Erasure off", { change: "contributors" });
+      const [row] = await add(owner, doc, [{ no: "KEEP-ME", days: 1 }]);
+      await patch(owner, doc, row, { days: 2 });
+      const store = (await storeOf(doc)).id;
+      const secret = await addSecret(store, "SECRET-KEPT");
+      await link(store, row, store, secret);
+      const before = await erasable([store]);
+      assert.equal(before.rows.length, 2);
+      assert.ok(before.changes.length >= 2);
+      assert.equal(before.links.length, 1);
+      // The server's own setting, unset, is off.
+      assert.equal(
+        loadManagedConfig({}, { requireDist: false }).services.tableErasure,
+        undefined,
+      );
+      const guard = await guardFor(owner);
+      for (const enabled of [undefined, false, "on", "off", 1])
+        await assert.rejects(
+          tableRows.eraseRows(w.db, {
+            storeId: store,
+            guard,
+            rows: [{ id: row }, { id: secret }],
+            ...(enabled === undefined ? {} : { enabled }),
+          }),
+          isErasureOff,
+          String(enabled),
+        );
+      assert.deepEqual(await erasable([store]), before);
+    },
+  );
+
+  await t.test(
+    "switched on, an erasure removes the rows, private answer, changes and links both ways and keeps a receipt without content (DG-615)",
+    async () => {
+      const doc = await table("Erasure on", { change: "contributors" });
+      const other = await table("Erasure neighbour", {
+        change: "contributors",
+      });
+      const [gone, kept] = await add(owner, doc, [
+        { no: "ERASE-ME", days: 1 },
+        { no: "STAYS", days: 2 },
+      ]);
+      const afterAdd = Number((await storeOf(doc)).change_seq);
+      const addedAt = (await moment()).toISOString();
+      await patch(owner, doc, gone, { no: "ERASE-ME-TOO" });
+      const [neighbour] = await add(owner, other, [{ no: "N", days: 3 }]);
+      const store = (await storeOf(doc)).id;
+      const otherStore = (await storeOf(other)).id;
+      const secret = await addSecret(store, "SECRET-ERASED");
+      // Links out of the erased row, into it from its own table and from
+      // another table, and into the private answer.
+      await link(store, gone, store, kept);
+      await link(store, kept, store, gone);
+      await link(otherStore, neighbour, store, gone);
+      await link(store, kept, store, secret);
+      const keptLink = await link(store, kept, otherStore, neighbour);
+      assert.equal(keptLink.rowCount, 1);
+      const otherBefore = await erasable([otherStore]);
+
+      const guard = await guardFor(owner);
+      const done = await tableRows.eraseRows(w.db, {
+        storeId: store,
+        guard,
+        rows: [{ id: gone }, { id: secret }],
+        enabled: true,
+      });
+      assert.deepEqual(done, { erased: 2 });
+
+      const now = await erasable([store]);
+      const erased = [gone, secret];
+      for (const part of ["rows", "changes", "links"])
+        for (const id of erased)
+          assert.ok(
+            !now[part].some((r) => r.includes(id)),
+            `${part} still name ${id}`,
+          );
+      assert.deepEqual(
+        now.rows.map((r) => JSON.parse(r).id),
+        [kept],
+      );
+      // Only the kept row's own link to the neighbour stays.
+      assert.deepEqual(
+        now.links.map((r) => JSON.parse(r)),
+        [
+          {
+            store_id: store,
+            row_id: kept,
+            target_store_id: otherStore,
+            target_row_id: neighbour,
+          },
+        ],
+      );
+      // The neighbour table lost only its link into the erased row.
+      assert.deepEqual((await erasable([otherStore])).rows, otherBefore.rows);
+      // The counters match what is left.
+      const counters = (
+        await w.db.query(
+          "SELECT row_count, bytes, (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM table_rows WHERE store_id=$1)::bigint AS actual FROM table_stores WHERE id=$1",
+          [store],
+        )
+      ).rows[0];
+      assert.equal(Number(counters.row_count), 1);
+      assert.equal(Number(counters.bytes), Number(counters.actual));
+      // One receipt per erased row: who and when, no content.
+      const receipts = (
+        await w.db.query(
+          "SELECT * FROM table_erasures WHERE store_id=$1 ORDER BY row_id",
+          [store],
+        )
+      ).rows;
+      assert.deepEqual(
+        receipts.map((r) => r.row_id).sort(),
+        [...erased].sort(),
+      );
+      for (const receipt of receipts) {
+        assert.deepEqual(Object.keys(receipt).sort(), [
+          "actor",
+          "at",
+          "row_id",
+          "store_id",
+          "tenant_id",
+        ]);
+        assert.equal(receipt.actor, owner.actor.id);
+      }
+      assert.ok(!JSON.stringify(receipts).includes("ERASE-ME"));
+      assert.ok(!JSON.stringify(receipts).includes("SECRET"));
+      // A receipt is never changed or removed.
+      await assert.rejects(
+        w.db.query("DELETE FROM table_erasures WHERE store_id=$1", [store]),
+      );
+
+      // No restore and no history brings the erased row back. To the
+      // moment before, the restore lists nothing of it; to the change
+      // number before its erased changes, it is refused as too old (the
+      // gap reads like the end of the kept days: fail closed).
+      const back = await restore(owner, doc, {
+        scope: "table",
+        seq: afterAdd,
+        dryRun: true,
+      });
+      refused(back, 409, "conflict");
+      for (const id of erased) assert.ok(!back.body.includes(id), id);
+      const listed = await restore(owner, doc, {
+        scope: "table",
+        at: addedAt,
+        dryRun: true,
+      });
+      assert.equal(listed.status, 200, listed.body);
+      for (const id of erased) assert.ok(!listed.body.includes(id), id);
+      assert.ok(!listed.body.includes("ERASE-ME"), listed.body);
+      assert.ok(!listed.body.includes("SECRET"), listed.body);
+      refused(await history(owner, doc, gone), 404, "not-found");
+      refused(await history(owner, doc, secret), 404, "not-found");
+
+      // Erasing again erases nothing and writes no second receipt.
+      const again = await tableRows.eraseRows(w.db, {
+        storeId: store,
+        guard,
+        rows: [{ id: gone }, { id: secret }],
+        enabled: true,
+      });
+      assert.deepEqual(again, { erased: 0 });
+      assert.equal(
+        (
+          await w.db.query(
+            "SELECT count(*)::int AS n FROM table_erasures WHERE store_id=$1",
+            [store],
+          )
+        ).rows[0].n,
+        2,
+      );
+    },
+  );
+
+  await t.test(
+    "an erasure the guard refuses erases nothing, and the function names no person of another workspace (DG-615)",
+    async () => {
+      const doc = await table("Erasure refused", { change: "contributors" });
+      const [row] = await add(owner, doc, [{ no: "GUARDED", days: 1 }]);
+      const store = (await storeOf(doc)).id;
+      const secret = await addSecret(store, "SECRET-GUARDED");
+      await link(store, row, store, secret);
+      const before = await erasable([store]);
+      const guard = await guardFor(owner);
+      // A session version that is no longer current: the guard refuses the
+      // whole statement before the function runs.
+      await assert.rejects(
+        tableRows.eraseRows(w.db, {
+          storeId: store,
+          guard: {
+            ...guard,
+            credential: {
+              ...guard.credential,
+              version: String(BigInt(guard.credential.version) + 1000n),
+            },
+          },
+          rows: [{ id: row }, { id: secret }],
+          enabled: true,
+        }),
+        (error) =>
+          error instanceof tableRows.TableRowsError &&
+          error.code === "credential-revoked",
+      );
+      assert.deepEqual(await erasable([store]), before);
+      // Called directly, the function refuses a person of another
+      // workspace (a real one: subjects has no tenant foreign key), so no
+      // receipt can name one.
+      const foreign = randomUUID();
+      await w.db.query(
+        "INSERT INTO subjects (id, tenant_id, object_id, display_name) VALUES ($1, $2, $3, 'Other workspace')",
+        [foreign, randomUUID(), randomUUID()],
+      );
+      await assert.rejects(
+        w.db.query("SELECT public.erase_table_rows($1, $2::uuid[], $3)", [
+          store,
+          [row],
+          foreign,
+        ]),
+        (error) => error.code === "22023",
+      );
+      // Nor a person who does not exist.
+      await assert.rejects(
+        w.db.query("SELECT public.erase_table_rows($1, $2::uuid[], $3)", [
+          store,
+          [row],
+          randomUUID(),
+        ]),
+        (error) => error.code === "22023",
+      );
+      assert.deepEqual(await erasable([store]), before);
+    },
+  );
+
+  await t.test(
+    "an erasure limited to own rows erases nothing when one named row is someone else's (DG-615)",
+    async () => {
+      const doc = await table("Erasure own", { change: "contributors" });
+      const [theirs] = await add(owner, doc, [{ no: "OWNER-ROW", days: 1 }]);
+      const [mine] = await add(author, doc, [{ no: "AUTHOR-ROW", days: 2 }]);
+      const store = (await storeOf(doc)).id;
+      const before = await erasable([store]);
+      const guard = await guardFor(author);
+      await assert.rejects(
+        tableRows.eraseRows(w.db, {
+          storeId: store,
+          guard,
+          rows: [{ id: mine }, { id: theirs }],
+          enabled: true,
+          ownOnly: true,
+        }),
+        (error) =>
+          error instanceof tableRows.TableRowsError &&
+          error.code === "not-own-row" &&
+          error.details.rows === 1,
+      );
+      assert.deepEqual(await erasable([store]), before);
+      const own = await tableRows.eraseRows(w.db, {
+        storeId: store,
+        guard,
+        rows: [{ id: mine }],
+        enabled: true,
+        ownOnly: true,
+      });
+      assert.deepEqual(own, { erased: 1 });
+      assert.deepEqual(
+        (await erasable([store])).rows.map((r) => JSON.parse(r).id),
+        [theirs],
+      );
+    },
+  );
+  await t.test(
+    "an erasure removes the erased rows' comments, replies, pictures and picture bytes, and a reapply removes restored ones (DG-615)",
+    async () => {
+      const doc = await table("Erasure comments", { change: "contributors" });
+      const other = await table("Erasure comments elsewhere", {
+        change: "contributors",
+      });
+      const [gone, kept] = await add(owner, doc, [
+        { no: "TALKED-ABOUT", days: 1 },
+        { no: "STAYS", days: 2 },
+      ]);
+      // The other table's store exists once it holds a row.
+      await add(owner, other, [{ no: "ELSEWHERE", days: 3 }]);
+      const store = (await storeOf(doc)).id;
+      const otherStore = (await storeOf(other)).id;
+      // A row of another table with the same id: its comments are not the
+      // erased row's (the match is the table's own document).
+      const twinCells = JSON.stringify({ no: "TWIN", days: 4 });
+      await w.db.query(
+        `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by)
+           VALUES ($1, $2, 1000, $3::jsonb, $4, $4)`,
+        [otherStore, gone, twinCells, owner.actor.id],
+      );
+      await w.db.query(
+        "UPDATE table_stores SET row_count=row_count+1, bytes=bytes+octet_length($2::jsonb::text) WHERE id=$1",
+        [otherStore, twinCells],
+      );
+      const commentOn = async (who, documentId, rowId, body) => {
+        const res = await send(
+          who,
+          "POST",
+          `/api/v1/documents/${documentId}/comments`,
+          { anchor: { kind: "row", rowId }, body },
+        );
+        assert.equal(res.status, 201, res.body);
+        return res.json.thread.id;
+      };
+      const reply = async (who, threadId, body, pictureId) => {
+        const res = await send(
+          who,
+          "POST",
+          `/api/v1/comments/${threadId}/entries`,
+          {
+            body,
+            ...(pictureId ? { pictureId } : {}),
+          },
+        );
+        assert.equal(res.status, 201, res.body);
+      };
+      const upload = async (who, documentId, bytes) => {
+        const res = await call(
+          w.port,
+          `/api/v1/documents/${documentId}/comment-pictures`,
+          {
+            method: "POST",
+            headers: w.headers(who, {
+              "Content-Type": "image/png",
+              "Content-Length": String(bytes.length),
+            }),
+            body: bytes,
+          },
+        );
+        assert.equal(res.status, 201, res.body);
+        return res.json.pictureId;
+      };
+
+      const talk = await commentOn(owner, doc, gone, "ROW-SECRET-TALK");
+      const erasedPicture = await upload(author, doc, png("erased"));
+      await reply(author, talk, "ROW-SECRET-REPLY", erasedPicture);
+      // A second picture on the erased row that something else also holds:
+      // the comment's link to it goes, the asset and its bytes stay.
+      const sharedPicture = await upload(author, doc, png("shared"));
+      await reply(author, talk, "ROW-SECRET-SHARED", sharedPicture);
+      // Filed in the document's media library: a second holder (revision
+      // manifests are sealed, so the library is the holder a test can add).
+      await w.db.query(
+        `INSERT INTO document_media_items (id, document_id, asset_id, kind, name, created_by)
+         SELECT gen_random_uuid(), d.id, $2, 'picture', 'Shared picture', d.owner_id
+           FROM documents d WHERE d.id=$1`,
+        [doc, sharedPicture],
+      );
+      const keptTalk = await commentOn(owner, doc, kept, "KEPT-TALK");
+      const twinTalk = await commentOn(owner, other, gone, "TWIN-TALK");
+
+      const count = async (sql, params) =>
+        (await w.db.query(sql, params)).rows[0].n;
+      const threadsOn = (ids) =>
+        count(
+          "SELECT count(*)::int AS n FROM comment_threads WHERE id = ANY($1::uuid[])",
+          [ids],
+        );
+      const left = async () => ({
+        entries: await count(
+          "SELECT count(*)::int AS n FROM comment_entries WHERE thread_id=$1",
+          [talk],
+        ),
+        participants: await count(
+          "SELECT count(*)::int AS n FROM comment_participants WHERE thread_id=$1",
+          [talk],
+        ),
+        notifications: await count(
+          "SELECT count(*)::int AS n FROM notification_entries WHERE thread_id=$1",
+          [talk],
+        ),
+        pictures: await count(
+          "SELECT count(*)::int AS n FROM comment_pictures WHERE asset_id = ANY($1::uuid[])",
+          [[erasedPicture, sharedPicture]],
+        ),
+        erasedAsset: await count(
+          "SELECT count(*)::int AS n FROM asset_objects WHERE id=$1",
+          [erasedPicture],
+        ),
+        erasedBytes: await count(
+          "SELECT count(*)::int AS n FROM asset_bytes b JOIN asset_objects a ON a.object_key=b.object_key WHERE a.id=$1",
+          [erasedPicture],
+        ),
+        sharedBytes: await count(
+          "SELECT count(*)::int AS n FROM asset_bytes b JOIN asset_objects a ON a.object_key=b.object_key WHERE a.id=$1",
+          [sharedPicture],
+        ),
+      });
+      const before = await left();
+      assert.equal(before.entries, 3);
+      assert.ok(before.participants >= 2, JSON.stringify(before));
+      assert.ok(before.notifications >= 1, JSON.stringify(before));
+      assert.equal(before.pictures, 2);
+      assert.equal(before.erasedBytes, 1);
+      assert.equal(before.sharedBytes, 1);
+      const erasedKey = (
+        await w.db.query("SELECT object_key FROM asset_objects WHERE id=$1", [
+          erasedPicture,
+        ])
+      ).rows[0].object_key;
+
+      // What a backup restore would bring back, taken before the erasure.
+      const snapshot = {};
+      for (const [name, sql, params] of [
+        [
+          "asset_objects",
+          "SELECT to_jsonb(x) AS r FROM asset_objects x WHERE id = ANY($1::uuid[])",
+          [[erasedPicture]],
+        ],
+        [
+          "asset_bytes",
+          "SELECT to_jsonb(x) AS r FROM asset_bytes x WHERE object_key=$1",
+          [erasedKey],
+        ],
+        [
+          "comment_pictures",
+          "SELECT to_jsonb(x) AS r FROM comment_pictures x WHERE asset_id = ANY($1::uuid[])",
+          [[erasedPicture, sharedPicture]],
+        ],
+        [
+          "comment_threads",
+          "SELECT to_jsonb(x) AS r FROM comment_threads x WHERE id=$1",
+          [talk],
+        ],
+        [
+          "comment_entries",
+          "SELECT to_jsonb(x) AS r FROM comment_entries x WHERE thread_id=$1",
+          [talk],
+        ],
+        [
+          "comment_participants",
+          "SELECT to_jsonb(x) AS r FROM comment_participants x WHERE thread_id=$1",
+          [talk],
+        ],
+      ])
+        snapshot[name] = (await w.db.query(sql, params)).rows.map((r) => r.r);
+
+      // Outside an erasure nobody removes picture bytes, not even with the
+      // setting an erasure uses (no receipt of this transaction).
+      await assert.rejects(
+        w.db.query("DELETE FROM asset_bytes WHERE object_key=$1", [erasedKey]),
+        (error) => error.code === "23514",
+      );
+      await w.db.query("BEGIN");
+      try {
+        await w.db.query("SELECT set_config('atlas.erasure_run', $1, true)", [
+          randomUUID(),
+        ]);
+        await assert.rejects(
+          w.db.query("DELETE FROM asset_bytes WHERE object_key=$1", [
+            erasedKey,
+          ]),
+          (error) => error.code === "23514",
+        );
+      } finally {
+        await w.db.query("ROLLBACK");
+      }
+
+      const guard = await guardFor(owner);
+      const done = await tableRows.eraseRows(w.db, {
+        storeId: store,
+        guard,
+        rows: [{ id: gone }],
+        enabled: true,
+      });
+      assert.deepEqual(done, { erased: 1 });
+
+      const after = await left();
+      assert.deepEqual(after, {
+        entries: 0,
+        participants: 0,
+        notifications: 0,
+        pictures: 0,
+        erasedAsset: 0,
+        erasedBytes: 0,
+        sharedBytes: 1,
+      });
+      assert.equal(await threadsOn([talk]), 0);
+      // The kept row's comment and the twin row's comment in another table stay.
+      assert.equal(await threadsOn([keptTalk, twinTalk]), 2);
+      const texts = (
+        await w.db.query(
+          "SELECT body FROM comment_entries WHERE thread_id = ANY($1::uuid[]) ORDER BY body",
+          [[keptTalk, twinTalk]],
+        )
+      ).rows.map((r) => r.body);
+      assert.deepEqual(texts, ["KEPT-TALK", "TWIN-TALK"]);
+      assert.equal(
+        await count(
+          "SELECT count(*)::int AS n FROM comment_entries WHERE body LIKE 'ROW-SECRET%'",
+          [],
+        ),
+        0,
+      );
+      // One run receipt: ids and a count, no content and no thread count.
+      const runs = (
+        await w.db.query("SELECT * FROM table_erasure_runs WHERE store_id=$1", [
+          store,
+        ])
+      ).rows;
+      assert.equal(runs.length, 1);
+      assert.deepEqual(Object.keys(runs[0]).sort(), [
+        "created_at",
+        "creation_xid",
+        "id",
+        "pictures",
+        "store_id",
+        "tenant_id",
+      ]);
+      assert.equal(runs[0].pictures, 1);
+      assert.ok(!JSON.stringify(runs).includes("ROW-SECRET"));
+      await assert.rejects(
+        w.db.query("DELETE FROM table_erasure_runs WHERE store_id=$1", [store]),
+      );
+      // A receipt of an earlier transaction unlocks nothing.
+      await w.db.query("BEGIN");
+      try {
+        await w.db.query("SELECT set_config('atlas.erasure_run', $1, true)", [
+          runs[0].id,
+        ]);
+        await assert.rejects(
+          w.db.query(
+            "DELETE FROM asset_bytes b USING asset_objects a WHERE a.object_key=b.object_key AND a.id=$1",
+            [sharedPicture],
+          ),
+          (error) => error.code === "23514",
+        );
+      } finally {
+        await w.db.query("ROLLBACK");
+      }
+
+      // A backup restore brings the thread and its picture back; the
+      // reapply after it erases them again, and a second run finds nothing.
+      for (const name of [
+        "asset_objects",
+        "asset_bytes",
+        "comment_pictures",
+        "comment_threads",
+        "comment_entries",
+        "comment_participants",
+      ])
+        for (const row of snapshot[name])
+          await w.db.query(
+            `INSERT INTO ${name} SELECT * FROM jsonb_populate_record(NULL::${name}, $1::jsonb)`,
+            [JSON.stringify(row)],
+          );
+      assert.equal(await threadsOn([talk]), 1);
+      assert.equal((await left()).erasedBytes, 1);
+      const reapply = async () =>
+        (
+          await w.db.query(
+            "SELECT public.reapply_table_erasures($1::uuid)::int AS erased",
+            [tenantId],
+          )
+        ).rows[0].erased;
+      assert.equal(await reapply(), 1);
+      assert.deepEqual(await left(), after);
+      assert.equal(await threadsOn([talk]), 0);
+      assert.equal(await threadsOn([keptTalk, twinTalk]), 2);
+      assert.equal(
+        await count(
+          "SELECT count(*)::int AS n FROM table_erasure_runs WHERE store_id=$1",
+          [store],
+        ),
+        2,
+      );
+      assert.equal(await reapply(), 0);
+      assert.equal(await threadsOn([keptTalk, twinTalk]), 2);
+    },
+  );
+  await t.test(
+    "while erasure is switched off the erase route answers 409 erasure-off and changes nothing, its dryRun too (DG-615 S5)",
+    async () => {
+      const doc = await table("Erasure route off", { change: "contributors" });
+      const [row] = await add(owner, doc, [{ no: "STAYS-OFF", days: 1 }]);
+      await patch(owner, doc, row, { days: 2 });
+      const talk = await send(
+        owner,
+        "POST",
+        `/api/v1/documents/${doc}/comments`,
+        {
+          anchor: { kind: "row", rowId: row },
+          body: "OFF-TALK",
+        },
+      );
+      assert.equal(talk.status, 201, talk.body);
+      const store = (await storeOf(doc)).id;
+      const state = async () => ({
+        ...(await erasable([store])),
+        comments: (
+          await w.db.query(
+            `SELECT count(DISTINCT t.id)::int AS threads, count(e.*)::int AS entries
+               FROM comment_threads t LEFT JOIN comment_entries e ON e.thread_id=t.id
+              WHERE t.document_id=$1`,
+            [doc],
+          )
+        ).rows[0],
+        audit: (
+          await w.db.query(
+            "SELECT count(*)::int AS n FROM audit WHERE action='table.rows.erase'",
+          )
+        ).rows[0].n,
+      });
+      const before = await state();
+      assert.equal(before.rows.length, 1);
+      assert.equal(before.comments.threads, 1);
+      for (const dryRun of [true, false, undefined])
+        refused(
+          await send(owner, "POST", `${rowsPath(doc)}/erase`, {
+            rows: [{ rowId: row }],
+            ...(dryRun === undefined ? {} : { dryRun }),
+          }),
+          409,
+          "erasure-off",
+        );
+      assert.deepEqual(await state(), before);
+    },
+  );
+});
+
+/** Up to ~10 s, for a second connection to wait on a lock; never a sleep that sets the order. */
+async function waitsOnLock(db, pid) {
+  for (let i = 0; i < 400; i += 1) {
+    const { rows } = await db.query(
+      "SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND wait_event_type='Lock'",
+      [pid],
+    );
+    if (rows.length === 1) return true;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  return false;
+}
+
+test("DG-615 S5 erasing table rows over HTTP, switched on: the dryRun's counts, the rights, the audit and the locks", async (t) => {
+  const events = [];
+  const w = await templateWorld(t, {
+    services: { tableErasure: true },
+    logger: (entry) => events.push(entry),
+  });
+  const { owner, author } = w;
+  const reader = await w.employee("Reader");
+
+  const table = async (title, rowsSetting) => {
+    const made = await w.store.transaction((tx) =>
+      tx.documents.createWithRevision({
+        folderId: w.brand.id,
+        ownerId: owner.actor.id,
+        title,
+        kind: "table",
+        visibility: "shared",
+        revision: {
+          sourceBytes: Buffer.from(tableText(rowsSetting)),
+          actorId: owner.actor.id,
+          valid: true,
+          schemaVersion: "1",
+          rendererVersion: CONTENT_RENDERER,
+        },
+        audit: {
+          actorId: owner.actor.id,
+          action: "table-erasure.fixture",
+          requestId: randomUUID(),
+        },
+      }),
+    );
+    return made.document?.id ?? made.id;
+  };
+  const send = (who, method, target, body) => {
+    const payload = JSON.stringify(body);
+    return call(w.port, target, {
+      method,
+      headers: w.headers(who, {
+        "Content-Type": "application/json",
+        "Content-Length": String(Buffer.byteLength(payload)),
+      }),
+      body: payload,
+    });
+  };
+  const rowsPath = (id) => `/api/v1/tables/${id}/rows`;
+  const erase = (who, id, rowIds, extra = {}) =>
+    send(who, "POST", `${rowsPath(id)}/erase`, {
+      rows: rowIds.map((rowId) => ({ rowId })),
+      ...extra,
+    });
+  const add = async (who, id, cells) => {
+    const res = await send(who, "POST", rowsPath(id), {
+      rows: cells.map((c) => ({ cells: c })),
+    });
+    assert.equal(res.status, 201, res.body);
+    return res.json.rows.map((row) => row.id);
+  };
+  const patch = async (who, id, rowId, cells) => {
+    const listed = await w.get(who, rowsPath(id));
+    assert.equal(listed.status, 200, listed.body);
+    const version = listed.json.rows.find((r) => r.id === rowId).version;
+    const res = await send(who, "PATCH", rowsPath(id), {
+      rows: [{ rowId, version, cells }],
+    });
+    assert.equal(res.status, 200, res.body);
+  };
+  const refused = (res, status, code) => {
+    assert.equal(res.status, status, res.body);
+    assert.equal(res.json.code, code, res.body);
+    assert.equal(res.headers["cache-control"], "no-store");
+  };
+  const storeOf = async (id) =>
+    (await w.db.query("SELECT id FROM table_stores WHERE document_id=$1", [id]))
+      .rows[0].id;
+  const commentOn = async (who, documentId, rowId, body) => {
+    const res = await send(
+      who,
+      "POST",
+      `/api/v1/documents/${documentId}/comments`,
+      {
+        anchor: { kind: "row", rowId },
+        body,
+      },
+    );
+    assert.equal(res.status, 201, res.body);
+    return res.json.thread.id;
+  };
+  const upload = async (who, documentId, bytes) => {
+    const res = await call(
+      w.port,
+      `/api/v1/documents/${documentId}/comment-pictures`,
+      {
+        method: "POST",
+        headers: w.headers(who, {
+          "Content-Type": "image/png",
+          "Content-Length": String(bytes.length),
+        }),
+        body: bytes,
+      },
+    );
+    assert.equal(res.status, 201, res.body);
+    return res.json.pictureId;
+  };
+  const reply = async (who, threadId, body, pictureId) => {
+    const res = await send(
+      who,
+      "POST",
+      `/api/v1/comments/${threadId}/entries`,
+      {
+        body,
+        ...(pictureId ? { pictureId } : {}),
+      },
+    );
+    assert.equal(res.status, 201, res.body);
+  };
+  const one = async (sql, params) => (await w.db.query(sql, params)).rows[0];
+  /** Everything an erase or its dryRun could change, for one table and the stores named. */
+  const state = async (doc, stores) => ({
+    rows: (
+      await w.db.query(
+        "SELECT store_id, id, cells FROM table_rows WHERE store_id = ANY($1::uuid[]) ORDER BY 1, 2",
+        [stores],
+      )
+    ).rows,
+    changes: (
+      await w.db.query(
+        "SELECT store_id, seq, row_id FROM table_row_changes WHERE store_id = ANY($1::uuid[]) ORDER BY 1, 2",
+        [stores],
+      )
+    ).rows,
+    links: (
+      await w.db.query(
+        "SELECT store_id, row_id, target_store_id, target_row_id FROM table_links WHERE store_id = ANY($1::uuid[]) OR target_store_id = ANY($1::uuid[]) ORDER BY 1, 2, 3, 4",
+        [stores],
+      )
+    ).rows,
+    receipts: (
+      await w.db.query(
+        "SELECT store_id, row_id FROM table_erasures WHERE store_id = ANY($1::uuid[]) ORDER BY 1, 2",
+        [stores],
+      )
+    ).rows,
+    threads: (
+      await w.db.query(
+        "SELECT id, anchor FROM comment_threads WHERE document_id=$1 ORDER BY id",
+        [doc],
+      )
+    ).rows,
+    pictures: (
+      await w.db.query(
+        `SELECT DISTINCT e.picture_id FROM comment_entries e JOIN comment_threads t ON t.id=e.thread_id
+          WHERE t.document_id=$1 AND e.picture_id IS NOT NULL ORDER BY 1`,
+        [doc],
+      )
+    ).rows,
+    audit: (
+      await one(
+        "SELECT count(*)::int AS n FROM audit WHERE action='table.rows.erase' AND resource_id::text=$1",
+        [doc],
+      )
+    ).n,
+  });
+  const guardFor = async (who) => ({
+    actorId: who.actor.id,
+    epoch: Number(
+      (await one("SELECT epoch FROM policy_state WHERE singleton")).epoch,
+    ),
+    credential: {
+      kind: "session",
+      id: who.actor.sessionId,
+      version: who.actor.sessionVersion,
+    },
+  });
+
+  await t.test(
+    "a dryRun counts exactly what the erase then removes and writes nothing; the erase is audited once, without content",
+    async () => {
+      const doc = await table("Erase on", { change: "contributors" });
+      const other = await table("Erase on, linked", { change: "contributors" });
+      const [gone, alsoGone, kept] = await add(owner, doc, [
+        { no: "ERASE-CELL-1", days: 1 },
+        { no: "ERASE-CELL-2", days: 2 },
+        { no: "KEPT-CELL", days: 3 },
+      ]);
+      await patch(owner, doc, gone, { no: "ERASE-CELL-1B" });
+      const [far] = await add(owner, other, [{ no: "FAR", days: 4 }]);
+      const store = await storeOf(doc);
+      const otherStore = await storeOf(other);
+      for (const [s, r, ts, tr] of [
+        [store, gone, otherStore, far],
+        [otherStore, far, store, alsoGone],
+        [store, kept, store, gone],
+      ])
+        await w.db.query(
+          `INSERT INTO table_links (store_id, row_id, column_key, target_store_id, target_row_id)
+             VALUES ($1, $2, 'ref', $3, $4)`,
+          [s, r, ts, tr],
+        );
+      const talk = await commentOn(owner, doc, gone, "ERASE-TALK");
+      await reply(
+        author,
+        talk,
+        "ERASE-REPLY",
+        await upload(author, doc, png("on")),
+      );
+      await commentOn(owner, doc, kept, "KEPT-TALK");
+      const stores = [store, otherStore];
+      const before = await state(doc, stores);
+
+      const dry = await erase(owner, doc, [gone, alsoGone], { dryRun: true });
+      assert.equal(dry.status, 200, dry.body);
+      assert.equal(dry.headers["cache-control"], "no-store");
+      assert.deepEqual(
+        await state(doc, stores),
+        before,
+        "the dryRun wrote nothing",
+      );
+      assert.equal(dry.json.documentId, doc);
+      assert.equal(dry.json.dryRun, true);
+      assert.equal(dry.json.erased, dry.json.counts.rows);
+
+      const real = await erase(owner, doc, [gone, alsoGone]);
+      assert.equal(real.status, 200, real.body);
+      assert.deepEqual(real.json, { documentId: doc, erased: 2 });
+      for (const text of ["ERASE-CELL", "ERASE-TALK", "ERASE-REPLY"]) {
+        assert.ok(!dry.body.includes(text), text);
+        assert.ok(!real.body.includes(text), text);
+      }
+      const after = await state(doc, stores);
+      const gonePart = (part) => before[part].length - after[part].length;
+      assert.deepEqual(dry.json.counts, {
+        rows: gonePart("rows"),
+        changes: gonePart("changes"),
+        links: gonePart("links"),
+        threads: gonePart("threads"),
+        pictures: gonePart("pictures"),
+      });
+      assert.deepEqual(dry.json.counts, {
+        rows: 2,
+        changes: dry.json.counts.changes,
+        links: 3,
+        threads: 1,
+        pictures: 1,
+      });
+      assert.ok(dry.json.counts.changes >= 3, JSON.stringify(dry.json.counts));
+      assert.deepEqual(after.rows.map((r) => r.id).sort(), [far, kept].sort());
+      assert.equal(real.json.erased, dry.json.erased);
+
+      const audits = (
+        await w.db.query(
+          "SELECT actor_id, resource_id::text AS resource_id, request_id::text AS request_id, details FROM audit WHERE action='table.rows.erase' AND resource_id::text=$1",
+          [doc],
+        )
+      ).rows;
+      assert.equal(
+        audits.length,
+        1,
+        "one event per erase, none for the dryRun",
+      );
+      const [event] = audits;
+      assert.equal(event.actor_id, owner.actor.id);
+      assert.equal(event.details.tableId, doc);
+      assert.deepEqual(
+        [...event.details.rowIds].sort(),
+        [gone, alsoGone].sort(),
+      );
+      assert.equal(event.details.erased, 2);
+      assert.deepEqual(event.details.counted, dry.json.counts);
+      for (const text of ["ERASE-CELL", "ERASE-TALK", "ERASE-REPLY"])
+        assert.ok(!JSON.stringify(event).includes(text), text);
+      // The route logs the audit row's own request id.
+      assert.equal(
+        events.filter((e) => e?.auditRequestId === event.request_id).length,
+        1,
+        JSON.stringify(events.filter((e) => e?.auditRequestId)),
+      );
+    },
+  );
+
+  await t.test(
+    "a Reader is refused the erase as the delete refuses them, its dryRun too, and nothing goes",
+    async () => {
+      const doc = await table("Erase reader", { change: "contributors" });
+      const [row] = await add(owner, doc, [{ no: "READ-ONLY", days: 1 }]);
+      await w.store.transaction(
+        async (tx) => {
+          await tx.query(
+            "INSERT INTO asset_grants (id,document_id,tenant_id,principal_type,object_id,role) VALUES ($1,$2,$3,'user',$4,'reader')",
+            [randomUUID(), doc, tenantId, reader.actor.objectId],
+          );
+          await tx.query(
+            "INSERT INTO asset_access (document_id,tenant_id,version) VALUES ($1,$2,2) ON CONFLICT (document_id) DO UPDATE SET version=asset_access.version+1, updated_at=clock_timestamp()",
+            [doc, tenantId],
+          );
+        },
+        { policyMutation: true },
+      );
+      const store = await storeOf(doc);
+      const before = await state(doc, [store]);
+      const removed = await send(reader, "DELETE", rowsPath(doc), {
+        rows: [{ rowId: row }],
+      });
+      refused(removed, 403, "forbidden");
+      for (const extra of [{}, { dryRun: true }]) {
+        const res = await erase(reader, doc, [row], extra);
+        refused(res, removed.status, removed.json.code);
+      }
+      assert.deepEqual(await state(doc, [store]), before);
+    },
+  );
+
+  await t.test(
+    "under rows.own one row of someone else's refuses the whole batch; nothing is erased",
+    async () => {
+      const doc = await table("Erase own rows", {
+        change: "contributors",
+        own: true,
+      });
+      const [mine] = await add(author, doc, [{ no: "MINE", days: 1 }]);
+      const [theirs] = await add(owner, doc, [{ no: "THEIRS", days: 2 }]);
+      const store = await storeOf(doc);
+      const before = await state(doc, [store]);
+      for (const extra of [{}, { dryRun: true }])
+        refused(
+          await erase(author, doc, [mine, theirs], extra),
+          403,
+          "forbidden",
+        );
+      assert.deepEqual(await state(doc, [store]), before);
+      const own = await erase(author, doc, [mine]);
+      assert.equal(own.status, 200, own.body);
+      assert.deepEqual(own.json, { documentId: doc, erased: 1 });
+    },
+  );
+
+  await t.test(
+    "a row id of another table erases nothing and is no error; 501 rows is an invalid request",
+    async () => {
+      const doc = await table("Erase elsewhere", { change: "contributors" });
+      const other = await table("Erase elsewhere, other", {
+        change: "contributors",
+      });
+      const [mine] = await add(owner, doc, [{ no: "HERE", days: 1 }]);
+      const [theirs] = await add(owner, other, [{ no: "THERE", days: 2 }]);
+      const otherStore = await storeOf(other);
+      const store = await storeOf(doc);
+      const otherBefore = await state(other, [otherStore]);
+      const dry = await erase(owner, doc, [theirs], { dryRun: true });
+      assert.equal(dry.status, 200, dry.body);
+      assert.equal(dry.json.erased, 0);
+      const res = await erase(owner, doc, [theirs]);
+      assert.equal(res.status, 200, res.body);
+      assert.deepEqual(res.json, { documentId: doc, erased: 0 });
+      assert.deepEqual(await state(other, [otherStore]), otherBefore);
+      const rowsBefore = (await state(doc, [store])).rows;
+      assert.deepEqual(
+        rowsBefore.map((r) => r.id),
+        [mine],
+      );
+
+      const many = Array.from({ length: 501 }, () => randomUUID());
+      refused(await erase(owner, doc, many), 400, "invalid-request");
+      refused(
+        await erase(owner, doc, many, { dryRun: true }),
+        400,
+        "invalid-request",
+      );
+      assert.deepEqual((await state(doc, [store])).rows, rowsBefore);
+    },
+  );
+
+  // L2 (S4 review): two connections in a set order. The order comes from
+  // pg_stat_activity (the second one waits on a lock), never from a sleep.
+  const url = new URL(process.env.ATLAS_DB_TEST_URL);
+  url.pathname = `/${w.db.database}`;
+  const connect = async () => {
+    const client = new pg.Client({ connectionString: url.toString() });
+    await client.connect();
+    const pid = (await client.query("SELECT pg_backend_pid() AS pid")).rows[0]
+      .pid;
+    return { client, pid };
+  };
+  const pair = async (body) => {
+    const a = await connect();
+    const b = await connect();
+    try {
+      await body(a, b);
+    } finally {
+      for (const { client } of [a, b]) {
+        await client.query("ROLLBACK").catch(() => {});
+        await client.end().catch(() => {});
+      }
+    }
+  };
+  /** The row anchor's own check (comment-anchors-table.mjs): it holds the row FOR KEY SHARE. */
+  const rowFound = async (client, doc, rowId) => {
+    const head = randomUUID();
+    return anchorFound(
+      client,
+      {
+        document: { id: doc, kind: "table", headRevisionId: head },
+        draft: true,
+        revisionId: head,
+      },
+      null,
+      { kind: "row", rowId },
+    );
+  };
+  /** A copy of thread `from` on another row, as a comment transaction writes one. */
+  const copyThread = (client, from, rowId) => {
+    const id = randomUUID();
+    return client
+      .query(
+        `INSERT INTO comment_threads
+           SELECT (jsonb_populate_record(NULL::comment_threads,
+             to_jsonb(t) || jsonb_build_object('id', $2::uuid,
+               'anchor', jsonb_build_object('kind', 'row', 'rowId', $3::text)))).*
+             FROM comment_threads t WHERE t.id = $1`,
+        [from, id, rowId],
+      )
+      .then(() => id);
+  };
+  const lockSet = async (doc, count) => {
+    const ids = await add(
+      owner,
+      doc,
+      Array.from({ length: count }, (_, i) => ({ no: `LOCK-${i}`, days: i })),
+    );
+    return { ids, store: await storeOf(doc) };
+  };
+  const threadCount = async (id) =>
+    (
+      await one("SELECT count(*)::int AS n FROM comment_threads WHERE id=$1", [
+        id,
+      ])
+    ).n;
+
+  await t.test(
+    "L2 (a): a comment checked onto a row before the erase waits is erased with it",
+    async () => {
+      const doc = await table("Erase lock a", { change: "contributors" });
+      const {
+        ids: [target, holder],
+        store,
+      } = await lockSet(doc, 2);
+      const seed = await commentOn(owner, doc, holder, "SEED");
+      await pair(async (a, b) => {
+        await a.client.query("BEGIN");
+        assert.equal(await rowFound(a.client, doc, target), true);
+        const fresh = await copyThread(a.client, seed, target);
+        await b.client.query("BEGIN");
+        const erasing = tableRows.eraseRows(b.client, {
+          storeId: store,
+          guard: await guardFor(owner),
+          rows: [{ id: target }],
+          enabled: true,
+        });
+        erasing.catch(() => {});
+        assert.equal(
+          await waitsOnLock(w.db, b.pid),
+          true,
+          "the erase waits for the comment's hold on the row",
+        );
+        await a.client.query("COMMIT");
+        assert.deepEqual(await erasing, { erased: 1 });
+        await b.client.query("COMMIT");
+        assert.equal(await threadCount(fresh), 0);
+        assert.equal(await threadCount(seed), 1);
+        assert.equal(
+          (
+            await one(
+              "SELECT count(*)::int AS n FROM table_erasures WHERE store_id=$1 AND row_id=$2",
+              [store, target],
+            )
+          ).n,
+          1,
+        );
+      });
+    },
+  );
+
+  await t.test(
+    "L2 (b): a comment moved from one erased row to another while the erase waits ends without a deadlock, erased",
+    async () => {
+      const doc = await table("Erase lock b", { change: "contributors" });
+      const {
+        ids: [first, second],
+        store,
+      } = await lockSet(doc, 2);
+      const moving = await commentOn(owner, doc, first, "MOVING");
+      await pair(async (a, b) => {
+        await a.client.query("BEGIN");
+        await a.client.query(
+          "SELECT id FROM comment_threads WHERE id=$1 FOR UPDATE",
+          [moving],
+        );
+        await b.client.query("BEGIN");
+        const erasing = tableRows.eraseRows(b.client, {
+          storeId: store,
+          guard: await guardFor(owner),
+          rows: [{ id: first }, { id: second }],
+          enabled: true,
+        });
+        erasing.catch(() => {});
+        assert.equal(
+          await waitsOnLock(w.db, b.pid),
+          true,
+          "the erase waits for the thread",
+        );
+        // The reattach's order (comment-services): the thread, then the row.
+        assert.equal(await rowFound(a.client, doc, second), true);
+        await a.client.query(
+          "UPDATE comment_threads SET anchor=jsonb_build_object('kind','row','rowId',$2::text) WHERE id=$1",
+          [moving, second],
+        );
+        await a.client.query("COMMIT");
+        assert.deepEqual(await erasing, { erased: 2 });
+        await b.client.query("COMMIT");
+        assert.equal(await threadCount(moving), 0);
+      });
+    },
+  );
+
+  await t.test(
+    "L2 (c): a comment transaction waiting on a thread the erase removes finds no thread",
+    async () => {
+      const doc = await table("Erase lock c", { change: "contributors" });
+      const {
+        ids: [target],
+        store,
+      } = await lockSet(doc, 1);
+      const talk = await commentOn(owner, doc, target, "WAITED-ON");
+      await pair(async (a, b) => {
+        await b.client.query("BEGIN");
+        assert.deepEqual(
+          await tableRows.eraseRows(b.client, {
+            storeId: store,
+            guard: await guardFor(owner),
+            rows: [{ id: target }],
+            enabled: true,
+          }),
+          { erased: 1 },
+        );
+        await a.client.query("BEGIN");
+        const locking = a.client.query(
+          "SELECT id FROM comment_threads WHERE id=$1 FOR UPDATE",
+          [talk],
+        );
+        locking.catch(() => {});
+        assert.equal(
+          await waitsOnLock(w.db, a.pid),
+          true,
+          "the comment waits for the erase",
+        );
+        await b.client.query("COMMIT");
+        assert.equal((await locking).rows.length, 0);
+        await a.client.query("COMMIT");
+      });
     },
   );
 });

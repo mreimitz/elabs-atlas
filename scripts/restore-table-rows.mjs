@@ -1,7 +1,12 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import {
+  readErasureReceipts,
+  reapplyErasures,
+  recordErasureReceipts,
+} from "../server/managed/table-erasure-receipts.mjs";
 import { readDumpLines } from "../server/managed/table-rows-dump.mjs";
 import { dumpFileLines, verifyDumpFile } from "./backup-table-rows.mjs";
 import { CliError } from "./managed-output.mjs";
@@ -26,6 +31,22 @@ import { CliError } from "./managed-output.mjs";
  * (infra/azure/sql/20-runtime-grants.sql) holds exactly what it needs;
  * ATLAS_RESTORE_DATABASE_TLS is verify (default) or disable,
  * ATLAS_RESTORE_DATABASE_CA a CA file.
+ *
+ * DG-615: a restore never brings an erased row back. After the stores are
+ * filled, the same transaction applies the erasure receipts again
+ * (`reErased` in the report). A restore to a moment loses the receipts
+ * written after it; carry them over with the receipts mode:
+ *
+ *   node scripts/restore-table-rows.mjs erasures export --since <ISO time> --out <file>
+ *   node scripts/restore-table-rows.mjs erasures apply --file <file> [--apply]
+ *
+ * `export` reads the receipts of ATLAS_RESTORE_TENANT_ID written at or after
+ * --since from the database ATLAS_RESTORE_DATABASE_URL names (the one being
+ * replaced) and writes them to a new private file; it never overwrites one.
+ * `apply` records them in the restored database and erases again what they
+ * name, in one transaction, rolled back without --apply. A receipt is a
+ * promise already made, and it must hold even if the switch is later turned
+ * off: neither mode reads ATLAS_TABLE_ERASURE.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const USAGE =
@@ -255,7 +276,13 @@ export async function applyTableRowsDump(
     );
     if (wrong.rowCount) throw dumpInvalid();
   }
-  return { restored: done, skipped, documents };
+  // DG-615: a row erased after the dump was taken stays erased. Its receipt
+  // outlived the store, so the rows, changes and links it names go again, and
+  // the counters with them. The receipts read no switch: a receipt is a
+  // promise already made, and it must hold even if the switch is later turned
+  // off.
+  const reErased = take.size ? await reapplyErasures(tx, tenantId) : 0;
+  return { restored: done, skipped, documents, reErased };
 }
 
 const COUNTER = /^\d{1,19}$/;
@@ -291,13 +318,8 @@ async function storeExists(tx, id, tenantId) {
   );
 }
 
-export async function runTableRowsRestore({
-  argv,
-  env,
-  cwd = process.cwd(),
-  deps = {},
-}) {
-  const args = parseRestoreArgs(argv);
+/** The restore's database settings, checked before anything is read. */
+function restoreConfig(env) {
   const url = env.ATLAS_RESTORE_DATABASE_URL;
   const tenantId = env.ATLAS_RESTORE_TENANT_ID;
   const tls = env.ATLAS_RESTORE_DATABASE_TLS ?? "verify";
@@ -310,14 +332,10 @@ export async function runTableRowsRestore({
       "restore-config-required",
       "Set ATLAS_RESTORE_DATABASE_URL and ATLAS_RESTORE_TENANT_ID (a lowercase UUID); ATLAS_RESTORE_DATABASE_TLS is verify or disable.",
     );
-  const file = resolve(cwd, args.file);
-  // The whole dump is read and checked before the database is touched.
-  const verified = await verifyDumpFile(file);
-  if (verified.header.tenantId !== tenantId)
-    throw new CliError(
-      "table-rows-dump-tenant-mismatch",
-      "The dump belongs to another installation.",
-    );
+  return { url, tenantId, tls };
+}
+
+async function openClient({ url, tls }, env, cwd, deps) {
   const ssl =
     tls === "disable"
       ? false
@@ -337,14 +355,16 @@ export async function runTableRowsRestore({
   // A connection the server ends while idle must not end the process.
   client.on?.("error", () => {});
   await client.connect();
+  return client;
+}
+
+/** Runs `work` in one transaction, kept only when `keep`. */
+async function inTransaction(client, keep, work) {
   try {
     await client.query("BEGIN");
-    const report = await applyTableRowsDump(client, {
-      lines: dumpFileLines(file),
-      tenantId,
-    });
-    await client.query(args.apply ? "COMMIT" : "ROLLBACK");
-    return { tableRowsRestore: args.apply ? "applied" : "preview", ...report };
+    const result = await work(client);
+    await client.query(keep ? "COMMIT" : "ROLLBACK");
+    return result;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
     throw error;
@@ -353,15 +373,196 @@ export async function runTableRowsRestore({
   }
 }
 
+export async function runTableRowsRestore({
+  argv,
+  env,
+  cwd = process.cwd(),
+  deps = {},
+}) {
+  const args = parseRestoreArgs(argv);
+  const config = restoreConfig(env);
+  const { tenantId } = config;
+  const file = resolve(cwd, args.file);
+  // The whole dump is read and checked before the database is touched.
+  const verified = await verifyDumpFile(file);
+  if (verified.header.tenantId !== tenantId)
+    throw new CliError(
+      "table-rows-dump-tenant-mismatch",
+      "The dump belongs to another installation.",
+    );
+  const client = await openClient(config, env, cwd, deps);
+  const report = await inTransaction(client, args.apply, (tx) =>
+    applyTableRowsDump(tx, { lines: dumpFileLines(file), tenantId }),
+  );
+  return { tableRowsRestore: args.apply ? "applied" : "preview", ...report };
+}
+
+const ERASURES_USAGE =
+  "Usage: node scripts/restore-table-rows.mjs erasures export --since <ISO time> --out <file> | erasures apply --file <file> [--apply]";
+const RECEIPTS_KIND = "atlas-table-erasures";
+const ISO_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * DG-615: `erasures export --since <ISO time> --out <file>` or
+ * `erasures apply --file <file> [--apply]`.
+ */
+export function parseErasureArgs(argv) {
+  const [first, mode, ...rest] = argv;
+  if (first !== "erasures" || !["export", "apply"].includes(mode))
+    throw new CliError("usage", ERASURES_USAGE);
+  const out = { mode, since: null, out: null, file: null, apply: false };
+  const value = (i, key) => {
+    const v = rest[i];
+    if (!v || v.startsWith("--") || out[key] !== null)
+      throw new CliError(
+        "usage",
+        `--${key} needs one value. ${ERASURES_USAGE}`,
+      );
+    out[key] = v;
+  };
+  for (let i = 0; i < rest.length; i++) {
+    const flag = rest[i];
+    if (mode === "export" && flag === "--since") value(++i, "since");
+    else if (mode === "export" && flag === "--out") value(++i, "out");
+    else if (mode === "apply" && flag === "--file") value(++i, "file");
+    else if (mode === "apply" && flag === "--apply") out.apply = true;
+    else throw new CliError("usage", `Unexpected argument. ${ERASURES_USAGE}`);
+  }
+  if (mode === "export") {
+    if (!out.out)
+      throw new CliError("usage", `--out is required. ${ERASURES_USAGE}`);
+    if (
+      !ISO_TIME.test(out.since ?? "") ||
+      !Number.isFinite(Date.parse(out.since))
+    )
+      throw new CliError(
+        "usage",
+        `--since needs a time such as 2026-12-01T00:00:00Z. ${ERASURES_USAGE}`,
+      );
+  } else if (!out.file)
+    throw new CliError("usage", `--file is required. ${ERASURES_USAGE}`);
+  return out;
+}
+
+const receiptsInvalid = () =>
+  new CliError(
+    "table-erasures-file-invalid",
+    "The receipts file is not one this command wrote; nothing was written.",
+  );
+
+/** A receipts file, checked whole before the database is touched. */
+export function checkReceiptsFile(text, tenantId) {
+  let o;
+  try {
+    o = JSON.parse(text);
+  } catch {
+    throw receiptsInvalid();
+  }
+  if (
+    o?.kind !== RECEIPTS_KIND ||
+    o.version !== 1 ||
+    !Array.isArray(o.receipts) ||
+    !o.receipts.every(
+      (r) =>
+        r &&
+        UUID.test(r.store ?? "") &&
+        UUID.test(r.row ?? "") &&
+        UUID.test(r.actor ?? "") &&
+        typeof r.at === "string" &&
+        Number.isFinite(Date.parse(r.at)),
+    )
+  )
+    throw receiptsInvalid();
+  if (o.tenantId !== tenantId)
+    throw new CliError(
+      "table-erasures-tenant-mismatch",
+      "The receipts belong to another installation.",
+    );
+  return o.receipts.map(({ store, row, actor, at }) => ({
+    store,
+    row,
+    actor,
+    at,
+  }));
+}
+
+/**
+ * DG-615: carries erasure receipts across a restore to a moment. `export`
+ * reads them from the database being replaced into a new private file;
+ * `apply` records them in the restored database and erases again what they
+ * name. A receipt is a promise already made, and it must hold even if the
+ * switch is later turned off: nothing here reads ATLAS_TABLE_ERASURE.
+ */
+export async function runErasureReceipts({
+  argv,
+  env,
+  cwd = process.cwd(),
+  deps = {},
+  now = () => new Date(),
+}) {
+  const args = parseErasureArgs(argv);
+  const config = restoreConfig(env);
+  const { tenantId } = config;
+  if (args.mode === "export") {
+    const out = resolve(cwd, args.out);
+    const client = await openClient(config, env, cwd, deps);
+    // Read only: the transaction is rolled back either way.
+    const receipts = await inTransaction(client, false, (tx) =>
+      readErasureReceipts(tx, tenantId, args.since),
+    );
+    const body = {
+      kind: RECEIPTS_KIND,
+      version: 1,
+      tenantId,
+      since: args.since,
+      exportedAt: now().toISOString(),
+      receipts,
+    };
+    // A new file only, readable by its owner alone.
+    try {
+      await writeFile(out, `${JSON.stringify(body)}\n`, {
+        flag: "wx",
+        mode: 0o600,
+      });
+    } catch (error) {
+      if (error?.code === "EEXIST")
+        throw new CliError(
+          "table-erasures-file-exists",
+          "The file exists; name a new one.",
+        );
+      throw error;
+    }
+    return { tableErasures: "exported", receipts: receipts.length };
+  }
+  const receipts = checkReceiptsFile(
+    await readFile(resolve(cwd, args.file), "utf8"),
+    tenantId,
+  );
+  const client = await openClient(config, env, cwd, deps);
+  const report = await inTransaction(client, args.apply, async (tx) => {
+    const recorded = await recordErasureReceipts(tx, tenantId, receipts);
+    const reErased = await reapplyErasures(tx, tenantId);
+    return { recorded, reErased };
+  });
+  return {
+    tableErasures: args.apply ? "applied" : "preview",
+    receipts: receipts.length,
+    ...report,
+  };
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
+  const argv = process.argv.slice(2);
+  const receipts = argv[0] === "erasures";
   try {
     console.log(
       JSON.stringify(
-        await runTableRowsRestore({
-          argv: process.argv.slice(2),
+        await (receipts ? runErasureReceipts : runTableRowsRestore)({
+          argv,
           env: process.env,
         }),
       ),
@@ -371,7 +572,7 @@ if (
       typeof error?.code === "string" ? error.code : "restore-failed";
     console.error(
       JSON.stringify({
-        tableRowsRestore: "failed",
+        [receipts ? "tableErasures" : "tableRowsRestore"]: "failed",
         code,
         message:
           error instanceof CliError

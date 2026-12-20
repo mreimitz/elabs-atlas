@@ -2208,6 +2208,10 @@ function composeWith({
           ...(services?.tableLimits
             ? { tableLimits: services.tableLimits }
             : {}),
+          // DG-615 (slice S5): erasure is on only with the operator's
+          // ATLAS_TABLE_ERASURE=on (config.mjs); absent, it answers
+          // `erasure-off`.
+          ...(services?.tableErasure === true ? { tableErasure: true } : {}),
         }),
       });
       // DG-594: a row's changes (90 days) and restore, over the same row

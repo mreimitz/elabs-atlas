@@ -250,6 +250,16 @@ export const RESTORE_TEST_DAYS_ENVIRONMENT = "ATLAS_RESTORE_TEST_DAYS";
 export const CHART_CONVERSION_ENVIRONMENT = "ATLAS_CHART_CONVERSION";
 export const CHART_CONVERSION_VALUES = Object.freeze(["on", "off"]);
 /**
+ * DG-615: whether a table's rows may be erased for good (RS-45 contract,
+ * section 4.4: the row, its private answer, its changes and its links go;
+ * a receipt without content stays). Built and switched off (owner decision
+ * 2026-12-19): `on` turns it on; unset, empty or `off` leaves it off, the
+ * default, until the owner approves the retention rules (G-RETENTION). Any
+ * other value stops the server, naming it. Not a secret.
+ */
+export const TABLE_ERASURE_ENVIRONMENT = "ATLAS_TABLE_ERASURE";
+export const TABLE_ERASURE_VALUES = Object.freeze(["on", "off"]);
+/**
  * DG-594: how many days a table's changes are kept before the daily job
  * "table-changes" deletes them (server/managed/table-changes-prune.mjs), a
  * whole number from 90 (the contract's floor: a row's changes and a table's
@@ -570,6 +580,8 @@ function servicesFrom(env) {
     ...(env[CHART_CONVERSION_ENVIRONMENT] === "on"
       ? { chartConversion: true }
       : {}),
+    // DG-615: present only when switched on; erasure stays off otherwise.
+    ...(env[TABLE_ERASURE_ENVIRONMENT] === "on" ? { tableErasure: true } : {}),
     // DG-594: present only when set; composition keeps 90 days otherwise.
     ...(tableChangesDays ? { tableChangesDays } : {}),
     ...(tables ? { tableLimits: tables } : {}),
@@ -827,6 +839,16 @@ export function loadManagedConfig(
     throw new ManagedConfigError(
       `${CHART_CONVERSION_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to on or off, or unset it for the default (off).`,
       { setting: CHART_CONVERSION_ENVIRONMENT, value },
+    );
+  }
+  // DG-615: the erasure switch is exactly `on` or `off` (unset or empty:
+  // off); a typo must not leave the operator believing either way.
+  const tableErasure = env[TABLE_ERASURE_ENVIRONMENT];
+  if (present(tableErasure) && !TABLE_ERASURE_VALUES.includes(tableErasure)) {
+    const value = tableErasure.slice(0, 64);
+    throw new ManagedConfigError(
+      `${TABLE_ERASURE_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to on or off, or unset it for the default (off).`,
+      { setting: TABLE_ERASURE_ENVIRONMENT, value },
     );
   }
   if (restoreTestDaysFrom(env) === undefined) {

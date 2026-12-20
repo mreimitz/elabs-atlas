@@ -253,7 +253,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // (157, DG-229's story comment anchors, adds none); 158 (DG-150, the part
   // change queue) adds part_change_notices (160, DG-594's table change
   // pruning, adds none); 161 (DG-400, SCIM provisioning) adds
-  // provisioning_tokens.
+  // provisioning_tokens; 164 (DG-615, table erasure) adds table_erasures;
+  // 166 (DG-615, row comments) adds table_erasure_runs.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -285,6 +286,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     ...Array.from({ length: 32 }, (_, i) => `table_rows_p${i}`),
     "table_row_changes",
     "table_links",
+    "table_erasures",
+    "table_erasure_runs",
     "home_setup_hidden",
     "part_change_notices",
     "provisioning_tokens",

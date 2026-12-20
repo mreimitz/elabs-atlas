@@ -1,0 +1,193 @@
+/**
+ * DG-611: the pure logic behind the folder design system screens: what a folder banner says, what
+ * Properties › Design offers, and the toasts of a move. No React and no network, so a unit test
+ * runs it as it is. The server decides every value; this only words what it answered.
+ */
+import { folderChoice, FOLLOW } from "../spec/theme-resolution.mjs";
+import type {
+  DesignSystem,
+  DesignSystemSummary,
+  FolderDesignSystem,
+} from "./guards";
+
+export const FOLDER_DESIGN_LABELS = {
+  banner: {
+    own: "Design system of this folder",
+    from: (folder: string) => `From ${folder}`,
+    uses: "New work in this folder and its subfolders uses it.",
+    counts: (follow: number, total: number, own: number) =>
+      `${follow} of ${total} assets follow it; ${own} keep their own choice.`,
+    change: "Change design system",
+    clear: "Clear design system",
+    fromParent: (name: string) => `${name} · from parent`,
+    unreadable: "A design system you cannot read",
+  },
+  card: { chosen: (name: string) => `${name} · chosen` },
+  choice: {
+    heading: "Design",
+    follow: "Follow the folder",
+    followHint: (path: string, name: string | null) =>
+      name ? `${path} · ${name}` : path,
+    followNone: "No folder design system; the workspace default draws it",
+    official: "Official",
+    another: "Another design system…",
+    search: "Search design systems",
+    none: "No design system matches",
+    readOnly: "You can read this choice but not change it.",
+    changed: (name: string) => `Now uses ${name}`,
+    undo: "Undo",
+    loadFailed: "Could not load the design systems",
+  },
+  setDialog: {
+    title: "Use this design system for the folder",
+    describe: (follow: number, own: number) =>
+      `${follow} assets will follow it; ${own} keep their own choice.`,
+    confirm: "Use for this folder",
+    cancel: "Cancel",
+  },
+  trashHealth: (count: number) =>
+    count === 1
+      ? "1 asset chose this design system explicitly and will fall back to the default"
+      : `${count} assets chose this design system explicitly and will fall back to the default`,
+} as const;
+
+/** What a folder's banner shows; null when no design system reaches the folder. */
+export interface FolderBanner {
+  packageId: string;
+  /** "Design system of this folder" or "From <parent folder>". */
+  chip: string;
+  inherited: boolean;
+  supplyingFolderId: string | null;
+}
+
+/**
+ * The banner of folder `state`. `folderName` names the supplying folder (the caller looks it up
+ * where it holds the path); a null packageId (a system the reader may not read) has no banner.
+ */
+export function folderBanner(
+  state: FolderDesignSystem | null,
+  folderName: (folderId: string) => string | null,
+): FolderBanner | null {
+  const near = state?.nearest;
+  if (!near || near.packageId === null) return null;
+  const parent = near.folderId ? folderName(near.folderId) : null;
+  return {
+    packageId: near.packageId,
+    inherited: near.inherited,
+    supplyingFolderId: near.folderId,
+    chip: near.inherited
+      ? FOLDER_DESIGN_LABELS.banner.from(parent ?? "a parent folder")
+      : FOLDER_DESIGN_LABELS.banner.own,
+  };
+}
+
+/**
+ * The count sentence, only when all three counts are known; otherwise null (nothing is
+ * invented: the design-systems list read carries a usage total, not a split by choice).
+ */
+export function bannerCounts(
+  counts: { follow: number; own: number } | null,
+): string | null {
+  if (!counts) return null;
+  return FOLDER_DESIGN_LABELS.banner.counts(
+    counts.follow,
+    counts.follow + counts.own,
+    counts.own,
+  );
+}
+
+/** A subfolder row's name when its design system is inherited rather than its own. */
+export function subfolderLabel(name: string, state: FolderDesignSystem | null) {
+  return state?.nearest?.packageId && state.nearest.inherited
+    ? FOLDER_DESIGN_LABELS.banner.fromParent(name)
+    : name;
+}
+
+/** Only an owner is offered Change and Clear; the server still decides. */
+export function canManageDesignSystem(ownerIds: readonly string[], me: string | null) {
+  return me !== null && ownerIds.includes(me);
+}
+
+// ── Properties › Design ────────────────────────────────────────────────────────────────
+
+export type DesignChoiceKind = "follow" | "system";
+
+/** A radio card's state: which one is selected, from the asset's own `design:` value. */
+export function selectedChoice(
+  named: string | null,
+  systems: readonly Pick<DesignSystemSummary, "id" | "name" | "official">[],
+  members: ReadonlyMap<string, readonly string[]>,
+): { kind: "follow" } | { kind: "system"; id: string | null; name: string } {
+  const value = named?.trim() ?? "";
+  if (!value || value === FOLLOW) return { kind: "follow" };
+  const hit = systems.find(
+    (system) => members.get(system.id)?.includes(value) ?? system.name === value,
+  );
+  return { kind: "system", id: hit?.id ?? null, name: value };
+}
+
+/** The front-matter value choosing `system` for content of resolver kind `kind`, or null. */
+export function ownChoiceName(
+  kind: "story" | "document" | "diagram" | "illustration",
+  system: Pick<DesignSystem, "name" | "members">,
+): string | null {
+  return folderChoice(kind, system)?.name ?? null;
+}
+
+/** Design systems matching `query` (name or label), official first, then by name. */
+export function searchSystems<T extends Pick<DesignSystemSummary, "name" | "label" | "official">>(
+  systems: readonly T[],
+  query: string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  return systems
+    .filter(
+      (s) =>
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.label.toLowerCase().includes(q),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.official) - Number(a.official) || a.name.localeCompare(b.name),
+    );
+}
+
+// ── Setting a folder: the dialog's counts ─────────────────────────────────────────────
+
+export interface ChildChoice {
+  /** The child's own `design:`/`template:` value, or null/`follow` for none. */
+  named: string | null;
+}
+
+/** How many of the folder's assets would follow the new setting and how many keep their own. */
+export function followSplit(children: readonly ChildChoice[]): {
+  follow: number;
+  own: number;
+} {
+  let own = 0;
+  for (const child of children) {
+    const value = child.named?.trim() ?? "";
+    if (value && value !== FOLLOW) own += 1;
+  }
+  return { follow: children.length - own, own };
+}
+
+// ── Move, copy, trash ────────────────────────────────────────────────────────────────
+
+/**
+ * The toast after a move, or null for none. It says "Now uses <name>" only when the asset follows
+ * its folder (names no design) and the nearest design system changed with the move.
+ */
+export function moveToastName(input: {
+  follows: boolean;
+  from: FolderDesignSystem | null;
+  to: FolderDesignSystem | null;
+  nameOf: (packageId: string) => string | null;
+}): string | null {
+  if (!input.follows) return null;
+  const was = input.from?.nearest?.packageId ?? null;
+  const now = input.to?.nearest?.packageId ?? null;
+  if (was === now || now === null) return null;
+  return input.nameOf(now);
+}

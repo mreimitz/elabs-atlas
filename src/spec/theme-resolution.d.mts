@@ -288,3 +288,13 @@ export function effectiveManifest(
   manifest: unknown,
   effective: EffectiveTheme,
 ): (Record<string, unknown> & { effective: EffectiveTheme }) | null;
+
+/** DG-611: the front-matter value that says "draw me with the nearest folder's design system". */
+export const FOLLOW: "follow";
+export type ChoiceKind = "story" | "document" | "diagram" | "illustration";
+export const CHOICE_KEY: Readonly<Record<ChoiceKind, string>>;
+export function followsFolder(kind: ChoiceKind, data: unknown): boolean;
+export function folderChoice(
+  kind: ChoiceKind,
+  system: { name: string; members: readonly { kind: string; name: string }[] },
+): { key: string; kind: DesignKind; name: string } | null;

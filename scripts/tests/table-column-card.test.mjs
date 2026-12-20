@@ -525,9 +525,10 @@ test("the card sends a renamed choice as renameOption with the save, and its Und
   }
 });
 
-// Revert note: remove `key={...}` from <ColumnCardDialog> in useColumnCard
-// (src/managed/tables/table-column-card.tsx) and this fails: React keeps the first card's state,
-// so the second column's card shows the name typed into the first ("Phase", not "Days").
+// Pins existing behaviour, not fail-first: `key={...}` on <ColumnCardDialog> in useColumnCard
+// (src/managed/tables/table-column-card.tsx) was already there at 4e9a0873f (line 421). Remove it
+// and this fails: React keeps the first card's state, so the second column's card shows the name
+// typed into the first ("Phase", not "Days").
 test("editing a second column does not take over the first form", async () => {
   const live = liveDeps(TABLE);
   const page = mount(live.deps);

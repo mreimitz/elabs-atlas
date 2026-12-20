@@ -97,6 +97,8 @@ test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) =>
   let decideHook = null;
   /** DG-584: the service the server composed, for findRows (MCP only, no route). */
   let rowServices = null;
+  /** DG-585: a lower `rowsPerRestore` for one case (null: the operator's setting). */
+  let rowsPerRestore = null;
   // The row limit is the operator's setting, read as the server reads it.
   const { tableLimits } = loadManagedConfig({
     ATLAS_TABLE_ROWS_PER_TABLE: String(MAX_ROWS),
@@ -134,8 +136,18 @@ test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) =>
             };
           },
         });
+        // The operator's limits are frozen: the row services get a copy whose
+        // `rowsPerRestore` one case may lower (`rowsPerRestore` above).
+        const limits = config.tableLimits;
+        const tableLimits = limits
+          ? Object.defineProperty({ ...limits }, "rowsPerRestore", {
+              enumerable: true,
+              get: () => rowsPerRestore ?? limits.rowsPerRestore,
+            })
+          : limits;
         return (rowServices = createTableRowServices({
           ...config,
+          tableLimits,
           context,
           beforeWrite: (tx, info) => hook?.(tx, info),
           beforeFind: (tx, info) => findHook?.(tx, info),
@@ -2451,6 +2463,36 @@ views:
       assert.deepEqual(await stages(), { A: "Open", B: "Busy", C: "Open" });
       const settled = (await list(owner, id)).json;
       assert.equal(settled.marked ?? 0, 0, JSON.stringify(settled.marked));
+
+      // More rows than one save may rename (`rowsPerRestore`, as a table restore): 429
+      // capacity-exceeded, and neither the definition nor a row changed.
+      // Pins the refusal built at 5ab91ab07 (not fail-first): drop the limit check in
+      // renameChoiceCells and the save renames A and C.
+      const overAt = await head();
+      rowsPerRestore = 1;
+      let over;
+      try {
+        over = await send(
+          owner,
+          "POST",
+          `/api/v1/documents/${id}/revisions`,
+          {
+            expectedRevisionId: overAt.revision,
+            yaml: defineTable(swapped, [
+              { op: "renameOption", key: "stage", from: "Open", to: "Opened" },
+            ]).yaml,
+            schemaVersion: "1",
+            summary: "Rename too many",
+            renameOptions: [{ key: "stage", from: "Open", to: "Opened" }],
+          },
+          { "If-Match": overAt.etag },
+        );
+      } finally {
+        rowsPerRestore = null;
+      }
+      refused(over, 429, "capacity-exceeded");
+      assert.equal((await head()).revision, overAt.revision);
+      assert.deepEqual(await stages(), { A: "Open", B: "Busy", C: "Open" });
     },
   );
 });

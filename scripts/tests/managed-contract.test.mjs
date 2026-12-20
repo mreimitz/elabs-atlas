@@ -251,8 +251,12 @@ test("managed OpenAPI references, operation IDs and path identities are complete
       if (op.operationId === "downloadMcpSkill" && name === "skill") {
         assert.match(parameter.schema.pattern, /^\^\[a-z\]/);
         assert.ok(parameter.schema.maxLength > 0);
-      } else if (op.operationId === "getDesignSystem" && name === "system") {
-        // DG-603: a design system is a theme package's document ID or base.
+      } else if (
+        ["getDesignSystem", "getDesignSystemExport"].includes(op.operationId) &&
+        name === "system"
+      ) {
+        // DG-603: a design system is a theme package's document ID or base (DG-607: its
+        // DESIGN.md export too).
         assert.equal(
           parameter.schema.pattern,
           "^(?:base|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
@@ -744,6 +748,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/design-drafts/{documentId}/preview/pdf",
     "GET /api/v1/design-systems",
     "GET /api/v1/design-systems/{system}",
+    "GET /api/v1/design-systems/{system}/export",
     "GET /api/v1/design-transfers/{token}/{file}",
     "GET /api/v1/diagrams/{documentId}/render-image",
     "GET /api/v1/documents",
@@ -4103,6 +4108,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-607: read part design-md is the export's text.
+        "getDesignSystemExport",
       ],
     ],
     [
@@ -4127,6 +4134,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-607: read part design-md is the export's text.
+        "getDesignSystemExport",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.

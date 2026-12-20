@@ -127,6 +127,11 @@ const NON_ID_PARAMS = Object.freeze({
     reason:
       "A theme package's document ID or base, the built-in design system (routes/personal.mjs, DG-603), checked against exactly those two forms after the session check; the foundation still refuses `..` and encoded slashes.",
   },
+  "GET design-system-export": {
+    params: ["system"],
+    reason:
+      "A theme package's document ID or base, as on design-system-get (routes/personal.mjs, DG-607), checked against exactly those two forms after the session check; the foundation still refuses `..` and encoded slashes.",
+  },
   "GET mcp-skill-download": {
     params: ["skill"],
     reason:
@@ -212,6 +217,8 @@ const VALID_INPUT = Object.freeze({
   "GET theme-artwork-read": { query: `image=sha256:${"a".repeat(64)}` },
   "GET theme-fonts-read": { query: `font=sha256:${"a".repeat(64)}` },
   "GET mcp-skill-download": { params: { skill: "atlas" } },
+  // DG-607: the export names its one format.
+  "GET design-system-export": { query: "format=design-md" },
   "PUT profile-write": { body: { displayName: "Ada" } },
   "PUT avatar-write": { body: { data: "AAAA" } },
   "PUT document-watch-set": { body: { state: "watching" } },

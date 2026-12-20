@@ -412,6 +412,8 @@ export interface OwnDesign {
   readOnlyNote: string;
   /** DG-547: the theme package that holds the design; null: its own version pins it. */
   packaged?: PackagedDesign | null;
+  /** DG-611: the design cards above choose the design; keep only the pin and versions. */
+  hideChoice?: boolean;
 }
 
 /**
@@ -507,6 +509,7 @@ function OwnDesignRow({
     <li className="flex min-w-0 flex-col">
       <DesignBlock
         section="story"
+        hideChoice={design?.hideChoice ?? false}
         title={titled ? source.label : undefined}
         named={named}
         listed={listed}
@@ -644,6 +647,7 @@ export function StoryTemplatePanel({
   client = managedClient,
   compareLoader,
   loadDesigns: designLoader,
+  hideChoice = false,
 }: {
   documentId: string;
   text: string;
@@ -659,6 +663,8 @@ export function StoryTemplatePanel({
   client?: () => PanelClient;
   compareLoader?: TemplateCompareLoader;
   loadDesigns?: () => Promise<HostedDesign>;
+  /** DG-611: the design cards above choose the design. */
+  hideChoice?: boolean;
 }) {
   const named = namedDesign(text, "template");
   const designs = useDesigns(designLoader);
@@ -892,6 +898,7 @@ export function StoryTemplatePanel({
             ? DESIGN_PROPERTIES_LABELS.notEditing
             : DESIGN_PROPERTIES_LABELS.readOnly("story"),
           packaged,
+          hideChoice,
         }}
       />
       {compareError ? (

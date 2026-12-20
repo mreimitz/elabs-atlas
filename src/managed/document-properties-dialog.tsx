@@ -267,6 +267,7 @@ export function DocumentPropertiesDialog({
               readOnly={!canFill}
               mayEdit={!readOnly}
               loadDesigns={loadDesigns}
+              hideChoice
             />
           ) : null}
           {isDocument ? (
@@ -276,6 +277,7 @@ export function DocumentPropertiesDialog({
               readOnly={readOnly}
               editing={editing}
               load={loadDesigns}
+              hideChoice
             />
           ) : null}
           {isDiagram ? (

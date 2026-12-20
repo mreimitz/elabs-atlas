@@ -265,6 +265,8 @@ export interface DesignBlockProps {
   status: "ready" | "loading" | "failed";
   failure?: string | null | undefined;
   chosenByKind?: boolean | undefined;
+  /** DG-611: the design card panel above chooses and names the design; keep only pin and versions. */
+  hideChoice?: boolean | undefined;
   canWrite: boolean;
   readOnlyNote?: string | null | undefined;
   onPin: (version: string | null) => void;
@@ -344,6 +346,7 @@ export function DesignBlock({
   status,
   failure,
   chosenByKind = false,
+  hideChoice = false,
   canWrite,
   readOnlyNote,
   onPin,
@@ -403,6 +406,7 @@ export function DesignBlock({
             ? "read-only"
             : "ready";
   const offerSwitch =
+    !hideChoice &&
     canWrite &&
     data !== null &&
     list.length > 0 &&
@@ -415,7 +419,13 @@ export function DesignBlock({
       data-design-state={state}
       className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3"
     >
-      {known ? (
+      {known && hideChoice ? (
+        latestNote && !conflict ? (
+          <Text variant="meta" tone="muted">
+            {latestNote}
+          </Text>
+        ) : null
+      ) : known ? (
         <div
           className={cn(
             "grid items-start gap-3",
@@ -506,7 +516,7 @@ export function DesignBlock({
             ) : null}
           </AlertDescription>
         </Alert>
-      ) : !known ? (
+      ) : hideChoice && (!known || defaulted) ? null : !known ? (
         <Alert variant="info" data-slot="design-none">
           <Info aria-hidden="true" />
           <AlertTitle>{labels.noneTitle}</AlertTitle>
@@ -864,6 +874,7 @@ export function DocumentDesignPanel({
   readOnly,
   editing,
   load,
+  hideChoice = false,
   client = managedClient,
 }: {
   text: string;
@@ -872,6 +883,8 @@ export function DocumentDesignPanel({
   readOnly: boolean;
   editing: boolean;
   load?: () => Promise<HostedDesign>;
+  /** DG-611: the design cards above choose it; this panel keeps the version pin. */
+  hideChoice?: boolean;
   client?: () => VersionsClient;
 }) {
   const labels = DESIGN_PROPERTIES_LABELS;
@@ -975,6 +988,7 @@ export function DocumentDesignPanel({
       </h3>
       <DesignBlock
         section="document"
+        hideChoice={hideChoice}
         named={named}
         listed={listed}
         label={listed?.label ?? null}

@@ -12,6 +12,8 @@ export interface DefineColumnFields {
   internal?: boolean | null;
   /** DG-585: the line at the bottom of the grid (number, formula or rollup); null clears it. */
   total?: "sum" | "average" | null;
+  /** DG-585: the column's width in the grid, for everyone (40 to 1200); null clears it. */
+  width?: number | null;
 }
 
 export interface DefineViewFields {
@@ -32,6 +34,8 @@ export type DefineOperation =
     }
   | { op: "setColumn"; key: string; set: DefineColumnFields }
   | { op: "removeColumn"; key: string }
+  /** DG-585: right after `after`, first for null. */
+  | { op: "moveColumn"; key: string; after: string | null }
   | { op: "hideColumn"; key: string; id: string }
   | { op: "addView"; view: { id: string } & DefineViewFields }
   | { op: "setView"; id: string; set: DefineViewFields }

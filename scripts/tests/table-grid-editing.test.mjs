@@ -1224,6 +1224,82 @@ test("two quick moves of one row, the first refused: the row goes back where the
   }
 });
 
+// Review N1. Revert note: keep the row's entry after a refusal (no `moving.current.delete` in
+// `sendMove`'s catch, table-grid.tsx) and the move made after the refusal joins the refused entry,
+// is not sent and leaves the row unmoved: the request and order assertions fail.
+test("a move made after a refusal, while other writes are still on their way, is sent; the moves queued before the refusal are not", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(THREE(), server);
+  let patches = 0;
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  server.state.answer = (method, body) => {
+    if (method !== "PATCH") return null;
+    patches += 1;
+    if (patches === 1)
+      return changedSince([
+        {
+          id: "r-1",
+          found: true,
+          version: 5,
+          cells: { no: "A2", days: 1 },
+          updatedBy: null,
+        },
+      ]);
+    if (patches === 2)
+      return held.then(() =>
+        reply(200, {
+          seq: 1,
+          marked: 0,
+          rows: body.rows.map((r) => ({ id: r.rowId, version: r.version + 1 })),
+        }),
+      );
+    return null;
+  };
+  try {
+    let first;
+    let queued;
+    let later;
+    // A (refused), a cell edit of another row (held on its way), B (queued behind it).
+    await act(async () => {
+      first = view.api().moveRow("r-1", "r-2");
+      view.api().onCellEdit(typed("r-2", "B2"));
+      queued = view.api().moveRow("r-1", "r-3");
+    });
+    await settle();
+    assert.equal(await first, false);
+    assert.deepEqual(ids(view), ["r-1", "r-2", "r-3"]);
+    assert.equal(
+      view.toasts.filter(
+        (t) => t.message === labels.rowConflictMessage(1, null),
+      ).length,
+      1,
+    );
+    // After the refusal the person moves the row again, from where it went back to.
+    await act(async () => {
+      later = view.api().moveRow("r-1", "r-3");
+    });
+    await act(async () => {
+      release();
+    });
+    await settle();
+    assert.equal(await queued, false);
+    assert.equal(await later, true);
+    const moves = server.calls
+      .filter((c) => c.method === "PATCH" && "after" in c.body.rows[0])
+      .map((c) => [c.body.rows[0].rowId, c.body.rows[0].after]);
+    assert.deepEqual(moves, [
+      ["r-1", "r-2"],
+      ["r-1", "r-3"],
+    ]);
+    assert.deepEqual(ids(view), ["r-2", "r-3", "r-1"]);
+  } finally {
+    await view.unmount();
+  }
+});
+
 // Revert note: drop the put-back in `sendMove`'s catch (table-grid.tsx) and the order assertions
 // fail (the row stays where it was dropped though nothing was saved).
 test("a refused move puts the row back where it was and says why; it is not an undo step", async () => {

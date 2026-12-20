@@ -124,6 +124,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.996.0: design export formats css, tokens-json, brand-pack and import tokens-json; placeholder, set at landing
 // 5.997.0: DG-TBD (a copied design system draft records its source: design verb draft and read answer copiedFromPublicationId, and draft colours with asNew report was against it); placeholder, set at landing.
 // 5.995.0 (placeholder, renumbered at landing): DG-585 "is me" (table read and query filters take "@me" on a person column with is or is-not: the person calling; API contract 1.995.0).
+// 5.994.0 (placeholder, renumbered at landing): DG-585 (table define: moveColumn {key, after} and setColumn width, the grid's column order and widths saved for everyone).
 export const MCP_CONTRACT_VERSION = "5.999.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];

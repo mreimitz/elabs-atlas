@@ -232,8 +232,9 @@ test("the look holds the order and widths: the reducer, a reload from this brows
   assert.deepEqual(look.widths, { days: 90 });
   assert.deepEqual(look.order, ["days", "name", "status", "paid"]);
   assert.equal(state.isDirty(look, saved), true);
-  // Not a change of what the rows are, and nothing "Save for everyone" writes.
-  assert.equal(state.shapeDiffers(look, saved), false);
+  // Not a change of what the rows are; design A: "Save for everyone" writes them (to the table's
+  // columns), so it is offered for them.
+  assert.equal(state.shapeDiffers(look, saved), true);
   assert.equal(state.queryDirty(look, saved, COLUMNS), false);
   const ops = save.saveLookOperations("all", look);
   assert.deepEqual(Object.keys(ops[0].set).sort(), [
@@ -242,6 +243,8 @@ test("the look holds the order and widths: the reducer, a reload from this brows
     "hidden",
     "sort",
   ]);
+  // Row height alone stays the person's own: nothing to save.
+  assert.equal(state.shapeDiffers({ ...saved, rowHeight: 56 }, saved), false);
 
   const kept = new Map();
   const storage = {
@@ -278,6 +281,106 @@ views:
 `);
   assert.equal(definition.columns[0].width, 320);
   assert.equal("width" in definition.columns[1], false);
+});
+
+// Design A. Revert notes: leave `arrangementOperations` out of `saveLookOperations`
+// (table-view-save.ts) and the save's operations hold only the view's fields, so the operation
+// and saved-text assertions fail; drop the "rearrange" case of `reduceView` (table-view-state.ts)
+// and the look keeps an order the table now has itself, so "Save for everyone" stays offered and
+// the last assertions fail.
+const ARRANGE_YAML = `table: 1
+title: T
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: status, label: Status, type: choice, options: [Open] }
+  - { key: days, label: Days, type: number }
+  - { key: paid, label: Paid, type: check, width: 300 }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+
+test("Save for everyone writes the look's column order and widths to the table's columns in the same revision; after it the look is the saved view again", async () => {
+  const define = await load("src/spec/table-define.mjs");
+  const before = client.readTableDefinition(ARRANGE_YAML);
+  const saved = state.savedViewState(before.views[0], before.columns);
+  let look = state.reduceView(
+    saved,
+    { type: "setOrder", order: ["select", "days", "name", "status", "paid"] },
+    before.columns,
+  );
+  look = state.reduceView(
+    look,
+    { type: "setWidths", widths: { days: 90, paid: 300 } },
+    before.columns,
+  );
+  const ops = save.saveLookOperations("all", look, before.columns);
+  assert.equal(ops[0].op, "setView");
+  assert.deepEqual(ops.slice(1), [
+    { op: "moveColumn", key: "days", after: null },
+    { op: "setColumn", key: "days", set: { width: 90 } },
+  ]);
+  const { yaml } = define.defineTable(ARRANGE_YAML, ops);
+  const after = client.readTableDefinition(yaml);
+  assert.deepEqual(
+    after.columns.map((c) => [c.key, c.width]),
+    [
+      ["days", 90],
+      ["name", undefined],
+      ["status", undefined],
+      ["paid", 300],
+    ],
+  );
+  // The reloaded columns: the kept order and width are the table's own now and are dropped.
+  const again = state.reduceView(look, { type: "rearrange" }, after.columns);
+  assert.equal("order" in again, false);
+  assert.equal("widths" in again, false);
+  const savedNow = state.savedViewState(after.views[0], after.columns);
+  assert.equal(state.shapeDiffers(again, savedNow), false);
+  assert.equal(state.isDirty(again, savedNow), false);
+  // Nothing changed: the same look comes back, so the page draws nothing again.
+  assert.equal(
+    state.reduceView(savedNow, { type: "rearrange" }, after.columns),
+    savedNow,
+  );
+});
+
+test("the order goes as the fewest moves from the authored order, and a hidden column never becomes the table's first", () => {
+  const apply = (ops) => {
+    const keys = COLUMNS.map((c) => c.key);
+    for (const op of ops.filter((o) => o.op === "moveColumn")) {
+      keys.splice(keys.indexOf(op.key), 1);
+      keys.splice(
+        op.after === null ? 0 : keys.indexOf(op.after) + 1,
+        0,
+        op.key,
+      );
+    }
+    return keys;
+  };
+  assert.deepEqual(arrange.arrangementOperations(COLUMNS, [], {}), []);
+  const reversed = arrange.arrangementOperations(
+    COLUMNS,
+    ["paid", "days", "status", "name"],
+    {},
+  );
+  assert.deepEqual(apply(reversed), ["paid", "days", "status", "name"]);
+  assert.equal(reversed.length, 3);
+  // Paid moved first, then hidden: the first shown column, Name, stays the table's first.
+  const hiddenFirst = arrange.arrangementOperations(
+    COLUMNS,
+    ["paid", "name", "status", "days"],
+    {},
+    ["paid"],
+  );
+  assert.deepEqual(hiddenFirst, [
+    { op: "moveColumn", key: "paid", after: "name" },
+  ]);
+  assert.deepEqual(apply(hiddenFirst), ["name", "paid", "status", "days"]);
+  // Widths only: one `width` per kept width, whole and within the limits.
+  assert.deepEqual(
+    arrange.arrangementOperations(COLUMNS, [], { status: 2000.4 }),
+    [{ op: "setColumn", key: "status", set: { width: 1200 } }],
+  );
 });
 
 // --- The grid ------------------------------------------------------------------------------------

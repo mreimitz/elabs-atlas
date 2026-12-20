@@ -473,7 +473,9 @@ export function useTableEditing(options: TableEditingOptions) {
    * place, not a step). Round 2: each row with a move on its way keeps the place the server last
    * agreed to (`settled`: where the row stood before its first move in flight, then each landed
    * move's `after`). A refusal puts the row back there, and the row's moves still queued behind it
-   * go unsent (they were made under the version that was refused) and leave it there.
+   * go unsent (they were made under the version that was refused) and leave it where it is.
+   * Review N1: the refusal also ends the row's entry, so a move made after it (seen by the person
+   * where the row went back to) starts afresh and is sent.
    */
   async function sendMove(
     rowId: string,
@@ -498,19 +500,17 @@ export function useTableEditing(options: TableEditingOptions) {
       moving.current.set(rowId, track);
     }
     const mine = track;
-    mine.inFlight += 1;
     update(placeAfter(rowsRef.current, rowId, after));
     const putBack = () => {
       if (rowsRef.current.some((r) => r.id === rowId))
         update(placeAfter(rowsRef.current, rowId, mine.settled));
     };
     // The job answers `error` when the move did not land, so the footer is left idle, not Saved.
+    // Review N2: counted in flight right where the job is queued and its `finally` attached.
+    mine.inFlight += 1;
     const result = await queue.current
       .run(async () => {
-        if (mine.refused) {
-          putBack();
-          return { landed: false, error: "refused-before" };
-        }
+        if (mine.refused) return { landed: false, error: "refused-before" };
         const row = rowsRef.current.find((r) => r.id === rowId);
         const version =
           (undoing ? written.current.get(rowId) : undefined) ?? row?.version;
@@ -537,6 +537,7 @@ export function useTableEditing(options: TableEditingOptions) {
           return { landed: true, error: null };
         } catch (error) {
           mine.refused = true;
+          if (moving.current.get(rowId) === mine) moving.current.delete(rowId);
           putBack();
           notify(moveRefusalMessage(error, nameOf, me));
           return { landed: false, error };

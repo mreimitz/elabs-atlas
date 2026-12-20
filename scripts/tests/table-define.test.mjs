@@ -371,7 +371,10 @@ test("renameOption renames the option in place and rewrites the filters and colo
     // Part of a word is left as it was: it still finds what its letters find.
     { key: "stage", op: "has", value: "prog" },
   ]);
-  assert.match(out.yaml, /colours:\n {2}- \{ key: stage, op: is, value: Doing,/);
+  assert.match(
+    out.yaml,
+    /colours:\n {2}- \{ key: stage, op: is, value: Doing,/,
+  );
   assert.deepEqual(out.changed, ["stage"]);
   assert.deepEqual(out.changedViews, ["doing"]);
   assert.deepEqual(out.renamed, [
@@ -395,7 +398,10 @@ test("renameOption refuses in words: unknown column, another type, a shared list
   refused({ key: "team", from: "Red", to: "Blue" }, /shared list teams/);
   refused({ key: "stage", from: "open", to: "New" }, /no option "open"/);
   refused({ key: "stage", from: "Open", to: "  " }, /is empty/);
-  refused({ key: "stage", from: "Open", to: "Done" }, /already has the option "Done"/);
+  refused(
+    { key: "stage", from: "Open", to: "Done" },
+    /already has the option "Done"/,
+  );
 });
 
 // Revert note: make renamesFit return null at its top and the second and third cases fail (a
@@ -430,5 +436,93 @@ views:
       { key: "stage", from: "In progress", to: "Doing" },
     ]),
     /saved text has no option "Doing"/,
+  );
+});
+
+// DG-585, "Save for everyone" of the layout (design A): the table text holds
+// the column order and each column's width. Revert note: without "width" in
+// DEFINE_FIELDS/CLEARABLE the set is ignored and the null is refused; without
+// the moveColumn case the operation is not one the engine knows.
+test("setColumn width sets a column's width in the table text; null clears it", () => {
+  const wide = defineTable(TABLE_YAML, [
+    { op: "setColumn", key: "amount", set: { width: 240 } },
+  ]);
+  assert.equal(wide.columns[1].width, 240);
+  assert.deepEqual(wide.changed, ["amount"]);
+  assert.ok(
+    wide.yaml.includes(
+      "  - { key: amount, label: Amount, type: number, unit: EUR, width: 240 }",
+    ),
+    wide.yaml,
+  );
+  const cleared = defineTable(wide.yaml, [
+    { op: "setColumn", key: "amount", set: { width: null } },
+  ]);
+  assert.equal("width" in cleared.columns[1], false);
+  assert.equal(cleared.yaml, TABLE_YAML);
+});
+
+test("moveColumn puts a column right after another, or first for null, keeping the list's style", () => {
+  const moved = defineTable(TABLE_YAML, [
+    { op: "moveColumn", key: "name", after: "amount" },
+  ]);
+  assert.deepEqual(
+    moved.columns.map((column) => column.key),
+    ["amount", "name", "rate"],
+  );
+  assert.deepEqual(moved.changed, ["name"]);
+  assert.ok(
+    moved.yaml.includes(
+      "  - { key: amount, label: Amount, type: number, unit: EUR }\n  - { key: name, label: Name, type: text }\n  - { key: rate,",
+    ),
+    moved.yaml,
+  );
+  const first = defineTable(TABLE_YAML, [
+    { op: "moveColumn", key: "rate", after: null },
+  ]);
+  assert.deepEqual(
+    first.columns.map((column) => column.key),
+    ["rate", "name", "amount"],
+  );
+  // A whole order, as the grid's Save for everyone sends it, in one call.
+  const order = defineTable(TABLE_YAML, [
+    { op: "moveColumn", key: "rate", after: null },
+    { op: "moveColumn", key: "amount", after: "rate" },
+    { op: "setColumn", key: "name", set: { width: 300 } },
+  ]);
+  assert.deepEqual(
+    order.columns.map((column) => [column.key, column.width]),
+    [
+      ["rate", undefined],
+      ["amount", undefined],
+      ["name", 300],
+    ],
+  );
+});
+
+test("moveColumn of a missing column, after itself, after a missing one or one this call removes, is refused in words", () => {
+  const refused = (operations, message) =>
+    assert.throws(
+      () => defineTable(TABLE_YAML, operations),
+      (error) => error instanceof DefineError && error.message === message,
+    );
+  refused(
+    [{ op: "moveColumn", key: "nothing", after: null }],
+    "changes[0]: the table has no column nothing.",
+  );
+  refused(
+    [{ op: "moveColumn", key: "name", after: "name" }],
+    "changes[0]: a column cannot go after itself (name).",
+  );
+  refused(
+    [{ op: "moveColumn", key: "name", after: "nothing" }],
+    "changes[0]: the table has no column nothing to move after.",
+  );
+  refused(
+    [
+      { op: "removeColumn", key: "amount" },
+      { op: "moveColumn", key: "name", after: "amount" },
+    ],
+    "changes[1]: the table has no column amount to move after.",
   );
 });

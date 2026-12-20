@@ -2,12 +2,14 @@
  * DG-585 (grips, resize and widths): the person's own column order and column widths, React free.
  *
  * Both are part of the person's look (`table-view-state.ts`), kept in this browser per table and
- * view like the row height, and never written to the table: the table format has no column order
- * of a view and `defineTable` has no column width (docs/table-format.md, Views; DEFINE_FIELDS), so
- * "Save for everyone" leaves them out. A column's authored `width` is where it starts; a width the
- * person sets is kept only while it differs from that start, and an order only while it differs
- * from the authored one, so a look put back by hand is the saved view again.
+ * view like the row height. "Save for everyone" (design A, decided) writes them to the table's
+ * columns for everyone: the order as `moveColumn` steps and each width as the column's `width`
+ * (`arrangementOperations`), the same `defineTable` operations MCP's `table define` takes. A
+ * column's authored `width` is where it starts; a width the person sets is kept only while it
+ * differs from that start, and an order only while it differs from the authored one, so a look put
+ * back by hand, or saved, is the saved view again.
  */
+import type { DefineOperation } from "../../spec/table-define.mjs";
 import { TABLE_LIMITS } from "../../spec/table-schema.mjs";
 import type { TableColumn } from "./table-client";
 
@@ -190,6 +192,50 @@ export function sanitizeOrder(
     input.filter((k): k is string => typeof k === "string"),
   );
   return sameList(keys, authoredOrder(columns)) ? NO_ORDER : keys;
+}
+
+/**
+ * "Save for everyone" (design A): the `defineTable` steps that give the table the look's column
+ * order and widths. The order goes as `moveColumn` steps from the authored order, the fewest the
+ * walk from the first place on needs; a hidden column never becomes the table's first column
+ * (the first column names the rows and is always shown), so the first shown column goes first.
+ * Each kept width becomes the column's `width`. None when the look has neither.
+ */
+export function arrangementOperations(
+  columns: readonly TableColumn[],
+  order: readonly string[],
+  widths: ColumnWidths,
+  hidden: readonly string[] = [],
+): DefineOperation[] {
+  const operations: DefineOperation[] = [];
+  if (order.length > 0) {
+    const target = arrangedKeys(columns, order);
+    if (hidden.includes(target[0] as string)) {
+      const shown = target.findIndex((k) => !hidden.includes(k));
+      if (shown > 0) target.unshift(...target.splice(shown, 1));
+    }
+    const now = authoredOrder(columns);
+    target.forEach((key, at) => {
+      if (now[at] === key) return;
+      now.splice(now.indexOf(key), 1);
+      now.splice(at, 0, key);
+      operations.push({
+        op: "moveColumn",
+        key,
+        after: at === 0 ? null : (target[at - 1] as string),
+      });
+    });
+  }
+  for (const column of columns) {
+    const width = widths[column.key];
+    if (typeof width === "number")
+      operations.push({
+        op: "setColumn",
+        key: column.key,
+        set: { width: clampWidth(width) },
+      });
+  }
+  return operations;
 }
 
 /** The order the grid draws: the tick boxes first (for an editor), then the person's order. */

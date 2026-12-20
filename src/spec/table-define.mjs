@@ -29,6 +29,9 @@ import {
  * the views (add, set, remove; grid or board). Colour rules are DG-586's.
  * DG-585 moved it here from server/managed/ (which re-exports it), so the
  * table page's column card and views make the same change by the same rules.
+ * DG-585 ("Save for everyone" of the layout, design A) adds a column's
+ * `width` and `moveColumn`: the column order is the order of the columns
+ * list, and the width the column's own, so the table's text holds both.
  */
 
 /** The fields a column operation may set (key and type are a column's identity). */
@@ -41,6 +44,7 @@ export const DEFINE_FIELDS = Object.freeze([
   "formula",
   "internal",
   "total",
+  "width",
 ]);
 /** Fields setColumn may clear with null (internal: false clears it too). */
 const CLEARABLE = new Set([
@@ -50,6 +54,7 @@ const CLEARABLE = new Set([
   "about",
   "internal",
   "total",
+  "width",
 ]);
 /** DG-585: the fields a view operation may set (id is a view's identity). */
 export const VIEW_FIELDS = Object.freeze([
@@ -69,6 +74,7 @@ export const DEFINE_OPS = Object.freeze([
   "addColumn",
   "setColumn",
   "removeColumn",
+  "moveColumn",
   "hideColumn",
   "addView",
   "setView",
@@ -134,9 +140,10 @@ const given = (value, fields) =>
 
 /**
  * `operations` applied to the table text `yaml` (an addColumn goes last, or
- * right after the column its `after` names): `{yaml, columns, views,
- * changed, changedViews, stops}`: `changed` the keys of the columns added,
- * set, removed or hidden, each once; `changedViews` the ids of the views
+ * right after the column its `after` names; a moveColumn goes right after
+ * its `after`, or first for null): `{yaml, columns, views, changed,
+ * changedViews, stops}`: `changed` the keys of the columns added, set,
+ * moved, removed or hidden, each once; `changedViews` the ids of the views
  * added, set or removed; `stops` (DG-585) what stops working for each column
  * removed or given another type (`usesOf`, at the moment of its operation).
  * A formula is read from labels to keys against the columns as they are
@@ -252,6 +259,34 @@ export function defineTable(yaml, operations) {
         dropColumnMentions(doc, operation.key);
         touched.delete(operation.key);
         removed.add(operation.key);
+        changed.add(operation.key);
+        return;
+      }
+      case "moveColumn": {
+        // DG-585: the column goes right after `after` (null: first); the
+        // list's order is the table's column order.
+        const item = find(operation.key);
+        if (!item)
+          throw new DefineError(
+            index,
+            `the table has no column ${operation.key}.`,
+          );
+        const after = operation.after ?? null;
+        if (after === operation.key)
+          throw new DefineError(
+            index,
+            `a column cannot go after itself (${after}).`,
+          );
+        const anchor = after === null ? undefined : find(after);
+        if (after !== null && !anchor)
+          throw new DefineError(
+            index,
+            `the table has no column ${after} to move after.`,
+          );
+        const rest = seq.items.filter((each) => each !== item);
+        const at = anchor ? rest.indexOf(anchor) + 1 : 0;
+        rest.splice(at, 0, item);
+        seq.items = rest;
         changed.add(operation.key);
         return;
       }

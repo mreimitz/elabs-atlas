@@ -28,6 +28,7 @@ import {
 } from "../editing/managed-editing";
 import { TABLE_LABELS, VIEW_LABELS } from "./labels";
 import type { TableColumn, TableViewTab } from "./table-client";
+import { arrangementOperations } from "./table-grid-arrange";
 import {
   boardColumns,
   boardGroupFor,
@@ -114,11 +115,14 @@ export async function saveDefinition(
 /**
  * V2: the view's filter, sort, group and hidden columns become `look`'s (row height stays the
  * person's own). An empty part takes the key off the view. "Is not empty" has no word in the table
- * format, so a look with it is refused with the reason.
+ * format, so a look with it is refused with the reason. Design A: given the table's `columns`, the
+ * look's column order and widths go too, as the table's own (`arrangementOperations`), in the same
+ * revision.
  */
 export function saveLookOperations(
   viewId: string,
   look: ViewState,
+  columns: readonly TableColumn[] = [],
 ): DefineOperation[] {
   const fields = viewFields(look);
   if (fields.filters.some((f) => f.op === "notEmpty"))
@@ -134,24 +138,40 @@ export function saveLookOperations(
         hidden: fields.hidden.length > 0 ? fields.hidden : null,
       },
     },
+    ...arrangementOperations(
+      columns,
+      look.order ?? [],
+      look.widths ?? {},
+      fields.hidden,
+    ),
   ];
 }
 
 /**
- * "Save for everyone" on the table `tableId`: saves the look into the view, then says so in a
- * toast; a refused save says why and the look stays. Undefined for someone who may not change the
- * table.
+ * "Save for everyone" on the table `tableId`: saves the look into the view, and its column order
+ * and widths into the table's columns (design A), as one revision, then says so in a toast; a
+ * refused save says why and the look stays. Undefined for someone who may not change the table.
  */
 export function useSaveForEveryone(
   tableId: string,
   canEdit: boolean,
   deps: ViewSaveDeps = SAVE_DEPS,
-): ((view: { id: string; name: string }, look: ViewState) => void) | undefined {
+):
+  | ((
+      view: { id: string; name: string },
+      look: ViewState,
+      columns: readonly TableColumn[],
+    ) => void)
+  | undefined {
   const save = useCallback(
-    (view: { id: string; name: string }, look: ViewState) => {
+    (
+      view: { id: string; name: string },
+      look: ViewState,
+      columns: readonly TableColumn[],
+    ) => {
       let operations: DefineOperation[];
       try {
-        operations = saveLookOperations(view.id, look);
+        operations = saveLookOperations(view.id, look, columns);
       } catch (error) {
         toast.error(viewSaveMessage(error));
         return;

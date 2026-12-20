@@ -191,7 +191,12 @@ A table in Public needs `editLive: true`, only after the person confirmed.
 after?}` (`after`: the key of the column it goes right after, else last);
   `{op: "setColumn", key, set: {...}}` (`null` clears label, unit, options or about);
   `{op: "removeColumn", key}` (its cells stay kept; the key never comes back, so give a new
-  column a new key); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`.
+  column a new key); `{op: "moveColumn", key, after}` puts it right after the column `after`
+  (`null`: first); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`.
+- Order and width are everyone's: the columns' order in the definition is the grid's order, and
+  `set: {width}` (pixels, 40 to 1200; `null` clears it) is a column's width for everyone. Move or
+  widen a column only when the person asks for it to change for everyone, as the grid's "Save for
+  everyone" does; their own order and widths stay in their browser.
 - `options` in `set` replaces the whole list. To add one choice, as the browser's "Add" in a
   choice cell does, send every current option plus the new one, in the person's order.
 - To rename a choice, send `{op: "renameOption", key, from, to}`: it rewrites the rows and the

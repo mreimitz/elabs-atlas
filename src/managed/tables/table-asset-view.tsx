@@ -226,12 +226,18 @@ function TableReady({
   }
   const dispatchLook = useCallback(
     (action: ViewAction) =>
-      setHeld((h) => ({
-        key: h.key,
-        state: reduceView(h.state, action, columns),
-      })),
+      setHeld((h) => {
+        const state = reduceView(h.state, action, columns);
+        return state === h.state ? h : { key: h.key, state };
+      }),
     [columns],
   );
+  // Design A: once the table's columns change (a save for everyone wrote the look's order and
+  // widths, or a column came or went), a kept order or width the table now has itself is dropped,
+  // so the look equals the saved view again and "Save for everyone" leaves.
+  useEffect(() => {
+    dispatchLook({ type: "rearrange" });
+  }, [dispatchLook]);
   // DG-585: the grid's header sorts the view, as the tools bar's Sort does.
   const setSort = useCallback(
     (sort: ViewSort | null) => dispatchLook({ type: "setSort", sort }),
@@ -316,13 +322,14 @@ function TableReady({
     };
   }, [lookStore]);
   // DG-585 (V1, V2): an editor's look becomes the view's for everyone; offered while the look differs
-  // in filter, sort, group or hidden columns, never on a phone (V1). Once saved, the saved view equals
-  // the look, so the look this browser kept is forgotten.
+  // in filter, sort, group, hidden columns, column order or widths (design A: the order and widths
+  // go to the table's columns), never on a phone (V1). Once saved, the saved view equals the look,
+  // so the look this browser kept is forgotten.
   const saveLook = useSaveForEveryone(tableId, canEdit);
   const viewTab = definition.views.find((v) => v.id === view);
   const offerSave =
     saveLook && viewTab && !narrow && shapeDiffers(look, saved)
-      ? () => saveLook(viewTab, look)
+      ? () => saveLook(viewTab, look, columns)
       : null;
   // DG-585 (V4 to V8): an editor makes, renames and deletes views from the tabs, not on a phone.
   const viewActions = useViewActions(tableId, canEdit && !narrow);

@@ -26,6 +26,13 @@
   3. **Milestone 5 (one release after slice 2, L)**: the inline form, the block form's writing paths, their editor code and tests go, as listed above.
   4. **Milestone 6 (after slice 3, M)**: the old dialog and the generic chart form go, with their tests and walk steps.
   5. **Docs and skills (with slices 3 and 4, S)**: the format and check documents, the MCP reference and the skills name only the chart asset.
+* **Orchestrator decisions on the assessment (chart track, 2026-12-20)**:
+  * **History is converted on the server**: reads of older revisions and of publications answer converted text, so no old chart code stays in the browser and milestone 6 can remove it entirely.
+  * **After the removal a new write holding an old chart is refused**: a `:::chart` or a chart block in a new write is refused, and the refusal says to make a chart asset and place it. No silent half-support.
+  * **The last ways to create a chart block close now (slice 1)**: `createBlock`, the Blocks page and the New block dialog stop creating chart blocks, with a minor API bump. No new old-form charts means no new conversion debt.
+  * **MCP kind enum, minor then major**: milestone 5 keeps `chart` in the block tools' kind enum, so old blocks stay readable until they are converted; milestone 6 drops it with a major bump, once none remain.
+  * **The read-only count runs at night**: the count on this machine's development database joins the night chain, not a day run.
+  * **Slice 1 goes now**: the server-side history converter and the refusals in the last create paths, on `wp/DG-557-S1`.
 
 ## 2026-12-19
 

@@ -439,6 +439,12 @@ test("the name guesses the type: dates, numbers, ticks and people by their usual
     "Active?": "check",
     "Billable?": "check",
     "Who?": "person",
+    // Reviewer 17 on 2a1814151: "id" is an identifier on its own; "number of" counts.
+    "ID number": "text",
+    "Number of customers": "number",
+    "Number of orders": "number",
+    "Number of invoices": "number",
+    "No. of accounts": "number",
     Notes: "text",
     "": "text",
   };

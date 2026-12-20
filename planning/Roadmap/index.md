@@ -39,7 +39,6 @@
 * [Tables in documents, stories and charts](DG-593-table-in-other-assets/) - Browse tables in documents, stories and charts.
 * [User tables launch acceptance](DG-595-table-launch-acceptance/) - Browse user tables launch acceptance.
 * [Test time: parallel DB suites, a fair gate queue and walk timing](DG-597-test-time-parallel-db-fair-queue/) - Browse test time: parallel db suites, a fair gate queue and walk timing.
-* [Table edits at 1,000 a second](DG-602-table-edit-rate-1000/) - Browse table edits at 1,000 a second.
 * [Design system: Colours and Type pages](DG-604-design-system-colours-type/) - Browse design system: colours and type pages.
 * [Design system: Artwork and Logos pages](DG-605-design-system-artwork-logos/) - Browse design system: artwork and logos pages.
 * [Design system: Slides, Documents and Diagrams pages](DG-606-design-system-slides-documents-diagrams/) - Browse design system: slides, documents and diagrams pages.

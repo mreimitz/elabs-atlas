@@ -515,6 +515,7 @@
 * [YAML and API compatibility, migrations, and frozen corpus](DG-60-dialect-compatibility/) - Browse yaml and api compatibility, migrations, and frozen corpus.
 * [Theme typeface reaches story slides](DG-600-theme-typeface-reaches-story/) - Browse theme typeface reaches story slides.
 * [Search: a one-word search in one transaction at 20 ms](DG-601-search-one-word-20ms/) - Browse search: a one-word search in one transaction at 20 ms.
+* [Table edits at 1,000 a second](DG-602-table-edit-rate-1000/) - Browse table edits at 1,000 a second.
 * [Design system: routes, read model and overview page](DG-603-design-system-overview/) - Browse design system: routes, read model and overview page.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.

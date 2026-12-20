@@ -13,7 +13,7 @@
     - the browser session check merged into the row service's transaction.
   - On a fair pair of runs, the first two speed-ups keep 459 edits a second, and all three keep 503, with no retries and every read target met.
   - The 1,000 target needs about 2 ms of database CPU per edit; it is now about 4 ms.
-* **Owner decision, edit rate**: accept about 500 edits a second on the reference machine and land now. The 1,000-a-second goal moves to a later item of its own, [DG-602](../../DG-602-table-edit-rate-1000/item.md), so the later table items are not held.
+* **Owner decision, edit rate**: accept about 500 edits a second on the reference machine and land now. The 1,000-a-second goal moves to a later item of its own, [DG-602](../DG-602-table-edit-rate-1000/item.md), so the later table items are not held.
 * **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-18

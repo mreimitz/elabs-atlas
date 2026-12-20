@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T07:01:39Z"
+timestamp: "2026-12-20T07:06:21Z"
 status: "active"
 ---
 
@@ -74,7 +74,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
-* [DG-602-table-edit-rate-1000](DG-602-table-edit-rate-1000/item.md) — Table edits at 1,000 a second · `active`
 * [DG-604-design-system-colours-type](DG-604-design-system-colours-type/item.md) — Design system: Colours and Type pages · `planned`
 * [DG-605-design-system-artwork-logos](DG-605-design-system-artwork-logos/item.md) — Design system: Artwork and Logos pages · `planned`
 * [DG-606-design-system-slides-documents-diagrams](DG-606-design-system-slides-documents-diagrams/item.md) — Design system: Slides, Documents and Diagrams pages · `planned`
@@ -608,6 +607,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-600-theme-typeface-reaches-story](completed/DG-600-theme-typeface-reaches-story/item.md) — Theme typeface reaches story slides · `done`
 * [DG-601-search-one-word-20ms](completed/DG-601-search-one-word-20ms/item.md) — Search: a one-word search in one transaction at 20 ms · `done`
+* [DG-602-table-edit-rate-1000](completed/DG-602-table-edit-rate-1000/item.md) — Table edits at 1,000 a second · `done`
 * [DG-603-design-system-overview](completed/DG-603-design-system-overview/item.md) — Design system: routes, read model and overview page · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`

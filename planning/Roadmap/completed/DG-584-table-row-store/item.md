@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table row store and table kind"
 description: "Tables become an Atlas asset kind: the definition in revisions, the rows in a shared row store in PostgreSQL with guarded writes, a rows API under the existing policy, and the table tool for assistants, measured at one million rows."
 tags: ["roadmap", "DG-584"]
-timestamp: "2026-12-19T11:02:41Z"
+timestamp: "2026-12-20T07:06:21Z"
 status: "done"
 depends_on: ["DG-582"]
 mcp: "in-item"
@@ -70,7 +70,7 @@ Skill: Creates `references/tables.md` in the served `atlas` skill (what a table 
 
 - The measurement milestone is recorded with numbers before any later milestone is merged.
 - At 100,000 rows: a page of 100 rows under 20 ms, a sum under 300 ms. At 1,000,000 rows: a page under 50 ms, a filter and sort under 1 s, a sum under 1 s (measured through the API on the reference machine, median of 5).
-- 1,000 single-cell edits a second for 60 s while 20 sharing changes a minute all succeed (needs DG-582). Owner decision 2026-12-19: about 500 a second is accepted on the reference machine (503 measured, every edit and sharing change answered, no retries, [findings](../../../../docs/findings/2026-12-19-table-api-edit-rate.md)); the 1,000 goal moved to an item of its own, [DG-602](../../DG-602-table-edit-rate-1000/item.md).
+- 1,000 single-cell edits a second for 60 s while 20 sharing changes a minute all succeed (needs DG-582). Owner decision 2026-12-19: about 500 a second is accepted on the reference machine (503 measured, every edit and sharing change answered, no retries, [findings](../../../../docs/findings/2026-12-19-table-api-edit-rate.md)); the 1,000 goal moved to an item of its own, [DG-602](../DG-602-table-edit-rate-1000/item.md).
 - A revoked session's next write is refused; a person with Reader through a single-asset grant gets 403 on write; a person without access gets 404 on read.
 - "about 12" in a number column is kept, marked, and a sum over the column adds the rest and reports `marked: 1`.
 - The draft fixtures pass as tests of `schema/table.v1.json` and the validator.

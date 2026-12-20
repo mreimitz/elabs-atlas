@@ -1,5 +1,19 @@
 # Table edits at 1,000 a second Update Log
 
+## 2026-12-20
+
+* **Milestone 3, the measurement, and the owner's target (2026-12-20)**: two full-size runs
+  (finding `docs/findings/2026-12-20-table-edit-rate-after-dg602.md`). On `13ad53c53`, at host
+  load about 7, every one of 60,000 edits succeeded and the server kept 755 a second, with 1,353
+  first-try 503s that all succeeded on retry. On main `fb501e216`, at host load 12 to 17 (a
+  backup process near 96% of a CPU), it kept 478 a second; that run is recorded as overload. The
+  ceiling is the table's one `table_stores` record, which every row write locks and takes its
+  change number from, so one table's edits run one after another. The owner chose option (b) on
+  2026-12-20: the target is about 750 single-cell edits a second on one table, and no
+  group-commit item is opened. Milestone 3 is reworded to that target and ticked. Retired into
+  DC-08 by this commit, with the 1,000 target and the first-try 503s as the deviation.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-12-19
 
 * **Initialization**: Created roadmap item [item.md](item.md).

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-20T05:21:55Z"
+timestamp: "2026-12-20T07:06:21Z"
 status: "current"
 ---
 
@@ -3673,6 +3673,23 @@ Completed 2026-12-20. Roadmap item: [DG-601](/Roadmap/completed/DG-601-search-on
 - `server/managed/search-query.mjs`
 - `scripts/search-timing.mjs`
 - `scripts/load-watch.mjs`
+
+### DG-602 — Table edits at 1,000 a second
+
+Completed 2026-12-20. Roadmap item: [DG-602](/Roadmap/completed/DG-602-table-edit-rate-1000/item.md).
+
+**Shipped:** One table keeps about 750 single-cell edits a second on the reference machine (16 browser sessions, database held to 2 CPUs and 4 GB), against about 503 after DG-584: 755 a second on 13ad53c53 at host load about 7, every one of 60,000 edits and 20 sharing changes succeeding (docs/findings/2026-12-20-table-edit-rate-after-dg602.md). Hot edit statements run on cached generic plans: database CPU per edit from 4.05 ms to about 2.0 ms, with every rights check and the version check unchanged. The session recheck parses on databases older than migration 007 (6fde88d74).
+
+**Planned vs delivered:** Edit rate: the target was 1,000 single-cell edits a second with no edit answered 503 at first try; the owner lowered it on 2026-12-20 to about 750 a second on one table (owner decision 2026-12-20, option b). The run that kept 755 a second answered 1,353 of 60,000 edits 503 at first try, all succeeding on retry. Cause: every row write locks the table's one table_stores record and takes its change number from it, so one table's edits run one after another; no group-commit item is opened.
+
+**Known gaps:** The full-size run on main fb501e216 kept 478 edits a second at host load 12 to 17 (a backup process near 96% of a CPU); it is recorded as overload, not as the rate, and no quiet-machine rerun on main was made. Its large-table filter-and-sort read missed its limit (1,500 ms median against 1,000) and needs a quiet-machine run before anyone acts on it.; Production-sized hardware: the table targets measured through the API there stay with DG-456 (from DG-584).
+
+**Where the code lives:**
+
+- `server/managed/postgres.mjs`
+- `server/managed/repositories/read-models.mjs`
+- `server/managed/table-row-services.mjs`
+- `scripts/table-api-bench.mjs`
 
 ### DG-61 — Managed contract, corpus, browser, and migration CI gates
 

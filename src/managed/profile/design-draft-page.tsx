@@ -40,6 +40,7 @@ import {
 } from "../../design/design-shared";
 import { emptyHostedDesign } from "../../design/design-source";
 import { StoryDesignEditor } from "../../design/story-design-editor";
+import { RowChecksProvider } from "../../design/row-checks";
 import { ThemeEditor } from "../../design/theme-editor";
 import { useDesignDraftImpact } from "../../reviews/use-design-impact";
 import { navigate as navigateHash } from "../../routes/use-hash";
@@ -55,6 +56,7 @@ import {
 } from "../markdown-document-workspace";
 import { managedClient } from "../store";
 import type { ProfilePageProps } from "./profile-area";
+import { useThemeChecks } from "./use-theme-checks";
 import { useHostedDesign } from "./use-hosted-design";
 
 // DG-608 (C6): the draft's real samples, loaded with the figure renderer only on a theme draft.
@@ -107,6 +109,11 @@ function DesignDraftPage({
   const headId = shownDocument?.head.id ?? null;
   const impact = draftImpactLine(
     useDesignDraftImpact(mayEdit ? (documentId ?? null) : null, headId),
+  );
+  // DG-609: the imported values of this theme still marked Check this, drawn on their rows.
+  const rowChecks = useThemeChecks(
+    kind === "theme" && mayEdit ? (documentId ?? null) : null,
+    headId,
   );
   const draft = useMemo<DesignDraftSource>(
     () => ({
@@ -223,7 +230,9 @@ function DesignDraftPage({
             </p>
           ) : null}
           {kind === "theme" ? (
-            <ThemeEditor name={title} draft={draft} />
+            <RowChecksProvider value={rowChecks}>
+              <ThemeEditor name={title} draft={draft} />
+            </RowChecksProvider>
           ) : kind === "document-design" ? (
             <DocumentDesignEditor name={title} draft={draft} />
           ) : (

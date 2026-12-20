@@ -151,6 +151,8 @@ import {
 } from "./theme-edit.mjs";
 import { sourcePlace } from "./story-design-text.mjs";
 import { ThemeDraftArtwork } from "./artwork-editor";
+import { RowCheck, useRowChecks } from "./row-checks";
+import { colourMark, fontMark, logoMark } from "./row-checks-model";
 import type { SpliceReason, SpliceResult } from "../spec/design-splice.mjs";
 import { editorModeActions } from "../document-editor/editor-mode-store";
 import { ThemePreview, applyThemeVariables } from "./theme-preview";
@@ -1486,6 +1488,7 @@ export function RoleRow({
     return foldedContrast([entry("light"), entry("dark")], readOn.kind);
   })();
   const panelId = `role-${role.id.replace(".", "-")}`;
+  const mark = colourMark(useRowChecks()?.marks ?? [], role.id);
   // DG-608 (C5): a draft's page offers the system's own colours first, then the base's.
   const offer = (scheme: Scheme) =>
     baseline === null
@@ -1585,6 +1588,9 @@ export function RoleRow({
           </span>
         </span>
       </button>
+      {/* DG-609: an imported colour still to check says so under its row, the button above
+          being a button itself. */}
+      <RowCheck mark={mark} name={role.label} className="px-2 pb-2" />
       {open ? (
         <div id={panelId} className="col-span-full grid gap-4 px-2 pb-4 pt-1">
           {stored ? null : (
@@ -2711,6 +2717,7 @@ function TypeRow({
   control: React.ReactNode;
   onReset: (() => void) | null;
 }) {
+  const checks = useRowChecks()?.marks ?? [];
   return (
     <li
       className="grid gap-2 border-b border-border px-2 py-3 last:border-b-0"
@@ -2737,6 +2744,14 @@ function TypeRow({
           )}
         </span>
       </div>
+      <RowCheck
+        mark={
+          slot === "display" || slot === "body"
+            ? fontMark(checks, slot)
+            : logoMark(checks, slot)
+        }
+        name={TYPE_LABELS[slot]}
+      />
       {sample}
       {caption ? (
         // DG-327 (critic round 5): the caption asks for a change, so it reads as the page's other

@@ -67,6 +67,8 @@ import {
   type ArtworkKind,
 } from "../spec/artwork-splice.mjs";
 import { THEME_ARTWORK_KINDS } from "../spec/theme-artwork-rules.mjs";
+import { RowCheck, useRowChecks } from "./row-checks";
+import { artworkMark } from "./row-checks-model";
 import { matchesQuery } from "./theme-editor-view";
 import {
   addArtwork,
@@ -1024,6 +1026,7 @@ export function ThemeDraftArtwork({
   const dialogRun = useRef(0);
   const focus = useReturnFocus();
   const all = pieces ?? [];
+  const rowMarks = useRowChecks()?.marks ?? [];
   const shown = all.filter((entry) =>
     matchesQuery(query, [entry.slug, entry.label]),
   );
@@ -1288,6 +1291,11 @@ export function ThemeDraftArtwork({
                       ? "Retired in this draft"
                       : pictureWords(entry.stored)}
                   </span>
+                  <RowCheck
+                    mark={artworkMark(rowMarks, entry.slug)}
+                    name={name}
+                    className="pt-1"
+                  />
                 </span>
                 {editable ? (
                   <span className="flex flex-wrap gap-2 px-3 pb-3">

@@ -179,9 +179,7 @@ export const SAVED_VIEW_RESET_NOTICE =
 /** The opened row, its changes and restore (DG-585 with DG-594's API). */
 export const ROW_LABELS = Object.freeze({
   /** The open icon in a row's first cell; Space does the same. */
-  openRow: "Open row",
   openRowHint: "Open row (Space)",
-  panel: "Row",
   previousRow: "Previous row",
   nextRow: "Next row",
   untitledRow: "Untitled",

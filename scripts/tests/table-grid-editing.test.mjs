@@ -44,16 +44,19 @@ const reply = (status, body) =>
 
 /**
  * A fake server: reads the CSRF token, answers a PATCH with the next version of every row, a POST
- * with new ids, a DELETE with nothing. `fail` (set by a test) throws from the fetch itself.
+ * with new ids, a DELETE with nothing. `fail` (set by a test) throws from the fetch itself;
+ * `answer(method, body)` (set by a test) may answer a request in its place, null to let it pass.
  */
 function fakeServer() {
   const calls = [];
-  const state = { fail: null, made: 0 };
+  const state = { fail: null, made: 0, answer: null };
   const fetcher = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: TOKEN });
     if (state.fail) throw state.fail;
     const body = init.body ? JSON.parse(init.body) : {};
     calls.push({ method: init.method, body });
+    const scripted = state.answer?.(init.method, body);
+    if (scripted) return scripted;
     if (init.method === "PATCH")
       return reply(200, {
         seq: 1,
@@ -83,15 +86,17 @@ function setOnline(online) {
 }
 
 /** Mounts the hook in a small component; `current()` is its latest return, `rows()` the rows. */
-async function mountEditing(initialRows, server) {
+async function mountEditing(initialRows, server, more = {}) {
   const toasts = [];
   const phases = [];
   const counts = [];
-  const box = { api: null, rows: initialRows };
+  const box = { api: null, rows: initialRows, setRows: null };
   function Harness() {
     const [rows, setRows] = useState(initialRows);
     box.rows = rows;
+    box.setRows = setRows;
     box.api = grid.useTableEditing({
+      ...more,
       tableId: "t-1",
       columns: COLUMNS,
       rows,
@@ -112,6 +117,8 @@ async function mountEditing(initialRows, server) {
     api: () => box.api,
     rows: () => box.rows,
     cell: (id, key) => box.rows.find((r) => r.id === id)?.cells[key],
+    /** A re-read (a filter, view or group change): the page now holds these rows. */
+    reread: (rows) => act(async () => box.setRows(rows)),
     toasts,
     phases,
     counts,
@@ -496,6 +503,283 @@ test("a paste that changes cells and makes rows is one undo entry: one undo dele
     await settle();
     assert.equal(view.rows().length, 1);
     assert.equal(view.cell("r-1", "no"), "Old");
+  } finally {
+    await view.unmount();
+  }
+});
+
+/** The server's 409 when a row changed since the version sent (a PATCH or a DELETE). */
+const changedSince = (rows) =>
+  reply(409, { code: "cell-changed", error: "Changed since.", rows });
+
+test("gap 1: undo after a re-read writes under the version this page wrote, so a colleague's newer value stays theirs", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().onCellEdit(typed("r-1", "New")));
+    await settle();
+    assert.equal(server.calls.at(-1).body.rows[0].version, 1);
+    // A colleague changes the same cell (version 3); a re-read shows it.
+    await view.reread([
+      { id: "r-1", version: 3, cells: { no: "Theirs", days: 3 } },
+      ORDERS()[1],
+    ]);
+    server.state.answer = (method, body) =>
+      method === "PATCH" && body.rows[0].version === 2
+        ? changedSince([
+            {
+              id: "r-1",
+              found: true,
+              version: 3,
+              cells: { no: "Theirs" },
+              authors: { no: { actor: "u-dan" } },
+            },
+          ])
+        : null;
+    server.calls.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    // The undo is sent under the version this page wrote (2), never the re-read's 3.
+    assert.deepEqual(
+      server.calls.map((c) => [c.method, c.body.rows[0].version]),
+      [["PATCH", 2]],
+    );
+    assert.equal(view.cell("r-1", "no"), "Theirs");
+    assert.ok(
+      view.toasts.some((t) =>
+        t.message.includes(labels.conflictMessage(1, null)),
+      ),
+      "the person is told the cell stays the colleague's",
+    );
+    // The refused cell drops out: nothing is left to redo.
+    await act(async () => view.api().redo());
+    await settle();
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.nothingToRedo),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("gap 1: a row a re-read no longer shows is still undone, not called removed", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().onCellEdit(typed("r-1", "New")));
+    await settle();
+    // A filter now hides the row.
+    await view.reread([ORDERS()[1]]);
+    server.calls.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(server.calls.at(-1)?.body.rows, [
+      { rowId: "r-1", version: 2, cells: { no: "Old" } },
+    ]);
+    assert.ok(
+      !view.toasts.some((t) => t.message.includes(labels.TABLE_LABELS.rowGone)),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("gap 2: undo of a new row deletes it under its version; a row someone changed since stays and is named", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().addRowFromText("Fresh"));
+    await settle();
+    assert.equal(view.rows().length, 3);
+    server.state.answer = (method, body) =>
+      method === "DELETE" && body.rows.some((r) => r.version === 1)
+        ? changedSince([
+            {
+              id: "n-1",
+              found: true,
+              version: 2,
+              updatedBy: "u-dan",
+              updatedAt: "2026-12-20T14:00:00Z",
+              cells: {},
+              authors: {},
+            },
+          ])
+        : null;
+    server.calls.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(server.calls.at(0), {
+      method: "DELETE",
+      body: { rows: [{ rowId: "n-1", version: 1 }] },
+    });
+    assert.equal(server.calls.length, 1, "nothing is left to delete");
+    assert.equal(view.rows().length, 3, "the colleague's changed row stays");
+    assert.deepEqual(view.counts, [1]);
+    assert.ok(
+      view.toasts.some((t) =>
+        t.message.includes(labels.rowConflictMessage(1, null)),
+      ),
+    );
+    await act(async () => view.api().redo());
+    await settle();
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.nothingToRedo),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a step that partly fails: the rows nobody changed are deleted and the cells go back, the changed row stays, and redo makes only what was undone", async () => {
+  const server = fakeServer();
+  const view = await mountEditing([ORDERS()[0]], server, { me: "u-me" });
+  try {
+    await act(async () =>
+      view.api().onCellSelectionChange([
+        {
+          anchorRowId: "r-1",
+          anchorColumnId: "no",
+          focusRowId: "r-1",
+          focusColumnId: "no",
+        },
+      ]),
+    );
+    view.api().gesture.current = "paste";
+    view.api().notePaste("A\nB\nC");
+    await act(async () => view.api().onCellEdit(typed("r-1", "A")));
+    await settle();
+    assert.equal(view.rows().length, 3);
+    // The person changed row B in another tab since; the delete names it and deletes nothing.
+    server.state.answer = (method, body) =>
+      method === "DELETE" && body.rows.some((r) => r.rowId === "n-1")
+        ? changedSince([
+            {
+              id: "n-1",
+              found: true,
+              version: 2,
+              updatedBy: "u-me",
+              cells: {},
+              authors: {},
+            },
+          ])
+        : null;
+    server.calls.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(
+      server.calls
+        .filter((c) => c.method === "DELETE")
+        .map((c) => c.body.rows.map((r) => r.rowId)),
+      [["n-1", "n-2"], ["n-2"]],
+    );
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "n-1"],
+    );
+    assert.equal(view.cell("r-1", "no"), "Old");
+    assert.deepEqual(view.counts, [2, -1]);
+    assert.ok(
+      view.toasts.some((t) =>
+        t.message.includes(labels.ownChangeMessage(1, "row")),
+      ),
+      "the person's own change elsewhere is said as theirs",
+    );
+
+    server.calls.length = 0;
+    await act(async () => view.api().redo());
+    await settle();
+    const made = server.calls.find((c) => c.method === "POST");
+    assert.deepEqual(
+      made.body.rows.map((r) => r.cells.no),
+      ["C"],
+    );
+    assert.equal(view.cell("r-1", "no"), "A");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a step whose newest part is refused stays whole as the newest undo step, and the next undo carries it out", async () => {
+  const server = fakeServer();
+  const view = await mountEditing([ORDERS()[0]], server);
+  try {
+    await act(async () =>
+      view.api().onCellSelectionChange([
+        {
+          anchorRowId: "r-1",
+          anchorColumnId: "no",
+          focusRowId: "r-1",
+          focusColumnId: "no",
+        },
+      ]),
+    );
+    view.api().gesture.current = "paste";
+    view.api().notePaste("A\nB");
+    await act(async () => view.api().onCellEdit(typed("r-1", "A")));
+    await settle();
+    let refuse = true;
+    server.state.answer = (method) => {
+      if (method !== "DELETE" || !refuse) return null;
+      refuse = false;
+      return reply(503, { code: "service-unavailable", error: "Down." });
+    };
+    server.calls.length = 0;
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(
+      server.calls.map((c) => c.method),
+      ["DELETE"],
+      "the cells are not touched once the rows are refused",
+    );
+    assert.equal(view.rows().length, 2);
+    assert.equal(view.cell("r-1", "no"), "A");
+
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(view.rows().length, 1);
+    assert.equal(view.cell("r-1", "no"), "Old");
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("the person's own change made elsewhere is said as theirs, a colleague's by name", () => {
+  const outcome = {
+    applied: [],
+    versions: new Map(),
+    conflicts: [
+      { rowId: "r-1", key: "no", current: "X", author: "u-me" },
+      { rowId: "r-2", key: "no", current: "Y", author: "u-dan" },
+    ],
+    serverVersions: new Map(),
+    forbidden: [],
+    gone: [],
+    failed: [],
+    error: null,
+  };
+  assert.deepEqual(
+    grid.outcomeMessages(
+      outcome,
+      COLUMNS,
+      "edit",
+      (id) => (id === "u-dan" ? "Dan" : null),
+      null,
+      "u-me",
+    ),
+    [labels.ownChangeMessage(1, "cell"), labels.conflictMessage(1, "Dan")],
+  );
+});
+
+test("redo with nothing undone says so", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () => view.api().redo());
+    assert.deepEqual(
+      view.toasts.map((t) => t.message),
+      [labels.TABLE_LABELS.nothingToRedo],
+    );
+    assert.equal(server.calls.length, 0);
   } finally {
     await view.unmount();
   }

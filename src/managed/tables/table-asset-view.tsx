@@ -387,6 +387,7 @@ function TableReady({
     canEdit,
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
+    me: me?.id ?? null,
   });
   // Everyone a person picker's search finds is named from then on: in cells and as the author of
   // a change in the opened row (the same people route; no other name source).

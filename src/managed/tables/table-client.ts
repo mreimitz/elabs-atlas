@@ -228,6 +228,11 @@ export interface ConflictRow {
   readonly cells: Readonly<Record<string, unknown>>;
   /** Who wrote each of those cells last (a subject id), when the server named one. */
   readonly authors: Readonly<Record<string, string | null>>;
+  /**
+   * Who changed the row last (a subject id): a refused delete names the row's last author here,
+   * with no cells; null when the server named no one.
+   */
+  readonly updatedBy: string | null;
 }
 
 /** A refused table request: the managed client's error plus what a 409 says about each row. */
@@ -272,6 +277,7 @@ function readConflicts(body: unknown): ConflictRow[] {
       version: typeof r.version === "number" ? r.version : 0,
       cells: record(r.cells) ?? {},
       authors,
+      updatedBy: typeof r.updatedBy === "string" ? r.updatedBy : null,
     });
   }
   return rows;

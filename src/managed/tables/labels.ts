@@ -11,6 +11,9 @@ export const rowsAddedBeforeRefusal = (count: number) =>
 export const TABLE_LABELS = Object.freeze({
   /** The empty table. */
   empty: "No rows yet. Type below, or paste from a spreadsheet.",
+  /** The phone's list of rows: its name, and the words when no row is shown. */
+  rowList: "Rows",
+  listEmpty: "No rows to show.",
   saving: "Saving",
   saved: "Saved",
   viewsLabel: "Views",

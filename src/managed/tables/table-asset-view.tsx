@@ -41,6 +41,7 @@ import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
 import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
+import { TableRowList } from "./table-row-list";
 import { TableRowPanel } from "./table-row-panel";
 import { useInternalToggle } from "./table-column-internal";
 import { TableToolbar } from "./table-toolbar";
@@ -463,27 +464,43 @@ function TableReady({
         </p>
       ) : null}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2">
-        <TableGrid
-          columns={definition.columns}
-          rows={shown as TableRow[]}
-          hidden={look.hidden}
-          group={look.group}
-          groupTotals={groupTotals}
-          rowHeight={gridView && !narrow ? look.rowHeight : DEFAULT_ROW_HEIGHT}
-          canEdit={canEdit}
-          editing={editing}
-          personName={personName}
-          onPersonPicked={onPersonPicked}
-          loading={status === "loading"}
-          hasMore={cursor !== null}
-          loadingMore={status === "more"}
-          onLoadMore={loadMore}
-          onOpenRow={setOpenRow}
-          onToggleInternal={toggleInternal}
-          sort={look.sort}
-          onSort={setSort}
-          unsortable={unsortable}
-        />
+        {narrow ? (
+          // A phone shows the rows as a list; one tap opens the row full width (RS-45 phone).
+          <TableRowList
+            columns={definition.columns}
+            hidden={look.hidden}
+            rows={shown}
+            personName={personName}
+            openRowId={openRow}
+            onOpenRow={setOpenRow}
+            loading={status === "loading"}
+            hasMore={cursor !== null}
+            loadingMore={status === "more"}
+            onLoadMore={loadMore}
+          />
+        ) : (
+          <TableGrid
+            columns={definition.columns}
+            rows={shown as TableRow[]}
+            hidden={look.hidden}
+            group={look.group}
+            groupTotals={groupTotals}
+            rowHeight={gridView ? look.rowHeight : DEFAULT_ROW_HEIGHT}
+            canEdit={canEdit}
+            editing={editing}
+            personName={personName}
+            onPersonPicked={onPersonPicked}
+            loading={status === "loading"}
+            hasMore={cursor !== null}
+            loadingMore={status === "more"}
+            onLoadMore={loadMore}
+            onOpenRow={setOpenRow}
+            onToggleInternal={toggleInternal}
+            sort={look.sort}
+            onSort={setSort}
+            unsortable={unsortable}
+          />
+        )}
       </div>
       <TableRowPanel
         tableId={tableId}
@@ -508,7 +525,10 @@ function TableReady({
   );
 }
 
-/** A phone-width screen (the prototype hides Row height there). */
+/**
+ * A phone-width screen: the rows show as a list, Row height is hidden (the prototype's), and the
+ * page offers no editing (`tableCanEdit`).
+ */
 function useNarrow(): boolean {
   const query = "(max-width: 767px)";
   const [narrow, setNarrow] = useState(

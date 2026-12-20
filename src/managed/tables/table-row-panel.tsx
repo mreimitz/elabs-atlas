@@ -260,7 +260,8 @@ export function TableRowPanel({
           side="right"
           data-slot="table-row-panel"
           aria-describedby={descriptionId}
-          className="flex w-full flex-col gap-0 p-0 motion-reduce:animate-none sm:max-w-md"
+          // On a phone its close button is a 44 px target too, in the header row's corner.
+          className="flex w-full flex-col gap-0 p-0 motion-reduce:animate-none sm:max-w-md max-md:[&>[data-slot=sheet-close]]:end-1 max-md:[&>[data-slot=sheet-close]]:top-0.5 max-md:[&>[data-slot=sheet-close]]:inline-flex max-md:[&>[data-slot=sheet-close]]:size-11 max-md:[&>[data-slot=sheet-close]]:items-center max-md:[&>[data-slot=sheet-close]]:justify-center"
           // A click in the grid, or in the restore window, leaves the row open.
           onInteractOutside={(event) => event.preventDefault()}
           // Escape closes it only from inside it: in the grid, Escape leaves a cell's editor.
@@ -272,14 +273,21 @@ export function TableRowPanel({
               event.preventDefault();
           }}
           onCloseAutoFocus={(event) => {
-            // Back on the row's first cell, if the grid still draws it.
+            // Back on the row's first cell, if the grid still draws it; on a phone, on the row in
+            // the list.
             const id = rowId ?? kept?.id;
             const cell = id
               ? ([
                   ...document.querySelectorAll<HTMLElement>(
                     '[data-grid-row][data-grid-col]:not([data-grid-col="select"])',
                   ),
-                ].find((c) => c.getAttribute("data-grid-row") === id) ?? null)
+                ].find((c) => c.getAttribute("data-grid-row") === id) ??
+                [
+                  ...document.querySelectorAll<HTMLElement>(
+                    '[data-slot="table-row-list"] button[data-row-id]',
+                  ),
+                ].find((b) => b.getAttribute("data-row-id") === id) ??
+                null)
               : null;
             if (cell) {
               event.preventDefault();
@@ -293,6 +301,7 @@ export function TableRowPanel({
               label={ROW_LABELS.previousRow}
               icon={<ChevronUp />}
               variant="ghost"
+              className="max-md:size-11"
               type="button"
               disabled={previous === null}
               onClick={() => previous && onRowChange(previous)}
@@ -302,6 +311,7 @@ export function TableRowPanel({
               label={ROW_LABELS.nextRow}
               icon={<ChevronDown />}
               variant="ghost"
+              className="max-md:size-11"
               type="button"
               disabled={next === null}
               onClick={() => next && onRowChange(next)}

@@ -41,6 +41,10 @@
  *      nothing left the page says "Nothing to redo"
  *  W22 undo never overwrites a newer value: the same cell changed elsewhere (by API, as the same
  *      person) stays, and the page says it was changed by you elsewhere
+ *  W23 at phone width (390 px) the reader sees the rows as a list, not the grid: each row's name
+ *      and the Status the server holds, every row at least 44 px high
+ *  W24 one tap opens walk-7 full width; Close, Previous row and Next row are 44 px targets; Close
+ *      gives the focus back to the row in the list
  *  W25 the Hours column's menu offers "Only for us"; choosing it says so in a toast and the
  *      header shows the eye icon
  *  W26 the saved head marks Hours (internal: true) and no other column
@@ -1599,6 +1603,100 @@ export async function tableEditorWalk(
       readerRestore.status === 403 && readerRestore.body?.code === "forbidden",
       `${readerRestore.status} ${readerRestore.body?.code ?? ""}`,
     );
+
+    // ----- W23 and W24: on a phone the rows are a list, and one tap opens a row -----
+    const wide = reader.viewportSize();
+    await reader.setViewportSize({ width: 390, height: 844 });
+    try {
+      await reader.reload({ waitUntil: "domcontentloaded" });
+      const rowList = reader.locator('[data-slot="table-row-list"]');
+      const listRow = (name) =>
+        rowList.locator("button[data-row-id]").filter({
+          has: reader.locator('[data-slot="table-row-list-title"]', {
+            hasText: new RegExp(`^${name}$`),
+          }),
+        });
+      await verify(
+        `W23 ${readerWho}: at phone width the rows are a list and the grid is gone`,
+        async () => {
+          await expect(rowList).toHaveAttribute("data-state", "ready", {
+            timeout: 60000,
+          });
+          await expect(reader.locator('[data-slot="table-grid"]')).toHaveCount(
+            0,
+          );
+          await expect(listRow("walk-7")).toHaveCount(1);
+        },
+      );
+      const walk7 = await rawByName("walk-7");
+      const status7 = walk7?.cells.status ?? "";
+      await verify(
+        `W23 ${readerWho}: walk-7 shows its name and the Status the server holds (${status7 || "none"})`,
+        async () => {
+          const values = listRow("walk-7").locator('[data-column="status"]');
+          if (status7) await expect(values).toContainText(status7);
+          else await expect(values).toHaveCount(0);
+        },
+      );
+      const heights = await rowList
+        .locator("button[data-row-id]")
+        .evaluateAll((buttons) =>
+          buttons
+            .slice(0, 20)
+            .map((b) => Math.round(b.getBoundingClientRect().height)),
+        );
+      check(
+        `W23 ${readerWho}: every row in the list is at least 44 px high`,
+        heights.length > 0 && heights.every((px) => px >= 44),
+        heights.join(", "),
+      );
+      await shot(reader, "table-phone-list");
+
+      const phonePanel = reader.locator('[data-slot="table-row-panel"]');
+      await listRow("walk-7").click();
+      await verify(
+        `W24 ${readerWho}: one tap opens walk-7 full width`,
+        async () => {
+          await expect(
+            phonePanel.locator('[data-slot="table-row-title"]'),
+          ).toHaveText("walk-7");
+          const box = await phonePanel.boundingBox();
+          if (!box || box.width < 380)
+            throw new Error(`panel width ${box?.width ?? "none"}`);
+        },
+      );
+      const targets = await phonePanel.evaluate((panel) =>
+        [
+          '[data-slot="sheet-close"]',
+          '[data-slot="table-row-previous"]',
+          '[data-slot="table-row-next"]',
+        ].map((selector) => {
+          const r = panel.querySelector(selector)?.getBoundingClientRect() ?? {
+            width: 0,
+            height: 0,
+          };
+          return [selector, Math.round(r.width), Math.round(r.height)];
+        }),
+      );
+      check(
+        `W24 ${readerWho}: Close, Previous row and Next row are 44 px targets`,
+        targets.every(([, w, hgt]) => w >= 44 && hgt >= 44),
+        JSON.stringify(targets),
+      );
+      await shot(reader, "table-phone-row");
+      await phonePanel
+        .getByRole("button", { name: WORDS.close, exact: true })
+        .click();
+      await verify(
+        `W24 ${readerWho}: Close gives the focus back to walk-7 in the list`,
+        async () => {
+          await expect(phonePanel).toHaveCount(0);
+          await expect(listRow("walk-7")).toBeFocused();
+        },
+      );
+    } finally {
+      if (wide) await reader.setViewportSize(wide);
+    }
   } finally {
     await page.evaluate(
       ([keys, values]) =>

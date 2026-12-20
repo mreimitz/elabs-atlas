@@ -1594,3 +1594,74 @@ test("DG-611: a folder design system based on an official one follows the offici
   ]);
   assert.equal(later.effective.light.roles["brand.accent"], "#654321");
 });
+
+test("DG-611: approving content that follows a folder writes the records an own choice writes, and as approved it keeps them when the folder changes", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  const approve = (row, text) =>
+    recordApprovalDesigns(w.tx, {
+      kind: "diagram",
+      publicationId: row.publicationId,
+      documentId: row.documentId,
+      number: row.number,
+      text,
+      readable: everyone,
+      tenantId: TENANT,
+    });
+  const ownText = "theme: corporate\nnodes: []\n";
+  const own = w.publish("diagram", ownText);
+  const follows = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(follows.documentId);
+  const ownRecords = await approve(own, ownText);
+  const followRecords = await approve(follows, "nodes: []\n");
+  // The same record, of the same theme version, as if the content had named it itself.
+  const shape = (out, row) => ({
+    ...out,
+    theme: out.theme && {
+      ...out.theme,
+      publicationId: out.theme.publicationId === row.publicationId,
+      documentId: out.theme.documentId === row.documentId,
+    },
+  });
+  assert.deepEqual(shape(followRecords, follows), shape(ownRecords, own));
+  assert.deepEqual(
+    [
+      followRecords.theme?.name,
+      followRecords.theme?.version,
+      followRecords.theme?.themePublicationId,
+      followRecords.theme?.pinned,
+    ],
+    ["corporate", "1.0.0", w.t.publicationId, false],
+  );
+  assert.deepEqual(
+    w.written.theme.map((row) => row.publicationId),
+    [own.publicationId, follows.publicationId],
+  );
+  // Then the folder's setting is cleared and the theme publishes a minor.
+  w.inFolder.clear();
+  w.publish("theme", themeAt("1.1.0", "#654321"), {
+    documentId: w.t.documentId,
+  });
+  const read = async (view) => {
+    clearDesignResolutionCache();
+    return (
+      await resolvePublications(w.tx, {
+        publicationIds: [follows.publicationId],
+        view,
+        readable: everyone,
+        tenantId: TENANT,
+      })
+    ).get(follows.publicationId);
+  };
+  const approved = await read("as-approved");
+  assert.equal(approved.source.step, "as-approved");
+  assert.deepEqual(
+    [approved.theme.name, approved.theme.version, approved.chain[0].rule],
+    ["corporate", "1.0.0", "as-approved"],
+  );
+  assert.equal(approved.effective.light.roles["brand.accent"], "#123456");
+  // Live, the content follows what its folder supplies now: nothing, so the workspace default.
+  const live = await read("live");
+  assert.equal(live.source.step, "default");
+  assert.equal(live.theme.name, "base");
+});

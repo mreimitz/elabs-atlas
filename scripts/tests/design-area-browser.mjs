@@ -1458,14 +1458,41 @@ try {
   await check(
     "loading, error with Retry, and the area not opened yet",
     async () => {
+      // POLISH 3, as DG-603 ships it: Design home draws no card skeleton while it reads (its
+      // cards and panels left with the old overview); it shows one loading state in the content
+      // column, never the cards of an older read, and the cards replace it when the read lands.
+      // This light hold at 1280 also stands for the width loop's 1280 hold.
       const held = await open({ scenario: "hold", wait: false });
+      const main = held.page.locator(AREA_CONTENT);
+      await held.page.locator("[data-design-hosted]").waitFor();
+      await main.waitFor({ state: "attached" });
+      assert.equal(await main.count(), 1, "the area's content column");
       await held.page
         .locator('[data-home-loading] [role="status"]')
         .waitFor({ timeout: 15_000 });
       assert.equal(await held.page.locator("[data-home-loading]").count(), 1);
+      const loading = main.locator("[data-home-loading]");
+      assert.equal(
+        await loading.count(),
+        1,
+        "one loading state, in the content column",
+      );
+      assert.equal(
+        await main.locator("[data-design-system]").count(),
+        0,
+        "no system card while the systems are read",
+      );
       await shot(held.page, "state-loading-light-1280");
       held.api.state.release();
       await ready(held.page);
+      await held.page.locator("[data-section-cards]").waitFor();
+      await main.locator("[data-design-system]").first().waitFor();
+      assert.equal(await loading.count(), 0, "the loading state is gone");
+      assert.equal(
+        await held.page.locator("[data-home-loading]").count(),
+        0,
+        "1280: the loading state gives way to the cards",
+      );
       assert.deepEqual(held.errors, []);
       await held.close();
 
@@ -3529,33 +3556,6 @@ try {
     },
   );
 
-  // POLISH 3, as DG-603 ships it: Design home draws no card skeleton while it reads (its cards
-  // and panels left with the old overview); it shows one loading state in the content column,
-  // never the cards of an older read, and the cards replace it when the read lands.
-  await check(
-    "loading: Design home shows its loading state, then the cards replace it",
-    async () => {
-      const held = await open({ scenario: "hold", wait: false });
-      const main = held.page.locator(AREA_CONTENT);
-      await held.page.locator("[data-design-hosted]").waitFor();
-      await main.waitFor({ state: "attached" });
-      assert.equal(await main.count(), 1, "the area's content column");
-      const loading = main.locator("[data-home-loading]");
-      await loading.waitFor();
-      assert.equal(await loading.count(), 1, "one loading state");
-      assert.equal(
-        await main.locator("[data-design-system]").count(),
-        0,
-        "no system card while the systems are read",
-      );
-      held.api.state.release();
-      await ready(held.page);
-      await main.locator("[data-design-system]").first().waitFor();
-      assert.equal(await loading.count(), 0, "the loading state is gone");
-      await held.close();
-    },
-  );
-
   // POLISH 8: a read screen's pages take the whole column, with no empty track beside them.
   // On a phone a page takes the whole column (300 px or more), so its sample copy can be read.
   for (const [where, viewport, floor] of [
@@ -4123,7 +4123,8 @@ try {
         assert.deepEqual(errors, []);
         await close();
       }
-      for (const width of [1024, 1280]) {
+      // 1280 is held in "loading, error with Retry, and the area not opened yet".
+      for (const width of [1024]) {
         const held = await open({
           scenario: "hold",
           wait: false,

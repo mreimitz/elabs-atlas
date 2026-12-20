@@ -105,6 +105,19 @@ export const PLAIN_COLUMN_TYPES = Object.freeze([
   "choice",
   "person",
 ]);
+/**
+ * DG-586: the column types the row store writes: the plain ones and `link`.
+ * A link cell is kept as `[{ id?, t }]` (`fitLink`); `table_links` is its
+ * index for the other direction, written in the same statement as the
+ * cells and rebuildable from them (`rebuildLinks`). Lookups and rollups are
+ * never stored: they are worked out when read.
+ */
+export const STORED_COLUMN_TYPES = Object.freeze([
+  ...PLAIN_COLUMN_TYPES,
+  "link",
+]);
+/** DG-586: the most entries one link cell holds (study 1: 200 links a cell). */
+export const LINKS_PER_CELL = 200;
 export const VIA = Object.freeze(["browser", "mcp", "form", "import"]);
 /** The key under which a change records a row's position. */
 export const POSITION_KEY = "@position";
@@ -205,16 +218,86 @@ const key = (value) => {
 /** A validated column key as an SQL literal (it holds no quote). */
 const lit = (k) => `'${key(k)}'`;
 
+/**
+ * The columns by key. A link column (DG-586) is written only with
+ * `targetStoreId`, the store of the table it points to (null while that
+ * table has no rows): a write keeps `table_links` in step with its cells.
+ */
 function columnMap(columns) {
   if (!Array.isArray(columns)) throw invalid("columns");
   const map = new Map();
   for (const column of columns) {
     key(column?.key);
-    if (!PLAIN_COLUMN_TYPES.includes(column.type)) throw invalid("type");
+    if (!STORED_COLUMN_TYPES.includes(column.type)) throw invalid("type");
+    if (column.type === "link" && column.targetStoreId !== null)
+      uuid(column.targetStoreId, "link store");
     if (map.has(column.key)) throw invalid("duplicate column");
     map.set(column.key, column);
   }
   return map;
+}
+
+/** DG-586: the link columns of `map`, `[{ key, target }]` (target: a store id or null). */
+const linkColumns = (map) =>
+  [...map.values()]
+    .filter((column) => column.type === "link")
+    .map((column) => ({
+      key: column.key,
+      target:
+        column.targetStoreId == null
+          ? null
+          : column.targetStoreId.toLowerCase(),
+    }));
+
+/**
+ * DG-586: the value a link cell stores for `value`: `undefined` for an
+ * empty cell, else `[{ id?, t }]` in the order given, each a linked row's id
+ * with the text it is linked by, or the text alone for a name not linked to
+ * a row (kept, counted as marked). `value` is one entry or (any column) a
+ * list of them; an entry is `{ id, text? }` (or the stored `{ id, t }`), or
+ * a text. A column without `many: true` takes at most one entry
+ * (`invalid-input`, reason `many`); a row named twice in one cell is
+ * `invalid-input` (`duplicate link`); more than LINKS_PER_CELL entries, or
+ * a text longer than `charactersPerCell`, is `capacity-exceeded`. Whether
+ * each id names a row of the linked table is checked by the write
+ * (`linkChecks`), never here.
+ */
+export function fitLink(column, value, limits = TABLE_LIMIT_DEFAULTS) {
+  if (value === null || value === undefined || value === "") return undefined;
+  const list = Array.isArray(value) ? value : [value];
+  if (!list.length) return undefined;
+  if (list.length > LINKS_PER_CELL)
+    throw new TableRowsError("capacity-exceeded", {
+      limit: "linksPerCell",
+      max: LINKS_PER_CELL,
+    });
+  if (column.many !== true && list.length > 1) throw invalid("many");
+  const seen = new Set();
+  const out = list.map((entry) => {
+    let id = null;
+    let text;
+    if (typeof entry === "string") text = entry;
+    else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      for (const k of Object.keys(entry))
+        if (!["id", "text", "t"].includes(k)) throw invalid("link");
+      if (entry.id != null) id = uuid(entry.id, "link");
+      text = entry.text ?? entry.t ?? "";
+    } else throw invalid("link");
+    if (typeof text !== "string") throw invalid("link");
+    if (text.length > limits.charactersPerCell)
+      throw new TableRowsError("capacity-exceeded", {
+        limit: "charactersPerCell",
+        max: limits.charactersPerCell,
+      });
+    if (id === null) {
+      if (!text.trim()) throw invalid("link");
+      return { t: text };
+    }
+    if (seen.has(id)) throw invalid("duplicate link");
+    seen.add(id);
+    return { id, t: text };
+  });
+  return out;
 }
 
 function validDate(text) {
@@ -237,6 +320,7 @@ function validDate(text) {
  * cell longer than `charactersPerCell` is refused with `capacity-exceeded`.
  */
 export function fitCell(column, value, limits = TABLE_LIMIT_DEFAULTS) {
+  if (column?.type === "link") return fitLink(column, value, limits);
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (value.bad !== true || !("v" in value)) throw invalid("cell value");
     value = value.v;
@@ -284,7 +368,8 @@ export function fitCell(column, value, limits = TABLE_LIMIT_DEFAULTS) {
 /**
  * `cells` (key to value as given) checked against `columns`: `set` holds the
  * stored values, `clear` the keys made empty, `marked` how many values were
- * kept as typed because they do not fit.
+ * kept as typed because they do not fit (DG-586: a link cell holding a name
+ * not linked to a row counts once).
  */
 export function prepareCells(columns, cells, limits = TABLE_LIMIT_DEFAULTS) {
   if (!cells || typeof cells !== "object" || Array.isArray(cells))
@@ -300,7 +385,9 @@ export function prepareCells(columns, cells, limits = TABLE_LIMIT_DEFAULTS) {
     if (stored === undefined) clear.push(k);
     else {
       set[k] = stored;
-      if (stored && typeof stored === "object") marked++;
+      if (Array.isArray(stored)) {
+        if (stored.some((entry) => !entry.id)) marked++;
+      } else if (stored && typeof stored === "object") marked++;
     }
   }
   return { set, clear, marked };

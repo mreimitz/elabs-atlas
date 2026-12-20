@@ -53,6 +53,21 @@
  *  W29 the reader sees the eye icon on Hours and no column menu
  *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
  *      header's mark, rows in descending order); Clear sort takes it off again
+ *  W50 the editor's column menu on Hours offers Edit column, Add column after and Delete; the
+ *      reader has none of them and no column card
+ *  W51 Add column after Hours, "Größe" as Text: the card closes, a toast says it was added, the
+ *      header and the saved head put it right after Hours under the key grosse
+ *  W52 Edit Größe, rename it to Size: the saved head has the new label and the same key; the
+ *      toast's Undo brings Größe back in the header and the saved head
+ *  W53 the formula card: "Double hours" as Formula `{Hours} * 2` shows the first row's result as
+ *      its sample (light and dark screenshots); saved, the head reads the key and the first row's
+ *      cell shows the result
+ *  W54 Edit Hours as Text asks first and names Double hours; Cancel keeps the card open with
+ *      Text still chosen; closing it saves nothing (Hours stays a number)
+ *  W55 Delete on Hours is refused in words (no "Delete anyway", Hide it instead and Cancel); the
+ *      two columns nothing uses are deleted at once with a toast and leave the saved head
+ *  W56 a Status cell's picker offers Add for a new word: it is saved as a new choice and set in
+ *      the cell; putting the cell back and removing the choice leaves Status as it was
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -60,6 +75,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
+import { parse as parseYaml } from "yaml";
 import { loadOrganizationPack } from "../../../server/organization-pack.mjs";
 
 const PACK = loadOrganizationPack({ log: null });
@@ -115,6 +131,22 @@ const WORDS = {
   ownCellElsewhere:
     "1 cell was changed by you elsewhere since and stays as it is.",
   columnOptions: (name) => `Column options, ${name}`,
+  editColumn: "Edit column",
+  addColumnAfter: "Add column after",
+  deleteColumn: "Delete",
+  addColumn: "Add column",
+  done: "Done",
+  hideInstead: "Hide it instead",
+  removeChoice: "Remove choice",
+  blockedDelete:
+    "These would break, so it cannot be deleted. Change them first, or hide the column.",
+  typeLabel: (type) =>
+    ({ text: "Text", number: "Number", formula: "Formula" })[type],
+  askTitle: (verb, column) => `${verb} “${column}”?`,
+  addedToast: (column) => `${column} added`,
+  changedToast: (column) => `${column} changed`,
+  deletedToast: (column) => `${column} deleted`,
+  pickerAdd: (word) => `Add ${word}`,
   onlyForUs: "Only for us",
   showAgain: "Show to customers again",
   sortDescending: "Sort descending",
@@ -1482,6 +1514,413 @@ export async function tableEditorWalk(
       },
     );
 
+    // ----- W50 to W56: the column card (add, edit, formula, type change, delete, choice Add) -----
+    const headColumns = async () => parseYaml(await headYaml()).columns ?? [];
+    const keysOf = (columns) => columns.map((c) => c.key);
+    const headerOf = (label) =>
+      page
+        .locator('[data-slot="table-grid"] thead th')
+        .filter({ hasText: new RegExp(`^${label}`) });
+    const headerTexts = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('[data-slot="table-grid"] thead th')].map(
+          (th) => th.textContent.trim(),
+        ),
+      );
+    const openColumnMenu = async (label) => {
+      const header = headerOf(label);
+      await header.hover();
+      await header
+        .getByRole("button", {
+          name: WORDS.columnOptions(label),
+          exact: true,
+        })
+        .click();
+    };
+    const menuItem = (name) =>
+      page.getByRole("menuitem", { name, exact: true });
+    const columnToast = (text) =>
+      page.locator("[data-sonner-toast]").filter({ hasText: text });
+    const card = page.locator('[data-slot="table-column-card"]');
+    const ask = page.locator('[data-slot="table-column-ask"]');
+    const formulaField = card.locator('[data-slot="table-column-formula"]');
+    const cardButton = (name) =>
+      card.getByRole("button", { name, exact: true });
+    const askButton = (name) => ask.getByRole("button", { name, exact: true });
+    const numberOf = (text) => Number(String(text).replace(/[^0-9.-]/g, ""));
+    const firstHours = async () =>
+      numberOf(
+        await page
+          .locator('[data-slot="table-grid"] tbody td[data-column="hours"]')
+          .first()
+          .innerText(),
+      );
+
+    // W50 (editor): the menu of Hours offers the three entries of the card.
+    await openColumnMenu("Hours");
+    await verify(
+      `W50 ${who}: the Hours menu offers Edit column, Add column after and Delete`,
+      async () => {
+        for (const name of [
+          WORDS.editColumn,
+          WORDS.addColumnAfter,
+          WORDS.deleteColumn,
+        ])
+          await expect(menuItem(name)).toBeVisible();
+      },
+    );
+    await page.keyboard.press("Escape");
+    await expect(menuItem(WORDS.editColumn)).toHaveCount(0);
+
+    // W51: Add column after Hours: Größe, Text.
+    const keysBefore = keysOf(await headColumns());
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.addColumnAfter).click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Größe");
+    await card
+      .getByRole("radio", { name: WORDS.typeLabel("text"), exact: true })
+      .click();
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W51 ${who}: the card closes and a toast says Größe was added`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.addedToast("Größe")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    await verify(`W51 ${who}: the header shows Größe right after Hours`, () =>
+      expect
+        .poll(
+          async () => {
+            const texts = await headerTexts();
+            const at = texts.findIndex((t) => /^Hours/.test(t));
+            return at >= 0 && /^Größe/.test(texts[at + 1] ?? "");
+          },
+          { timeout: 30000 },
+        )
+        .toBe(true),
+    );
+    const afterAdd = await headColumns();
+    const hoursAt = keysOf(afterAdd).indexOf("hours");
+    check(
+      `W51 ${who}: the saved head has key grosse (Text) right after hours`,
+      hoursAt >= 0 &&
+        afterAdd[hoursAt + 1]?.key === "grosse" &&
+        afterAdd[hoursAt + 1]?.label === "Größe" &&
+        afterAdd[hoursAt + 1]?.type === "text" &&
+        afterAdd.length === keysBefore.length + 1,
+      JSON.stringify(afterAdd[hoursAt + 1]),
+    );
+
+    // W52: rename Größe to Size; the key stays; the toast's Undo brings Größe back.
+    await openColumnMenu("Größe");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Size");
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W52 ${who}: the header shows Size and a toast says so`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(headerOf("Size")).toHaveCount(1, { timeout: 30000 });
+        await expect(
+          columnToast(WORDS.changedToast("Size")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    const renamed = (await headColumns()).find((c) => c.key === "grosse");
+    check(
+      `W52 ${who}: the saved head has label Size and the key is still grosse`,
+      renamed?.label === "Size",
+      JSON.stringify(renamed),
+    );
+    await columnToast(WORDS.changedToast("Size"))
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W52 ${who}: the toast's Undo brings Größe back in the header`,
+      async () => {
+        await expect(headerOf("Größe")).toHaveCount(1, { timeout: 30000 });
+        await expect(headerOf("Size")).toHaveCount(0);
+      },
+    );
+    const undone = (await headColumns()).find((c) => c.key === "grosse");
+    check(
+      `W52 ${who}: the saved head has label Größe again under the same key`,
+      undone?.label === "Größe",
+      JSON.stringify(undone),
+    );
+
+    // W53: the formula card: sample for the first row, light and dark, then saved.
+    const doubled = String((await firstHours()) * 2);
+    const openFormulaCard = async () => {
+      await openColumnMenu("Hours");
+      await menuItem(WORDS.addColumnAfter).click();
+      await expect(card).toBeVisible();
+      await card.getByLabel("Name", { exact: true }).fill("Double hours");
+      await card
+        .getByRole("radio", { name: WORDS.typeLabel("formula"), exact: true })
+        .click();
+      // The editor loads when the field first opens: wait for it before typing.
+      await expect(
+        formulaField.locator(".monaco-editor textarea"),
+      ).toBeAttached({ timeout: 30000 });
+      await formulaField.locator(".view-lines").click();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.press("Delete");
+      await page.keyboard.insertText("{Hours} * 2");
+      await expect
+        .poll(
+          async () =>
+            ((await formulaField.locator(".view-lines").textContent()) ?? "")
+              .replace(/[^\S ]/g, " ")
+              .trim(),
+          { timeout: 10000 },
+        )
+        .toBe("{Hours} * 2");
+      await expect(
+        formulaField.locator('[data-slot="formula-value"] b'),
+      ).toHaveText(doubled, { timeout: 30000 });
+    };
+    for (const [theme, label] of [
+      [DARK, "dark"],
+      [LIGHT, "light"],
+    ]) {
+      await page.evaluate(
+        ([keys, value]) =>
+          keys.forEach((key) => localStorage.setItem(key, value)),
+        [THEME_KEYS, theme],
+      );
+      await open();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() =>
+              document.documentElement.getAttribute("data-theme"),
+            ),
+          { timeout: 15000 },
+        )
+        .toBe(theme);
+      await openFormulaCard();
+      if (label === "light")
+        await verify(
+          `W53 ${who}: the formula card's sample shows the first row's result (${doubled})`,
+          async () => {
+            await expect(
+              formulaField.locator('[data-slot="formula-value"]'),
+            ).toContainText("First row");
+            await expect(
+              formulaField.locator('[data-slot="formula-value"] b'),
+            ).toHaveText(doubled);
+          },
+        );
+      await shot(page, `table-column-formula-card-${label}`);
+      if (label === "dark") {
+        await cardButton(WORDS.cancel).click();
+        await expect(card).toHaveCount(0);
+      }
+    }
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W53 ${who}: the card closes, a toast says Double hours was added, the header shows it after Hours`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.addedToast("Double hours")).first(),
+        ).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(
+            async () => {
+              const texts = await headerTexts();
+              const at = texts.findIndex((t) => /^Hours/.test(t));
+              return at >= 0 && /^Double hours/.test(texts[at + 1] ?? "");
+            },
+            { timeout: 30000 },
+          )
+          .toBe(true);
+      },
+    );
+    const withFormula = (await headColumns()).find(
+      (c) => c.key === "double_hours",
+    );
+    check(
+      `W53 ${who}: the saved head has the formula reading the key ({hours} * 2)`,
+      withFormula?.type === "formula" &&
+        String(withFormula.formula).replace(/\s+/g, " ").trim() ===
+          "{hours} * 2",
+      JSON.stringify(withFormula),
+    );
+    await verify(
+      `W53 ${who}: the first row's Double hours cell shows ${doubled}`,
+      () =>
+        expect
+          .poll(
+            async () =>
+              numberOf(
+                await page
+                  .locator(
+                    '[data-slot="table-grid"] tbody td[data-column="double_hours"]',
+                  )
+                  .first()
+                  .innerText(),
+              ),
+            { timeout: 30000 },
+          )
+          .toBe(Number(doubled)),
+    );
+
+    // W54: Edit Hours as Text asks first; Cancel keeps the card open; nothing is saved.
+    const headBefore = await headYaml();
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    const textRadio = card.getByRole("radio", {
+      name: WORDS.typeLabel("text"),
+      exact: true,
+    });
+    await textRadio.click();
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W54 ${who}: changing Hours to Text asks first and names Double hours`,
+      async () => {
+        await expect(ask).toBeVisible({ timeout: 30000 });
+        await expect(ask).toContainText(WORDS.askTitle("Change", "Hours"));
+        await expect(ask).toContainText("Double hours");
+      },
+    );
+    await shot(page, "table-column-ask-change");
+    await askButton(WORDS.cancel).click();
+    await verify(
+      `W54 ${who}: Cancel closes the question and the card is still open with Text chosen`,
+      async () => {
+        await expect(ask).toHaveCount(0);
+        await expect(card).toBeVisible();
+        await expect(textRadio).toHaveAttribute("data-state", "checked");
+      },
+    );
+    await cardButton(WORDS.cancel).click();
+    await expect(card).toHaveCount(0);
+    const hoursAfter = (await headColumns()).find((c) => c.key === "hours");
+    check(
+      `W54 ${who}: nothing was saved (the head is unchanged and Hours is still a number)`,
+      (await headYaml()) === headBefore && hoursAfter?.type === "number",
+      JSON.stringify(hoursAfter),
+    );
+
+    // W55: Delete on Hours is refused in words; unused columns go at once.
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.deleteColumn).click();
+    await verify(
+      `W55 ${who}: deleting Hours (Double hours reads it) says it would break: no "Delete anyway"`,
+      async () => {
+        await expect(ask).toBeVisible({ timeout: 30000 });
+        await expect(ask).toContainText(WORDS.askTitle("Delete", "Hours"));
+        await expect(ask).toContainText("Double hours");
+        await expect(ask).toContainText(WORDS.blockedDelete);
+        await expect(askButton("Delete anyway")).toHaveCount(0);
+        await expect(askButton(WORDS.hideInstead)).toBeVisible();
+        await expect(askButton(WORDS.cancel)).toBeVisible();
+      },
+    );
+    await shot(page, "table-column-ask-delete");
+    await askButton(WORDS.cancel).click();
+    await expect(ask).toHaveCount(0);
+    check(
+      `W55 ${who}: Cancel deleted nothing (hours is still in the saved head)`,
+      keysOf(await headColumns()).includes("hours"),
+    );
+    for (const [label, key] of [
+      ["Double hours", "double_hours"],
+      ["Größe", "grosse"],
+    ]) {
+      await openColumnMenu(label);
+      await menuItem(WORDS.deleteColumn).click();
+      await verify(
+        `W55 ${who}: deleting ${label} (nothing uses it) removes it at once with a toast`,
+        async () => {
+          await expect(headerOf(label)).toHaveCount(0, { timeout: 30000 });
+          await expect(
+            columnToast(WORDS.deletedToast(label)).first(),
+          ).toBeVisible({ timeout: 30000 });
+          await expect(ask).toHaveCount(0);
+        },
+      );
+      check(
+        `W55 ${who}: the saved head no longer has ${key}`,
+        !keysOf(await headColumns()).includes(key),
+      );
+    }
+    check(
+      `W55 ${who}: the table ends with its six seeded columns`,
+      JSON.stringify(keysOf(await headColumns())) ===
+        JSON.stringify(["name", "status", "owner", "due", "hours", "paid"]),
+      keysOf(await headColumns()).join(", "),
+    );
+
+    // W56: the choice picker's Add: a new word becomes a choice and is set in the cell.
+    const word = "Waiting";
+    const rowAdd = await rawByName("walk-9");
+    const keptStatus = rowAdd?.cells.status;
+    if (!keptStatus)
+      throw new Error("W56: walk-9 has no Status to put back after the check");
+    await cell("walk-9", "status").click();
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await pickerInput.fill(word);
+    await verify(`W56 ${who}: a new word is offered as Add ${word}`, () =>
+      expect(pickerOption(WORDS.pickerAdd(word))).toBeVisible(),
+    );
+    await pickerOption(WORDS.pickerAdd(word)).click();
+    await verify(
+      `W56 ${who}: the picker closes and the cell shows ${word}`,
+      async () => {
+        await expect(picker).toHaveCount(0);
+        await expect(cell("walk-9", "status")).toHaveText(word, {
+          timeout: 30000,
+        });
+      },
+    );
+    await expectRaw(
+      `W56 ${who}: the saved head's Status options end with ${word}`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      [...OPTIONS, word],
+    );
+    await expectRaw(
+      `W56 ${who}: the row holds ${word} (raw)`,
+      async () => (await rawRow(rowAdd.id)).cells.status,
+      word,
+    );
+    // Put the cell back, then remove the extra choice through the card.
+    await cell("walk-9", "status").click();
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await pickerOption(keptStatus).click();
+    await expectRaw(
+      `W56 ${who}: the cell is back to ${keptStatus} (raw)`,
+      async () => (await rawRow(rowAdd.id)).cells.status,
+      keptStatus,
+    );
+    await openColumnMenu("Status");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await card
+      .getByRole("button", { name: WORDS.removeChoice, exact: true })
+      .nth(OPTIONS.length)
+      .click();
+    await cardButton(WORDS.done).click();
+    await expect(card).toHaveCount(0);
+    await expectRaw(
+      `W56 ${who}: removing the extra choice leaves Status options as ${OPTIONS.join(", ")}`,
+      async () =>
+        (await headColumns()).find((c) => c.key === "status")?.options,
+      OPTIONS,
+    );
+
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
@@ -1564,6 +2003,28 @@ export async function tableEditorWalk(
         ).toBeVisible();
         await expect(
           reader.locator('[data-slot="data-table-column-menu-trigger"]'),
+        ).toHaveCount(0);
+      },
+    );
+
+    await verify(
+      `W50 ${readerWho}: no column options button, no Edit column, Add column after or Delete, and no column card`,
+      async () => {
+        await expect(
+          reader.getByRole("button", { name: /^Column options/ }),
+        ).toHaveCount(0);
+        for (const name of [
+          WORDS.editColumn,
+          WORDS.addColumnAfter,
+          WORDS.deleteColumn,
+        ])
+          await expect(
+            reader.getByRole("menuitem", { name, exact: true }),
+          ).toHaveCount(0);
+        await expect(
+          reader.locator(
+            '[data-slot="table-column-card"], [data-slot="table-column-ask"]',
+          ),
         ).toHaveCount(0);
       },
     );

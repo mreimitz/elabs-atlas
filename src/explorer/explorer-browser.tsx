@@ -71,6 +71,7 @@ import {
 import { COVER_GRID_COMPACT_CLASS } from "../home/landing-parts";
 import { DROP_HIGHLIGHT } from "../managed/folder-drop";
 import { FolderDesignBanner } from "./folder-design-banner";
+import { useDesignChip } from "./design-names";
 import type { ManagedFolder } from "../managed/guards";
 import { MenuEntryItems, openMenuFromKeys } from "../managed/menu-entries";
 import { mediaActions } from "../managed/media-store";
@@ -1110,6 +1111,7 @@ function ItemRow({
   const { dragProps, dropping, dropProps } = useItemDrag(item);
   const entries = useItemEntries(item);
   const sharing = useItemSharing(item);
+  const designChip = useDesignChip(item);
   // A folder's kind says how many items it holds once that is known, as its card does.
   const kind =
     item.kind === "folder" ? EXPLORER_LABELS.folderSummary(count) : facts.kind;
@@ -1148,6 +1150,11 @@ function ItemRow({
             />
           ) : null}
           <ItemSharedMark item={item} mark={sharing.mark} />
+          {designChip ? (
+            <Badge variant="secondary" data-design-chip="">
+              {designChip}
+            </Badge>
+          ) : null}
           {/* DG-319: its first tags beside the name, on one line; the name truncates first. */}
           <TagList
             tags={itemTags(item)}

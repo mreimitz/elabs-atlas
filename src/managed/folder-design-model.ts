@@ -26,8 +26,8 @@ export const FOLDER_DESIGN_LABELS = {
     counts: (follow: number, total: number, own: number) =>
       `${follow} of ${total} assets follow it; ${own} keep their own choice.`,
     /** The read stopped early: the figures are a floor, never a total. */
-    countsPartial: (follow: number, total: number, own: number) =>
-      `At least ${follow} of ${total} assets follow it; at least ${own} keep their own choice.`,
+    countsPartial: (follow: number, own: number) =>
+      `At least ${follow} assets follow it; at least ${own} keep their own choice.`,
     trashed:
       "The design system chosen for this folder is in the Trash. New work follows the next folder up, or the workspace default. Restoring it brings the choice back.",
     clearTrashed: "Clear the choice of the design system in the Trash",
@@ -112,17 +112,19 @@ export function folderBanner(
 
 /**
  * The count sentence, only when the folder read carried counts; otherwise null. When the read
- * stopped early (`complete` false) the sentence says "At least" instead of claiming a total.
+ * stopped early (`complete` false) the sentence says "At least" and gives no total.
  */
 export function bannerCounts(
   counts: { follow: number; own: number; complete?: boolean } | null,
 ): string | null {
   if (!counts) return null;
-  const say =
-    counts.complete === false
-      ? FOLDER_DESIGN_LABELS.banner.countsPartial
-      : FOLDER_DESIGN_LABELS.banner.counts;
-  return say(counts.follow, counts.follow + counts.own, counts.own);
+  if (counts.complete === false)
+    return FOLDER_DESIGN_LABELS.banner.countsPartial(counts.follow, counts.own);
+  return FOLDER_DESIGN_LABELS.banner.counts(
+    counts.follow,
+    counts.follow + counts.own,
+    counts.own,
+  );
 }
 
 /** True when the folder's own choice names a design system that is in the Trash. */

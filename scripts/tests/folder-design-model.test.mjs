@@ -53,7 +53,7 @@ test("the count sentence appears only when the counts are known", () => {
 test("DG-611-d: an unfinished count read says at least, never a total", () => {
   assert.equal(
     model.bannerCounts({ follow: 3, own: 1, complete: false }),
-    "At least 3 of 4 assets follow it; at least 1 keep their own choice.",
+    "At least 3 assets follow it; at least 1 keep their own choice.",
   );
   assert.equal(
     model.bannerCounts({ follow: 3, own: 1, complete: true }),
@@ -69,10 +69,7 @@ test("DG-611-d: a trashed own choice is told once, without a name", () => {
   };
   assert.equal(model.ownChoiceTrashed(trashed), true);
   assert.equal(model.ownChoiceTrashed(state(A, F1, false)), false);
-  assert.equal(
-    model.folderBanner(trashed, () => null),
-    null,
-  );
+  assert.equal(model.folderBanner(trashed, () => null), null);
   assert.match(model.FOLDER_DESIGN_LABELS.banner.trashed, /in the Trash/);
 });
 

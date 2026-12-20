@@ -475,59 +475,59 @@ export function DesignHome() {
                 ))}
               </ul>
             ) : null}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-            <div className="flex min-w-0 flex-col gap-4">
-              {cards.length > 0 && view === "list" ? (
-                <div className="flex flex-col gap-6" data-systems-list="">
-                  <SystemTable
-                    heading={LIST_LABELS.official}
-                    rows={sections.official}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+              <div className="flex min-w-0 flex-col gap-4">
+                {cards.length > 0 && view === "list" ? (
+                  <div className="flex flex-col gap-6" data-systems-list="">
+                    <SystemTable
+                      heading={LIST_LABELS.official}
+                      rows={sections.official}
+                    />
+                    <SystemTable
+                      heading={LIST_LABELS.inFolders}
+                      rows={sections.inFolders}
+                      empty={LIST_LABELS.none}
+                    />
+                  </div>
+                ) : cards.length === 0 ? (
+                  <EmptyState
+                    title="No design systems yet"
+                    description="Stories, documents and diagrams use the built-in look until a design system is published."
                   />
-                  <SystemTable
-                    heading={LIST_LABELS.inFolders}
-                    rows={sections.inFolders}
-                    empty={LIST_LABELS.none}
-                  />
-                </div>
-              ) : cards.length === 0 ? (
-                <EmptyState
-                  title="No design systems yet"
-                  description="Stories, documents and diagrams use the built-in look until a design system is published."
-                />
-              ) : (
-                <ul
-                  className="grid grid-cols-1 content-start gap-4 xl:grid-cols-2"
-                  aria-label="Design systems"
-                  data-section-cards=""
-                >
-                  {cards.map((card) => (
-                    <li key={card.id} className="min-w-0">
-                      <SystemCardView card={card} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {unfiled.count > 0 ? (
-                <p
-                  className="text-caption text-muted-foreground"
-                  data-unfiled=""
-                >
-                  <a
-                    href={`#m/design/unfiled/${unfiled.page}`}
-                    className="focus-ring rounded-sm underline"
+                ) : (
+                  <ul
+                    className="grid grid-cols-1 content-start gap-4 xl:grid-cols-2"
+                    aria-label="Design systems"
+                    data-section-cards=""
                   >
-                    {unfiled.count === 1
-                      ? "1 design not in a design system"
-                      : `${unfiled.count} designs not in a design system`}
-                  </a>
-                </p>
-              ) : null}
+                    {cards.map((card) => (
+                      <li key={card.id} className="min-w-0">
+                        <SystemCardView card={card} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {unfiled.count > 0 ? (
+                  <p
+                    className="text-caption text-muted-foreground"
+                    data-unfiled=""
+                  >
+                    <a
+                      href={`#m/design/unfiled/${unfiled.page}`}
+                      className="focus-ring rounded-sm underline"
+                    >
+                      {unfiled.count === 1
+                        ? "1 design not in a design system"
+                        : `${unfiled.count} designs not in a design system`}
+                    </a>
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-4" data-overview-panels="">
+                <WaitingPanel />
+                <OwnersPanel />
+              </div>
             </div>
-            <div className="flex flex-col gap-4" data-overview-panels="">
-              <WaitingPanel />
-              <OwnersPanel />
-            </div>
-          </div>
           </>
         )}
       </div>

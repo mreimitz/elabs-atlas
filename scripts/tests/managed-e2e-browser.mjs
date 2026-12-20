@@ -116080,6 +116080,18 @@ async function folderDesignWalk(origin, { admin }) {
   });
   check(`${who}: the folder is made`, folder.status === 201, folder.status);
   const folderId = folder.body.id;
+  // DG-611-d: a subfolder with no choice of its own; it inherits the folder's system.
+  const inheriting = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: folderId,
+    name: `Inheriting ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(
+    `${who}: the inheriting subfolder is made`,
+    inheriting.status === 201,
+    inheriting.status,
+  );
   const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
   const systems = (list.body?.systems ?? []).filter(
     (system) => system.id !== "base" && system.publicationId,
@@ -116179,7 +116191,7 @@ async function folderDesignWalk(origin, { admin }) {
   );
   const counts = counted.body?.counts;
   const sentence = counts
-    ? `${counts.complete ? "" : "At least "}${counts.follow} of ${counts.follow + counts.own} assets follow it`
+    ? `${counts.complete ? `${counts.follow} of ${counts.follow + counts.own}` : `At least ${counts.follow}`} assets follow it`
     : "";
   check(
     `${who}: the banner's count sentence matches the counts read`,
@@ -116187,6 +116199,18 @@ async function folderDesignWalk(origin, { admin }) {
       (await banner.innerText()).toLowerCase().includes(sentence.toLowerCase()),
     `${sentence} | ${await banner.innerText()}`,
   );
+  // DG-611-d: in list view the inheriting subfolder's row carries the design chip.
+  await chooseLayout(admin, "List view");
+  const inheritingChip = explorerItem(admin, inheriting.body.id).locator(
+    "[data-design-chip]",
+  );
+  await inheritingChip.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the list row of a subfolder that inherits shows "<name> · from parent"`,
+    (await inheritingChip.innerText()).trim() === `${picked.label} · from parent`,
+    await inheritingChip.innerText(),
+  );
+  await chooseLayout(admin, "Grid view");
   // 3. Properties > Design: an own choice
   await admin.keyboard.press("Escape");
   await admin.goto(`${origin}/#m/document/${document.body.id}`);

@@ -3,8 +3,8 @@
  * name, Where the system lives (a folder, or the workspace: the person's own area) and what to
  * start from: Empty (from Base), an official system "with your changes" (sends `basedOn`, so it
  * follows that system's updates; needs a folder) or a copy of another readable system (the
- * draft's copy request, into the chosen folder). Import belongs to DG-609. "Use it for this folder" names the new system for the folder it lives in;
- * the server refuses a system that is not yet published, and its message is shown. Its one lime
+ * draft's copy request, into the chosen folder). Import belongs to DG-609. "Use it for this
+ * folder" names the new system for the folder it lives in; the server refuses a system that is not yet published, and its message is shown. Its one lime
  * button is "Create and edit".
  */
 import { useEffect, useMemo, useState } from "react";
@@ -68,7 +68,6 @@ export const NEW_SYSTEM_LABELS = {
   basedOn: "Based on",
   useForFolder: "Use it for this folder",
 } as const;
-
 
 export function NewSystemDialog({
   open,
@@ -173,7 +172,7 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
             onValueChange={(next) => {
               const value = next === WORKSPACE ? "" : next;
               setWhere(value);
-
+              if (!value) setUse(false);
               if (!value && from === "official") setFrom("empty");
             }}
           >

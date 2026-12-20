@@ -321,6 +321,9 @@ test("DG-611-d: Start from sends basedOn only for an official system, copy names
       model.newSystemRequest({ ...base, from: "official", folderId: "" }),
     false,
   );
-  assert.equal(model.followLine({ follow: 1 }), "1 asset in this folder will follow it");
+  assert.equal(
+    model.followLine({ follow: 1 }),
+    "1 asset in this folder will follow it",
+  );
   assert.equal(model.followLine(null), null);
 });

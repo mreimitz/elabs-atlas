@@ -22,7 +22,11 @@ function readNames(): Promise<ReadonlyMap<string, string>> {
     .then(
       (list) =>
         new Map(list.systems.map((system) => [system.id, system.label])),
-      () => new Map<string, string>(),
+      () => {
+        // A failed read is not kept: the next mount tries again.
+        cached = null;
+        return new Map<string, string>();
+      },
     );
   cached = { at: Date.now(), names };
   return names;

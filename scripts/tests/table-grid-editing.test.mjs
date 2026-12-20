@@ -1582,7 +1582,8 @@ test("review: a refused delete keeps the rows and their ticks", async () => {
 //   second undo sends no PATCH for the row made anew;
 // - (c) let a 403 fall back (`undeleteFallsBack` true for 403): a POST of new rows is sent and the
 //   row shows again;
-// - (d) let a failure that is not an answer fall back: same as (c), a POST of new rows;
+// - (d) let a failure that is not an answer fall back: a POST of new rows is sent (only the
+//   undelete throws in that test) and the row shows again as n-1;
 // - (e) in `undeleteAndRead`, rethrow `invalid-undelete` instead of reading the rows back: nothing
 //   is read by id and the row stays off the page.
 
@@ -1707,13 +1708,15 @@ test("undelete (d): a fetch that throws makes nothing; the failure is said", asy
   try {
     await act(async () => view.api().deleteRows(["r-1"]));
     await settle();
-    const before = server.calls.length;
     view.toasts.length = 0;
-    server.state.fail = new TypeError("fetch failed");
+    // Only the undelete throws: were it to fall back, the POST of new rows would go through.
+    server.state.undelete = () => {
+      throw new TypeError("fetch failed");
+    };
     await act(async () => view.api().undo());
     await settle();
-    server.state.fail = null;
-    assert.equal(server.calls.length, before);
+    assert.equal(undeletes(server.calls).length, 1);
+    assert.equal(madeRows(server.calls).length, 0);
     assert.deepEqual(
       view.rows().map((r) => r.id),
       ["r-2"],

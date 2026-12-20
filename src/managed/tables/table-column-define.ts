@@ -37,14 +37,18 @@ const NOT_DATES = new Set(["candidate", "update", "validate", "mandate"]);
 /**
  * Words naming a thing an identifier belongs to; with an identifier mark ("number", "no", "nr",
  * "id", "code", "#") the name is the identifier, text: "Order number", "Invoice no". Without one it
- * is a figure of that thing: "Order total", "Invoice amount" are numbers. "Number", "no" and "nr"
- * followed by "of" count, not identify: "Number of customers", "No. of accounts" are numbers.
+ * is a figure of that thing: "Order total", "Invoice amount" are numbers.
  */
 const IDENTIFIED =
   /\b(phone|invoice|order|account|serial|reference|zip|postal|customer)s?\b/;
-const IDENTIFIER_MARK = /\b(number|no|nr)s?\b(?!\.?\s+of\b)|\b(id|code)s?\b|#/;
-/** A word that is an identifier on its own, whatever else the name says: "ID number" is text. */
+const IDENTIFIER_MARK = /\b(number|no|nr|id|code)s?\b|#/;
+/** A word that is an identifier on its own: "ID number" is text. */
 const IDENTIFIER_WORD = /\bids?\b/;
+/**
+ * A count of something, never an identifier, whatever it counts: "Number of customers", "No. of
+ * accounts", "Nr of orders", "Number of IDs", "# of seats" are numbers.
+ */
+const COUNT_OF = /(\b(number|no|nr)\.?|#)\s*of\b/;
 /** Words naming a way to reach someone: "Contact email" is text, not a person. */
 const REACH = /\b(email|e-mail|mail|phone|address)s?\b/;
 /** Past participles that make a name ending in "on" a date: "Approved on", not "Depends on". */
@@ -72,7 +76,7 @@ const DATED = new Set([
 ]);
 /** Words naming a figure ("Price", "Hours", "Number of persons", "How many"). */
 const FIGURE =
-  /\b(days|how many|number of|no\.? of|(cost|price|amount|balance|number|count|hour|score|budget|qty|quantity|total)s?)\b/;
+  /\b(days|how many|number of|(no|nr)\.? of|(cost|price|amount|balance|number|count|hour|score|budget|qty|quantity|total)s?)\b/;
 
 /**
  * The type a new column's name suggests, as the card guesses it until the person picks a type
@@ -88,10 +92,10 @@ const FIGURE =
  *   "Approved?");
  * - a number: "#" first, a currency or percent sign, or a figure word: price, cost, amount,
  *   balance, count, hours, days, score, budget, quantity, total, number, "number of", "how many"
- *   ("Number of persons", "No. of accounts", "Person days", "How many?"), but never for an
- *   identifier ("Phone number", "Order number", "Serial number", "ID number" are text; "Order
- *   total" and "Number of customers" are numbers) and not "Opening hours"; "T-shirt size" is
- *   text;
+ *   ("Number of persons", "No. of accounts", "Nr of orders", "Number of IDs", "Person days",
+ *   "How many?"), but never for an identifier ("Phone number", "Order number", "Serial number",
+ *   "ID number" are text; "Order total" and "Number of customers" are numbers) and not "Opening
+ *   hours"; "T-shirt size" is text;
  * - a person: owner, person, who, assignee, contact, reviewer, unless it names a way to reach them
  *   ("Contact email", "Contact phone" are text);
  * - yes or no: a name ending in "?" that nothing above matched ("Paid?", "Active?");
@@ -107,7 +111,9 @@ export function guessType(name: string): CardType {
     return one === "date" || (one.endsWith("date") && !NOT_DATES.has(one));
   });
   const identifier =
-    IDENTIFIER_WORD.test(n) || (IDENTIFIED.test(n) && IDENTIFIER_MARK.test(n));
+    !COUNT_OF.test(n) &&
+    (IDENTIFIER_WORD.test(n) ||
+      (IDENTIFIED.test(n) && IDENTIFIER_MARK.test(n)));
   const figure =
     !identifier &&
     !/\bopening hours\b/.test(n) &&

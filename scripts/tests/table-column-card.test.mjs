@@ -445,6 +445,10 @@ test("the name guesses the type: dates, numbers, ticks and people by their usual
     "Number of orders": "number",
     "Number of invoices": "number",
     "No. of accounts": "number",
+    // Reviewer 17 on 5d2ee935d: a count of something is a number, whatever it counts.
+    "Nr of orders": "number",
+    "Number of IDs": "number",
+    "# of IDs": "number",
     Notes: "text",
     "": "text",
   };

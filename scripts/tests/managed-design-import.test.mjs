@@ -61,7 +61,7 @@ function imported(overrides = {}) {
       ],
       type: [],
       scale: [],
-      logos: { light: "harbour-logo", dark: null, others: [] },
+      logos: { light: { slug: "harbour-logo" }, dark: null, others: [] },
       artwork: [],
       rules: ["Keep a clear space around the logo."],
     },

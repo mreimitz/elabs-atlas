@@ -488,8 +488,17 @@ export { CHECK_PARTS };
  * file (a third larger) and the fields around it fit.
  */
 export const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
-const BASE64 =
-  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+/**
+ * Whether `file` is canonical base64: whole quads of the base64 alphabet, padded with at most
+ * two `=` at its end. Checked in one linear pass: a quantified group over a file of megabytes
+ * overflowed the regular expression engine's stack (RangeError) instead of answering.
+ */
+const NOT_BASE64 = /[^A-Za-z0-9+/]/;
+const isBase64 = (file) => {
+  if (file.length % 4) return false;
+  const pad = file.endsWith("==") ? 2 : file.endsWith("=") ? 1 : 0;
+  return !NOT_BASE64.test(file.slice(0, file.length - pad));
+};
 
 /**
  * The file of import request `input` for its `format`: the DESIGN.md text as it is, or the
@@ -515,7 +524,7 @@ export function importFile(input) {
     typeof file !== "string" ||
     !file.length ||
     input.text !== undefined ||
-    !BASE64.test(file)
+    !isBase64(file)
   )
     throw new StoreError("invalid-input");
   if (file.length > Math.ceil(MAX_IMPORT_FILE_BYTES / 3) * 4) throw tooLarge();

@@ -629,6 +629,11 @@ export interface ListOptions {
   signal?: AbortSignal;
 }
 
+/** DG-625: `getDesignArea`'s options; `include: "designs"` asks for the sections' designs. */
+export interface DesignAreaOptions extends ListOptions {
+  include?: "designs";
+}
+
 /**
  * DG-499: the filters of `GET /api/v1/admin/audit`. `from` and `to` are ISO 8601 date-times;
  * `action` is a literal prefix of the row's action; `actorId` a person's subject ID.
@@ -1591,8 +1596,11 @@ export interface ManagedClient {
   getPublicArea(options?: ListOptions): Promise<Tagged<PublicAreaBody>>;
   /** DG-299: the Catalog area (`GET /api/v1/catalog-area`), like the Public root route. */
   getCatalogArea(options?: ListOptions): Promise<Tagged<CatalogAreaBody>>;
-  /** DG-320/DG-325: `GET /api/v1/design-area`, the Design root, its sections and the viewer. */
-  getDesignArea(options?: ListOptions): Promise<Tagged<DesignAreaBody>>;
+  /**
+   * DG-320/DG-325: `GET /api/v1/design-area`, the Design root, its sections and the viewer.
+   * DG-625: `include: "designs"` also answers each section's designs with their text.
+   */
+  getDesignArea(options?: DesignAreaOptions): Promise<Tagged<DesignAreaBody>>;
   /** DG-603: `GET /api/v1/design-systems`, every design system the caller may read. */
   getDesignSystems(signal?: AbortSignal): Promise<DesignSystemList>;
   /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
@@ -3612,9 +3620,9 @@ export function createManagedClient(
         parseCatalogArea,
         signal,
       ),
-    getDesignArea: async ({ cursor, limit, signal } = {}) =>
+    getDesignArea: async ({ cursor, limit, include, signal } = {}) =>
       getTagged(
-        `${V1}/design-area${query({ cursor, limit })}`,
+        `${V1}/design-area${query({ cursor, limit, include })}`,
         parseDesignArea,
         signal,
       ),

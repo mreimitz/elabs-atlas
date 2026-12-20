@@ -127,7 +127,7 @@ test("a theme with an unknown token key is refused with a plain sentence", () =>
   const theme = { ...event, tokens: { light: { "--brand-nope": "#123456" } } };
   assert.equal(ajvTheme(theme), false);
   assert.deepEqual(messages(validateTheme(theme, { lookup })), [
-    "--brand-nope is not a base token. A theme may override only the 241 tokens of @elabs-ai/components-tokens@6.0.0, and --brand-nope is not one of them.",
+    "--brand-nope is not a base token. A theme may override only the 241 tokens of @elabs-ai/components-tokens@6.1.0, and --brand-nope is not one of them.",
   ]);
   const scheme = { ...event, tokens: { dusk: { "--primary": "#123456" } } };
   assert.deepEqual(messages(validateTheme(scheme)), [
@@ -205,7 +205,7 @@ test("a document design refuses an unknown family, a stray colour and a page zon
       }),
     ),
     [
-      "--nope is not a base token. A document design may override only the 241 tokens of @elabs-ai/components-tokens@6.0.0, and --nope is not one of them.",
+      "--nope is not a base token. A document design may override only the 241 tokens of @elabs-ai/components-tokens@6.1.0, and --nope is not one of them.",
     ],
   );
   const zones = {

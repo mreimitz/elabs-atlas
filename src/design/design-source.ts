@@ -5,7 +5,8 @@
  * may read too; the authors' `shared-drafts` listing is empty for a reader) and their published
  * text (`GET /documents/{id}/published`), mapped onto the DG-322 screens' shapes
  * (`design-data.tsx`). Artwork is the catalog's Design pieces, the default theme's artwork until
- * themes carry their own (DG-323).
+ * themes carry their own (DG-323). DG-625: the area read asks for its sections' designs too
+ * (`include=designs`), so a server that answers them spares the lists and the per-design reads.
  *
  * A stored theme (schema/theme.v1.json) writes its colours per group (`brand.accent`, `slide.ink`,
  * …) as one colour or a light and a dark one; those are the role ids the screens resolve, layered
@@ -552,13 +553,24 @@ function sectionOf(
   );
 }
 
+/**
+ * A section's designs with their published text. DG-625: from the area read's own `designs`
+ * when it answered this section in full; otherwise (an older server, or a section its budget
+ * stopped) the section's library list and one published read per design, as before.
+ */
 async function sectionDocuments(
   client: ManagedClient,
+  body: DesignAreaBody,
   folder: ManagedFolder | null,
   section: DesignSectionKey,
   signal?: AbortSignal,
 ): Promise<{ document: PublishedDocumentItem; source: string }[]> {
   if (!folder) return [];
+  const answered = body.designs?.find((entry) => entry.folderId === folder.id);
+  if (answered?.complete)
+    return answered.items.filter(
+      ({ document }) => document.kind === SECTION_KINDS[section],
+    );
   const page = await client.listLibrary({
     folderId: folder.id,
     limit: DOCUMENT_LIMIT,
@@ -692,7 +704,9 @@ export async function loadHostedDesign(
 ): Promise<HostedDesign> {
   let body: DesignAreaBody;
   try {
-    body = (await client.getDesignArea({ limit: 100, signal })).value;
+    body = (
+      await client.getDesignArea({ limit: 100, include: "designs", signal })
+    ).value;
   } catch (error) {
     if (isManagedApiError(error) && error.status === 404)
       return emptyHostedDesign(artwork);
@@ -704,9 +718,9 @@ export async function loadHostedDesign(
     documents: sectionOf(body, "documents"),
   };
   const [themeDocs, storyDocs, documentDocs] = await Promise.all([
-    sectionDocuments(client, sections.themes, "themes", signal),
-    sectionDocuments(client, sections.stories, "stories", signal),
-    sectionDocuments(client, sections.documents, "documents", signal),
+    sectionDocuments(client, body, sections.themes, "themes", signal),
+    sectionDocuments(client, body, sections.stories, "stories", signal),
+    sectionDocuments(client, body, sections.documents, "documents", signal),
   ]);
   const defaults = body.defaults;
   const entries = new Map<string, DesignEntry>();

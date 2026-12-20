@@ -280,13 +280,21 @@ export function personalAdapter({
      * the existing area or 404). A composition without the Design area's two
      * services answers its route 503.
      */
-    async designArea({ actor, position, limit }) {
+    async designArea({ actor, position, limit, include }) {
       if (
         typeof folderServices.ensureDesignArea !== "function" ||
         typeof readServices.designArea !== "function"
       )
         throw new StoreError("unavailable");
-      const read = () => readServices.designArea({ actor, position, limit });
+      // DG-625: `include` only when asked for, so the read's closed input
+      // stays as it was for every other caller (MCP `area` among them).
+      const read = () =>
+        readServices.designArea({
+          actor,
+          position,
+          limit,
+          ...(include === undefined ? {} : { include }),
+        });
       if (position !== null) return read();
       return firstPage("design", {
         ensure: () =>
@@ -439,12 +447,21 @@ const getCatalogArea = protectedRead(
  * Public. Everyone signed in reads it through the root's grant. DG-325 adds
  * `viewer` (administrator, and per listed section whether the caller may
  * change it and its named design owners) and the tenant's `defaults`; DG-547
- * adds `packages`, the current theme packages the caller may read.
+ * adds `packages`, the current theme packages the caller may read. DG-625:
+ * `include=designs` adds `designs`, each listed section's published designs
+ * the caller may read with their text, read in the same request, so the
+ * overview waits on one request instead of three stages.
  */
 const getDesignArea = protectedRead(
-  { query: { cursor: queryValue.cursor, limit: queryValue.limit } },
+  {
+    query: {
+      cursor: queryValue.cursor,
+      limit: queryValue.limit,
+      include: queryValue.oneOf("designs"),
+    },
+  },
   async ({ actor, query, reads }) => {
-    let root, viewer, defaults, packages;
+    let root, viewer, defaults, packages, designs;
     const children = await paginate({
       actor,
       reads,
@@ -457,16 +474,19 @@ const getDesignArea = protectedRead(
           viewer: who,
           defaults: chosen,
           packages: released,
+          designs: listed,
           ...page
         } = await reads.designArea({
           actor,
           position,
           limit,
+          ...(query.include === undefined ? {} : { include: query.include }),
         });
         root = current;
         viewer = who;
         defaults = chosen;
         packages = released;
+        designs = listed;
         return page;
       },
     });
@@ -478,6 +498,8 @@ const getDesignArea = protectedRead(
         ...(viewer ? { viewer } : {}),
         ...(defaults ? { defaults } : {}),
         ...(packages ? { packages } : {}),
+        // DG-625: only when asked for (`include=designs`).
+        ...(designs ? { designs } : {}),
       },
       etag: root.etag,
     };

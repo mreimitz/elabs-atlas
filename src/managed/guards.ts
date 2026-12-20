@@ -2241,6 +2241,25 @@ export interface DesignAreaBody extends PersonalAreaBody {
   defaults?: DesignDefaults;
   /** DG-547: the current version of every theme package the caller may read. */
   packages?: DesignAreaPackage[];
+  /**
+   * DG-625: with `include: "designs"`, each listed design section's current designs of its kind
+   * the caller may read, with their published text.
+   */
+  designs?: DesignAreaSection[];
+}
+/**
+ * DG-625 `DesignAreaSection`. `complete: false` when the server's budget or limit stopped the
+ * section: `items` is then only what it read, and the client lists the section itself.
+ */
+export interface DesignAreaSection {
+  folderId: string;
+  complete: boolean;
+  items: DesignAreaDesign[];
+}
+/** DG-625 `DesignAreaDesign`: the design as the library lists it, and its published root YAML. */
+export interface DesignAreaDesign {
+  document: PublishedDocumentItem;
+  source: string;
 }
 /** DG-547 `DesignAreaPackage`. */
 export interface DesignAreaPackage extends PublicationPackage {
@@ -2256,7 +2275,7 @@ export function parseDesignArea(
     value,
     where,
     ["root", "children"],
-    ["viewer", "defaults", "packages"],
+    ["viewer", "defaults", "packages", "designs"],
   );
   const body: DesignAreaBody = {
     root: parseFolder(v.root, `${where}.root`),
@@ -2306,6 +2325,29 @@ export function parseDesignArea(
             200,
             parsePackageReleaseMember,
           ),
+        };
+      },
+    );
+  if (v.designs !== undefined)
+    body.designs = array(
+      v.designs,
+      `${where}.designs`,
+      100,
+      (item, w): DesignAreaSection => {
+        const section = shape(item, w, ["folderId", "complete", "items"]);
+        return {
+          folderId: uuid(section.folderId, `${w}.folderId`, 36),
+          complete: boolean(section.complete, `${w}.complete`),
+          items: array(section.items, `${w}.items`, 100, (design, dw) => {
+            const entry = shape(design, dw, ["document", "source"]);
+            return {
+              document: parsePublishedDocumentItem(
+                entry.document,
+                `${dw}.document`,
+              ),
+              source: string(entry.source, `${dw}.source`, { max: 2_000_000 }),
+            };
+          }),
         };
       },
     );

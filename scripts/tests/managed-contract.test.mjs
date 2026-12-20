@@ -5154,9 +5154,30 @@ test("the Design area is a cursor read with its three sections named by slot (DG
   assert.equal(area["x-authorization-action"], "folder.read");
   assert.deepEqual(area.security, [{ managedSession: [] }]);
   assert.deepEqual(
-    area.parameters.map((p) => p.$ref),
+    area.parameters.slice(0, 2).map((p) => p.$ref),
     ["#/components/parameters/Cursor", "#/components/parameters/Limit"],
   );
+  // DG-625: the one opt-in, `include=designs`, and nothing else.
+  assert.deepEqual(area.parameters.slice(2), [
+    {
+      name: "include",
+      in: "query",
+      required: false,
+      description: area.parameters[2].description,
+      schema: { type: "string", enum: ["designs"], maxLength: 16 },
+    },
+  ]);
+  assert.deepEqual(schemas.DesignArea.properties.designs, {
+    type: "array",
+    maxItems: 100,
+    items: { $ref: "#/components/schemas/DesignAreaSection" },
+  });
+  assert.deepEqual(schemas.DesignAreaSection.required, [
+    "folderId",
+    "complete",
+    "items",
+  ]);
+  assert.deepEqual(schemas.DesignAreaDesign.required, ["document", "source"]);
   assert.equal(
     resultSchema("getDesignArea"),
     "#/components/schemas/DesignArea",

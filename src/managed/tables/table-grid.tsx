@@ -823,7 +823,10 @@ export function TableGrid({
   return (
     <div
       data-slot="table-grid"
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      // The footer (table-footer.tsx) already shows the row count, with the server total. Hide
+      // only the library status bar's own count (its first span); the selection count and the
+      // range stats stay. Requested from the library: an option to hide the count.
+      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden"
       onKeyDownCapture={onKeyDownCapture}
       onPasteCapture={onPasteCapture}
     >

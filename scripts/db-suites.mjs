@@ -225,6 +225,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-publish-yaml-bound.test.mjs",
   "scripts/integration/managed-catalog-area-migration.test.mjs",
   "scripts/integration/hosted-design-area.test.mjs",
+  // DG-625: its own database.
+  "scripts/integration/hosted-design-overview.test.mjs",
   "scripts/integration/hosted-design-defaults.test.mjs",
   "scripts/integration/managed-story-kinds-migration.test.mjs",
   "scripts/integration/managed-story-manifest.test.mjs",

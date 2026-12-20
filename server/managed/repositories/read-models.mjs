@@ -179,6 +179,24 @@ const DOCUMENT_ROW_BYTES = 2000000;
 // read it stands for: the readers and `prefetchDocuments` build both from the
 // same `perRow` builders, so they cannot name a read differently.
 const keyOf = (sql, values) => `${sql}\u0000${JSON.stringify(values)}`;
+/**
+ * DG-625: a prefetched revision's answer to a render read's first check of
+ * it (`perRow.renderPreflight` with nothing known yet), from its measures:
+ * the source size of the one revision measured (`raw_bytes`) and its
+ * catalog entries and image links (`catalog_nodes`, `asset_links`), counted
+ * as that check counts them. A design overview reads each design's root
+ * this way, so it reads no statement per design for it.
+ */
+function answerRenderPreflight(answer, doc, rev, measures, children) {
+  if (String(measures.revision_nodes) !== "1") return;
+  answer(perRow.renderPreflight(doc, rev, [], []), [
+    {
+      source_bytes: measures.raw_bytes,
+      new_catalog_entries: children.catalog_nodes,
+      new_assets: children.asset_links,
+    },
+  ]);
+}
 // Every column of `documents` and `revisions` (the integration test
 // managed-listing-cost compares them with the live schema). One-by-one and
 // batched reads select these, never `*`. The exceptions are
@@ -492,6 +510,13 @@ const perRow = {
     [documentId, revisionId],
   ],
   revisionActor: (id) => ["SELECT actor_id FROM revisions WHERE id=$1", [id]],
+  // DG-625: a render read's check of one revision (`preflightRenderRecord`):
+  // its source size and the catalog entries and image links it adds to what
+  // the render already holds.
+  renderPreflight: (documentId, revisionId, catalog, assets) => [
+    "SELECT octet_length(source_bytes)::bigint AS source_bytes,(SELECT count(*) FROM revision_catalog_snapshots c WHERE c.revision_id=r.id AND c.reference<>ALL($3::text[]))::bigint AS new_catalog_entries,(SELECT count(*) FROM revision_assets a WHERE a.revision_id=r.id AND a.asset_id<>ALL($4::uuid[]))::bigint AS new_assets FROM revisions r WHERE document_id=$1 AND id=$2",
+    [documentId, revisionId, catalog, assets],
+  ],
   revision: (documentId, id) => [
     laterRevisions(
       `SELECT ${REVISION_COLUMNS} FROM revisions WHERE document_id=$1 AND id=$2`,
@@ -2380,8 +2405,10 @@ export function readModelRepositories(
       answer(perRow.revisionIds(doc, rev), [{ id: rev }]);
       answer(perRow.revisionActor(rev), [{ actor_id: r.batch_actor }]);
       answer(perRow.measure(doc, [rev]), [measures]);
-      if (children.has(rev))
+      if (children.has(rev)) {
         answer(perRow.measureChildren([rev], overrideBases), [child]);
+        answerRenderPreflight(answer, doc, rev, r, child);
+      }
     }
     if (!found.size) return publications;
     // Each load charges at least its head revision's measures (as
@@ -2920,11 +2947,12 @@ export function readModelRepositories(
       // Each revision's child measures came with it (`setSql`), measured
       // as the schema's own probe (`override_bases`) says they are read.
       const children = new Map();
-      for (const { rev, r } of found) {
+      for (const { doc, rev, r } of found) {
         if (children.has(rev) || r.override_bases !== overrideBases) continue;
         const c = Object.fromEntries(SET_CHILD_KEYS.map((k) => [k, r[k]]));
         children.set(rev, { ...c, batch_content: r.batch_content });
         answer(perRow.measureChildren([rev], overrideBases), [c]);
+        answerRenderPreflight(answer, doc, rev, r, c);
       }
       if (page) {
         // A scan page (`page`): as `prefetchDocuments`, every row of the
@@ -4407,15 +4435,16 @@ export function readModelRepositories(
           maxNewAssets: 500,
         }))
           if (!Number.isSafeInteger(v[k]) || v[k] < 0 || v[k] > max) bad();
+        // DG-625: a revision a scan page prefetched answers its first check
+        // (nothing known yet) from the page's measures, without a statement.
         const r = (
-          await tx.query(
-            "SELECT octet_length(source_bytes)::bigint AS source_bytes,(SELECT count(*) FROM revision_catalog_snapshots c WHERE c.revision_id=r.id AND c.reference<>ALL($3::text[]))::bigint AS new_catalog_entries,(SELECT count(*) FROM revision_assets a WHERE a.revision_id=r.id AND a.asset_id<>ALL($4::uuid[]))::bigint AS new_assets FROM revisions r WHERE document_id=$1 AND id=$2",
-            [
+          await ask(
+            perRow.renderPreflight(
               v.documentId,
               v.revisionId,
               v.knownCatalogReferences,
               v.knownAssetIds,
-            ],
+            ),
           )
         ).rows[0];
         if (!r) throw new StoreError("not-found");

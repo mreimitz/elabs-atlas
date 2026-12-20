@@ -519,6 +519,18 @@ function projectionFailure(e) {
 const MAX_AREA_PACKAGES = 100;
 /** DG-603: the most document IDs one set read (`documents.prefetchRecords`) takes. */
 const DESIGN_SET_IDS = 1000;
+/**
+ * DG-625: the kind of design each Design section lists for the overview
+ * (`include: "designs"`), as the page filters them (src/design/design-source.ts
+ * `SECTION_KINDS`); any other folder of the area lists none.
+ */
+const SECTION_DESIGN_KIND = Object.freeze({
+  "design-themes": "theme",
+  "design-stories": "story-template",
+  "design-documents": "document-design",
+});
+/** DG-625: the most designs one section answers there, as the page asks. */
+const SECTION_DESIGN_LIMIT = 100;
 /** DG-547: package version `publicationId`'s designs among `rows`, the theme first. */
 const releaseMembers = (rows, publicationId) =>
   rows
@@ -2089,11 +2101,21 @@ export function createManagedReadServices(config) {
      * provisioned it (`folderServices.ensureDesignArea`).
      */
     designArea(input) {
+      // DG-625: `include: "designs"` also answers each listed section's
+      // published designs with their text, in this one read (`areaDesigns`).
+      const include = input?.include;
       return curatedArea(
         input,
         "design-root",
         (folders, v) => folders.designRootId(v),
-        designViewer,
+        include === undefined
+          ? designViewer
+          : async (context) => ({
+              ...(await designViewer(context)),
+              designs: await areaDesigns(context, include),
+            }),
+        undefined,
+        ["include"],
       );
     },
     /**
@@ -3845,6 +3867,93 @@ export function createManagedReadServices(config) {
     }))();
   }
   /**
+   * DG-625: the overview's designs, read in the area read's own transaction
+   * and budget: for each listed section with a design kind
+   * (`SECTION_DESIGN_KIND`), the current publications of its documents of
+   * that kind the caller may read, in the library's order (title, then id),
+   * each as the library lists it (`document`, a `PublishedDocumentItem`)
+   * with the text its published read answers (`source`, the publication's
+   * root YAML). Each candidate is decided on its own by `publication.read`
+   * on render facts, exactly as `GET /api/v1/documents/{documentId}/published`
+   * decides, so nothing refused there is answered here. A section the
+   * budget or the limit stops answers `complete: false` and only what it
+   * read; the page then reads that section the way it does without this.
+   */
+  async function areaDesigns({ tx, actor, now, ledger, children }, include) {
+    if (include !== "designs") factFailure("invalid-input");
+    const limit = Math.min(
+      SECTION_DESIGN_LIMIT,
+      settings.readBudget.candidates,
+    );
+    const sections = [];
+    for (const { id: folderId, facts: folder } of children) {
+      const kind = SECTION_DESIGN_KIND[folder.folders?.[folderId]?.slot];
+      if (kind === undefined) continue;
+      let page;
+      try {
+        page = await policyScan(tx, {
+          ledger,
+          limit,
+          position: null,
+          fetch: (reads, after, n) =>
+            reads.publications.listCandidates({
+              tenantId: settings.tenantId,
+              folderId,
+              currentOnly: true,
+              order: "title",
+              after,
+              limit: n,
+              prefetch: { budget: prefetchBudget(ledger.remaining) },
+            }),
+          load: (c) => {
+            const resource = { kind: "publication", id: c.id };
+            return factsFor(
+              tx,
+              actor,
+              now,
+              "publication.read",
+              resource,
+              { render: true },
+              ledger.remaining,
+            ).then((facts) => ({ facts, resource }));
+          },
+          decide: (facts, resource) =>
+            policyDecision(facts, actor, now, "publication.read", resource),
+          toItem: (c, facts) => {
+            const document = project.projectPublishedDocumentItem(
+              publishedItem(facts.publications[c.id], facts),
+            );
+            return document.kind === kind
+              ? {
+                  document,
+                  source: rootFor(facts, {
+                    type: "publication",
+                    publicationId: c.id,
+                  }).yaml,
+                }
+              : undefined;
+          },
+        });
+      } catch (e) {
+        // The budget ran out before this section's first candidate.
+        if (
+          e?.code === "read-budget-exceeded" ||
+          (e instanceof ManagedReadError && e.code === "capacity-exceeded")
+        ) {
+          sections.push({ folderId, complete: false, items: [] });
+          continue;
+        }
+        throw e;
+      }
+      sections.push({
+        folderId,
+        complete: page.exhausted === true,
+        items: page.items,
+      });
+    }
+    return sections;
+  }
+  /**
    * DG-603: the design systems `actor` may read (`design-systems.mjs`), every decision charged
    * to one scan ledger: packages by `publication.read` on their current publication, content
    * by `followerReader`.
@@ -4142,10 +4251,17 @@ export function createManagedReadServices(config) {
     "catalog-root": [],
     "design-root": Object.keys(DESIGN_AREA_CHILDREN),
   };
-  function curatedArea(input, slot, rootIdOf, extend, withinRead) {
+  function curatedArea(
+    input,
+    slot,
+    rootIdOf,
+    extend,
+    withinRead,
+    optionalKeys = [],
+  ) {
     return execute(
       input,
-      ["actor", "position", "limit"],
+      ["actor", "position", "limit", ...optionalKeys],
       async (tx, actor, now) => {
         const { position, limit } = input;
         pageArguments(position, limit);

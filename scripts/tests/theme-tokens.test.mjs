@@ -68,7 +68,7 @@ test("the table records the base theme version and the contract package", () => 
     ),
   );
   assert.equal(committed.contract, `${pkg.name}@${pkg.version}`);
-  assert.equal(committed.contract, "@elabs-ai/components-tokens@6.0.0");
+  assert.equal(committed.contract, "@elabs-ai/components-tokens@6.1.0");
 });
 
 test("a CSS change the table does not carry is caught", () => {

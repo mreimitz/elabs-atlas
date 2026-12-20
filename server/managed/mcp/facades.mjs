@@ -113,6 +113,9 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // DG-615 (milestone 3): table verb erase-my-answers naming a row that is
   // not the person's own answer in a table they may open.
   "not-own-answer",
+  // Table verb write, op undelete: a named row live, deleted more than 90
+  // days ago, or never in the table (rows names each with its reason).
+  "not-deleted",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

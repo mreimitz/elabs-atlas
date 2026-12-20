@@ -1566,7 +1566,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-594 table restore: one write site (`restore`, also its dry run),
     // gating through enter(tx, actor) as its first call, which runs
     // c.authenticate(tx, given, { deferred: true }) before the table read.
-    "table-history.mjs": 1,
+    // The undelete of rows by id adds `undelete` (also its dry run), gating
+    // the same way through enter(tx, actor) as its first call.
+    "table-history.mjs": 2,
     // DG-228 D3 setReviewStories (gates directly with c.authenticate(tx)).
     "template-review-services.mjs": 1,
     // DG-328 theme artwork upload (gates directly with c.authenticate(tx)).

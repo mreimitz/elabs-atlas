@@ -275,6 +275,16 @@ export function ownChangeMessage(count: number, what: "cell" | "row"): string {
     : `${count} ${what}s were changed by you elsewhere since and stay as they are.`;
 }
 
+/**
+ * Said when the undo of a row delete could not bring the same rows back and added them anew: their
+ * comments, history and the links other tables held to them stayed with the deleted rows.
+ */
+export function rowsRecreatedMessage(count: number): string {
+  return count === 1
+    ? "The row came back as a new row: its comments, history and links from other tables did not come back."
+    : `${count} rows came back as new rows: their comments, history and links from other tables did not come back.`;
+}
+
 /** Said when a change reached a row the person may not change. */
 export function forbiddenMessage(count: number): string {
   return count === 1

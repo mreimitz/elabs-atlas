@@ -115,7 +115,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.38.0: DG-585 (table define: add, change, remove and hide columns and views; a removed column's key is never used again; read answers a view's group and hidden).
 // 5.39.0: DG-615 milestone 3 (table verbs my-answers and erase-my-answers: your own form answers, erased for good with dryRun counts, not-own-answer, erasure-off while switched off).
 // 5.999.0 (placeholder, renumbered at landing): DG-585 (table define: addColumn takes after, the column the new one goes right after).
-export const MCP_CONTRACT_VERSION = "5.999.0";
+// 5.993.0 (placeholder, renumbered at landing; API contract 1.993.0): table write op undelete (deleted rows back by id with the same ids, cells and positions, all or none, not-deleted with a reason per refused id).
+export const MCP_CONTRACT_VERSION = "5.993.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

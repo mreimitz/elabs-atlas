@@ -102,8 +102,11 @@ overwrite someone else's change without saying so.
 - Undo your own change, as the browser's Undo does: find it in `history` (your name, newest
   first), then `restore` with `seq` set to the change before it, for either scope: `scope: "cell"`
   (`rowId`, `key`) or `scope: "row"` (`rowId`), `dryRun` first. If someone changed the cell since, say so and leave it: it is
-  theirs now. A row you just added is undone by `write` `delete` with its `expectedVersion`; a row
-  you deleted comes back with `deleted`, then `restore` `scope: "row"`.
+  theirs now. A row you just added is undone by `write` `delete` with its `expectedVersion`; rows
+  you deleted come back with `write` op `undelete` (`{rowId}` each, `dryRun` first): the same ids,
+  cells and places, so their comments, history and the links to them return. All or none:
+  `not-deleted` lists each row that cannot come back with its reason (`live`, `expired`,
+  `unknown`) and saves nothing; leave those out and send the rest again.
 - A Reader sees the history but may not restore, not even with `dryRun` (`forbidden`). Under
   `own: true` a person restores only the rows they added and never the whole table.
 - Older than 90 days, or a row that did not exist then: `conflict`. A future moment or a change

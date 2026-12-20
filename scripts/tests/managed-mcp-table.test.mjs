@@ -162,6 +162,23 @@ function tableWorld({
         ...(input.dryRun ? { dryRun: true } : {}),
       };
     },
+    // The undelete of rows by id, deciding as the delete: a reader is
+    // refused (forbidden).
+    undelete: async (input) => {
+      calls.push(["undelete", input]);
+      if (input.actor?.id !== author.id) throw new StoreError("forbidden");
+      if (historyOverrides.undelete) return historyOverrides.undelete(input);
+      return {
+        documentId: input.documentId,
+        changeSeq: input.dryRun ? null : 9,
+        rows: input.ids.map((rowId, i) => ({
+          rowId,
+          version: 1,
+          position: `a${i}`,
+        })),
+        ...(input.dryRun ? { dryRun: true } : {}),
+      };
+    },
   };
   const pagination = {
     begin: ({ limit }) => ({ position: null, limit: limit ?? 20 }),
@@ -1375,4 +1392,141 @@ test("erase-my-answers answers the service's not-own-answer unchanged: someone e
     JSON.stringify(answer.value),
   );
   assert.equal(w.rowCalls("eraseMyAnswers").length, 1);
+});
+
+// The undelete of rows by id over MCP: table verb write, op undelete.
+// Revert notes: without "undelete" in WRITE_OPS every call below is
+// invalid-request on the op enum; without its branch in the write verb the
+// rows reach tableRows.remove (the delete) and the first test fails on the
+// undelete call count; without tableWriteToolError not-deleted answers
+// internal-error and the second test fails on its code; without the
+// errorExtra case its rows and hint are missing.
+test("write op undelete passes the ids to the history service and answers the same ids", async () => {
+  const w = tableWorld();
+  const other = ID(801);
+  const answer = await w.call("table", {
+    verb: "write",
+    table: TABLE,
+    operations: [
+      { op: "undelete", rowId: ROW },
+      { op: "undelete", rowId: other },
+    ],
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.op, "undelete");
+  assert.equal(answer.value.changeSeq, 9);
+  assert.deepEqual(
+    answer.value.rows.map((row) => row.rowId),
+    [ROW, other],
+  );
+  const [input] = w.rowCalls("undelete");
+  assert.equal(w.rowCalls("undelete").length, 1);
+  assert.equal(input.documentId, TABLE);
+  assert.deepEqual(input.ids, [ROW, other]);
+  assert.equal(input.dryRun, undefined);
+  for (const name of ["add", "change", "remove"])
+    assert.deepEqual(w.rowCalls(name), [], name);
+  // A dry run passes dryRun and answers no change number.
+  const dry = tableWorld();
+  const checked = await dry.call("table", {
+    verb: "write",
+    table: TABLE,
+    operations: [{ op: "undelete", rowId: ROW }],
+    dryRun: true,
+  });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  assert.equal(checked.value.dryRun, true);
+  assert.equal(checked.value.changeSeq, undefined);
+  assert.equal(dry.rowCalls("undelete")[0].dryRun, true);
+});
+
+test("write op undelete takes rowId only and a reader is forbidden", async () => {
+  const w = tableWorld();
+  for (const operation of [
+    { op: "undelete" },
+    { op: "undelete", rowId: ROW, expectedVersion: 1 },
+    { op: "undelete", rowId: ROW, cells: { name: "Bea" } },
+    { op: "undelete", rowId: ROW, position: 1 },
+  ]) {
+    const answer = await w.call("table", {
+      verb: "write",
+      table: TABLE,
+      operations: [operation],
+    });
+    assert.equal(
+      answer.value.code,
+      "invalid-request",
+      JSON.stringify(operation),
+    );
+  }
+  assert.deepEqual(w.rowCalls("undelete"), []);
+  const refused = await w.call(
+    "table",
+    {
+      verb: "write",
+      table: TABLE,
+      operations: [{ op: "undelete", rowId: ROW }],
+      dryRun: true,
+    },
+    w.reader,
+  );
+  assert.equal(refused.ok, false);
+  assert.equal(refused.value.code, "forbidden");
+});
+
+test("write op undelete refusals: not-deleted with each row's reason, the restore limits, not-own-row", async () => {
+  const cases = [
+    [
+      new TableRowsError("not-deleted", {
+        rows: [
+          { rowId: ROW, reason: "live" },
+          { rowId: ID(801), reason: "expired" },
+        ],
+      }),
+      "not-deleted",
+    ],
+    [
+      new TableRowsError("capacity-exceeded", {
+        limit: "bytesPerRestore",
+        max: 100,
+      }),
+      "limit-reached",
+    ],
+    [new TableRowsError("not-own-row", { rows: 1 }), "forbidden"],
+  ];
+  for (const [error, code] of cases) {
+    const w = tableWorld({
+      history: {
+        undelete: () => {
+          throw error;
+        },
+      },
+    });
+    const answer = await w.call("table", {
+      verb: "write",
+      table: TABLE,
+      operations: [{ op: "undelete", rowId: ROW }],
+    });
+    assert.equal(answer.ok, false);
+    assert.equal(
+      answer.value.code,
+      code,
+      `${error.code}: ${answer.value.code}`,
+    );
+    if (code === "not-deleted") {
+      assert.deepEqual(answer.value.rows, [
+        { rowId: ROW, reason: "live" },
+        { rowId: ID(801), reason: "expired" },
+      ]);
+      assert.match(answer.value.hint, /Leave them out/);
+    }
+    if (code === "limit-reached") {
+      assert.equal(answer.value.limit, "bytesPerRestore");
+      assert.equal(answer.value.max, 100);
+      assert.match(answer.value.hint, /undelete fewer rows/);
+    }
+    // Nothing reached the delete or add services.
+    for (const name of ["add", "change", "remove"])
+      assert.deepEqual(w.rowCalls(name), [], name);
+  }
 });

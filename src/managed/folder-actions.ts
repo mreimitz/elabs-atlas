@@ -238,6 +238,7 @@ export const documentRequests = {
       id: document.id,
       title: document.title,
       folderId: document.folderId,
+      kind: document.kind,
     },
   }),
 } as const;

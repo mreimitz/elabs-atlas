@@ -1,5 +1,5 @@
 // DG-611: the folder design system model: banner words, the Properties choice, move toast and
-// the Design home sections. Pure logic, run as it is.
+// the Design home sections, and a design system's trash counts and Undo. Pure logic, run as it is.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ const home = await load("src/design/design-system-model.ts");
 const fixtures = await load("src/design/design-system-fixtures.ts");
 const pin = await load("src/story-player/compare/template-pin.ts");
 const moved = await load("src/managed/move-design-toast.ts");
+const trashed = await load("src/managed/trash-design-toast.ts");
 
 const A = "11111111-1111-4111-8111-111111111111";
 const F1 = "22222222-2222-4222-8222-222222222222";
@@ -381,4 +382,102 @@ test("a folder's own system with no first version yet shows a waiting banner", (
     model.folderBanner(state(A, F1, false), () => null).waiting,
     false,
   );
+});
+
+test("a design system's trash dialog counts who follows it and who chose it first", () => {
+  const counts = model.trashDesignCounts({
+    usage: { total: 12, chosen: 3 },
+    health: [],
+  });
+  assert.deepEqual(counts, { follow: 9, chosen: 3, partial: false });
+  assert.equal(
+    model.trashDesignSentence(counts),
+    "9 assets follow it; 3 chose it. Until it is restored, they draw with the next folder up or the workspace default. Design home lists the ones that chose it.",
+  );
+  const one = model.trashDesignCounts({ usage: { total: 1 }, health: [] });
+  assert.deepEqual(one, { follow: 1, chosen: 0, partial: false });
+  assert.equal(
+    model.trashDesignSentence(one),
+    "1 asset follows it; 0 chose it. Until it is restored, they draw with the next folder up or the workspace default.",
+  );
+  const partial = model.trashDesignCounts({
+    usage: { total: 5, chosen: 2 },
+    health: [
+      { id: "usage-partial", status: "warning", text: "", action: null },
+    ],
+  });
+  assert.match(
+    model.trashDesignSentence(partial),
+    /^At least 3 assets follow it; at least 2 chose it\. /,
+  );
+  assert.equal(
+    model.trashDesignCounts({ usage: { total: 0, chosen: 0 }, health: [] }),
+    null,
+  );
+  assert.equal(model.trashDesignSentence(null), "");
+});
+
+test("a design system's trash counts read once; a failed read gives none", async () => {
+  const read = await trashed.readTrashDesignCounts(
+    () => ({
+      getDesignSystem: async (id) => {
+        assert.equal(id, A);
+        return { usage: { total: 4, chosen: 1 }, health: [] };
+      },
+    }),
+    A,
+  );
+  assert.deepEqual(read, { follow: 3, chosen: 1, partial: false });
+  const failed = await trashed.readTrashDesignCounts(
+    () => ({
+      getDesignSystem: async () => {
+        throw new Error("gone");
+      },
+    }),
+    A,
+  );
+  assert.equal(failed, null);
+});
+
+test("a design system's trash toast Undo restores it with the tombstone's ETag", async () => {
+  const calls = [];
+  const shown = [];
+  const errors = [];
+  const refreshed = [];
+  const client = (fail) => () => ({
+    getDeleted: async (id) => {
+      calls.push(["getDeleted", id]);
+      return { etag: '"t1"' };
+    },
+    restoreDeleted: async (id, etag) => {
+      calls.push(["restoreDeleted", id, etag]);
+      if (fail) throw new Error("Not allowed");
+      return { id, folderId: F1, title: "Acme" };
+    },
+  });
+  const action = (fail) =>
+    trashed.trashUndoAction({
+      client: client(fail),
+      documentId: A,
+      restored: (folderId) => refreshed.push(folderId),
+      show: (message) => shown.push(message),
+      showError: (message, description) => errors.push([message, description]),
+      errorMessage: (error) => `server said: ${error.message}`,
+    });
+  const ok = action(false);
+  assert.equal(ok.label, "Undo");
+  ok.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, [
+    ["getDeleted", A],
+    ["restoreDeleted", A, '"t1"'],
+  ]);
+  assert.deepEqual(refreshed, [F1]);
+  assert.deepEqual(shown, ["“Acme” restored"]);
+  action(true).onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(errors, [
+    [trashed.TRASH_UNDO_LABELS.failed, "server said: Not allowed"],
+  ]);
+  assert.equal(refreshed.length, 1);
 });

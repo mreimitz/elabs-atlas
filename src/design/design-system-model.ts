@@ -582,7 +582,8 @@ export function systemSections(
 
 // ── New design system: Start from ──────────────────────────────────────────────────────────
 
-export type StartFrom = "empty" | "official" | "copy";
+/** DG-609: "import" starts from a file (DESIGN.md, PowerPoint or PDF); it has its own request. */
+export type StartFrom = "empty" | "official" | "copy" | "import";
 
 /** The official systems a new one may be based on: published, in the Design area, not Base. */
 export function basableSystems(

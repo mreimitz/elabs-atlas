@@ -7375,6 +7375,147 @@ export function parseDesignDraft(
   };
 }
 
+/** DG-609 `DesignCheck`: one "check this" mark of an imported design system. */
+export interface DesignCheck {
+  part: string;
+  key: string;
+  from: string;
+}
+
+/** DG-609 `DesignImportReport`: what an import brought in and what it left out. */
+export interface DesignImportReport {
+  brought: {
+    colours: number;
+    type: number;
+    scale: number;
+    logos: number;
+    artwork: number;
+    rules: number;
+    description: boolean;
+  };
+  notImported: { part: string; key: string; reason: string }[];
+  notImportedOmitted: number;
+  problems: { line: number | null; message: string }[];
+  checks: number;
+}
+
+/** DG-609 `DesignSystemImport`: the started system and the import's report. */
+export interface DesignSystemImport {
+  system: DesignDraft;
+  report: DesignImportReport;
+}
+
+/** DG-609 `DesignChecksConfirmation`: the confirm's revision and the marks left open. */
+export interface DesignChecksConfirmation {
+  documentId: string;
+  revisionId: string;
+  confirmed: DesignCheck[];
+  open: DesignCheck[];
+}
+
+function parseDesignCheck(value: unknown, where: string): DesignCheck {
+  const v = shape(value, where, ["part", "key", "from"]);
+  return {
+    part: string(v.part, `${where}.part`, { min: 1, max: 16 }),
+    key: string(v.key, `${where}.key`, { min: 1, max: 200 }),
+    from: string(v.from, `${where}.from`, { min: 1, max: 200 }),
+  };
+}
+
+export function parseDesignSystemImport(
+  value: unknown,
+  where = "DesignSystemImport",
+): DesignSystemImport {
+  const v = shape(value, where, ["system", "report"]);
+  const r = shape(v.report, `${where}.report`, [
+    "brought",
+    "notImported",
+    "notImportedOmitted",
+    "problems",
+    "checks",
+  ]);
+  const b = shape(r.brought, `${where}.report.brought`, [
+    "colours",
+    "type",
+    "scale",
+    "logos",
+    "artwork",
+    "rules",
+    "description",
+  ]);
+  const n = (key: string) =>
+    integer(b[key], `${where}.report.brought.${key}`, 0, 1_000_000);
+  return {
+    system: parseDesignDraft(v.system, `${where}.system`),
+    report: {
+      brought: {
+        colours: n("colours"),
+        type: n("type"),
+        scale: n("scale"),
+        logos: n("logos"),
+        artwork: n("artwork"),
+        rules: n("rules"),
+        description: boolean(
+          b.description,
+          `${where}.report.brought.description`,
+        ),
+      },
+      notImported: array(
+        r.notImported,
+        `${where}.report.notImported`,
+        1000,
+        (item, at) => {
+          const i = shape(item, at, ["part", "key", "reason"]);
+          return {
+            part: string(i.part, `${at}.part`, { max: 16 }),
+            key: string(i.key, `${at}.key`, { max: 4096 }),
+            reason: string(i.reason, `${at}.reason`, { max: 4096 }),
+          };
+        },
+      ),
+      notImportedOmitted: integer(
+        r.notImportedOmitted,
+        `${where}.report.notImportedOmitted`,
+        0,
+        1_000_000,
+      ),
+      problems: array(
+        r.problems,
+        `${where}.report.problems`,
+        100,
+        (item, at) => {
+          const i = shape(item, at, ["line", "message"]);
+          return {
+            line: nullable(i.line, `${at}.line`, (line, w) =>
+              integer(line, w, 0, 100_000_000),
+            ),
+            message: string(i.message, `${at}.message`, { max: 4096 }),
+          };
+        },
+      ),
+      checks: integer(r.checks, `${where}.report.checks`, 0, 500),
+    },
+  };
+}
+
+export function parseDesignChecksConfirmation(
+  value: unknown,
+  where = "DesignChecksConfirmation",
+): DesignChecksConfirmation {
+  const v = shape(value, where, [
+    "documentId",
+    "revisionId",
+    "confirmed",
+    "open",
+  ]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    revisionId: uuid(v.revisionId, `${where}.revisionId`, 36),
+    confirmed: array(v.confirmed, `${where}.confirmed`, 500, parseDesignCheck),
+    open: array(v.open, `${where}.open`, 500, parseDesignCheck),
+  };
+}
+
 /** DG-547 `DesignPackageBumpMember`: one design a theme package draft changes, adds or removes. */
 export interface DesignPackageBumpMember {
   documentId: string;

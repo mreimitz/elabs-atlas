@@ -3,16 +3,18 @@
  * name, Where the system lives (a folder, or the workspace: the person's own area) and what to
  * start from: Empty (from Base), an official system "with your changes" (sends `basedOn`, so it
  * follows that system's updates; needs a folder) or a copy of another readable system (the
- * draft's copy request, into the chosen folder). Import belongs to DG-609. "Use it for this
+ * draft's copy request, into the chosen folder) or (DG-609) a file: a DESIGN.md, a PowerPoint or a
+ * PDF, whose report shows once in the toast that follows. "Use it for this
  * folder" names the new system for the folder it lives in; the server refuses a system that is not yet published, and its message is shown. Its one lime
  * button is "Create and edit".
  *
  * DG-608 (C2): a system's own page opens the same dialog with `copyFrom`, so Start from begins at
  * a copy of that system; it is the one "New design system" action wherever it is offered.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Checkbox,
+  Input,
   Label,
   Select,
   SelectContent,
@@ -23,6 +25,7 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import { ManagedApiError } from "../managed/client";
+import type { DesignImportReport } from "../managed/guards";
 import { useKnownFolders, managedClient } from "../managed/store";
 import { useExplorer } from "../explorer/explorer-store";
 import { folderPath } from "../managed/folder-design-model";
@@ -37,6 +40,14 @@ import {
   newSystemRequest,
   type StartFrom,
 } from "./design-system-model";
+import {
+  IMPORT_ACCEPT,
+  IMPORT_FILE_WORDS,
+  importFileProblem,
+  importFormatOf,
+  importReportWords,
+  importRequest,
+} from "./design-import-model";
 import { StartChoice } from "./design-start-fields";
 import {
   NewDesignBody,
@@ -70,6 +81,10 @@ export const NEW_SYSTEM_LABELS = {
   officialHint: "Follows the official system's updates. Needs a folder.",
   copy: "Copy of another design system",
   copyHint: "A separate system you can change freely.",
+  import: "Import a file",
+  importHint:
+    "A DESIGN.md, a PowerPoint or a PDF, up to 5 MB. Values from a PowerPoint or PDF are marked for you to check.",
+  importFile: "File",
   copyOf: "Copy of",
   basedOn: "Based on",
   useForFolder: "Use it for this folder",
@@ -115,6 +130,11 @@ function NewSystemBody({
   const [counts, setCounts] = useState<FolderDesignSystem["counts"] | null>(
     null,
   );
+  // DG-609: the chosen file, why it cannot be sent, and the report of the import it made.
+  const [file, setFile] = useState<File | null>(null);
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
+  const report = useRef<DesignImportReport | null>(null);
+  const fileId = useId();
   // One list read for the Start from choices; no per-system reads.
   useEffect(() => {
     const controller = new AbortController();
@@ -166,17 +186,48 @@ function NewSystemBody({
       slot="new-system"
       labels={NEW_SYSTEM_LABELS}
       noun="design system"
-      create={(design) =>
-        managedClient().createDesignDraft(
-          newSystemRequest({
-            from,
-            design,
-            folderId: where,
-            basedOn: basedId,
-            copyOf: copyId,
-          }),
-        )
-      }
+      blocked={from === "import" && (file === null || fileProblem !== null)}
+      started={() => {
+        const read = report.current;
+        report.current = null;
+        return read && from === "import"
+          ? importReportWords(read)
+          : { title: NEW_SYSTEM_LABELS.started };
+      }}
+      create={async (design) => {
+        if (from !== "import")
+          return managedClient().createDesignDraft(
+            newSystemRequest({
+              from,
+              design,
+              folderId: where,
+              basedOn: basedId,
+              copyOf: copyId,
+            }),
+          );
+        const format = file ? importFormatOf(file.name) : null;
+        if (!file || !format)
+          throw new ManagedApiError(
+            422,
+            "validation-failed",
+            IMPORT_FILE_WORDS.unknown,
+          );
+        let bytes: Uint8Array;
+        try {
+          bytes = new Uint8Array(await file.arrayBuffer());
+        } catch {
+          throw new ManagedApiError(
+            422,
+            "validation-failed",
+            IMPORT_FILE_WORDS.unreadable,
+          );
+        }
+        const made = await managedClient().importDesignSystem(
+          importRequest({ format, bytes, design, folderId: where }),
+        );
+        report.current = made.report;
+        return made.system;
+      }}
       onCreated={async (draft) => {
         if (!where || !use) return;
         try {
@@ -225,11 +276,6 @@ function NewSystemBody({
             value={from}
             onValue={chooseFrom}
             options={[
-              {
-                value: "empty",
-                label: NEW_SYSTEM_LABELS.empty,
-                hint: NEW_SYSTEM_LABELS.emptyHint,
-              },
               ...(where && official.length > 0
                 ? [
                     {
@@ -242,6 +288,11 @@ function NewSystemBody({
                     },
                   ]
                 : []),
+              {
+                value: "import" as const,
+                label: NEW_SYSTEM_LABELS.import,
+                hint: NEW_SYSTEM_LABELS.importHint,
+              },
               ...(copyable.length > 0
                 ? [
                     {
@@ -251,6 +302,11 @@ function NewSystemBody({
                     },
                   ]
                 : []),
+              {
+                value: "empty" as const,
+                label: NEW_SYSTEM_LABELS.empty,
+                hint: NEW_SYSTEM_LABELS.emptyHint,
+              },
             ]}
           />
           {from === "official" && official.length > 1 ? (
@@ -261,6 +317,34 @@ function NewSystemBody({
               items={official}
               onValue={setBasedOn}
             />
+          ) : null}
+          {from === "import" ? (
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor={fileId}>{NEW_SYSTEM_LABELS.importFile}</Label>
+              <Input
+                id={fileId}
+                type="file"
+                accept={IMPORT_ACCEPT}
+                data-slot="new-system-import-file"
+                aria-invalid={fileProblem ? true : undefined}
+                aria-describedby={fileProblem ? `${fileId}-problem` : undefined}
+                onChange={(event) => {
+                  const chosen = event.target.files?.[0] ?? null;
+                  setFile(chosen);
+                  setFileProblem(chosen ? importFileProblem(chosen) : null);
+                }}
+              />
+              {fileProblem ? (
+                <p
+                  id={`${fileId}-problem`}
+                  role="alert"
+                  className="text-meta text-destructive-text"
+                  data-slot="new-system-import-problem"
+                >
+                  {fileProblem}
+                </p>
+              ) : null}
+            </div>
           ) : null}
           {from === "copy" ? (
             <SystemSelect

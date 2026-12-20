@@ -5,7 +5,7 @@
  * available on this server", and a 404 means the source is no longer readable.
  */
 import { toast } from "@elabs-ai/components-ui";
-import { navigate, parseRoute } from "../routes/use-hash";
+import { navigate } from "../routes/use-hash";
 import { openDoc } from "../shell/mode-store";
 import { managedPath } from "../state/managed-path";
 import { isManagedApiError, managedErrorMessage } from "./client";
@@ -18,6 +18,7 @@ import { managedClient, managedNavActions } from "./store";
 import { designNameAfter } from "./move-design-toast";
 import { forgetRecent } from "./recent-store";
 import { COPY_UNDO_LABELS, copyUndoAction } from "./trash-design-toast";
+import { undoNavigatesTo } from "./copy-undo-route";
 
 export const COPY_LABELS = {
   /** Inside the person's own Personal area (DG-315). */
@@ -177,12 +178,11 @@ export async function makeCopy(
             managedNavActions.refreshFolder(folderId);
           }
           // Only a person still on the copy's page is taken back: one who has moved on stays.
-          const route = parseRoute(
-            typeof window === "undefined" ? "" : window.location.hash,
-          );
           if (
-            route.kind !== "doc" ||
-            route.path !== managedPath(copy.documentId)
+            !undoNavigatesTo(
+              typeof window === "undefined" ? "" : window.location.hash,
+              copy.documentId,
+            )
           )
             return;
           if (typeof document.id === "string")

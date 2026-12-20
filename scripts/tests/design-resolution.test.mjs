@@ -23,6 +23,7 @@ import {
   recordStoryTemplate,
   resolveTemplate,
 } from "../../server/managed/story-templates.mjs";
+import { newPackageTexts } from "../../server/managed/design-start.mjs";
 import { SHIPPED_BASE } from "../../src/spec/theme-resolution.mjs";
 import { decidedFirst } from "./helpers/design-worlds.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
@@ -1488,4 +1489,108 @@ test("DG-611: a folder design system resolves through the nearest folder once it
     folderId: w.folderId,
     packageId: w.pack.documentId,
   });
+});
+
+test("DG-611: a folder design system based on an official one follows the official system's later versions", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  // The official design system's theme, `corporate`, at its first version.
+  const official = w.publish("theme", themeAt("1.0.0", "#123456"));
+  // "Start from" it in a folder: the new system's theme is the draft the service starts
+  // (`newPackageTexts` with `extendsTheme`, content-services `officialTheme`), unchanged.
+  const { members } = newPackageTexts({
+    name: "house-pack",
+    label: "House",
+    extendsTheme: "corporate",
+  });
+  const houseText = members.find((m) => m.kind === "theme").text;
+  assert.equal(YAML.parse(houseText).extends, "corporate");
+  const house = w.publish("theme", houseText);
+  // Its owner publishes it in place: the approval records the official theme it extends.
+  const recorded = await recordApprovalDesigns(w.tx, {
+    kind: "theme",
+    publicationId: house.publicationId,
+    documentId: house.documentId,
+    number: house.number,
+    text: houseText,
+    readable: everyone,
+    tenantId: TENANT,
+  });
+  assert.equal(recorded.theme?.name, "corporate");
+  assert.equal(recorded.theme?.version, "1.0.0");
+  assert.equal(recorded.theme?.themePublicationId, official.publicationId);
+  const revisionId = randomUUID();
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId,
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: YAML.stringify({
+      package: "house-pack",
+      version: "1.0.0",
+      theme: "house-pack",
+      "theme-version": "1.0.0",
+    }),
+    members: [
+      {
+        kind: "theme",
+        name: "house-pack",
+        version: "1.0.0",
+        memberPublicationId: house.publicationId,
+        memberDocumentId: house.documentId,
+      },
+    ],
+  };
+  const folderId = randomUUID();
+  const diagram = w.publish("diagram", "nodes: []\n");
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  w.tx.folderDesignSystems = {
+    forDocuments: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => id === diagram.documentId)
+          .map((id) => [
+            id,
+            { folderId, packageId: pack.documentId, depth: 0 },
+          ]),
+      ),
+  };
+  const resolve = async () => {
+    clearDesignResolutionCache();
+    return (
+      await resolvePublications(w.tx, {
+        publicationIds: [diagram.publicationId],
+        readable: everyone,
+        tenantId: TENANT,
+      })
+    ).get(diagram.publicationId);
+  };
+  const drawn = (r) =>
+    r.chain.map((l) => [l.layer, l.name, l.version, l.heldBack]);
+  const first = await resolve();
+  assert.equal(first.source.step, "folder");
+  assert.deepEqual(drawn(first), [
+    ["theme", "house-pack", "1.0.0", null],
+    ["parent", "corporate", "1.0.0", null],
+    ["base", "base", SHIPPED_BASE.version, null],
+  ]);
+  assert.equal(first.effective.light.roles["brand.accent"], "#123456");
+  // The official system publishes a minor and then a new major. The folder system, unchanged
+  // and not published again, follows the minor at once; the major waits for its next approval.
+  w.publish("theme", themeAt("1.1.0", "#654321"), {
+    documentId: official.documentId,
+  });
+  w.publish("theme", themeAt("2.0.0", "#0A0A0A"), {
+    documentId: official.documentId,
+  });
+  const later = await resolve();
+  assert.equal(later.source.step, "folder");
+  assert.deepEqual(drawn(later), [
+    ["theme", "house-pack", "1.0.0", null],
+    ["parent", "corporate", "1.1.0", "2.0.0"],
+    ["base", "base", SHIPPED_BASE.version, null],
+  ]);
+  assert.equal(later.effective.light.roles["brand.accent"], "#654321");
 });

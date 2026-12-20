@@ -1,5 +1,9 @@
 # Design system as an asset kind in folders; the nearest design system Update Log
 
+## 2026-12-20 (retirement test pieces)
+
+* **Progress (based-on follows the official system)**: a unit test in `scripts/tests/design-resolution.test.mjs` ("a folder design system based on an official one follows the official system's later versions") starts a folder design system from an official one with the service's own draft text (`newPackageTexts` with `extendsTheme`), publishes it in place so its approval records the official theme it extends, and resolves a diagram that follows the folder. The official system then publishes a minor and a new major: the folder system, unchanged and not published again, draws the minor at once (its parent layer moves from 1.0.0 to 1.1.0, the accent with it) and holds the major back (`heldBack` 2.0.0) until its next approval. This closes the milestone 1 gap "no test shows a later official version reaching a based-on folder system". Fails without the fix, by reading: without 97a30466b the new theme extends base, so the first assertion on `extends` fails and no parent layer is drawn; without the nearest-folder step (6a427a18e) the diagram resolves at the workspace default. Not run (no runs this round).
+
 ## 2026-12-20 (bench run, known gaps)
 
 * **Progress**: the picker browser file ran whole at the stack's tip: 114 checks passed, 2 failed. "Arrival, 390: Properties keeps its size when the read comes" failed because the story design line's loading shape at phone width drew one row fewer than the real line, in every story state (201.6 px against 221.6, pinned 221.6 against 241.6); the check went red only when the window stayed below its height cap. Cause is in this item's loading shape (the cards above hide the design's name), not on main. Fixed: under the cards, a story's shape adds one phone-only row. The fix has not run yet; it waits for the next batch's picker run.

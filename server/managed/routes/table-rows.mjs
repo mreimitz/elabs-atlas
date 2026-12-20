@@ -438,9 +438,12 @@ const version = (value) => {
   if (!Number.isSafeInteger(value) || value < 1) throw invalid();
   return value;
 };
+// A row or table id, lowercased as the other id routes do, so a check that
+// compares two ids (a row moved after itself, a row named twice) needs no
+// case folding of its own.
 const rowId = (value) => {
   if (typeof value !== "string" || !UUID.test(value)) throw invalid();
-  return value;
+  return value.toLowerCase();
 };
 
 /** `[{key, op, value?}]`, at most 20; the row store checks ops and values. */
@@ -570,7 +573,7 @@ export const BODIES = Object.freeze({
       if (row.cells !== undefined) out.cells = cellsOf(row.cells);
       if (row.after !== undefined) {
         out.after = row.after === null ? null : rowId(row.after);
-        if (out.after?.toLowerCase() === id.toLowerCase()) throw invalid();
+        if (out.after === id) throw invalid();
       }
       return out;
     });

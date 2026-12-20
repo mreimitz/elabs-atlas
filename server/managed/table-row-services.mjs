@@ -1673,7 +1673,9 @@ export function createTableRowServices(config) {
      * in the table's own order; its position is worked out here, under the
      * store's lock (`movePositions`), and written with its cells in one
      * `setRows`, under the rights, version check and change entry of a cell
-     * change.
+     * change. A move onto the row's own spot (its anchor is already its
+     * predecessor) with no cells is checked as a write and not written: no
+     * new version, no change entry, the row's current version answered.
      */
     async change(input) {
       return write(input, {}, async (tx, w) => {
@@ -1702,11 +1704,15 @@ export function createTableRowServices(config) {
               row.after === undefined
                 ? undefined
                 : positions.get(String(row.rowId).toLowerCase());
+            const cells = row.cells ?? {};
+            // null: the row is already in place; with no cells it stays.
+            const stay = position === null && Object.keys(cells).length === 0;
             return {
               id: row.rowId,
               version: row.version,
-              cells: row.cells ?? {},
-              ...(position === undefined ? {} : { position }),
+              cells,
+              ...(stay ? { stay: true } : {}),
+              ...(position == null ? {} : { position }),
             };
           }),
           via: w.via,

@@ -705,6 +705,36 @@ views:
       assert.equal(both.after.days, 4);
       assert.ok(both.after["@position"] != null, JSON.stringify(both));
 
+      // Onto its own spot nothing is written: the second is already right
+      // after the third, the third already first. Each answers its current
+      // version, no change entry is added, and a stale version is still the
+      // 409. Revert note: fails without the in-place check in movePositions
+      // and the stay rows of setRows (server/managed/table-rows.mjs): the
+      // version would rise and a change entry be written.
+      const entries = async () =>
+        Number(
+          (
+            await w.db.query(
+              "SELECT count(*) AS n FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id WHERE s.document_id=$1",
+              [moving],
+            )
+          ).rows[0].n,
+        );
+      const entriesBefore = await entries();
+      const v2here = await versionOf(two);
+      const stays = await move(owner, two, v2here, three);
+      assert.equal(stays.status, 200, stays.body);
+      assert.deepEqual(stays.json.rows, [{ id: two, version: v2here }]);
+      const v3here = await versionOf(three);
+      const staysFirst = await move(owner, three, v3here, null);
+      assert.equal(staysFirst.status, 200, staysFirst.body);
+      assert.deepEqual(staysFirst.json.rows, [{ id: three, version: v3here }]);
+      assert.equal(await versionOf(two), v2here);
+      assert.equal(await versionOf(three), v3here);
+      assert.equal(await entries(), entriesBefore);
+      assert.deepEqual(await order(), ["M-3", "M-2", "M-1"]);
+      refused(await move(owner, two, v2here + 1, three), 409, "cell-changed");
+
       // A stale version is the cell change's 409; nothing moves.
       const stale = (await versionOf(two)) + 1;
       refused(await move(owner, two, stale, null), 409, "cell-changed");

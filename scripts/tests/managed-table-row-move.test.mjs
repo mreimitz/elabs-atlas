@@ -69,10 +69,34 @@ test("the change body refuses a row with neither cells nor after, after itself, 
     assert.throws(() => BODIES.change(body), refusedBody, JSON.stringify(body));
 });
 
+// Revert note: fails without the lowercasing in the route's rowId
+// (server/managed/routes/table-rows.mjs): the ids come back as sent, and one
+// row named in two spellings passes the one-row-once check.
+test("ids in a change body come back lowercased; one row in two spellings is refused", () => {
+  const E = "00000000-0000-4000-8000-0000000000ab";
+  const F = "00000000-0000-4000-8000-0000000000cd";
+  assert.deepEqual(
+    BODIES.change({
+      rows: [{ rowId: E.toUpperCase(), version: 2, after: F.toUpperCase() }],
+    }),
+    { dryRun: false, rows: [{ rowId: E, version: 2, after: F }] },
+  );
+  for (const body of [
+    { rows: [{ rowId: E.toUpperCase(), version: 2, after: E }] },
+    {
+      rows: [
+        { rowId: E, version: 2, after: null },
+        { rowId: E.toUpperCase(), version: 2, after: F },
+      ],
+    },
+  ])
+    assert.throws(() => BODIES.change(body), refusedBody, JSON.stringify(body));
+});
+
 /**
  * A fake connection over `rows` [{ id, position, private? }]: the store
- * lock, the anchors' read and the next-position read, as movePositions
- * sends them. `sent` keeps each statement's text.
+ * lock, the moved row's predecessor, the anchors' read and the next-position
+ * read, as movePositions sends them. `sent` keeps each statement's text.
  */
 function fakeStore(rows) {
   const sent = [];
@@ -86,6 +110,12 @@ function fakeStore(rows) {
     query: async (text, values) => {
       sent.push(text);
       if (/FOR NO KEY UPDATE/.test(text)) return { rows: [{ id: values[0] }] };
+      if (/AS before/.test(text)) {
+        const all = ordered();
+        const at = all.findIndex((r) => r.id === values[1]);
+        if (at < 0 || all[at].private) return { rows: [] };
+        return { rows: [{ before: at === 0 ? null : all[at - 1].id }] };
+      }
       if (/NOT private_answer/.test(text))
         return {
           rows: rows
@@ -184,4 +214,42 @@ test("an anchor that is the row itself, missing, or a private form answer is inv
       },
     );
   assert.deepEqual(reasons, ["after", "after", "after"]);
+});
+
+// Revert note: fails without the in-place check in movePositions
+// (server/managed/table-rows.mjs): a row already right after its anchor, or
+// already first, would get a new position and so a new version.
+test("a move onto the row's own spot maps to null; a private answer in between makes it a real move", async () => {
+  const rows = [
+    { id: A, position: "1" },
+    { id: B, position: "2" },
+    { id: C, position: "3" },
+  ];
+  const after = await movePositions(fakeStore(rows), {
+    storeId: STORE,
+    moves: [{ id: B, after: A }],
+  });
+  assert.deepEqual([...after], [[B, null]]);
+  const first = await movePositions(fakeStore(rows), {
+    storeId: STORE,
+    moves: [{ id: A, after: null }],
+  });
+  assert.deepEqual([...first], [[A, null]]);
+  // A row that stays does not hold back the next move of the call.
+  const both = await movePositions(fakeStore(rows), {
+    storeId: STORE,
+    moves: [
+      { id: B, after: A },
+      { id: C, after: null },
+    ],
+  });
+  assert.equal(both.get(B), null);
+  assert.equal(both.get(C), "0");
+  // Every row counts as the predecessor, a private form answer too: the row
+  // goes before the answer, as any move after A does.
+  const answered = await movePositions(
+    fakeStore([...rows, { id: D, position: "1.5", private: true }]),
+    { storeId: STORE, moves: [{ id: B, after: A }] },
+  );
+  assert.equal(answered.get(B), "1.25");
 });

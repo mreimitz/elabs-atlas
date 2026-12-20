@@ -138,7 +138,12 @@ function DesignSlides({
   const picture = (layout: SlideLayout) => {
     const drawn = model && drawnLayout(model, layout.id);
     return model && drawn && variables ? (
-      <PreviewSlide model={model} layout={drawn} variables={variables} />
+      <PreviewSlide
+        model={model}
+        layout={drawn}
+        variables={variables}
+        omitEmpty
+      />
     ) : (
       <LayoutSketch layout={layout} />
     );

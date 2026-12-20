@@ -2789,10 +2789,13 @@ export function PreviewSlide({
   model,
   layout,
   variables,
+  omitEmpty,
 }: {
   model: StoryDesignModel;
   layout: StoryLayout;
   variables: Record<string, string>;
+  /** A layout's picture (the Slides page, DG-606): an empty slot draws nothing, as on a card. */
+  omitEmpty?: boolean;
 }) {
   const [ref, size] = useSize<HTMLDivElement>();
   return (
@@ -2803,6 +2806,7 @@ export function PreviewSlide({
         scale={size.width > 0 ? size.width / CANVAS.width : 0.15}
         interactive={false}
         variables={variables}
+        omitEmpty={omitEmpty}
       />
     </div>
   );

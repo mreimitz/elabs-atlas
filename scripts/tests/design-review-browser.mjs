@@ -190,6 +190,10 @@ const ROLES = {
 };
 
 const SYSTEM_ID = "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a";
+// DG-605: the design system fixtures address their pictures at /api/v1/theme-artwork (format
+// svg); this plain picture stands in for them, as in design-area-browser.mjs.
+const ARTWORK_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#6b7280"/></svg>';
 const SYSTEM_PUBLICATION = "7a2e3d45-6c8f-4ba1-9d23-4e5f60718293";
 const PAGE_OF = {
   themes: "colours",
@@ -1406,13 +1410,11 @@ async function serve(page, options) {
       );
     }
     if (method === "GET" && path === "/api/v1/theme-artwork")
-      // DG-619: the design system fixtures address their pictures here (DG-605), and the server
-      // answers this read; a plain picture stands in, as in the design-area script.
       return route.fulfill({
         status: 200,
         contentType: "image/svg+xml",
         headers: { "cache-control": "no-store" },
-        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#6b7280"/></svg>',
+        body: ARTWORK_SVG,
       });
     state.unexpected.push(`${method} ${path}`);
     return json(route, 404, refusal("not-found", "Not found."));

@@ -114852,7 +114852,9 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
 
 /**
  * themeEditorWalk (DG-327): the theme editor on a theme draft's page in Personal. As the
- * administrator (a design owner of every section), on Design › Themes: New theme opens its
+ * administrator (a design owner of every section), on Design › Themes: a system's Colours page
+ * offers New design system, whose own dialog opens (DG-608, DG-611); on the Themes list of the
+ * designs in no system, New theme opens its
  * dialog, which shows the id derived from the name and starts the draft; the page that opens is
  * the new draft's, in Personal, its text the new theme's four lines. Every row reads inherited
  * (Accent "Inherited from Base") and none "Overridden". One colour set in the Form autosaves into
@@ -114923,13 +114925,41 @@ async function themeEditorWalk(
     // DG-604: the package's theme opens from the Colours page's Edit, not a card.
     await admin.locator("[data-colours-edit]").waitFor({ timeout: 30000 });
     await openPageMore(admin);
-    // DG-608 (C2): one "New design system" opens the New theme dialog.
-    const newTheme = admin.getByRole("menuitem", {
+    // DG-608 (C2), DG-611: a system's Colours page offers one "New design system", which opens
+    // that dialog (a whole system), not New theme.
+    const newSystem = admin.getByRole("menuitem", {
       name: "New design system",
       exact: true,
     });
     await verify(`${who}: Design › Themes offers New design system`, () =>
-      expect(newTheme).toBeVisible({ timeout: 15000 }),
+      expect(newSystem).toBeVisible({ timeout: 15000 }),
+    );
+    await newSystem.click();
+    const systemDialog = admin.getByRole("dialog", {
+      name: "New design system",
+      exact: true,
+    });
+    await verify(
+      `${who}: New design system opens its own dialog, not New theme`,
+      async () => {
+        await expect(systemDialog).toBeVisible({ timeout: 15000 });
+        await expect(
+          admin.getByRole("dialog", { name: "New theme", exact: true }),
+        ).toHaveCount(0);
+      },
+    );
+    await admin.keyboard.press("Escape");
+    await expect(systemDialog).toHaveCount(0, { timeout: 15000 });
+    // A theme on its own starts on the Themes list of the designs in no system (Not in a design
+    // system › Colours): the theme is not made yet, so no package holds it.
+    await designSection(admin, origin, "themes", themeId, "unfiled");
+    const newTheme = admin.getByRole("button", {
+      name: "New theme",
+      exact: true,
+    });
+    await verify(
+      `${who}: the Themes list of designs in no system offers New theme`,
+      () => expect(newTheme).toBeVisible({ timeout: 15000 }),
     );
     await newTheme.click();
     const dialog = admin.getByRole("dialog", {
@@ -115241,7 +115271,8 @@ async function themeEditorWalk(
 /**
  * designStartsWalk (DG-548, S1, S2 and S4): starting a design empty, or as a copy under a name of
  * its own, in the browser. As the administrator (a design owner of every section), on Design ›
- * Themes: New theme, "A theme package", opens the new package's draft with a theme, a story design
+ * Themes (the Themes list of the designs in no system): New theme, "A theme package", opens the
+ * new package's draft with a theme, a story design
  * and a document design, drafts only their author reads; Add design puts a fourth one into it
  * (DG-551); Preview draws all four before anybody proposes them (DG-552); Submit sends it into
  * Design › Themes as a
@@ -115438,26 +115469,30 @@ async function designStartsWalk(
     await admin.emulateMedia({ colorScheme: "light" });
     await preferTheme(admin, "system");
 
-    // S1. An empty theme package.
-    await designSection(admin, origin, "themes", "corporate", "package");
-    await openPageMore(admin);
-    // DG-608 (C2): the Colours page's one create action.
-    await admin
-      .getByRole("menuitem", { name: "New design system", exact: true })
-      .click();
+    // S1. An empty theme package. DG-608 (C2), DG-611: a system's Colours page offers New design
+    // system (its own dialog; the separate copy below starts there); New theme, with its "A theme
+    // package" choice, is on the Themes list of the designs in no system.
+    await designSection(admin, origin, "themes", empty.name, "unfiled");
+    await admin.getByRole("button", { name: "New theme", exact: true }).click();
     const newTheme = dialogNamed("New theme");
     await expect(newTheme).toBeVisible({ timeout: 15000 });
     await verify(
-      `${who}: New design system offers a theme on its own, chosen, a theme package and a copy of this system`,
+      `${who}: New theme offers a theme on its own, chosen, and a theme package`,
       async () => {
         const choices = newTheme.getByRole("radio");
-        await expect(choices).toHaveCount(3);
+        await expect(choices).toHaveCount(2);
         await expect(
           newTheme.getByRole("radio", {
             name: "A theme on its own",
             exact: true,
           }),
         ).toBeChecked();
+        await expect(
+          newTheme.getByRole("radio", {
+            name: "A theme package",
+            exact: true,
+          }),
+        ).toBeVisible();
       },
     );
     await newTheme
@@ -117981,13 +118016,13 @@ async function designAreaWalk(
     `${origin}/${await designAddress(admin, origin, "themes", "corporate", "package")}`,
   );
   await ready(admin);
-  // DG-326: creating a draft has landed, so the administrator sees New draft here.
-  await openPageMore(admin);
+  // DG-326: creating a draft has landed, so the administrator sees New draft here. DG-608 (C1,
+  // C2): on the Colours page, Edit is how a theme's draft starts; its More menu holds New design
+  // system alone (the same as the theme step of the design review walk).
   check(
     "designAreaWalk: the administrator sees New draft",
-    (await admin.getByRole("menuitem", { name: CREATE }).count()) > 0,
+    (await admin.locator("[data-colours-edit]").count()) > 0,
   );
-  await admin.keyboard.press("Escape");
   // DG-547 (DG-603): a theme package is a design system. Its overview header names it with its
   // version, and its colours, slides and documents pages list its designs, each exactly its
   // members of that kind (they were a group on the Themes list).

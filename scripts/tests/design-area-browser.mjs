@@ -3584,40 +3584,29 @@ try {
     },
   );
 
-  // POLISH 3: the skeleton has the loaded overview's shape, so nothing jumps when it arrives.
+  // POLISH 3, as DG-603 ships it: Design home draws no card skeleton while it reads (its cards
+  // and panels left with the old overview); it shows one loading state in the content column,
+  // never the cards of an older read, and the cards replace it when the read lands.
   await check(
-    "loading: the skeleton's cards and panels sit where the loaded ones do",
+    "loading: Design home shows its loading state, then the cards replace it",
     async () => {
       const held = await open({ scenario: "hold", wait: false });
       const main = held.page.locator(AREA_CONTENT);
       await held.page.locator("[data-design-hosted]").waitFor();
-      // DG-619: the column is found before it is measured, so the shapes come from it.
       await main.waitFor({ state: "attached" });
       assert.equal(await main.count(), 1, "the area's content column");
-      const shape = () =>
-        main.evaluate((node) => {
-          const grids = [...node.querySelectorAll(".grid")];
-          const cards = grids[0] ? [...grids[0].children] : [];
-          const first = cards[0]?.getBoundingClientRect();
-          const next = grids[0]?.nextElementSibling?.getBoundingClientRect();
-          return { card: first?.height, panel: next?.top };
-        });
-      await held.page.waitForFunction(
-        (area) => document.querySelector(`${area} .grid`),
-        AREA_CONTENT,
+      const loading = main.locator("[data-home-loading]");
+      await loading.waitFor();
+      assert.equal(await loading.count(), 1, "one loading state");
+      assert.equal(
+        await main.locator("[data-design-system]").count(),
+        0,
+        "no system card while the systems are read",
       );
-      const before = await shape();
       held.api.state.release();
       await ready(held.page);
-      const after = await shape();
-      assert.ok(
-        Math.abs(before.card - after.card) <= 2,
-        `card height ${before.card} then ${after.card}`,
-      );
-      assert.ok(
-        Math.abs(before.panel - after.panel) <= 2,
-        `panel top ${before.panel} then ${after.panel}`,
-      );
+      await main.locator("[data-design-system]").first().waitFor();
+      assert.equal(await loading.count(), 0, "the loading state is gone");
       await held.close();
     },
   );

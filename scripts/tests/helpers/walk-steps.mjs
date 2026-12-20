@@ -1,4 +1,4 @@
-import { loadavg } from "node:os";
+import { availableParallelism, loadavg } from "node:os";
 
 /**
  * DG-246: which steps of the hosted browser walk (`managed-e2e-browser.mjs`) a run takes. A
@@ -48,9 +48,20 @@ export const MAX_SHARDS = 8;
  * DG-597: the one-minute load a sharded walk keeps under. Each slice is a whole walk (a dev
  * server, a database, a browser), about three of load on this machine, so no more slices start
  * than fit below it; at least one always runs.
+ *
+ * The ceiling is the machine's core count, the load at which every session holds its runs
+ * (`ATLAS_WALK_LOAD_CEILING` overrides it). It was a fixed 12, the load below which a session may
+ * start a big run; but the walk holds the test lock before it counts, so the load it reads is
+ * other sessions' idle work, not tests, and 12 left no room for a third slice above a load of 3
+ * (2026-12-18: 1 of 3 at 6.7; 2026-12-20: 2 of 3 at 3 to 6). With 16 cores, 3 slices fit below 7.
  */
-export const WALK_LOAD_CEILING =
-  Number(process.env.ATLAS_WALK_LOAD_CEILING) || 12;
+export function walkLoadCeiling({
+  env = process.env,
+  cores = availableParallelism(),
+} = {}) {
+  return Number(env.ATLAS_WALK_LOAD_CEILING) || cores;
+}
+export const WALK_LOAD_CEILING = walkLoadCeiling();
 export function shardsForLoad(
   requested,
   load = loadavg()[0],
@@ -66,6 +77,10 @@ export const SHARD_WAIT_MS = 20 * 60_000;
  * DG-597 (supervisor decision 2026-12-20, r1): a sharded walk waits up to `waitMs` for a load at
  * which every requested slice fits below the ceiling, then starts with as many as fit then. It
  * returns the count and how the wait went, for the run's report.
+ *
+ * When the requested slices could not fit even at load 0 (a small machine: 4 cores leave room
+ * for one slice), no wait can make room, so it starts at once with what fits now and says why
+ * in one line, instead of waiting the whole `waitMs` first (reviewer nit, 2026-12-20).
  */
 export async function waitForShardRoom(
   requested,
@@ -80,12 +95,19 @@ export async function waitForShardRoom(
   } = {},
 ) {
   const started = now();
+  const most = shardsForLoad(requested, 0, ceiling);
+  const neverFits = most < requested;
   let said = -Infinity;
   for (;;) {
     const at = load();
     const fit = shardsForLoad(requested, at, ceiling);
     const waited = now() - started;
-    if (fit >= requested || waited >= waitMs)
+    if (neverFits)
+      log(
+        `${requested} slices never fit below the ceiling ${ceiling} (at most ${most} at load 0, ` +
+          `each slice about 3): starting at once with the ${fit} that fit at load ${at.toFixed(1)}.`,
+      );
+    if (neverFits || fit >= requested || waited >= waitMs)
       return {
         requested,
         started: fit,

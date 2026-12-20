@@ -260,6 +260,11 @@ export interface ManagedDocument {
   publishedAs?: string | null;
   /** The document, story or whiteboard a chart belongs to (DG-574); absent in the library. */
   parentDocumentId?: string;
+  /**
+   * DG-TBD: on the single read of a design draft copied as a new design and never published, the
+   * publication it was copied from. Absent everywhere else.
+   */
+  copiedFromPublicationId?: string;
   deletedAt: null;
   version: string;
   /**
@@ -818,6 +823,8 @@ export const PLANNED_OPTIONAL = {
     "publishedAs",
     // DG-574: the document, story or whiteboard an owned chart belongs to.
     "parentDocumentId",
+    // DG-TBD: the publication a copied design draft came from.
+    "copiedFromPublicationId",
     "createdAt",
     "updatedAt",
     "owner",
@@ -1284,6 +1291,12 @@ export function parseDocument(
     document.parentDocumentId = uuid(
       v.parentDocumentId,
       `${where}.parentDocumentId`,
+    );
+  if ("copiedFromPublicationId" in v)
+    document.copiedFromPublicationId = uuid(
+      v.copiedFromPublicationId,
+      `${where}.copiedFromPublicationId`,
+      36,
     );
   if ("canEdit" in v) {
     if (v.canEdit !== false) fail(`${where}.canEdit`);
@@ -7375,23 +7388,33 @@ export interface DesignDraft extends Omit<ManagedCopy, "lineage"> {
   currentVersion: string | null;
   /** DG-547: of a draft of a design in a theme package, the package draft it is proposed with. */
   packageDraftId: string | null;
+  /**
+   * DG-TBD: of a copied design's or package's draft, the publication it was copied from (the first
+   * one when that was itself a copy). Absent for every other draft.
+   */
+  copiedFromPublicationId?: string;
 }
 
 export function parseDesignDraft(
   value: unknown,
   where = "DesignDraft",
 ): DesignDraft {
-  const v = shape(value, where, [
-    "id",
-    "documentId",
-    "authorId",
-    "lineage",
-    "kind",
-    "basePublicationId",
-    "sourceVersion",
-    "currentVersion",
-    "packageDraftId",
-  ]);
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "documentId",
+      "authorId",
+      "lineage",
+      "kind",
+      "basePublicationId",
+      "sourceVersion",
+      "currentVersion",
+      "packageDraftId",
+    ],
+    ["copiedFromPublicationId"],
+  );
   return {
     id: uuid(v.id, `${where}.id`),
     documentId: uuid(v.documentId, `${where}.documentId`),
@@ -7413,6 +7436,15 @@ export function parseDesignDraft(
       `${where}.packageDraftId`,
       (value, at) => uuid(value, at, 36),
     ),
+    ...("copiedFromPublicationId" in v
+      ? {
+          copiedFromPublicationId: uuid(
+            v.copiedFromPublicationId,
+            `${where}.copiedFromPublicationId`,
+            36,
+          ),
+        }
+      : {}),
   };
 }
 

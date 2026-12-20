@@ -114503,7 +114503,9 @@ async function designPackageWalk(origin, { admin }) {
  * Colours page opens it; the search finds a role, a changed colour carries "was #…" and is all
  * "Only changed" lists, the picker shows contrast and offers the system's own colours first, the
  * bar has Propose as its one accent, and the samples panel draws the saved head (or says there
- * are no samples and offers the chooser). Light and dark at 1440; a phone only reads.
+ * are no samples and offers the chooser). Light and dark at 1440; a phone only reads. DG-TBD: a
+ * copy of the corporate package names its source, and its theme draft marks a changed colour
+ * "was #…" against that source, with "Only changed" offered, as a next version's does.
  */
 async function designSystemEditorWalk(origin, { admin, adminName }) {
   const who = `${adminName}: design system editor (DG-608)`;
@@ -114515,6 +114517,9 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
   const holdsColour = (text) => text.toUpperCase().includes(colour);
   const kept = await keepTheme(admin);
   let edited = null;
+  // DG-TBD: the walk's copy of the corporate package: its theme draft, then its package draft
+  // last. The finally deletes these and the copy's other member drafts.
+  const copied = [];
   try {
     await starterPackages(admin, who);
     await designSection(admin, origin, "themes", "corporate", "package");
@@ -114712,6 +114717,69 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
       expect(row("brand.accent").locator("[data-role-was]")).toHaveCount(0),
     );
 
+    // DG-TBD: a copy of the package as a new one names its source; its theme draft marks a
+    // changed colour against that source and offers "Only changed".
+    const copyName = `walk-copy-${randomUUID().slice(0, 6)}`;
+    const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
+    const corporate = (area.body?.packages ?? []).find(
+      (entry) => entry.name === "corporate",
+    );
+    const copy = await api(admin, "POST", "/api/v1/design-drafts", {
+      packageId: corporate?.documentId,
+      asNew: { name: copyName, label: "Walk copy" },
+    });
+    const copyId = copy.body?.id ?? copy.body?.documentId;
+    if (copyId) copied.push(copyId);
+    const corporatePublication = corporate?.documentId
+      ? (await api(admin, "GET", `/api/v1/documents/${corporate.documentId}`))
+          .body?.publicationId
+      : undefined;
+    check(
+      `${who}: a copy of corporate as a new package names corporate's publication as its source`,
+      copy.status === 201 &&
+        Boolean(corporatePublication) &&
+        copy.body?.copiedFromPublicationId === corporatePublication,
+      JSON.stringify({ status: copy.status, body: copy.body }),
+    );
+    await admin.goto(`${origin}/#m/doc/${copyId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const copyTheme = await openPackageMember(admin, `theme:${copyName}`);
+    copied.unshift(copyTheme.draftId);
+    await designDraftForm(admin, "theme");
+    await editor.getByRole("tab", { name: "Colours", exact: true }).click();
+    const copyOpen = row("brand.accent").locator(":scope > button");
+    if ((await copyOpen.getAttribute("aria-expanded")) !== "true")
+      await copyOpen.click();
+    await row("brand.accent")
+      .locator('[data-hex-input^="brand.accent:"]')
+      .first()
+      .click();
+    await admin.keyboard.press("ControlOrMeta+A");
+    await admin.keyboard.type(colour, { delay: 20 });
+    await admin.keyboard.press("Tab");
+    check(
+      `${who}: the colour set in the copy's theme draft autosaves`,
+      (await savedWhen(admin, copyTheme.draftId, holdsColour)) !== null,
+      copyTheme.draftId,
+    );
+    await verify(
+      `${who}: the copy's changed Accent row reads "was #…" against the source`,
+      () =>
+        expect(row("brand.accent").locator("[data-role-was]")).toHaveText(
+          /^was (#[0-9A-F]{6}|oklch\([0-9. ]+\))( in (light|dark))?$/,
+        ),
+    );
+    await verify(
+      `${who}: the copy's theme draft offers "Only changed" with the Accent counted`,
+      () => expect(onlyChanged).toContainText(/Only changed \([1-9][0-9]*\)/),
+    );
+    // Back to the step's own draft for the screenshots and the phone check.
+    await admin.goto(`${origin}/#m/doc/${draftId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await designDraftReady(admin, "theme");
+
     // C3: light and dark at 1440.
     await admin.setViewportSize(VIEWPORT);
     for (const scheme of ["light", "dark"]) {
@@ -114740,6 +114808,24 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
   } finally {
     await admin.setViewportSize(VIEWPORT);
     await restoreTheme(admin, kept);
+    // DG-TBD: every member draft of the copy (theme, story and document designs), then its
+    // package draft, so the walk leaves nothing behind.
+    if (copied.length) {
+      const packageDraft = copied.at(-1);
+      const asked = await draftPackage(admin, packageDraft).catch(() => null);
+      const memberDrafts = (asked?.body?.bump?.members ?? [])
+        .map((member) => member.draftId)
+        .filter(Boolean);
+      const removed = await deleteDocuments(admin, [
+        ...new Set([...memberDrafts, ...copied.slice(0, -1)]),
+        packageDraft,
+      ]);
+      check(
+        `${who}: the walk's copied drafts are deleted`,
+        removed.every((status) => status === 204 || status === 404),
+        removed.join(", "),
+      );
+    }
     // Only what this step started: an open draft from before stays.
     if (edited?.status === 201) {
       const removed = await deleteDocuments(admin, [

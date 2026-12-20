@@ -336,6 +336,12 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "restored",
   },
+  // DG-TBD: a copied design draft's recorded source (migration 169).
+  design_copy_sources: {
+    backup: "excluded",
+    reason:
+      "a copied design draft's recorded source (DG-TBD), which only marks what the copy changed; a restored draft shows no was marks, and its text and history are carried as any draft's",
+  },
   design_package_draft_members: {
     backup: "carried",
     restore: "restored",

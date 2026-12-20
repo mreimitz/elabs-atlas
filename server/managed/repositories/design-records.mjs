@@ -820,6 +820,47 @@ export function designRecordRepositories(tx) {
         );
       },
       /**
+       * DG-TBD (migration 169): records, in the transaction that creates them, the publication
+       * each copied design draft was taken from: `rows` `[{ documentId, sourcePublicationId }]`,
+       * in one statement. Written once per draft; an older schema has no table and records none.
+       */
+      async insertCopySources(rows) {
+        if (!Array.isArray(rows) || rows.length > MAX_DESIGN_BATCH)
+          throw new StoreError("invalid-input");
+        if (rows.length === 0) return;
+        tx.write();
+        if (!(await historySchema(tx)).designCopySources) return;
+        await tx.query(
+          "INSERT INTO design_copy_sources(document_id,source_publication_id) SELECT * FROM unnest($1::uuid[],$2::uuid[])",
+          [
+            rows.map((row) => uuid(row.documentId)),
+            rows.map((row) => uuid(row.sourcePublicationId)),
+          ],
+        );
+      },
+      /**
+       * DG-TBD: the recorded source of each of `documentIds` that is a copied design draft, as a
+       * Map of document id to source publication id. With `published: true` a document also
+       * answers the source of the draft it was published from (its `published_as`), so a copy
+       * of a copied design finds the first source. Empty on an older schema.
+       */
+      async copySources(documentIds, { published = false } = {}) {
+        const wanted = ids(documentIds);
+        if (wanted.length === 0) return new Map();
+        if (!(await historySchema(tx)).designCopySources) return new Map();
+        const rows = (
+          await tx.query(
+            published
+              ? "SELECT DISTINCT ON (k.id) k.id AS document_id,s.source_publication_id FROM unnest($1::uuid[]) AS k(id) JOIN documents x ON x.id=k.id OR x.published_as=k.id JOIN design_copy_sources s ON s.document_id=x.id ORDER BY k.id,s.created_at,s.document_id"
+              : "SELECT s.document_id,s.source_publication_id FROM design_copy_sources s WHERE s.document_id=ANY($1::uuid[])",
+            [wanted],
+          )
+        ).rows;
+        return new Map(
+          rows.map((row) => [row.document_id, row.source_publication_id]),
+        );
+      },
+      /**
        * DG-547: the member drafts of package draft `packageDraftId`, by member document id:
        * `[{ memberDocumentId, memberDraftId, kind, headRevisionId, basePublicationId, live }]`
        * (`basePublicationId` the member publication its head is based on; `live` false: the draft

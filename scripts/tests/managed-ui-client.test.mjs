@@ -142,6 +142,39 @@ test("guards accept schema-valid bodies unchanged", () => {
   );
 });
 
+test("DG-TBD: a copied design draft's source passes both guards; a bad one is refused", () => {
+  const source = uuid();
+  const d = documentBody({ kind: "theme", copiedFromPublicationId: source });
+  assert.deepEqual(valid("Document", d, guards.parseDocument), d);
+  refused(
+    "Document",
+    { ...d, copiedFromPublicationId: "not-a-uuid" },
+    guards.parseDocument,
+  );
+  const draft = {
+    id: uuid(),
+    documentId: uuid(),
+    authorId: uuid(),
+    lineage: null,
+    kind: "theme",
+    basePublicationId: null,
+    sourceVersion: null,
+    currentVersion: null,
+    packageDraftId: null,
+  };
+  assert.deepEqual(valid("DesignDraft", draft, guards.parseDesignDraft), draft);
+  const copied = { ...draft, copiedFromPublicationId: source };
+  assert.deepEqual(
+    valid("DesignDraft", copied, guards.parseDesignDraft),
+    copied,
+  );
+  refused(
+    "DesignDraft",
+    { ...draft, copiedFromPublicationId: null },
+    guards.parseDesignDraft,
+  );
+});
+
 test("guards refuse what the schema refuses", () => {
   refused("Folder", { ...folder(), extra: 1 }, guards.parseFolder);
   refused("Folder", { ...folder(), ownerIds: [] }, guards.parseFolder);

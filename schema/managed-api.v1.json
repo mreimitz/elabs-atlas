@@ -42008,6 +42008,12 @@
             "maxLength": 4096,
             "description": "The document, story or whiteboard this chart belongs to (DG-574). Absent for a chart of the library and for every other kind."
           },
+          "copiedFromPublicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "DG-TBD: on the single-document read of a design or package draft that was never published and was copied as a new design, the publication it was copied from (the first source when that was itself a copy). Absent everywhere else. Only the id: reading that publication still needs publication.read."
+          },
           "deletedAt": {
             "type": "null"
           },
@@ -43898,6 +43904,12 @@
               { "type": "string", "format": "uuid", "maxLength": 36 },
               { "type": "null" }
             ]
+          },
+          "copiedFromPublicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "DG-TBD: of a copied design's or package's draft, the publication it was copied from; a copy of a copied publication keeps the first source. Absent for every other draft. Only the id: reading that publication still needs publication.read."
           }
         },
         "required": [

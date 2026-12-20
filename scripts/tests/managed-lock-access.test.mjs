@@ -48,6 +48,7 @@ const PROBED = [
   "notification_email",
   "directory_blocks",
   "folder_design_systems",
+  "design_copy_sources",
 ];
 function lockServices(
   facts,

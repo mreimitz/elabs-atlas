@@ -518,6 +518,101 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
   );
 
   await t.test(
+    "DG-TBD: an original goes although a kept copy records its publication; the copy stays and names no source",
+    async () => {
+      const original = await doc(team.id, "Original");
+      const copy = await doc(team.id, "Copy");
+      const originalHead = await head(original.id);
+      const proposal = randomUUID();
+      const publication = randomUUID();
+      await fixture(
+        "INSERT INTO proposals(id,target_document_id,submitted_document_id,submitted_revision_id,author_id,status,comment) VALUES($1,$2,$2,$3,$4,'approved','fixture')",
+        [proposal, original.id, originalHead, owner.id],
+      );
+      await fixture(
+        "INSERT INTO publications(id,document_id,number,revision_document_id,revision_id,proposal_id,author_id,approver_id,renderer_version) VALUES($1,$2,1,$2,$3,$4,$5,$5,'fixture')",
+        [publication, original.id, originalHead, proposal, owner.id],
+      );
+      await fixture("UPDATE documents SET publication_id=$2 WHERE id=$1", [
+        original.id,
+        publication,
+      ]);
+      await fixture(
+        "INSERT INTO design_copy_sources(document_id,source_publication_id) VALUES($1,$2)",
+        [copy.id, publication],
+      );
+      const sourceOf = () =>
+        store.read((tx) => tx.designRecords.copySources([copy.id]));
+      assert.equal((await sourceOf()).get(copy.id), publication);
+      await trashDocument(original.id);
+      await deletedAt(original.id, "2024-05-15 00:00:00+00");
+      const at = "2024-06-15 00:00:00+00";
+      const preview = await purge({ now: at });
+      assert.equal(
+        byId(preview, original.id).result,
+        "purge",
+        byId(preview, original.id).reason,
+      );
+      const applied = await purge({
+        now: at,
+        apply: true,
+        expectPlan: preview.planDigest,
+      });
+      assert.equal(byId(applied, original.id).result, "purged");
+      assert.equal(await exists("documents", original.id), false);
+      assert.equal(await exists("publications", publication), false);
+      assert.ok(await exists("documents", copy.id), "the copy stays");
+      assert.equal(
+        await count(
+          "SELECT count(*)::int AS n FROM design_copy_sources WHERE document_id=$1",
+          [copy.id],
+        ),
+        0,
+      );
+      assert.equal((await sourceOf()).size, 0, "the copy names no source");
+    },
+  );
+
+  await t.test(
+    "DG-611: a design system goes although a kept folder names it; the folder stays and names none",
+    async () => {
+      const chooser = await folder("Chooses a design", team.id);
+      const pkg = await doc(team.id, "Design system");
+      await fixture("UPDATE documents SET kind='design-package' WHERE id=$1", [
+        pkg.id,
+      ]);
+      await fixture(
+        "INSERT INTO folder_design_systems(folder_id,package_id,set_by) VALUES($1,$2,$3)",
+        [chooser.id, pkg.id, owner.id],
+      );
+      const settings = () =>
+        count(
+          "SELECT count(*)::int AS n FROM folder_design_systems WHERE folder_id=$1",
+          [chooser.id],
+        );
+      assert.equal(await settings(), 1);
+      await trashDocument(pkg.id);
+      await deletedAt(pkg.id, "2024-05-15 00:00:00+00");
+      const at = "2024-06-15 00:00:00+00";
+      const preview = await purge({ now: at });
+      assert.equal(
+        byId(preview, pkg.id).result,
+        "purge",
+        byId(preview, pkg.id).reason,
+      );
+      const applied = await purge({
+        now: at,
+        apply: true,
+        expectPlan: preview.planDigest,
+      });
+      assert.equal(byId(applied, pkg.id).result, "purged");
+      assert.equal(await exists("documents", pkg.id), false);
+      assert.ok(await exists("folders", chooser.id), "the folder stays");
+      assert.equal(await settings(), 0, "the folder names no design system");
+    },
+  );
+
+  await t.test(
     "a document in an area slot goes; the slot folder (DG-126) stays",
     async () => {
       const slot = await store.transaction(

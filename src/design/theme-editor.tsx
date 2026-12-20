@@ -130,7 +130,11 @@ import {
   useReturnFocus,
   useUndoHistory,
 } from "./design-shared";
-import { themesWithDraft, type DesignDraftSource } from "./design-draft";
+import {
+  copiedBaseline,
+  themesWithDraft,
+  type DesignDraftSource,
+} from "./design-draft";
 import {
   colourChanges,
   matchesQuery,
@@ -425,8 +429,22 @@ export function ThemeEditor({
    * what it sets reads "Overridden"). `null` in the Design area, where the prototype's local
    * draft says what changed.
    */
+  const sourceText = draftSource?.sourceText;
+  /**
+   * DG-TBD: a theme draft copied as a new theme, never published itself, compares with the
+   * publication it was copied from, the same as a next version with its published one.
+   */
+  const compared = useMemo(
+    () =>
+      sourceText === undefined ||
+      published.some((candidate) => candidate.name === name)
+        ? null
+        : copiedBaseline(published, sourceText, name),
+    [sourceText, published, name],
+  );
   const baseline: ThemeLayer | undefined | null = draftSource
-    ? published.find((candidate) => candidate.name === name)
+    ? (published.find((candidate) => candidate.name === name) ??
+      compared?.find((candidate) => candidate.name === name))
     : null;
   const layerLabel = (layer: string) => themeLabelIn(THEMES, layer);
   const theme = THEMES.find((candidate) => candidate.name === name);
@@ -563,8 +581,10 @@ export function ThemeEditor({
   const onDraftPage = Boolean(draftSource);
   const changes = useMemo(
     () =>
-      onDraftPage ? colourChanges(ROLES, themes, published, name) : NO_CHANGES,
-    [onDraftPage, themes, published, name],
+      onDraftPage
+        ? colourChanges(ROLES, themes, compared ?? published, name)
+        : NO_CHANGES,
+    [onDraftPage, themes, compared, published, name],
   );
 
   // A draft's text the Form never drew (it was opened on a text that does not parse, or names no
@@ -1078,8 +1098,8 @@ export function ThemeEditor({
             </TabsList>
             {draftEditable ? <UndoRedoButtons controls={textHistory} /> : null}
           </div>
-          {/* Without a published version there is nothing to have changed against, so no switch
-              (C4): it would only ever say "Only changed (0)". */}
+          {/* Without a published version (or, DG-TBD, a copy's readable source) there is nothing
+              to have changed against, so no switch (C4): it would only ever say "Only changed (0)". */}
           {draftTab === "colours" && baseline ? (
             <div className="mt-3 flex items-center gap-2" data-only-changed="">
               <Switch

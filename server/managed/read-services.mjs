@@ -47,6 +47,7 @@ import {
   parsePackage,
 } from "./design-packages.mjs";
 import { MAX_DESIGN_PUBLICATIONS } from "./design-resolution.mjs";
+import { DESIGN_KINDS } from "./design-versions.mjs";
 import { followerReader } from "./design-impact.mjs";
 import {
   BASE_SYSTEM,
@@ -336,6 +337,8 @@ const subject = (s) => ({ id: s.id, displayName: s.displayName });
 const pick = (s, keys) => Object.fromEntries(keys.map((k) => [k, s[k]]));
 // `canEdit: false` marks a draft the caller reads only as a reader of a
 // Personal folder (owner decision 2026-10-24); authors get no flag.
+/** DG-TBD: the kinds whose draft may be a copy that records its source. */
+const COPYABLE_KINDS = new Set([...DESIGN_KINDS, "design-package"]);
 const documentModel = (d, facts, view = "author") => ({
   ...documentFields(d, facts),
   ...(view === "reader" ? { canEdit: false } : {}),
@@ -1451,9 +1454,19 @@ export function createManagedReadServices(config) {
             { partial: true },
           );
         const view = authoringExists(facts, actor, now, facts.documents[id]);
-        return project.projectAuthoringDocument(
-          documentModel(facts.documents[id], facts, view),
-        );
+        const model = documentModel(facts.documents[id], facts, view);
+        // DG-TBD (migration 169): a copied design draft names the publication it was copied
+        // from, so the editor compares the copy with it. Only the id: reading it still needs
+        // publication.read.
+        if (
+          COPYABLE_KINDS.has(model.kind) &&
+          !model.publicationId &&
+          typeof tx.designRecords?.copySources === "function"
+        ) {
+          const from = (await tx.designRecords.copySources([id])).get(id);
+          if (from) model.copiedFromPublicationId = from;
+        }
+        return project.projectAuthoringDocument(model);
       });
     },
     /**

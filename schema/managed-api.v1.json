@@ -37443,9 +37443,28 @@
             },
             "required": ["packageId", "folderId", "inherited"],
             "additionalProperties": false
+          },
+          "counts": {
+            "type": "object",
+            "description": "DG-611-c: of the stories, documents and diagrams in this folder and every folder below it, the ones the caller may read, counted under the same readability rule as a design system's usage.total (publication.read on the current publication, else document.read on the draft): follow, those that name no design of their own (they take the nearest folder's design system), and own, those that name their own design. At most 500 assets are checked; complete is false when the counts stopped short (more assets, or the read budget ran out).",
+            "properties": {
+              "follow": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "own": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": ["follow", "own", "complete"],
+            "additionalProperties": false
           }
         },
-        "required": ["folderId", "own", "nearest"],
+        "required": ["folderId", "own", "nearest", "counts"],
         "additionalProperties": false
       },
       "SetFolderDesignSystem": {
@@ -40521,6 +40540,22 @@
       "Folder": {
         "type": "object",
         "properties": {
+          "design": {
+            "type": ["object", "null"],
+            "description": "DG-611-c: the folder's design system on folder list responses (and their MCP tools): the nearest folder design system, the folder's own setting else its nearest ancestor's; null when no folder up the chain names one; absent on other responses. packageId is null when the caller may not read that design system (as FolderDesignSystem); inherited is true when an ancestor supplies it. Decided for a whole page in one read.",
+            "properties": {
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "inherited": {
+                "type": "boolean"
+              }
+            },
+            "required": ["packageId", "inherited"],
+            "additionalProperties": false
+          },
           "sharing": {
             "$ref": "#/components/schemas/SharingSummary",
             "description": "DG-508: who else can open this item. Present on the Personal area, folder and folder list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
@@ -40942,6 +40977,22 @@
       "Document": {
         "type": "object",
         "properties": {
+          "design": {
+            "type": ["object", "null"],
+            "description": "DG-611-c: the design system a story, document or diagram draws with on document list responses (and their MCP tools): its own choice, else its nearest folder's design system, else the workspace default, resolved from the draft. name is that design system's label, null when the caller may not read its current publication or the design belongs to no design system; chosen is true when the asset names its own design. null for other kinds; absent on other responses. Decided for a whole page in batched reads, never one per item.",
+            "properties": {
+              "name": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "chosen": {
+                "type": "boolean"
+              }
+            },
+            "required": ["name", "chosen"],
+            "additionalProperties": false
+          },
           "sharing": {
             "$ref": "#/components/schemas/SharingSummary",
             "description": "DG-508: who else can open this item. Present on document list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
@@ -42499,6 +42550,13 @@
                 "minLength": 1,
                 "maxLength": 4096,
                 "description": "DG-611 (API contract 1.999.0): a design system in a folder. The package and its designs are made in this folder (document.create there) instead of the caller's Personal root, and no Design section is asked. A folder in the Design area or the Catalog is 400 invalid-request; a Public folder is 400 invalid-request with rule folder-design-system-public until DG-610 decides about Public."
+              },
+              "basedOn": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c (Start from): an official design system (a design-package document in the Design area) the new one starts from; its theme extends that system's theme. Needs folderId (400 invalid-request without it). A package the caller may not read, one in the Trash, never published, or not a design package is 404 not-found; a readable design system outside the Design area is 400 invalid-request."
               }
             },
             "required": ["newPackage"],
@@ -42516,6 +42574,13 @@
               },
               "asNew": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c: copy a theme package as a design system in this folder: the copy and its designs are made here under the same right as any new asset in the folder (document.create), and no Design section is asked. Refusals as newPackage's folderId; a single design (not a package) with folderId is 400 invalid-request."
               }
             },
             "required": ["sourcePublicationId", "asNew"],
@@ -42533,6 +42598,13 @@
               },
               "asNew": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c: copy a theme package as a design system in this folder: the copy and its designs are made here under the same right as any new asset in the folder (document.create), and no Design section is asked. Refusals as newPackage's folderId; a single design (not a package) with folderId is 400 invalid-request."
               }
             },
             "required": ["packageId", "asNew"],
@@ -54099,9 +54171,14 @@
               "total": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "chosen": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "DG-611-c: of total, the readable assets that name this design system's design themselves (their own choice), not through a folder or the workspace default. Counted under the same readability rule as total."
               }
             },
-            "required": ["total"],
+            "required": ["total", "chosen"],
             "additionalProperties": false
           },
           "board": {
@@ -54326,6 +54403,11 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "chosen": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "DG-611-c: of total, the readable assets that name this design system's design themselves (their own choice), not through a folder or the workspace default. Counted under the same readability rule as total."
+              },
               "byVersion": {
                 "type": "array",
                 "maxItems": 2000,
@@ -54380,7 +54462,7 @@
                 }
               }
             },
-            "required": ["total", "byVersion", "byKind"],
+            "required": ["total", "chosen", "byVersion", "byKind"],
             "additionalProperties": false
           },
           "board": {

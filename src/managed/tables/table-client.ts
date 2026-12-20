@@ -440,10 +440,18 @@ export async function fetchRowsPage(
 export const ROWS_BY_ID_MAX = 100;
 
 /**
+ * DG-585: the most chunk reads `fetchRowsByIds` has open at once. A formula over every row
+ * (ALLROWS) re-reads every loaded row after each edit, so 1,000 loaded rows are 10 reads; one
+ * after another they took ten round trips, four at once take three.
+ */
+export const ROWS_BY_ID_PARALLEL = 4;
+
+/**
  * DG-585 (gap G1): the rows named, read again (`GET …/rows?ids=a,b,…`), in chunks of at most
- * `ROWS_BY_ID_MAX`, one read a chunk, answers joined in order. A row the person may not see, or
- * one deleted, is left out by the server. A write answers only `{id, version}`, so the editor
- * reads the rows it wrote this way to show their formula cells. No ids reads nothing.
+ * `ROWS_BY_ID_MAX`, up to `ROWS_BY_ID_PARALLEL` reads at once, answers joined in chunk order. A
+ * failed read fails the whole call, and no further chunk starts after it. A row the person may not
+ * see, or one deleted, is left out by the server. A write answers only `{id, version}`, so the
+ * editor reads the rows it wrote this way to show their formula cells. No ids reads nothing.
  */
 export async function fetchRowsByIds(
   tableId: string,
@@ -455,25 +463,45 @@ export async function fetchRowsByIds(
 ): Promise<TableRowsPage> {
   const transport = options.transport ?? tableTransport();
   const unique = [...new Set(ids)];
+  const lists: string[] = [];
+  // Commas stay plain: an encoded comma would take three characters of the request target.
+  for (let i = 0; i < unique.length; i += ROWS_BY_ID_MAX) {
+    lists.push(
+      unique
+        .slice(i, i + ROWS_BY_ID_MAX)
+        .map(encodeURIComponent)
+        .join(","),
+    );
+  }
+  const pages: TableRowsPage[] = new Array(lists.length);
+  let next = 0;
+  let failed = false;
+  const reader = async () => {
+    while (!failed && next < lists.length) {
+      const at = next++;
+      try {
+        pages[at] = readPage(
+          await transport.read(
+            `${rowsAddress(tableId)}?ids=${lists[at]}`,
+            options.signal,
+          ),
+        );
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(ROWS_BY_ID_PARALLEL, lists.length) }, reader),
+  );
   const rows: TableRow[] = [];
   const people: Record<string, string> = {};
-  let marked = 0;
-  for (let i = 0; i < unique.length; i += ROWS_BY_ID_MAX) {
-    // Commas stay plain: an encoded comma would take three characters of the request target.
-    const list = unique
-      .slice(i, i + ROWS_BY_ID_MAX)
-      .map(encodeURIComponent)
-      .join(",");
-    const page = readPage(
-      await transport.read(
-        `${rowsAddress(tableId)}?ids=${list}`,
-        options.signal,
-      ),
-    );
+  for (const page of pages) {
     rows.push(...page.rows);
     Object.assign(people, page.people);
-    marked = page.marked;
   }
+  const marked = pages.at(-1)?.marked ?? 0;
   return { rows, nextCursor: null, marked, unsortableColumns: [], people };
 }
 

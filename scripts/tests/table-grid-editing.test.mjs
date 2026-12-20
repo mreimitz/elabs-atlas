@@ -1783,6 +1783,65 @@ test("gap G1: a formula over every row (ALLROWS) re-reads every loaded row in on
   }
 });
 
+// DG-585 (review note on the G1 re-read). Revert note: with the chunks read one after another
+// (fetchRowsByIds before this change) `ROWS_BY_ID_PARALLEL` is undefined and at most one read is
+// open, so the in-flight assertion (4) fails; the order and failure assertions hold either way.
+test("gap G1: a re-read of many rows by id keeps up to four chunk reads open at once, joins the answers in chunk order, and a failed chunk fails the call with no chunk started after it", async () => {
+  const ids = Array.from({ length: 950 }, (_, i) => `r-${i}`);
+  const chunkOf = (path) =>
+    Math.floor(Number(/ids=r-(\d+)/.exec(path)[1]) / client.ROWS_BY_ID_MAX);
+  const reader = (fails) => {
+    const seen = { open: 0, most: 0, paths: [] };
+    const transport = {
+      read: async (path) => {
+        seen.paths.push(path);
+        seen.open += 1;
+        seen.most = Math.max(seen.most, seen.open);
+        const chunk = chunkOf(path);
+        try {
+          if (chunk === fails) throw new Error("chunk-failed");
+          // Later chunks answer first, so the join order cannot come from the answer order.
+          await new Promise((r) => setTimeout(r, (10 - chunk) * 3));
+          const list = decodeURIComponent(/ids=([^&]*)$/.exec(path)[1]);
+          return {
+            rows: list.split(",").map((id) => ({ id, version: 2, cells: {} })),
+            nextCursor: null,
+            marked: chunk,
+          };
+        } finally {
+          seen.open -= 1;
+        }
+      },
+    };
+    return { seen, transport };
+  };
+
+  const ok = reader(null);
+  const page = await client.fetchRowsByIds("t-1", ids, {
+    transport: ok.transport,
+  });
+  assert.equal(client.ROWS_BY_ID_PARALLEL, 4);
+  assert.equal(ok.seen.paths.length, 10);
+  assert.equal(ok.seen.most, 4);
+  assert.deepEqual(
+    page.rows.map((r) => r.id),
+    ids,
+  );
+  assert.equal(page.marked, 9);
+
+  const bad = reader(1);
+  await assert.rejects(
+    client.fetchRowsByIds("t-1", ids, { transport: bad.transport }),
+    /chunk-failed/,
+  );
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(
+    bad.seen.paths.map(chunkOf),
+    [0, 1, 2, 3],
+    "no chunk starts after a failed one",
+  );
+});
+
 // Review A2. Revert note: on e30710d9c the undo of the delete makes the row again as n-1 but the
 // older cells entry still names r-1, which is no longer loaded and no longer written: the second
 // undo sends no PATCH and says the row is gone (both the PATCH and the toast assertions fail).

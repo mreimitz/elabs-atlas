@@ -948,7 +948,13 @@ export async function countUses({
         break;
       }
       // DG-623: the design it resolved to decides the layout or document design it counts for.
-      checks.push({ subject, use, design: resolution.design });
+      // DG-611-c: the asset names its own design (the resolver's `own` step).
+      checks.push({
+        subject,
+        use,
+        design: resolution.design,
+        chosen: resolution.source?.step === "own",
+      });
     }
     // A set read past the budget leaves each decision to read its own, as before.
     if (checks.length)
@@ -957,14 +963,13 @@ export async function countUses({
       } catch (error) {
         if (!overBudget(error)) throw error;
       }
-    for (const { subject, use, design } of checks) {
+    for (const { subject, use, design, chosen } of checks) {
       if (!(await readsContent(subject))) continue;
       const list = found.get(use.id) ?? [];
       list.push({
         version: use.version,
         kind: USAGE_KIND[subject.group] ?? subject.kind,
-        // DG-611-c: the asset names its own design (the resolver's `own` step).
-        chosen: resolution.source?.step === "own",
+        chosen,
       });
       found.set(use.id, list);
       if (subject.kind === "doc" && Array.isArray(subject.artRefs)) {

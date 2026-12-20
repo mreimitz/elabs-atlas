@@ -2107,6 +2107,7 @@ export function TableGrid({
             // A cell's context menu: "Show only" its value, readers too; off, with the reason, while
             // the person holds the most conditions. The library adds its own Copy and Export entries;
             // it has no option to leave them out (asked of the library; see the item's log).
+            // DG-585: an editor's menu also deletes the row, or every ticked row when it is ticked.
             enableContextMenu={onShowOnly !== undefined || canEdit}
             {...(onShowOnly || canEdit
               ? {

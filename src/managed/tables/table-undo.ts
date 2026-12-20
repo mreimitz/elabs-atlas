@@ -100,7 +100,8 @@ export function reverseEdits(entry: UndoEntry): CellEdit[] {
  * undo of a delete, the redo of made rows) come back under new ids, since the server has no
  * undelete by id; every entry that still names the old id, in either stack, names the new one, so a
  * later undo or redo finds the row. Cells, rows and deleted rows (their id and the row they follow),
- * a move (its row, and the rows it was and is put after) and the parts of a group; the entry itself when nothing changes.
+ * a move (its row, and the rows it was and is put after) and the parts of a group; the entry itself
+ * when nothing changes.
  */
 export function remapEntry(
   entry: UndoEntry,

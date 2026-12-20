@@ -117580,7 +117580,7 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
  * system in the Trash for a subfolder to see Design home's trashed-choice warning. Every value is
  * read from the API (`getFolderDesignSystem`, the design systems list), never a fixed label.
  */
-async function folderDesignWalk(origin, { admin }) {
+async function folderDesignWalk(origin, { admin, adminName }) {
   const who = "folderDesignWalk";
   const root = await personalRootId(admin);
   const stamp = Date.now();
@@ -117604,6 +117604,9 @@ async function folderDesignWalk(origin, { admin }) {
     inheriting.status === 201,
     inheriting.status,
   );
+  // The server moves the starter designs into theme packages in an administrator's first read
+  // of Public; run alone, this step makes that read itself (as the other design steps do).
+  await starterPackages(admin, who);
   const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
   const systems = (list.body?.systems ?? []).filter(
     (system) => system.id !== "base" && system.publicationId,
@@ -117659,7 +117662,8 @@ async function folderDesignWalk(origin, { admin }) {
     );
   // 1. set the folder's design system through the UI. Personal is opened deterministically from
   // the sidebar: the shortcut alone reopens whatever folder an earlier step left the explorer on.
-  await admin.goto(`${origin}/#home`);
+  // A fresh load: the folder was made through the API after an earlier step loaded this page.
+  await freshHome(admin, origin, adminName);
   await expandSidebar(admin);
   await admin
     .locator('[data-slot="sidebar-container"]')
@@ -117671,7 +117675,8 @@ async function folderDesignWalk(origin, { admin }) {
   await item.dblclick();
   const banner = admin.locator('[data-slot="folder-design-banner"]');
   await banner.waitFor({ timeout: 15_000 });
-  await banner.getByRole("button", { name: "Change design system" }).click();
+  // A folder with no system of its own offers "Choose design system" (DG-611 label change).
+  await banner.getByRole("button", { name: "Choose design system" }).click();
   const dialog = admin.getByRole("dialog", {
     name: "Use this design system for the folder",
   });
@@ -117726,9 +117731,11 @@ async function folderDesignWalk(origin, { admin }) {
   await chooseLayout(admin, "Grid view");
   // 3. Properties > Design: an own choice
   await admin.keyboard.press("Escape");
-  await admin.goto(`${origin}/#m/document/${document.body.id}`);
-  await admin.getByRole("button", { name: "File", exact: true }).click();
-  await admin.getByRole("menuitem", { name: /Properties/ }).click();
+  // A document opens at #m/doc/<id>, the address every other step uses.
+  await admin.goto(`${origin}/#m/doc/${document.body.id}`);
+  // A saved document opens in its reader; the File menu is the editor's (openDocumentEditor).
+  await openDocumentEditor(admin);
+  await fileMenu(admin, /Properties/);
   const choice = admin.locator('[data-slot="design-choice-panel"]');
   await choice.waitFor({ timeout: 15_000 });
   const own = systems.find((system) => system.id !== picked.id) ?? picked;
@@ -117834,6 +117841,8 @@ async function folderDesignWalk(origin, { admin }) {
     (await offered("official")) === (basable ? 1 : 0),
     `${await offered("official")} | basable ${basable}`,
   );
+  // An Escape while the Where list is still closing is that list's, not the dialog's.
+  await expect(admin.getByRole("listbox")).toHaveCount(0, { timeout: 10_000 });
   await admin.keyboard.press("Escape");
   await startDialog.waitFor({ state: "detached", timeout: 15_000 });
   // 8. (DG-611 rest) a folder that names a design system now in the Trash: the Design home's
@@ -117902,7 +117911,9 @@ async function folderDesignWalk(origin, { admin }) {
     trashedItem?.status === "warning",
     JSON.stringify(trashedItem),
   );
+  // The page is still at #m/design from step 7: the same address alone reads nothing again.
   await admin.goto(`${origin}/#m/design`);
+  await admin.reload({ waitUntil: "domcontentloaded" });
   const warning = admin.locator(
     '[data-health-item="trashed-choice"][data-status="warning"]',
   );

@@ -163,7 +163,7 @@ export function sanitize(
     : DEFAULT_ROW_HEIGHT;
   return withArrangement(
     { filters, sort, group, hidden, rowHeight },
-    sanitizeOrder(input?.order, columns),
+    sanitizeOrder(input?.order, columns, hidden),
     sanitizeWidths(input?.widths, columns),
   );
 }
@@ -516,8 +516,9 @@ export function reduceView(
       return action.to;
     case "rearrange": {
       // The table's columns changed (a save for everyone, a column added or removed): the kept
-      // order and widths are checked again, and one the table now has itself is dropped.
-      const order = sanitizeOrder(state.order, columns);
+      // order and widths are checked again, and one the table now has itself is dropped (an order
+      // whose hidden column stands first too, once the save put the first shown column first).
+      const order = sanitizeOrder(state.order, columns, state.hidden);
       const widths = sanitizeWidths(state.widths, columns);
       return sameList(order, state.order ?? []) &&
         sameWidths(widths, state.widths ?? {})

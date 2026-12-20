@@ -376,11 +376,73 @@ test("the order goes as the fewest moves from the authored order, and a hidden c
     { op: "moveColumn", key: "paid", after: "name" },
   ]);
   assert.deepEqual(apply(hiddenFirst), ["name", "paid", "status", "days"]);
+  // The first column moved last is one move, not one for each column that went ahead of it.
+  // Revert note: the walk that moved every column not yet in its place sends three here.
+  const firstLast = arrange.arrangementOperations(
+    COLUMNS,
+    ["status", "days", "paid", "name"],
+    {},
+  );
+  assert.deepEqual(firstLast, [
+    { op: "moveColumn", key: "name", after: "paid" },
+  ]);
+  assert.deepEqual(apply(firstLast), ["status", "days", "paid", "name"]);
+  // Two columns out of place: two moves, and the order comes out right.
+  const two = arrange.arrangementOperations(
+    COLUMNS,
+    ["days", "name", "paid", "status"],
+    {},
+  );
+  assert.equal(two.length, 2);
+  assert.deepEqual(apply(two), ["days", "name", "paid", "status"]);
   // Widths only: one `width` per kept width, whole and within the limits.
   assert.deepEqual(
     arrange.arrangementOperations(COLUMNS, [], { status: 2000.4 }),
     [{ op: "setColumn", key: "status", set: { width: 1200 } }],
   );
+});
+
+// Revert note: give `sanitizeOrder` (table-grid-arrange.ts) its old check, the kept order against
+// the authored one alone, and the look keeps Paid first after the save, so "Save for everyone"
+// stays offered for a save that changes nothing and the assertions after the save fail.
+test("a look that moved a column first and hid it is the saved view again after Save for everyone", async () => {
+  const define = await load("src/spec/table-define.mjs");
+  const before = client.readTableDefinition(ARRANGE_YAML);
+  const saved = state.savedViewState(before.views[0], before.columns);
+  let look = state.reduceView(
+    saved,
+    { type: "setOrder", order: ["select", "paid", "name", "status", "days"] },
+    before.columns,
+  );
+  look = state.reduceView(
+    look,
+    { type: "setHidden", key: "paid", hidden: true },
+    before.columns,
+  );
+  assert.deepEqual(look.order, ["paid", "name", "status", "days"]);
+  const ops = save.saveLookOperations("all", look, before.columns);
+  assert.deepEqual(ops.slice(1), [
+    { op: "moveColumn", key: "paid", after: "name" },
+  ]);
+  const after = client.readTableDefinition(
+    define.defineTable(ARRANGE_YAML, ops).yaml,
+  );
+  assert.deepEqual(
+    after.columns.map((c) => c.key),
+    ["name", "paid", "status", "days"],
+  );
+  const again = state.reduceView(look, { type: "rearrange" }, after.columns);
+  assert.equal("order" in again, false);
+  const savedNow = state.savedViewState(after.views[0], after.columns);
+  assert.equal(state.shapeDiffers(again, savedNow), false);
+  assert.equal(state.isDirty(again, savedNow), false);
+  // A second save writes no move: the look has nothing of its own left.
+  assert.deepEqual(
+    save.saveLookOperations("all", again, after.columns).slice(1),
+    [],
+  );
+  // The same look kept from before reads back with no order of its own either.
+  assert.equal("order" in state.sanitize(look, after.columns), false);
 });
 
 // --- The grid ------------------------------------------------------------------------------------

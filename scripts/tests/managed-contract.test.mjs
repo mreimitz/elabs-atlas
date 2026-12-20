@@ -3587,8 +3587,15 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     stories: { contract() {}, manifest() {}, createStory() {} },
     // DG-319: the tag tools need the tag adapter.
     tags: stub,
-    // DG-584: the table tool needs the row services.
-    tableRows: { list() {}, query() {}, add() {}, change() {}, remove() {} },
+    // DG-584: the table tool needs the row services (DG-583: hiddenColumns too).
+    tableRows: {
+      list() {},
+      query() {},
+      add() {},
+      change() {},
+      remove() {},
+      hiddenColumns() {},
+    },
     // DG-165: the document_block_* tools need the block adapter.
     blocks: stub,
     // DG-388 milestone 5: file_import and file_import_status need the import jobs.

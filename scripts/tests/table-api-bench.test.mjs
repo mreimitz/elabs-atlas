@@ -15,16 +15,19 @@ import {
   storedCells,
 } from "../table-api-bench.mjs";
 
-test("rows have 8 plain cells and one 'about 12' in every 100,000", () => {
+test("rows have 11 plain cells and one 'about 12' in every 100,000", () => {
   const cells = rowCells(1);
   assert.deepEqual(Object.keys(cells).sort(), [
     "amount",
     "code",
     "date",
+    "days",
+    "due",
     "name",
     "note",
     "ok",
     "person",
+    "rate",
     "status",
   ]);
   assert.equal(rowCells(7).amount, "about 12");
@@ -38,6 +41,12 @@ test("rows have 8 plain cells and one 'about 12' in every 100,000", () => {
   assert.match(cells.date, /^2026-\d{2}-\d{2}$/);
   assert.equal(rowCells(365).date, "2026-01-01");
   assert.equal(rowCells(366).date, "2026-01-02");
+  // DG-583: what the formula targets read.
+  assert.equal(rowCells(97).rate, 1);
+  assert.equal(rowCells(96).rate, 97);
+  assert.equal(rowCells(30).days, 1);
+  assert.equal(rowCells(730).due, "2026-01-01");
+  assert.equal(rowCells(729).due, "2027-12-31");
   assert.equal(markedIn(1_000_000), 10);
   assert.equal(markedIn(100_000), 1);
   assert.equal(markedIn(20_000), 1);

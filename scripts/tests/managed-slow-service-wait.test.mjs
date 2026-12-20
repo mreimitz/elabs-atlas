@@ -19,6 +19,7 @@ import {
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { holdForService } from "../../server/managed/http.mjs";
 import { FILE_IMPORT_WAIT_MS } from "../../server/managed/routes/file-imports.mjs";
+import { TABLE_ROWS_WAIT_MS } from "../../server/managed/routes/table-rows.mjs";
 import { STORY_RENDER_WAIT_MS } from "../../server/managed/routes/story-exports.mjs";
 import {
   CONVERT_SERVICE_TRANSFER_MARGIN_MS,
@@ -131,6 +132,8 @@ async function assertLimitPutBack(sockets, raised) {
 }
 
 test("the waits cover each service's own cut", () => {
+  // Rows: past the 15 s idle limit, under the minute a client waits by default.
+  assert.ok(TABLE_ROWS_WAIT_MS > 15_000 && TABLE_ROWS_WAIT_MS < 60_000);
   assert.ok(
     FILE_IMPORT_WAIT_MS >
       DEFAULT_CONVERT_DEADLINE_MS + CONVERT_SERVICE_TRANSFER_MARGIN_MS,
@@ -201,6 +204,57 @@ test("a story PDF and a thumbnail whose render outlasts the idle limit are answe
   assert.equal(thumbnail.status, 200, thumbnail.body.toString());
   assert.deepEqual(thumbnail.body, png);
   await assertLimitPutBack(sockets, STORY_RENDER_WAIT_MS);
+});
+
+test("a slow rows list and rows query are answered 200 past the idle limit with the limit held at TABLE_ROWS_WAIT_MS, then put back", async (t) => {
+  const seen = [];
+  const holder = { sockets: [] };
+  const answer = async (name) => {
+    seen.push([name, holder.sockets.at(-1).timeout]);
+    await later(SLOW_MS);
+    return { rows: [], nextCursor: null };
+  };
+  const refused = async () => {
+    throw new Error("not under test");
+  };
+  const { port, sockets } = await running(t, {
+    identity,
+    tableRows: {
+      list: () => answer("list"),
+      query: () => answer("query"),
+      findRows: refused,
+      add: refused,
+      change: refused,
+      remove: refused,
+      people: refused,
+      hiddenColumns: refused,
+    },
+  });
+  holder.sockets = sockets;
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(() => agent.destroy());
+  const tableId = randomUUID();
+  const listed = await send(port, agent, {
+    method: "GET",
+    path: `/api/v1/tables/${tableId}/rows`,
+  });
+  assert.equal(listed.status, 200, listed.body.toString());
+  await assertLimitPutBack(sockets, TABLE_ROWS_WAIT_MS);
+  const queried = await send(port, agent, {
+    method: "POST",
+    path: `/api/v1/tables/${tableId}/rows/query`,
+    headers: { "Content-Type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(queried.status, 200, queried.body.toString());
+  assert.deepEqual(seen, [
+    ["list", TABLE_ROWS_WAIT_MS],
+    ["query", TABLE_ROWS_WAIT_MS],
+  ]);
+  // A request with a body closes its connection (app.mjs), so the query's raised limit never
+  // outlives it; the list above is the keep-alive proof of the put-back.
+  await later(20);
+  assert.equal(sockets.at(-1).destroyed, true);
 });
 
 test("the raised limit leaves alone a socket with no limit, a longer one, or one changed meanwhile", async () => {

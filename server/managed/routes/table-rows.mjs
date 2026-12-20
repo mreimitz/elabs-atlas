@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { defineRoutes, MAX_ROUTE_BODY_BYTES } from "./table.mjs";
-import { json, logSafely } from "../http.mjs";
+import { holdForService, json, logSafely } from "../http.mjs";
 import {
   TransportError,
   clearedSessionCookies,
@@ -21,7 +21,12 @@ import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
 import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
 import { StoreError } from "../store-errors.mjs";
-import { TableRowsError, PAGE_MAX, ROWS_PER_CALL } from "../table-rows.mjs";
+import {
+  TableRowsError,
+  PAGE_MAX,
+  ROWS_PER_CALL,
+  TOO_LARGE_TO_SORT_WORDS,
+} from "../table-rows.mjs";
 
 /**
  * DG-584: the rows API of a table (RS-45 contract, section 6.2) over
@@ -34,7 +39,10 @@ import { TableRowsError, PAGE_MAX, ROWS_PER_CALL } from "../table-rows.mjs";
  * - `POST /api/v1/tables/{tableId}/rows/query`: `{view?, filter?, sum?,
  *   groupBy?, ranges?}`; count, sum and `marked`, all calculated in the
  *   database; `ranges: true` (never with `sum` or `groupBy`) adds the lowest
- *   and highest value of each number and date column.
+ *   and highest value of each number and date column. DG-583: the filter,
+ *   `sum` and `groupBy` (and the page's `filter` and `sort`) may name a
+ *   formula column; the database works it out through its SQL form, or,
+ *   without one, the server works it out for every row up to 100,000 rows.
  * - `POST /api/v1/tables/{tableId}/rows`: `{rows: [{cells, position?}],
  *   dryRun?}`, at most 500 rows; an optional `Idempotency-Key` (a UUID).
  * - `PATCH /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version,
@@ -63,11 +71,17 @@ import { TableRowsError, PAGE_MAX, ROWS_PER_CALL } from "../table-rows.mjs";
  * 409 `cell-changed` with `rows` (each row's current version, the current
  * values of the cells sent and who wrote each); a limit 429
  * `capacity-exceeded` naming `limit` and `max`; an unknown column 422
- * `unknown-column` naming `key`; a revoked session or key 401; another
+ * `unknown-column` naming `key`; DG-583: a sort, filter, sum or group by a
+ * formula column reading a table this person may not open 403
+ * `hidden-source` naming `key`, and by a formula column without a SQL form
+ * on a table past 100,000 rows 422 `too-large-to-sort` naming `key` (its
+ * message is the column menu's words); a revoked session or key 401; another
  * request under the same key 409 `idempotency-conflict`; a tampered or
  * foreign cursor 400 `invalid-cursor`; then `writeError`.
  */
-// `findRows` has no route: the MCP slice reaches it through the adapter.
+// `findRows` and `hiddenColumns` have no route: the MCP slice reaches them
+// through the adapter (DG-583: hiddenColumns names, for the table tool's
+// describe, the columns a person may not read).
 const ADAPTER_METHODS = Object.freeze([
   "list",
   "query",
@@ -76,6 +90,7 @@ const ADAPTER_METHODS = Object.freeze([
   "change",
   "remove",
   "people",
+  "hiddenColumns",
 ]);
 // DG-615 (slice S5): the erase route's methods. Optional in the adapter
 // (a services double without them keeps the other routes); without them the
@@ -169,6 +184,30 @@ export function tableRowsError(error) {
           422,
           "unknown-column",
           "The table has no such column.",
+          {
+            key:
+              typeof error.details.key === "string" ? error.details.key : null,
+          },
+        );
+      // DG-583: a sort, filter, sum or group by a formula column reading a
+      // table this person may not open (its order or totals would show the
+      // hidden values).
+      case "hidden-source":
+        return new DetailedError(
+          403,
+          "hidden-source",
+          "This comes from a table you cannot open.",
+          {
+            key:
+              typeof error.details.key === "string" ? error.details.key : null,
+          },
+        );
+      // DG-583: a formula without a SQL form on a table past 100,000 rows.
+      case "too-large-to-sort":
+        return new DetailedError(
+          422,
+          "too-large-to-sort",
+          TOO_LARGE_TO_SORT_WORDS,
           {
             key:
               typeof error.details.key === "string" ? error.details.key : null,
@@ -522,11 +561,27 @@ export const BODIES = Object.freeze({
 });
 
 /**
+ * How long a rows list or query may wait, sending nothing (`holdForService`;
+ * the server's 15 s idle limit would otherwise cut the socket with no
+ * answer). One attempt reads in one transaction: the page, the formula
+ * columns' values, the count behind `unsortableColumns` and the rights
+ * lookups, taken as 4 heavy statements, each cut by the store's statement
+ * timeout (5 s, `postgres-options.mjs`). After a float overflow in a
+ * formula's SQL the whole read runs once more (`withFallback`, no further
+ * retry): 2 attempts x 4 statements x 5 s = 40 s, plus 15 s room to answer,
+ * as the file import's wait does. Under a minute, as `MCP_LONG_CALL_BUDGET_MS`
+ * keeps a client's own 60 s default request timeout. A hung call is still cut.
+ * The writes were not changed: they have no second attempt.
+ */
+export const TABLE_ROWS_WAIT_MS = 2 * 4 * 5000 + 15_000;
+
+/**
  * One rows route. `run({ actor, tableId, body, query, key, tableRows })`
- * returns `{ status, body }`.
+ * returns `{ status, body }`. `holdMs` raises the socket's idle limit for
+ * a slow read (`TABLE_ROWS_WAIT_MS`).
  */
 function rowsRoute(
-  { unsafe, body, keyed = false, query: queryOf = pageQuery },
+  { unsafe, body, keyed = false, query: queryOf = pageQuery, holdMs = null },
   run,
 ) {
   return async ({
@@ -549,6 +604,7 @@ function rowsRoute(
       }
     };
     res.once?.("close", release);
+    if (holdMs) holdForService(req, res, holdMs);
     try {
       const tableRows = dependencies?.tableRows;
       if (
@@ -644,18 +700,21 @@ export const tableRowRoutes = defineRoutes([
     name: "table-rows-list",
     method: "GET",
     path: ROWS,
-    handler: rowsRoute({}, async ({ actor, tableId, query, tableRows }) => ({
-      status: 200,
-      body: await tableRows.list({
-        actor,
-        documentId: tableId,
-        view: query.view ?? null,
-        filter: query.filter ?? null,
-        sort: query.sort ?? null,
-        after: query.after ?? null,
-        limit: query.limit,
+    handler: rowsRoute(
+      { holdMs: TABLE_ROWS_WAIT_MS },
+      async ({ actor, tableId, query, tableRows }) => ({
+        status: 200,
+        body: await tableRows.list({
+          actor,
+          documentId: tableId,
+          view: query.view ?? null,
+          filter: query.filter ?? null,
+          sort: query.sort ?? null,
+          after: query.after ?? null,
+          limit: query.limit,
+        }),
       }),
-    })),
+    ),
   },
   {
     name: "table-rows-query",
@@ -665,7 +724,7 @@ export const tableRowRoutes = defineRoutes([
     // A read: no state changes, but a POST body, so it carries the
     // command's Origin and CSRF checks as every POST does.
     handler: rowsRoute(
-      { unsafe: true, body: "query" },
+      { unsafe: true, body: "query", holdMs: TABLE_ROWS_WAIT_MS },
       async ({ actor, tableId, body, tableRows }) => ({
         status: 200,
         body: await tableRows.query({ actor, documentId: tableId, ...body }),

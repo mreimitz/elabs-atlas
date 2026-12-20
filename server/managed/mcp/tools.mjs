@@ -4608,7 +4608,14 @@ export function createManagedTools({
   // DG-584: the table facade (describe, read, write) over the row services;
   // DG-594: history and restore over the history services.
   tools.push(
-    ...tableTools({ reads, proposals, tableRows, tableHistory, addresses }),
+    ...tableTools({
+      reads,
+      writes,
+      proposals,
+      tableRows,
+      tableHistory,
+      addresses,
+    }),
   );
   // DG-205: asset view counts; DG-379: changed since the last visit.
   if (views)

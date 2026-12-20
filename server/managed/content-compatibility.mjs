@@ -455,9 +455,10 @@ function inspectChart(yamlText) {
 
 /**
  * DG-584: the column types a stored table may have in this release (the item's scope: the
- * plain columns). Links, lookups, rollups and formulas are named by the format already
- * (docs/table-format.md) and arrive with their own items (DG-586, DG-583); until then a stored
- * table naming one is refused, so no stored definition depends on rules not built yet.
+ * plain columns), and DG-583's formula columns (checked by the formula language on every save,
+ * src/spec/table-formula.mjs). Links, lookups and rollups are named by the format already
+ * (docs/table-format.md) and arrive with their own item (DG-586); until then a stored table
+ * naming one is refused, so no stored definition depends on rules not built yet.
  */
 export const SERVED_TABLE_COLUMN_TYPES = Object.freeze([
   "text",
@@ -466,14 +467,10 @@ export const SERVED_TABLE_COLUMN_TYPES = Object.freeze([
   "check",
   "choice",
   "person",
-]);
-/** DG-584: the column types of the format that later items serve (DG-583 and its siblings). */
-const LATER_TABLE_COLUMN_TYPES = Object.freeze([
-  "link",
-  "lookup",
-  "rollup",
   "formula",
 ]);
+/** DG-584: the column types of the format that later items serve (DG-586). */
+const LATER_TABLE_COLUMN_TYPES = Object.freeze(["link", "lookup", "rollup"]);
 
 /**
  * DG-584 (item rule "Keys never change. Renaming a column changes its label only."): the

@@ -163,6 +163,13 @@ const FACADE_VERBS = Object.freeze({
       documents: (args) => [args.documentId],
     },
   }),
+  // DG-583: a table's column change (verb define) saves its definition, and
+  // a table's rows live beside its own definition, which a Personal copy
+  // does not carry: in Public only with editLive. The facade's precheck
+  // turns a title into the table's ID first.
+  table: Object.freeze({
+    define: { kind: "live", documents: (args) => [args.table] },
+  }),
   story: Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },

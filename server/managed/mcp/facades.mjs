@@ -106,6 +106,10 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // DG-615 (slice S5): table verb erase while the operator has not switched
   // erasure on (ATLAS_TABLE_ERASURE).
   "erasure-off",
+  // DG-583: a sort, filter, sum or group by a formula column reading a table
+  // the person cannot open, or one with no SQL form on a table too large.
+  "hidden-source",
+  "too-large-to-sort",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

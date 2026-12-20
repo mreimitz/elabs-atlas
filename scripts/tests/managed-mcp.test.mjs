@@ -714,6 +714,8 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       change: method("changeTableRows", { changeSeq: 2, rows: [] }),
       remove: method("deleteTableRows", { changeSeq: 2, deleted: [] }),
       findRows: method("findTableRows", { rows: [], truncated: false }),
+      // DG-583: describe's hidden columns, from the service that reads no row.
+      hiddenColumns: method("hiddenTableColumns", { hiddenColumns: [] }),
     },
     // DG-334: the tool groups stored on the API key (a key created after
     // the release starts with core).

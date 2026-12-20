@@ -22,8 +22,8 @@ views:
   - { id: all, name: All suppliers, kind: grid }
 ```
 
-- Column types the rows take today: `text`, `number`, `date`, `check`, `choice`, `person`.
-  Formula, link, lookup and rollup columns come later; leave them out of a write.
+- Column types today: `text`, `number`, `date`, `check`, `choice`, `person`, and `formula`
+  (worked out by Atlas; leave it out of a write). Link, lookup and rollup columns come later.
 - A column key and a view id start with a letter, then letters, digits or `_` (at most 64).
 - `rows.change` says who may change rows (`owners`, `contributors`, `readers` or chosen people);
   `own: true` limits a person to the rows they added.
@@ -130,4 +130,34 @@ exists; after the permanent purge they stay text.
 - Limits (an operator may set others): 1,000,000 rows a table, 200 columns, 32 KiB a row,
   10,000 characters a cell. Past one, `write` answers `limit-reached` with `limit` and `max`; waiting
   does not help: write fewer or smaller rows, or delete rows first.
-- Not yet: formula, link, lookup and rollup columns and publishing a table.
+- Not yet: link, lookup and rollup columns and publishing a table.
+
+## Formula columns
+
+The formula language (functions, empty cells, errors, dates) is in
+[formulas.md](formulas.md). In a table:
+
+- `table` verb `define` adds a column (`{op: "addColumn", column: {key, label, type, unit?,
+options?, about?, formula?}}`) or changes one (`{op: "setColumn", key, set: {...}}`; `null`
+  clears label, unit, options or about), at most 20 `changes` in order. A `setColumn` with a
+  `type` other than `formula` drops the column's formula, turning a formula column back into a
+  plain one. Write a formula with labels (`{Amount} * 1.2`); it is stored with keys, so
+  renaming a column changes no formula.
+- Always run `define` with `dryRun: true` first. It saves nothing and answers `diagnostics`
+  (`code`, `message`, `from` and `to` in the stored formula, `fix`) and `sample`, the new
+  values of one row (`sample: <rowId>`, default the first row). A formula reading a table the
+  person cannot open shows `hidden-source`, never a value.
+- A formula that uses itself (`circle`) or `RUNNING`, `PREVIOUS` or `FIRSTVALUE`
+  (`order-function`: table rows have no fixed order) is refused with `validation-failed` and its
+  diagnostics; nothing is saved.
+- `define` saves a new revision exactly as `diagram_write` does: the same right, and
+  `expectedRevisionId` and `etag` from `describe` (a table changed since is `conflict` or
+  `precondition-failed`: read again). A table in Public needs `editLive: true`, only after the
+  person confirmed. Views, colours and removing a column stay with `diagram_write`.
+- `describe` shows each formula column's `formula` with labels and its `kind` (number, text,
+  date, boolean or list). `read`'s first page (no `cursor`) names `unsortableColumns`; a later
+  page leaves it out.
+- `read` and `query` (count, `sum`, `groupBy`) sort, filter, group and add up by a formula column
+  as by any column; a sum needs a number formula. A column in `unsortableColumns` is refused as
+  `too-large-to-sort` ("Atlas can't sort a table this large by this column"); a formula reading a
+  table the person cannot open as `hidden-source`. Both name the column as `key`.

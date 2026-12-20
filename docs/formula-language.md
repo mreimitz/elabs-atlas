@@ -170,6 +170,8 @@ Only the functions below exist. Every other name is `unknown-function`; the name
 
 ### Values and empties
 
+A table formula column whose result is a list (for example a lookup of several values) answers that list as a JSON array; a list made with `ALLROWS` is `#VALUE!` in a row cell.
+
 Excel semantics. An empty cell is 0 in arithmetic and `""` in text, as in Excel and Airtable. (This changes DG-559, where an empty input made the result empty; the chart conversion keeps old results by wrapping the formula.) Dates are typed values with Excel arithmetic: a date plus or minus a number is a date, and a date minus a date is a number of days. Lists (several links, `ALLROWS`) go into the aggregating functions; a list where one value is expected is `#VALUE!`.
 
 ### Errors
@@ -196,7 +198,7 @@ Errors are values: `#DIV/0!`, `#VALUE!`, `#NUM!`, `#N/A`, `#NAME?`, `#REF!`.
 | `evaluate(ast, scope)`, `evaluateColumn(ast, columns, rowCount, options)`, `evaluateText(text, context)`, `isFormulaError(value)` | Work out one value, a whole column at once, or text in one step; a problem is an error value with plain words, never a thrown error.                                                    |
 | `readValue(text)`, `formatValue(value, options)`, `inferType(ast, typeOf)`, `dateToSerial`, `serialToIso`, `todaySerial`          | Read a typed-in value, show a result in a format, the result's type, and dates as Excel serial day numbers.                                                                             |
 
-None of them throws. The function library is reached only through `engine-adapter.mjs`, which the module does not export; Atlas's own versions of functions where the library differs from Excel are in `excel-rules.mjs`.
+None of them throws. The function library is reached only through `engine-adapter.mjs`, which the module does not export; Atlas's own versions of functions where the library differs from Excel are in `excel-rules.mjs`, and the adapter's own fixes of library answers (ROUND, ROUNDUP, ROUNDDOWN, SUBSTITUTE, MID) are its `ADAPTER_RULES`.
 
 ### Checker codes
 
@@ -214,7 +216,7 @@ Every diagnostic has a `code`, a plain-language `message`, the exact place (`fro
 
 ## Differences from Excel
 
-Measured by `scripts/tests/formula-conformance.test.mjs` against the 385 cases of `scripts/fixtures/formula/excel-conformance.json` (expected values written from Excel's documented behaviour, still marked provisional until checked in Excel itself). The functions come from `@formulajs/formulajs` 4.6.1 through `src/spec/formula/engine-adapter.mjs`; where that library answers differently from Excel, Atlas uses its own version (`src/spec/formula/excel-rules.mjs`): SUM, AVERAGE, MIN, MAX, MEDIAN, PRODUCT, COUNT, COUNTA, SUMIF, COUNTIF, AVERAGEIF, TEXT, PROPER, SEARCH, LEFT, RIGHT, REPLACE, REPT, VALUE, MOD, WEEKDAY, NETWORKDAYS and the start-after-end check of DATEDIF.
+Measured by `scripts/tests/formula-conformance.test.mjs` against the 385 cases of `scripts/fixtures/formula/excel-conformance.json` (expected values written from Excel's documented behaviour, still marked provisional until checked in Excel itself). The functions come from `@formulajs/formulajs` 4.6.1 through `src/spec/formula/engine-adapter.mjs`; where that library answers differently from Excel, Atlas uses its own version (`src/spec/formula/excel-rules.mjs`): SUM, AVERAGE, MIN, MAX, MEDIAN, PRODUCT, COUNT, COUNTA, SUMIF, COUNTIF, AVERAGEIF, TEXT, PROPER, SEARCH, LEFT, RIGHT, REPLACE, REPT, VALUE, MOD, WEEKDAY, NETWORKDAYS and the start-after-end check of DATEDIF. The adapter itself corrects five library answers (`ADAPTER_RULES` in `engine-adapter.mjs`): ROUND, ROUNDUP and ROUNDDOWN round the decimal form exactly (the library failed from 1e21 up and below 1e-6; digits beyond ±300 are `#NUM!`), SUBSTITUTE treats an empty new text as '' and counts the first match as instance 1, and MID counts characters.
 
 Result: 378 of the 379 cases in scope agree (99.7 %). Six cases are out of scope because they write an error into the formula (`#N/A`, `#VALUE!`), which the language has no way to write.
 
@@ -224,6 +226,7 @@ The one remaining difference, on purpose:
 
 Known differences outside the measured cases:
 
+- MID, LEFT, RIGHT and REPLACE count characters (code points), so they never cut an emoji in two; LEN counts UTF-16 units as Excel does (`LEN("😀")` is 2).
 - A reference given to SUM, AVERAGE, MIN, MAX, MEDIAN, PRODUCT, COUNT or COUNTA reads as a range of one cell, as Excel reads `SUM(A1)`: text and booleans in that cell are passed over. A value written into the formula is converted (`SUM(TRUE, 1)` is 2) or refused (`SUM("a", 1)` is `#VALUE!`).
 - A number criterion in SUMIF, COUNTIF and AVERAGEIF (`1`, `">1"`) matches numbers only, not text that reads as a number.
 - TEXT knows the number codes (`0 # ? . , % E+`, quoted text, `\`, sections split by `;`) and the date codes (`y m d h s AM/PM A/P`); it ignores colours, conditions in brackets, elapsed time (`[h]`) and fractions (`# ?/?`). Month and day names are English.

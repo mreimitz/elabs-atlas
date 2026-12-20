@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T09:39:40Z"
+timestamp: "2026-12-20T09:55:37Z"
 status: "active"
 ---
 
@@ -61,7 +61,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
-* [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
+* [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `active`
 * [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `active`
 * [DG-586-table-links-and-colour](DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `planned`
 * [DG-587-table-workbooks-and-create](DG-587-table-workbooks-and-create/item.md) — Workbooks, templates and the Create window · `planned`
@@ -81,7 +81,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
 * [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
-* [DG-623-design-system-layout-document-usage](DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `planned`
+* [DG-623-design-system-layout-document-usage](DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `active`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`

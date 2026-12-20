@@ -96,6 +96,14 @@ function tableWorld({
       : { changeSeq: 1, rows: [] };
   };
   const tableRows = {
+    // DG-583: describe's hidden columns, from the service that reads no row.
+    hiddenColumns: async (input) => {
+      calls.push(["hiddenColumns", input]);
+      return {
+        documentId: input.documentId,
+        hiddenColumns: (await rowOverrides.list?.(input))?.hiddenColumns ?? [],
+      };
+    },
     list: async (input) => {
       calls.push(["list", input]);
       return (
@@ -1115,6 +1123,7 @@ test("without the history services, history and restore are service-unavailable"
       add() {},
       change() {},
       remove() {},
+      hiddenColumns() {},
     },
   });
   const protocol = createMcpProtocol({ tools });

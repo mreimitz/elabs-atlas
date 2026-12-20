@@ -8,21 +8,44 @@ import { createPrincipalSearchLimit } from "./principal-search.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
 import { lru } from "./lru.mjs";
 import {
+  ALLROWS_ROWS_MAX,
+  HIDDEN_SOURCE,
+  TOO_MANY_ROWS,
+  cellValue,
+  evaluateTableFormulas,
+  formulaReads,
+  tableFormulaKinds,
+  tableFormulaPlan,
+} from "../../src/spec/table-formula.mjs";
+import { parse as parseFormula } from "../../src/spec/formula/parse.mjs";
+import {
+  dateToSerial,
+  serialToIso,
+  todaySerial,
+} from "../../src/spec/formula/values.mjs";
+import {
+  FORMULA_SORT_ROWS_MAX,
   PAGE_DEFAULT,
   PAGE_MAX,
   PLAIN_COLUMN_TYPES,
   ROWS_PER_CALL,
   TABLE_LIMIT_DEFAULTS,
+  TOO_LARGE_TO_SORT_WORDS,
   TableRowsError,
   addRows,
   columnRanges,
+  columnRows,
   countErasure,
   countRows,
   createStore,
   deleteRows,
   eraseRows,
   findInRows,
+  formulaRows,
+  formulaSql,
+  linkedValues,
   readPage,
+  rowsOver,
   setRows,
   sumColumn,
 } from "./table-rows.mjs";
@@ -52,14 +75,99 @@ import {
  * first answer for that key and content; other content under the key is
  * `idempotency-conflict`.
  *
- * Reads: plain columns only (text, number, date, check, choice, person);
- * cells of other columns are left out. `hiddenColumns` names the columns
- * whose values this person may not read: none until lookups and links come
- * (DG-586), and a sort through a link is not reachable before then either.
+ * Reads: the stored cells of the plain columns (text, number, date, check,
+ * choice, person) and, DG-583, the values of the formula columns, worked out
+ * for exactly the rows answered (`evaluateTableFormulas`, DG-596's
+ * `evaluateColumn`); cells of other columns are left out. A formula reading
+ * a link or a lookup into a table this person may not read (`document.read`
+ * on its head, decided here before any of its rows is read) answers
+ * `hidden-source` in every cell and is named in `hiddenColumns`; its value
+ * is never worked out (contract, "Lookups never widen"). A formula with
+ * ALLROWS is worked out over the whole table once per read, up to
+ * ALLROWS_ROWS_MAX rows; beyond, the database works it out when the formula
+ * has a SQL form (to-sql.mjs), else its cells answer #CALC!. A sort, filter,
+ * sum or group by a formula column runs in the database (`formulaSources`):
+ * through its SQL form, or from values worked out in JavaScript up to
+ * FORMULA_SORT_ROWS_MAX rows (refused beyond: `too-large-to-sort`, named in
+ * `unsortableColumns`); never by a column named in `hiddenColumns`
+ * (`hidden-source`). A sort through a link is not reachable before DG-586.
  * Pages are keyset pages under an AEAD cursor bound to the table and its
  * head revision, the person and session, the policy epoch, the view, the
  * filter, the sort and the page size.
  */
+
+/** The formula kinds a sort, filter or group takes (a list takes none). */
+const FORMULA_SQL_KINDS = Object.freeze(["number", "date", "text", "boolean"]);
+const ERROR_CODE = /^#[A-Z0-9/!?]{1,8}$/;
+/** Plain words for an error the database worked out (DG-596's codes). */
+const ERROR_WORDS = Object.freeze({
+  "#DIV/0!": "Divided by zero",
+  "#NUM!": "There is no result for these numbers",
+  "#N/A": "No value was found",
+  "#VALUE!": "These values cannot be used here",
+});
+
+/**
+ * A worked-out formula value (as `evaluateTableFormulas` answers it) as the
+ * row store sorts and filters it: `[value, errorCode]`, a date kind's value
+ * as its serial, an empty answer `[null, null]`.
+ */
+export function sortValue(value, kind) {
+  if (value === undefined || value === null || value === "")
+    return [null, null];
+  if (typeof value === "object")
+    return [
+      null,
+      typeof value.error === "string" && ERROR_CODE.test(value.error)
+        ? value.error
+        : "#VALUE!",
+    ];
+  switch (kind) {
+    case "date": {
+      const serial =
+        typeof value === "string" ? dateToSerial(value) : Number(value);
+      return Number.isFinite(serial) ? [serial, null] : [null, "#VALUE!"];
+    }
+    case "number":
+      return typeof value === "number" && Number.isFinite(value)
+        ? [value, null]
+        : [null, "#VALUE!"];
+    case "boolean":
+      return typeof value === "boolean" ? [value, null] : [null, "#VALUE!"];
+    default:
+      // A mixed kind is text: a number or yes or no sorts as its text.
+      return [
+        typeof value === "boolean" ? (value ? "TRUE" : "FALSE") : String(value),
+        null,
+      ];
+  }
+}
+
+/** A value the database worked out (`{ v, e }`) as the rows API answers it, null when empty. */
+export function shownValue(cell, kind) {
+  if (cell.e != null)
+    return {
+      error: ERROR_CODE.test(cell.e) ? cell.e : "#VALUE!",
+      message: ERROR_WORDS[cell.e] ?? ERROR_WORDS["#VALUE!"],
+    };
+  if (cell.v === null || cell.v === undefined || cell.v === "") return null;
+  if (kind === "date") {
+    const iso = serialToIso(Number(cell.v));
+    return iso || { error: "#NUM!", message: "Not a date" };
+  }
+  if (kind === "number") return Number(cell.v);
+  return cell.v;
+}
+
+/** Whether a read failed on a float overflow (SQLSTATE 22003) in a formula's SQL. */
+function overflowed(error) {
+  let link = error;
+  for (let depth = 0; depth < 6 && link && typeof link === "object"; depth++) {
+    if (link.code === "22003") return true;
+    link = link.cause;
+  }
+  return false;
+}
 
 const CURSOR_PURPOSE = "table.rows";
 const CURSOR_CODEC_LIMIT = 1;
@@ -207,6 +315,11 @@ export function createTableRowServices(config) {
   const searchLimit =
     config.principalSearchLimiter ??
     createPrincipalSearchLimit({}, c.clock ?? Date.now);
+  // Test seam: the serial day TODAY() answers, given the request's time.
+  const formulaToday =
+    config.formulaToday ?? ((now) => todaySerial(new Date(now)));
+  /** Whether the database has ICU's root collation; read once (icuReady). */
+  let icu = null;
 
   /** The table, read as `actor` on its head: `{ f, d, table, columns }`. */
   async function readable(tx, actor, state, documentId) {
@@ -266,6 +379,358 @@ export function createTableRowServices(config) {
     }
     definitions.set(d.headRevisionId, definition);
     return definition;
+  }
+
+  /**
+   * The table a link column points to, as `actor` reads it: `{ storeId,
+   * columns }`, or null when it is not a stored table this person may read
+   * (existence never leaks: unreadable, missing and in the Trash are alike).
+   */
+  async function linkedTable(tx, actor, state, link, seen) {
+    const ref =
+      typeof link?.table === "string"
+        ? /^ws\/([0-9a-f-]{36})$/.exec(link.table)
+        : null;
+    if (!ref) return null;
+    const documentId = ref[1].toLowerCase();
+    if (seen.has(documentId)) return seen.get(documentId);
+    let found = null;
+    try {
+      const target = await readable(tx, actor, state, documentId);
+      const store = await storeOf(tx, documentId);
+      found = { storeId: store?.id ?? null, columns: target.columns };
+    } catch (error) {
+      if (!(
+        (error instanceof StoreError && error.code === "not-found") ||
+        (error instanceof TableRowsError && error.code === "table-unreadable")
+      ))
+        throw error;
+    }
+    seen.set(documentId, found);
+    return found;
+  }
+
+  /**
+   * DG-583: what this person may see of the table's formula columns: `{ all,
+   * plan, kinds, byKey, closed, hidden, linked }`. `closed` holds the link and
+   * lookup columns into a table this person may not read (`document.read` on
+   * its head, decided here before any of its rows is read); `hidden` the
+   * formula columns reading one, directly or through another formula;
+   * `linked` how to read each other link or lookup a formula reads.
+   */
+  async function formulaAccess(tx, actor, state, table) {
+    const all = table.columns;
+    const plan = tableFormulaPlan(all);
+    const byKey = new Map(all.map((column) => [column.key, column]));
+    const access = {
+      all,
+      plan,
+      byKey,
+      kinds: plan.order.length ? tableFormulaKinds(all) : {},
+      closed: new Set(),
+      hidden: [],
+      linked: [],
+    };
+    if (!plan.order.length) return access;
+    const seen = new Map();
+    const sources = new Set();
+    for (const reads of plan.reads.values())
+      for (const k of reads) sources.add(k);
+    for (const k of sources) {
+      const column = byKey.get(k);
+      if (column?.type !== "link" && column?.type !== "lookup") continue;
+      const link = column.type === "link" ? column : byKey.get(column.via);
+      if (link?.type !== "link") continue;
+      const target = await linkedTable(tx, actor, state, link, seen);
+      if (!target) {
+        access.closed.add(k);
+        continue;
+      }
+      const targetColumn =
+        column.type === "lookup"
+          ? target.columns.find((c) => c.key === column.column)
+          : null;
+      // A lookup of a column the linked table does not serve answers #REF!.
+      if (column.type === "lookup" && !targetColumn) continue;
+      access.linked.push({ column, link, target, targetColumn });
+    }
+    access.hidden = plan.order.filter((k) =>
+      [...(plan.reads.get(k) ?? [])].some((read) => access.closed.has(read)),
+    );
+    return access;
+  }
+
+  /** Each link or lookup's values in `wanted`, one a row of `list` (`[{ id }]`). */
+  async function linkedInputs(tx, access, storeId, list, rowIds, wanted) {
+    const inputs = {};
+    for (const { column, link, target, targetColumn } of access.linked) {
+      if (!wanted.has(column.key)) continue;
+      const found = target.storeId
+        ? await linkedValues(tx, {
+            storeId,
+            linkKey: link.key,
+            targetStoreId: target.storeId,
+            targetKey: targetColumn?.key ?? null,
+            rowIds,
+          })
+        : new Map();
+      inputs[column.key] = list.map((row) => {
+        const items = (found.get(row.id) ?? []).map((item) =>
+          targetColumn ? cellValue(targetColumn, item.cell) : item.id,
+        );
+        return link.many === true ? items : (items[0] ?? null);
+      });
+    }
+    return inputs;
+  }
+
+  const readsOf = (access, keys) =>
+    new Set(keys.flatMap((k) => [...(access.plan.reads.get(k) ?? [])]));
+  const plainReads = (access, columns, keys) => {
+    const plain = new Set(columns.map((column) => column.key));
+    return [...readsOf(access, keys)].filter((k) => plain.has(k));
+  };
+
+  /** Whether the database has ICU's root collation (migration 108 may have fallen back to "C"). */
+  async function icuReady(tx) {
+    if (icu === null) {
+      const { rows } = await tx.query(
+        "SELECT EXISTS (SELECT 1 FROM pg_collation WHERE collname='und-x-icu') AS icu",
+      );
+      icu = rows[0]?.icu === true;
+    }
+    return icu;
+  }
+
+  /**
+   * DG-583: the parsed formula of `key` when the database can work it out:
+   * it reads only plain columns of this table, `toSql` translates it, the
+   * value's SQL type is the column's kind's, and the collation it names
+   * exists. Else null (worked out in JavaScript, up to
+   * FORMULA_SORT_ROWS_MAX rows).
+   */
+  async function sqlFormOf(tx, access, columns, key, today) {
+    const column = access.byKey.get(key);
+    const kind = access.kinds[key];
+    if (column?.type !== "formula" || !FORMULA_SQL_KINDS.includes(kind))
+      return null;
+    const { ast } = parseFormula(column.formula);
+    if (!ast) return null;
+    const plain = new Set(columns.map((c) => c.key));
+    if (!formulaReads(ast).every((read) => plain.has(read))) return null;
+    let r;
+    try {
+      r = formulaSql(ast, columns, { today });
+    } catch {
+      return null;
+    }
+    if (r.reason) return null;
+    if (r.type !== (kind === "date" ? "number" : kind)) return null;
+    if (`${r.sql} ${r.error}`.includes("und-x-icu") && !(await icuReady(tx)))
+      return null;
+    return ast;
+  }
+
+  /**
+   * DG-583: the formula columns `keys` (those a sort, filter, sum or group
+   * names) as the row store reads them (`formulaSqlOf` in table-rows.mjs).
+   * The caller refuses a formula reading a table this person may not open
+   * first, with the same keys (`refuseHidden`, `hidden-source`: its order or
+   * totals would show the hidden values). Refused here before any row is
+   * read: a list (`invalid-input`), and one the database cannot work out on
+   * a table past FORMULA_SORT_ROWS_MAX rows (`too-large-to-sort`). Under
+   * that size such a formula is worked out in JavaScript for every row, with
+   * the same today, and the database sorts and filters those values.
+   */
+  async function formulaSources(tx, ctx, keys, { noSql = false } = {}) {
+    const { access, columns, storeId, today } = ctx;
+    const out = new Map();
+    for (const key of keys) {
+      if (out.has(key) || access.byKey.get(key)?.type !== "formula") continue;
+      const kind = access.kinds[key];
+      if (!FORMULA_SQL_KINDS.includes(kind))
+        throw new TableRowsError("invalid-input", { reason: "list" });
+      const reads = plainReads(access, columns, [key]);
+      const ast = noSql
+        ? null
+        : await sqlFormOf(tx, access, columns, key, today);
+      if (ast) {
+        out.set(key, { key, kind, reads, ast, today });
+        continue;
+      }
+      const every = await columnRows(tx, {
+        storeId,
+        keys: reads,
+        max: FORMULA_SORT_ROWS_MAX,
+      });
+      if (every.more) throw new TableRowsError("too-large-to-sort", { key });
+      const worked = evaluateTableFormulas({
+        columns: access.all,
+        rows: every.rows,
+        inputs: await linkedInputs(
+          tx,
+          access,
+          storeId,
+          every.rows,
+          null,
+          readsOf(access, [key]),
+        ),
+        hidden: access.closed,
+        only: [key],
+        today,
+      });
+      const v = [];
+      const e = [];
+      for (const row of worked) {
+        const [value, error] = sortValue(row[key], kind);
+        v.push(value);
+        e.push(error);
+      }
+      out.set(key, {
+        key,
+        kind,
+        reads,
+        values: { ids: every.rows.map((row) => row.id), v, e },
+      });
+    }
+    return out;
+  }
+
+  /**
+   * DG-583: the formula columns this person cannot sort, filter or group by
+   * at the table's size: a list, and one without a SQL form on a table past
+   * FORMULA_SORT_ROWS_MAX rows (the column menu says
+   * TOO_LARGE_TO_SORT_WORDS). Hidden ones are named in `hiddenColumns`.
+   */
+  async function unsortable(tx, access, columns, storeId, today) {
+    const out = [];
+    let large = null;
+    for (const key of access.plan.order) {
+      if (access.hidden.includes(key)) continue;
+      if (!FORMULA_SQL_KINDS.includes(access.kinds[key])) {
+        out.push(key);
+        continue;
+      }
+      if (!storeId) continue;
+      if (await sqlFormOf(tx, access, columns, key, today)) continue;
+      large ??= await rowsOver(tx, { storeId, max: FORMULA_SORT_ROWS_MAX });
+      if (large) out.push(key);
+    }
+    return out;
+  }
+
+  /**
+   * DG-583: the formula columns' values of `rows` (`[{ id, cells }]`, the
+   * rows answered), as this person may read them, one `{ [formulaKey]:
+   * value }` a row. A formula with ALLROWS is worked out over the whole table
+   * once per read: in JavaScript up to ALLROWS_ROWS_MAX rows, beyond by the
+   * database when it has a SQL form (else #CALC!). With `noSql` (the read
+   * again after a float overflow in a formula's SQL, `withFallback`) the
+   * database works none out: past ALLROWS_ROWS_MAX rows every ALLROWS
+   * formula answers #CALC!.
+   */
+  async function formulaCells(
+    tx,
+    access,
+    columns,
+    storeId,
+    rows,
+    today,
+    { noSql = false } = {},
+  ) {
+    const { plan, byKey, closed, hidden } = access;
+    if (!plan.order.length || !rows.length) return rows.map(() => ({}));
+    const whole = plan.order.filter(
+      (k) => plan.wholeTable.has(k) && !hidden.includes(k),
+    );
+    const rest = plan.order.filter((k) => !whole.includes(k));
+    const values = evaluateTableFormulas({
+      columns: access.all,
+      rows,
+      inputs: await linkedInputs(
+        tx,
+        access,
+        storeId,
+        rows,
+        rows.map((row) => row.id),
+        readsOf(access, rest),
+      ),
+      hidden: closed,
+      only: rest,
+      today,
+    });
+    if (whole.length) {
+      const keys = new Set();
+      for (const read of readsOf(access, whole))
+        if (
+          byKey.get(read) &&
+          byKey.get(read).type !== "lookup" &&
+          byKey.get(read).type !== "link"
+        )
+          keys.add(read);
+      const every = await columnRows(tx, {
+        storeId,
+        keys: [...keys],
+        max: ALLROWS_ROWS_MAX,
+      });
+      if (every.more) {
+        // Past what JavaScript works out on a read: the database works each
+        // ALLROWS formula with a SQL form out over the whole table.
+        const inDb = new Map();
+        for (const k of noSql ? [] : whole) {
+          const ast = await sqlFormOf(tx, access, columns, k, today);
+          if (ast)
+            inDb.set(k, {
+              key: k,
+              kind: access.kinds[k],
+              reads: plainReads(access, columns, [k]),
+              ast,
+              today,
+            });
+        }
+        const found = inDb.size
+          ? await formulaRows(tx, {
+              storeId,
+              columns,
+              formulas: inDb,
+              rowIds: rows.map((row) => row.id),
+            })
+          : new Map();
+        rows.forEach((row, i) => {
+          for (const k of whole) {
+            const cell = inDb.has(k) ? found.get(row.id)?.[k] : undefined;
+            if (!cell) values[i][k] = TOO_MANY_ROWS;
+            else {
+              const value = shownValue(cell, access.kinds[k]);
+              if (value === null) delete values[i][k];
+              else values[i][k] = value;
+            }
+          }
+        });
+      } else {
+        const worked = evaluateTableFormulas({
+          columns: access.all,
+          rows: every.rows,
+          inputs: await linkedInputs(
+            tx,
+            access,
+            storeId,
+            every.rows,
+            null,
+            readsOf(access, whole),
+          ),
+          hidden: closed,
+          only: whole,
+          today,
+        });
+        const at = new Map(every.rows.map((row, i) => [row.id, worked[i]]));
+        rows.forEach((row, i) =>
+          Object.assign(values[i], at.get(row.id) ?? {}),
+        );
+      }
+    }
+    for (const row of values) for (const k of hidden) row[k] = HIDDEN_SOURCE;
+    return values;
   }
 
   /** `table.rows.write` on the facts `readable` loaded: `{ ownOnly }`. */
@@ -470,11 +935,38 @@ export function createTableRowServices(config) {
     }
   }
 
+  /** A sort, filter, sum or group naming a hidden formula column is refused first. */
+  function refuseHidden(access, keys) {
+    for (const key of keys)
+      if (key != null && access.hidden.includes(key))
+        throw new TableRowsError("hidden-source", { key });
+  }
+
+  /**
+   * Runs a read with the database working formulas out; on a float overflow
+   * in a formula's SQL (the one error `toSql` lets a row raise), once more
+   * with every formula worked out in JavaScript.
+   */
+  async function withFallback(attempt) {
+    try {
+      return await attempt(false);
+    } catch (error) {
+      if (!overflowed(error)) throw error;
+      return attempt(true);
+    }
+  }
+
   return Object.freeze({
     /**
      * A page: `{ documentId, view?, filter?, sort?, after?, limit? }`.
-     * Answers `{ documentId, changeSeq, marked, hiddenColumns, rows,
-     * nextCursor }`.
+     * Answers `{ documentId, changeSeq, marked, hiddenColumns,
+     * unsortableColumns, rows, nextCursor }`. DG-583: the filter and the sort
+     * may name a formula column (`formulaSources`); `hiddenColumns` names
+     * the formula columns reading a table this person may not open, also
+     * on an empty page; `unsortableColumns` the formula columns this person
+     * cannot sort, filter or group by at the table's size (`unsortable`), on
+     * the first page only (no `after`): a later page leaves it out, so it
+     * pays for no count of the table.
      */
     async list(input) {
       const documentId = requireUuid(input.documentId);
@@ -487,62 +979,118 @@ export function createTableRowServices(config) {
         sort: input.sort ?? null,
         limit,
       };
+      const attempt = (noSql) =>
+        read(async (tx) => {
+          const { actor, state } = await enter(tx, input.actor);
+          const { d, table, columns } = await readable(
+            tx,
+            actor,
+            state,
+            documentId,
+          );
+          const binding = cursorBinding(
+            actor,
+            documentId,
+            request,
+            d.headRevisionId,
+            String(tx.policyEpoch),
+          );
+          const after =
+            input.after == null
+              ? null
+              : codec.decode(input.after, binding).position;
+          const view = viewOf(table, request.view);
+          const filter = [...view.filter, ...(request.filter ?? [])];
+          const sort = request.sort ?? view.sort;
+          const today = formulaToday(state.now);
+          const access = await formulaAccess(tx, actor, state, table);
+          refuseHidden(access, [sort?.key, ...filter.map((f) => f?.key)]);
+          const found = await storeOf(tx, documentId);
+          const answer = {
+            documentId,
+            changeSeq: 0,
+            marked: 0,
+            hiddenColumns: [...access.hidden],
+            // The first page only: a later page pays for no count.
+            ...(after === null
+              ? {
+                  unsortableColumns: await unsortable(
+                    tx,
+                    access,
+                    columns,
+                    found?.id ?? null,
+                    today,
+                  ),
+                }
+              : {}),
+            rows: [],
+            nextCursor: null,
+          };
+          if (!found) {
+            if (after !== null) throw new CursorError();
+            return answer;
+          }
+          const formulas = await formulaSources(
+            tx,
+            { access, columns, storeId: found.id, today },
+            [sort?.key, ...filter.map((f) => f?.key)],
+            { noSql },
+          );
+          const page = await readPage(tx, {
+            storeId: found.id,
+            columns,
+            filter,
+            sort,
+            after,
+            limit,
+            formulas,
+          });
+          const keys = new Set(columns.map((column) => column.key));
+          const values = await formulaCells(
+            tx,
+            access,
+            columns,
+            found.id,
+            page.rows,
+            today,
+            { noSql },
+          );
+          return {
+            ...answer,
+            changeSeq: Number(page.changeSeq),
+            marked: page.marked,
+            rows: page.rows.map((row, i) => ({
+              ...row,
+              cells: {
+                ...Object.fromEntries(
+                  Object.entries(row.cells ?? {}).filter(([k]) => keys.has(k)),
+                ),
+                ...values[i],
+              },
+            })),
+            nextCursor: page.next
+              ? codec.encode({ ...binding, position: page.next })
+              : null,
+          };
+        });
+      return withFallback(attempt);
+    },
+
+    /**
+     * DG-583: the formula columns of `{ documentId }` reading a table this
+     * person may not open, as `list` names them (`hiddenColumns`), under the
+     * same rights (`not-found` for a table this person may not read). Reads
+     * no row and works out no formula: only the table's definition and a
+     * `document.read` decision on each table a link or lookup points to.
+     * Answers `{ documentId, hiddenColumns }`.
+     */
+    async hiddenColumns(input) {
+      const documentId = requireUuid(input.documentId);
       return read(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
-        const { d, table, columns } = await readable(
-          tx,
-          actor,
-          state,
-          documentId,
-        );
-        const binding = cursorBinding(
-          actor,
-          documentId,
-          request,
-          d.headRevisionId,
-          String(tx.policyEpoch),
-        );
-        const after =
-          input.after == null
-            ? null
-            : codec.decode(input.after, binding).position;
-        const view = viewOf(table, request.view);
-        const found = await storeOf(tx, documentId);
-        const answer = {
-          documentId,
-          changeSeq: 0,
-          marked: 0,
-          hiddenColumns: [],
-          rows: [],
-          nextCursor: null,
-        };
-        if (!found) {
-          if (after !== null) throw new CursorError();
-          return answer;
-        }
-        const page = await readPage(tx, {
-          storeId: found.id,
-          columns,
-          filter: [...view.filter, ...(request.filter ?? [])],
-          sort: request.sort ?? view.sort,
-          after,
-          limit,
-        });
-        const keys = new Set(columns.map((column) => column.key));
-        return {
-          ...answer,
-          changeSeq: Number(page.changeSeq),
-          marked: page.marked,
-          rows: page.rows.map((row) => ({
-            ...row,
-            cells: Object.fromEntries(
-              Object.entries(row.cells ?? {}).filter(([k]) => keys.has(k)),
-            ),
-          })),
-          nextCursor: page.next
-            ? codec.encode({ ...binding, position: page.next })
-            : null,
-        };
+        const { table } = await readable(tx, actor, state, documentId);
+        const access = await formulaAccess(tx, actor, state, table);
+        return { documentId, hiddenColumns: [...access.hidden] };
       });
     },
 
@@ -554,7 +1102,10 @@ export function createTableRowServices(config) {
      * and filter keep (as `sum`), from values that fit their column only
      * (marked and empty cells are left out); a column without such a value
      * is left out. Computed in the database. `ranges` with `sum` or
-     * `groupBy` is `invalid-input`.
+     * `groupBy` is `invalid-input`. DG-583: the filter, `sum` (a number
+     * kind) and `groupBy` may name a formula column, under the rules of
+     * `formulaSources` (a formula's error is skipped and counted in the
+     * sum's `marked`).
      */
     async query(input) {
       const documentId = requireUuid(input.documentId);
@@ -563,58 +1114,95 @@ export function createTableRowServices(config) {
       const ranges = input.ranges === true;
       if (ranges && (input.sum != null || input.groupBy != null))
         throw new TableRowsError("invalid-input", { reason: "ranges" });
-      return read(async (tx) => {
-        const { actor, state } = await enter(tx, input.actor);
-        const { table, columns } = await readable(tx, actor, state, documentId);
-        const view = viewOf(table, input.view ?? null);
-        const filter = [...view.filter, ...(input.filter ?? [])];
-        const keys = new Set(columns.map((column) => column.key));
-        for (const key of [input.sum, input.groupBy])
-          if (key != null && !keys.has(key))
-            throw new TableRowsError("unknown-column", { key });
-        for (const item of filter)
-          if (!keys.has(item?.key))
-            throw new TableRowsError("unknown-column", { key: item?.key });
-        const found = await storeOf(tx, documentId);
-        const empty =
-          input.sum == null
-            ? null
-            : input.groupBy == null
-              ? { column: input.sum, total: 0, n: 0, marked: 0 }
-              : { column: input.sum, groups: [] };
-        if (!found)
-          return {
+      const attempt = (noSql) =>
+        read(async (tx) => {
+          const { actor, state } = await enter(tx, input.actor);
+          const { table, columns } = await readable(
+            tx,
+            actor,
+            state,
             documentId,
-            count: 0,
-            marked: 0,
-            ...(empty ? { sum: empty } : {}),
-            ...(ranges ? { ranges: {} } : {}),
+          );
+          const view = viewOf(table, input.view ?? null);
+          const filter = [...view.filter, ...(input.filter ?? [])];
+          const today = formulaToday(state.now);
+          const access = await formulaAccess(tx, actor, state, table);
+          const keys = new Set([
+            ...columns.map((column) => column.key),
+            ...access.plan.order,
+          ]);
+          for (const key of [input.sum, input.groupBy])
+            if (key != null && !keys.has(key))
+              throw new TableRowsError("unknown-column", { key });
+          for (const item of filter)
+            if (!keys.has(item?.key))
+              throw new TableRowsError("unknown-column", { key: item?.key });
+          const named = [
+            input.sum,
+            input.groupBy,
+            ...filter.map((f) => f?.key),
+          ];
+          refuseHidden(access, named);
+          if (
+            input.sum != null &&
+            access.byKey.get(input.sum)?.type === "formula" &&
+            access.kinds[input.sum] !== "number"
+          )
+            throw new TableRowsError("invalid-input", { reason: "sum" });
+          const found = await storeOf(tx, documentId);
+          const empty =
+            input.sum == null
+              ? null
+              : input.groupBy == null
+                ? { column: input.sum, total: 0, n: 0, marked: 0 }
+                : { column: input.sum, groups: [] };
+          if (!found)
+            return {
+              documentId,
+              count: 0,
+              marked: 0,
+              ...(empty ? { sum: empty } : {}),
+              ...(ranges ? { ranges: {} } : {}),
+            };
+          const formulas = await formulaSources(
+            tx,
+            { access, columns, storeId: found.id, today },
+            named,
+            { noSql },
+          );
+          const counted = await countRows(tx, {
+            storeId: found.id,
+            columns,
+            filter,
+            formulas,
+          });
+          const answer = {
+            documentId,
+            count: counted.n,
+            marked: counted.marked,
           };
-        const counted = await countRows(tx, {
-          storeId: found.id,
-          columns,
-          filter,
+          if (ranges)
+            return {
+              ...answer,
+              ranges: await columnRanges(tx, {
+                storeId: found.id,
+                columns,
+                filter,
+                formulas,
+              }),
+            };
+          if (input.sum == null) return answer;
+          const sum = await sumColumn(tx, {
+            storeId: found.id,
+            columns,
+            column: input.sum,
+            filter,
+            groupBy: input.groupBy ?? null,
+            formulas,
+          });
+          return { ...answer, sum: { column: input.sum, ...sum } };
         });
-        const answer = { documentId, count: counted.n, marked: counted.marked };
-        if (ranges)
-          return {
-            ...answer,
-            ranges: await columnRanges(tx, {
-              storeId: found.id,
-              columns,
-              filter,
-            }),
-          };
-        if (input.sum == null) return answer;
-        const sum = await sumColumn(tx, {
-          storeId: found.id,
-          columns,
-          column: input.sum,
-          filter,
-          groupBy: input.groupBy ?? null,
-        });
-        return { ...answer, sum: { column: input.sum, ...sum } };
-      });
+      return withFallback(attempt);
     },
 
     /**
@@ -967,4 +1555,4 @@ export function createTableRowServices(config) {
 /** DG-615: the audit action of an erase (one event per erase). */
 export const ERASE_AUDIT_ACTION = "table.rows.erase";
 
-export { ROWS_PER_CALL };
+export { ROWS_PER_CALL, TOO_LARGE_TO_SORT_WORDS };

@@ -85,6 +85,49 @@ function define(name, group, spec, meaning, example, returns, options = {}) {
 const IN_TABLES = ["chart", "table"];
 const IN_CHARTS = ["chart"];
 
+/**
+ * DG-583: the functions `to-sql.mjs` translates to PostgreSQL, each proven to give the JavaScript
+ * answer on the conformance fixtures (scripts/integration/formula-to-sql-conformance.test.mjs).
+ */
+const SQL_FUNCTIONS = new Set([
+  "IF",
+  "IFS",
+  "AND",
+  "OR",
+  "NOT",
+  "ISBLANK",
+  "SUM",
+  "AVERAGE",
+  "MIN",
+  "MAX",
+  "COUNT",
+  "COUNTA",
+  "ROUND",
+  "ROUNDUP",
+  "ROUNDDOWN",
+  "INT",
+  "ABS",
+  "MOD",
+  "POWER",
+  "CONCAT",
+  "LEFT",
+  "RIGHT",
+  "MID",
+  "LEN",
+  "UPPER",
+  "LOWER",
+  "TRIM",
+  "SUBSTITUTE",
+  "TODAY",
+  "DATE",
+  "YEAR",
+  "MONTH",
+  "DAY",
+  "DAYS",
+  "EDATE",
+  "ALLROWS",
+]);
+
 /** The functions of version 1, by group, in the order the function list shows them. */
 export const FORMULA_FUNCTIONS = Object.freeze(
   [
@@ -663,7 +706,9 @@ export const FORMULA_FUNCTIONS = Object.freeze(
       "any",
       { availableIn: IN_CHARTS },
     ),
-  ].map((fn) => Object.freeze(fn)),
+  ].map((fn) =>
+    Object.freeze(SQL_FUNCTIONS.has(fn.name) ? { ...fn, sql: true } : fn),
+  ),
 );
 
 const BY_NAME = new Map(FORMULA_FUNCTIONS.map((fn) => [fn.name, fn]));

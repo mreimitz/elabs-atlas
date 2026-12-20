@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Formula columns in tables"
 description: "Formula columns in tables on the Atlas formula language (DG-596): typed results, lists from links, worked out when read, and sorting, filtering and adding up by a formula column in the database through a SQL translation, within the one-million-row targets."
 tags: ["roadmap", "DG-583"]
-timestamp: "2026-12-18T11:00:00Z"
-status: "planned"
+timestamp: "2026-12-19T11:20:00Z"
+status: "active"
 depends_on: ["DG-596", "DG-584"]
 mcp: "in-item"
 ---

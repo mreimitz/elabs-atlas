@@ -59,6 +59,8 @@ export interface FormulaFunctionDef {
   returns: ParamKind;
   availableIn: AssetKind[];
   pairs?: boolean;
+  /** DG-583: `to-sql.mjs` translates it to PostgreSQL. */
+  sql?: boolean;
 }
 export type FormulaValueType = "number" | "text" | "date" | "boolean" | "list";
 export interface FormulaNameDef {
@@ -187,3 +189,54 @@ export function formatValue(
   value: FormulaValue | FormulaValue[] | undefined,
   options?: FormatValueOptions,
 ): string;
+
+/** DG-583: the type of a column `toSql` reads. */
+export type SqlColumnType =
+  "number" | "date" | "check" | "text" | "choice" | "person";
+export interface ToSqlOptions {
+  /**
+   * The SQL expression of a column and its type; NULL is an empty cell. `key` is untrusted author
+   * text: look it up in the table's own columns and never put it into SQL.
+   */
+  column: (key: string) => { sql: string; type: SqlColumnType } | undefined;
+  /**
+   * Today as a serial (bound) or a SQL `date` expression; default CURRENT_DATE. A string is put
+   * into the SQL as written: it must be the caller's constant SQL, never user text.
+   */
+  today?: number | string;
+  /** The number of the first bind parameter (default 1). */
+  firstParam?: number;
+  /**
+   * A SQL expression of the row order, for ALLROWS sums and first errors. Put in as written: the
+   * caller's constant SQL, never user text.
+   */
+  order?: string;
+  /** Work a constant call without SQL form out in JavaScript (default true). */
+  fold?: boolean;
+  /** The longest SQL accepted (default 200000 characters). */
+  maxLength?: number;
+}
+export interface ToSqlResult {
+  /** The value: float8 (numbers, dates as serials), text or boolean; NULL is empty. */
+  sql: string;
+  /** NULL, or the error code of the row. */
+  error: string;
+  params: Array<number | string>;
+  kind: InferredType;
+  type: "number" | "text" | "boolean";
+  /** It holds window functions (ALLROWS): use it in a SELECT list only. */
+  windowed: boolean;
+}
+export interface ToSqlRefusal {
+  reason: string;
+  message: string;
+}
+export function toSql(
+  formula: string | { ast: unknown } | unknown,
+  options: ToSqlOptions,
+): ToSqlResult | ToSqlRefusal;
+export function orderBySql(
+  result: Pick<ToSqlResult, "sql" | "error">,
+  direction?: "ASC" | "DESC",
+): string;
+export function serialToDateSql(sql: string): string;

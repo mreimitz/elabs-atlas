@@ -109,7 +109,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.32.0: DG-615 S5 (table verb erase: rows for good with their changes, link entries and comments, dryRun answering counts, erasure-off while switched off).
 // 5.33.0: DG-606 (design read parts slides, documents and diagrams).
 // 5.34.0: DG-623 (design read parts slides and documents count usage: slides per layout, stories and documents per design, theme per story design).
-export const MCP_CONTRACT_VERSION = "5.34.0";
+// 5.35.0: DG-583 (formula columns: the table verbs define, a column added or changed with a formula written with labels and a dryRun sample, and query, count, sum and groups; read and describe answer unsortableColumns and formulas; hidden-source and too-large-to-sort).
+export const MCP_CONTRACT_VERSION = "5.35.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

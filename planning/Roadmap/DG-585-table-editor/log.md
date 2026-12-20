@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **From DG-583**: MCP `table` `define` ships with `addColumn` and `setColumn` (formula columns among them). This item extends `define` with views, colours and `removeColumn`, on the same refusals: Public tables need `editLive`, a reader is refused `not-found`.
+
 * **Work in progress, none of it landed yet (status 2026-12-19 late evening)**: the page shell and the editing slice will land together as one commit; the people search is a separate slice. Both wait for their focused checks and a final review.
 * **Page shell and cell editing: review history**:
   * Three review rounds on the editing slice ended with a pass (49 of 49 tests green). The orchestrator's own read-only review of shell and editing then asked for six fixes, all made:

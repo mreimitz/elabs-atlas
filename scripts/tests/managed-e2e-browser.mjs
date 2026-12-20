@@ -117454,13 +117454,13 @@ async function designAreaWalk(
     `${origin}/${await designAddress(admin, origin, "themes", "corporate", "package")}`,
   );
   await ready(admin);
-  // DG-326: creating a draft has landed, so the administrator sees New draft here.
-  await openPageMore(admin);
+  // DG-326: creating a draft has landed, so the administrator sees New draft here. DG-608 (C1,
+  // C2): on the Colours page, Edit is how a theme's draft starts; its More menu holds New design
+  // system alone (the same as the theme step of the design review walk).
   check(
     "designAreaWalk: the administrator sees New draft",
-    (await admin.getByRole("menuitem", { name: CREATE }).count()) > 0,
+    (await admin.locator("[data-colours-edit]").count()) > 0,
   );
-  await admin.keyboard.press("Escape");
   // DG-547 (DG-603): a theme package is a design system. Its overview header names it with its
   // version, and its colours, slides and documents pages list its designs, each exactly its
   // members of that kind (they were a group on the Themes list).

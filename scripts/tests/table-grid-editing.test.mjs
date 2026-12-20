@@ -2046,7 +2046,12 @@ test("undelete (b): a 409 expired makes the row anew under a new id with the exp
       ["n-1", "r-2"],
     );
     assert.ok(
-      view.toasts.some((t) => t.message === labels.rowsExpiredMessage(1)),
+      // One undo toast: "Undone", then why the row came back as a new one.
+      view.toasts.some(
+        (t) =>
+          t.message ===
+          `${labels.TABLE_LABELS.undone} ${labels.rowsExpiredMessage(1)}`,
+      ),
       JSON.stringify(view.toasts),
     );
 

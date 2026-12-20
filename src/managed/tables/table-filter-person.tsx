@@ -10,6 +10,10 @@
  * each found name, as in a cell). A reader has no search (the server refuses it; owner decision
  * 2026-12-19), so a reader picks from the people the table shows. The person the condition holds
  * comes first while nothing is typed, so Enter on the field keeps it.
+ *
+ * "Me" (`FILTER_ME`, orchestrator call 2026-12-20) heads the list, after the held person while
+ * nothing is typed: it names whoever reads the table, resolved by the server on every read, so a
+ * view saved for everyone with it shows each person their own rows. The chip says "Owner is me".
  */
 import { useEffect, useRef, useState } from "react";
 import { PeoplePicker, type PeoplePickerOption } from "../people-picker";
@@ -22,6 +26,7 @@ import {
   type TableCellPickerProps,
 } from "./table-cell-picker";
 import type { TablePerson } from "./table-client";
+import { FILTER_ME } from "./table-view-state";
 
 /** One person the page knows by name: never an email. */
 export interface KnownPerson {
@@ -37,6 +42,8 @@ export interface FilterPeople {
   readonly nameOf: (id: string) => string | null;
   /** The table's person search; given only to someone who may change the rows. */
   readonly search?: TableCellPickerProps["search"];
+  /** The signed-in person's id: the avatar of the "Me" entry. */
+  readonly me?: string;
 }
 
 /** One entry of the list: a known person has no `email`; a found one may carry the address. */
@@ -47,15 +54,17 @@ export interface FilterPersonEntry {
 }
 
 /**
- * The list for `query`: the known people whose name holds it (any case), by name, the person held
- * now first while nothing is typed; then the people the search found that are not listed yet. At
- * most `PEOPLE_LIMIT` entries. Ids are compared without case.
+ * The list for `query`: "Me" (`meName`, id `FILTER_ME`) when its name holds the query; the known
+ * people whose name holds it (any case), by name; then the people the search found that are not
+ * listed yet. While nothing is typed the person held now comes first, before "Me". At most
+ * `PEOPLE_LIMIT` entries. Ids are compared without case.
  */
 export function filterPeopleEntries(
   known: readonly KnownPerson[],
   query: string,
   found: readonly TablePerson[],
   current: string,
+  meName: string = TABLE_LABELS.me,
 ): FilterPersonEntry[] {
   const q = query.trim().toLowerCase();
   const held = current.toLowerCase();
@@ -78,6 +87,11 @@ export function filterPeopleEntries(
         a.name.localeCompare(b.name) ||
         a.id.localeCompare(b.id),
     );
+  const first = matches[0];
+  if (q === "" && first !== undefined && first.id.toLowerCase() === held)
+    add({ id: first.id, name: first.name, email: null });
+  if (meName.toLowerCase().includes(q))
+    add({ id: FILTER_ME, name: meName, email: null });
   for (const p of matches) add({ id: p.id, name: p.name, email: null });
   for (const p of found) add({ id: p.id, name: p.displayName, email: p.email });
   return out;
@@ -116,7 +130,11 @@ export function filterPersonStatus(
 
 /** The name a held person id is shown by in the field: the name, "Unknown person", or nothing. */
 const shownName = (value: string, nameOf: FilterPeople["nameOf"]) =>
-  value === "" ? "" : (nameOf(value) ?? TABLE_LABELS.unknownPerson);
+  value === ""
+    ? ""
+    : value === FILTER_ME
+      ? TABLE_LABELS.me
+      : (nameOf(value) ?? TABLE_LABELS.unknownPerson);
 
 export function PersonFilterValue({
   value,
@@ -141,12 +159,21 @@ export function PersonFilterValue({
   const { query, phase, people: found } = usePersonSearch(typed, people.search);
   const entries = filterPeopleEntries(people.known, query, found, value);
   const canSearch = people.search !== undefined;
-  const options: PeoplePickerOption[] = entries.map((entry) => ({
-    key: entry.id,
-    subjectId: entry.id,
-    name: entry.name,
-    ...(entry.email ? { detail: entry.email } : {}),
-  }));
+  const options: PeoplePickerOption[] = entries.map((entry) =>
+    entry.id === FILTER_ME
+      ? {
+          key: entry.id,
+          subjectId: people.me ?? null,
+          name: entry.name,
+          detail: TABLE_LABELS.meDetail,
+        }
+      : {
+          key: entry.id,
+          subjectId: entry.id,
+          name: entry.name,
+          ...(entry.email ? { detail: entry.email } : {}),
+        },
+  );
   const currentKey =
     entries.find((e) => e.id.toLowerCase() === value.toLowerCase())?.id ?? null;
   return (

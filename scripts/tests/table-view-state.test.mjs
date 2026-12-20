@@ -314,6 +314,39 @@ test("a person condition sends only a picked person id, lower case; a typed name
   assert.equal(state.isPersonId(`${ADA} `), false);
 });
 
+test('is me: a person condition holding "@me" is sent as "@me" for the server to resolve; a typed "me" is never sent, and "@me" on a text column is text', () => {
+  assert.equal(state.FILTER_ME, "@me");
+  assert.deepEqual(
+    state.toApiFilter(
+      [
+        { key: "owner", op: "is", value: "@me" },
+        { key: "owner", op: "isNot", value: "@me" },
+        { key: "owner", op: "is", value: "me" },
+        { key: "owner", op: "is", value: "@ME" },
+      ],
+      COLUMNS,
+    ),
+    [
+      { key: "owner", op: "is", value: "@me" },
+      { key: "owner", op: "is-not", value: "@me" },
+    ],
+  );
+  const saved = state.savedViewState(
+    {
+      id: "mine",
+      name: "Mine",
+      kind: "grid",
+      filters: [{ key: "owner", op: "is", value: "@me" }],
+      hidden: [],
+    },
+    COLUMNS,
+  );
+  assert.equal(
+    state.filterParam(saved.filters, COLUMNS),
+    `[{"key":"owner","op":"is","value":"@me"}]`,
+  );
+});
+
 test("a saved view's person condition keeps its person id and is sent as the view says", () => {
   const saved = state.savedViewState(
     {
@@ -352,6 +385,20 @@ test("a person chip names the person, an unknown id as 'Unknown person', never t
   );
   assert.equal(chip({ key: "owner", op: "is", value: "" }), "Owner is …");
   assert.doesNotMatch(chip({ key: "owner", op: "is", value: other }), /0000/);
+  // "@me" is the person reading: "Owner is me", never the raw value.
+  assert.equal(
+    state.filterChipText(
+      { key: "owner", op: "is", value: "@me" },
+      COLUMNS,
+      { ...words, me: "me" },
+      () => null,
+    ),
+    "Owner is me",
+  );
+  assert.equal(
+    chip({ key: "owner", op: "isNot", value: "@me" }),
+    "Owner is not me",
+  );
 });
 
 test("chips say what is on: 'Status is Open', 'Owner is empty', a missing value as an ellipsis", () => {

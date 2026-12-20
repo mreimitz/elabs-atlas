@@ -225,6 +225,13 @@ export function newFilter(column: TableColumn): ViewFilter {
 export const isPersonId = (text: string): boolean =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text);
 
+/**
+ * DG-585 "is me": the value of a person condition that names whoever reads the table. The server
+ * puts the reader's person in its place on every read, so a view saved for everyone with it shows
+ * each person their own rows ("Owner is me").
+ */
+export const FILTER_ME = "@me";
+
 /** A condition with nothing to compare to is kept in the popover but never sent. */
 export const isCompleteFilter = (f: ViewFilter): boolean =>
   f.op === "empty" || f.op === "notEmpty" || f.value !== "";
@@ -298,9 +305,11 @@ export function toApiFilter(
     } else if (column.type === "check") {
       out.push({ key: f.key, op, value: f.value === "true" });
     } else if (column.type === "person") {
-      // Only a picked person is sent: anything else would make the server refuse the table.
-      if (!isPersonId(f.value)) continue;
-      out.push({ key: f.key, op, value: f.value.toLowerCase() });
+      // Only a picked person, or "Me", is sent: anything else would make the server refuse the
+      // table.
+      if (f.value === FILTER_ME) out.push({ key: f.key, op, value: FILTER_ME });
+      else if (isPersonId(f.value))
+        out.push({ key: f.key, op, value: f.value.toLowerCase() });
     } else out.push({ key: f.key, op, value: f.value });
   }
   return out;
@@ -341,12 +350,13 @@ const labelOf = (columns: readonly TableColumn[], key: string) =>
 /**
  * "Status is Open"; "Days is above 3"; "Owner is empty"; "Status is …" while the value is not typed.
  * A person condition names the person by `nameOf` (never an email, never the id), or
- * `words.unknownPerson` for an id the page knows no name for.
+ * `words.unknownPerson` for an id the page knows no name for; "Me" reads `words.me` ("Owner is
+ * me").
  */
 export function filterChipText(
   filter: ViewFilter,
   columns: readonly TableColumn[],
-  words: { yes: string; no: string; unknownPerson?: string },
+  words: { yes: string; no: string; unknownPerson?: string; me?: string },
   nameOf: (id: string) => string | null = () => null,
 ): string | null {
   const column = columns.find((c) => c.key === filter.key);
@@ -362,7 +372,9 @@ export function filterChipText(
           ? words.yes
           : words.no
         : column.type === "person"
-          ? (nameOf(filter.value) ?? words.unknownPerson ?? "…")
+          ? filter.value === FILTER_ME
+            ? (words.me ?? "me")
+            : (nameOf(filter.value) ?? words.unknownPerson ?? "…")
           : filter.value;
   return `${column.label} ${op} ${value}`;
 }

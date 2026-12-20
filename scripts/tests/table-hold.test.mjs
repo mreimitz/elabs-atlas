@@ -4,7 +4,8 @@
  * placed, the browser's match of the view's conditions (the rows API's semantics), and what
  * letting go does. Then the real table page under jsdom against a scripted server: a pick that
  * takes a row out of a filtered view keeps the row until a press outside the rows, then the row
- * leaves, "Moved out of “Still open”" shows with Show, and Show brings the row back.
+ * leaves, "Moved out of “Still open”" shows with Show, and Show brings the row back. In a view
+ * "Owner is me" the page judges "@me" as the signed-in person: a pick in my own row keeps it.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-hold.test.mjs
  */
@@ -32,6 +33,8 @@ const labels = await load("src/managed/tables/labels.ts");
 const hold = await load("src/managed/tables/table-row-hold.ts");
 const viewState = await load("src/managed/tables/table-view-state.ts");
 const view = await load("src/managed/tables/table-asset-view.tsx");
+// The page and the session seam from one module graph, so the provider reaches the page.
+const page = await load("scripts/tests/helpers/table-row-panel-entry.ts");
 
 const STATUS = {
   key: "status",
@@ -181,6 +184,76 @@ test("each condition holds as the rows API answers it: a wrong-kind cell matches
   assert.equal(
     hold.rowMatchesConditions({ status: "Done", days: 3 }, conditions, COLUMNS),
     false,
+  );
+});
+
+test('is me: "@me" in a person condition is judged as the signed-in person, the way the rows API resolves it; with nobody signed in no row matches', () => {
+  const ME = "0b6c2f4e-8a1d-4c3e-9f7a-2d5e6b7c8a90";
+  const OTHER = "5f1e2d3c-4b5a-4968-8776-655443322110";
+  const is = [{ key: "owner", op: "is", value: "@me" }];
+  const isNot = [{ key: "owner", op: "is-not", value: "@me" }];
+  assert.deepEqual(
+    hold.judgedConditions(is, COLUMNS, ME),
+    [{ key: "owner", op: "is", value: ME }],
+    "is me: the signed-in person's id",
+  );
+  assert.deepEqual(
+    hold.judgedConditions(isNot, COLUMNS, ME.toUpperCase()),
+    [{ key: "owner", op: "is-not", value: ME }],
+    "as the server: the id in lower case",
+  );
+  assert.equal(
+    hold.judgedConditions(is, COLUMNS, null),
+    null,
+    "nobody signed in: the API answers no rows",
+  );
+  // "@me" on a text column, or in another condition, is text; conditions without "@me" are unchanged.
+  const text = [
+    { key: "name", op: "is", value: "@me" },
+    { key: "owner", op: "contains", value: "@me" },
+  ];
+  assert.equal(hold.judgedConditions(text, COLUMNS, null), text);
+  assert.equal(
+    hold.rowMatchesConditions(
+      { owner: ME },
+      hold.judgedConditions(is, COLUMNS, null),
+      COLUMNS,
+    ),
+    false,
+    "no conditions to judge by: no row matches",
+  );
+
+  // Letting go: in "Owner is me", my edited row stays; in "Owner is not me", a row now mine leaves.
+  const textOf = (v) => (v === null || v === undefined ? "" : String(v));
+  const mine = row("r-1", { name: "Alpha", status: "Done", owner: ME });
+  const theirs = row("r-2", { name: "Beta", status: "Done", owner: OTHER });
+  const held = new Map([
+    ["r-1", { name: "Alpha", status: "Open", owner: ME }],
+    ["r-2", { name: "Beta", status: "Open", owner: OTHER }],
+  ]);
+  assert.deepEqual(
+    hold.releaseOf(
+      [mine, theirs],
+      held,
+      hold.judgedConditions(is, COLUMNS, ME),
+      COLUMNS,
+      "",
+      textOf,
+    ),
+    { outOfView: ["r-2"], outOfSearch: false },
+    "is me: my row stays, the other person's leaves",
+  );
+  assert.deepEqual(
+    hold.releaseOf(
+      [mine, theirs],
+      held,
+      hold.judgedConditions(isNot, COLUMNS, ME),
+      COLUMNS,
+      "",
+      textOf,
+    ),
+    { outOfView: ["r-1"], outOfSearch: false },
+    "is not me: the row that is mine leaves",
   );
 });
 
@@ -444,6 +517,136 @@ views:
       host.querySelector("[data-slot='table-only-you']"),
       "the look is the person's own now, and Back is offered",
     );
+  } finally {
+    globalThis.fetch = original;
+    await act(async () => reactRoot.unmount());
+    host.remove();
+    for (const [name, descriptor] of Object.entries(sizes))
+      if (descriptor) Object.defineProperty(proto, name, descriptor);
+      else delete proto[name];
+  }
+});
+
+test('the page, "Owner is me": a pick in my own row keeps it in the list after letting go, and nothing says it moved', async () => {
+  const ME = "0b6c2f4e-8a1d-4c3e-9f7a-2d5e6b7c8a90";
+  const OTHER = "5f1e2d3c-4b5a-4968-8776-655443322110";
+  const reply = (body) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  const writes = [];
+  const all = [
+    row("r-1", { name: "Alpha", status: "Open", owner: ME }),
+    row("r-2", { name: "Beta", status: "Open", owner: ME }),
+    row("r-3", { name: "Gamma", status: "Open", owner: OTHER }),
+  ];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (path, init = {}) => {
+    if (path === "/api/auth/csrf") return reply({ token: "t".repeat(40) });
+    if (init.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      writes.push(body);
+      return reply({
+        seq: 1,
+        marked: 0,
+        rows: body.rows.map((r) => ({ id: r.rowId, version: r.version + 1 })),
+      });
+    }
+    // The saved view "Mine" (asked for by its id) holds the signed-in person's rows, as the
+    // server resolves "@me"; no view, all rows.
+    const rows = String(path).includes("view=mine")
+      ? all.filter((r) => r.cells.owner === ME)
+      : all;
+    return reply({ rows, nextCursor: null, marked: 0, people: {} });
+  };
+  const proto = window.HTMLElement.prototype;
+  const sizes = {
+    offsetHeight: Object.getOwnPropertyDescriptor(proto, "offsetHeight"),
+    offsetWidth: Object.getOwnPropertyDescriptor(proto, "offsetWidth"),
+  };
+  Object.defineProperty(proto, "offsetHeight", {
+    configurable: true,
+    get: () => 600,
+  });
+  Object.defineProperty(proto, "offsetWidth", {
+    configurable: true,
+    get: () => 800,
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  const shownIds = () => [
+    ...new Set(
+      [...host.querySelectorAll("[data-grid-row][data-grid-col='name']")].map(
+        (c) => c.getAttribute("data-grid-row"),
+      ),
+    ),
+  ];
+  const movedOut = () => host.querySelector("[data-slot='table-moved-out']");
+  try {
+    window.localStorage?.clear?.();
+    await act(async () =>
+      reactRoot.render(
+        h(
+          page.GateSessionProvider,
+          {
+            value: {
+              version: 2,
+              mode: "managed",
+              subject: { id: ME, tenantId: "t", displayName: "Ann Example" },
+              userAuthorizationEnforced: true,
+              deploymentRole: "employee",
+              capabilities: {},
+            },
+          },
+          h(page.TableAssetView, {
+            state: {
+              status: "ready",
+              text: `
+title: Orders
+columns:
+  - { key: name, label: Order, type: text }
+  - { key: status, label: Status, type: choice, options: [Open, Blocked, Done] }
+  - { key: owner, label: Owner, type: person }
+views:
+  - { id: mine, name: Mine, kind: grid, filters: [{ key: owner, op: is, value: "@me" }] }
+`,
+            },
+            tableId: "t-1",
+            canEdit: true,
+          }),
+        ),
+      ),
+    );
+    await settle(80);
+    assert.deepEqual(shownIds(), ["r-1", "r-2"], "my rows");
+    const cell = host.querySelector(
+      "[data-grid-row='r-1'][data-grid-col='status']",
+    );
+    assert.ok(cell, "the grid drew Alpha's status cell");
+    await press(cell, "D");
+    assert.ok(combobox(), "the picker opened");
+    await type("Done");
+    await settle();
+    await press(combobox(), "Enter");
+    await settle(80);
+    assert.equal(writes.length, 1, "the pick is written");
+    assert.equal(writes[0].rows[0].cells.status, "Done");
+
+    // A press outside the rows lets Alpha go: still mine, so it stays.
+    await act(async () =>
+      document.body.dispatchEvent(
+        new window.Event("pointerdown", { bubbles: true }),
+      ),
+    );
+    await settle();
+    assert.deepEqual(
+      shownIds(),
+      ["r-1", "r-2"],
+      "Alpha is still mine and stays in the list",
+    );
+    assert.equal(movedOut(), null, "nothing says it moved");
   } finally {
     globalThis.fetch = original;
     await act(async () => reactRoot.unmount());

@@ -1630,8 +1630,13 @@ test("W140: a person condition lists the people the page knows, by name, and sea
   const v = await mountPeople(() => [
     { id: CAROL, displayName: "Carol Cole", email: "carol@example.test" },
   ]);
-  assert.deepEqual(personOptions(), ["Ada Lovelace", "Bob Byron"]);
-  assert.equal(personStatus(), "2 people");
+  // "Me" heads the list (DG-585 "is me"), with its detail line.
+  assert.deepEqual(personOptions(), [
+    "Me | Whoever is looking",
+    "Ada Lovelace",
+    "Bob Byron",
+  ]);
+  assert.equal(personStatus(), "3 people");
   assert.deepEqual(v.asked, [], "nothing typed: no search");
   await typeInto(v.field, "c");
   assert.deepEqual(v.asked, []);
@@ -1677,6 +1682,24 @@ test("W142: a reader picks from the people the table shows; there is no search a
   await v.unmount();
 });
 
+test('is me: "Me" heads the person list; picking it holds "@me", the field shows "Me", the chip reads "Owner is me" and "Owner is not me"', async () => {
+  const v = await mountPeople(null);
+  assert.equal(personOptions()[0], "Me | Whoever is looking");
+  await click(personOption("Me"));
+  assert.deepEqual(v.box.state.filters, [
+    { key: "owner", op: "is", value: vs.FILTER_ME },
+  ]);
+  assert.equal(vs.FILTER_ME, "@me");
+  assert.equal(personField().value, "Me");
+  assert.deepEqual(chipTexts(), ["Owner is me"]);
+  // Typing "me" still finds it; a name without "me" leaves it out.
+  await typeInto(personField(), "ME");
+  assert.deepEqual(personOptions(), ["Me | Whoever is looking"]);
+  await typeInto(personField(), "bo");
+  assert.deepEqual(personOptions(), ["Bob Byron"]);
+  await v.unmount();
+});
+
 test("the list: known names matching the text, the held person first while nothing is typed, then found people, at most 20", () => {
   const known = [
     { id: BOB, name: "Bob Byron" },
@@ -1685,13 +1708,25 @@ test("the list: known names matching the text, the held person first while nothi
   ];
   const names = (entries) => entries.map((e) => e.name);
   assert.deepEqual(names(fp.filterPeopleEntries(known, "", [], "")), [
+    "Me",
     "Ada Lovelace",
     "Bob Byron",
   ]);
   assert.deepEqual(
     names(fp.filterPeopleEntries(known, "", [], BOB.toUpperCase())),
-    ["Bob Byron", "Ada Lovelace"],
+    ["Bob Byron", "Me", "Ada Lovelace"],
   );
+  // "Me" holds "@me", the person reading; held, it is listed once, first.
+  assert.deepEqual(
+    fp.filterPeopleEntries(known, "", [], "@me").map((e) => e.id),
+    ["@me", ADA, BOB],
+  );
+  assert.deepEqual(names(fp.filterPeopleEntries(known, "me", [], "")), ["Me"]);
+  assert.deepEqual(names(fp.filterPeopleEntries(known, "", [], "", "Ich")), [
+    "Ich",
+    "Ada Lovelace",
+    "Bob Byron",
+  ]);
   assert.deepEqual(names(fp.filterPeopleEntries(known, "LOVE", [], BOB)), [
     "Ada Lovelace",
   ]);
@@ -1744,7 +1779,11 @@ test("W143: on the page a reader's picked person reaches the rows request as the
   const field = personField();
   assert.ok(field, "a person field");
   await act(async () => field.focus());
-  assert.deepEqual(personOptions(), ["Ada Lovelace", "Bob Byron"]);
+  assert.deepEqual(personOptions(), [
+    "Me | Whoever is looking",
+    "Ada Lovelace",
+    "Bob Byron",
+  ]);
   await click(personOption("Bob Byron"));
   await settle();
   assert.match(

@@ -9,6 +9,10 @@
 // (comments.mjs `peopleNames`: tenant, by id, suspended people kept) and
 // the query's groupBy map are the DB suite
 // scripts/integration/managed-table-rows-api.test.mjs.
+//
+// DG-585 "is me" (orchestrator call 2026-12-20) uses the same harness: a
+// person condition's "@me" is the caller's person, put in by the service
+// before any statement, and a caller with no person gets no rows.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
@@ -57,6 +61,7 @@ const DIRECTORY = [
   person(6, "Rui Neves"),
 ];
 const UNKNOWN = pid(99);
+const ME = pid(7);
 
 const row = (n, cells) => ({
   id: `00000000-0000-4000-8000-0000000003${String(n).padStart(2, "0")}`,
@@ -87,6 +92,10 @@ function world({
   groups = null,
 } = {}) {
   const f = fixture();
+  // "is me": a person whose subject id is a person id, with bob's rights.
+  // The fixture's own subject ids ("dana", "bob") are no person ids, so a
+  // caller among them is a caller with no person.
+  f.facts.subjects[ME] = { ...f.facts.subjects.bob, id: ME };
   const revision = nextRevision();
   f.facts.documents[TABLE] = {
     ...f.facts.documents.shared,
@@ -112,12 +121,15 @@ function world({
     `rows: ${rows}`,
     "views:",
     "  - { id: all, name: All suppliers, kind: grid }",
+    '  - { id: mine, name: Mine, kind: grid, filters: [{ key: lead, op: is, value: "@me" }] }',
     "",
   ].join("\n");
   const lookups = [];
+  const statements = [];
   const tx = {
     policyEpoch: 1,
     async query(sql, params) {
+      statements.push({ sql, params: params ?? [] });
       if (/SELECT source_bytes FROM revisions/.test(sql))
         return params[0] === revision && params[1] === TABLE
           ? { rows: [{ source_bytes: Buffer.from(text) }] }
@@ -195,7 +207,7 @@ function world({
     credential,
     sessionId: `${credential}-${who}`,
   });
-  return { tableRows, actor, lookups, revision, text };
+  return { tableRows, actor, lookups, statements, revision, text };
 }
 
 async function serve(t, w) {
@@ -449,4 +461,144 @@ test("MCP table read answers the same people map, no address", async () => {
     { code: "not-found" },
   );
   assert.equal(w.lookups.length, 1);
+});
+
+// ----- DG-585 "is me" -----
+
+/** The statements that read rows (the page, the count, the sum, the groups). */
+const rowStatements = (w) =>
+  w.statements.filter(({ sql }) => /table_rows/.test(sql));
+const bound = (statement) => JSON.stringify(statement.params);
+
+test('is me: "@me" on a person column is the caller\'s person in the page statement, from a filter or a saved view', async () => {
+  for (const [op, input] of [
+    ["is", { filter: [{ key: "lead", op: "is", value: "@me" }] }],
+    ["is-not", { filter: [{ key: "lead", op: "is-not", value: "@me" }] }],
+    ["is (view mine)", { view: "mine" }],
+  ]) {
+    const w = world();
+    const page = await w.tableRows.list({
+      actor: w.actor(ME),
+      documentId: TABLE,
+      limit: 100,
+      ...input,
+    });
+    assert.equal(page.rows.length, STORED.length, op);
+    const [read] = rowStatements(w);
+    assert.ok(read, `${op}: the page is read`);
+    assert.ok(read.params.includes(ME), `${op}: ${bound(read)}`);
+    assert.ok(!bound(read).includes("@me"), `${op}: never "@me" itself`);
+  }
+});
+
+test('is me: on a text column "@me" is plain text, also for a caller with no person', async () => {
+  for (const who of [ME, "dana"]) {
+    const w = world();
+    await w.tableRows.list({
+      actor: w.actor(who),
+      documentId: TABLE,
+      limit: 100,
+      filter: [{ key: "name", op: "is", value: "@me" }],
+    });
+    const [read] = rowStatements(w);
+    assert.ok(read, who);
+    assert.ok(bound(read).includes("@me"), bound(read));
+    assert.ok(!read.params.includes(ME), bound(read));
+  }
+});
+
+test("is me: a caller with no person gets no rows, a count of 0, a sum of 0 and no groups, and no statement reads the rows", async () => {
+  const me = [{ key: "lead", op: "is", value: "@me" }];
+  const w = world({ groups: [{ value: pid(1), total: "300", n: 2 }] });
+  const dana = w.actor("dana");
+  const page = await w.tableRows.list({
+    actor: dana,
+    documentId: TABLE,
+    limit: 100,
+    filter: me,
+  });
+  assert.deepEqual(page.rows, []);
+  assert.deepEqual(page.people, {});
+  assert.equal(page.nextCursor, null);
+  // The saved view's "@me" is the same condition.
+  const viewed = await w.tableRows.list({
+    actor: dana,
+    documentId: TABLE,
+    limit: 100,
+    view: "mine",
+  });
+  assert.deepEqual(viewed.rows, []);
+  const counted = await w.tableRows.query({
+    actor: dana,
+    documentId: TABLE,
+    filter: me,
+  });
+  assert.equal(counted.count, 0);
+  const summed = await w.tableRows.query({
+    actor: dana,
+    documentId: TABLE,
+    view: "mine",
+    sum: "amount",
+  });
+  assert.equal(summed.count, 0);
+  assert.deepEqual(summed.sum, {
+    column: "amount",
+    total: 0,
+    n: 0,
+    marked: 0,
+  });
+  const grouped = await w.tableRows.query({
+    actor: dana,
+    documentId: TABLE,
+    filter: me,
+    sum: "amount",
+    groupBy: "lead",
+  });
+  assert.deepEqual(grouped.sum, { column: "amount", groups: [] });
+  assert.deepEqual(grouped.people, {});
+  assert.deepEqual(
+    rowStatements(w),
+    [],
+    "never the rows without the condition",
+  );
+});
+
+test('is me: the count, sum and groups of a query bind the caller\'s person, never "@me"', async () => {
+  const w = world({ groups: [{ value: ME, total: "7", n: 1 }] });
+  const answer = await w.tableRows.query({
+    actor: w.actor(ME),
+    documentId: TABLE,
+    view: "mine",
+    sum: "amount",
+    groupBy: "lead",
+  });
+  assert.deepEqual(
+    answer.sum.groups.map((g) => g.value),
+    [ME],
+  );
+  const reads = rowStatements(w);
+  assert.ok(reads.length > 0);
+  for (const read of reads) {
+    assert.ok(read.params.includes(ME), bound(read));
+    assert.ok(!bound(read).includes("@me"), bound(read));
+  }
+});
+
+test('is me: MCP table read passes "@me" through, and the service binds the key\'s person', async () => {
+  const w = world();
+  const tool = tableTool(w);
+  const answer = await tool.run({
+    actor: w.actor(ME, "api-key"),
+    args: {
+      verb: "read",
+      table: TABLE,
+      filter: [{ key: "lead", op: "isNot", value: "@me" }],
+    },
+    requestId: "req-me",
+    state: {},
+  });
+  assert.equal(answer.verb, "read");
+  const [read] = rowStatements(w);
+  assert.ok(read.params.includes(ME), bound(read));
+  assert.ok(!bound(read).includes("@me"), bound(read));
 });

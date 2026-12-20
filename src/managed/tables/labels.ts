@@ -81,6 +81,10 @@ export const TABLE_LABELS = Object.freeze({
   tooManySearches: "Too many searches. Try again in a moment.",
   searchUnavailable: "Search is not available right now",
   unknownPerson: "Unknown person",
+  /** DG-585 "is me": the person filter's first entry, and its word in a chip ("Owner is me"). */
+  me: "Me",
+  meDetail: "Whoever is looking",
+  meInChip: "me",
 });
 
 /** What the picker's status says about its list: "3 choices", "1 person". */

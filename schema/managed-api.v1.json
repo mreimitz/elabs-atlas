@@ -34084,6 +34084,7 @@
               ]
             },
             "value": {
+              "description": "DG-585 \"is me\" (contract 1.995.0, a placeholder renumbered when it lands): on a person column with op is or is-not, the value \"@me\" names the person reading, resolved on every read (listTableRows, queryTableRows with its count, sum, ranges and groups, and the filters of the view named by view), never stored as an id. A view saved for everyone keeps \"@me\" as written, so each viewer reads their own rows. A caller with no person (no subject id that is a person id) gets no rows, a count of 0, a sum of 0 and no groups: the condition is never dropped. On any other column, or with another op, \"@me\" is plain text.",
               "anyOf": [
                 {
                   "type": "string",

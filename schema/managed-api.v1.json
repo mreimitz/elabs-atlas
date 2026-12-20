@@ -7324,7 +7324,7 @@
             "name": "include",
             "in": "query",
             "required": false,
-            "description": "DG-625: designs adds designs to the answer: for each listed section that holds a design kind (Themes theme, Story designs story-template, Document designs document-design), the current publications of its documents of that kind the caller may read, each with its published root YAML, in the library's order. Each is decided exactly as GET /api/v1/documents/{documentId}/published decides, within this request's read budget; a section the budget or its limit of 100 stops is complete: false and answers only what it read. Without it the answer is unchanged.",
+            "description": "DG-625: designs adds designs to the answer: for each listed section that holds a design kind (Themes theme, Story designs story-template, Document designs document-design), the current publications of its documents of that kind the caller may read, each with its published root YAML, in the library's order. Each is decided exactly as GET /api/v1/documents/{documentId}/published decides, within this request's read budget. A section holding more than 100 such designs answers its first 100, the most the overview shows, and is complete (since contract 1.991.0, DG-625: the overview needs no other read for it); only a section the read budget stops before 100 is complete: false and answers only what it read. Without it the answer is unchanged.",
             "schema": { "type": "string", "enum": ["designs"], "maxLength": 16 }
           }
         ],
@@ -55145,7 +55145,7 @@
       },
       "DesignAreaSection": {
         "type": "object",
-        "description": "DG-625: one listed Design section's published designs of its kind that the caller may read (include=designs), in the library's order (title, then id). complete is false when the read budget or the limit of 100 stopped it; the client then lists that section with GET /api/v1/library?folderId={folderId}.",
+        "description": "DG-625: one listed Design section's published designs of its kind that the caller may read (include=designs), in the library's order (title, then id), at most the first 100. complete is true when items holds every such design or the first 100 of them (since contract 1.991.0, DG-625: a section past the limit no longer needs another read); it is false only when the read budget stopped the section before 100, and the client then lists that section with GET /api/v1/library?folderId={folderId}.",
         "properties": {
           "folderId": { "type": "string", "format": "uuid", "maxLength": 36 },
           "complete": { "type": "boolean" },

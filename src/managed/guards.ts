@@ -2261,8 +2261,9 @@ export interface DesignAreaBody extends PersonalAreaBody {
   designs?: DesignAreaSection[];
 }
 /**
- * DG-625 `DesignAreaSection`. `complete: false` when the server's budget or limit stopped the
- * section: `items` is then only what it read, and the client lists the section itself.
+ * DG-625 `DesignAreaSection`. `complete` when `items` holds every design of the section's kind
+ * or its first 100, the most the overview shows. `complete: false` only when the server's budget
+ * stopped the section first: `items` is then only what it read, and the client lists it itself.
  */
 export interface DesignAreaSection {
   folderId: string;

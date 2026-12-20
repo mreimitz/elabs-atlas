@@ -10,7 +10,10 @@ import { parseDocument } from "yaml";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
-import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
+import {
+  FACTS_READ_BUDGET,
+  createGroupAdministratorEvidence,
+} from "../../server/managed/facts.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import {
   requestCost,
@@ -30,7 +33,8 @@ import { tenantId } from "../tests/helpers/identity-harness.mjs";
  * DG-625: the Design overview's one read on PostgreSQL. With
  * `include: "designs"` the Design area read answers each section's published
  * designs with their text, so the overview waits on one request whatever the
- * number of designs. On the walk's fixture (the starter designs, with and
+ * number of designs: a section past its limit answers its first designs,
+ * complete, as the page shows no more. On the walk's fixture (the starter designs, with and
  * without the tenant's defaults recorded) that read takes at most 100
  * statements, and publishing more designs adds none. Who
  * sees which design is unchanged: for an administrator, a reader and the
@@ -300,6 +304,36 @@ test("Design overview (DG-625): one read answers the designs, in bounded stateme
     first.statements,
     `${first.statements} statements for ${counted} designs, ${more.statements} for ${counted * 3}`,
   );
+
+  // A section past the limit answers its first designs, complete: the
+  // overview needs no other read for it, however many it holds. The limit
+  // is the read budget's candidates (100 in production), here 3, below the
+  // copies' count, so the starter copies stand in for a section of 101.
+  const NARROW = 3;
+  const narrow = createManagedReadServices({
+    ...settings,
+    administratorEvidence,
+    readBudget: { ...FACTS_READ_BUDGET, candidates: NARROW },
+  });
+  const past = Object.entries(after).filter(([, s]) => s.length > NARROW);
+  assert.ok(past.length > 0, `a section with more than ${NARROW} designs`);
+  for (const actor of [dave, alice])
+    assert.deepEqual(
+      answered(
+        await narrow.designArea({
+          actor,
+          position: null,
+          limit: NARROW,
+          include: "designs",
+        }),
+      ),
+      Object.fromEntries(
+        Object.entries(answered((await overview(actor)).page)).map(
+          ([id, s]) => [id, s.slice(0, NARROW)],
+        ),
+      ),
+      `${actor.displayName}: the first ${NARROW} of each section, complete`,
+    );
 
   // With the tenant's theme and document defaults recorded: the same
   // designs, still within the budget.

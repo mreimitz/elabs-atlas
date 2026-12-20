@@ -51,6 +51,7 @@ import {
   type PersonName,
 } from "./table-cell-editors";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
+import { withOpenButton } from "./table-row-panel";
 import {
   buildHeadings,
   collapsedFrom,
@@ -737,6 +738,38 @@ export interface TableGridProps {
   readonly personName?: PersonName;
   /** A person just picked in a cell: the name is known at once, before any reload. */
   readonly onPersonPicked?: (person: TablePerson) => void;
+  /** Opens a row (Space on it, or the open icon in its first cell); readers too. */
+  readonly onOpenRow?: (rowId: string) => void;
+}
+
+/**
+ * The row Space opens: a body cell of a loaded row. Space keeps the grid's own meaning in the
+ * tick-box column (it ticks) and, for someone who may edit, in a check cell (it toggles).
+ */
+export function rowToOpen(
+  event: {
+    readonly key: string;
+    readonly target: EventTarget | null;
+    readonly ctrlKey: boolean;
+    readonly metaKey: boolean;
+    readonly altKey: boolean;
+    readonly shiftKey: boolean;
+  },
+  columns: readonly TableColumn[],
+  rows: readonly TableRow[],
+  canEdit: boolean,
+): string | null {
+  if (event.key !== " " || event.ctrlKey || event.metaKey || event.altKey)
+    return null;
+  if (event.shiftKey || !(event.target instanceof Element)) return null;
+  const cell = event.target.closest("[data-grid-row][data-grid-col]");
+  if (!cell) return null;
+  const rowId = cell.getAttribute("data-grid-row") ?? "";
+  const key = cell.getAttribute("data-grid-col");
+  if (key === "select" || !rows.some((r) => r.id === rowId)) return null;
+  if (canEdit && columns.find((c) => c.key === key)?.type === "check")
+    return null;
+  return rowId;
 }
 
 /** The cell a picker is open on. */
@@ -832,6 +865,7 @@ export function TableGrid({
   groupTotals,
   personName,
   onPersonPicked,
+  onOpenRow,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -864,8 +898,25 @@ export function TableGrid({
         unsaved,
         () => (gesture.current === "paste" ? "pasted" : "typed"),
         personName,
-      ).map((def) => withGroupHeading(def, group, headings)),
-    [columns, hidden, group, headings, canEdit, unsaved, gesture, personName],
+      ).map((def, at, all) => {
+        const shown = withGroupHeading(def, group, headings);
+        // The open icon goes into the first column after the tick boxes.
+        const first = all.findIndex((d) => d.id !== "select");
+        return onOpenRow && at === first
+          ? withOpenButton(shown, onOpenRow)
+          : shown;
+      }),
+    [
+      columns,
+      hidden,
+      group,
+      headings,
+      canEdit,
+      unsaved,
+      gesture,
+      personName,
+      onOpenRow,
+    ],
   );
 
   // The picker of a choice or person cell; only someone who may change rows ever opens it.
@@ -911,7 +962,10 @@ export function TableGrid({
   };
   // The grid body scrolls under an open picker: the picker closes without a change (its cell may
   // leave the page), and focus goes back to the cell if it is still drawn. The picker's own list
-  // is in a portal, outside this wrapper, so its scrolling never closes it.
+  // is in a portal, outside this wrapper, so its scrolling never closes it. Only a scroll that
+  // moves the cell closes it: the browser sends a scroll event on the next frame, so the scroll
+  // that brought the cell into view just before the picker opened (a click on a cell half out of
+  // view, then Enter) arrives after the picker is open and must not close it.
   const closeRef = useRef(closePicker);
   closeRef.current = closePicker;
   // The row or column left the page under an open picker (a reload, a filter, another change), or
@@ -927,7 +981,15 @@ export function TableGrid({
   useEffect(() => {
     const box = wrapper.current;
     if (!picker || !box) return;
-    const onScroll = () =>
+    const start = picker.cell.getBoundingClientRect();
+    const onScroll = () => {
+      const now = picker.cell.getBoundingClientRect();
+      const moved =
+        !picker.cell.isConnected ||
+        Math.abs(now.top - start.top) > 0.5 ||
+        Math.abs(now.left - start.left) > 0.5;
+      if (!moved) return;
+      box.removeEventListener("scroll", onScroll, { capture: true });
       closeRef.current(picker, {
         picked: false,
         value: null,
@@ -935,7 +997,8 @@ export function TableGrid({
         move: 0,
         refocus: true,
       });
-    box.addEventListener("scroll", onScroll, { capture: true, once: true });
+    };
+    box.addEventListener("scroll", onScroll, { capture: true });
     return () => box.removeEventListener("scroll", onScroll, { capture: true });
   }, [picker]);
 
@@ -958,7 +1021,16 @@ export function TableGrid({
 
   // Ctrl+Z and Ctrl+Y are the person's own history; the grid's own is never reached.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!canEdit || isTyping(event.target)) return;
+    if (isTyping(event.target)) return;
+    // Space on a row opens it, for a reader too.
+    const open = onOpenRow ? rowToOpen(event, columns, rows, canEdit) : null;
+    if (open !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      onOpenRow?.(open);
+      return;
+    }
+    if (!canEdit) return;
     // Typing, Enter or F2 on a choice or person cell opens its picker, not the text editor.
     const seed = pickerSeed(event);
     if (seed !== null && openPicker(event.target, seed)) {

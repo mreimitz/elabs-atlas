@@ -10,7 +10,9 @@
  *
  * Person cells hold subject ids; every rows answer names the people on its page (`people`, names
  * only, never an email). The names of all pages read so far are kept in one map, and a person
- * picked in a cell joins it at once; an id no answer named shows "Unknown person".
+ * picked in a cell joins it at once; an id no answer named shows "Unknown person". The people a
+ * person picker's search finds join it too, and the signed-in person names themselves, so the
+ * opened row's changes name their authors wherever the page knows the name.
  */
 import { Button, StatePanel, toast } from "@elabs-ai/components-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,8 +38,10 @@ import {
   type GroupCountResult,
 } from "./table-group-counts";
 import { TableFooter, type SavingState } from "./table-footer";
+import { useManagedSession } from "../session";
 import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
+import { TableRowPanel } from "./table-row-panel";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
@@ -114,6 +118,9 @@ function TableReady({
   );
   const [moreFailed, setMoreFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // The opened row (Space on it, or its open icon); it stays open while the rows reload.
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
   const [saving, setSaving] = useState<SavingState>("idle");
   const [find, setFind] = useState("");
   const narrow = useNarrow();
@@ -126,12 +133,16 @@ function TableReady({
     if (Object.keys(found).length > 0)
       setPeople((known) => ({ ...known, ...found }));
   }, []);
+  // The signed-in person: the author of their own changes, named even before a cell names them.
+  const me = useManagedSession()?.subject ?? null;
   const personName = useCallback(
     (id: string) =>
       Object.prototype.hasOwnProperty.call(people, id)
         ? (people[id] ?? null)
-        : null,
-    [people],
+        : me !== null && me.id === id && me.displayName !== ""
+          ? me.displayName
+          : null,
+    [people, me],
   );
   const onPersonPicked = useCallback(
     (person: TablePerson) => learnPeople({ [person.id]: person.displayName }),
@@ -368,7 +379,7 @@ function TableReady({
     [],
   );
 
-  const editing = useTableEditing({
+  const tableEditing = useTableEditing({
     tableId,
     columns: definition.columns,
     rows,
@@ -377,6 +388,18 @@ function TableReady({
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
   });
+  // Everyone a person picker's search finds is named from then on: in cells and as the author of
+  // a change in the opened row (the same people route; no other name source).
+  const editing = {
+    ...tableEditing,
+    searchPeople: async (q: string, signal: AbortSignal) => {
+      const found = await tableEditing.searchPeople(q, signal);
+      learnPeople(
+        Object.fromEntries(found.map((p) => [p.id, p.displayName] as const)),
+      );
+      return found;
+    },
+  };
   // The rows as shown: the person's sort inside groups, then only those that hold the Find text.
   const shown = useMemo(() => {
     const arranged = arrangeRows(rows, look, columns);
@@ -445,8 +468,20 @@ function TableReady({
           hasMore={cursor !== null}
           loadingMore={status === "more"}
           onLoadMore={loadMore}
+          onOpenRow={setOpenRow}
         />
       </div>
+      <TableRowPanel
+        tableId={tableId}
+        tableTitle={definition.title}
+        columns={columns}
+        rows={shown}
+        rowId={openRow}
+        onRowChange={setOpenRow}
+        canEdit={canEdit}
+        personName={personName}
+        onRestored={reload}
+      />
       <TableFooter
         loaded={rows.length}
         total={cursor === null ? rows.length : total}

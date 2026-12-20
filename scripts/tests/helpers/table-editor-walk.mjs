@@ -29,6 +29,13 @@
  *  W14 Filter opens from the keyboard; Escape closes it and gives the focus back
  *  W15 a reload brings back filter, sort, group, hidden column and row height
  *  W16 the reader: the tools, no editing affordance, and the server refuses POST, PATCH, DELETE
+ *  W17 Space on a row opens it beside the grid: its title and every column; Next row, Previous
+ *      row; Close gives the focus back to the grid
+ *  W18 the open icon opens a row; its newest change is listed; a cell's restore lists what
+ *      changes first (the server unchanged), and Restore writes it back
+ *  W19 the table to a moment: the list of what changes, and Cancel writes nothing
+ *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
+ *      restore 403
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -79,6 +86,14 @@ const WORDS = {
   saved: "Saved",
   valueLabel: "Value",
   columnLabel: "Column",
+  openRow: "Open row (Space)",
+  previousRow: "Previous row",
+  nextRow: "Next row",
+  close: "Close",
+  restoreTable: "Restore the table to a moment",
+  showChanges: "Show what changes",
+  restore: "Restore",
+  cancel: "Cancel",
 };
 const TOOLS = [
   WORDS.find,
@@ -209,6 +224,8 @@ export async function tableEditorWalk(
     seeded === ROWS && access.status === 200 && shared.status === 200,
     `rows ${seeded}, access ${access.status}, share ${shared.status} ${shared.body?.code ?? ""}`,
   );
+  // W19 restores the table to this moment (a list only, never written).
+  const seededAt = Date.now();
 
   // ----- raw reads: what the server holds -----
   const readAll = async (page, query = "") => {
@@ -1045,6 +1062,155 @@ export async function tableEditorWalk(
     );
     await page.getByRole("button", { name: WORDS.backToSaved }).click();
 
+    // ----- W17: Space opens the row; Next, Previous, Close -----
+    const rowPanel = page.locator('[data-slot="table-row-panel"]');
+    const rowTitle = rowPanel.locator('[data-slot="table-row-title"]');
+    await cell("walk-2", "hours").click();
+    await page.keyboard.press("Space");
+    await verify(
+      `W17 ${who}: Space opens walk-2 beside the grid with every column`,
+      async () => {
+        await expect(rowPanel).toBeVisible();
+        await expect(rowTitle).toHaveText("walk-2");
+        for (const label of ["Name", "Status", "Owner", "Due", "Hours", "Paid"])
+          await expect(
+            rowPanel.locator('[data-slot="table-row-values"] dt', {
+              hasText: new RegExp(`^${label}$`),
+            }),
+          ).toBeVisible();
+        await expect(grid).toBeVisible();
+      },
+    );
+    await verify(
+      `W17 ${who}: Next row and Previous row follow the grid's order`,
+      async () => {
+        const order = (await bodyOrder())
+          .map((entry) => entry.name)
+          .filter(Boolean);
+        const at = order.indexOf("walk-2");
+        await rowPanel
+          .getByRole("button", { name: WORDS.nextRow, exact: true })
+          .click();
+        await expect(rowTitle).toHaveText(order[at + 1]);
+        await rowPanel
+          .getByRole("button", { name: WORDS.previousRow, exact: true })
+          .click();
+        await expect(rowTitle).toHaveText("walk-2");
+      },
+    );
+    await verify(
+      `W17 ${who}: Close closes the row and the focus is back in the grid`,
+      async () => {
+        await rowPanel
+          .getByRole("button", { name: WORDS.close, exact: true })
+          .click();
+        await expect(rowPanel).toBeHidden();
+        await expect
+          .poll(() =>
+            page.evaluate(() =>
+              Boolean(
+                document.activeElement?.closest('[data-slot="table-grid"]'),
+              ),
+            ),
+          )
+          .toBe(true);
+      },
+    );
+
+    // ----- W18: a cell's restore lists first, then writes -----
+    const seven = await rawByName("walk-7");
+    const patched = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        { rowId: seven.id, version: seven.version, cells: { hours: 777 } },
+      ],
+    });
+    check(
+      `W18 ${who}: walk-7's Hours is set to 777 by API`,
+      patched.status === 200,
+      `${patched.status} ${patched.body?.code ?? ""}`,
+    );
+    await open();
+    await cell("walk-7", "name").hover();
+    await cell("walk-7", "name")
+      .getByRole("button", { name: WORDS.openRow, exact: true })
+      .click();
+    const newest = rowPanel.locator('[data-slot="table-row-change"]').first();
+    await verify(
+      `W18 ${who}: the open icon opens walk-7 and its newest change is Hours 7 to 777`,
+      async () => {
+        await expect(rowTitle).toHaveText("walk-7");
+        await expect(newest).toContainText(/Hours:.*7.*→.*777/);
+      },
+    );
+    await newest
+      .getByRole("button", { name: "Restore Hours to “7”", exact: true })
+      .click();
+    const restoreWindow = page.locator('[data-slot="table-restore"]');
+    await verify(
+      `W18 ${who}: the restore window lists walk-7's Hours 777 to 7 before writing`,
+      async () => {
+        await expect(
+          restoreWindow.locator('[data-slot="table-restore-list"] li'),
+        ).toHaveCount(1);
+        await expect(
+          restoreWindow.locator('[data-slot="table-restore-list"] li'),
+        ).toContainText(/walk-7[\s\S]*Hours:.*777.*→.*7/);
+      },
+    );
+    await expectRaw(
+      `W18 ${who}: the list wrote nothing (raw 777)`,
+      async () => (await rawRow(seven.id)).cells.hours,
+      777,
+    );
+    await restoreWindow
+      .getByRole("button", { name: WORDS.restore, exact: true })
+      .click();
+    await expectRaw(
+      `W18 ${who}: Restore writes Hours back (raw 7)`,
+      async () => (await rawRow(seven.id)).cells.hours,
+      7,
+    );
+    await verify(`W18 ${who}: the grid shows 7 again`, () =>
+      expect(cell("walk-7", "hours")).toHaveText("7"),
+    );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
+
+    // ----- W19: the table to a moment: the list, then Cancel -----
+    const beforeMoment = await rawRows();
+    await tool(WORDS.restoreTable).click();
+    const momentInput = restoreWindow.locator(
+      '[data-slot="table-restore-moment"] input',
+    );
+    await momentInput.fill(
+      await page.evaluate((time) => {
+        const t = new Date(time);
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}T${pad(t.getHours())}:${pad(t.getMinutes())}`;
+      }, seededAt),
+    );
+    await restoreWindow
+      .getByRole("button", { name: WORDS.showChanges, exact: true })
+      .click();
+    await verify(
+      `W19 ${who}: the table at the moment after the seed lists what changes`,
+      () =>
+        expect(
+          restoreWindow.locator('[data-slot="table-restore-list"] li').first(),
+        ).toBeVisible({ timeout: 30000 }),
+    );
+    await restoreWindow
+      .getByRole("button", { name: WORDS.cancel, exact: true })
+      .click();
+    await verify(`W19 ${who}: Cancel closes the window`, () =>
+      expect(restoreWindow).toBeHidden(),
+    );
+    check(
+      `W19 ${who}: Cancel wrote nothing (the server's rows are unchanged)`,
+      JSON.stringify(await rawRows()) === JSON.stringify(beforeMoment),
+    );
+
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
@@ -1112,6 +1278,42 @@ export async function tableEditorWalk(
     check(
       `W16 ${readerWho}: the server's rows are unchanged by the refused writes`,
       JSON.stringify(await rawRows()) === JSON.stringify(before),
+    );
+
+    // ----- W20: the reader opens a row and its changes, with no restore offer -----
+    const readerPanel = reader.locator('[data-slot="table-row-panel"]');
+    await reader
+      .locator('[data-slot="table-grid"] tbody tr')
+      .filter({
+        has: reader.locator('td[data-column="name"]', { hasText: /^walk-7$/ }),
+      })
+      .locator('td[data-column="hours"]')
+      .click();
+    await reader.keyboard.press("Space");
+    await verify(
+      `W20 ${readerWho}: Space opens walk-7 with its changes and no restore offer`,
+      async () => {
+        await expect(
+          readerPanel.locator('[data-slot="table-row-title"]'),
+        ).toHaveText("walk-7");
+        await expect(
+          readerPanel.locator('[data-slot="table-row-change"]').first(),
+        ).toBeVisible();
+        await expect(
+          reader.locator('[data-slot^="table-restore"]'),
+        ).toHaveCount(0);
+      },
+    );
+    const readerRestore = await api(
+      reader,
+      "POST",
+      `/api/v1/tables/${tableId}/restore`,
+      { scope: "row", rowId: known.id, seq: 1, dryRun: true },
+    );
+    record(
+      `W20 ${readerWho}: a restore is refused 403 forbidden`,
+      readerRestore.status === 403 && readerRestore.body?.code === "forbidden",
+      `${readerRestore.status} ${readerRestore.body?.code ?? ""}`,
     );
   } finally {
     await page.evaluate(

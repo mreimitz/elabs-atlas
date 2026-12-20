@@ -5,9 +5,10 @@
  * nearest folder's design system (else the workspace default) draws the asset. A change says so in
  * a toast with Undo. A reader without write access sees the choice read-only.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
+  Input,
   Label,
   RadioGroup,
   RadioGroupItem,
@@ -15,8 +16,10 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import {
+  diagramTheme,
   namedDesign,
   setDesignName,
+  setDiagramThemeChoice,
   type DesignKey,
 } from "../story-player/compare/template-pin";
 import {
@@ -32,13 +35,131 @@ const L = FOLDER_DESIGN_LABELS;
 const FOLLOW_VALUE = "follow";
 const ANOTHER = "another";
 
-/** The resolver kind of the choice key (`CHOICE_KEY` in the spec). */
-const KIND = { design: "document", template: "story" } as const;
+/**
+ * The front-matter key the choice is written under (`CHOICE_KEY` in the spec): `template` for a
+ * story, `design` for a document, `theme` for a diagram or an illustration (a stored diagram).
+ */
+export type ChoiceKey = DesignKey | "theme";
 
-/** The badge "<name> · chosen" for the header; null while the asset follows. */
-export function chosenBadge(text: string, key: DesignKey): string | null {
-  const named = namedDesign(text, key);
-  return named && named !== FOLLOW_VALUE ? L.card.chosen(named) : null;
+/** The resolver kind of the choice key (`CHOICE_KEY` in the spec). */
+const KIND = {
+  design: "document",
+  template: "story",
+  theme: "diagram",
+} as const;
+/** The package member kind that carries the choice, per key. */
+const MEMBER = {
+  design: "document-design",
+  template: "story-template",
+  theme: "theme",
+} as const;
+
+/** What the text names for `key`, or null. */
+export function choiceNamed(text: string, key: ChoiceKey): string | null {
+  return key === "theme" ? diagramTheme(text) : namedDesign(text, key);
+}
+
+/** The text choosing `name` (null: follow the folder) under `key`. */
+export function choiceWrite(
+  text: string,
+  key: ChoiceKey,
+  name: string | null,
+): string {
+  return key === "theme"
+    ? setDiagramThemeChoice(text, name)
+    : setDesignName(text, key, name);
+}
+
+/** The own choice the text names, or null while the asset follows its folder. */
+function ownNamed(text: string, key: ChoiceKey): string | null {
+  const named = choiceNamed(text, key);
+  return named && named !== FOLLOW_VALUE ? named : null;
+}
+
+/**
+ * The header badge text "<system> · chosen" for the own choice, or null while the asset follows.
+ * `labelOf` turns the member name into its system's label when the caller can resolve it.
+ */
+export function chosenBadge(
+  text: string,
+  key: ChoiceKey,
+  labelOf?: (name: string) => string | null,
+): string | null {
+  const named = ownNamed(text, key);
+  return named ? L.card.chosen(labelOf?.(named) ?? named) : null;
+}
+
+/** The loaded design systems with each one's member names (for the key), filled when needed. */
+export function useChoiceSystems(
+  named: string | null,
+  key: ChoiceKey,
+  enabled = true,
+) {
+  const [systems, setSystems] = useState<DesignSystemSummary[] | null>(null);
+  const [members, setMembers] = useState<Map<string, string[]>>(new Map());
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    managedClient()
+      .getDesignSystems(controller.signal)
+      .then(
+        (list) => {
+          if (!controller.signal.aborted)
+            setSystems(list.systems.filter((s) => s.id !== "base"));
+        },
+        () => {
+          if (!controller.signal.aborted) setFailed(true);
+        },
+      );
+    return () => controller.abort();
+  }, [enabled]);
+  // A member's name can differ from its system's: read the members once an own choice names
+  // something no system is called.
+  useEffect(() => {
+    if (!systems || !named || named === FOLLOW_VALUE) return;
+    if (systems.some((s) => s.name === named)) return;
+    const controller = new AbortController();
+    void Promise.all(
+      systems.map((system) =>
+        managedClient()
+          .getDesignSystem(system.id)
+          .then((full) => [
+            system.id,
+            full.members.filter((m) => m.kind === MEMBER[key]).map((m) => m.name),
+          ] as const)
+          .catch(() => null),
+      ),
+    ).then((rows) => {
+      if (controller.signal.aborted) return;
+      setMembers(
+        new Map(rows.filter((row): row is NonNullable<typeof row> => row !== null).map(([id, names]) => [id, [...names]])),
+      );
+    });
+    return () => controller.abort();
+  }, [systems, named, key]);
+  return { systems, members, failed };
+}
+
+/** The label of the system an own choice names, once the lists are in; else null. */
+export function useChosenLabel(
+  text: string,
+  key: ChoiceKey,
+  enabled = true,
+): (name: string) => string | null {
+  const named = ownNamed(text, key);
+  const { systems, members } = useChoiceSystems(
+    named,
+    key,
+    enabled && named !== null,
+  );
+  return (name) => {
+    if (!systems) return null;
+    const hit = selectedChoice(name, systems, members);
+    return hit.kind === "system" && hit.id
+      ? (systems.find((s) => s.id === hit.id)?.label ?? null)
+      : null;
+  };
 }
 
 export function DesignChoicePanel({
@@ -49,37 +170,33 @@ export function DesignChoicePanel({
   onChange,
 }: {
   text: string;
-  designKey: DesignKey;
+  designKey: ChoiceKey;
   folderId: string;
   canWrite: boolean;
   onChange: (next: string) => void;
 }) {
-  const [state, setState] = useState<{
-    systems: DesignSystemSummary[];
-    folder: FolderDesignSystem | null;
-  } | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [folder, setFolder] = useState<FolderDesignSystem | null>(null);
   const [query, setQuery] = useState("");
+  const named = choiceNamed(text, designKey);
+  const loaded = useChoiceSystems(named, designKey);
+  const state = loaded.systems ? { systems: loaded.systems } : null;
+  const failed = loaded.failed;
   useEffect(() => {
     const controller = new AbortController();
-    const client = managedClient();
-    Promise.all([
-      client.getDesignSystems(controller.signal),
-      client.getFolderDesignSystem(folderId, controller.signal).catch(() => null),
-    ]).then(
-      ([list, folder]) => {
-        if (!controller.signal.aborted)
-          setState({ systems: list.systems.filter((s) => s.id !== "base"), folder });
-      },
-      () => {
-        if (!controller.signal.aborted) setFailed(true);
-      },
-    );
+    managedClient()
+      .getFolderDesignSystem(folderId, controller.signal)
+      .then(
+        (read) => {
+          if (!controller.signal.aborted) setFolder(read);
+        },
+        () => undefined,
+      );
     return () => controller.abort();
   }, [folderId]);
-  const named = namedDesign(text, designKey);
+  const latest = useRef(text);
+  latest.current = text;
   const systems = state?.systems ?? [];
-  const current = selectedChoice(named, systems, new Map());
+  const current = selectedChoice(named, systems, loaded.members);
   const official = systems.filter((s) => s.official);
   const others = useMemo(
     () =>
@@ -90,7 +207,7 @@ export function DesignChoicePanel({
     [systems, query],
   );
   const folderSystem = systems.find(
-    (s) => s.id === state?.folder?.nearest?.packageId,
+    (s) => s.id === folder?.nearest?.packageId,
   );
   const value =
     current.kind === "follow"
@@ -98,17 +215,24 @@ export function DesignChoicePanel({
       : (current.id ?? ANOTHER);
   const apply = (next: string, message: string) => {
     if (next === text) return;
-    const before = text;
+    const previous = choiceNamed(text, designKey);
     onChange(next);
+    // Undo puts the previous choice back (not the whole text): edits made since stay.
     toast(message, {
-      action: { label: L.choice.undo, onClick: () => onChange(before) },
+      action: {
+        label: L.choice.undo,
+        onClick: () =>
+          onChange(
+            choiceWrite(latest.current, designKey, previous),
+          ),
+      },
     });
   };
   const choose = async (pick: string) => {
     if (!canWrite) return;
     if (pick === FOLLOW_VALUE)
       return apply(
-        setDesignName(text, designKey, null),
+        choiceWrite(text, designKey, null),
         L.choice.changed(folderSystem?.label ?? L.choice.follow),
       );
     const system = systems.find((s) => s.id === pick);
@@ -117,7 +241,7 @@ export function DesignChoicePanel({
       const full = await managedClient().getDesignSystem(system.id);
       const name = ownChoiceName(KIND[designKey], full);
       if (!name) return void toast.error(L.choice.loadFailed);
-      apply(setDesignName(text, designKey, name), L.choice.changed(system.label));
+      apply(choiceWrite(text, designKey, name), L.choice.changed(system.label));
     } catch {
       toast.error(L.choice.loadFailed);
     }
@@ -158,14 +282,13 @@ export function DesignChoicePanel({
           </Card>
         ))}
         <Card id={ANOTHER} label={L.choice.another} disabled>
-          <input
+          <Input
             type="search"
             aria-label={L.choice.search}
             placeholder={L.choice.search}
             value={query}
             disabled={!canWrite}
             onChange={(event) => setQuery(event.target.value)}
-            className="focus-ring h-8 w-full rounded-md border border-border bg-background px-2 text-body"
           />
           {others.length === 0 ? (
             <Text variant="caption" tone="muted">

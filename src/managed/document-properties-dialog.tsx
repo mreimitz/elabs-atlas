@@ -238,10 +238,10 @@ export function DocumentPropertiesDialog({
           focusFileMenu();
         }}
       >
-        {storyId || isDocument ? (
+        {storyId || isDocument || isDiagram ? (
           <DesignChoicePanel
             text={text}
-            designKey={storyId ? "template" : "design"}
+            designKey={storyId ? "template" : isDocument ? "design" : "theme"}
             folderId={shown?.folderId ?? ""}
             canWrite={editing && !readOnly}
             onChange={onChange}
@@ -287,6 +287,7 @@ export function DocumentPropertiesDialog({
               readOnly={readOnly}
               editing={editing}
               load={loadDesigns}
+              hideChoice
             />
           ) : null}
         </Suspense>

@@ -1137,12 +1137,15 @@ export function DiagramThemePanel({
   readOnly,
   editing,
   load,
+  hideChoice = false,
 }: {
   text: string;
   onChange: (next: string) => void;
   readOnly: boolean;
   editing: boolean;
   load?: () => Promise<HostedDesign>;
+  /** DG-611: the design cards above choose the theme; this panel keeps the status line. */
+  hideChoice?: boolean;
 }) {
   const labels = DESIGN_PROPERTIES_LABELS;
   const headingId = useId();
@@ -1235,7 +1238,7 @@ export function DiagramThemePanel({
                 </AlertDescription>
               </Alert>
             ) : null}
-            {canWrite && summaries.length > 0 ? (
+            {!hideChoice && canWrite && summaries.length > 0 ? (
               <div className="flex flex-col gap-1.5" data-slot="theme-choice">
                 <Label htmlFor={fieldId}>
                   {named ? labels.switchTheme : labels.chooseTheme}

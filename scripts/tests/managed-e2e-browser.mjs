@@ -116171,6 +116171,22 @@ async function folderDesignWalk(origin, { admin }) {
     `${who}: the banner carries the system's name`,
     (await banner.innerText()).includes(picked.label),
   );
+  // DG-611-d: the count sentence is the API's own counts, not a number written here.
+  const counted = await apiRaw(
+    admin,
+    "GET",
+    `/api/v1/folders/${folderId}/design-system?include=counts`,
+  );
+  const counts = counted.body?.counts;
+  const sentence = counts
+    ? `${counts.complete ? "" : "At least "}${counts.follow} of ${counts.follow + counts.own} assets follow it`
+    : "";
+  check(
+    `${who}: the banner's count sentence matches the counts read`,
+    !!counts &&
+      (await banner.innerText()).toLowerCase().includes(sentence.toLowerCase()),
+    `${sentence} | ${await banner.innerText()}`,
+  );
   // 3. Properties > Design: an own choice
   await admin.keyboard.press("Escape");
   await admin.goto(`${origin}/#m/document/${document.body.id}`);

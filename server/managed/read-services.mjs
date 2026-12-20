@@ -3852,9 +3852,12 @@ export function createManagedReadServices(config) {
    * with the text its published read answers (`source`, the publication's
    * root YAML). Each candidate is decided on its own by `publication.read`
    * on render facts, exactly as `GET /api/v1/documents/{documentId}/published`
-   * decides, so nothing refused there is answered here. A section the
-   * budget or the limit stops answers `complete: false` and only what it
-   * read; the page then reads that section the way it does without this.
+   * decides, so nothing refused there is answered here. A section that
+   * holds more than the limit answers its first `SECTION_DESIGN_LIMIT`
+   * designs, the most the page shows, as complete: the page needs no other
+   * read for it, however many designs it holds. Only a section the budget
+   * stops before its limit answers `complete: false` and what it read; the
+   * page then reads that section the way it does without this.
    */
   async function areaDesigns({ tx, actor, now, ledger, children }, include) {
     if (include !== "designs") factFailure("invalid-input");
@@ -3924,7 +3927,9 @@ export function createManagedReadServices(config) {
       }
       sections.push({
         folderId,
-        complete: page.exhausted === true,
+        // A full page is the page's whole answer, whether the look-ahead
+        // found another design or the budget stopped it there.
+        complete: page.exhausted === true || page.items.length === limit,
         items: page.items,
       });
     }

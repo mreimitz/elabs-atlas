@@ -15,7 +15,11 @@
  *   destination ETag in the body, so it applies only to the state the person saw. A stale or
  *   expired preview is refused (409/412); the dialog asks to check again.
  */
-import { announceDesignChange, moveDocumentBack } from "./move-design-toast";
+import {
+  announceDesignChange,
+  MOVE_TOAST_ID,
+  moveDocumentBack,
+} from "./move-design-toast";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Folder, FolderLock, ShieldAlert } from "lucide-react";
 import {

@@ -753,8 +753,19 @@ async function chooseAction(page, selector) {
 // found nothing, so a count read 0 and a wait never ended.
 const AREA_CONTENT = '[data-design-area] > div > div[tabindex="-1"]';
 
-const createActions = (page) =>
-  withMore(
+// The page's own bar, where its create actions sit when the harness draws the area without the
+// shell (every `createActions` caller does; with the shell they move to its toolbar).
+const AREA_BAR = `${AREA_CONTENT} [data-design-bar]`;
+
+// DG-619: the bar is found before anything is counted, so a count of 0 means a bar without
+// create actions, never a locator that matches nothing (as `main` did).
+const createActions = async (page) => {
+  assert.equal(
+    await page.locator(AREA_BAR).count(),
+    1,
+    "the page's design bar is drawn in the area's content column",
+  );
+  return withMore(
     page,
     async (p) =>
       (await p
@@ -762,6 +773,7 @@ const createActions = (page) =>
         .getByRole("button", { name: CREATE })
         .count()) + (await p.getByRole("menuitem", { name: CREATE }).count()),
   );
+};
 
 const SECTIONS = ["themes", "artwork", "stories", "documents"];
 const ENTRIES = [
@@ -3568,6 +3580,9 @@ try {
       const held = await open({ scenario: "hold", wait: false });
       const main = held.page.locator(AREA_CONTENT);
       await held.page.locator("[data-design-hosted]").waitFor();
+      // DG-619: the column is found before it is measured, so the shapes come from it.
+      await main.waitFor({ state: "attached" });
+      assert.equal(await main.count(), 1, "the area's content column");
       const shape = () =>
         main.evaluate((node) => {
           const grids = [...node.querySelectorAll(".grid")];

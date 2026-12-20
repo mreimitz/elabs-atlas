@@ -479,6 +479,11 @@ export function ThemeEditor({
   const shownRefusal =
     refusal && refusal.text === (draftText ?? "") ? refusal : null;
 
+  // The scrollers' scroll padding is where the list rests under the stuck tabs: the tabs' 16 px
+  // inset, their row and the list's 12 px gap. Segmented tabs: 16 + 36 + 12 = 64 px
+  // (`scroll-pt-16`); underlined ones: 16 + 49 + 12 = 77 px (`scroll-pt-19.25`). A padding
+  // taller than the rest left a phone's list short of the stuck tabs after `scrollIntoView`
+  // (DG-619).
   // A new group starts at its first role once the old list has moved past its rest under the
   // stuck tabs, however little. At rest it stays put, so a phone's notice is not scrolled away.
   const roleListRef = useRef<HTMLUListElement>(null);
@@ -1270,7 +1275,7 @@ export function ThemeEditor({
         ) : null}
       </div>
       {phone ? (
-        <div className="relative flex min-h-0 flex-1 scroll-pt-19.25 flex-col gap-6 overflow-y-auto p-4 [&>*]:shrink-0">
+        <div className="relative flex min-h-0 flex-1 scroll-pt-16 tabs-underline:scroll-pt-19.25 flex-col gap-6 overflow-y-auto p-4 [&>*]:shrink-0">
           {readOnlyNotice}
           {listPane}
           {preview}
@@ -1278,7 +1283,7 @@ export function ThemeEditor({
       ) : (
         <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1">
           <ResizablePanel id="roles" order={1} defaultSize={46} minSize={34}>
-            <div className="relative h-full scroll-pt-19.25 overflow-y-auto p-4">
+            <div className="relative h-full scroll-pt-16 tabs-underline:scroll-pt-19.25 overflow-y-auto p-4">
               {listPane}
             </div>
           </ResizablePanel>

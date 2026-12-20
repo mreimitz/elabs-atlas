@@ -9,7 +9,8 @@
  *
  * Restore: from a change, one cell or the whole row goes back to how it was before that change
  * (the state right after the change before it, `seq - 1`); from the row's foot, the whole table
- * goes back to a moment of the last 90 days. Each first asks the server for the list of what
+ * goes back to a moment of the last 90 days, or (the same window's second tab) one row deleted in
+ * the last 90 days comes back. Each first asks the server for the list of what
  * changes (`dryRun`) and shows it; only "Restore" writes, with the list's `basedOn`, so a table
  * changed since is refused and the list is shown again. A reader sees the row and its changes but
  * no restore offer; the server refuses a reader's restore anyway.
@@ -32,6 +33,10 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   toast,
 } from "@elabs-ai/components-ui";
 import {
@@ -57,12 +62,15 @@ import {
   VIA_LABELS,
   moreRowsLabel,
   restoreCellLabel,
+  restoreDeletedLabel,
 } from "./labels";
 import { CellView, cellText, type PersonName } from "./table-cell-editors";
 import {
   fetchRowChanges,
   isTableApiError,
+  listDeletedRows,
   restoreRows,
+  type DeletedRow,
   type RestoreAnswer,
   type RestoreTarget,
   type RowChange,
@@ -75,6 +83,7 @@ import {
 export const RESTORE_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CHANGES_PAGE = 20;
+const DELETED_PAGE = 20;
 /** At most this many rows of a restore's list are drawn; the rest are counted. */
 const LIST_SHOWN = 50;
 
@@ -711,8 +720,14 @@ export function RestoreDialog({
   const [state, setState] = useState<ReviewState>({ status: "idle" });
   const [notice, setNotice] = useState<string | null>(null);
   const [when, setWhen] = useState("");
+  // The table's window has two views of the same window: the table at a moment, or one deleted
+  // row back. The deleted row picked is kept to name it in the list of what changes.
+  const [view, setView] = useState<"moment" | "deleted">("moment");
+  const [picked, setPicked] = useState<DeletedRow | null>(null);
+  const [deletedReads, setDeletedReads] = useState(0);
   const inputId = useId();
   const hintId = useId();
+  const reviewRef = useRef<HTMLDivElement>(null);
   // Each request takes the next number; an answer whose number is no longer the latest (a newer
   // list was asked for, the moment changed, the window closed) is dropped.
   const latest = useRef(0);
@@ -720,8 +735,30 @@ export function RestoreDialog({
     latest.current += 1;
   };
 
+  /**
+   * A refused list or restore. For a deleted row: gone from the deleted rows meanwhile (404) reads
+   * the list again and says so; someone else's row for a person limited to their own (403) says
+   * that in plain words.
+   */
+  const refuse = useCallback((error: unknown, fromDeleted: boolean) => {
+    if (fromDeleted && isTableApiError(error)) {
+      if (error.code === "not-found") {
+        setState({ status: "idle" });
+        setPicked(null);
+        setNotice(ROW_LABELS.noLongerDeleted);
+        setDeletedReads((n) => n + 1);
+        return;
+      }
+      if (error.code === "forbidden") {
+        setState({ status: "failed", message: ROW_LABELS.onlyOwnRows });
+        return;
+      }
+    }
+    setState({ status: "failed", message: refusalText(error) });
+  }, []);
+
   const check = useCallback(
-    (what: RestoreTarget) => {
+    (what: RestoreTarget, fromDeleted = false) => {
       const mine = ++latest.current;
       setState({ status: "checking" });
       restoreRows(tableId, what, { dryRun: true, transport })
@@ -730,16 +767,17 @@ export function RestoreDialog({
             setState({ status: "listed", answer, target: what });
         })
         .catch((error: unknown) => {
-          if (mine === latest.current)
-            setState({ status: "failed", message: refusalText(error) });
+          if (mine === latest.current) refuse(error, fromDeleted);
         });
     },
-    [tableId, transport],
+    [tableId, transport, refuse],
   );
 
   // A cell or a row: the list is asked for as the window opens. Closing drops any answer still due.
   useEffect(() => {
     setNotice(null);
+    setView("moment");
+    setPicked(null);
     if (target !== null) check(target);
     else {
       forget();
@@ -749,6 +787,33 @@ export function RestoreDialog({
     // `now` is read when the window opens only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, moment, check]);
+
+  // A deleted row's list shows under the deleted rows: brought into view (no smooth scroll).
+  const listedDeleted = view === "deleted" && state.status === "listed";
+  useEffect(() => {
+    if (listedDeleted)
+      reviewRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [listedDeleted]);
+
+  const writing = state.status === "writing";
+  const switchView = (next: string) => {
+    if (writing || (next !== "moment" && next !== "deleted")) return;
+    forget();
+    setView(next);
+    setPicked(null);
+    setNotice(null);
+    setState({ status: "idle" });
+  };
+  const restoreDeleted = (row: DeletedRow) => {
+    setNotice(null);
+    setPicked(row);
+    // Back to the state right before the delete: the row as it was.
+    check({ scope: "row", rowId: row.rowId, seq: row.seq - 1 }, true);
+  };
+  const deletedFailed = (message: string) =>
+    setState((now) =>
+      now.status === "writing" ? now : { status: "failed", message },
+    );
 
   const chosen = when === "" ? null : new Date(when);
   const problem = moment && chosen ? momentProblem(chosen, now()) : null;
@@ -763,6 +828,7 @@ export function RestoreDialog({
     if (state.status !== "listed") return;
     // The list on screen and the target it was made for, never a later request's.
     const { answer, target: shown } = state;
+    const fromDeleted = moment && target === null && view === "deleted";
     const mine = ++latest.current;
     setState({ status: "writing", answer, target: shown });
     restoreRows(tableId, shown, {
@@ -780,10 +846,10 @@ export function RestoreDialog({
         if (isTableApiError(error) && error.code === "cell-changed") {
           // The table changed since the list was made: the list again, never a blind write.
           setNotice(ROW_LABELS.changedSince);
-          check(shown);
+          check(shown, fromDeleted);
           return;
         }
-        setState({ status: "failed", message: refusalText(error) });
+        refuse(error, fromDeleted);
       });
   };
 
@@ -791,7 +857,64 @@ export function RestoreDialog({
     state.status === "listed" || state.status === "writing"
       ? state.answer
       : null;
-  const title = moment ? ROW_LABELS.restoreTableTitle : ROW_LABELS.restoreTitle;
+  const title = !moment
+    ? ROW_LABELS.restoreTitle
+    : view === "deleted"
+      ? ROW_LABELS.restoreDeletedTitle
+      : ROW_LABELS.restoreTableTitle;
+  // The picked deleted row is not among the loaded rows: it names its own entry in the list.
+  const named = useMemo(
+    () =>
+      picked
+        ? [...rows, { id: picked.rowId, version: 0, cells: picked.cells }]
+        : rows,
+    [rows, picked],
+  );
+  const momentForm = (
+    <form
+      data-slot="table-restore-moment"
+      className="flex flex-wrap items-end gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        showChanges();
+      }}
+    >
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={inputId}>{ROW_LABELS.moment}</Label>
+        <Input
+          id={inputId}
+          name="moment"
+          type="datetime-local"
+          step={1}
+          value={when}
+          disabled={writing}
+          min={localInput(new Date(now().getTime() - RESTORE_DAYS * DAY_MS))}
+          max={localInput(now())}
+          aria-invalid={problem !== null || undefined}
+          aria-describedby={hintId}
+          onChange={(event) => {
+            forget();
+            setWhen(event.target.value);
+            setState({ status: "idle" });
+          }}
+        />
+      </div>
+      <Button
+        type="submit"
+        variant="secondary"
+        disabled={chosen === null || problem !== null || writing}
+      >
+        {ROW_LABELS.showChanges}
+      </Button>
+      <p
+        id={hintId}
+        className="w-full text-caption text-muted-foreground"
+        {...(problem ? { role: "alert" } : {})}
+      >
+        {problem ?? ROW_LABELS.momentHint}
+      </p>
+    </form>
+  );
   return (
     <Dialog
       open={open}
@@ -806,87 +929,73 @@ export function RestoreDialog({
         </DialogHeader>
         <DialogBody className="flex max-h-[60dvh] flex-col gap-3 overflow-y-auto">
           {moment ? (
-            <form
-              data-slot="table-restore-moment"
-              className="flex flex-wrap items-end gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                showChanges();
-              }}
+            <Tabs
+              value={view}
+              onValueChange={switchView}
+              className="flex flex-col gap-3"
             >
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor={inputId}>{ROW_LABELS.moment}</Label>
-                <Input
-                  id={inputId}
-                  name="moment"
-                  type="datetime-local"
-                  step={1}
-                  value={when}
-                  disabled={state.status === "writing"}
-                  min={localInput(
-                    new Date(now().getTime() - RESTORE_DAYS * DAY_MS),
-                  )}
-                  max={localInput(now())}
-                  aria-invalid={problem !== null || undefined}
-                  aria-describedby={hintId}
-                  onChange={(event) => {
-                    forget();
-                    setWhen(event.target.value);
-                    setState({ status: "idle" });
-                  }}
+              <TabsList
+                aria-label={ROW_LABELS.restoreViews}
+                className="self-start"
+              >
+                <TabsTrigger value="moment" disabled={writing}>
+                  {ROW_LABELS.momentTab}
+                </TabsTrigger>
+                <TabsTrigger value="deleted" disabled={writing}>
+                  {ROW_LABELS.deletedTab}
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="moment" className="mt-0">
+                {momentForm}
+              </TabsContent>
+              <TabsContent value="deleted" className="mt-0">
+                <DeletedRows
+                  key={deletedReads}
+                  tableId={tableId}
+                  columns={columns}
+                  personName={personName}
+                  transport={transport}
+                  busy={writing}
+                  picked={picked?.rowId ?? null}
+                  onRestore={restoreDeleted}
+                  onFailed={deletedFailed}
                 />
-              </div>
-              <Button
-                type="submit"
-                variant="secondary"
-                disabled={
-                  chosen === null ||
-                  problem !== null ||
-                  state.status === "writing"
-                }
-              >
-                {ROW_LABELS.showChanges}
-              </Button>
-              <p
-                id={hintId}
-                className="w-full text-caption text-muted-foreground"
-                {...(problem ? { role: "alert" } : {})}
-              >
-                {problem ?? ROW_LABELS.momentHint}
+              </TabsContent>
+            </Tabs>
+          ) : null}
+          <div ref={reviewRef} className="flex flex-col gap-3 empty:hidden">
+            {notice ? (
+              <p role="status" className="text-caption text-muted-foreground">
+                {notice}
               </p>
-            </form>
-          ) : null}
-          {notice ? (
-            <p role="status" className="text-caption text-muted-foreground">
-              {notice}
-            </p>
-          ) : null}
-          {state.status === "checking" ? (
-            <p
-              role="status"
-              aria-busy="true"
-              className="text-caption text-muted-foreground"
-            >
-              {ROW_LABELS.checking}
-            </p>
-          ) : null}
-          {state.status === "failed" ? (
-            <p
-              role="alert"
-              data-slot="table-restore-failed"
-              className="text-body"
-            >
-              {state.message}
-            </p>
-          ) : null}
-          {answer ? (
-            <RestoreList
-              answer={answer}
-              columns={columns}
-              rows={rows}
-              personName={personName}
-            />
-          ) : null}
+            ) : null}
+            {state.status === "checking" ? (
+              <p
+                role="status"
+                aria-busy="true"
+                className="text-caption text-muted-foreground"
+              >
+                {ROW_LABELS.checking}
+              </p>
+            ) : null}
+            {state.status === "failed" ? (
+              <p
+                role="alert"
+                data-slot="table-restore-failed"
+                className="text-body"
+              >
+                {state.message}
+              </p>
+            ) : null}
+            {answer ? (
+              <RestoreList
+                answer={answer}
+                columns={columns}
+                rows={named}
+                personName={personName}
+              />
+            ) : null}
+          </div>
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose}>
@@ -896,18 +1005,190 @@ export function RestoreDialog({
             <Button
               type="button"
               data-slot="table-restore-confirm"
-              disabled={state.status === "writing"}
-              aria-busy={state.status === "writing" || undefined}
+              disabled={writing}
+              aria-busy={writing || undefined}
               onClick={write}
             >
-              {state.status === "writing"
-                ? ROW_LABELS.restoring
-                : ROW_LABELS.restore}
+              {writing ? ROW_LABELS.restoring : ROW_LABELS.restore}
             </Button>
           ) : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type DeletedState =
+  | { readonly status: "loading" }
+  | { readonly status: "failed" }
+  | {
+      readonly status: "ready";
+      readonly rows: readonly DeletedRow[];
+      readonly nextBefore: number | null;
+      readonly more: "idle" | "loading";
+    };
+
+/**
+ * The rows deleted in the last 90 days, newest delete first: each row's name, who deleted it and
+ * when, and its restore offer; older ones on request. A list that cannot be read says so in the
+ * window's own error place.
+ */
+function DeletedRows({
+  tableId,
+  columns,
+  personName,
+  transport,
+  busy,
+  picked,
+  onRestore,
+  onFailed,
+}: {
+  readonly tableId: string;
+  readonly columns: readonly TableColumn[];
+  readonly personName: PersonName;
+  readonly transport?: TableTransport;
+  /** A restore is being written: nothing else can be picked. */
+  readonly busy: boolean;
+  /** The row whose list of what changes is shown. */
+  readonly picked: string | null;
+  readonly onRestore: (row: DeletedRow) => void;
+  readonly onFailed: (message: string) => void;
+}) {
+  const [state, setState] = useState<DeletedState>({ status: "loading" });
+  useEffect(() => {
+    const controller = new AbortController();
+    listDeletedRows(tableId, {
+      limit: DELETED_PAGE,
+      signal: controller.signal,
+      transport,
+    })
+      .then((page) => {
+        if (controller.signal.aborted) return;
+        setState({
+          status: "ready",
+          rows: page.rows,
+          nextBefore: page.nextBefore,
+          more: "idle",
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setState({ status: "failed" });
+        onFailed(ROW_LABELS.deletedFailed);
+      });
+    return () => controller.abort();
+    // `onFailed` only reports; the list is read once per mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tableId, transport]);
+
+  const older = () => {
+    if (state.status !== "ready" || state.nextBefore === null) return;
+    const before = state.nextBefore;
+    setState({ ...state, more: "loading" });
+    listDeletedRows(tableId, { before, limit: DELETED_PAGE, transport })
+      .then((page) =>
+        setState((now) =>
+          now.status === "ready"
+            ? {
+                status: "ready",
+                // A row deleted again since the first page is listed once.
+                rows: [
+                  ...now.rows,
+                  ...page.rows.filter(
+                    (r) => !now.rows.some((s) => s.rowId === r.rowId),
+                  ),
+                ],
+                nextBefore: page.nextBefore,
+                more: "idle",
+              }
+            : now,
+        ),
+      )
+      .catch(() => {
+        setState((now) =>
+          now.status === "ready" ? { ...now, more: "idle" } : now,
+        );
+        onFailed(ROW_LABELS.deletedFailed);
+      });
+  };
+
+  if (state.status === "loading")
+    return (
+      <p
+        role="status"
+        aria-busy="true"
+        className="text-caption text-muted-foreground"
+      >
+        {ROW_LABELS.loadingDeleted}
+      </p>
+    );
+  if (state.status === "failed") return null;
+  if (state.rows.length === 0)
+    return (
+      <p
+        data-slot="table-deleted-empty"
+        className="text-body text-muted-foreground"
+      >
+        {ROW_LABELS.noDeletedRows}
+      </p>
+    );
+  return (
+    <section
+      data-slot="table-deleted-rows"
+      aria-label={ROW_LABELS.deletedRowsKept}
+      className="flex flex-col gap-3"
+    >
+      <ul className="flex flex-col gap-2">
+        {state.rows.map((row) => {
+          const name = rowTitle(
+            { id: row.rowId, version: 0, cells: row.cells },
+            columns,
+            personName,
+          );
+          const who = personName(row.actor) ?? ROW_LABELS.someone;
+          const how = VIA_LABELS[row.via];
+          return (
+            <li
+              key={row.rowId}
+              data-slot="table-deleted-row"
+              data-row={row.rowId}
+              data-picked={picked === row.rowId || undefined}
+              className="flex items-center gap-1"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-label font-medium">{name}</p>
+                <p className="text-caption text-muted-foreground">
+                  <span className="font-medium text-foreground">{who}</span>
+                  {how ? ` ${how}` : ""}, {changeTime(row.at)}
+                </p>
+              </div>
+              <IconButton
+                data-slot="table-restore-deleted"
+                label={restoreDeletedLabel(name)}
+                icon={<RotateCcw />}
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                disabled={busy}
+                onClick={() => onRestore(row)}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      {state.nextBefore !== null ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          type="button"
+          className="self-start"
+          disabled={busy || state.more === "loading"}
+          onClick={older}
+        >
+          {ROW_LABELS.loadMore}
+        </Button>
+      ) : null}
+    </section>
   );
 }
 

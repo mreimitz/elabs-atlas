@@ -1,5 +1,6 @@
 import { build } from "vite";
-import { rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { rename, rm } from "node:fs/promises";
 import { resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,14 +43,39 @@ const neutralStylesheets = {
   },
 };
 
-/** Compile existing TS once; production Node imports this private ESM artifact without Vite. */
+/**
+ * Compile existing TS once; production Node imports this private ESM artifact without Vite.
+ *
+ * DG-597: the engine is built into a private folder beside it and then renamed over the old
+ * one, so a server that imports the engine while another process rebuilds it (two walk
+ * slices starting from one checkout) reads either the old engine or the new one, never a
+ * missing file. A failed rebuild still removes the old engine, so no stale engine stays
+ * deployable. `viteBuild` is a test seam.
+ */
 export async function buildManagedEngine({
   outDir = resolve(root, ".managed"),
+  viteBuild = build,
 } = {}) {
   const output = resolve(root, outDir);
-  // Invalidate the old engine first: a failed rebuild must not leave a deployable stale engine.
-  await rm(resolve(output, "content-engine.mjs"), { force: true });
-  return build({
+  const engine = resolve(output, "content-engine.mjs");
+  const staging = resolve(
+    output,
+    `.content-engine-build-${process.pid}-${randomUUID()}`,
+  );
+  try {
+    const result = await viteBuild(engineBuildConfig(staging));
+    await rename(resolve(staging, "content-engine.mjs"), engine);
+    return result;
+  } catch (error) {
+    await rm(engine, { force: true });
+    throw error;
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+function engineBuildConfig(output) {
+  return {
     root,
     configFile: false,
     envFile: false,
@@ -97,7 +123,7 @@ export async function buildManagedEngine({
         },
       },
     },
-  });
+  };
 }
 
 if (

@@ -59,6 +59,73 @@ export function shardsForLoad(
   return Math.max(1, Math.min(requested, Math.floor((ceiling - load) / 3)));
 }
 
+/** DG-597: how long a sharded walk waits for room for every slice before it starts with fewer. */
+export const SHARD_WAIT_MS = 20 * 60_000;
+
+/**
+ * DG-597 (supervisor decision 2026-12-20, r1): a sharded walk waits up to `waitMs` for a load at
+ * which every requested slice fits below the ceiling, then starts with as many as fit then. It
+ * returns the count and how the wait went, for the run's report.
+ */
+export async function waitForShardRoom(
+  requested,
+  {
+    load = () => loadavg()[0],
+    ceiling = WALK_LOAD_CEILING,
+    waitMs = SHARD_WAIT_MS,
+    pollMs = 15_000,
+    now = Date.now,
+    sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+    log = () => {},
+  } = {},
+) {
+  const started = now();
+  let said = -Infinity;
+  for (;;) {
+    const at = load();
+    const fit = shardsForLoad(requested, at, ceiling);
+    const waited = now() - started;
+    if (fit >= requested || waited >= waitMs)
+      return {
+        requested,
+        started: fit,
+        allFit: fit >= requested,
+        waitedSeconds: Math.round(waited / 1000),
+        loadAtStart: Math.round(at * 100) / 100,
+        ceiling,
+      };
+    if (waited - said >= 60_000) {
+      log(
+        `Waiting for room for ${requested} slices: ${fit} fit at load ${at.toFixed(1)} ` +
+          `(ceiling ${ceiling}); waited ${Math.round(waited / 60_000)} of ` +
+          `${Math.round(waitMs / 60_000)} min.`,
+      );
+      said = waited;
+    }
+    await sleep(Math.min(pollMs, waitMs - waited));
+  }
+}
+
+/**
+ * DG-597 (supervisor decision 2026-12-20, r2, passive): the one-minute load just before a slice
+ * starts and `afterMs` later, so a night run measures what one slice adds. `start()` runs between
+ * the two readings; the result holds the readings and what `start()` returned.
+ */
+export async function sliceLoad(
+  start,
+  {
+    load = () => loadavg()[0],
+    afterMs = 60_000,
+    sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+  } = {},
+) {
+  const round = (value) => Math.round(value * 100) / 100;
+  const before = round(load());
+  const started = start();
+  const after = sleep(afterMs).then(() => round(load()));
+  return { before, after, started };
+}
+
 /**
  * DG-597: the proof run a walk with these options is, named for the refusal, or null for a
  * focused run. The whole walk and `--from` a step on are proof runs; so is a parallel one

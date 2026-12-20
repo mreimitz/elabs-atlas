@@ -14,6 +14,8 @@ import {
   shardLimit,
   shardsForLoad,
   shardSteps,
+  sliceLoad,
+  waitForShardRoom,
   walkProofRun,
 } from "./helpers/walk-steps.mjs";
 
@@ -190,4 +192,96 @@ test("the gate reads the last failed-steps line of a walk's log", () => {
       "pnpm gate --walk -- --origin http://localhost:6181 --only explorerWalk,historyWalk",
   });
   assert.equal(walkRerun("FAIL hosted mode started\n", []), null);
+});
+
+/** A fake clock and load for the shard wait: each sleep advances the clock and reads the next load. */
+function machine(loads) {
+  let clock = 0;
+  let at = 0;
+  const sleeps = [];
+  return {
+    now: () => clock,
+    load: () => loads[Math.min(at, loads.length - 1)],
+    sleep: async (ms) => {
+      sleeps.push(ms);
+      clock += ms;
+      at += 1;
+    },
+    sleeps,
+  };
+}
+
+test("DG-597 r1: a sharded walk waits for room for every slice before it starts", async () => {
+  // Load 9 leaves room for one slice of three; at 2.5 all three fit (each about 3, ceiling 12).
+  const fake = machine([9, 9, 6, 2.5]);
+  const lines = [];
+  const plan = await waitForShardRoom(3, {
+    ...fake,
+    ceiling: 12,
+    pollMs: 15_000,
+    waitMs: 20 * 60_000,
+    log: (line) => lines.push(line),
+  });
+  assert.deepEqual(plan, {
+    requested: 3,
+    started: 3,
+    allFit: true,
+    waitedSeconds: 45,
+    loadAtStart: 2.5,
+    ceiling: 12,
+  });
+  assert.deepEqual(fake.sleeps, [15_000, 15_000, 15_000]);
+  assert.equal(lines.length, 1, "one waiting line per minute");
+  assert.match(lines[0], /room for 3 slices: 1 fit at load 9\.0/);
+});
+
+test("DG-597 r1: after 20 minutes without room it starts with what fits and says so", async () => {
+  const fake = machine([7.5]);
+  const plan = await waitForShardRoom(3, {
+    ...fake,
+    ceiling: 12,
+    pollMs: 15_000,
+    waitMs: 20 * 60_000,
+  });
+  assert.equal(plan.started, 1);
+  assert.equal(plan.allFit, false);
+  assert.equal(plan.waitedSeconds, 1200);
+  assert.equal(fake.sleeps.length, 80);
+  assert.ok(fake.sleeps.every((ms) => ms === 15_000));
+});
+
+test("DG-597 r1: with room at once there is no wait", async () => {
+  const fake = machine([1]);
+  const plan = await waitForShardRoom(2, { ...fake, ceiling: 12 });
+  assert.equal(plan.started, 2);
+  assert.equal(plan.waitedSeconds, 0);
+  assert.deepEqual(fake.sleeps, []);
+});
+
+test("DG-597 r2: a slice start records the load before it and a minute after", async () => {
+  const order = [];
+  let reading = 4.111;
+  const slept = [];
+  const result = await sliceLoad(
+    () => {
+      order.push("start");
+      reading = 7.4;
+      return "child";
+    },
+    {
+      load: () => {
+        order.push("load");
+        return reading;
+      },
+      sleep: async (ms) => {
+        slept.push(ms);
+        reading = 9.876;
+      },
+    },
+  );
+  assert.equal(result.started, "child");
+  assert.equal(result.before, 4.11);
+  assert.equal(await result.after, 9.88);
+  assert.deepEqual(slept, [60_000]);
+  assert.deepEqual(order, ["load", "start", "load"]);
 });

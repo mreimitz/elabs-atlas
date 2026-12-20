@@ -35,7 +35,9 @@ new deprecation of that syntax. Unknown properties retain the existing compiler 
 ## Runtime interface
 
 Build the private Node engine with `node scripts/build-managed-engine.mjs`. It writes
-`.managed/content-engine.mjs`, outside public `dist`. The build uses the existing Vite build
+`.managed/content-engine.mjs`, outside public `dist`. It builds into a private folder beside the engine and
+renames the result over it, so a server starting while another process rebuilds reads the old or the new engine,
+never a missing file; a failed build removes the old engine (DG-597). The build uses the existing Vite build
 API with configuration/environment/public-asset loading disabled and bundles the existing
 React-free TypeScript compiler and published dependencies. Production imports plain ESM;
 it does not start or import Vite at runtime. The build rejects authored workspace/catalog,

@@ -430,8 +430,9 @@ import {
   parseShard,
   selectSteps,
   shardLimit,
-  shardsForLoad,
   shardSteps,
+  sliceLoad,
+  waitForShardRoom,
   WALK_LOAD_CEILING,
   walkProofRun,
 } from "./helpers/walk-steps.mjs";
@@ -17877,22 +17878,26 @@ async function runShards(count) {
       if (existsSync(cache)) cpSync(cache, cacheDir, { recursive: true });
       const evidence = join(out, `shard-${index}`);
       rmSync(join(evidence, "report.json"), { force: true });
-      const child = spawn(
-        process.execPath,
-        [
-          fileURLToPath(import.meta.url),
-          ...forwarded,
-          "--shard",
-          `${index}/${count}`,
-          "--evidence",
-          evidence,
-        ],
-        {
-          cwd: root,
-          stdio: ["ignore", "pipe", "pipe"],
-          env: { ...process.env, ATLAS_VITE_CACHE_DIR: cacheName },
-        },
+      // DG-597 (r2, passive): the load before the slice starts and a minute later.
+      const load = await sliceLoad(() =>
+        spawn(
+          process.execPath,
+          [
+            fileURLToPath(import.meta.url),
+            ...forwarded,
+            "--shard",
+            `${index}/${count}`,
+            "--evidence",
+            evidence,
+          ],
+          {
+            cwd: root,
+            stdio: ["ignore", "pipe", "pipe"],
+            env: { ...process.env, ATLAS_VITE_CACHE_DIR: cacheName },
+          },
+        ),
       );
+      const child = load.started;
       child.closed = new Promise((done) =>
         child.on("close", (code, signal) =>
           done(code ?? 128 + (constants.signals[signal] ?? 0)),
@@ -17906,12 +17911,19 @@ async function runShards(count) {
       createInterface({ input: child.stderr }).on("line", (line) =>
         console.error(`${label} ${line}`),
       );
-      return { index, slice, code: await child.closed, evidence };
+      const code = await child.closed;
+      return {
+        index,
+        slice,
+        code,
+        evidence,
+        load: { before: load.before, after60s: await load.after },
+      };
     }),
   );
   report.shards = [];
   const failed = [];
-  for (const { index, slice, code, evidence } of results) {
+  for (const { index, slice, code, evidence, load } of results) {
     const names = slice.steps.map((step) => step.name);
     let walked = null;
     try {
@@ -17924,6 +17936,8 @@ async function runShards(count) {
       exitCode: code,
       evidence: evidence && relative(root, evidence),
       plannedSeconds: Math.round(slice.seconds),
+      // DG-597 (r2): the one-minute load before the slice started and 60 s after.
+      ...(load && { loadBefore: load.before, loadAfter60s: load.after60s }),
       steps: names,
     });
     report.steps.push(
@@ -120025,13 +120039,24 @@ try {
   // Started on its own (not through `pnpm gate --walk`), it still queues behind other heavy runs.
   await holdHeavyLock("hosted browser walk", { proof });
   await quietMachine();
-  // DG-597: no more slices than fit below the load ceiling, measured once the lock is held.
-  const shardsNow = shardCount > 1 ? shardsForLoad(shardCount) : 1;
-  if (shardCount > 1)
+  // DG-597: no more slices than fit below the load ceiling, measured once the lock is held. The
+  // run waits up to 20 minutes for room for every slice, then starts with what fits and keeps
+  // the count in its report (supervisor decision 2026-12-20, r1).
+  const shardPlan =
+    shardCount > 1
+      ? await waitForShardRoom(shardCount, {
+          log: (line) => console.log(line),
+        })
+      : null;
+  const shardsNow = shardPlan?.started ?? 1;
+  if (shardPlan) {
+    report.shardPlan = shardPlan;
     console.log(
       `Sharded walk: ${shardsNow} of the ${shardCount} slices asked for, at load ` +
-        `${loadavg()[0].toFixed(1)} (each slice about 3, ceiling ${WALK_LOAD_CEILING}).`,
+        `${shardPlan.loadAtStart.toFixed(1)} after ${shardPlan.waitedSeconds} s ` +
+        `(each slice about 3, ceiling ${WALK_LOAD_CEILING}).`,
     );
+  }
   if (shardsNow > 1) await runShards(shardsNow);
   else {
     let origin = options.origin;

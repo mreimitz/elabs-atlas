@@ -205,14 +205,17 @@ test("loading shows grey bars, an empty list says so, and more rows are read nea
       labels.TABLE_LABELS.listEmpty,
     );
     // A list that does not fill the screen asks for the next page at once, and only once
-    // while that page is read.
+    // while that page is read. (Each render names loading: false; mount's loading: true
+    // would hold otherwise, and a list still loading its first page asks for no more.)
     await page.render({
+      loading: false,
       rows: ROWS,
       hasMore: true,
       onLoadMore: () => asked.push(true),
     });
     assert.equal(asked.length, 1);
     await page.render({
+      loading: false,
       rows: ROWS,
       hasMore: true,
       loadingMore: true,
@@ -224,6 +227,7 @@ test("loading shows grey bars, an empty list says so, and more rows are read nea
       labels.TABLE_LABELS.loadingMore,
     );
     await page.render({
+      loading: false,
       rows: ROWS,
       hasMore: false,
       loadingMore: false,

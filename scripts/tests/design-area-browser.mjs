@@ -738,12 +738,16 @@ async function chooseAction(page, selector) {
   await page.getByRole("menu").waitFor({ state: "detached", timeout: 10_000 });
 }
 
+// DG-619: the area's content column. The page has no `main` since DG-328; a lookup under `main`
+// found nothing, so a count read 0 and a wait never ended.
+const AREA_CONTENT = '[data-design-area] > div > div[tabindex="-1"]';
+
 const createActions = (page) =>
   withMore(
     page,
     async (p) =>
       (await p
-        .locator("[data-design-area] main")
+        .locator(AREA_CONTENT)
         .getByRole("button", { name: CREATE })
         .count()) + (await p.getByRole("menuitem", { name: CREATE }).count()),
   );
@@ -3510,7 +3514,7 @@ try {
     "loading: the skeleton's cards and panels sit where the loaded ones do",
     async () => {
       const held = await open({ scenario: "hold", wait: false });
-      const main = held.page.locator("[data-design-area] main");
+      const main = held.page.locator(AREA_CONTENT);
       await held.page.locator("[data-design-hosted]").waitFor();
       const shape = () =>
         main.evaluate((node) => {
@@ -3520,8 +3524,9 @@ try {
           const next = grids[0]?.nextElementSibling?.getBoundingClientRect();
           return { card: first?.height, panel: next?.top };
         });
-      await held.page.waitForFunction(() =>
-        document.querySelector("[data-design-area] main .grid"),
+      await held.page.waitForFunction(
+        (area) => document.querySelector(`${area} .grid`),
+        AREA_CONTENT,
       );
       const before = await shape();
       held.api.state.release();

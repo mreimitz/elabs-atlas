@@ -68,11 +68,17 @@ const COMMENTS = [
 ];
 
 function withComments(text) {
+  // DG-619: anchored on the text's own lines, not one pack's values: the brand group's ink line
+  // whatever its colour, and the fonts group, or the document group where the theme names no
+  // fonts (the neutral pack's does not).
   const next = text
     .replace(/^brand:$/m, `${COMMENTS[0]}\nbrand:`)
-    .replace(/^ {2}ink: "#545659"$/m, `  ink: "#545659" ${COMMENTS[1]}`)
+    .replace(/^(brand:\n(?: {2}.*\n)*? {2}ink: .*)$/m, `$1 ${COMMENTS[1]}`)
     .replace(/^slide:$/m, `${COMMENTS[2]}\nslide:`)
-    .replace(/^fonts:$/m, `${COMMENTS[3]}\nfonts:`)
+    .replace(
+      /^fonts:$/m.test(text) ? /^fonts:$/m : /^document:$/m,
+      (line) => `${COMMENTS[3]}\n${line}`,
+    )
     .replace(/^diagram:$/m, `${COMMENTS[4]}\ndiagram:`)
     .replace(/^illustration:$/m, `${COMMENTS[5]}\nillustration:`);
   return next;

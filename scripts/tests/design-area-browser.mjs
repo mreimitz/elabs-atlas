@@ -3004,9 +3004,11 @@ try {
       for (const theme of ["light", "dark"]) {
         for (const viewport of [DESKTOP, PHONE]) {
           const phone = viewport.width < 768;
+          // DG-619: the story editor's skeleton names its four tabs (Layouts, Presentation,
+          // Preview, Versions); it has named four since the editor's first skeleton.
           for (const [section, labels] of [
             ["themes", 5],
-            ["stories", 3],
+            ["stories", 4],
           ]) {
             const held = await open({
               scenario: "hold",

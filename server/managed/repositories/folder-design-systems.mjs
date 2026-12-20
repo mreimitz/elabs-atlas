@@ -41,6 +41,18 @@ const NEAREST = `WITH RECURSIVE walk AS (
       AND d.publication_id IS NOT NULL
    ORDER BY walk.start_id, walk.depth`;
 
+// DG-611-c: the live content documents of a folder and every live folder below it (the walk
+// goes down `parent_id`; a folder in the Trash and what lies below it are left out).
+const SUBTREE_CONTENT = `WITH RECURSIVE tree AS (
+    SELECT f.id, 0 AS depth FROM folders f WHERE f.id = $1 AND f.deleted_at IS NULL
+    UNION ALL
+    SELECT c.id, tree.depth + 1 FROM tree JOIN folders c ON c.parent_id = tree.id WHERE tree.depth < $2 AND c.deleted_at IS NULL
+  )
+  SELECT d.id, d.kind, d.head_revision_id, d.publication_id, p.revision_id AS publication_revision_id
+    FROM documents d JOIN tree ON d.folder_id = tree.id LEFT JOIN publications p ON p.id = d.publication_id
+   WHERE d.kind = ANY($3::text[]) AND d.deleted_at IS NULL
+   ORDER BY d.created_at DESC, d.id DESC LIMIT $4`;
+
 /**
  * DG-611 (RS-50 output 2026-12-19 §3; migration 167): a folder's design system, one row per
  * folder that names one. Nothing here decides who may read or set what
@@ -165,6 +177,39 @@ export function folderDesignSystemRepositories(tx) {
         if (found) out.set(row.id, found);
       }
       return out;
+    },
+    /**
+     * DG-611-c: the live documents of stored kinds `kinds` in folder `folderId` and every live
+     * folder below it, newest first, at most `limit` (+1, so the caller sees there were more):
+     * `[{ documentId, kind, headRevisionId, publicationId, revisionId }]`, `revisionId` the
+     * current publication's revision, else the head's (as `followerCandidates`). Nothing here
+     * decides who may read them (folder-design-system-services.mjs `counts` does). One statement.
+     */
+    async subtreeContent(folderId, { kinds, limit }) {
+      uuid(folderId);
+      if (
+        !Array.isArray(kinds) ||
+        !kinds.length ||
+        kinds.some((k) => typeof k !== "string") ||
+        !Number.isSafeInteger(limit) ||
+        limit < 1 ||
+        limit > MAX_FOLDER_DESIGN_BATCH
+      )
+        throw new StoreError("invalid-input");
+      return (
+        await tx.query(SUBTREE_CONTENT, [
+          folderId,
+          MAX_FOLDER_DESIGN_DEPTH,
+          kinds,
+          limit + 1,
+        ])
+      ).rows.map((row) => ({
+        documentId: row.id,
+        kind: row.kind,
+        headRevisionId: row.head_revision_id,
+        publicationId: row.publication_id,
+        revisionId: row.publication_revision_id ?? row.head_revision_id,
+      }));
     },
     /** The folders whose own setting names package `packageId`, at most `limit` (+1). */
     async foldersOf(packageId, { limit = 500 } = {}) {

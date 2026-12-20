@@ -53,6 +53,8 @@ import {
 
 /** The built-in system's ID. */
 export const BASE_SYSTEM = "base";
+/** The built-in system's label. */
+const BASE_LABEL = "Base";
 /** The most systems a list answers (the Design area's package bound, plus base). */
 export const MAX_SYSTEMS = 100;
 /** The most content documents one request authorizes to count usage. */
@@ -237,7 +239,11 @@ export function healthItems({
   return items;
 }
 
-/** `[{ version, kind }]` counted uses as `{ total, byVersion, byKind }`, newest version first. */
+/**
+ * `[{ version, kind, chosen? }]` counted uses as `{ total, chosen, byVersion, byKind }`, newest
+ * version first. DG-611-c: `chosen` counts the uses whose asset names its own design (it does not
+ * follow a folder or the workspace default), under the same readability rule as `total`.
+ */
 export function usageSummary(uses, currentVersion) {
   const versions = new Map();
   const kinds = new Map();
@@ -249,6 +255,7 @@ export function usageSummary(uses, currentVersion) {
     versions.set(currentVersion, 0);
   return {
     total: uses.length,
+    chosen: uses.filter((use) => use.chosen === true).length,
     byVersion: [...versions]
       .map(([version, count]) => ({
         version,
@@ -337,7 +344,7 @@ export function systemSummary(system, effective, usage) {
     isDefault: system.isDefault,
     owners: system.owners ?? [],
     lastPublished: system.lastPublished ?? null,
-    usage: { total: usage.total },
+    usage: { total: usage.total, chosen: usage.chosen ?? 0 },
     board: boardOf(effective),
   };
 }
@@ -409,6 +416,7 @@ export function systemDetail(
     health: healthItems({ contrast, type, logos, usage, builtIn }),
     usage: {
       total: usage.total,
+      chosen: usage.chosen ?? 0,
       byVersion: usage.byVersion,
       byKind: usage.byKind,
     },
@@ -459,7 +467,7 @@ function baseSystem(isDefault) {
   return {
     id: BASE_SYSTEM,
     name: BASE_THEME,
-    label: "Base",
+    label: BASE_LABEL,
     description: null,
     version: null,
     publicationId: null,
@@ -717,6 +725,38 @@ export async function visibleSystems(
 }
 
 /**
+ * The design system a resolution (`resolveSubject`) draws with, over `designs`
+ * (`loadDesignEntries`): `(resolution) => { id, version, entry } | null`, `entry` the package
+ * entry (null for base). The package version its design resolved through, else the package
+ * version that froze its theme, else base when it resolved to the shipped base theme. One rule
+ * for `countUses` and the document list's design (DG-611-c, listing-designs.mjs).
+ */
+export function resolvedSystem(designs) {
+  const byPublication = new Map(
+    designs.packages.map((entry) => [entry.publicationId, entry]),
+  );
+  const freezing = new Map();
+  for (const entry of designs.packages)
+    for (const m of entry.members)
+      if (m.kind === "theme" && !freezing.has(m.publicationId))
+        freezing.set(m.publicationId, entry);
+  return (resolution) => {
+    const entry =
+      byPublication.get(resolution?.package?.publicationId) ??
+      freezing.get(resolution?.theme?.publicationId);
+    if (entry) return { id: entry.documentId, version: entry.version, entry };
+    return resolution?.theme?.name === BASE_THEME &&
+      !resolution?.theme?.publicationId
+      ? { id: BASE_SYSTEM, version: SHIPPED_BASE.version, entry: null }
+      : null;
+  };
+}
+
+/** A package entry's label: its manifest's authored label, else its humanized name. */
+export const systemLabel = (entry) =>
+  entry ? (entry.manifest?.label ?? humanName(entry.name)) : BASE_LABEL;
+
+/**
  * The readable content drawn with each wanted system: a subject counts for the package version
  * its design resolved through, else for the package version that froze its theme, else for base
  * when it resolved to base. At most `MAX_USAGE_CHECKS` documents are authorized; past that, or
@@ -741,14 +781,7 @@ export async function countUses({
   prepare = async () => {},
   resolve = resolveSubject,
 }) {
-  const byPublication = new Map(
-    designs.packages.map((entry) => [entry.publicationId, entry]),
-  );
-  const freezing = new Map();
-  for (const entry of designs.packages)
-    for (const m of entry.members)
-      if (m.kind === "theme" && !freezing.has(m.publicationId))
-        freezing.set(m.publicationId, entry);
+  const systemOf = resolvedSystem(designs);
   const found = new Map();
   // DG-605: per system, slug -> the readable documents placing it (`artRefs`).
   const placed = new Map();
@@ -766,15 +799,7 @@ export async function countUses({
         view: "live",
       });
       if (!resolution) continue;
-      const entry =
-        byPublication.get(resolution.package?.publicationId) ??
-        freezing.get(resolution.theme?.publicationId);
-      const use = entry
-        ? { id: entry.documentId, version: entry.version }
-        : resolution.theme?.name === BASE_THEME &&
-            !resolution.theme?.publicationId
-          ? { id: BASE_SYSTEM, version: SHIPPED_BASE.version }
-          : null;
+      const use = systemOf(resolution);
       if (!use || !wanted.has(use.id)) continue;
       if (checks.length >= MAX_USAGE_CHECKS) {
         complete = false;
@@ -796,6 +821,8 @@ export async function countUses({
       list.push({
         version: use.version,
         kind: USAGE_KIND[subject.group] ?? subject.kind,
+        // DG-611-c: the asset names its own design (the resolver's `own` step).
+        chosen: resolution.source?.step === "own",
       });
       found.set(use.id, list);
       if (subject.kind === "doc" && Array.isArray(subject.artRefs)) {

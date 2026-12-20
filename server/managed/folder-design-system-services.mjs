@@ -18,6 +18,10 @@
  */
 import { StoreError } from "./store-errors.mjs";
 import { authorizeFolderManager, evaluatePolicy } from "./policy.mjs";
+import { followsFolder } from "../../src/spec/theme-resolution.mjs";
+import { RESOLVER_KIND, subjectData } from "./design-resolution.mjs";
+import { followerReader } from "./design-impact.mjs";
+import { MAX_USAGE_CHECKS } from "./design-systems.mjs";
 import {
   commandAudit,
   createServiceContext,
@@ -27,6 +31,15 @@ import {
 export const FOLDER_DESIGN_SYSTEM_SET_AUDIT_ACTION = "folder.design-system.set";
 export const FOLDER_DESIGN_SYSTEM_CLEAR_AUDIT_ACTION =
   "folder.design-system.clear";
+/**
+ * DG-611-c: the stored content kinds a folder's counts take, the same as a design system's
+ * usage (design-systems.mjs `USAGE_KINDS`).
+ */
+export const FOLDER_COUNT_KINDS = Object.freeze(["story", "doc", "diagram"]);
+/** DG-611-c: the most revision texts one read takes while counting. */
+const COUNT_TEXT_SLICE = 50;
+const overBudget = (error) =>
+  ["read-budget-exceeded", "capacity-exceeded"].includes(error?.code);
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -121,6 +134,59 @@ export function createFolderDesignSystemServices(config) {
   }
 
   /**
+   * DG-611-c: `counts` of FolderDesignSystem. Of the content (FOLDER_COUNT_KINDS) in folder
+   * `folderId` and every folder below it, the documents the caller may read under the rule a
+   * design system's `usage.total` counts by (design-impact.mjs `followerReader`: the current
+   * publication's `publication.read`, else the head's `document.read`): `follow`, those that
+   * name no design of their own (they resolve through the nearest folder), and `own`, those
+   * that do. The text read is the publication's when there is one, else the head's, as for
+   * usage. At most `MAX_USAGE_CHECKS` documents are read and authorized; past that, or past the
+   * read budget, the counts are partial and `complete` is false.
+   */
+  async function counts(tx, actor, state, folderId) {
+    const out = { follow: 0, own: 0, complete: true };
+    if (
+      typeof tx.folderDesignSystems?.subtreeContent !== "function" ||
+      typeof tx.designRecords?.revisionTexts !== "function"
+    )
+      return out;
+    const authorized = async (action, resource) => {
+      const facts = await c.load(tx, actor, state, action, resource);
+      requireDecision(
+        evaluatePolicy({ facts, actor, now: state.now, action, resource }),
+        { tombstone: true },
+      );
+    };
+    const reads = followerReader(authorized);
+    try {
+      const rows = await tx.folderDesignSystems.subtreeContent(folderId, {
+        kinds: [...FOLDER_COUNT_KINDS],
+        limit: MAX_USAGE_CHECKS,
+      });
+      if (rows.length > MAX_USAGE_CHECKS) {
+        out.complete = false;
+        rows.length = MAX_USAGE_CHECKS;
+      }
+      for (let at = 0; at < rows.length; at += COUNT_TEXT_SLICE) {
+        const slice = rows.slice(at, at + COUNT_TEXT_SLICE);
+        const texts = await tx.designRecords.revisionTexts(
+          slice.map((row) => row.revisionId),
+        );
+        for (const row of slice) {
+          if (!(await reads(row))) continue;
+          const data = subjectData(row.kind, texts.get(row.revisionId));
+          if (followsFolder(RESOLVER_KIND[row.kind], data)) out.follow += 1;
+          else out.own += 1;
+        }
+      }
+    } catch (error) {
+      if (!overBudget(error)) throw error;
+      out.complete = false;
+    }
+    return out;
+  }
+
+  /**
    * The answer for folder `folderId` (FolderDesignSystem). DG-611 review (RS-50 output
    * 2026-12-19 §2: a reader of content that uses a design system reads the resolved design
    * only, not the system): a design system is named (`packageId`) only to whoever may read it,
@@ -173,6 +239,8 @@ export function createFolderDesignSystemServices(config) {
         ? { ...setting(own), packageId: await shown(own.packageId) }
         : null,
       nearest: from,
+      // DG-611-c: what in the folder follows it and what names its own design.
+      counts: await counts(tx, actor, state, folderId),
     };
   }
 

@@ -432,7 +432,10 @@ export function DesignBlock({
           )}
         >
           {listed && data ? (
-            <span className="block overflow-hidden rounded-sm border border-border bg-background">
+            <span
+              className="block overflow-hidden rounded-sm border border-border bg-background"
+              data-design-picture=""
+            >
               <Suspense fallback={<Skeleton className="aspect-video w-full" />}>
                 <DesignThumbnail
                   section={section}

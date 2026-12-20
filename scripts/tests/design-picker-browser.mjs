@@ -3071,6 +3071,13 @@ try {
       const on = lines.find(
         (line) => line.top <= middle && middle <= line.bottom,
       );
+      // A design's picture under the fade: a part of the body, not the room between two parts.
+      const picture = [...node.querySelectorAll("[data-design-picture]")].some(
+        (part) => {
+          const rect = part.getBoundingClientRect();
+          return rect.top <= middle && middle <= rect.bottom;
+        },
+      );
       const near = lines
         .map((line) => ({
           words: line.words,
@@ -3092,6 +3099,7 @@ try {
         height: Math.round(box.height),
         middle: Math.round(middle - box.top),
         on: on ? on.words : null,
+        picture,
         near,
       };
     });
@@ -3164,9 +3172,14 @@ try {
             if (seen.clipped === 0) continue;
             faded += 1;
             assert.ok(seen.more, `${what}: marked more below`);
+            // DG-329 P35: the body ends where the fade's middle falls on a line of text, "never in
+            // the room between two parts"; it "ends at most 32 px short of its room (it then keeps
+            // its room)" (40 since 7247cc671). DG-611: on a short phone the cards push a design's
+            // picture under the fold, with no line within that reach: the body keeps its room and
+            // the fade falls on the picture, a part, never on the room between two parts.
             assert.ok(
-              seen.on,
-              `${what}: the fade's middle, ${seen.middle} px down, falls on no line of text (${JSON.stringify(seen.near)})`,
+              seen.on || seen.picture,
+              `${what}: the fade's middle, ${seen.middle} px down, falls on no line of text and no picture (${JSON.stringify(seen.near)})`,
             );
           }
         }

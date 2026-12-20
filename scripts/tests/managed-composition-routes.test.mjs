@@ -332,6 +332,8 @@ test("composition builds personal, proposal and move adapters over the same inst
     "designArea",
     // DG-603: one design system and the list of them, read through the personal adapter.
     "designSystem",
+    // DG-607: one design system's DESIGN.md export, read the same way.
+    "designSystemExport",
     "designSystems",
     "listShared",
     "pagination",
@@ -640,6 +642,8 @@ test("administration shares one administrator group seam and one credential revo
   assert.ok(Object.isFrozen(admin));
   assert.deepEqual(Object.keys(admin).sort(), [
     "addStarterContent",
+    // DG-615: an administrator erases one person's form answers and sees their counts.
+    "eraseUserAnswers",
     "gate",
     // DG-399 D7a: the single sign-on settings after setup.
     "getSignInSettings",
@@ -658,6 +662,7 @@ test("administration shares one administrator group seam and one credential revo
     "suspend",
     "tenantId",
     "unsuspend",
+    "userAnswers",
   ]);
   assert.equal(admin.pagination, reads.pagination);
   assert.equal(admin.tenantId, configInput.tenantId);

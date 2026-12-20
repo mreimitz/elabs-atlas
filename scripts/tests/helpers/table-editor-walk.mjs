@@ -104,9 +104,13 @@
  *      parts and its headers' text do not cross; in the second theme no element keeps a colour
  *      it had in light (a colour of its own, not the theme's). The screens: W91 the grouped
  *      table, W92 the opened row, W93 the "Only for us" eye, W94 the column menu, W95 Save for
- *      everyone, W96 the board, W97 the phone list, W98 the opened row on a phone. (The table
- *      has no totals row; the column card's screens come in a later pass.)
+ *      everyone, W96 the board, W97 the phone list, W98 the opened row on a phone.
  *  W99 after each screen's captures the page is back in its own theme
+ *  W100 to W105, the column card's screens and the totals row, checked as W91 to W98 (the same
+ *      three themes, contrast, crossing, no colour kept from light, screenshots, W99 after
+ *      each): W100 the formula card with its first-row sample, W101 asking before a type change,
+ *      W102 the refused delete, W103 the choice picker's Add, W104 the totals row with the
+ *      footer's note, W105 the column card with At the bottom
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -892,6 +896,27 @@ export async function tableEditorWalk(
     '[data-slot="table-new-row"]',
     '[data-slot="table-footer"]',
   ];
+  // The column card: its title and field names are its headers; the header, the given parts of
+  // its body and its buttons must not cross.
+  const CARD_LAYOUT = (...body) => ({
+    scope: '[data-slot="table-column-card"]',
+    headers: '[data-slot="dialog-title"], [data-slot="table-column-card"] label',
+    apart: [
+      '[data-slot="dialog-header"]',
+      ...body,
+      '[data-slot="dialog-footer"]',
+    ],
+  });
+  // A question before a change (table-column-ask): its title and its words, apart from its buttons.
+  const ASK_LAYOUT = {
+    scope: '[data-slot="table-column-ask"]',
+    headers:
+      '[data-slot="alert-dialog-title"], [data-slot="alert-dialog-description"]',
+    apart: [
+      '[data-slot="alert-dialog-header"]',
+      '[data-slot="alert-dialog-footer"]',
+    ],
+  };
 
   try {
     await open();
@@ -2230,6 +2255,15 @@ export async function tableEditorWalk(
         await expect(card).toHaveCount(0);
       }
     }
+    // ----- W100: the formula card in every theme (the page is back in light) -----
+    await themeChecks(
+      page,
+      "W100",
+      who,
+      "the formula card",
+      "column-formula-card",
+      CARD_LAYOUT('[data-slot="table-column-formula"]'),
+    );
     await cardButton(WORDS.addColumn).click();
     await verify(
       `W53 ${who}: the card closes, a toast says Double hours was added, the header shows it after Hours`,
@@ -2299,6 +2333,15 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-column-ask-change");
+    // ----- W101: asking before a type change, in every theme -----
+    await themeChecks(
+      page,
+      "W101",
+      who,
+      "the question before a type change",
+      "column-ask-change",
+      ASK_LAYOUT,
+    );
     await askButton(WORDS.cancel).click();
     await verify(
       `W54 ${who}: Cancel closes the question and the card is still open with Text chosen`,
@@ -2333,6 +2376,15 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-column-ask-delete");
+    // ----- W102: the refused delete, in every theme -----
+    await themeChecks(
+      page,
+      "W102",
+      who,
+      "the refused delete",
+      "column-ask-delete",
+      ASK_LAYOUT,
+    );
     await askButton(WORDS.cancel).click();
     await expect(ask).toHaveCount(0);
     check(
@@ -2379,6 +2431,22 @@ export async function tableEditorWalk(
     await pickerInput.fill(word);
     await verify(`W56 ${who}: a new word is offered as Add ${word}`, () =>
       expect(pickerOption(WORDS.pickerAdd(word))).toBeVisible(),
+    );
+    // ----- W103: the choice picker offering Add, in every theme -----
+    await themeChecks(
+      page,
+      "W103",
+      who,
+      "the choice picker's Add",
+      "editor-picker-add",
+      {
+        scope: '[data-slot="table-cell-picker"]',
+        headers: '[data-slot="table-cell-picker-option"]',
+        apart: [
+          '[data-slot="table-cell-picker-input"]',
+          '[data-slot="table-cell-picker-list"]',
+        ],
+      },
     );
     await pickerOption(WORDS.pickerAdd(word)).click();
     await verify(
@@ -2528,6 +2596,18 @@ export async function tableEditorWalk(
         expect(foot.y + foot.height).toBeLessThanOrEqual(newRow.y + 0.5);
       },
     );
+    // ----- W104: the totals row and the footer's note, in every theme -----
+    await themeChecks(page, "W104", who, "the totals row", "editor-totals", {
+      scope: '[data-slot="table-asset-view"]',
+      headers:
+        '[data-slot="data-table-totals"] td, [data-slot="table-totals-note"]',
+      apart: [
+        '[data-slot="table-toolbar"]',
+        '[data-slot="data-table-totals"]',
+        '[data-slot="table-new-row"]',
+        '[data-slot="table-footer"]',
+      ],
+    });
 
     const rangeSum = async (names) => {
       let sum = 0;
@@ -2603,6 +2683,19 @@ export async function tableEditorWalk(
           WORDS.totals.sum,
         );
       },
+    );
+    // ----- W105: the column card with At the bottom, in every theme -----
+    await themeChecks(
+      page,
+      "W105",
+      who,
+      "the column card",
+      "column-card",
+      CARD_LAYOUT(
+        '[data-slot="dialog-body"] input',
+        '[data-slot="table-column-total"] label',
+        '[data-slot="table-column-total"] [role="combobox"]',
+      ),
     );
     await totalField.getByRole("combobox").click();
     await page

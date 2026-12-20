@@ -364,17 +364,17 @@ const NEW_PACKAGE = contractField("CreateDesignDraft", "newPackage", {
   description:
     "A new empty theme package: {name, label}, with a theme, a story design and a document design of that name. DG-609: for import, the name and label of the design system the file starts (the file's own name and label are not used).",
 });
-/** DG-609: import's DESIGN.md text, as ImportDesignSystem's text. */
+/** DG-609: the DESIGN.md text of an import, as ImportDesignSystem's text. */
 const DESIGN_MD = contractField("ImportDesignSystem", "text", {
   description:
     "import only: a DESIGN.md text (at most 1,000,000 characters), mapped directly to the system's roles, type and scale; it carries no check-this marks. Exactly one of designMd, tokensJson and file.",
 });
-/** DG-628: import's design tokens JSON text, as ImportDesignSystem's text with format tokens-json. */
+/** DG-628: the design tokens JSON text of an import, as ImportDesignSystem's text with format tokens-json. */
 const TOKENS_JSON = contractField("ImportDesignSystem", "text", {
   description:
     "import only: a W3C design tokens JSON text (at most 1,000,000 characters), as read part tokens-json or the tokens-json export writes it: colour roles in light and dark (color.light, color.dark), the font families and the type scale map directly and carry no check-this marks; a token Atlas cannot place is a problem in the report. A text that is not JSON, or whose top is not a token group, is validation-failed. Exactly one of designMd, tokensJson and file.",
 });
-/** DG-609: import's PowerPoint or PDF, as ImportDesignSystem's format and file. */
+/** DG-609: the PowerPoint or PDF of an import, as ImportDesignSystem's format and file. */
 const IMPORT_FILE = {
   type: "object",
   description: `import only: a PowerPoint or PDF {format: pptx or pdf, data: the file as standard base64, at most ${(MAX_IMPORT_FILE_BYTES / (1024 * 1024)).toLocaleString("en-US")} MiB decoded}. The whole call is bounded first, so over MCP a file of about 3 MiB is the most that fits; a larger call is request-too-large (import it in Atlas instead). Every value read from it carries a check-this mark. Exactly one of designMd, tokensJson and file.`,
@@ -1120,7 +1120,7 @@ export function designFacade({
     operation:
       "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDesignPreview`, `getDesignDraftPreview`, `setDesignSamples`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `uploadThemeFont`, `saveRevision`, `putDesignTransferFile`, `getDesignTransferFile`, `getDesignSystems`, `getDesignSystem`, `getDesignSystemExport`, `publishFolderDesignSystem`, `getFolderDesignSystem`, `setFolderDesignSystem`, `clearFolderDesignSystem`, `getDesignDraftImpact`, `importDesignSystem`, `getBrandSettings`",
     arguments:
-      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `packageId`, `asNew`, `packageDraftId`, `newTheme`, `newStoryDesign`, `newDocumentDesign`, `newPackage`, `basedOn`, `colours`, `designMd`, `file`, `proposalId`, `documentId`, `part`, `expectedRevision`, `text`, `dryRun`, `name`, `slug`, `data` with `mediaType`, `kind`, `family`, `font`, `weight`, `style`, `source`, `licence`, `summary`, `files`, `uploadId`, `bundle`, `scheme`, `format`, `documentIds`, `folderId`, `include`, `submittedRevisionId`, `expectedPublicationId`",
+      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `packageId`, `asNew`, `packageDraftId`, `newTheme`, `newStoryDesign`, `newDocumentDesign`, `newPackage`, `basedOn`, `colours`, `designMd`, `tokensJson`, `file`, `proposalId`, `documentId`, `part`, `expectedRevision`, `text`, `dryRun`, `name`, `slug`, `data` with `mediaType`, `kind`, `family`, `font`, `weight`, `style`, `source`, `licence`, `summary`, `files`, `uploadId`, `bundle`, `scheme`, `format`, `documentIds`, `folderId`, `include`, `submittedRevisionId`, `expectedPublicationId`",
     title: "Design area",
     group: "documents",
     summary:

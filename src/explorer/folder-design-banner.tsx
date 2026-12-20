@@ -33,7 +33,7 @@ import type {
   ManagedFolder,
 } from "../managed/guards";
 import { useManagedSession } from "../managed/session";
-import { managedClient } from "../managed/store";
+import { managedClient, managedNavActions } from "../managed/store";
 import { DialogShell } from "../shell/dialog-shell";
 
 const L = FOLDER_DESIGN_LABELS;
@@ -87,7 +87,13 @@ export function FolderDesignBanner({
   folderName: (folderId: string) => string | null;
 }) {
   const session = useManagedSession();
-  const { design, systems, reload } = useFolderDesign(folder.id);
+  const { design, systems, reload: reloadBanner } = useFolderDesign(folder.id);
+  // A choice reaches every subfolder that inherits it: their rows' chips are re-read with
+  // the areas, as after a sharing change (DG-611-d).
+  const reload = useCallback(() => {
+    reloadBanner();
+    void managedNavActions.refreshAll();
+  }, [reloadBanner]);
   const [choosing, setChoosing] = useState(false);
   const banner = useMemo(
     () => folderBanner(design, folderName),

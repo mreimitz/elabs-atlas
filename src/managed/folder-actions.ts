@@ -448,6 +448,8 @@ async function dropOnto(
         fromFolderId: item.currentFolderId,
         toFolderId: target.id,
         errorMessage: moveErrorMessage,
+        show: toast,
+        showError: toast.error,
         undo: async () => {
           const done = await moveDocumentBack(
             managedClient,

@@ -4,7 +4,6 @@
  * into a folder with another system redraws it; the toast says "Now uses <name>" with Undo, which
  * moves it back. A copy follows its new folder with no message. Reads only; never throws.
  */
-import { toast } from "@elabs-ai/components-ui";
 import type { ManagedClient } from "./client";
 import { FOLDER_DESIGN_LABELS, moveToastName } from "./folder-design-model";
 import {
@@ -44,8 +43,8 @@ export async function announceDesignChange({
   toFolderId,
   undo,
   errorMessage,
-  show = toast,
-  showError = toast.error,
+  show,
+  showError,
 }: {
   client: () => ManagedClient;
   documentId: string;
@@ -55,8 +54,9 @@ export async function announceDesignChange({
   undo: () => Promise<boolean | void>;
   /** The words for a refused Undo (the server's own message). */
   errorMessage: (error: unknown) => string;
-  show?: ToastFn;
-  showError?: ToastError;
+  /** The toast calls, injected so a unit test can read what was said. */
+  show: ToastFn;
+  showError: ToastError;
 }): Promise<void> {
   try {
     if (!fromFolderId || fromFolderId === toFolderId) return;

@@ -16,14 +16,11 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import {
-  diagramTheme,
-  namedDesign,
-  setDesignName,
-  setDiagramThemeChoice,
-  type DesignKey,
-} from "../story-player/compare/template-pin";
-import {
+  choiceNamed,
+  choiceWrite,
   FOLDER_DESIGN_LABELS,
+  ownNamed,
+  type ChoiceKey,
   ownChoiceName,
   searchSystems,
   selectedChoice,
@@ -35,59 +32,12 @@ const L = FOLDER_DESIGN_LABELS;
 const FOLLOW_VALUE = "follow";
 const ANOTHER = "another";
 
-/**
- * The front-matter key the choice is written under (`CHOICE_KEY` in the spec): `template` for a
- * story, `design` for a document, `theme` for a diagram or an illustration (a stored diagram).
- */
-export type ChoiceKey = DesignKey | "theme";
-
-/** The resolver kind of the choice key (`CHOICE_KEY` in the spec). */
-const KIND = {
-  design: "document",
-  template: "story",
-  theme: "diagram",
-} as const;
 /** The package member kind that carries the choice, per key. */
 const MEMBER = {
   design: "document-design",
   template: "story-template",
   theme: "theme",
 } as const;
-
-/** What the text names for `key`, or null. */
-export function choiceNamed(text: string, key: ChoiceKey): string | null {
-  return key === "theme" ? diagramTheme(text) : namedDesign(text, key);
-}
-
-/** The text choosing `name` (null: follow the folder) under `key`. */
-export function choiceWrite(
-  text: string,
-  key: ChoiceKey,
-  name: string | null,
-): string {
-  return key === "theme"
-    ? setDiagramThemeChoice(text, name)
-    : setDesignName(text, key, name);
-}
-
-/** The own choice the text names, or null while the asset follows its folder. */
-function ownNamed(text: string, key: ChoiceKey): string | null {
-  const named = choiceNamed(text, key);
-  return named && named !== FOLLOW_VALUE ? named : null;
-}
-
-/**
- * The header badge text "<system> · chosen" for the own choice, or null while the asset follows.
- * `labelOf` turns the member name into its system's label when the caller can resolve it.
- */
-export function chosenBadge(
-  text: string,
-  key: ChoiceKey,
-  labelOf?: (name: string) => string | null,
-): string | null {
-  const named = ownNamed(text, key);
-  return named ? L.card.chosen(labelOf?.(named) ?? named) : null;
-}
 
 /** The loaded design systems with each one's member names (for the key), filled when needed. */
 export function useChoiceSystems(

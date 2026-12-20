@@ -4,6 +4,13 @@
  * runs it as it is. The server decides every value; this only words what it answered.
  */
 import { folderChoice, FOLLOW } from "../spec/theme-resolution.mjs";
+import {
+  diagramTheme,
+  namedDesign,
+  setDesignName,
+  setDiagramThemeChoice,
+  type DesignKey,
+} from "../story-player/compare/template-pin";
 import type {
   ManagedFolder,
   DesignSystem,
@@ -203,4 +210,49 @@ export function folderPath(
     at = at.parentId ? byId.get(at.parentId) : undefined;
   }
   return names.join(" / ");
+}
+
+// ── The choice in the asset's text ────────────────────────────────────────────────────
+
+/**
+ * The front-matter key the choice is written under (`CHOICE_KEY` in the spec): `template` for a
+ * story, `design` for a document, `theme` for a diagram or an illustration (a stored diagram).
+ */
+export type ChoiceKey = DesignKey | "theme";
+
+/** What the text names for `key`, or null. */
+export function choiceNamed(text: string, key: ChoiceKey): string | null {
+  return key === "theme" ? diagramTheme(text) : namedDesign(text, key);
+}
+
+/** The text choosing `name` (null: follow the folder) under `key`. */
+export function choiceWrite(
+  text: string,
+  key: ChoiceKey,
+  name: string | null,
+): string {
+  return key === "theme"
+    ? setDiagramThemeChoice(text, name)
+    : setDesignName(text, key, name);
+}
+
+/** The own choice the text names, or null while the asset follows its folder. */
+export function ownNamed(text: string, key: ChoiceKey): string | null {
+  const named = choiceNamed(text, key);
+  return named && named !== FOLLOW ? named : null;
+}
+
+/**
+ * The header badge text "<system> · chosen" for the own choice, or null while the asset follows.
+ * `labelOf` turns the member name into its system's label when the caller can resolve it.
+ */
+export function chosenBadge(
+  text: string,
+  key: ChoiceKey,
+  labelOf?: (name: string) => string | null,
+): string | null {
+  const named = ownNamed(text, key);
+  return named
+    ? FOLDER_DESIGN_LABELS.card.chosen(labelOf?.(named) ?? named)
+    : null;
 }

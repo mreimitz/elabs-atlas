@@ -4,11 +4,8 @@
  * in a second header row). The File menu's entries, the save state and the Shared / Private
  * draft badges.
  */
-import {
-  chosenBadge,
-  useChosenLabel,
-  type ChoiceKey,
-} from "./design-choice-panel";
+import { useChosenLabel } from "./design-choice-panel";
+import { chosenBadge, type ChoiceKey } from "./folder-design-model";
 import { useHeldText } from "./editing/use-managed-editing";
 import {
   Check,

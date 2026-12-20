@@ -239,6 +239,8 @@ export function MoveDialog({
           fromFolderId: from,
           toFolderId: preview.destinationFolderId,
           errorMessage: moveErrorMessage,
+        show: toast,
+        showError: toast.error,
           undo: async () => {
             const done = await moveDocumentBack(managedClient, target.id, from);
             if (done) await managedNavActions.refreshAll();

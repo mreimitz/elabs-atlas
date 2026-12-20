@@ -1,16 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { loadavg } from "node:os";
 import pg from "pg";
 import {
-  planWorkers,
-  runWorkers,
+  queueUnits,
+  runGrowingWorkers,
   suiteName,
   workerCount,
-  workersForLoad,
   nativePlatform,
   POSTGRES_TEST_IMAGE,
+  testImage,
 } from "./db-suite-plan.mjs";
 import { runSuite } from "./db-suite-run.mjs";
 import { DB_SUITES, inRunOrder } from "./db-suites.mjs";
@@ -23,11 +22,18 @@ import { holdHeavyLock, refuseProofRun } from "./heavy-lock.mjs";
 // (the store, identity and seals suites share a database, so a failure in one may follow from
 // an earlier one).
 // --workers <n> (else ATLAS_DB_WORKERS, else 4) runs the suites on n workers at once, each with
-// its own disposable PostgreSQL container; scripts/db-suite-plan.mjs says which suite runs where
-// (DG-597). With more than one worker each suite's output is printed whole when it ends. Fewer
-// workers start while the one-minute load is high (workersForLoad, under ATLAS_DB_LOAD_CEILING,
-// else 12); the run holds one heavy-lock slot whatever its worker count.
+// its own disposable PostgreSQL container; a free worker takes the longest suite left from one
+// queue (scripts/db-suite-plan.mjs, DG-597). With more than one worker each suite's output is
+// printed whole when it ends. Fewer workers start while the one-minute load is high
+// (workersForLoad, under ATLAS_DB_LOAD_CEILING, else 12), and one more starts when the load has
+// dropped, at most one a minute (runGrowingWorkers); each change prints a dbWorkers line. The run
+// holds one heavy-lock slot whatever its worker count.
 // --write-durations records the seconds of every passed suite in scripts/db-suite-durations.json.
+// --measure-image <local image> runs the suites on that image exactly as it is on this machine,
+// emulated or not, and never pulls (DG-597 milestone 2, scripts/db-image-timing.mjs): its
+// evidence says measurement:true, and it refuses --write-durations, so a measured time never
+// becomes a recorded one. --measure-migrations <n> first times n migrations of a fresh database
+// on worker 1's container, one dbMigrationTiming line each.
 const keepGoing = process.argv.includes("--keep-going");
 const valueOf = (flag) => {
   const at = process.argv.indexOf(flag);
@@ -45,6 +51,29 @@ const selected = only && inRunOrder(only.map(suitePath));
 if (process.argv.includes("--list")) {
   console.log((selected ?? DB_SUITES).join("\n"));
   process.exit(0);
+}
+const measureImage = valueOf("--measure-image");
+const measureMigrations = Number(valueOf("--measure-migrations") ?? 0);
+if (
+  process.argv.includes("--measure-image") &&
+  !/^postgres[:@][\w.:-]+$/.test(measureImage ?? "")
+) {
+  console.error("--measure-image names a local postgres image");
+  process.exit(1);
+}
+if (measureImage && process.argv.includes("--write-durations")) {
+  console.error(
+    "--measure-image refuses --write-durations: a measured time is never recorded",
+  );
+  process.exit(1);
+}
+if (
+  !Number.isInteger(measureMigrations) ||
+  measureMigrations < 0 ||
+  (measureMigrations > 0 && !measureImage)
+) {
+  console.error("--measure-migrations <n> needs --measure-image");
+  process.exit(1);
 }
 // Docker Desktop sometimes wedges with a new container stuck in Created; unbounded, a run then
 // waits silently for as long as Docker stays stuck (90 minutes on 2026-10-25).
@@ -158,7 +187,7 @@ function loopbackPort(container) {
     throw new Error("Loopback binding required");
   return binding[0].HostPort;
 }
-function startContainer(digest, worker) {
+function startContainer(digest, worker, runPlatform) {
   const container = `atlas-storage-test-${randomUUID()}`;
   // A timed-out run may still leave the container behind: clean up either way.
   containers.push(container);
@@ -174,7 +203,9 @@ function startContainer(digest, worker) {
     "--label",
     `atlas.test.worker=${worker}`,
     "--platform",
-    platform,
+    runPlatform,
+    // A measurement never pulls: the image it names is on this machine or the run stops.
+    ...(measureImage ? ["--pull", "never"] : []),
     "--publish",
     "127.0.0.1::5432",
     "--env",
@@ -213,32 +244,52 @@ async function untilReady(container, evidence) {
     }),
   );
 }
+// Times `runs` migrations, each of a fresh database on the container: the schema work every
+// suite repeats, apart from the suites' own tests (DG-597 milestone 2).
+async function timeMigrations(container, runs) {
+  const { migrateManaged } = await import("./migrate-managed.mjs");
+  const base = urlFor(loopbackPort(container));
+  const admin = new pg.Client({ connectionString: base });
+  await admin.connect();
+  try {
+    for (let run = 1; run <= runs; run++) {
+      const name = `atlas_migration_timing_${run}`;
+      await admin.query(`CREATE DATABASE ${name}`);
+      const url = new URL(base);
+      url.pathname = `/${name}`;
+      const began = Date.now();
+      await migrateManaged({ connectionString: url.href, ssl: false });
+      const seconds = Math.round((Date.now() - began) / 100) / 10;
+      console.log(JSON.stringify({ dbMigrationTiming: { run, seconds } }));
+    }
+  } finally {
+    await admin.end();
+  }
+}
 try {
   removeLeftovers();
   // The pinned image, in this machine's own build: pulled when it is missing or only an
-  // emulated build is here.
+  // emulated build is here. A measurement takes its named image as it is and never pulls.
+  const ref = measureImage ?? POSTGRES_TEST_IMAGE;
   const inspectImage = () => {
-    const found = docker(
-      ["image", "inspect", POSTGRES_TEST_IMAGE, "--format", "{{json .}}"],
-      { allowFailure: true },
-    );
+    const found = docker(["image", "inspect", ref, "--format", "{{json .}}"], {
+      allowFailure: true,
+    });
     return found ? JSON.parse(found) : null;
   };
   let image = inspectImage();
-  if (`linux/${image?.Architecture}` !== platform) {
+  if (!measureImage && `linux/${image?.Architecture}` !== platform) {
     console.log(`DB suites: pulling ${POSTGRES_TEST_IMAGE} for ${platform}.`);
     docker(["pull", "--quiet", "--platform", platform, POSTGRES_TEST_IMAGE], {
       timeout: 600_000,
     });
     image = inspectImage();
   }
-  if (`linux/${image?.Architecture}` !== platform)
-    throw new Error(
-      `PostgreSQL image ${POSTGRES_TEST_IMAGE} for ${platform} required`,
-    );
-  const digest = POSTGRES_TEST_IMAGE;
-  if (!image.RepoDigests?.includes(digest))
-    throw new Error("Resolved PostgreSQL image digest required");
+  const { digest, runPlatform, evidence } = testImage(image, {
+    ref,
+    platform,
+    measure: Boolean(measureImage),
+  });
   const suites = process.argv.includes("--areas-only")
     ? ["scripts/integration/managed-areas.test.mjs"]
     : process.argv.includes("--review-publication-only")
@@ -595,86 +646,101 @@ try {
       throw new Error(`--from ${from} is not in the selected suites`);
     suites.splice(0, start);
   }
-  // Read after the heavy lock is held, so the load counts the runs this one shares the machine with.
+  // The scheduler reads the load after the heavy lock is held: it counts the runs sharing the machine.
   const requested = workerCount();
-  const load = loadavg()[0];
-  const workers = workersForLoad(requested, load);
-  if (workers < requested)
-    console.log(
-      `DB suites: ${workers} of ${requested} workers, the one-minute load is ${load.toFixed(1)}.`,
-    );
-  const plan = planWorkers(suites, { workers });
-  const buffered = plan.length > 1;
+  const units = queueUnits(suites);
+  const buffered = Math.min(requested, units.length) > 1;
   if (buffered)
     console.log(
       JSON.stringify({
         requestedWorkers: requested,
-        load: Number(load.toFixed(2)),
-        dbWorkers: plan.map((worker, index) => ({
-          worker: index + 1,
-          recordedSeconds: worker.seconds,
-          suites: worker.suites.map(suiteName),
+        dbQueue: units.map((unit) => ({
+          recordedSeconds: unit.seconds,
+          suites: unit.suites.map(suiteName),
         })),
       }),
     );
-  const started = plan.map((_, index) => startContainer(digest, index + 1));
-  await Promise.all(
-    started.map((container, index) =>
-      untilReady(container, {
-        imageDigest: digest,
-        imageId: image.Id,
-        ...(buffered ? { worker: index + 1 } : {}),
-      }),
-    ),
-  );
+  const started = [];
+  let announced = false;
   const measured = {};
   const runStarted = Date.now();
-  const { failed, stopped } = await runWorkers(
-    plan,
-    async (suite, index) => {
-      const container = started[index];
-      const began = Date.now();
-      const result = await runSuite(suite, {
-        buffered,
-        env: {
-          ...process.env,
-          ATLAS_DB_TEST_URL: urlFor(loopbackPort(container)),
-          ATLAS_DB_TEST_CONTAINER: container,
-          ATLAS_DB_TEST_HARNESS: "disposable-v1",
-          ATLAS_DB_TEST_IMAGE_DIGEST: digest,
-        },
-      });
-      const seconds = Math.round((Date.now() - began) / 100) / 10;
-      const status = result.interrupted
-        ? "stopped"
-        : result.timedOut
-          ? "timed-out"
-          : result.status === 0
-            ? "passed"
-            : "failed";
-      if (buffered)
-        process.stdout.write(
-          `\n=== ${suiteName(suite)}: ${status} on worker ${index + 1} in ${seconds} s ===\n${result.output}`,
+  const { failed, stopped, timeline, maxWorkers, failedStarts } =
+    await runGrowingWorkers(
+      units,
+      async (suite, index) => {
+        const container = started[index];
+        const began = Date.now();
+        const result = await runSuite(suite, {
+          buffered,
+          env: {
+            ...process.env,
+            ATLAS_DB_TEST_URL: urlFor(loopbackPort(container)),
+            ATLAS_DB_TEST_CONTAINER: container,
+            ATLAS_DB_TEST_HARNESS: "disposable-v1",
+            ATLAS_DB_TEST_IMAGE_DIGEST: digest,
+          },
+        });
+        const seconds = Math.round((Date.now() - began) / 100) / 10;
+        const status = result.interrupted
+          ? "stopped"
+          : result.timedOut
+            ? "timed-out"
+            : result.status === 0
+              ? "passed"
+              : "failed";
+        if (buffered)
+          process.stdout.write(
+            `\n=== ${suiteName(suite)}: ${status} on worker ${index + 1} in ${seconds} s ===\n${result.output}`,
+          );
+        if (status === "passed") measured[suiteName(suite)] = seconds;
+        console.log(
+          JSON.stringify({
+            dbSuite: suiteName(suite),
+            status,
+            seconds,
+            ...(buffered ? { worker: index + 1 } : {}),
+          }),
         );
-      if (status === "passed") measured[suiteName(suite)] = seconds;
-      console.log(
-        JSON.stringify({
-          dbSuite: suiteName(suite),
-          status,
-          seconds,
-          ...(buffered ? { worker: index + 1 } : {}),
-        }),
-      );
-      return result;
-    },
-    { keepGoing },
+        return result;
+      },
+      {
+        requested,
+        keepGoing,
+        startWorker: async (index) => {
+          started[index] = startContainer(digest, index + 1, runPlatform);
+          await untilReady(started[index], {
+            ...evidence,
+            ...(buffered ? { worker: index + 1 } : {}),
+          });
+          if (index === 0 && measureMigrations > 0)
+            await timeMigrations(started[0], measureMigrations);
+        },
+        onChange: (change) => {
+          if (!announced && change.active < Math.min(requested, units.length))
+            console.log(
+              `DB suites: ${change.active} of ${requested} workers, the one-minute load is ${change.load.toFixed(1)}.`,
+            );
+          console.log(
+            JSON.stringify({
+              dbWorkers: { ...change, load: Number(change.load.toFixed(2)) },
+            }),
+          );
+          announced = true;
+        },
+      },
+    );
+  console.log(
+    `DB run: ${maxWorkers} of ${requested} workers, ${failedStarts} late starts failed.`,
   );
   console.log(
     JSON.stringify({
       dbRun: {
-        workers: plan.length,
+        workers: maxWorkers,
+        requestedWorkers: requested,
+        failedStarts,
         suites: suites.length,
         seconds: Math.round((Date.now() - runStarted) / 100) / 10,
+        workerTimeline: timeline,
       },
     }),
   );

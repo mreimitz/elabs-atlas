@@ -487,24 +487,45 @@ export function ephemeralProfileArgs(env = process.env) {
 }
 
 /**
+ * DG-597 milestone 2: the image of a throwaway (`--ephemeral`) database by default. PostgreSQL
+ * 16.16 by its multi-platform index digest, the image the DB suites run (POSTGRES_TEST_IMAGE in
+ * scripts/db-suite-plan.mjs, which a test keeps equal to this one; it is not imported because
+ * the builder image carries this file without the test runner's). It runs in this machine's own
+ * build: arm64 on Apple silicon, amd64 elsewhere, never emulated.
+ */
+export const EPHEMERAL_DB_IMAGE =
+  "postgres@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811";
+export const NATIVE_DB_PLATFORM = `linux/${process.arch === "x64" ? "amd64" : process.arch}`;
+
+/**
  * DG-584: the PostgreSQL image of a throwaway (`--ephemeral`) database. Without
- * ATLAS_EPHEMERAL_DB_IMAGE it is the dev default; with it, a PostgreSQL 16 tag such as
- * `postgres:16.16`, so a measurement can run a native build where the local `postgres:16`
- * tag is another architecture. A persistent database never takes it.
+ * ATLAS_EPHEMERAL_DB_IMAGE it is EPHEMERAL_DB_IMAGE in the native build; with it, a PostgreSQL
+ * 16 tag such as `postgres:16.16` or a `postgres@sha256:` digest, run as Docker resolves it.
+ * A persistent database never takes either: it stays on DEV_DEFAULTS.image.
  */
 export function ephemeralImage(value) {
-  if (value === undefined || value === "") return DEV_DEFAULTS.image;
-  if (!/^postgres:16(\.\d{1,3})?(-[a-z0-9]+)?$/.test(value))
+  if (value === undefined || value === "") return EPHEMERAL_DB_IMAGE;
+  if (
+    !/^postgres:16(\.\d{1,3})?(-[a-z0-9]+)?$/.test(value) &&
+    !/^postgres@sha256:[a-f0-9]{64}$/.test(value)
+  )
     throw new Error(
-      `ATLAS_EPHEMERAL_DB_IMAGE must be a postgres:16 tag (postgres:16 or postgres:16.<n>), not ${JSON.stringify(value)}`,
+      `ATLAS_EPHEMERAL_DB_IMAGE must be a postgres:16 tag (postgres:16 or postgres:16.<n>) or a postgres@sha256 digest, not ${JSON.stringify(value)}`,
     );
   return value;
 }
 
-async function ensureImage(image, log, signal, run = docker) {
-  if (await inspect("image", image, run)) return;
-  log(`Downloading the ${image} image (first run only)...`);
-  await run(["pull", image], { timeout: 900000, signal });
+async function ensureImage(image, log, signal, run = docker, platform) {
+  const found = await inspect("image", image, run);
+  if (found && (!platform || `linux/${found.Architecture}` === platform))
+    return;
+  log(
+    `Downloading the ${image} image${platform ? ` for ${platform}` : ""} (first run only)...`,
+  );
+  await run(["pull", ...(platform ? ["--platform", platform] : []), image], {
+    timeout: 900000,
+    signal,
+  });
 }
 
 /** The live `containerPort` binding of a container; anything but one loopback binding fails. */
@@ -568,7 +589,10 @@ export async function ensureDatabase({
   if (!options.ephemeral) refusePersistentTargetUnderTest(target);
   if (options.ephemeral) {
     const name = `atlas-dev-check-${process.pid}-${randomBytes(4).toString("hex")}`;
-    await ensureImage(image, log, lifecycle.signal, run);
+    // The default image runs in this machine's own build; an override runs as Docker has it.
+    const platform =
+      image === EPHEMERAL_DB_IMAGE ? NATIVE_DB_PLATFORM : undefined;
+    await ensureImage(image, log, lifecycle.signal, run, platform);
     lifecycle.check();
     const created = run([
       "run",
@@ -577,6 +601,7 @@ export async function ensureDatabase({
       name,
       "--label",
       `${LABEL}=ephemeral`,
+      ...(platform ? ["--platform", platform] : []),
       // Always a random loopback port, so it never meets the persistent database.
       "--publish",
       "127.0.0.1::5432",

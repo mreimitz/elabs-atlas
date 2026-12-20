@@ -22,10 +22,54 @@ import { inRunOrder } from "./db-suites.mjs";
 export const POSTGRES_TEST_INDEX_DIGEST =
   "sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811";
 export const POSTGRES_TEST_IMAGE = `postgres@${POSTGRES_TEST_INDEX_DIGEST}`;
+/** A full registry digest of the official image, the only reference the DB runner starts. */
+export const POSTGRES_REGISTRY_DIGEST = /^postgres@sha256:[a-f0-9]{64}$/;
 
 /** Docker's platform for this machine: `linux/arm64` on Apple silicon, `linux/amd64` on x64. */
 export function nativePlatform(arch = process.arch) {
   return `linux/${arch === "x64" ? "amd64" : arch}`;
+}
+
+/**
+ * The image a DB run starts its containers from, read from `docker image inspect` output for
+ * `ref`, and the evidence each container prints about it. A normal run takes the pinned index
+ * in this machine's own build. A measurement run (`measure`, DG-597 milestone 2) takes a local
+ * image as it is, emulated or not, under its own index digest, and says so in the evidence.
+ */
+export function testImage(
+  image,
+  {
+    ref = POSTGRES_TEST_IMAGE,
+    platform = nativePlatform(),
+    measure = false,
+  } = {},
+) {
+  if (!image)
+    throw new Error(
+      measure
+        ? `PostgreSQL image ${ref} is not on this machine; a measurement never pulls`
+        : `PostgreSQL image ${ref} for ${platform} required`,
+    );
+  const runPlatform = `linux/${image.Architecture}`;
+  if (!measure && runPlatform !== platform)
+    throw new Error(`PostgreSQL image ${ref} for ${platform} required`);
+  const digest = measure
+    ? image.RepoDigests?.find((digest) => POSTGRES_REGISTRY_DIGEST.test(digest))
+    : ref;
+  if (!digest || !image.RepoDigests?.includes(digest))
+    throw new Error("Resolved PostgreSQL image digest required");
+  return {
+    digest,
+    runPlatform,
+    evidence: {
+      imageDigest: digest,
+      imageId: image.Id,
+      platform: runPlatform,
+      architecture: image.Architecture,
+      emulated: runPlatform !== platform,
+      ...(measure ? { measurement: true, imageRef: ref } : {}),
+    },
+  };
 }
 
 /** The workers a run uses when neither `--workers` nor `ATLAS_DB_WORKERS` says otherwise. */
@@ -111,13 +155,12 @@ export function dbProofRunName(names, options = {}) {
 }
 
 /**
- * Splits `suites` (paths) over at most `workers` workers. Returns one entry per used worker:
- * `{ suites, seconds }`, its suites in the full run's order and their recorded total.
+ * The units of `suites` (paths), longest first by recorded duration: a chain of two or more
+ * selected members is one unit, every other suite a unit of its own. Each is
+ * `{ suites, seconds }`, a chain's members in their order; a tie keeps the full run's order. A
+ * suite missing from `durations` counts as the median.
  */
-export function planWorkers(
-  suites,
-  { workers = DEFAULT_DB_WORKERS, durations = recordedDurations() } = {},
-) {
+export function queueUnits(suites, { durations = recordedDurations() } = {}) {
   const known = Object.values(durations)
     .filter((value) => Number.isFinite(value))
     .sort((a, b) => a - b);
@@ -137,9 +180,25 @@ export function planWorkers(
   }
   for (const suite of suites) if (!chained.has(suite)) units.push([suite]);
   const cost = (unit) => unit.reduce((sum, suite) => sum + seconds(suite), 0);
-  units.sort(
-    (a, b) => cost(b) - cost(a) || suites.indexOf(a[0]) - suites.indexOf(b[0]),
-  );
+  return units
+    .map((unit) => ({ suites: unit, seconds: cost(unit) }))
+    .sort(
+      (a, b) =>
+        b.seconds - a.seconds ||
+        suites.indexOf(a.suites[0]) - suites.indexOf(b.suites[0]),
+    );
+}
+
+/**
+ * Splits `suites` (paths) over at most `workers` workers. Returns one entry per used worker:
+ * `{ suites, seconds }`, its suites in the full run's order and their recorded total. The run
+ * itself pulls from one queue (runGrowingWorkers); this plan is what a focused run is capped by.
+ */
+export function planWorkers(
+  suites,
+  { workers = DEFAULT_DB_WORKERS, durations = recordedDurations() } = {},
+) {
+  const units = queueUnits(suites, { durations });
   const plan = Array.from(
     { length: Math.max(1, Math.min(workers, units.length)) },
     () => ({ suites: [], seconds: 0 }),
@@ -148,8 +207,8 @@ export function planWorkers(
     const lightest = plan.reduce((best, worker) =>
       worker.seconds < best.seconds ? worker : best,
     );
-    lightest.suites.push(...unit);
-    lightest.seconds += cost(unit);
+    lightest.suites.push(...unit.suites);
+    lightest.seconds += unit.seconds;
   }
   for (const worker of plan) {
     worker.suites = inRunOrder(worker.suites);
@@ -158,21 +217,80 @@ export function planWorkers(
   return plan.filter((worker) => worker.suites.length);
 }
 
+/** How often a run below its requested workers re-reads the one-minute load. */
+export const DB_GROW_CHECK_MS = 30_000;
+
+/** The least time between two worker starts: the one-minute load has not yet seen the last one. */
+export const DB_GROW_SPACING_MS = 60_000;
+
 /**
- * Runs each worker's suites through `runOne(suite, workerIndex)` (which resolves
- * `{ status, interrupted }`), the workers at once. After a failure no worker starts another suite
- * unless `keepGoing`; after an interruption none does. Returns the failed suites in the full run's
- * order and the suite that was interrupted, if any. An error thrown by `runOne` stops every worker
- * from starting another suite and is thrown once all have stopped.
+ * Runs the `units` (queueUnits: longest first, a chain whole) through `runOne(suite, workerIndex)`
+ * (which resolves `{ status, interrupted }`) on workers that pull the next unit from one queue
+ * when they are free. The run starts the workers that fit under the load ceiling now
+ * (workersForLoad, at least 1), each through `startWorker(index)`; a failed first start is thrown.
+ * Then, at every suite's end and every `checkMs` while fewer than `requested` run, it re-reads
+ * the load and starts one more worker when the start's own rule allows more than run now
+ * (workersForLoad above `active`), at least `spacingMs` after the last start. The one-minute load
+ * lags behind each start, so a looser rule overshoots (the 2026-12-07 overload). It never stops a
+ * running worker. A late start that fails is recorded and ends the growth; the run goes on with
+ * the workers it has. A late start that ends after the queue has emptied runs nothing and is not
+ * counted.
+ *
+ * After a failure no worker starts another suite and none is added, unless `keepGoing`; after an
+ * interruption none does. An error thrown by `runOne` stops every worker from starting another
+ * suite and is thrown once all have stopped. Every change of the worker count is passed to
+ * `onChange` and kept in `timeline` as `{ atSeconds, active, load, … }`. Returns
+ * `{ failed, stopped, timeline, maxWorkers, failedStarts }`, the failed suites in the full run's
+ * order (DG-597).
  */
-export async function runWorkers(plan, runOne, { keepGoing = false } = {}) {
+export async function runGrowingWorkers(
+  units,
+  runOne,
+  {
+    requested = DEFAULT_DB_WORKERS,
+    readLoad = () => loadavg()[0],
+    ceiling = DB_LOAD_CEILING,
+    startWorker = async () => {},
+    keepGoing = false,
+    now = Date.now,
+    every = (ms, tick) => {
+      const timer = setInterval(tick, ms);
+      timer.unref?.();
+      return () => clearInterval(timer);
+    },
+    checkMs = DB_GROW_CHECK_MS,
+    spacingMs = DB_GROW_SPACING_MS,
+    onChange = () => {},
+  } = {},
+) {
+  const queue = [...units];
+  const most = Math.max(1, Math.min(requested, units.length));
   const failed = [];
+  const timeline = [];
+  const tasks = [];
+  const began = now();
   let stopped = "";
   let halt = false;
-  const outcomes = await Promise.allSettled(
-    plan.map(async (worker, index) => {
-      try {
-        for (const suite of worker.suites) {
+  let thrown = null;
+  let growing = true;
+  let starting = false;
+  let active = 0;
+  let next = 0;
+  let lastStart = began;
+  let failedStarts = 0;
+  const record = (entry) => {
+    const stamped = {
+      atSeconds: Math.round((now() - began) / 100) / 10,
+      ...entry,
+    };
+    timeline.push(stamped);
+    onChange(stamped);
+  };
+  const lane = async (index) => {
+    try {
+      while (!halt && queue.length) {
+        const unit = queue.shift();
+        for (const suite of unit.suites) {
           if (halt) return;
           const result = await runOne(suite, index);
           if (result.interrupted) {
@@ -180,17 +298,75 @@ export async function runWorkers(plan, runOne, { keepGoing = false } = {}) {
             halt = true;
             return;
           }
-          if (result.status === 0) continue;
-          failed.push(suite);
-          if (!keepGoing) halt = true;
+          if (result.status !== 0) {
+            failed.push(suite);
+            if (!keepGoing) halt = true;
+          }
+          grow();
         }
-      } catch (error) {
-        halt = true;
-        throw error;
       }
-    }),
+    } catch (error) {
+      halt = true;
+      thrown ??= error;
+    }
+  };
+  function grow() {
+    if (halt || !growing || starting || !queue.length || active >= most) return;
+    if (now() - lastStart < spacingMs) return;
+    const load = readLoad();
+    if (workersForLoad(requested, load, ceiling) <= active) return;
+    const index = next;
+    next += 1;
+    starting = true;
+    lastStart = now();
+    tasks.push(
+      (async () => startWorker(index))().then(
+        () => {
+          starting = false;
+          // Its container is still removed with the run's others.
+          if (halt || !queue.length) return;
+          active += 1;
+          record({ active, requested, load });
+          tasks.push(lane(index));
+        },
+        (error) => {
+          starting = false;
+          growing = false;
+          failedStarts += 1;
+          record({
+            active,
+            requested,
+            load,
+            failedStart: index + 1,
+            error: String(error?.message ?? error),
+          });
+        },
+      ),
+    );
+  }
+  const load = readLoad();
+  const first = workersForLoad(most, load, ceiling);
+  record({ active: first, requested, load });
+  next = first;
+  await Promise.all(
+    Array.from({ length: first }, (_, index) => startWorker(index)),
   );
-  const broken = outcomes.find((outcome) => outcome.status === "rejected");
-  if (broken) throw broken.reason;
-  return { failed: inRunOrder(failed), stopped };
+  active = first;
+  lastStart = now();
+  for (let index = 0; index < first; index += 1) tasks.push(lane(index));
+  const cancel = every(checkMs, grow);
+  try {
+    // A lane or a late start may add tasks while the earlier ones are awaited.
+    for (let at = 0; at < tasks.length; at += 1) await tasks[at];
+  } finally {
+    cancel();
+  }
+  if (thrown) throw thrown;
+  return {
+    failed: inRunOrder(failed),
+    stopped,
+    timeline,
+    maxWorkers: Math.max(...timeline.map((entry) => entry.active)),
+    failedStarts,
+  };
 }

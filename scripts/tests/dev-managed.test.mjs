@@ -25,6 +25,8 @@ import {
   createInterruptPolicy,
   createLifecycle,
   devViteServerOptions,
+  EPHEMERAL_DB_IMAGE,
+  NATIVE_DB_PLATFORM,
   ensureDatabase,
   ephemeralImage,
   failureMessage,
@@ -34,6 +36,7 @@ import {
   requireLoopback,
   resetDevManaged,
 } from "../dev-managed.mjs";
+import { nativePlatform, POSTGRES_TEST_IMAGE } from "../db-suite-plan.mjs";
 // A namespace import, so this file still loads where DG-389's export is missing.
 import * as devManaged from "../dev-managed.mjs";
 // The expected defaults are the active pack's local settings, so the test holds in a fork too.
@@ -73,7 +76,9 @@ const ownVolume = { name: target.volume, labels: MANAGED };
 function fakeDocker({
   containers = [],
   volumes = [],
-  images = ["postgres:16"],
+  images = ["postgres:16", EPHEMERAL_DB_IMAGE],
+  // Images here only in another architecture's build (an emulated one on this machine).
+  emulated = [],
   failures = {},
   // What `docker exec ... psql` answers inside the running container: the other
   // Atlas servers connected to it and its schema version.
@@ -84,6 +89,7 @@ function fakeDocker({
     containers: new Map(containers.map((c) => [c.name, { ...c }])),
     volumes: new Map(volumes.map((v) => [v.name, { ...v }])),
     images: new Set(images),
+    emulated: new Set(emulated),
   };
   let nextPort = 49200;
   let nextId = 1;
@@ -121,13 +127,19 @@ function fakeDocker({
     if (failures[command]) throw failures[command];
     if (command === "version") return "28.0.0";
     if (command === "pull") {
-      state.images.add(sub);
+      state.images.add(args.at(-1));
+      state.emulated.delete(args.at(-1));
       return "";
     }
     if (sub === "inspect") {
       const found =
         command === "image"
-          ? state.images.has(name) && { Id: "sha256:postgres" }
+          ? state.images.has(name) && {
+              Id: "sha256:postgres",
+              Architecture: state.emulated.has(name)
+                ? "s390x"
+                : NATIVE_DB_PLATFORM.slice("linux/".length),
+            }
           : command === "container"
             ? state.containers.has(name) && view(state.containers.get(name))
             : command === "volume" &&
@@ -201,14 +213,18 @@ const hasPair = (args, flag, value) =>
   args.some((arg, i) => arg === flag && args[i + 1] === value);
 
 test("DG-584: a throwaway database takes ATLAS_EPHEMERAL_DB_IMAGE, a persistent one never", async () => {
-  assert.equal(ephemeralImage(undefined), "postgres:16");
-  assert.equal(ephemeralImage(""), "postgres:16");
+  // DG-597 milestone 2: by default the pinned 16.16 index, the DB suites' own image.
+  assert.equal(ephemeralImage(undefined), EPHEMERAL_DB_IMAGE);
+  assert.equal(ephemeralImage(""), EPHEMERAL_DB_IMAGE);
   assert.equal(ephemeralImage("postgres:16.16"), "postgres:16.16");
+  const digest = `postgres@sha256:${"e".repeat(64)}`;
+  assert.equal(ephemeralImage(digest), digest);
   for (const bad of [
     "postgres:17",
     "mysql:8",
     "postgres:16;rm",
     "evil/postgres:16",
+    "postgres@sha256:short",
   ])
     assert.throws(() => ephemeralImage(bad), /postgres:16 tag/, bad);
   const imageOf = async (options) => {
@@ -226,6 +242,60 @@ test("DG-584: a throwaway database takes ATLAS_EPHEMERAL_DB_IMAGE, a persistent 
   };
   assert.equal(await imageOf({ ephemeral: true, dbPort: 0 }), "postgres:16.16");
   assert.notEqual(await imageOf({}), "postgres:16.16");
+});
+
+test("DG-597 milestone 2: a throwaway database runs the pinned image in this machine's own build; the persistent one stays on postgres:16", async () => {
+  const ensureWith = async (fake, options, env = {}) => {
+    await ensureDatabase({
+      options: { ephemeral: false, dbPort: 54329, ...options },
+      secrets,
+      log: () => {},
+      lifecycle: createLifecycle(),
+      target,
+      run: fake.run,
+      env,
+    }).catch(() => {});
+    return fake;
+  };
+  // One image for every throwaway PostgreSQL: the same digest and platform as the DB suites.
+  assert.equal(EPHEMERAL_DB_IMAGE, POSTGRES_TEST_IMAGE);
+  assert.equal(NATIVE_DB_PLATFORM, nativePlatform());
+  const throwaway = { ephemeral: true, dbPort: 0 };
+  // Here in the native build: run as it is, with the native platform, nothing pulled.
+  const native = await ensureWith(fakeDocker(), throwaway);
+  const run = native.argsOf("run");
+  assert.equal(run.at(-1), EPHEMERAL_DB_IMAGE);
+  assert.ok(hasPair(run, "--platform", NATIVE_DB_PLATFORM));
+  assert.equal(native.argsOf("pull"), undefined);
+  // Missing, or here only in an emulated build: pulled for the native platform first.
+  for (const fake of [
+    fakeDocker({ images: ["postgres:16"] }),
+    fakeDocker({ emulated: [EPHEMERAL_DB_IMAGE] }),
+  ]) {
+    await ensureWith(fake, throwaway);
+    assert.deepEqual(fake.argsOf("pull"), [
+      "pull",
+      "--platform",
+      NATIVE_DB_PLATFORM,
+      EPHEMERAL_DB_IMAGE,
+    ]);
+    assert.equal(fake.argsOf("run").at(-1), EPHEMERAL_DB_IMAGE);
+  }
+  // ATLAS_EPHEMERAL_DB_IMAGE still wins, run as Docker has it.
+  const override = await ensureWith(
+    fakeDocker({ images: ["postgres:16.16"] }),
+    throwaway,
+    { ATLAS_EPHEMERAL_DB_IMAGE: "postgres:16.16" },
+  );
+  assert.equal(override.argsOf("run").at(-1), "postgres:16.16");
+  assert.ok(!override.argsOf("run").includes("--platform"));
+  // The owner's persistent database is never moved: postgres:16, no platform, no new pull.
+  const persistent = await ensureWith(fakeDocker(), {});
+  assert.equal(persistent.argsOf("run").at(-1), "postgres:16");
+  assert.ok(!persistent.argsOf("run").includes("--platform"));
+  assert.ok(!persistent.argsOf("run").includes(EPHEMERAL_DB_IMAGE));
+  assert.equal(persistent.argsOf("pull"), undefined);
+  assert.equal(DEV_DEFAULTS.image, "postgres:16");
 });
 
 test("DG-602: ATLAS_EPHEMERAL_DB_PROFILE=1 starts a throwaway database with statement statistics, a persistent one never", async () => {
@@ -246,7 +316,7 @@ test("DG-602: ATLAS_EPHEMERAL_DB_PROFILE=1 starts a throwaway database with stat
     { ephemeral: true, dbPort: 0 },
     { ATLAS_EPHEMERAL_DB_PROFILE: "1" },
   );
-  const image = profiled.indexOf("postgres:16");
+  const image = profiled.indexOf(EPHEMERAL_DB_IMAGE);
   assert.ok(image > 0, "the image is named");
   assert.ok(
     hasPair(
@@ -260,7 +330,7 @@ test("DG-602: ATLAS_EPHEMERAL_DB_PROFILE=1 starts a throwaway database with stat
   const plain = await runArgsOf({ ephemeral: true, dbPort: 0 }, {});
   assert.equal(
     plain.at(-1),
-    "postgres:16",
+    EPHEMERAL_DB_IMAGE,
     "without the variable the image ends the command",
   );
   assert.ok(!plain.includes("-c"));

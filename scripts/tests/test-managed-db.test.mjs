@@ -129,6 +129,19 @@ test("containers of dead runs are removed; live and recent ones stay", async () 
   assert.ok(!run.calls.some((call) => call.startsWith("run ")));
 });
 
+// The worker counts the run printed (DG-597): one {"dbWorkers":{…}} line each time the growing
+// scheduler starts workers, the first before any container.
+const workerChanges = (output) =>
+  output
+    .split("\n")
+    .filter((line) => line.startsWith('{"dbWorkers":{'))
+    .map((line) => JSON.parse(line).dbWorkers)
+    .map(({ atSeconds, active, requested }) => ({
+      atSeconds,
+      active,
+      requested,
+    }));
+
 test("each worker starts its own container, and the run removes exactly those", async () => {
   // A ceiling no machine load reaches, so all three workers start.
   const run = await runRunner(
@@ -139,6 +152,9 @@ test("each worker starts its own container, and the run removes exactly those", 
     .filter((call) => call.startsWith("run "))
     .map((call) => call.split(" "));
   assert.equal(started.length, 3, run.output);
+  assert.deepEqual(workerChanges(run.output), [
+    { atSeconds: 0, active: 3, requested: 3 },
+  ]);
   const names = started.map((args) => args[args.indexOf("--name") + 1]);
   for (const name of names)
     assert.match(name, /^atlas-storage-test-[0-9a-f]{8}-[0-9a-f-]{27}$/);
@@ -176,6 +192,9 @@ test("a loaded machine starts fewer workers than asked, down to one", async () =
   assert.match(run.output, /DB suites: 1 of 3 workers, the one-minute load is/);
   const started = run.calls.filter((call) => call.startsWith("run "));
   assert.equal(started.length, 1, run.output);
+  assert.deepEqual(workerChanges(run.output), [
+    { atSeconds: 0, active: 1, requested: 3 },
+  ]);
 });
 
 test("suites run on the pinned PostgreSQL 16.16 image, in this machine's native build", async () => {
@@ -214,4 +233,62 @@ test("an emulated build of the image is replaced by a pull of the native one", a
     /PostgreSQL image postgres@sha256:[0-9a-f]{64} for linux\/\w+ required/,
   );
   assert.ok(!run.calls.some((call) => call.startsWith("run ")));
+});
+
+// DG-597 milestone 2: the night timing runs the suites on a named local image as it is.
+test("a measurement runs a local image as it is, emulated or not, and never pulls", async () => {
+  const run = await runRunner(
+    {
+      FAKE_DOCKER_FOUND: "[]",
+      FAKE_DOCKER_ARCH: "amd64",
+      ATLAS_DB_LOAD_CEILING: "0.001",
+    },
+    ["--suite", "managed-tags", "--measure-image", "postgres:16"],
+  );
+  assert.ok(
+    run.calls.includes("image inspect postgres:16 --format {{json .}}"),
+    run.calls.join("\n"),
+  );
+  assert.ok(!run.calls.some((call) => call.startsWith("pull ")));
+  const started = run.calls
+    .filter((call) => call.startsWith("run "))
+    .map((call) => call.split(" "));
+  assert.equal(started.length, 1, run.output);
+  assert.equal(started[0][started[0].indexOf("--platform") + 1], "linux/amd64");
+  assert.equal(started[0][started[0].indexOf("--pull") + 1], "never");
+  assert.equal(started[0].at(-1), POSTGRES_TEST_IMAGE);
+});
+
+test("a measurement refuses a missing image instead of pulling it", async () => {
+  const run = await runRunner(
+    { FAKE_DOCKER_FOUND: "[]", FAKE_DOCKER_NO_IMAGE: "1" },
+    ["--suite", "managed-tags", "--measure-image", "postgres:16"],
+  );
+  assert.equal(run.code, 1);
+  assert.match(
+    run.output,
+    /postgres:16 is not on this machine; a measurement never pulls/,
+  );
+  assert.ok(!run.calls.some((call) => call.startsWith("pull ")));
+  assert.ok(!run.calls.some((call) => call.startsWith("run ")));
+});
+
+test("a measured time is never recorded, and migration timing needs a measurement", async () => {
+  for (const args of [
+    ["--measure-image", "postgres:16", "--write-durations"],
+    ["--measure-migrations", "3"],
+    ["--measure-image", "--write-durations"],
+  ]) {
+    const run = await runRunner({ FAKE_DOCKER_FOUND: "[]" }, [
+      "--suite",
+      "managed-tags",
+      ...args,
+    ]);
+    assert.equal(run.code, 1, args.join(" "));
+    assert.match(
+      run.output,
+      /refuses --write-durations|needs --measure-image|names a local postgres image/,
+    );
+    assert.deepEqual(run.calls, [], args.join(" "));
+  }
 });

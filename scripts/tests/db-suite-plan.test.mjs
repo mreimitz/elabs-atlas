@@ -8,8 +8,9 @@ import {
   plannedSeconds,
   planWorkers,
   recordedDurations,
-  runWorkers,
+  runGrowingWorkers,
   suiteName,
+  testImage,
   workerCount,
   workersForLoad,
   nativePlatform,
@@ -104,79 +105,327 @@ test("the worker count comes from --workers, else ATLAS_DB_WORKERS, else the def
   assert.equal(workerCount(["node", "x", "--workers", "0"], {}), 4);
 });
 
-// A stand-in for one suite run: resolves after `ms` with the given outcome, recording the moment
-// it started and ended so the tests can see what ran at once.
-function fakeRuns(outcomes) {
+// A run of runGrowingWorkers on a fake clock: each suite takes its fake `seconds` (default 100),
+// the load is `loadAt(seconds since the start)`, the 30-second check is a fake interval, and the
+// test moves time from one event to the next. `failStart` lists the worker indexes whose container
+// does not start. Every run's worker count must only grow.
+async function simulate(
+  units,
+  {
+    outcomes = {},
+    loadAt = () => 0,
+    failStart = [],
+    startSeconds = {},
+    ...options
+  } = {},
+) {
+  let now = 0;
+  const sleeping = [];
+  const intervals = [];
   const log = [];
-  let running = 0;
-  let most = 0;
   const runOne = async (suite, worker) => {
-    running++;
-    most = Math.max(most, running);
-    log.push(`start ${suiteName(suite)} ${worker}`);
-    const { ms = 5, ...result } = outcomes[suiteName(suite)] ?? {};
-    await new Promise((resolve) => setTimeout(resolve, ms));
-    running--;
-    log.push(`end ${suiteName(suite)}`);
+    const name = suiteName(suite);
+    log.push({ start: name, worker, at: now / 1000 });
+    const { seconds = 100, ...result } = outcomes[name] ?? {};
+    await new Promise((resolve) =>
+      sleeping.push({ at: now + seconds * 1000, resolve }),
+    );
+    log.push({ end: name, worker, at: now / 1000 });
     if (result.throws) throw new Error(result.throws);
     return { status: 0, interrupted: false, ...result };
   };
-  return { log, runOne, most: () => most };
+  let outcome = null;
+  runGrowingWorkers(units, runOne, {
+    requested: 4,
+    ceiling: 12,
+    now: () => now,
+    readLoad: () => loadAt(now / 1000),
+    startWorker: async (index) => {
+      if (startSeconds[index])
+        await new Promise((resolve) =>
+          sleeping.push({ at: now + startSeconds[index] * 1000, resolve }),
+        );
+      if (failStart.includes(index))
+        throw new Error(`worker ${index + 1} did not start`);
+    },
+    every: (ms, tick) => {
+      const timer = { ms, next: now + ms, tick, on: true };
+      intervals.push(timer);
+      return () => {
+        timer.on = false;
+      };
+    },
+    ...options,
+  }).then(
+    (result) => (outcome = { result }),
+    (error) => (outcome = { error }),
+  );
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  for (let step = 0; step < 10_000 && !outcome; step += 1) {
+    await settle();
+    if (outcome) break;
+    const live = intervals.filter((timer) => timer.on);
+    const next = Math.min(
+      ...sleeping.map((sleeper) => sleeper.at),
+      ...live.map((timer) => timer.next),
+    );
+    assert.ok(Number.isFinite(next), "the run waits on nothing");
+    now = next;
+    for (const sleeper of sleeping.filter((entry) => entry.at === now)) {
+      sleeping.splice(sleeping.indexOf(sleeper), 1);
+      sleeper.resolve();
+    }
+    await settle();
+    for (const timer of live.filter((entry) => entry.next === now)) {
+      timer.next += timer.ms;
+      if (timer.on) timer.tick();
+    }
+  }
+  assert.ok(outcome, "the run ended");
+  const timeline = outcome.result?.timeline ?? [];
+  timeline.reduce((before, entry) => {
+    assert.ok(entry.active >= before, "the worker count never shrinks");
+    return entry.active;
+  }, 0);
+  return {
+    ...outcome,
+    log,
+    steps: timeline.map((entry) => [entry.atSeconds, entry.active]),
+    started: (name) => log.find((entry) => entry.start === name),
+  };
 }
 
-test("the workers run at once, each its own suites in order", async () => {
-  const plan = [
-    { suites: [at("a"), at("b")] },
-    { suites: [at("c")] },
-    { suites: [at("d")] },
-  ];
-  const runs = fakeRuns({ a: { ms: 30 }, c: { ms: 30 }, d: { ms: 30 } });
-  assert.deepEqual(await runWorkers(plan, runs.runOne), {
-    failed: [],
-    stopped: "",
+const units = (...entries) =>
+  entries.map((names) => ({
+    suites: [names].flat().map(at),
+    seconds: 100,
+  }));
+
+test("a run that starts with one worker under load grows to four as the load drops, a minute apart", async () => {
+  const run = await simulate(units("a", "b", "c", "d", "e", "f", "g", "h"), {
+    loadAt: (seconds) => (seconds < 90 ? 11 : 2),
   });
-  assert.equal(runs.most(), 3);
-  assert.ok(runs.log.indexOf("end a") < runs.log.indexOf("start b 0"));
+  assert.deepEqual(run.steps, [
+    [0, 1],
+    [90, 2],
+    [150, 3],
+    [210, 4],
+  ]);
+  assert.equal(run.result.maxWorkers, 4);
+  assert.equal(run.result.failedStarts, 0);
+  assert.deepEqual(run.result.failed, []);
+  // Every suite ran once; a new worker takes the next suite from the one queue.
+  assert.equal(run.log.filter((entry) => entry.start).length, 8);
+  assert.deepEqual(
+    [run.started("b"), run.started("d"), run.started("g")].map((entry) => [
+      entry.worker,
+      entry.at,
+    ]),
+    [
+      [1, 90],
+      [2, 150],
+      [3, 210],
+    ],
+  );
 });
 
-test("after a failure no worker starts another suite, unless keep-going", async () => {
-  const plan = [{ suites: [at("a"), at("b")] }, { suites: [at("c"), at("d")] }];
-  const outcomes = { a: { ms: 5, status: 1 }, c: { ms: 30 } };
-  const stopping = fakeRuns(outcomes);
-  assert.deepEqual(await runWorkers(plan, stopping.runOne), {
-    failed: [at("a")],
-    stopped: "",
+test("a run under a load that stays high keeps its one worker", async () => {
+  const run = await simulate(units("a", "b", "c", "d", "e", "f"), {
+    loadAt: () => 11,
   });
-  // c was already running and finishes; b and d never start.
-  assert.ok(stopping.log.includes("end c"));
-  assert.ok(!stopping.log.some((line) => /^start [bd]/.test(line)));
-  const going = fakeRuns({ ...outcomes, d: { status: 1 } });
-  assert.deepEqual(await runWorkers(plan, going.runOne, { keepGoing: true }), {
-    failed: [at("a"), at("d")],
-    stopped: "",
-  });
-  assert.ok(going.log.includes("start b 0") && going.log.includes("start d 1"));
+  assert.deepEqual(run.steps, [[0, 1]]);
+  assert.equal(run.result.maxWorkers, 1);
+  assert.ok(run.log.every((entry) => entry.worker === 0));
+  assert.equal(run.log.filter((entry) => entry.start).length, 6);
 });
 
-test("an interruption stops every worker, even with keep-going", async () => {
-  const plan = [{ suites: [at("a"), at("b")] }, { suites: [at("c"), at("d")] }];
-  const runs = fakeRuns({
-    a: { interrupted: true, status: 130 },
-    c: { ms: 30 },
+test("a run grows only as far as the start's own rule allows, never on load + 2 under the ceiling", async () => {
+  // Started at load 9 with one worker; at 10 the start's rule still says one, though 10 + 2 is
+  // under the ceiling of 12. Only at 7.5 does it allow a second, and never a third.
+  const run = await simulate(units("a", "b", "c", "d", "e", "f", "g", "h"), {
+    loadAt: (seconds) => (seconds < 1 ? 9 : seconds < 300 ? 10 : 7.5),
   });
-  assert.deepEqual(await runWorkers(plan, runs.runOne, { keepGoing: true }), {
-    failed: [],
-    stopped: at("a"),
+  assert.deepEqual(run.steps, [
+    [0, 1],
+    [300, 2],
+  ]);
+  assert.equal(run.result.maxWorkers, 2);
+  for (const entry of run.result.timeline)
+    assert.ok(
+      entry.active <= workersForLoad(4, entry.load, 12),
+      JSON.stringify(entry),
+    );
+  assert.equal(run.log.filter((entry) => entry.start).length, 8);
+});
+
+test("a late worker that is ready only after the queue has emptied is not counted", async () => {
+  // Worker 2 starts at 60 s and is ready at 110 s; worker 1 took the last suite at 100 s.
+  const run = await simulate(units("a", "b"), {
+    loadAt: (seconds) => (seconds < 1 ? 11 : 2),
+    startSeconds: { 1: 50 },
   });
-  assert.ok(!runs.log.some((line) => /^start [bd]/.test(line)));
+  assert.deepEqual(run.steps, [[0, 1]]);
+  assert.equal(run.result.maxWorkers, 1);
+  assert.ok(run.log.every((entry) => entry.worker === 0));
+  assert.equal(run.log.filter((entry) => entry.start).length, 2);
+});
+
+test("the store, identity and seals chain runs whole on one worker while the run grows around it", async () => {
+  const run = await simulate(
+    [
+      { suites: [at("a")], seconds: 70 },
+      { suites: [STORE, IDENTITY, SEALS], seconds: 90 },
+      ...units("b", "c", "d", "e", "f", "g", "h"),
+    ],
+    {
+      loadAt: (seconds) => (seconds < 1 ? 11 : 2),
+      outcomes: {
+        a: { seconds: 70 },
+        [suiteName(STORE)]: { seconds: 30 },
+        [suiteName(IDENTITY)]: { seconds: 30 },
+        [suiteName(SEALS)]: { seconds: 30 },
+      },
+    },
+  );
+  // Workers start at 60 (it takes the chain), 120 (during the chain) and 180 (after it).
+  assert.deepEqual(run.steps, [
+    [0, 1],
+    [60, 2],
+    [120, 3],
+    [180, 4],
+  ]);
+  const chain = [STORE, IDENTITY, SEALS].map(suiteName);
+  const onChainWorker = run.log.filter(
+    (entry) => entry.worker === run.started(chain[0]).worker,
+  );
+  const first = onChainWorker.findIndex((entry) => entry.start === chain[0]);
+  assert.deepEqual(
+    onChainWorker
+      .slice(first, first + 6)
+      .map((entry) => entry.start ?? entry.end),
+    [chain[0], chain[0], chain[1], chain[1], chain[2], chain[2]],
+  );
+  assert.equal(run.started(chain[0]).at, 60);
+  assert.equal(run.log.find((entry) => entry.end === chain[2]).at, 150);
+});
+
+test("a rising load never stops a running worker", async () => {
+  const run = await simulate(units("a", "b", "c", "d", "e", "f"), {
+    requested: 2,
+    loadAt: (seconds) => (seconds < 1 ? 2 : 14),
+  });
+  assert.deepEqual(run.steps, [[0, 2]]);
+  // Both workers keep taking suites until the queue is empty.
+  assert.deepEqual(
+    run.log.filter((entry) => entry.start).map((entry) => entry.worker),
+    [0, 1, 0, 1, 0, 1],
+  );
+});
+
+test("after a failure no worker starts another suite and none is added, unless keep-going", async () => {
+  const outcomes = { a: { seconds: 30, status: 1 }, d: { status: 1 } };
+  const loadAt = (seconds) => (seconds < 1 ? 7 : 2);
+  const stopping = await simulate(units("a", "b", "c", "d", "e"), {
+    outcomes,
+    loadAt,
+  });
+  assert.deepEqual(stopping.result.failed, [at("a")]);
+  assert.equal(stopping.result.stopped, "");
+  assert.deepEqual(stopping.steps, [[0, 2]]);
+  // b was already running and finishes; c, d and e never start.
+  assert.ok(stopping.log.some((entry) => entry.end === "b"));
+  assert.deepEqual(
+    stopping.log.filter((entry) => entry.start).map((entry) => entry.start),
+    ["a", "b"],
+  );
+  const going = await simulate(units("a", "b", "c", "d", "e", "f", "g"), {
+    outcomes,
+    loadAt,
+    keepGoing: true,
+  });
+  assert.deepEqual(going.result.failed, [at("a"), at("d")]);
+  assert.deepEqual(going.steps, [
+    [0, 2],
+    [60, 3],
+    [120, 4],
+  ]);
+  assert.equal(going.log.filter((entry) => entry.start).length, 7);
+});
+
+test("an interruption stops every worker and the growth, even with keep-going", async () => {
+  const run = await simulate(units("a", "b", "c", "d"), {
+    outcomes: { a: { seconds: 30, interrupted: true, status: 130 } },
+    loadAt: (seconds) => (seconds < 1 ? 7 : 2),
+    keepGoing: true,
+  });
+  assert.equal(run.result.stopped, at("a"));
+  assert.deepEqual(run.result.failed, []);
+  assert.deepEqual(run.steps, [[0, 2]]);
+  assert.deepEqual(
+    run.log.filter((entry) => entry.start).map((entry) => entry.start),
+    ["a", "b"],
+  );
+});
+
+test("a late worker that does not start is recorded and ends the growth; the run goes on", async () => {
+  const run = await simulate(units("a", "b", "c", "d", "e", "f"), {
+    loadAt: (seconds) => (seconds < 1 ? 11 : 2),
+    failStart: [1],
+  });
+  assert.deepEqual(run.result.failed, []);
+  assert.equal(run.result.failedStarts, 1);
+  assert.equal(run.result.maxWorkers, 1);
+  assert.deepEqual(run.result.timeline.slice(1), [
+    {
+      atSeconds: 60,
+      active: 1,
+      requested: 4,
+      load: 2,
+      failedStart: 2,
+      error: "worker 2 did not start",
+    },
+  ]);
+  assert.ok(run.log.every((entry) => entry.worker === 0));
+  assert.equal(run.log.filter((entry) => entry.start).length, 6);
+});
+
+test("a first worker that does not start fails the run before any suite", async () => {
+  const run = await simulate(units("a", "b"), { failStart: [0] });
+  assert.match(run.error.message, /worker 1 did not start/);
+  assert.deepEqual(run.log, []);
+});
+
+test("the 30-second check adds a worker while every running suite is still long", async () => {
+  const run = await simulate(units("a", "b", "c"), {
+    outcomes: { a: { seconds: 600 } },
+    loadAt: (seconds) => (seconds < 1 ? 11 : 2),
+  });
+  // No suite ends before 600 s; the timer alone starts workers at 60 and 120.
+  assert.deepEqual(run.steps, [
+    [0, 1],
+    [60, 2],
+    [120, 3],
+  ]);
+  assert.equal(run.started("b").at, 60);
+  assert.equal(run.log.find((entry) => entry.end === "a").at, 600);
+});
+
+test("no more workers start than there are units", async () => {
+  const run = await simulate(units("a", "b"), { loadAt: () => 0 });
+  assert.deepEqual(run.steps, [[0, 2]]);
 });
 
 test("an error in one worker stops the others and is thrown once they have stopped", async () => {
-  const plan = [{ suites: [at("a"), at("b")] }, { suites: [at("c"), at("d")] }];
-  const runs = fakeRuns({ a: { throws: "docker gone" }, c: { ms: 30 } });
-  await assert.rejects(runWorkers(plan, runs.runOne), /docker gone/);
-  assert.ok(runs.log.includes("end c"));
-  assert.ok(!runs.log.some((line) => /^start [bd]/.test(line)));
+  const run = await simulate(units("a", "b", "c", "d"), {
+    requested: 2,
+    outcomes: { a: { seconds: 10, throws: "docker gone" } },
+  });
+  assert.match(run.error.message, /docker gone/);
+  assert.ok(run.log.some((entry) => entry.end === "b"));
+  assert.deepEqual(
+    run.log.filter((entry) => entry.start).map((entry) => entry.start),
+    ["a", "b"],
+  );
 });
 
 test("the worker count shrinks with the load, about 2 of load per worker, never below 1", () => {
@@ -192,6 +441,63 @@ test("the test image is postgres 16.16's index digest; the platform is the machi
   assert.match(POSTGRES_TEST_IMAGE, /^postgres@sha256:[0-9a-f]{64}$/);
   assert.equal(nativePlatform("arm64"), "linux/arm64");
   assert.equal(nativePlatform("x64"), "linux/amd64");
+});
+
+test("DG-597 M2: a run takes the pinned image in the machine's own build; a measurement takes a local image as it is", () => {
+  const native = {
+    Id: "sha256:native",
+    Architecture: "arm64",
+    RepoDigests: [POSTGRES_TEST_IMAGE],
+  };
+  const run = testImage(native, { platform: "linux/arm64" });
+  assert.equal(run.digest, POSTGRES_TEST_IMAGE);
+  assert.equal(run.runPlatform, "linux/arm64");
+  assert.deepEqual(run.evidence, {
+    imageDigest: POSTGRES_TEST_IMAGE,
+    imageId: "sha256:native",
+    platform: "linux/arm64",
+    architecture: "arm64",
+    emulated: false,
+  });
+  // A normal run refuses an emulated build or a missing image (the runner pulls first).
+  assert.throws(
+    () =>
+      testImage(
+        { ...native, Architecture: "amd64" },
+        { platform: "linux/arm64" },
+      ),
+    /for linux\/arm64 required/,
+  );
+  assert.throws(() => testImage(null), /required/);
+  assert.throws(
+    () =>
+      testImage({ ...native, RepoDigests: [] }, { platform: "linux/arm64" }),
+    /digest required/,
+  );
+
+  // A measurement runs the emulated tag as it is, under its own index digest.
+  const tagged = `postgres@sha256:${"c".repeat(64)}`;
+  const emulated = testImage(
+    { Id: "sha256:amd", Architecture: "amd64", RepoDigests: [tagged] },
+    { ref: "postgres:16", platform: "linux/arm64", measure: true },
+  );
+  assert.equal(emulated.digest, tagged);
+  assert.equal(emulated.runPlatform, "linux/amd64");
+  assert.equal(emulated.evidence.emulated, true);
+  assert.equal(emulated.evidence.measurement, true);
+  assert.equal(emulated.evidence.imageRef, "postgres:16");
+  assert.throws(
+    () => testImage(null, { ref: "postgres:16", measure: true }),
+    /not on this machine; a measurement never pulls/,
+  );
+  assert.throws(
+    () =>
+      testImage(
+        { Id: "sha256:x", Architecture: "amd64", RepoDigests: [] },
+        { ref: "postgres:16", measure: true },
+      ),
+    /digest required/,
+  );
 });
 
 test("a focused DB run is capped by its planned time, not by its suite count", () => {

@@ -92,7 +92,6 @@ jobs:
           node-version: "22"
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: docker pull postgres:16
       - run: pnpm build:managed
         env:
           NODE_OPTIONS: --max-old-space-size=8192

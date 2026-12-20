@@ -3,11 +3,15 @@
  * unique names, the environment compose reads, the cleanup's ownership filter (never another
  * stack's or the dev database's containers), the listing parser, the image record and the start
  * report, the load refusal, and the start and cleanup sequence against a recorded stand-in for
- * Docker (startImageStack's `docker` runner). No Docker is started.
+ * Docker (startImageStack's `docker` runner), and docker()'s stop path against a stand-in child
+ * (its `spawn` option). No Docker is started.
  */
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import {
+  docker,
   imageRecord,
   imageRunNames,
   IMAGE_STACK_SERVICES,
@@ -335,4 +339,83 @@ test("stop during the build waits for the build to exit, then lists, and never s
     "no inspect after the stop",
   );
   assert.ok(removed.includes("volume atlasload-0a1b2c3d_database"));
+});
+
+/** A stand-in for a spawned `docker` child: records the signals it is sent, exits when told. */
+function fakeChild() {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.signals = [];
+  child.kill = (signal) => {
+    child.signals.push(signal);
+    return true;
+  };
+  const spawned = [];
+  const spawn = (...args) => {
+    spawned.push(args);
+    return child;
+  };
+  return { child, spawn, spawned };
+}
+
+/** "pending", "resolved" or "rejected" after `ms`; a pending promise keeps its handlers. */
+async function stateAfter(promise, ms = 30) {
+  return Promise.race([
+    promise.then(
+      () => "resolved",
+      () => "rejected",
+    ),
+    delay(ms).then(() => "pending"),
+  ]);
+}
+
+test("docker(): an abort sends SIGTERM and settles only after the child's exit", async () => {
+  const { child, spawn } = fakeChild();
+  const halt = new AbortController();
+  const run = docker(["build"], {
+    spawn,
+    signal: halt.signal,
+    graceMs: 10_000,
+  });
+  halt.abort();
+  assert.deepEqual(child.signals, ["SIGTERM"]);
+  assert.equal(
+    await stateAfter(run),
+    "pending",
+    "the promise waits for the child's exit, not for the abort",
+  );
+  child.emit("exit", null, "SIGTERM");
+  await assert.rejects(run, /stopped: the run is stopping/);
+});
+
+test("docker(): a child that does not exit within the grace gets SIGKILL", async () => {
+  const { child, spawn } = fakeChild();
+  const halt = new AbortController();
+  const run = docker(["compose"], { spawn, signal: halt.signal, graceMs: 20 });
+  halt.abort();
+  assert.equal(await stateAfter(run, 80), "pending");
+  assert.deepEqual(child.signals, ["SIGTERM", "SIGKILL"]);
+  child.emit("exit", null, "SIGKILL");
+  await assert.rejects(run, /stopped/);
+});
+
+test("docker(): a run that is already stopping starts no child", async () => {
+  const { spawn, spawned } = fakeChild();
+  const halt = new AbortController();
+  halt.abort();
+  await assert.rejects(
+    docker(["compose"], { spawn, signal: halt.signal }),
+    /not started: the run is stopping/,
+  );
+  assert.equal(spawned.length, 0);
+});
+
+test("docker(): the time limit sends SIGTERM and settles only after the child's exit", async () => {
+  const { child, spawn } = fakeChild();
+  const run = docker(["build"], { spawn, timeoutMs: 10, graceMs: 10_000 });
+  assert.equal(await stateAfter(run, 50), "pending");
+  assert.deepEqual(child.signals, ["SIGTERM"]);
+  child.emit("exit", null, "SIGTERM");
+  await assert.rejects(run, /took more than/);
 });

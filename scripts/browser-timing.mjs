@@ -183,14 +183,23 @@ async function main() {
   let stopStack = null;
   let stopping = null;
   const stop = () => (stopping ??= stopStack?.() ?? Promise.resolve([]));
+  // DG-62: a second Ctrl+C while the stack is removed only says so; the removal finishes.
+  let interrupted = false;
   const interrupt = () => {
+    if (interrupted) {
+      console.error(
+        "Still removing this run's throwaway stack; it ends by itself when done.",
+      );
+      return;
+    }
+    interrupted = true;
     Promise.resolve(browser?.close())
       .catch(() => {})
       .then(stop)
       .finally(() => process.exit(130));
   };
-  process.once("SIGINT", interrupt);
-  process.once("SIGTERM", interrupt);
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
   try {
     try {
       stack = await startImageStack({
@@ -305,13 +314,14 @@ async function main() {
     );
     return failures.length ? 1 : 0;
   } finally {
-    process.off("SIGINT", interrupt);
-    process.off("SIGTERM", interrupt);
     await browser?.close().catch(() => {});
     console.error(
       "Removing this run's throwaway stack (only what it created)...",
     );
+    // The handlers stay until the removal ends: a Ctrl+C now waits for it instead of killing node.
     const removed = await stop();
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
     console.error(`Removed: ${removed.join(", ") || "nothing"}`);
   }
 }

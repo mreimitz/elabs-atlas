@@ -203,24 +203,32 @@ export function freeLoopbackPort() {
 }
 
 /** How long a stopped child gets to exit after SIGTERM before it is killed. */
-const CHILD_GRACE_MS = 30_000;
+export const CHILD_GRACE_MS = 30_000;
 
 /**
  * Runs `docker <args>`; resolves to stdout, rejects on a non-zero exit, the time limit or an
  * aborted `signal`. On the time limit or the abort the child gets SIGTERM, then SIGKILL after
  * 30 s, and the promise settles only after the child's exit: a build or `up` that is told to
  * stop has stopped (it creates nothing more) by the time the caller lists what to remove.
+ * `spawn` and `graceMs` are for the unit tests (a stand-in child, a short grace).
  */
 export function docker(
   args,
-  { env = process.env, timeoutMs = 120_000, echo, signal } = {},
+  {
+    env = process.env,
+    timeoutMs = 120_000,
+    echo,
+    signal,
+    spawn: start = spawn,
+    graceMs = CHILD_GRACE_MS,
+  } = {},
 ) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new Error(`docker ${args[0]} not started: the run is stopping`));
       return;
     }
-    const child = spawn("docker", args, {
+    const child = start("docker", args, {
       cwd: root,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -242,7 +250,7 @@ export function docker(
       if (ended) return;
       ended = why;
       child.kill("SIGTERM");
-      killTimer = setTimeout(() => child.kill("SIGKILL"), CHILD_GRACE_MS);
+      killTimer = setTimeout(() => child.kill("SIGKILL"), graceMs);
     };
     const timer = setTimeout(
       () => end(`docker ${args[0]} took more than ${timeoutMs / 1000} s`),

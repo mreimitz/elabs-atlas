@@ -173,7 +173,8 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
             onValueChange={(next) => {
               const value = next === WORKSPACE ? "" : next;
               setWhere(value);
-              if (!value) setUse(false);
+
+              if (!value && from === "official") setFrom("empty");
             }}
           >
             <SelectTrigger id="new-system-where" data-slot="new-system-where">

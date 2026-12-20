@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "User tables: delivery order, dependencies, mockups and the prototype"
 description: "Delivery order of DG-583 to DG-596 after DG-582 (one formula language for all assets, formula columns, row store and table kind, editor, links and colour, workbooks and Create, publishing, live changes, forms and polls, downloads, Excel import, tables in other assets, history and erasure, launch acceptance), with the mockup index, how to use the prototype and its checks, and the decisions still open."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-19T15:52:50Z"
+timestamp: "2026-12-20T12:59:12Z"
 status: "planned"
 ---
 
@@ -83,7 +83,7 @@ Owner rule, restated 2026-12-18: an agent can do over MCP everything a person ca
 | One million rows are slower than the targets in the shared store | DG-584, measurement first, large-table path |
 | A value from a closed table reaches someone | Raw-response tests in DG-584, DG-586, DG-588, DG-590, each failing when its check is removed |
 | The elabs grid cannot take the options in time | DG-585, through `/update-brand-ui`; the editor waits for it |
-| G-RETENTION is not decided | DG-594 moved erasure to [DG-615](../DG-615-table-erasure/item.md); the rest shipped |
+| G-RETENTION is not decided | DG-594 moved erasure to [DG-615](../completed/DG-615-table-erasure/item.md); the rest shipped |
 | People do not find the publish step | DG-595 five-person test, task thresholds |
 | The chosen formula library misses the conformance or speed criteria | DG-596 M1: measured spike first, fallback named |
 | Converting chart formulas changes a result (Excel treats an empty cell as 0) | DG-596 M4: wrapping where today's data has empties, proof on a production copy |

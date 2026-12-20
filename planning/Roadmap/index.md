@@ -42,7 +42,6 @@
 * [Start a design system from DESIGN.md, PowerPoint or PDF](DG-609-design-system-import/) - Browse start a design system from design.md, powerpoint or pdf.
 * [On brand by default, off brand per asset](DG-610-design-system-restrictions/) - Browse on brand by default, off brand per asset.
 * [Design system as an asset kind in folders; the nearest design system](DG-611-design-system-in-folders/) - Browse design system as an asset kind in folders; the nearest design system.
-* [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.

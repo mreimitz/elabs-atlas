@@ -2,7 +2,7 @@
 
 ## 2026-12-20
 
-* **Open check from DG-615** ([table erasure](../DG-615-table-erasure/item.md), review finding F2): answers a person gave in a table they can no longer open stay with the administrator while erasure is off. Before erasure is switched on, either this item's form page shows that person those answers and lets them erase them, or the owner accepts the administrator route. Recorded on the orchestrator's instruction of 2026-12-20.
+* **Open check from DG-615** ([table erasure](../completed/DG-615-table-erasure/item.md), review finding F2): answers a person gave in a table they can no longer open stay with the administrator while erasure is off. Before erasure is switched on, either this item's form page shows that person those answers and lets them erase them, or the owner accepts the administrator route. Recorded on the orchestrator's instruction of 2026-12-20.
 
 ## 2026-12-19
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-20T07:06:21Z"
+timestamp: "2026-12-20T12:59:12Z"
 status: "current"
 ---
 
@@ -3706,6 +3706,21 @@ Completed 2026-12-01. Roadmap item: [DG-61](/Roadmap/completed/DG-61-product-ci/
 - `scripts/deploy/release-commit.sh`
 - `infra/azure/release-task.yaml`
 - `.claude/commands/release.md`
+
+### DG-615 — Erasure of table answers and rows
+
+Completed 2026-12-20. Roadmap item: [DG-615](/Roadmap/completed/DG-615-table-erasure/item.md).
+
+**Shipped:** Erasure of table answers and rows, built and switched off behind ATLAS_TABLE_ERASURE: one database function erases rows of one table with their changes, link entries both ways, private answers and row comments with their pictures, writing a receipt without content (migrations 163 to 166); a restore applies the receipts again, whatever the switch says; a delete keeps the private mark on the change's before side; My answers lets a person list, download and erase their own form answers, and an administrator erases one person's answers seeing counts only (migration 167); MCP table verbs erase, my-answers and erase-my-answers (tool contract 5.39.0, API 1.132.0).
+
+**Planned vs delivered:** Milestone 1 closes as built and switched off: erasure is in no use until the owner decides the retention rules (G-RETENTION) and switches it on (owner decision 2026-12-19).
+
+**Known gaps:** Moved to pilot acceptance, DG-456: the owner's retention decision and the switch-on of ATLAS_TABLE_ERASURE, which also waits for shown-state entries to be erased with the row (DG-588) and for answers in a table a person can no longer open to be shown and erased by the form's page (DG-590), or for the owner to accept the administrator route.
+
+**Where the code lives:**
+
+- `server/managed/table-row-services.mjs`
+- `src/managed/profile/my-answers-page.tsx`
 
 ### DG-617 — SCIM in use from the first successful SCIM write, not the first token
 

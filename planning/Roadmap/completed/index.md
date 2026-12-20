@@ -526,6 +526,7 @@
 * [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.
 * [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.
 * [Dialog footer buttons follow the controls rule](DG-614-dialog-footer-buttons-follow/) - Browse dialog footer buttons follow the controls rule.
+* [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome](DG-616-phone-hit-areas-of/) - Browse phone hit areas of at least 44 px in the shared top bar, story reader and document chrome.
 * [SCIM in use from the first successful SCIM write, not the first token](DG-617-scim-in-use-from/) - Browse scim in use from the first successful scim write, not the first token.
 * [Base theme roles pass Health](DG-618-base-theme-roles-pass-health/) - Browse base theme roles pass health.

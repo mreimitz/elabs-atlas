@@ -11,8 +11,9 @@
  *   type row's use, a scale step's label, a logo's ground, an artwork slug, a layout's name);
  *   `from` says in plain words where in the file it was found;
  * - `problems` is `[{ line: null, message }]`, what was found but not taken;
- * - `pictures` is `[{ slug, name, mediaType, bytes, use }]`, `use` one of `PICTURE_USES`, each
- *   named by a logo or artwork row of `data` with the same slug.
+ * - `pictures` is `[{ slug, name, mediaType, bytes, use, kind }]`, `use` one of `PICTURE_USES`,
+ *   `kind` the theme artwork kind it was bounded as, each named by a logo or artwork row of `data`
+ *   with the same slug.
  *
  * A file an extractor cannot read is refused with `DesignImportError`, which carries the
  * transport mapping the PowerPoint template import already answers (template-import-services):
@@ -188,7 +189,8 @@ export function createCollector() {
     }
     pictureBytes += bytes.length;
     const stored = uniqueSlug(slug);
-    pictures.push({ slug: stored, name: label, mediaType, bytes, use });
+    // `kind` rides along so the picture store judges its size as the theme will (DG-609 D5).
+    pictures.push({ slug: stored, name: label, mediaType, bytes, use, kind });
     return stored;
   };
   const finish = () => {

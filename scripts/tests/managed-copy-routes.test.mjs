@@ -20,7 +20,12 @@ import {
   copyError,
   copyRoutes,
   designDraftRoutes,
+  designImportError,
 } from "../../server/managed/routes/copies.mjs";
+import {
+  ConvertError,
+  convertSetupError,
+} from "../../server/managed/convert-service-client.mjs";
 import {
   createContentServices,
   IMPORT_CHECKS_RULE,
@@ -736,6 +741,84 @@ test("a deck past 5 MiB is 413 request-too-large through the import route", asyn
     ["import"],
     "the service refused it",
   );
+});
+
+test("a brand guide PDF with no convert service is 503 convert-unavailable through the import route", async (t) => {
+  // DG-609 D5: the PDF reader asks the convert service; without one the
+  // import keeps the service's own answer, never a 422 "could not read".
+  const state = newState();
+  const { port } = await running(t, {
+    identity: fakeIdentity(state),
+    copies: fakeImports(state),
+  });
+  const body = JSON.stringify({
+    format: "pdf",
+    name: "harbour",
+    label: "Harbour",
+    file: Buffer.from("%PDF-1.7\n%%EOF\n").toString("base64"),
+  });
+  assertError(
+    await post(port, { path: IMPORTS, body }),
+    503,
+    "convert-unavailable",
+  );
+  assert.deepEqual(state.events.slice(-1), ["import"]);
+});
+
+test("a retryable convert failure says when to retry; the setup refusal does not", async (t) => {
+  for (const [failure, status, retryAfter] of [
+    [new ConvertError("convert-timeout", 503, { retryable: true }), 503, "30"],
+    [
+      new ConvertError("capacity-exceeded", 429, { retryable: true }),
+      429,
+      "30",
+    ],
+    [convertSetupError(), 503, undefined],
+  ]) {
+    const state = newState();
+    const { port } = await running(t, {
+      identity: fakeIdentity(state),
+      copies: copyAdapter({
+        contentServices: {
+          copy: async () => assert.fail("an import is not a copy"),
+          importDesignSystem: async () => {
+            throw failure;
+          },
+          confirmDesignChecks: async () => assert.fail("not a confirm"),
+        },
+      }),
+    });
+    const response = await post(port, {
+      path: IMPORTS,
+      body: JSON.stringify({
+        format: "pdf",
+        name: "harbour",
+        label: "Harbour",
+        file: Buffer.from("%PDF-1.7\n").toString("base64"),
+      }),
+    });
+    assertError(response, status, failure.code);
+    assert.equal(response.headers["retry-after"], retryAfter, failure.code);
+  }
+});
+
+test("the import route keeps a convert failure's own status and code", () => {
+  for (const [code, status, retryable] of [
+    ["convert-timeout", 503, true],
+    ["capacity-exceeded", 429, true],
+    ["convert-encrypted", 422, false],
+    ["convert-no-content", 422, false],
+    ["convert-failed", 500, false],
+  ]) {
+    const mapped = publicError(
+      designImportError(new ConvertError(code, status, { retryable })),
+    );
+    assert.equal(mapped.status, status, code);
+    assert.equal(mapped.code, code, code);
+  }
+  const setup = publicError(designImportError(convertSetupError()));
+  assert.equal(setup.status, 503);
+  assert.equal(setup.code, "convert-unavailable");
 });
 
 test("the confirm route passes the document and the named marks to the service", async (t) => {

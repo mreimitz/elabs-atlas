@@ -1244,7 +1244,7 @@ export function designFacade({
       import: {
         hint: "write",
         summary:
-          "DG-609: starts a design system from a file, exactly as draft with newPackage starts one empty (the same name, label, folderId and basedOn, the same permissions and refusals: without folderId an administrator or a design owner of every Design section the package needs, with folderId whoever may create documents in that Personal or team folder; a name in use is conflict, a Public folder invalid-request with rule folder-design-system-public), with the file's values written into its theme and package: colours by role in light and dark, the heading and text families, the slide type scale and weights, the description, and the file's rules as comment lines of the theme. The file is read only after those checks pass and is never stored; nothing else is created. designMd takes a DESIGN.md text (it maps directly and carries no marks); file takes a PowerPoint or PDF (pptx, pdf), where every value read carries a check-this mark. A format this server cannot read yet is validation-failed with rule import-format-unavailable and nothing is written; a file a reader cannot read is validation-failed, one past a reader's bound request-too-large. Returns {system (the DesignDraft of the new package: documentId, kind, packageDraftId, ...), report {brought (counts by part), notImported [{part, key, reason}], notImportedOmitted, problems [{line, message}], checks (open marks)}}. A system with open marks cannot be proposed or published (conflict, rule import-unconfirmed) until a person confirms them in Atlas; an assistant cannot confirm them. read (the package's whole text) lists them as checks. Then change the system as after draft, and propose it (proposal_submit) or, in a folder, publish it.",
+          "DG-609: starts a design system from a file, exactly as draft with newPackage starts one empty (the same name, label, folderId and basedOn, the same permissions and refusals: without folderId an administrator or a design owner of every Design section the package needs, with folderId whoever may create documents in that Personal or team folder; a name in use is conflict, a Public folder invalid-request with rule folder-design-system-public), with the file's values written into its theme and package: colours by role in light and dark, the heading and text families, the slide type scale and weights, the description, and the file's rules as comment lines of the theme. The file is read only after those checks pass and is never stored; nothing else is created. designMd takes a DESIGN.md text (it maps directly and carries no marks); file takes a PowerPoint or PDF (pptx, pdf), where every value read carries a check-this mark. A PDF is read through this deployment's convert service, as file_import reads one: without one it is convert-unavailable (retrying does not help), and the service's other refusals answer as file_import's (a busy service is limit-reached: wait, then call again); a PDF has 25 seconds to convert (convert-timeout past that) and at most 120 pages; nothing is written. A file a reader cannot read is validation-failed, one past a reader's bound request-too-large. Pictures the file holds (logos, artwork) are stored and placed in the theme. Returns {system (the DesignDraft of the new package: documentId, kind, packageDraftId, ...), report {brought (counts by part), notImported [{part, key, reason}], notImportedOmitted, problems [{line, message}], checks (open marks)}}. A system with open marks cannot be proposed or published (conflict, rule import-unconfirmed) until a person confirms them in Atlas; an assistant cannot confirm them. read (the package's whole text) lists them as checks. Then change the system as after draft, and propose it (proposal_submit) or, in a folder, publish it.",
         properties: {
           newPackage: NEW_PACKAGE,
           folderId: FOLDER_ID,
@@ -1268,6 +1268,14 @@ export function designFacade({
           "session-read-only",
           "timed-out",
           "service-unavailable",
+          // DG-609 D5: a PDF's convert service refusals, as file_import answers them.
+          "convert-unavailable",
+          "convert-timeout",
+          "convert-failed",
+          "convert-encrypted",
+          "convert-no-content",
+          // A busy convert service (HTTP 429 capacity-exceeded), with its own hint.
+          "limit-reached",
         ],
         output: {
           type: "object",
@@ -1287,8 +1295,12 @@ export function designFacade({
           required: ["system", "report"],
         },
         cost: 4,
+        // DG-609 D5: a PDF waits for the convert service (design-import.mjs
+        // DESIGN_IMPORT_CONVERT_DEADLINE_MS, cut at 40 s), past the ordinary 11 s budget.
+        longCall: true,
         // The import route's mapper: a file past its bound is request-too-large (413), one a
-        // reader cannot read validation-failed (422), never an internal error.
+        // reader cannot read validation-failed (422), never an internal error; a PDF's convert
+        // refusal answers as file_import's (convert-unavailable without a convert service).
         mapError: designImportError,
         run: async ({ actor, args, requestId }) => {
           if ((args.designMd === undefined) === (args.file === undefined))

@@ -399,6 +399,10 @@ const LIMIT_HINTS = Object.freeze({
     "The illustration builder is busy: wait a few seconds, then call the same tool again.",
   "file-imports-running":
     "This person has as many file imports running as one person may. Call file_import_status until one of them has finished, then start the import again. Narrowing the call does not help.",
+  // DG-609 D5: the convert service refused a PDF as busy (its 429 capacity-exceeded, which the
+  // HTTP import route answers with Retry-After); not this call's read budget.
+  "convert-busy":
+    "The convert service is busy. Wait about 30 seconds, then call the same tool again; nothing was written.",
 });
 
 /** The `reason` of `error` or one of its causes (at most five), if any. */
@@ -406,6 +410,8 @@ function limitReason(error) {
   let link = error;
   for (let depth = 0; depth < 5 && link && typeof link === "object"; depth++) {
     try {
+      if (link.name === "ConvertError" && link.code === "capacity-exceeded")
+        return "convert-busy";
       const reason = limitReasonOf(link);
       if (reason !== undefined && Object.hasOwn(LIMIT_HINTS, reason))
         return reason;

@@ -1517,6 +1517,8 @@ function composeWith({
           typeof dependencies.catalog?.readEntries === "function"
             ? dependencies.catalog.readEntries({ actor, scope: "mine" })
             : null,
+        // DG-609 D5: a PDF design system import reads its file through the convert service.
+        convertService: dependencies.convertService,
         // DG-584: a table copy's rows, in the copy's own transaction.
         copyTableRows: (args) =>
           copyTableRows({

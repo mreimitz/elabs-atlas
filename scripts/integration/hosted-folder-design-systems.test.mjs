@@ -3,7 +3,7 @@
 // server/managed/design-resolution.mjs). The HTTP shapes are checked by the contract test; this
 // suite drives the composed write adapter the routes call.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import YAML from "yaml";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
@@ -15,6 +15,7 @@ import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
 import { IMPORT_EXTRACTORS } from "../../server/managed/design-import.mjs";
 import { parseDesignMd } from "../../server/managed/design-md.mjs";
 import { packageChecks } from "../../server/managed/design-packages.mjs";
@@ -1541,6 +1542,151 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       const scale = (data) =>
         data.scale.map(({ label, size, unit }) => ({ label, size, unit }));
       assert.deepEqual(scale(now), scale(was));
+    },
+  );
+
+  // DG-609 D5: the pictures of an import, through the real picture step (no spy): stored in the
+  // theme artwork store and placed in the theme, inside the start's own transaction, so a start
+  // refused after the pictures were put leaves none behind. Each case draws its own logo, so
+  // the content-addressed store never already holds it.
+  const logoOf = (width) =>
+    Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 500"><rect width="${width}" height="500" fill="currentColor"/></svg>`,
+    );
+  const picturing = (store, logo) =>
+    createContentServices({
+      store,
+      tenantId,
+      clock: Date.now,
+      administratorEvidence: w.administratorEvidence,
+      contentCompatibility: createContentCompatibility(),
+      catalogCompatibility: createCatalogCompatibility(),
+      importExtractors: {
+        ...IMPORT_EXTRACTORS,
+        pptx: async () => ({
+          data: {
+            logos: {
+              light: null,
+              dark: { slug: "logo-dark", label: "Logo", format: "svg" },
+              others: [],
+            },
+          },
+          checks: [{ part: "logos", key: "dark", from: "slide master" }],
+          pictures: [
+            {
+              slug: "logo-dark",
+              name: "Logo",
+              mediaType: "image/svg+xml",
+              bytes: logo,
+              use: "logo-dark",
+            },
+          ],
+        }),
+      },
+    });
+  const storedPicture = (hex) =>
+    w.store.read((tx) => tx.themeArtwork.get({ tenantId, hash: hex }));
+  const hexOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const pictureDeck = (services, name) =>
+    services.importDesignSystem({
+      actor: w.author.actor,
+      input: {
+        format: "pptx",
+        name,
+        label: name,
+        folderId: w.brand.id,
+        file: "AAAA",
+      },
+      requestId: randomUUID(),
+    });
+
+  await t.test(
+    "DG-609 D5: an imported logo is stored as theme artwork and placed in the theme",
+    async () => {
+      const logo = logoOf(901);
+      const hex = hexOf(logo);
+      assert.equal(await storedPicture(hex), null, "not stored before");
+      const started = await pictureDeck(picturing(w.store, logo), "pictured");
+      assert.equal(started.value.report.brought.logos, 1);
+      const held = await storedPicture(hex);
+      assert.ok(held, "the logo is in the theme artwork store");
+      assert.equal(held.mediaType, "image/svg+xml");
+      const systemId = started.value.system.documentId;
+      const members = await w.store.read(async (tx) =>
+        (
+          await tx.query(
+            "SELECT member_document_id FROM design_package_draft_members WHERE package_draft_document_id=$1",
+            [systemId],
+          )
+        ).rows.map((r) => r.member_document_id),
+      );
+      const texts = await Promise.all(members.map((id) => importedText(id)));
+      const theme = texts.find((text) => text.includes(`sha256:${hex}`));
+      assert.ok(theme, "the theme names the stored picture");
+      assert.match(theme, /inverse: logo/);
+      const uploads = (await audits("theme-artwork.upload")).filter(
+        (row) => row.details?.image === `sha256:${hex}`,
+      );
+      assert.equal(uploads.length, 1, "the new picture is audited once");
+      assert.ok(members.includes(uploads[0].resourceId), "on the theme");
+    },
+  );
+
+  await t.test(
+    "DG-609 D5: a start refused after its pictures were put leaves no picture behind",
+    async () => {
+      const logo = logoOf(902);
+      const hex = hexOf(logo);
+      // The same store, but its start transaction fails at its last step (linking the package's
+      // members), after the pictures and the documents were written.
+      const late = Object.create(w.store);
+      late.transaction = (run, ...rest) =>
+        w.store.transaction(
+          (tx, ...more) =>
+            run(
+              new Proxy(tx, {
+                get(target, key) {
+                  const value = Reflect.get(target, key, target);
+                  if (key !== "designRecords")
+                    return typeof value === "function"
+                      ? value.bind(target)
+                      : value;
+                  return new Proxy(value, {
+                    get(records, name) {
+                      if (name === "insertPackageDraftMember")
+                        return async () => {
+                          throw new StoreError("invalid-input");
+                        };
+                      const own = Reflect.get(records, name, records);
+                      return typeof own === "function"
+                        ? own.bind(records)
+                        : own;
+                    },
+                  });
+                },
+              }),
+              ...more,
+            ),
+          ...rest,
+        );
+      await refused(
+        pictureDeck(picturing(late, logo), "orphaned"),
+        "invalid-input",
+      );
+      assert.equal(await storedPicture(hex), null, "no orphan picture");
+      assert.deepEqual(
+        (await audits("theme-artwork.upload")).filter(
+          (row) => row.details?.image === `sha256:${hex}`,
+        ),
+        [],
+      );
+      // An import refused before the start (a name in use) stores none either.
+      const taken = logoOf(903);
+      await assert.rejects(
+        pictureDeck(picturing(w.store, taken), "pictured"),
+        (error) => error instanceof StoreError,
+      );
+      assert.equal(await storedPicture(hexOf(taken)), null);
     },
   );
 

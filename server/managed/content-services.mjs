@@ -41,7 +41,9 @@ import {
   IMPORT_EXTRACTORS,
   extractImport,
   importedPackageTexts,
+  preparedImportPictures,
 } from "./design-import.mjs";
+import { convertSetupError } from "./convert-service-client.mjs";
 import {
   copiedDesignText,
   copiedNames,
@@ -119,7 +121,11 @@ import {
   freeCatalogBinding,
 } from "./product-catalog.mjs";
 import { referenceDiagnostic } from "./document-pins.mjs";
-import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
+import {
+  THEME_ARTWORK_UPLOAD_ACTION,
+  themeArtworkDiagnostics,
+  themeArtworkHashes,
+} from "./theme-artwork-services.mjs";
 import { themeFontDiagnostics } from "./theme-font-services.mjs";
 import { pinnedBlockFacts } from "./block-pins.mjs";
 import {
@@ -361,11 +367,20 @@ export function createContentServices(config) {
     // DG-609: the import format table (design-import.mjs `IMPORT_EXTRACTORS`); the composition
     // may hand its own (deliverable D2's PowerPoint and PDF extractors), tests a stub.
     importExtractors = config.importExtractors ?? IMPORT_EXTRACTORS,
-    // DG-609: the picture store for an import's pictures (D2's seam; a test passes a spy).
+    // DG-609: the picture step of an import (`importPictures` unless a test passes a spy).
     storeImportedPictures =
       typeof config.storeImportedPictures === "function"
         ? config.storeImportedPictures
-        : storeNoPictures;
+        : importPictures,
+    // DG-609 D5: a PDF import's convert service (DG-388, convert-service-client.mjs
+    // `createConvertService`), the one the composition hands the file import. Without it a
+    // PDF import is the setup refusal every import feature answers (503 convert-unavailable).
+    convertFile =
+      typeof config.convertService?.convert === "function"
+        ? (file, options) => config.convertService.convert(file, options)
+        : async () => {
+            throw convertSetupError();
+          };
   // DG-258: whether the release draws icon `name` (a catalog entry without
   // a file key); without the engine (unit wiring) only the files count.
   let icons;
@@ -423,7 +438,7 @@ export function createContentServices(config) {
     documentId,
     kind,
     text,
-    { embeds = true } = {},
+    { embeds = true, available = [] } = {},
   ) {
     // DG-328: a theme, created or saved (every save passes here once), names
     // only artwork pictures the tenant holds (its theme artwork store, or a
@@ -434,6 +449,8 @@ export function createContentServices(config) {
         ...(await themeArtworkDiagnostics(tx, {
           tenantId: c.settings.tenantId,
           text,
+          // DG-609 D5: an import's pictures, put by the start's own transaction.
+          available,
         })),
         // DG-549: its typefaces' warnings (a file not held, a damaged file).
         ...(await themeFontDiagnostics(tx, {
@@ -843,6 +860,7 @@ export function createContentServices(config) {
     newDesign,
     revisionKind,
     folderSystem = false,
+    artwork = [],
   }) {
     requireUuid(folderId);
     validateRequest("RenameDocument", { title });
@@ -879,7 +897,9 @@ export function createContentServices(config) {
         overlay: () => sources.ownArea(tx, actor, state, folderId),
         candidate: null,
       });
-      return withBudgets(tx, actor, state, captured, null, kind, manifest);
+      return withBudgets(tx, actor, state, captured, null, kind, manifest, {
+        available: artwork,
+      });
     });
     const source = await sources.inspect(captured, {
         kind,
@@ -3016,7 +3036,10 @@ export function createContentServices(config) {
    * `newPackageDraft` makes ("Empty, from Base", the same `name`, `label`, `folderId` and
    * `basedOn` with the same refusals), with the file's values written into its texts
    * (design-import.mjs `importedPackageTexts`), through the one `startPackage` transaction.
-   * The file is read here and never stored. Answers `{ value: { system, report }, etag }`.
+   * The file is read here and never stored. A PDF is read through the convert service
+   * (`convertFile`; its refusal keeps its own answer). The pictures the new theme names are put
+   * in the theme artwork store by that same transaction (DG-609 D5), so a start that fails
+   * stores none. Answers `{ value: { system, report }, etag }`.
    */
   async function importDesignSystem(args) {
     closedInput(args, ["actor", "input", "requestId"]);
@@ -3042,6 +3065,7 @@ export function createContentServices(config) {
       basedOn === null ? undefined : await officialTheme(actor, basedOn);
     const imported = await extractImport(input, {
       extractors: importExtractors,
+      context: { convert: convertFile },
     });
     imported.pictures = await storeImportedPictures({
       actor,
@@ -3054,6 +3078,27 @@ export function createContentServices(config) {
       extendsTheme,
       imported,
     });
+    // Only the pictures the new theme names are stored, each distinct picture once.
+    const theme = texts.members.find((m) => m.kind === "theme");
+    const named = new Set(theme ? themeArtworkHashes(theme.text) : []);
+    const artwork = new Map();
+    for (const picture of Array.isArray(imported.pictures)
+      ? imported.pictures
+      : []) {
+      const hash =
+        typeof picture?.image === "string" ? picture.image.slice(7) : "";
+      if (
+        named.has(hash) &&
+        picture.bytes instanceof Uint8Array &&
+        typeof picture.mediaType === "string" &&
+        !artwork.has(hash)
+      )
+        artwork.set(hash, {
+          hash,
+          mediaType: picture.mediaType,
+          bytes: picture.bytes,
+        });
+    }
     const started = await startPackage({
       actor,
       requestId,
@@ -3061,6 +3106,7 @@ export function createContentServices(config) {
       label,
       folderId,
       ...texts,
+      artwork: [...artwork.values()],
     });
     return {
       value: { system: started.value, report },
@@ -3068,16 +3114,18 @@ export function createContentServices(config) {
     };
   }
   /**
-   * DG-609 picture seam (deliverable D2 fills it): the pictures an extractor took from a
-   * PowerPoint or PDF (`[{ slug, label, format, kind?, bytes }]`) stored as the person's
-   * pictures, answered as `[{ slug, label, image, format, kind? }]` with each stored picture's
-   * `sha256:` key, so `importedPackageTexts` places them as artwork and logos. Until D2 it
-   * stores nothing and answers none, and every logo and artwork slug the file names is reported
-   * as not imported. DESIGN.md names pictures by slug only and brings none. A test (and D2)
-   * passes its own as `config.storeImportedPictures`.
+   * DG-609 picture step (D5): the pictures an extractor took from a PowerPoint or PDF
+   * (`[{ slug, label, format, mediaType, kind, bytes, safe? }]`), checked and addressed
+   * (design-import.mjs `preparedImportPictures`), answered as `[{ slug, label, image, format,
+   * kind, mediaType, bytes }]` with each picture's `sha256:` key, so `importedPackageTexts`
+   * places them as artwork and logos. Nothing is written here: `startPackage` puts the ones
+   * the theme names in its own transaction, beside the documents, so a refused or failed start
+   * stores none. A picture a check refuses is left out and its row reported as not imported.
+   * DESIGN.md names pictures by slug only and brings none. A test passes its own as
+   * `config.storeImportedPictures`; an answer without `bytes` stores nothing.
    */
-  async function storeNoPictures() {
-    return [];
+  async function importPictures({ pictures }) {
+    return preparedImportPictures(pictures);
   }
   /**
    * DG-609: confirms the imported values the marks `keys` name (`[{ part, key }]`, or `"all"`)
@@ -3246,6 +3294,10 @@ export function createContentServices(config) {
    * DG-611: with `folderId`, every document is made in that folder instead (`folderSystemPlace`),
    * and no Design section is asked: a design system in a folder is its owner's, not the Design
    * owners'. The names stay one namespace with the official designs.
+   * DG-609 D5: `artwork` (`[{ hash, mediaType, bytes }]`, checked pictures the theme member's
+   * text names) counts as held when that text is checked, and is put in the theme artwork store
+   * inside the same transaction, before the documents, each new picture audited as a theme
+   * artwork upload of the new theme (as the upload route audits one): all of it or nothing.
    */
   async function startPackage({
     actor,
@@ -3255,8 +3307,16 @@ export function createContentServices(config) {
     text,
     members,
     folderId = null,
+    artwork = [],
   }) {
     await startAllowed({ actor, name, members, folderId });
+    const available = artwork.map((picture) => [
+      picture.hash,
+      { mediaType: picture.mediaType, byteLength: picture.bytes.length },
+    ]);
+    const pictureAudit = artwork.length
+      ? commandAudit(actor, THEME_ARTWORK_UPLOAD_ACTION, requestId)
+      : null;
     const home =
       folderId ?? (await ensurePersonalRoot(c, { actor, requestId })).value.id;
     const parts = [
@@ -3276,15 +3336,45 @@ export function createContentServices(config) {
             kind: part.kind,
             newDesign: part.name,
             folderSystem: folderId !== null,
+            ...(part.kind === "theme" && available.length
+              ? { artwork: available }
+              : {}),
           }),
         );
       try {
         return await c.store.transaction(async (tx) => {
           await c.authenticate(tx, actor);
           await tx.designRecords.lockPackages(c.settings.tenantId);
+          const fresh = [];
+          if (artwork.length && !tx.themeArtwork)
+            throw new StoreError("unavailable");
+          for (const picture of artwork) {
+            const stored = await tx.themeArtwork.put({
+              tenantId: c.settings.tenantId,
+              mediaType: picture.mediaType,
+              bytes: picture.bytes,
+              actorId: actor.id,
+              requestId,
+            });
+            if (stored.hash !== picture.hash)
+              throw new StoreError("invalid-input");
+            if (stored.created) fresh.push({ ...picture, stored });
+          }
           const created = [];
           for (const handle of handles)
             created.push(await execute(tx, { actor, prepared: handle }));
+          const themeId =
+            created[parts.findIndex((p) => p.kind === "theme")]?.value?.id;
+          for (const { stored, bytes } of fresh)
+            await tx.audit.append({
+              ...pictureAudit,
+              resourceId: themeId,
+              details: {
+                image: `sha256:${stored.hash}`,
+                mediaType: stored.mediaType,
+                byteLength: bytes.length,
+              },
+            });
           const own = created.pop();
           for (const member of created)
             await tx.designRecords.insertPackageDraftMember({

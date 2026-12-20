@@ -1,6 +1,7 @@
 /**
  * DG-609: a design system started from an imported file (DESIGN.md, and through deliverable D2 a
- * PowerPoint or a PDF). Pure: no store, no clock, no network.
+ * PowerPoint or a PDF). No store, no clock: the one call out is a PDF's, to the convert service
+ * the caller hands in (`context.convert`).
  *
  * `importedPackageTexts({ name, label, extendsTheme?, imported })` answers the texts "Empty, from
  * Base" starts with (design-start.mjs `newPackageTexts`), with the imported values written in
@@ -39,7 +40,28 @@ import {
 import { addArtworkPiece } from "../../src/spec/artwork-splice.mjs";
 import { newPackageTexts } from "./design-start.mjs";
 import { MAX_DESIGN_MD_CHARS, parseDesignMd } from "./design-md.mjs";
+import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
+import { extractPresentation } from "./design-import-pptx.mjs";
+import { extractBrandGuide } from "./design-import-pdf.mjs";
+import {
+  DesignImportError,
+  MAX_IMPORT_PICTURE_BYTES,
+  MAX_IMPORT_PICTURES,
+  formatOfMediaType,
+} from "./design-import-common.mjs";
+import {
+  CONVERT_SERVICE_TRANSFER_MARGIN_MS,
+  convertSetupError,
+} from "./convert-service-client.mjs";
+import { checkThemeArtwork } from "./theme-artwork-services.mjs";
+import {
+  DEFAULT_THEME_ARTWORK_KIND,
+  THEME_ARTWORK_KINDS,
+  THEME_ARTWORK_MEDIA_TYPES,
+  themeArtworkFormat,
+  themeArtworkLimit,
+} from "../../src/spec/theme-artwork-rules.mjs";
 import {
   CHECK_PARTS,
   MAX_CHECK_TEXT,
@@ -518,9 +540,23 @@ const tooLarge = () =>
  * bound (`status` 413, or a `code` that ends in `too-large` or `limit`) 413; anything else the
  * reader names (a damaged deck, a PackageError) 422 validation-failed with a plain message. A
  * plain programming error stays itself, so it is a 500 and logged, never dressed as the file's.
+ * A convert service failure (`ConvertError`) stays itself too, for the route to answer as the
+ * file import does.
  */
 export function extractorRefusal(error) {
   if (error instanceof StoreError) return error;
+  // DG-609 D5: the convert service's refusal (a PDF) keeps its own answer, as every other
+  // import feature gives it (routes/file-imports.mjs `fileImportError`): no usable service is
+  // 503 convert-unavailable, a timeout 503, a busy service 429 and so on. Only a request the
+  // client refused before sending it (the bytes are not a PDF) is the file's: 422, as the file
+  // import answers it.
+  if (error?.name === "ConvertError")
+    return error.code === "invalid-request" ? unreadable() : error;
+  // A reader's own refusal keeps its status and its words, which name the bound or the cause
+  // (too many layouts, too many pictures, not a PowerPoint file); only a raw file past
+  // MAX_IMPORT_FILE_BYTES (importFile) has the "larger than 5 MiB" sentence.
+  if (error instanceof DesignImportError)
+    return uploadRefusal(error.status, error.code, error.message);
   const code = typeof error?.code === "string" ? error.code : "";
   if (error?.status === 413 || /(?:too-large|limit)$/.test(code))
     return tooLarge();
@@ -530,27 +566,161 @@ export function extractorRefusal(error) {
     error instanceof RangeError
   )
     return error;
-  return uploadRefusal(
+  return unreadable();
+}
+const unreadable = () =>
+  uploadRefusal(
     422,
     "validation-failed",
     "Atlas could not read this file. Check that it opens, then import it again.",
   );
-}
 
 /**
- * DG-609 picture seam, one shape: an extractor's picture `{ slug, name, mediaType, bytes, use }`
- * (deliverable D2's shape) as the picture store takes it, `{ slug, label, format, kind, bytes }`.
- * A picture already in the store's shape passes as it is.
+ * DG-609 picture seam, one shape: an extractor's picture `{ slug, name, mediaType, bytes, use,
+ * kind? }` (design-import-common.mjs) as the picture store takes it, `{ slug, label, format,
+ * mediaType, kind, bytes, safe? }`: `format` the theme's word (`png`, not `image/png`), `kind` a
+ * theme artwork kind (a logo-light or logo-dark picture is a `logo`; an artwork picture keeps
+ * the kind its reader bounded it as, else the default). A picture already in the store's shape
+ * passes as it is.
  */
 export function storablePicture(picture) {
+  const mediaType =
+    typeof picture?.mediaType === "string" ? picture.mediaType : undefined;
+  const use = typeof picture?.use === "string" ? picture.use : "";
+  const kind = THEME_ARTWORK_KINDS.includes(picture?.kind)
+    ? picture.kind
+    : use.startsWith("logo")
+      ? "logo"
+      : DEFAULT_THEME_ARTWORK_KIND;
   return {
     slug: picture?.slug,
     label: picture?.label ?? picture?.name,
-    format: picture?.format ?? picture?.mediaType,
-    kind: picture?.kind ?? picture?.use,
+    format:
+      picture?.format ??
+      (mediaType === undefined ? undefined : formatOfMediaType(mediaType)),
+    ...(mediaType === undefined ? {} : { mediaType }),
+    kind,
     bytes: picture?.bytes,
+    ...(picture?.safe === false ? { safe: false } : {}),
   };
 }
+
+/**
+ * DG-609 D5: the pictures of an import made ready to store, before anything is written. Each
+ * picture (`storablePicture`'s shape) passes the theme artwork upload's own checks
+ * (theme-artwork-services.mjs `checkThemeArtwork`: an SVG inert and at most 512 KiB, a raster
+ * picture a real PNG, JPEG or WebP) and the size its kind allows (`themeArtworkLimit`, which the
+ * theme's save check applies too), at most `MAX_IMPORT_PICTURES` pictures and
+ * `MAX_IMPORT_PICTURE_BYTES` in all. A picture marked unsafe, without bytes, of another type or
+ * refused by a check is left out, so `importedPackageTexts` reports its logo or artwork row as
+ * not imported; an error that is not a refusal propagates.
+ *
+ * Answers `[{ slug, label, image, format, kind, mediaType, bytes }]`: `image` the bytes'
+ * `sha256:` content address (what the theme artwork store keys them under), the place
+ * `importedPackageTexts` writes; `mediaType` and `bytes` what the start's transaction puts
+ * (content-services.mjs `startPackage`). Nothing is stored here.
+ */
+export function preparedImportPictures(pictures) {
+  const out = [];
+  let total = 0;
+  for (const picture of Array.isArray(pictures) ? pictures : []) {
+    if (out.length >= MAX_IMPORT_PICTURES) break;
+    if (
+      picture?.safe === false ||
+      typeof picture?.slug !== "string" ||
+      !(picture.bytes instanceof Uint8Array) ||
+      !picture.bytes.length
+    )
+      continue;
+    const mediaType =
+      picture.mediaType ??
+      (Object.hasOwn(THEME_ARTWORK_MEDIA_TYPES, picture.format ?? "")
+        ? THEME_ARTWORK_MEDIA_TYPES[picture.format]
+        : undefined);
+    const format = themeArtworkFormat(mediaType);
+    if (!format) continue;
+    const kind = THEME_ARTWORK_KINDS.includes(picture.kind)
+      ? picture.kind
+      : DEFAULT_THEME_ARTWORK_KIND;
+    if (picture.bytes.length > themeArtworkLimit(format, kind)) continue;
+    if (total + picture.bytes.length > MAX_IMPORT_PICTURE_BYTES) continue;
+    let checked;
+    try {
+      checked = checkThemeArtwork({
+        contentType: mediaType,
+        bytes: picture.bytes,
+      });
+    } catch (error) {
+      if (error instanceof StoreError && error.code === "invalid-upload")
+        continue;
+      throw error;
+    }
+    const checkedFormat = themeArtworkFormat(checked.mediaType);
+    if (!checkedFormat) continue;
+    const bytes = Buffer.from(checked.bytes);
+    total += bytes.length;
+    out.push({
+      slug: picture.slug,
+      label: picture.label,
+      image: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+      format: checkedFormat,
+      kind,
+      mediaType: checked.mediaType,
+      bytes,
+    });
+  }
+  return out;
+}
+
+/**
+ * DG-609 D5: a PDF brand guide, read through the convert service (DG-388) the caller hands in as
+ * `context.convert` (convert-service-client.mjs `createConvertService().convert`, its own
+ * deadline: `DEFAULT_CONVERT_DEADLINE_MS` and the transfer margin), then
+ * design-import-pdf.mjs `extractBrandGuide`. Without a convert service it is the setup refusal
+ * every import feature answers (503 convert-unavailable, not retryable). `context.signal`, when
+ * a caller has one, cuts the call.
+ */
+async function pdfExtractor(bytes, context) {
+  if (typeof context?.convert !== "function") throw convertSetupError();
+  const answer = await context.convert(
+    {
+      fileName: "brand-guide.pdf",
+      mediaType: "application/pdf",
+      bytes,
+      deadlineMs: DESIGN_IMPORT_CONVERT_DEADLINE_MS,
+    },
+    context.signal ? { signal: context.signal } : undefined,
+  );
+  // The protocol carries no page limit, so the cap is checked on the answer: a longer guide
+  // is refused by name rather than read in part.
+  const pages = answer?.report?.pages;
+  if (Number.isSafeInteger(pages) && pages > MAX_BRAND_GUIDE_PAGES)
+    throw new DesignImportError("too-many-pages", {
+      bound: true,
+      what: `brand guide (at most ${MAX_BRAND_GUIDE_PAGES} pages)`,
+    });
+  return extractBrandGuide(answer);
+}
+
+/**
+ * DG-609 D5: the convert deadline of a brand guide PDF, far below the client's 120 s default
+ * (the file import's) and 300 s ceiling. The call is cut at this plus the client's 15 s transfer
+ * margin (40 s), inside the MCP long call budget (45 s, protocol.mjs MCP_LONG_CALL_BUDGET_MS)
+ * that the import verb declares, so an assistant gets the service's own answer rather than
+ * timed-out. A guide the service cannot read in time is 503 convert-timeout.
+ */
+export const DESIGN_IMPORT_CONVERT_DEADLINE_MS = 25_000;
+/** DG-609 D5: the most pages a brand guide PDF may have (the client allows 10 000). */
+export const MAX_BRAND_GUIDE_PAGES = 120;
+/**
+ * How long an import request may wait, sending nothing, once its body is read: the convert
+ * call's cut (`DESIGN_IMPORT_CONVERT_DEADLINE_MS` plus the 15 s transfer margin) and 15 s to
+ * store the pictures and start the system (routes/copies.mjs `holdForService`).
+ */
+export const DESIGN_IMPORT_WAIT_MS =
+  DESIGN_IMPORT_CONVERT_DEADLINE_MS +
+  CONVERT_SERVICE_TRANSFER_MARGIN_MS +
+  15_000;
 
 /** DESIGN.md through design-md.mjs `parseDesignMd`; a DESIGN.md value carries no mark. */
 function designMdExtractor(text) {
@@ -560,15 +730,16 @@ function designMdExtractor(text) {
 
 /**
  * DG-609 format table: `format` -> `(file, context) => { data, checks, problems, pictures }`
- * (sync or async), `file` the text or bytes `importFile` answers. `null` is a format whose
- * extractor deliverable D2 has not supplied yet: `design-import-pptx.mjs` for PowerPoint and
- * `design-import-pdf.mjs` for PDF (read through the convert service, DG-388, which `context`
- * is where to pass). Until then such an import is refused, `import-format-unavailable`.
+ * (sync or async), `file` the text or bytes `importFile` answers: DESIGN.md (design-md.mjs),
+ * PowerPoint (design-import-pptx.mjs `extractPresentation`, in process) and PDF (`pdfExtractor`,
+ * through `context.convert`). A format mapped to `null` (a caller's own table) is refused,
+ * `import-format-unavailable`.
  */
 export const IMPORT_EXTRACTORS = Object.freeze({
   "design-md": designMdExtractor,
-  pptx: null,
-  pdf: null,
+  // The context is the PDF's, never the PowerPoint reader's options.
+  pptx: (bytes) => extractPresentation(bytes),
+  pdf: pdfExtractor,
 });
 
 /**

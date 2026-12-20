@@ -1,6 +1,12 @@
 import { defineRoutes, MAX_ROUTE_BODY_BYTES } from "./table.mjs";
 import { conflict, protectedWrite, writeError } from "./domain.mjs";
 import { TransportError } from "./transport.mjs";
+import { holdForService } from "../http.mjs";
+import {
+  CONVERT_RETRY_AFTER_SECONDS,
+  fileImportError,
+} from "./file-imports.mjs";
+import { DESIGN_IMPORT_WAIT_MS } from "../design-import.mjs";
 
 /**
  * Private copy creation (DG-75 steps 1 and 5, DG-109 step 1):
@@ -121,10 +127,26 @@ export function copyError(error) {
 
 /**
  * DG-609: an import's file refusal (design-import.mjs: past its bound 413 request-too-large, a
- * file its reader cannot read 422 validation-failed) answers with its own status; every other
- * failure maps as `copyError`.
+ * file its reader cannot read 422 validation-failed) answers with its own status; a PDF's
+ * convert service refusal answers as the file import answers it (file-imports.mjs
+ * `fileImportError`: no usable service 503 convert-unavailable with the setup sentence, a
+ * timeout 503 convert-timeout, a busy service 429, a protected or empty file 422 and a service
+ * defect 500 convert-failed); every other failure maps as `copyError`. The one convert answer
+ * this operation does not declare, 415 (a type the service does not convert), is the file's
+ * 422 validation-failed: the request named a PDF and the bytes were one.
  */
 export function designImportError(error) {
+  if (error?.name === "ConvertError") {
+    const mapped = fileImportError(error);
+    return mapped.status === 415
+      ? new TransportError(
+          422,
+          "validation-failed",
+          "Atlas could not read this file. Check that it opens, then import it again.",
+          { cause: error },
+        )
+      : mapped;
+  }
   if (
     error?.name === "StoreError" &&
     error.code === "invalid-upload" &&
@@ -230,6 +252,10 @@ const importDesignSystem = protectedWrite(
 );
 const importDesignSystemHandler = (context) => {
   const copies = context.dependencies?.copies;
+  // DG-609 D5: a PDF is converted while the request waits; the socket may stay quiet as long as
+  // the import's own wait (its convert deadline plus room), not the server's idle limit.
+  if (context.req && context.res)
+    holdForService(context.req, context.res, DESIGN_IMPORT_WAIT_MS);
   return importDesignSystem({
     ...context,
     dependencies: {
@@ -237,6 +263,19 @@ const importDesignSystemHandler = (context) => {
       writes:
         typeof copies?.importDesignSystem === "function" ? copies : undefined,
     },
+  }).catch((error) => {
+    // A retryable convert failure (a timeout, a busy service) says when to try again, as the
+    // file import does; a setup refusal (convert-unavailable) is not retryable and says nothing.
+    const cause = error?.cause;
+    if (
+      cause?.name === "ConvertError" &&
+      cause.retryable === true &&
+      cause.code !== "convert-unavailable" &&
+      context.res &&
+      !context.res.headersSent
+    )
+      context.res.setHeader("Retry-After", String(CONVERT_RETRY_AFTER_SECONDS));
+    throw error;
   });
 };
 

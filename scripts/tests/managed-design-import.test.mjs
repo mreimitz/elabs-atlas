@@ -1,15 +1,35 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { parse } from "yaml";
 
 import {
+  DESIGN_IMPORT_CONVERT_DEADLINE_MS,
+  DESIGN_IMPORT_WAIT_MS,
+  IMPORT_EXTRACTORS,
+  MAX_BRAND_GUIDE_PAGES,
   MAX_IMPORT_FILE_BYTES,
   extractImport,
   extractorRefusal,
   importFile,
   importedPackageTexts,
+  preparedImportPictures,
   storablePicture,
 } from "../../server/managed/design-import.mjs";
+import {
+  DesignImportError,
+  MAX_IMPORT_PICTURES,
+} from "../../server/managed/design-import-common.mjs";
+import {
+  CONVERT_SERVICE_TRANSFER_MARGIN_MS,
+  ConvertError,
+  MAX_CONVERT_DEADLINE_MS,
+} from "../../server/managed/convert-service-client.mjs";
+import { MCP_LONG_CALL_BUDGET_MS } from "../../server/managed/mcp/protocol.mjs";
+import { composeManagedServices } from "../../server/managed/composition.mjs";
+import { createContentServices } from "../../server/managed/content-services.mjs";
+import { configInput } from "./helpers/identity-harness.mjs";
+import { SVG_LOGO, deck } from "./helpers/presentation-deck.mjs";
 import {
   MAX_PACKAGE_CHECKS,
   checksProblems,
@@ -215,7 +235,10 @@ test("an import file: the right field for its format, canonical base64, 413 past
 
 test("a format without its reader is refused with import-format-unavailable before anything else", async () => {
   await assert.rejects(
-    extractImport({ format: "pptx", file: "AAAA" }),
+    extractImport(
+      { format: "pptx", file: "AAAA" },
+      { extractors: { ...IMPORT_EXTRACTORS, pptx: null } },
+    ),
     (e) =>
       e instanceof StoreError &&
       e.code === "invalid-content" &&
@@ -260,7 +283,8 @@ test("the picture seam maps the extractors' shape to the store's", async () => {
     {
       slug: "harbour-logo",
       label: "Harbour logo",
-      format: "image/png",
+      format: "png",
+      mediaType: "image/png",
       kind: "logo",
       bytes,
     },
@@ -288,4 +312,286 @@ test("the picture seam maps the extractors' shape to the store's", async () => {
   );
   assert.deepEqual(out.pictures[0].label, "A");
   assert.deepEqual(out.checks, [MARK("logos", "light")]);
+});
+
+// ---------------------------------------------------------------------------------------------
+// DG-609 D5: the PowerPoint and PDF readers in the format table, the convert service's own
+// answers, the reader's own refusals, the pictures of an import and a layout mark.
+
+const b64 = (bytes) => Buffer.from(bytes).toString("base64");
+const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n");
+const GUIDE = [
+  "# Harbour brand guide",
+  "",
+  "## Colour palette",
+  "",
+  "| Name | Hex |",
+  "| --- | --- |",
+  "| Primary Green | #0A9646 |",
+  "",
+].join("\n");
+
+test("a PowerPoint import reaches the real deck reader of the format table", async () => {
+  // Without the reader in the table this was import-format-unavailable.
+  const out = await extractImport({ format: "pptx", file: b64(deck()) });
+  const parts = new Set(out.checks.map((c) => c.part));
+  for (const part of ["colours", "type", "layouts"])
+    assert.ok(parts.has(part), `a ${part} mark`);
+  assert.ok(out.data.colours.length > 0, "colours read from the deck");
+  const logo = out.pictures.find((p) => p.slug === "logo-dark");
+  assert.ok(logo, "the dark logo comes with the import");
+  assert.equal(logo.format, "svg");
+  assert.equal(logo.mediaType, "image/svg+xml");
+  assert.equal(logo.kind, "logo");
+  // A file that is no PowerPoint is the reader's own 422, never a bare error.
+  await assert.rejects(
+    extractImport({ format: "pptx", file: b64(Buffer.from("not a zip")) }),
+    (e) =>
+      e.code === "invalid-upload" &&
+      e.upload.status === 422 &&
+      e.upload.code === "validation-failed",
+  );
+});
+
+test("a brand guide PDF is read through the caller's convert service, with a tight deadline", async () => {
+  const asked = [];
+  const signal = new AbortController().signal;
+  const convert = async (file, options) => {
+    asked.push({ file, options });
+    return { markdown: GUIDE, pictures: [], report: { pages: 3 } };
+  };
+  const out = await extractImport(
+    { format: "pdf", file: b64(PDF) },
+    { context: { convert, signal } },
+  );
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].file.mediaType, "application/pdf");
+  assert.match(asked[0].file.fileName, /\.pdf$/);
+  assert.deepEqual(Buffer.from(asked[0].file.bytes), PDF);
+  assert.equal(asked[0].file.deadlineMs, DESIGN_IMPORT_CONVERT_DEADLINE_MS);
+  assert.equal(asked[0].options.signal, signal, "the caller's signal cuts it");
+  assert.deepEqual(
+    out.data.colours.map((c) => [c.role, c.light]),
+    [["brand.accent", "#0a9646"]],
+  );
+  assert.deepEqual(out.checks, [
+    {
+      part: "colours",
+      key: "brand.accent",
+      from: 'section "Colour palette"',
+    },
+  ]);
+  // The deadline is the client's to keep: well inside its ceiling, and its cut (plus the
+  // transfer margin) inside the MCP long call and the route's wait.
+  const cut =
+    DESIGN_IMPORT_CONVERT_DEADLINE_MS + CONVERT_SERVICE_TRANSFER_MARGIN_MS;
+  assert.ok(DESIGN_IMPORT_CONVERT_DEADLINE_MS < MAX_CONVERT_DEADLINE_MS);
+  assert.ok(cut < MCP_LONG_CALL_BUDGET_MS, "inside the MCP long call");
+  assert.ok(cut < DESIGN_IMPORT_WAIT_MS, "inside the route's wait");
+});
+
+test("a brand guide past its page cap is 413 with the cap in its words", async () => {
+  const convert = async () => ({
+    markdown: GUIDE,
+    pictures: [],
+    report: { pages: MAX_BRAND_GUIDE_PAGES + 1 },
+  });
+  await assert.rejects(
+    extractImport({ format: "pdf", file: b64(PDF) }, { context: { convert } }),
+    (e) =>
+      e.code === "invalid-upload" &&
+      e.upload.status === 413 &&
+      e.upload.code === "request-too-large" &&
+      e.upload.message.includes(`${MAX_BRAND_GUIDE_PAGES} pages`) &&
+      !/5 MiB/.test(e.upload.message),
+  );
+});
+
+test("a PDF without a convert service is 503 convert-unavailable, not retryable", async () => {
+  // Before D5 the PDF had no reader: import-format-unavailable; a reader that swallowed the
+  // service's refusal would answer 422 "could not read".
+  await assert.rejects(
+    extractImport({ format: "pdf", file: b64(PDF) }),
+    (e) =>
+      e instanceof ConvertError &&
+      e.code === "convert-unavailable" &&
+      e.status === 503 &&
+      e.retryable === false,
+  );
+});
+
+test("a convert service failure keeps its own status, code and retryable flag", async () => {
+  for (const [code, status, retryable] of [
+    ["convert-timeout", 503, true],
+    ["capacity-exceeded", 429, true],
+    ["convert-encrypted", 422, false],
+    ["convert-no-content", 422, false],
+    ["convert-failed", 500, false],
+  ]) {
+    const failure = new ConvertError(code, status, { retryable });
+    await assert.rejects(
+      extractImport(
+        { format: "pdf", file: b64(PDF) },
+        {
+          context: {
+            convert: async () => {
+              throw failure;
+            },
+          },
+        },
+      ),
+      (e) => e === failure,
+      code,
+    );
+  }
+  // Only a request the client refused before sending it (the bytes are no PDF) is the file's.
+  const refused = extractorRefusal(new ConvertError("invalid-request", 400));
+  assert.equal(refused.code, "invalid-upload");
+  assert.equal(refused.upload.status, 422);
+  assert.equal(refused.upload.code, "validation-failed");
+});
+
+test("a reader's own refusal keeps its status and its words", () => {
+  const bound = new DesignImportError("too-many-layouts", {
+    bound: true,
+    what: "PowerPoint file",
+  });
+  const mapped = extractorRefusal(bound);
+  assert.equal(mapped.upload.status, 413);
+  assert.equal(mapped.upload.code, "request-too-large");
+  assert.equal(mapped.upload.message, bound.message);
+  assert.match(mapped.upload.message, /too-many-layouts/);
+  assert.doesNotMatch(mapped.upload.message, /5 MiB/);
+  const content = new DesignImportError("not-a-package", {
+    what: "PowerPoint file",
+  });
+  const unread = extractorRefusal(content);
+  assert.equal(unread.upload.status, 422);
+  assert.equal(unread.upload.code, "validation-failed");
+  assert.equal(unread.upload.message, content.message);
+  // A raw file past 5 MiB keeps the file's own sentence.
+  assert.throws(
+    () =>
+      importFile({
+        format: "pptx",
+        file: "A".repeat(Math.ceil(MAX_IMPORT_FILE_BYTES / 3) * 4 + 4),
+      }),
+    (e) => e.upload.status === 413 && /5 MiB/.test(e.upload.message),
+  );
+});
+
+test("an import's pictures: a safe logo is kept and placed, the rest left out and reported", async () => {
+  const out = await extractImport({ format: "pptx", file: b64(deck()) });
+  const unsafe = {
+    slug: "unsafe",
+    label: "Unsafe",
+    format: "svg",
+    mediaType: "image/svg+xml",
+    kind: "element",
+    bytes: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+    ),
+  };
+  const marked = { ...unsafe, slug: "marked", safe: false };
+  const prepared = preparedImportPictures([...out.pictures, unsafe, marked]);
+  // The deck's PNGs are only their first bytes, so the PNG check refuses them.
+  assert.deepEqual(
+    prepared.map((p) => p.slug),
+    ["logo-dark"],
+  );
+  const [logo] = prepared;
+  const hex = createHash("sha256").update(SVG_LOGO).digest("hex");
+  assert.equal(logo.image, `sha256:${hex}`);
+  assert.equal(logo.format, "svg");
+  assert.equal(logo.kind, "logo");
+  assert.equal(logo.mediaType, "image/svg+xml");
+  assert.deepEqual(Buffer.from(logo.bytes), Buffer.from(SVG_LOGO));
+  const texts = importedPackageTexts({
+    name: "harbour",
+    label: "Harbour",
+    imported: { ...out, pictures: prepared },
+  });
+  const theme = parse(texts.members.find((m) => m.kind === "theme").text);
+  const piece = Object.entries(theme.artwork ?? {}).find(
+    ([, value]) => value.image === logo.image,
+  );
+  assert.ok(piece, "the logo is an artwork piece of the theme");
+  assert.equal(piece[1].kind, "logo");
+  assert.equal(theme.logos.inverse, piece[0], "placed on dark grounds");
+  assert.equal(texts.report.brought.logos, 1);
+  assert.ok(
+    texts.report.notImported.some(
+      (row) => row.part === "artwork" && row.key === "contrail-top",
+    ),
+    "a picture left out is reported",
+  );
+  // At most MAX_IMPORT_PICTURES are kept.
+  const many = Array.from({ length: MAX_IMPORT_PICTURES + 3 }, (_, i) => ({
+    slug: `p${i}`,
+    label: `P${i}`,
+    format: "svg",
+    mediaType: "image/svg+xml",
+    kind: "element",
+    bytes: Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${i + 1} 1"/>`,
+    ),
+  }));
+  assert.equal(preparedImportPictures(many).length, MAX_IMPORT_PICTURES);
+});
+
+test("a layout mark without a value row is accepted into the checks list", () => {
+  const layout = MARK("layouts", "Quote", "slide master, layout 2");
+  assert.deepEqual(checksProblems([layout]), []);
+  const out = importedPackageTexts({
+    name: "harbour",
+    label: "Harbour",
+    imported: imported({ checks: [layout] }),
+  });
+  assert.deepEqual(packageChecks(out.text), [layout]);
+  assert.equal(out.report.checks, 1);
+  assert.deepEqual(validatePackage(parse(out.text)), []);
+});
+
+test("composition gives the import its convert service and the default reader and picture step", async () => {
+  // Without D5 the content services had no convert service, and every PDF was refused as a
+  // format without a reader.
+  let config = null;
+  const composed = composeManagedServices({
+    services: {
+      identity: configInput,
+      cursorKeys: `k1:${"A".repeat(43)}`,
+    },
+    clock: () => Date.parse("2026-12-20T12:00:00Z"),
+    logger: () => {},
+    seams: {
+      store: {
+        ready: async () => true,
+        read: async () => ({ rows: [] }),
+        transaction: async () => ({ rows: [] }),
+        close: async () => {},
+      },
+      createContentServices: (given) => {
+        config = given;
+        return createContentServices(given);
+      },
+    },
+  });
+  await composed.close();
+  assert.ok(config, "the composition builds the content services");
+  assert.equal(typeof config.convertService?.convert, "function");
+  // No reader table and no picture step of its own: the import uses the real ones.
+  assert.equal(config.importExtractors, undefined);
+  assert.equal(config.storeImportedPictures, undefined);
+  // This configuration has no convert service, so its convert is the setup refusal.
+  await assert.rejects(
+    config.convertService.convert({
+      fileName: "brand-guide.pdf",
+      mediaType: "application/pdf",
+      bytes: PDF,
+    }),
+    (e) => e instanceof ConvertError && e.code === "convert-unavailable",
+  );
+  // The default table reads both file formats.
+  assert.equal(typeof IMPORT_EXTRACTORS.pptx, "function");
+  assert.equal(typeof IMPORT_EXTRACTORS.pdf, "function");
 });

@@ -34,16 +34,46 @@ const setting = (row) =>
 // package is a live design-package document with a current publication. A package in the
 // Trash, or one not yet published (DG-611 review: it has nothing to resolve with), is passed
 // over, so its folders follow the next folder up.
-const NEAREST = `WITH RECURSIVE walk AS (
+//
+// DG-611-c: NEAREST_WALK (the recursive CTE `walk`, starts `$1`, depth bound `$2`) and
+// NEAREST_ROWS (the select over it) are exported so another page read can carry the same
+// lookup in its own statement (projects.mjs `profilesAndFolderTags`, then `primeNearest`).
+export const NEAREST_WALK = `walk AS (
     SELECT f.id AS start_id, f.id AS folder_id, f.parent_id, 0 AS depth FROM folders f WHERE f.id = ANY($1::uuid[])
     UNION ALL
     SELECT walk.start_id, p.id, p.parent_id, walk.depth + 1 FROM walk JOIN folders p ON p.id = walk.parent_id WHERE walk.depth < $2
-  )
-  SELECT DISTINCT ON (walk.start_id) walk.start_id, s.folder_id, s.package_id, s.set_by, s.set_at, walk.depth
+  )`;
+export const NEAREST_ROWS = `SELECT DISTINCT ON (walk.start_id) walk.start_id, s.folder_id, s.package_id, s.set_by, s.set_at, walk.depth
     FROM walk JOIN folder_design_systems s ON s.folder_id = walk.folder_id
     JOIN documents d ON d.id = s.package_id AND d.kind = 'design-package' AND d.deleted_at IS NULL
       AND d.publication_id IS NOT NULL
    ORDER BY walk.start_id, walk.depth`;
+const NEAREST = `WITH RECURSIVE ${NEAREST_WALK}
+  ${NEAREST_ROWS}`;
+
+/**
+ * DG-611-c (RS-28 navigation budget): nearest settings a read transaction already loaded inside
+ * another statement, by transaction: `{ starts: Set, rows: Map }`. `nearest` answers from them,
+ * without a statement, when every start it is asked for was loaded. Only a read-only
+ * transaction keeps them (nothing in it can change a setting, a folder or a package).
+ */
+const PRIMED = new WeakMap();
+
+/**
+ * Records, for read transaction `tx`, the nearest settings of `starts` as NEAREST_ROWS answered
+ * them (`rows`: `{ start_id, folder_id, package_id, set_by, set_at, depth }`; a start with no
+ * row has no setting). A transaction that may write records nothing.
+ */
+export function primeNearest(tx, starts, rows) {
+  if (typeof tx?.canWrite !== "function" || tx.canWrite() !== false) return;
+  const primed = PRIMED.get(tx) ?? { starts: new Set(), rows: new Map() };
+  for (const start of starts) {
+    primed.starts.add(start);
+    primed.rows.delete(start);
+  }
+  for (const row of rows) primed.rows.set(row.start_id, row);
+  PRIMED.set(tx, primed);
+}
 
 // DG-611-c: a live setting, as NEAREST takes one: its package is a live, published
 // design-package document. `$s` stands for the folder_design_systems alias.
@@ -175,15 +205,18 @@ export function folderDesignSystemRepositories(tx) {
      * each ancestor up; a setting whose package is trashed or unpublished is passed over): a
      * Map from start folder ID to `{ folderId, packageId, setBy, setAt, depth }`, `folderId`
      * the supplying folder and `depth` its distance (0: the start itself). A folder with no
-     * such setting is absent. One statement.
+     * such setting is absent. One statement, or none when this read transaction already
+     * loaded every one of them (`primeNearest`).
      */
     async nearest(folderIds) {
       const starts = ids(folderIds);
       const out = new Map();
       if (!starts.length || !(await present())) return out;
-      for (const row of (
-        await tx.query(NEAREST, [starts, MAX_FOLDER_DESIGN_DEPTH])
-      ).rows)
+      const primed = PRIMED.get(tx);
+      const rows = starts.every((start) => primed?.starts.has(start))
+        ? starts.flatMap((start) => primed.rows.get(start) ?? [])
+        : (await tx.query(NEAREST, [starts, MAX_FOLDER_DESIGN_DEPTH])).rows;
+      for (const row of rows)
         out.set(row.start_id, { ...setting(row), depth: Number(row.depth) });
       return out;
     },

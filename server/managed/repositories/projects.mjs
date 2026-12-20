@@ -1,4 +1,11 @@
 import { StoreError } from "../store-errors.mjs";
+import { historySchema } from "./common.mjs";
+import {
+  MAX_FOLDER_DESIGN_DEPTH,
+  NEAREST_ROWS,
+  NEAREST_WALK,
+  primeNearest,
+} from "./folder-design-systems.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const bad = () => {
@@ -68,6 +75,36 @@ const profileFile = (r) => ({
 // statement where `profilesOf` of each repository took one each.
 const PROFILE_KINDS = ["project", "product"];
 const LIVE_PROFILES = `d.kind IN ('project','product') AND d.deleted_at IS NULL`;
+// DG-337: the folders' tags ('t') and their project and product files ('f'), one statement.
+const TAG_AND_FILE_ROWS = `SELECT 't' AS batch_kind,t.folder_id,t.label,t.position,t.tag_key,
+                  NULL AS id,NULL AS kind,NULL AS title,NULL AS owner_id,NULL AS visibility,NULL AS publication_id,NULL AS source_bytes`;
+const FILE_ROWS = `SELECT 'f',d.folder_id,NULL,NULL,NULL,d.id,d.kind,d.title,d.owner_id,d.visibility,d.publication_id,
+                  COALESCE(pr.source_bytes,hr.source_bytes)`;
+const FILE_FROM = `FROM documents d
+             JOIN revisions hr ON hr.document_id=d.id AND hr.id=d.head_revision_id
+             LEFT JOIN publications p ON p.id=d.publication_id
+             LEFT JOIN revisions pr ON pr.document_id=p.revision_document_id AND pr.id=p.revision_id
+            WHERE d.folder_id=ANY($1::uuid[]) AND ${LIVE_PROFILES}`;
+const PROFILES_AND_TAGS = `${TAG_AND_FILE_ROWS}
+             FROM folder_tags t WHERE t.folder_id=ANY($1::uuid[])
+           UNION ALL
+           ${FILE_ROWS}
+             ${FILE_FROM}
+           ORDER BY batch_kind DESC,folder_id,position,tag_key`;
+// DG-611-c: the same rows and each folder's nearest folder design system ('n', the start folder
+// in `folder_id`), as folder-design-systems.mjs NEAREST answers it. The design columns are typed
+// in the first branch: a set operation resolves its column types pair by pair.
+const PROFILES_TAGS_AND_DESIGNS = `WITH RECURSIVE ${NEAREST_WALK}
+           ${TAG_AND_FILE_ROWS},
+                  NULL::uuid AS design_folder_id,NULL::uuid AS package_id,NULL::uuid AS set_by,NULL::timestamptz AS set_at,NULL::integer AS depth
+             FROM folder_tags t WHERE t.folder_id=ANY($1::uuid[])
+           UNION ALL
+           ${FILE_ROWS},NULL,NULL,NULL,NULL,NULL
+             ${FILE_FROM}
+           UNION ALL
+           SELECT 'n',n.start_id,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,n.folder_id,n.package_id,n.set_by,n.set_at,n.depth
+             FROM (${NEAREST_ROWS}) n
+           ORDER BY batch_kind DESC,folder_id,position,tag_key`;
 
 /**
  * The folder reads of one profile kind (DG-260 projects, DG-256 products):
@@ -264,6 +301,14 @@ export function projectRepositories(tx) {
        * was two): `{ project, product, tags }`, `tags` as the tag
        * repository's `folderTags` returns them (`{ [id]: [label, ...] }`,
        * every folder, labels in position order).
+       *
+       * DG-611-c (RS-28: the navigation area stays at 8 statements): in a
+       * read-only transaction on a schema with folder design systems, the
+       * same statement also loads each folder's nearest design system and
+       * hands it to the folder design system repository
+       * (folder-design-systems.mjs `primeNearest`), so the listing's
+       * `nearest` for these folders sends no statement of its own. The
+       * answer is unchanged.
        */
       async profilesAndFolderTags(folderIds) {
         if (!Array.isArray(folderIds) || folderIds.length > 1000) bad();
@@ -272,24 +317,28 @@ export function projectRepositories(tx) {
         const found = Object.fromEntries(PROFILE_KINDS.map((k) => [k, []])),
           tags = Object.fromEntries(unique.map((id) => [id, []]));
         if (!unique.length) return { ...found, tags };
+        const designs =
+          typeof tx.canWrite === "function" &&
+          tx.canWrite() === false &&
+          (await historySchema(tx)).folderDesignSystems === true;
         const { rows } = await tx.query(
-          `SELECT 't' AS batch_kind,t.folder_id,t.label,t.position,t.tag_key,
-                  NULL AS id,NULL AS kind,NULL AS title,NULL AS owner_id,NULL AS visibility,NULL AS publication_id,NULL AS source_bytes
-             FROM folder_tags t WHERE t.folder_id=ANY($1::uuid[])
-           UNION ALL
-           SELECT 'f',d.folder_id,NULL,NULL,NULL,d.id,d.kind,d.title,d.owner_id,d.visibility,d.publication_id,
-                  COALESCE(pr.source_bytes,hr.source_bytes)
-             FROM documents d
-             JOIN revisions hr ON hr.document_id=d.id AND hr.id=d.head_revision_id
-             LEFT JOIN publications p ON p.id=d.publication_id
-             LEFT JOIN revisions pr ON pr.document_id=p.revision_document_id AND pr.id=p.revision_id
-            WHERE d.folder_id=ANY($1::uuid[]) AND ${LIVE_PROFILES}
-           ORDER BY batch_kind DESC,folder_id,position,tag_key`,
-          [unique],
+          designs ? PROFILES_TAGS_AND_DESIGNS : PROFILES_AND_TAGS,
+          designs ? [unique, MAX_FOLDER_DESIGN_DEPTH] : [unique],
         );
+        const nearest = [];
         for (const r of rows)
           if (r.batch_kind === "t") tags[r.folder_id].push(r.label);
+          else if (r.batch_kind === "n")
+            nearest.push({
+              start_id: r.folder_id,
+              folder_id: r.design_folder_id,
+              package_id: r.package_id,
+              set_by: r.set_by,
+              set_at: r.set_at,
+              depth: r.depth,
+            });
           else found[r.kind].push(profileFile(r));
+        if (designs) primeNearest(tx, unique, nearest);
         return { ...found, tags };
       },
       /**

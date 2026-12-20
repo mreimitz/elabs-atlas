@@ -7,7 +7,8 @@
  *   setting, else its nearest ancestor's), `packageId` null when `readsPackage(packageId)` is
  *   false (FolderDesignSystem's rule: `document.read` on the package), `inherited` true when an
  *   ancestor supplies it; null when no folder up the chain names one. One statement for the
- *   page (`folderDesignSystems.nearest`), plus one decision per distinct package.
+ *   page (`folderDesignSystems.nearest`), none when the page's folder read already loaded it
+ *   (projects.mjs `profilesAndFolderTags`, RS-28), plus one decision per distinct package.
  * - `documentDesigns(tx, items, { readable, mayRead, tenantId })` sets `design` on each
  *   document DTO of `items` whose kind takes a design (story, document, diagram):
  *   `{ name, chosen }`, `name` the label of the design system its head resolves to (the asset's

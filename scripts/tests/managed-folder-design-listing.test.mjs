@@ -21,6 +21,9 @@ import {
   usageSummary,
 } from "../../server/managed/design-systems.mjs";
 import { ownChoice } from "../../src/spec/theme-resolution.mjs";
+import { STORE_SCHEMA } from "../../server/managed/repositories/common.mjs";
+import { folderDesignSystemRepositories } from "../../server/managed/repositories/folder-design-systems.mjs";
+import { projectRepositories } from "../../server/managed/repositories/projects.mjs";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const FOLLOWS = "---\ntitle: Follows\n---\n\n# Follows\n";
@@ -456,4 +459,105 @@ test("DG-611-c (milestone 5): trashedChoices counts only readable folders and as
     readsContent: async () => true,
   });
   assert.equal(partial.complete, false);
+});
+
+/**
+ * A transaction double for the two repositories: `canWrite` as given, a schema with folder
+ * design systems, and every statement recorded. The merged folder read answers one tag and
+ * one nearest setting; any other statement answers no rows.
+ */
+function repositoryWorld({
+  canWrite,
+  start,
+  other,
+  supplier,
+  packageId,
+  setBy,
+}) {
+  const sent = [];
+  const tx = {
+    [STORE_SCHEMA]: { complete: Object.freeze({ folderDesignSystems: true }) },
+    canWrite: () => canWrite,
+    async query(sql) {
+      sent.push(sql);
+      if (!sql.includes("batch_kind")) return { rows: [] };
+      const rows = [{ batch_kind: "t", folder_id: other, label: "Blue" }];
+      if (sql.includes("folder_design_systems"))
+        rows.push({
+          batch_kind: "n",
+          folder_id: start,
+          design_folder_id: supplier,
+          package_id: packageId,
+          set_by: setBy,
+          set_at: new Date(0),
+          depth: 1,
+        });
+      return { rows };
+    },
+  };
+  return {
+    sent,
+    ...projectRepositories(tx),
+    ...folderDesignSystemRepositories(tx),
+  };
+}
+
+test("DG-611-c (RS-28): a read transaction's folder read carries the nearest design, so the listing sends no statement of its own", async () => {
+  const [start, other, supplier, packageId, setBy] = [1, 2, 3, 4, 5].map(id);
+  const world = repositoryWorld({
+    canWrite: false,
+    start,
+    other,
+    supplier,
+    packageId,
+    setBy,
+  });
+  // The answer is the one it always was: profiles of both kinds and the tags.
+  assert.deepEqual(
+    await world.projects.profilesAndFolderTags([start, other]),
+    {
+      project: [],
+      product: [],
+      tags: { [start]: [], [other]: ["Blue"] },
+    },
+  );
+  assert.equal(world.sent.length, 1);
+  assert.match(world.sent[0], /folder_design_systems/);
+  const nearest = await world.folderDesignSystems.nearest([other, start]);
+  assert.equal(world.sent.length, 1, "the page's nearest sent no statement");
+  assert.deepEqual(
+    [...nearest],
+    [
+      [
+        start,
+        {
+          folderId: supplier,
+          packageId,
+          setBy,
+          setAt: new Date(0).toISOString(),
+          depth: 1,
+        },
+      ],
+    ],
+  );
+  // A folder the merged read did not load is read as before.
+  await world.folderDesignSystems.nearest([start, id(9)]);
+  assert.equal(world.sent.length, 2);
+});
+
+test("DG-611-c (RS-28): a transaction that may write keeps the separate nearest read", async () => {
+  const [start, other, supplier, packageId, setBy] = [1, 2, 3, 4, 5].map(id);
+  const world = repositoryWorld({
+    canWrite: true,
+    start,
+    other,
+    supplier,
+    packageId,
+    setBy,
+  });
+  await world.projects.profilesAndFolderTags([start, other]);
+  assert.doesNotMatch(world.sent[0], /folder_design_systems/);
+  await world.folderDesignSystems.nearest([start, other]);
+  assert.equal(world.sent.length, 2);
+  assert.match(world.sent[1], /folder_design_systems/);
 });

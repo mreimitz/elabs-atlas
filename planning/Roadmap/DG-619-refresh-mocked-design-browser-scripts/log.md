@@ -1,9 +1,5 @@
 # Refresh the mocked design browser scripts Update Log
 
-## 2026-12-19
-
-* **Initialization**: Created roadmap item [item.md](item.md).
-
 ## 2026-12-20
 
 * **Scope addition (relayed by the orchestrator)**: the mocked design-review browser script (`scripts/tests/design-review-browser.mjs`) joins the design-area and theme-editor scripts, since it drives Set as default and New draft as page buttons; from DG-604 they sit in the More menu (`[data-colours-more]` on Colours, `[data-page-more]` on Slides and Documents). If DG-606 lands first, the design-area script's story-design and document-design marks are keyed on the new Slides and Documents pages. Selectors key to data marks, not layout or position.
@@ -15,3 +11,7 @@
 * **Review fix (aa, F2)**: the third DG-325 artwork check ("artwork fills its tile, a logo keeps its clear space") now measures the Artwork page's catalog cards (`[data-artwork-card^="catalog:"]`), assertions unchanged. A card names no kind and every catalog card sits in the one `catalog` group, so a logo is told by the catalog itself: a piece of the `logo` family, the rule the Artwork screen's kinds follow (`artworkKind`). No bare `[data-artwork]` selector remains in the script. Not yet run.
 * **Review fix (aa, F3; pre-existing on main)**: under the neutral pack (the only pack in a public checkout) the DG-325 artwork checks failed rather than skipped, since the pieces they measure (`slide-cover-*`, `slide-divider-*`, `slide-agenda-c`, `slide-appendix`, `slide-contrail-top` and any logo) ship only with a pack. The checks now measure every one of those pieces the active pack's catalog holds, with every assertion unchanged, and name the ones it lacks in a `#` line; the panel checks are a named `# SKIP` (listing the missing pieces) only when the catalog holds none of them (under neutral `wash-corner`, from the base catalog, is still measured, so they run). The fill check requires a logo only when the catalog has one, and the phone agenda shot scrolls to the agenda tile only when it exists. `check()` prints a `Skip` as `ok - <name> # SKIP <reason>`, never as a plain pass. The script is in neither the walk nor the gate: it runs directly (`node scripts/tests/design-area-browser.mjs`), and that run is this item's proof. Owed: that run, after the night proof.
 * **Review fix (aa, F4; pre-existing on main)**: two stored-looks checks named the corporate design's own pictures (`slide-contrail-top` on the master, `slide-cover-a` on the cover), but the harness serves the active pack's story design (`corporateStoryText`), and under neutral its art is `deck-*`. Both now read the names from that same text, so they stay real under every pack: the master check asserts every placed master art zone draws its `design/<slug>` picture (not the sample wash), the cover check asserts the cover layout's first artwork variant is drawn and loaded, and that every master art zone the cover turns off (`layouts.cover.fixed.<id>: false`, as `fixedFor` reads it) is not drawn, with at least one turned off. Both attributes carry the slug, not the artwork key (`placedArtwork` in `src/design/design-source.ts`). No skip. Two unrelated hunks in the F3 commit (createActions, the Default deepEqual) are the editor's format-on-save; `prettier --check` on the file after the night proof decides whether they stay.
+
+## 2026-12-19
+
+* **Initialization**: Created roadmap item [item.md](item.md).

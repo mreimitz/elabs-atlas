@@ -56,3 +56,8 @@
 - The count and "Confirm all" stay on the package page only; the editor adds no second count or banner and no new accent. Rows reach the marks through a context (`src/design/row-checks.tsx`), so a theme editor outside the draft page draws nothing extra. Which mark belongs to which row: `src/design/row-checks-model.ts` (a type use of Headings, Heading, Display or Titles is the display font and Text, Body, Body text or Copy the body font, as the import files them; a light logo is the primary, a dark one the inverse).
 - Shown only to a person who may change the draft (the same read the impact line makes); a reader sees none on the editor and still sees them on the package page.
 - Tested: `scripts/tests/design-row-checks.test.mjs` (row model and a rendered colour row). Fonts, logos and artwork rows share the same component and model but are not rendered in a test; no browser run.
+
+## 2026-12-20 — Tests added (builder, D9)
+
+- Supersedes the last sentence of "Known gap closed (builder, D7)": the heading font, text font, primary logo, inverse logo and artwork rows now have rendered tests in `scripts/tests/design-row-checks.test.mjs`. Each draws the mark and a Confirm button whose click hands over that row's mark, draws the mark without the button when the person may not confirm, and draws nothing without a mark. Removing the row's mark line in the theme editor or the artwork card fails them (tried for both).
+- The walk step `designImportWalk` now also opens the imported system's theme draft while marks are open, checks that a row shows a mark, confirms that row, and checks that its mark is gone while the package keeps one mark fewer (and at least one). Written, not run: no browser or walk was started.

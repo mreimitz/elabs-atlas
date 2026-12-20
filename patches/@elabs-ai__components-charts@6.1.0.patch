@@ -1,7 +1,7 @@
-diff --git a/dist/chunk-26XR66QS.js b/dist/chunk-26XR66QS.js
-index edee5251cb9ef179e09087022f8751ca5b16596a..e46b3da56aafd4d321d1e657e4d5077a224837d2 100644
---- a/dist/chunk-26XR66QS.js
-+++ b/dist/chunk-26XR66QS.js
+diff --git a/dist/chunk-7VLKPX2U.js b/dist/chunk-7VLKPX2U.js
+index f65d10c..733177c 100644
+--- a/dist/chunk-7VLKPX2U.js
++++ b/dist/chunk-7VLKPX2U.js
 @@ -205,8 +205,14 @@ function Area(rawProps) {
    const stackScale = useMemo(() => {
      if (!stackBands || stackBands.size === 0) return void 0;
@@ -18,10 +18,10 @@ index edee5251cb9ef179e09087022f8751ca5b16596a..e46b3da56aafd4d321d1e657e4d5077a
    const isStacked = Boolean(stackConfig && ownBand && stackScale);
    const gradientToOpacity = resolveGradientToOpacity(gradientToOpacityProp, isStacked, fillOpacity);
    const seamOwnsEdge = resolveSeamOwnsEdge(isStacked, stackConfig?.seams);
-diff --git a/dist/chunk-2SHEIY3E.js b/dist/chunk-2SHEIY3E.js
-index b6a954d3d78cf46ac7b5e33993a65e84412b97b2..130a116d08ae35700bdb5aaf6e79669c38209c33 100644
---- a/dist/chunk-2SHEIY3E.js
-+++ b/dist/chunk-2SHEIY3E.js
+diff --git a/dist/chunk-ZJ65MGGG.js b/dist/chunk-ZJ65MGGG.js
+index 7d7ed5f..2cf6b55 100644
+--- a/dist/chunk-ZJ65MGGG.js
++++ b/dist/chunk-ZJ65MGGG.js
 @@ -1,4 +1,7 @@
  "use client";
 +import {
@@ -49,7 +49,7 @@ index b6a954d3d78cf46ac7b5e33993a65e84412b97b2..130a116d08ae35700bdb5aaf6e79669c
        "data-heatmap-cell": cell.id,
        "data-state": cell.state,
 diff --git a/dist/chunk-HGLJZWDG.js b/dist/chunk-HGLJZWDG.js
-index 3c175ce470a9cca5a9683e13aac0c2b7211a66ea..ee22c92ec6d672359f5c1f30728278e982409770 100644
+index 3c175ce..ee22c92 100644
 --- a/dist/chunk-HGLJZWDG.js
 +++ b/dist/chunk-HGLJZWDG.js
 @@ -1,11 +1,13 @@
@@ -67,10 +67,10 @@ index 3c175ce470a9cca5a9683e13aac0c2b7211a66ea..ee22c92ec6d672359f5c1f30728278e9
  }
  function useStaticChartPreview() {
    return useContext(StaticChartPreviewContext);
-diff --git a/dist/chunk-KDAQCRXN.js b/dist/chunk-KDAQCRXN.js
-index f251e859fff7a4c315b4d180201957fcf0d2368e..1711052ed76445dc19268a85bc47da5019158f14 100644
---- a/dist/chunk-KDAQCRXN.js
-+++ b/dist/chunk-KDAQCRXN.js
+diff --git a/dist/chunk-SZBXTPY2.js b/dist/chunk-SZBXTPY2.js
+index 4a5fdc4..f7399b8 100644
+--- a/dist/chunk-SZBXTPY2.js
++++ b/dist/chunk-SZBXTPY2.js
 @@ -313,6 +313,10 @@ function resolveBarValueDomain(max, min) {
    const domainMax = max > 0 ? max * 1.1 : 0;
    return [min * 1.1, domainMax];
@@ -115,7 +115,7 @@ index f251e859fff7a4c315b4d180201957fcf0d2368e..1711052ed76445dc19268a85bc47da50
      }
      return { maxValue: max, minValue: min };
 diff --git a/dist/chunk-LQ6XPA3Z.js b/dist/chunk-LQ6XPA3Z.js
-index 8928cc3620315593563d2f7c7bebee4f54131570..784248fa12a49da308ed9bef510795d7f08a8e97 100644
+index 8928cc3..784248f 100644
 --- a/dist/chunk-LQ6XPA3Z.js
 +++ b/dist/chunk-LQ6XPA3Z.js
 @@ -1,10 +1,13 @@
@@ -133,10 +133,10 @@ index 8928cc3620315593563d2f7c7bebee4f54131570..784248fa12a49da308ed9bef510795d7
    const [latched, setLatched] = useState(reduced);
    if (reduced && !latched) {
      setLatched(true);
-diff --git a/dist/chunk-OSKRO7LU.js b/dist/chunk-OSKRO7LU.js
-index 5bb17d36654e609edaef4e4036ea72d02f5966dd..33ddfe4205727fbd0cf02f36d147cdc3cdbb14a8 100644
---- a/dist/chunk-OSKRO7LU.js
-+++ b/dist/chunk-OSKRO7LU.js
+diff --git a/dist/chunk-MHFZK5ZP.js b/dist/chunk-MHFZK5ZP.js
+index 8dfbeb4..2d72d2e 100644
+--- a/dist/chunk-MHFZK5ZP.js
++++ b/dist/chunk-MHFZK5ZP.js
 @@ -930,7 +930,11 @@ function renderChart(type, spec, series, resolvedData, timeCoercedData, plotHeig
            annotations: spec.annotations,
            copyValueOnActivate,
@@ -150,10 +150,10 @@ index 5bb17d36654e609edaef4e4036ea72d02f5966dd..33ddfe4205727fbd0cf02f36d147cdc3
          }
        );
      }
-diff --git a/dist/chunk-U3M2SGAU.js b/dist/chunk-U3M2SGAU.js
-index 4e880e404aa443f5c4d25126464cacb8990055c5..0a75df42bd651f127defc20727c23103149c5415 100644
---- a/dist/chunk-U3M2SGAU.js
-+++ b/dist/chunk-U3M2SGAU.js
+diff --git a/dist/chunk-UGXNYIAO.js b/dist/chunk-UGXNYIAO.js
+index 17bd2a2..d909913 100644
+--- a/dist/chunk-UGXNYIAO.js
++++ b/dist/chunk-UGXNYIAO.js
 @@ -480,7 +480,8 @@ var BarInner = memo(function BarInner2({
      }
      const barOutline = useHatch && !isLoadingPhase && barFill === resolvedFill ? fill : void 0;

@@ -21,7 +21,7 @@
  * Nothing here reads the store, decides a permission or writes; the services do.
  */
 import { colourLiteralIn } from "./story-html.mjs";
-import { RESOLVER_KIND, subjectData } from "./design-resolution.mjs";
+import { subjectData } from "./design-resolution.mjs";
 
 /** The front-matter key of the brand mode. */
 export const BRAND_KEY = "brand";
@@ -63,7 +63,7 @@ export const brandOfData = (data) =>
 /** The brand mode of a stored text of `kind`, or null for a kind without one. */
 export function brandOf(kind, text) {
   if (!BRAND_KINDS.includes(kind) || typeof text !== "string") return null;
-  return brandOfData(subjectData(RESOLVER_KIND[kind], text));
+  return brandOfData(subjectData(kind, text));
 }
 
 /** The audit action of a revision of `kind` from text `before` (null: new) to `after`. */
@@ -93,7 +93,7 @@ const BODY_COLOUR_ATTRIBUTE =
 export function colourValuesIn(kind, text) {
   if (!BRAND_KINDS.includes(kind) || typeof text !== "string") return null;
   const found = [];
-  stringsIn(subjectData(RESOLVER_KIND[kind], text), found);
+  stringsIn(subjectData(kind, text), found);
   if (found.length) return found[0];
   if (kind === "diagram") return null;
   for (const match of text.matchAll(BODY_COLOUR_ATTRIBUTE)) {

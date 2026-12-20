@@ -849,7 +849,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/admin/users/{subjectId}/suspension",
     "POST /api/v1/copies",
     "POST /api/v1/design-drafts",
-    "POST /api/v1/design-systems/{system}/publish",
+    "POST /api/v1/design-systems/{systemId}/publish",
     "POST /api/v1/documents",
     "POST /api/v1/documents/{documentId}/access/email",
     "POST /api/v1/documents/{documentId}/access/unreadable-parts",
@@ -4101,6 +4101,11 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-611: verbs publish, folder-get, folder-set and folder-clear.
+        "publishFolderDesignSystem",
+        "getFolderDesignSystem",
+        "setFolderDesignSystem",
+        "clearFolderDesignSystem",
       ],
     ],
     [
@@ -4125,6 +4130,11 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-603: read part overview.
         "getDesignSystems",
         "getDesignSystem",
+        // DG-611: verbs publish, folder-get, folder-set and folder-clear.
+        "publishFolderDesignSystem",
+        "getFolderDesignSystem",
+        "setFolderDesignSystem",
+        "clearFolderDesignSystem",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.

@@ -7464,7 +7464,7 @@
         }
       }
     },
-    "/api/v1/design-systems/{system}/publish": {
+    "/api/v1/design-systems/{systemId}/publish": {
       "post": {
         "operationId": "publishFolderDesignSystem",
         "summary": "publish a folder design system in place",
@@ -7479,7 +7479,7 @@
         "x-work-item": "DG-611",
         "parameters": [
           {
-            "name": "system",
+            "name": "systemId",
             "in": "path",
             "required": true,
             "description": "The design-system package's document ID (a canonical UUID).",

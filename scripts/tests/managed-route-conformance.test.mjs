@@ -218,6 +218,14 @@ const VALID_INPUT = Object.freeze({
   "PUT me-notification-settings-set": { body: { offEvents: [] } },
   "PUT me-pins-set": { body: { items: [] } },
   "POST image-assets-promote": { headers: ONE_TIME },
+  "POST design-systems-publish": {
+    headers: ONE_TIME,
+    body: {
+      submittedRevisionId: SOME_ID,
+      expectedPublicationId: null,
+      summary: "Next version",
+    },
+  },
   "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
   "PUT design-draft-samples": { body: { documentIds: [SOME_ID] } },
   "POST stories-pdf": { body: { acknowledgeUngoverned: true } },

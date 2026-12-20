@@ -608,7 +608,7 @@ const combineWhiteboardProposal = (context) => {
 };
 
 /**
- * POST /api/v1/design-systems/{system}/publish (publishFolderDesignSystem, DG-611, owner
+ * POST /api/v1/design-systems/{systemId}/publish (publishFolderDesignSystem, DG-611, owner
  * decision 2026-12-19): strict PublishFolderDesignSystem `{submittedRevisionId,
  * expectedPublicationId, summary}` for a design system in a Personal or team folder, with a
  * required Idempotency-Key and no If-Match (nothing was submitted yet, so there is no proposal
@@ -634,7 +634,7 @@ const publishFolderDesignSystem = (context) => {
     async ({ actor, params, body, idempotencyKey, requestId, writes }) => {
       const { value, etag } = await writes.publishFolderSystem({
         actor,
-        systemId: params.system,
+        systemId: params.systemId,
         input: validateRequest("PublishFolderDesignSystem", body),
         idempotencyKey,
         requestId,
@@ -1205,7 +1205,7 @@ export const proposalRoutes = defineRoutes([
   {
     name: "design-systems-publish",
     method: "POST",
-    path: "/api/v1/design-systems/{system}/publish",
+    path: "/api/v1/design-systems/{systemId}/publish",
     maxBodyBytes: PROPOSAL_BODY_BYTES,
     handler: publishFolderDesignSystem,
   },

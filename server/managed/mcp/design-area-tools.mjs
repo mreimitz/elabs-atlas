@@ -141,7 +141,7 @@ import { FOLDER_DESIGN_INCLUDES } from "../folder-design-system-services.mjs";
  * DG-611 (owner decision 2026-12-19, RS-50): a design system in a Personal or team folder. `draft`
  * with `newPackage` and `folderId` starts one in that folder (createDesignDraft, the route's
  * folder branch). It has no private draft and no review: `publish` ->
- * publishFolderDesignSystem (`POST /api/v1/design-systems/{system}/publish`, the proposal
+ * publishFolderDesignSystem (`POST /api/v1/design-systems/{systemId}/publish`, the proposal
  * adapter's `publishFolderSystem`) submits the package to itself and approves it in one
  * transaction; who may is the policy's reviewer rule for folder design systems, decided by the
  * review service. Its retry key is the service's own (`retry: "service"`): the route requires
@@ -1821,7 +1821,7 @@ export function designFacade({
         },
       },
       // DG-611: a design system in a folder publishes in place, as
-      // POST /api/v1/design-systems/{system}/publish does (the same service and checks).
+      // POST /api/v1/design-systems/{systemId}/publish does (the same service and checks).
       publish: {
         hint: "write",
         // The route requires an Idempotency-Key: the service keeps it (DG-504).

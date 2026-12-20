@@ -17,6 +17,7 @@ import {
   type DesignPage,
   type DesignSection,
 } from "../routes/use-hash";
+import { TRASH_COPY } from "../shell/copy";
 import type { DesignRoute } from "./design-shared";
 
 /** The `#m/design…` route, as the router names it. */
@@ -412,7 +413,7 @@ export function homeHealth(
       text: item.text,
       action:
         item.action?.kind === "open" && item.action.page === "trash"
-          ? { label: "Open Trash", href: "#m/trash" }
+          ? { label: TRASH_COPY.openTrash, href: "#m/trash" }
           : null,
     }));
 }

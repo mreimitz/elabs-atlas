@@ -323,6 +323,45 @@ test("scene operations keep CRLF line endings", () => {
   assert.doesNotMatch(asset.text.replace(/\r\n/g, ""), /\n/);
 });
 
+test("DG-622: setSceneEntry open tab writes one line, frame removes it, and a bad value is refused", () => {
+  const tab = setSceneEntry(mixed, { id: "sc-demo", open: "tab" });
+  assert.equal(tab.ok, true, tab.message);
+  assert.deepEqual(lineDiff(mixed, tab.text), {
+    removed: [],
+    added: ["      open: tab\n"],
+  });
+  const demo = storyOf(tab.text).story.scenes.find((s) => s.id === "sc-demo");
+  assert.equal(demo.entry.open, "tab");
+  assert.equal(demo.entry.ref, "https://example.invalid/app");
+  assert.deepEqual(newCodes(mixed, tab.text), []);
+  // Setting tab again changes nothing; frame is the default, so it removes the key.
+  const again = setSceneEntry(tab.text, { id: "sc-demo", open: "tab" });
+  assert.equal(again.ok, true);
+  assert.equal(again.text, tab.text);
+  const frame = setSceneEntry(tab.text, { id: "sc-demo", open: "frame" });
+  assert.equal(frame.ok, true, frame.message);
+  assert.equal(frame.text, mixed);
+  const already = setSceneEntry(mixed, { id: "sc-demo", open: "frame" });
+  assert.equal(already.ok, true);
+  assert.equal(already.text, mixed);
+  for (const [result, reason] of [
+    [setSceneEntry(mixed, { id: "sc-demo", open: "window" }), "invalid-value"],
+    [setSceneEntry(mixed, { id: "sc-arch", open: "tab" }), "invalid-value"],
+    [
+      setSceneEntry(mixed, {
+        id: "sc-demo",
+        open: "tab",
+        ref: "https://example.invalid/b",
+      }),
+      "invalid-value",
+    ],
+  ]) {
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, reason, result.message);
+    assert.match(result.message, /^\S.* .*\.$/);
+  }
+});
+
 // --- Gate 6: references, never copies --------------------------------------------------------
 
 test("gate 6: a full-stage Atlas asset and an asset inside a slide are references with the asset's id; nothing else changes", async () => {

@@ -80,7 +80,10 @@ import { readStudio, restrictedIds } from "../story-studio/studio-model";
 import { studioActions } from "../story-studio/studio-store";
 import { STUDIO_TOAST_POSITION } from "../story-studio/studio-toast";
 import { managedPath } from "../state/managed-path";
-import { useManagedEditing } from "./editing/use-managed-editing";
+import {
+  managedEditing,
+  useManagedEditing,
+} from "./editing/use-managed-editing";
 import type { RefusedProblem } from "./guards";
 import { READINESS_LABELS } from "./story-readiness-model";
 import {
@@ -686,6 +689,13 @@ export function HostedStudio({
       storyId,
       phone,
       sourceHref: documentHref,
+      // DG-622: Switch to a new tab sets the demo's open mode; the check waits for its save.
+      newTab: (sceneId) => [{ op: "setSceneEntry", id: sceneId, open: "tab" }],
+      saved: async () => {
+        const editing = managedEditing();
+        await editing.saveNow();
+        await editing.idle();
+      },
       preview: () => {
         window.open(
           `${location.pathname}${location.search}#story/${storyId}`,

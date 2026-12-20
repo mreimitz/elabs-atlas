@@ -37,7 +37,7 @@ story:
 ---
 `;
 
-const envelope = () => compileStory(TEXT, []).story;
+const envelope = (text = TEXT) => compileStory(text, []).story;
 const ok = (id, type, extra = {}) => ({
   id,
   status: "ok",
@@ -49,8 +49,8 @@ const ok = (id, type, extra = {}) => ({
 });
 const hole = (id, status) => ({ id, status, fallback: "" });
 
-function inspection() {
-  const story = envelope();
+function inspection(text = TEXT) {
+  const story = envelope(text);
   const entries = new Map(
     story.scenes
       .filter((s) => s.type === "demo" || s.type === "video")
@@ -250,6 +250,33 @@ test("demo framing that could not be asked is named, never reported as fine or a
   );
   const none = await run(readiness({ linkInfo: undefined }));
   assert.ok(none.notChecked.includes("demo-framing"));
+});
+
+test("DG-622: a demo that opens in a new tab clears a refused frame; an address problem stays", async () => {
+  const tabbed = TEXT.replace(
+    'ref: "https://refuses.example/app", fallback',
+    'ref: "https://refuses.example/app", open: tab, fallback',
+  ).replace(
+    'ref: "https://127.0.0.1/app", fallback',
+    'ref: "https://127.0.0.1/app", open: tab, fallback',
+  );
+  assert.notEqual(tabbed, TEXT);
+  const story = envelope(tabbed);
+  assert.equal(story.scenes.find((s) => s.id === "sc-demo").entry.open, "tab");
+  const report = await run(
+    readiness({ resolution: { inspect: async () => inspection(tabbed) } }),
+  );
+  const demos = report.routes[0].problems
+    .filter((p) => p.class === "demo-unframeable")
+    .map((p) => [p.cause, p.sceneId]);
+  assert.deepEqual(demos, [["address", "sc-local"]]);
+  // Without open: tab the same story reports both rows (the main test above).
+  const plain = await run();
+  assert.equal(
+    plain.routes[0].problems.filter((p) => p.class === "demo-unframeable")
+      .length,
+    2,
+  );
 });
 
 test("each distinct demo address is asked once, at most MAX_DEMO_CHECKS per report", async () => {

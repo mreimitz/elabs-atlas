@@ -59,6 +59,8 @@ export interface StorySceneEntry {
   start?: number;
   end?: number;
   caption?: string;
+  /** DG-622: a demo's open mode; absent is frame. */
+  open?: "frame" | "tab";
 }
 
 export interface StoryScene {
@@ -121,6 +123,8 @@ export interface StorySectionInput {
   line: number | null;
 }
 export const SECTION_INPUT_TYPES: readonly ("text" | "asset")[];
+/** DG-622: how a demo scene opens; absent is frame (L-415 for any other value). */
+export const DEMO_OPEN_MODES: readonly ("frame" | "tab")[];
 
 export interface StoryConnection {
   id: string | null;

@@ -40887,6 +40887,7 @@
               "L-412",
               "L-413",
               "L-414",
+              "L-415",
               "L-501",
               "L-502",
               "L-503",
@@ -62295,7 +62296,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.26.0"
+      "version": "5.27.0"
     },
     "limits": {
       "bodyBytes": 4259840,

@@ -99506,6 +99506,9 @@ async function storyStudioConflictWalk(origin, { admin }) {
  * could not be opened" with Try again, and Try again opens it. S2 (owner decision 2026-12-19): an
  * editor runs Check readiness from the story page's More menu, light and dark; the sheet lists
  * the same rows, with Open in studio for the fix the studio makes; a reader (Chris) has no entry.
+ * DG-622: a demo whose site refuses framing offers Switch to a new tab; the fix saves open: tab,
+ * the check runs after the save and offers it no more, and Explore shows the demo's card with
+ * Open in a new tab, no Start demo and no frame.
  */
 async function storyReadinessWalk(origin, { admin, reader }) {
   const stamp = Date.now();
@@ -99770,6 +99773,123 @@ async function storyReadinessWalk(origin, { admin, reader }) {
     await admin.keyboard.press("Escape");
     await expect(sheet).toBeHidden({ timeout: 15000 });
   }
+
+  // DG-622: Switch to a new tab. The server's site check cannot reach a refusing site from the
+  // walk, so one report is the server's own with a refused-framing row added for the demo
+  // (rt-tech stop 3); the fix, its save and the check after it are real.
+  await openStoryMap(admin, origin, hostId);
+  await settledDone(admin);
+  await openTab("readiness");
+  const tech = panel.locator('[data-readiness-route="rt-tech"]');
+  const DEMO = 3;
+  const refusedRow = {
+    class: "demo-unframeable",
+    cause: "refused",
+    stop: DEMO,
+    position: DEMO,
+    sceneId: "sc-demo",
+    blocking: true,
+    fix: "The site refuses to be shown inside another page. Switch the stop to open in a new tab, or add a fallback picture.",
+  };
+  const withRefusal = async (route) => {
+    const real = await route.fetch();
+    const report = await real.json();
+    for (const r of report.routes ?? [])
+      if (r.id === "rt-tech") {
+        r.problems = [
+          ...(r.problems ?? []).filter(
+            (p) => !(p.class === "demo-unframeable" && p.sceneId === "sc-demo"),
+          ),
+          refusedRow,
+        ];
+        r.ready = false;
+      }
+    report.ready = false;
+    return route.fulfill({ response: real, json: report });
+  };
+  await admin.route(isReadiness, withRefusal);
+  await checkNow();
+  await admin.unroute(isReadiness, withRefusal);
+  const newTab = tech
+    .locator(`[data-readiness-row][data-stop="${DEMO}"]`)
+    .locator('[data-action="new-tab"]');
+  await verify(
+    "Readiness: a demo whose site refuses framing offers Switch to a new tab",
+    () => expect(newTab).toHaveText("Switch to a new tab", { timeout: 30000 }),
+  );
+  await shot(admin, "readiness-demo-refused-dark");
+  // The order of the fix's save and the check after it, as the browser sends them.
+  const order = [];
+  const onRequest = (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "GET" && pathname === readinessPath)
+      order.push("check");
+  };
+  const onResponse = (response) => {
+    const { pathname } = new URL(response.url());
+    if (
+      response.request().method() === "POST" &&
+      pathname === `${documentPath}/revisions`
+    )
+      order.push(`saved ${response.status()}`);
+  };
+  admin.on("request", onRequest);
+  admin.on("response", onResponse);
+  const tabSave = await responseTo(
+    admin,
+    answers("POST", (pathname) => pathname === `${documentPath}/revisions`),
+    () => newTab.click(),
+  );
+  const tabYaml = JSON.parse(tabSave.request().postData() ?? "{}").yaml ?? "";
+  await expect
+    .poll(() => order.includes("check"), { timeout: 30000 })
+    .toBe(true);
+  admin.off("request", onRequest);
+  admin.off("response", onResponse);
+  check(
+    "Readiness: Switch to a new tab saves open: tab on the demo scene (201), then checks again",
+    tabSave.status() === 201 &&
+      /id: sc-demo\n(?: {6}.*\n)*? {6}open: tab\n/.test(tabYaml) &&
+      order.indexOf("saved 201") !== -1 &&
+      order.indexOf("saved 201") < order.indexOf("check"),
+    `${tabSave.status()} ${JSON.stringify(order)} ${tabYaml.slice(0, 1600)}`,
+  );
+  await verify(
+    "Readiness: after Switch to a new tab the check offers the switch no more",
+    async () => {
+      await expect(
+        panel.locator('[data-slot="readiness-list"]').first(),
+      ).toHaveAttribute("data-state", "ready", { timeout: 30000 });
+      await expect(panel.locator('[data-action="new-tab"]')).toHaveCount(0);
+    },
+  );
+  await shot(admin, "readiness-demo-new-tab-dark");
+  // The player: the demo opens in a new tab from its card, with no Start demo and no frame.
+  // The host story is not published, so the player reads its saved draft (view=revision-live).
+  // A hash change alone leaves the open story tab in charge: load the player afresh, as the
+  // other scene checks do.
+  await admin.goto(`${origin}/#blank`, { waitUntil: "domcontentloaded" });
+  await admin.goto(`${origin}/#story/${hostId}/sc-demo&view=revision-live`, {
+    waitUntil: "domcontentloaded",
+  });
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  const demoStage = admin.locator('[data-story-stage][data-scene="sc-demo"]');
+  await verify(
+    "Explore: a demo set to open in a new tab shows Open in a new tab on its card, no Start demo, no frame",
+    async () => {
+      await expect(demoStage).toBeVisible({ timeout: 60000 });
+      const open = demoStage.locator(
+        '[data-slot="demo-poster"] [data-slot="demo-open-tab"]',
+      );
+      await expect(open).toHaveAttribute("href", "https://example.invalid/app");
+      await expect(open).toHaveAttribute("target", "_blank");
+      await expect(demoStage.locator('[data-slot="demo-start"]')).toHaveCount(
+        0,
+      );
+      await expect(demoStage.locator("iframe")).toHaveCount(0);
+    },
+  );
+  await shot(admin, "explore-demo-new-tab-dark");
 
   // The author removes the stop, and the story is saved: the next check shows neither row.
   const fixed = await saveText(hostId, (text) =>

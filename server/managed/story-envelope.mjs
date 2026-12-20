@@ -132,7 +132,8 @@ const ENTRY_KEYS = {
   whiteboard: ["ref"],
   "document-excerpt": ["ref"],
   image: ["ref", "alt"],
-  demo: ["ref"],
+  // DG-622: `open` is frame (the default, shown inside the story) or tab (a new tab, never framed).
+  demo: ["ref", "open"],
   // Provisional until RS-26 study 7 settles the video source model.
   video: ["src", "poster", "start", "end", "caption"],
 };
@@ -148,6 +149,8 @@ const REQUIRED = {
   video: "src",
 };
 const LENSES = ["technical", "visual"];
+/** DG-622: how a demo opens; absent is frame. Any other value is L-415 and is left out. */
+export const DEMO_OPEN_MODES = Object.freeze(["frame", "tab"]);
 const BEAT_KEYS = ["id", "label", "focus"];
 // DG-475: a beat of an illustration scene may name where its live figure stands
 // (story-figure.mjs); no other scene's beat takes it.
@@ -680,6 +683,13 @@ export function compileStory(
             sceneId: id,
           },
         );
+        continue;
+      }
+      if (key === "open" && !DEMO_OPEN_MODES.includes(value)) {
+        report("L-415", `${what}: open ${value} is not frame or tab.`, {
+          line: lineAt(pair.value),
+          sceneId: id,
+        });
         continue;
       }
       entry[key] = value;

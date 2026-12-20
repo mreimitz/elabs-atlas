@@ -135,6 +135,11 @@ export interface SceneEntryState {
   readonly lens?: "technical" | "visual";
   /** image: the description (its accessible description). */
   readonly alt?: string;
+  /**
+   * demo (DG-622): `tab` opens the demo in a new tab and never frames it; absent or `frame`
+   * shows it in the guarded frame after Start demo.
+   */
+  readonly open?: "frame" | "tab";
   /** image: the authored fit. Not in the envelope yet; `contain` by default. */
   readonly fit?: "contain" | "cover";
   /** video: the outside https address of the video file. */

@@ -10,12 +10,14 @@
  * `fail` (the endpoint answers 503); `delay=<ms>` sets how long a check takes (150 ms).
  *
  * `harness.text()` is the source the page holds; `harness.checks` counts checks, `harness.applied`
- * holds the operations the new-tab fix asked for, `harness.opened` the scenes the phone sheet
- * opened, `harness.outline` the times it asked for the outline, `harness.previews` the previews.
+ * holds the operations the new-tab fix asked for, `harness.events` the order of saves and checks,
+ * `harness.opened` the scenes the phone sheet opened, `harness.outline` the times it asked for the
+ * outline, `harness.previews` the previews.
  *
- * The demo's new-tab switch has no story operation yet (the envelope has no open mode for a demo);
- * the harness passes a placeholder operation, records it and changes nothing, so this proves the
- * panel's wiring (a named button, `context.apply`, re-check), not the operation.
+ * The demo's new-tab switch is the real story operation (DG-622: `setSceneEntry` with
+ * `open: "tab"`), applied through the shell's dispatcher, so the page's text gains `open: tab`.
+ * The stubbed save (`saved`) takes 300 ms and records itself, so the order of `events` proves the
+ * re-check waits for the save.
  */
 import { harnessTheme } from "../../harness-theme";
 import "@elabs-ai/components-tokens/styles.css";
@@ -25,7 +27,6 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ManagedApiError } from "../../../src/managed/client";
 import type { StoryReadiness } from "../../../src/managed/story-readiness-client";
-import type { AnyStoryOperation } from "../../../src/spec/story-ops/dispatch";
 import type { StudioContext } from "../../../src/story-studio/extensions";
 import {
   readinessPanel,
@@ -65,6 +66,7 @@ const queue = (params.get("report") ?? "every")
   .map((name) => REPORTS[name] ?? EVERY);
 
 const applied: unknown[] = [];
+const events: string[] = [];
 const opened: string[] = [];
 const previews: number[] = [];
 let outline = 0;
@@ -73,6 +75,7 @@ let current = READINESS_TEXT;
 const harness = {
   text: () => current,
   applied,
+  events,
   opened,
   previews,
   get outline() {
@@ -89,6 +92,7 @@ const options: ReadinessPanelOptions = {
   async fetchReport(storyId, view, signal) {
     const answer = queue[Math.min(checks, queue.length - 1)] ?? EVERY;
     checks += 1;
+    events.push("check");
     await new Promise((resolve) => setTimeout(resolve, delay));
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     if (storyId !== STORY_ID || view !== "revision-live")
@@ -103,10 +107,11 @@ const options: ReadinessPanelOptions = {
   },
   sourceHref: (id) => `/stories/${id}`,
   preview: () => previews.push(Date.now()),
-  newTab: (sceneId) => [
-    // Placeholder: see the header. The harness's apply records it and changes nothing.
-    { op: "harness-new-tab", id: sceneId } as unknown as AnyStoryOperation,
-  ],
+  newTab: (sceneId) => [{ op: "setSceneEntry", id: sceneId, open: "tab" }],
+  async saved() {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    events.push("saved");
+  },
   showOutline: () => {
     outline += 1;
   },
@@ -162,15 +167,11 @@ function Harness() {
   );
 }
 
-// The shell applies through the dispatcher; the placeholder operation is caught here first.
+// The shell applies through the dispatcher; the new-tab fix's operations are recorded on the way.
 const realApply = studioActions.apply.bind(studioActions);
 studioActions.apply = ((path, text, operations, label, write, done) => {
-  if (
-    operations.some((op) => (op as { op: string }).op === "harness-new-tab")
-  ) {
+  if (operations.some((op) => op.op === "setSceneEntry" && "open" in op))
     applied.push(...operations);
-    return { ok: true, text, changed: false };
-  }
   return realApply(path, text, operations, label, write, done);
 }) as typeof studioActions.apply;
 

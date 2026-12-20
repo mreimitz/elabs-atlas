@@ -41,6 +41,8 @@ export const MEDIA_SCENE_LABELS = {
   demoChecking: "Checking the page…",
   demoAccess:
     "The page opens in a protected frame. Atlas sends it nothing about you and cannot steer it.",
+  demoTabAccess:
+    "The page opens in a new tab of your browser. Atlas sends it nothing about you.",
   demoFrameTitle: (host: string) => `Demo: ${host}`,
   playVideo: "Play video",
   resumeAt: (time: string) => `Resume at ${time}`,

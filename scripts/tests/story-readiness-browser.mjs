@@ -8,8 +8,9 @@
 // - Criterion 2 (UI): one group per route, the default route first, rows in route order, a scene
 //   with two problems listed twice, a problem only under its own route.
 // - Criterion 5 (UI): Source changed is informational, with Open source and Preview my story.
-// - Criterion 6 (UI part): "Switch to a new tab" is a named button that applies through the
-//   studio context and checks again; the second report has no demo row.
+// - Criterion 6 (UI part): "Switch to a new tab" is a named button that applies the real
+//   operation (DG-622: setSceneEntry open tab) through the studio context, waits for the save
+//   and checks again; the second report has no demo row.
 // - States: light and dark, desktop panel in the studio shell and the 360 px phone sheet (whose
 //   route fix opens the outline), keyboard (rows focusable, Enter opens the scene), Restricted
 //   rows without a title, failure with Retry, reduced motion (no running animation, focus on the
@@ -314,8 +315,17 @@ for (const theme of ["light", "dark"]) {
         '[data-slot="readiness-list"][data-state=ready]',
       );
       assert.deepEqual(await page.evaluate(() => window.harness.applied), [
-        { op: "harness-new-tab", id: "sc-demo" },
+        { op: "setSceneEntry", id: "sc-demo", open: "tab" },
       ]);
+      // DG-622: the operation wrote open: tab, and the re-check ran only after the save.
+      assert.match(
+        await page.evaluate(() => window.harness.text()),
+        /id: sc-demo[\s\S]*?\n\s+open: tab\n/,
+      );
+      assert.deepEqual(
+        (await page.evaluate(() => window.harness.events)).slice(-2),
+        ["saved", "check"],
+      );
       assert.equal(
         await page.locator('[data-class="demo-unframeable"]').count(),
         0,
@@ -641,7 +651,8 @@ await check(
     });
     assert.deepEqual(
       tabs.tabs.map((t) => t.tab),
-      ["Stop", "Routes", "Validation", "Readiness"],
+      // DG-413 milestone 7 removed the Routes tab; routes are built on the map.
+      ["Stop", "Validation", "Readiness"],
     );
     assert.equal(tabs.overflow, 0, "the tab list does not scroll sideways");
     for (const tab of tabs.tabs) {

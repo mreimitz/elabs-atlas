@@ -24,8 +24,9 @@
  * - `unavailable`: `withdrawn` (the source is in the Trash) or `missing` (the reference names
  *   nothing readable of the right shape);
  * - `restricted`: `restricted` (the reader cannot read a transitive asset or linked source);
- * - `demo-unframeable`: `refused` (link-info `frameable === false`) or `address` (link-info
- *   refuses the address: not https, a private or loopback host, a port it does not allow);
+ * - `demo-unframeable`: `refused` (link-info `frameable === false`; not for a demo set to open
+ *   in a new tab, `open: tab`, DG-622) or `address` (link-info refuses the address: not https, a
+ *   private or loopback host, a port it does not allow);
  * - `media-missing`: `source` (the video names no https address) or `poster` (no https poster;
  *   the presenter shows the poster when the video cannot play, study 7);
  * - `unreachable`: `unknown` or `empty-section` (src/spec/story-reachability.mjs, shared with
@@ -202,7 +203,10 @@ function problemsOf(key, input) {
   const own = entries.get(key);
   if (own?.type === "demo") {
     const state = framing.get(String(own.entry.ref ?? ""));
-    if (state === "refused" || state === "address")
+    // DG-622: a demo set to open in a new tab is never framed, so a refusal is no problem; an
+    // address the player will not open stays a problem either way.
+    const tabbed = own.entry.open === "tab";
+    if ((state === "refused" && !tabbed) || state === "address")
       out.push({
         class: "demo-unframeable",
         cause: state,

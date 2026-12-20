@@ -1,0 +1,11 @@
+[
+  {
+    "code": "L-415",
+    "severity": "warn",
+    "stage": "story",
+    "message": "Scene sc-demo: open window is not frame or tab.",
+    "line": 13,
+    "sceneId": "sc-demo",
+    "repair": "Write open: frame (show the demo inside the story) or open: tab (open it in a new tab), or remove open."
+  }
+]

@@ -86,6 +86,8 @@ export interface SetSceneEntryArgs extends SetSceneTextArgs {
   heading?: string | null;
   /** A demo scene's address: a web address or an Atlas reference. */
   ref?: string;
+  /** DG-622: how a demo scene opens: `frame` (inside the story, the default) or `tab`. */
+  open?: "frame" | "tab";
 }
 
 export interface InsertSectionArgs extends EnvelopeOptions {
@@ -145,6 +147,7 @@ const ENTRY_KEYS = [
   "start",
   "end",
   "caption",
+  "open",
 ];
 const AFTER: Record<"explanation" | "notes" | "fallback", readonly string[]> = {
   explanation: ENTRY_KEYS,
@@ -751,8 +754,10 @@ const SECTION_MARK = "#section:";
 
 /**
  * Sets where a native scene opens, never what the asset holds: a diagram's lens, an image's alt
- * text, a document excerpt's heading, a demo's address. Each type takes its own key; a video's
- * keys wait for RS-26 study 7, and an illustration opens at its first beat.
+ * text, a document excerpt's heading, a demo's address or, DG-622, whether the demo opens in a
+ * frame or a new tab (`open`; `frame` removes the key, its default). Each type takes its own
+ * key, one per call; a video's keys wait for RS-26 study 7, and an illustration opens at its
+ * first beat.
  */
 export function setSceneEntry(
   text: string,
@@ -767,27 +772,30 @@ export function setSceneEntry(
       "provisional-type",
       "Video scenes are not available yet: how a video is stored is still being decided.",
     );
-  const given = (["lens", "alt", "heading", "ref"] as const).filter(
+  const given = (["lens", "alt", "heading", "ref", "open"] as const).filter(
     (key) => args[key] !== undefined,
   );
-  const allowed: Record<string, string> = {
-    diagram: "lens",
-    image: "alt",
-    "document-excerpt": "heading",
-    demo: "ref",
+  const allowed: Record<string, readonly string[]> = {
+    diagram: ["lens"],
+    image: ["alt"],
+    "document-excerpt": ["heading"],
+    demo: ["ref", "open"],
   };
-  const own = allowed[scene.type];
-  if (!own)
+  const keys = allowed[scene.type];
+  if (!keys)
     return refuse(
       "invalid-value",
       scene.type === "slide"
         ? "A slide opens as the slide editor shows it; edit it there."
         : "This scene has no entry state to set besides its beats.",
     );
-  if (given.length !== 1 || given[0] !== own)
+  const own = given.length === 1 && keys.includes(given[0]!) ? given[0]! : null;
+  if (!own)
     return refuse(
       "invalid-value",
-      `A ${scene.type} scene's entry state is its ${own}.`,
+      keys.length === 1
+        ? `A ${scene.type} scene's entry state is its ${keys[0]}.`
+        : `A ${scene.type} scene's entry state is its ${keys.join(" or its ")}, one per change.`,
     );
   const element = elementOf(ctx, "scenes", scene.id!);
   if (!element)
@@ -847,6 +855,21 @@ export function setSceneEntry(
     const next =
       heading === null ? document : `${document}${SECTION_MARK}${heading}`;
     return next === ref ? unchanged(text) : write("ref", refValue(next), ref);
+  }
+  if (own === "open") {
+    if (args.open !== "frame" && args.open !== "tab")
+      return refuse(
+        "invalid-value",
+        "A demo opens in a frame or a tab: open is frame or tab.",
+      );
+    if (args.open === "frame") {
+      // Frame is the default: the key goes rather than being written out.
+      if (currentOf("open") === undefined) return unchanged(text);
+      const edit = removeKey(ctx, map, "open");
+      if (edit && "ok" in edit) return edit;
+      return applyEdits(ctx.text, edit ? [edit] : []);
+    }
+    return write("open", "tab", currentOf("open"));
   }
   // A demo's address.
   const ref = args.ref;

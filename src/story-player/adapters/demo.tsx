@@ -29,6 +29,11 @@
  *   the page keeps running or is captured. The scene id never changes while the demo runs.
  * - An address that is not `https:` (an Atlas reference or a plain http page) is never framed:
  *   it shows the static fallback when started (the hosted policy frames `https:` pages only).
+ * - A demo set to open in a new tab (`open: tab`, DG-622, the readiness fix for a site that
+ *   refuses framing) is never framed: its card says the page opens in a new tab and carries the
+ *   one "Open in a new tab" as its main action, in place of Start demo; the bar keeps Leave demo
+ *   only. Nothing is asked of the link check and the Present audience has nothing to follow.
+ *   An address that is not a checked https page still opens nothing (its readiness row stays).
  * - A still preview (`still`, DG-449: the presenter's Next press) draws the poster card alone:
  *   the poster picture when it is in Atlas, the title and the site it opens. No bar, no Start,
  *   nothing to press, and no frame is ever made.
@@ -139,6 +144,9 @@ function createLiveDemoAdapter(
   const timeoutMs = options.frameTimeoutMs ?? FRAME_TIMEOUT_MS;
   const ask = options.linkInfo ?? linkInfo;
   const description = describeScene(scene, `${opens}. ${scene.fallback ?? ""}`);
+  // DG-622: a demo set to open in a new tab is never framed and never checked. Only a checked
+  // address opens; one that is not keeps Start, which shows the authored fallback.
+  const tabbed = options.entry.open === "tab" && url !== null;
   let mount: SceneMount | null = null;
   let view: DemoView = "poster";
   /** Bumped on every Start and every leave: a late answer or timer of an old run is ignored. */
@@ -170,6 +178,7 @@ function createLiveDemoAdapter(
   };
 
   const start = async () => {
+    if (tabbed) return;
     const mine = ++run;
     if (!url) {
       set("fallback");
@@ -208,26 +217,31 @@ function createLiveDemoAdapter(
    * the link check itself and shows the page, or the authored fallback when the site refuses.
    * A still card (a preview) has nothing to start and is not followed.
    */
-  const live: SceneLive | undefined = options.still
-    ? undefined
-    : {
-        read: () =>
-          mount
-            ? { frame: null, card: null, started: view !== "poster" }
-            : null,
-        apply(next) {
-          if (next.started === true && view === "poster") void start();
-          else if (next.started === false) leave();
-        },
-        subscribe(listener) {
-          watchers.add(listener);
-          return () => void watchers.delete(listener);
-        },
-      };
+  const live: SceneLive | undefined =
+    options.still || tabbed
+      ? undefined
+      : {
+          read: () =>
+            mount
+              ? { frame: null, card: null, started: view !== "poster" }
+              : null,
+          apply(next) {
+            if (next.started === true && view === "poster") void start();
+            else if (next.started === false) leave();
+          },
+          subscribe(listener) {
+            watchers.add(listener);
+            return () => void watchers.delete(listener);
+          },
+        };
 
-  const openLink = () =>
+  const openLink = (main = false) =>
     href ? (
-      <Button asChild variant="secondary" size="sm">
+      <Button
+        asChild
+        variant={main ? undefined : "secondary"}
+        size={main ? undefined : "sm"}
+      >
         <a
           data-slot="demo-open-tab"
           href={href}
@@ -302,8 +316,9 @@ function createLiveDemoAdapter(
           >
             {opens}
           </Text>
-          {/* The fallback panel carries the one "Open in a new tab" while it shows. */}
-          {view === "fallback" ? null : openLink()}
+          {/* The fallback panel carries the one "Open in a new tab" while it shows; a tab demo's
+              card carries it as its main action. */}
+          {view === "fallback" || tabbed ? null : openLink()}
           <Button
             data-slot="demo-leave"
             variant="secondary"
@@ -354,17 +369,23 @@ function createLiveDemoAdapter(
                 {url ? host : MEDIA_SCENE_LABELS.demoRefused}
               </Text>
               <Text as="p" tone="muted" className="max-w-lg">
-                {MEDIA_SCENE_LABELS.demoAccess}
+                {tabbed
+                  ? MEDIA_SCENE_LABELS.demoTabAccess
+                  : MEDIA_SCENE_LABELS.demoAccess}
               </Text>
-              <Button
-                data-slot="demo-start"
-                disabled={view === "checking"}
-                onClick={() => void start()}
-              >
-                {view === "checking"
-                  ? MEDIA_SCENE_LABELS.demoChecking
-                  : MEDIA_SCENE_LABELS.startDemo}
-              </Button>
+              {tabbed ? (
+                openLink(true)
+              ) : (
+                <Button
+                  data-slot="demo-start"
+                  disabled={view === "checking"}
+                  onClick={() => void start()}
+                >
+                  {view === "checking"
+                    ? MEDIA_SCENE_LABELS.demoChecking
+                    : MEDIA_SCENE_LABELS.startDemo}
+                </Button>
+              )}
             </div>
           )}
         </div>

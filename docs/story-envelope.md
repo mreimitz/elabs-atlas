@@ -177,8 +177,19 @@ The entry state of each type, the keys it takes besides those:
 | `whiteboard`       | `ref` (a saved whiteboard, `ws/<id>`)                                                 | `ref`                           |
 | `document-excerpt` | `ref` (a document or `ws/<id>#section:<heading id>`)                                  | `ref`                           |
 | `image`            | `ref`, `alt`                                                                          | `ref`                           |
-| `demo`             | `ref` (an Atlas reference or a web address)                                           | `ref`, and a `fallback` (L-409) |
+| `demo`             | `ref` (an Atlas reference or a web address), `open` (`frame` or `tab`, DG-622)        | `ref`, and a `fallback` (L-409) |
 | `video`            | `src`, `poster`, `start`, `end` (seconds, 0 or more), `caption` (a caption reference) | `src`                           |
+
+A demo's **open** mode (DG-622) says how the player shows the page. `frame`, the default when
+`open` is left out, shows it inside the story in a guarded frame after Start demo. `tab` never
+frames it: the scene's card says the page opens in a new tab, and its main action, Open in a new
+tab, opens the checked `https:` address there. Start demo and the site check are skipped, and the
+Present audience has nothing to follow. It is the fix for a site that refuses to be framed: the
+readiness report's Demo cannot be framed row with cause `refused` is not raised for a tab demo,
+and the studio's Switch to a new tab sets `open: tab` (story operation `setSceneEntry` with
+`open`; `open: frame` removes the key). An address the player will not open (not `https:`, a
+private host) stays a problem either way. Any other value is the warning L-415 and is left out,
+so the demo opens in a frame.
 
 The `video` type is **provisional**: its keys are reserved and its source rule waits for RS-26
 study 7; the compiled scene carries `provisional: true`. There is no `page` type (owner decision
@@ -417,6 +428,7 @@ section, connection or route), and `repair` is kept. A save or create stores a `
 | L-412 | warn     | A `layout` position names an id that is not a scene, section or instance of the story.                                                                                                                           |
 | L-413 | warn     | A slide has `hidden=true` in a story whose envelope has routes; it is off every route.                                                                                                                           |
 | L-414 | warn     | A `duration` (a scene's, a slide header's or `defaults.duration`) is not a whole number of seconds from 1 to 300; it is left out.                                                                                |
+| L-415 | warn     | A demo's `open` is not `frame` or `tab`; it is left out, so the demo opens in a frame.                                                                                                                           |
 
 A malformed envelope (not a map, an unknown key, a missing or ill-typed value, an alias) is an
 `L-001` error in the `structure` stage and, when the envelope as a whole cannot be read, the

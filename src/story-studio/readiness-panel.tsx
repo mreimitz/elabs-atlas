@@ -8,9 +8,11 @@
  * context (`context.open`: a slide in the slide editor, a native scene in the Scene tab). The
  * fixes the panel can apply:
  *
- * - Demo cannot be framed: "Switch to a new tab" runs the switch as a story operation through
- *   `context.apply` (one undoable step) and checks again. The envelope has no open mode for a
- *   demo yet, so the operations come from `newTab`; without it the row names the fix only.
+ * - Demo cannot be framed (the site refuses framing): "Switch to a new tab" runs the switch as a
+ *   story operation through `context.apply` (one undoable step), waits for the change to be
+ *   saved (`saved`, since the report reads the saved head) and checks again. The operations come
+ *   from `newTab` (the hosted studio sets `open: tab`, DG-622); without it the row names the fix
+ *   only.
  * - Source changed (informational): "Open source" opens the linked source in a new tab, and
  *   "Preview my story" previews; nothing blocks presenting.
  * - Unreachable stop: "Fix the route" selects the stop on the map with its Scene tab on a desktop
@@ -61,10 +63,15 @@ export interface ReadinessPanelOptions {
   /** Preview my story. */
   preview(): void;
   /**
-   * The operations that switch a demo scene to open in a new tab. The story envelope has no
-   * open mode for a demo yet; until it does, no surface passes this and the row names the fix.
+   * The operations that switch a demo scene to open in a new tab (DG-622: `setSceneEntry` with
+   * `open: "tab"`). Without it the row names the fix only.
    */
   newTab?(sceneId: string, context: StudioContext): AnyStoryOperation[] | null;
+  /**
+   * Resolves once the story's edits are saved (the report reads the saved head), so a fix's
+   * check sees the fix. Without it the check runs at once.
+   */
+  saved?(): Promise<unknown>;
   /** A phone: fixes that need the map open the outline instead. */
   phone?: boolean;
   showOutline?(): void;
@@ -145,14 +152,23 @@ function StudioReadiness({
   ): ReadinessAction[] => {
     const out: ReadinessAction[] = [];
     const scene = problem.sceneId;
-    if (problem.class === "demo-unframeable" && scene && context.editable) {
+    // Only a refusal: an address the player will not open stays a problem in a new tab too.
+    if (
+      problem.class === "demo-unframeable" &&
+      problem.cause === "refused" &&
+      scene &&
+      context.editable
+    ) {
       const operations = options.newTab?.(scene, context) ?? null;
       if (operations)
         out.push({
           id: "new-tab",
           label: READINESS_LABELS.newTab,
           onSelect: () => {
-            if (context.apply(operations, READINESS_LABELS.newTab)) check();
+            if (!context.apply(operations, READINESS_LABELS.newTab)) return;
+            const saved = options.saved?.() ?? Promise.resolve();
+            // A failed save is said by the document bar; the check then shows what is saved.
+            void saved.catch(() => undefined).then(check);
           },
         });
     }

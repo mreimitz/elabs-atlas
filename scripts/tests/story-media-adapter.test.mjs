@@ -925,6 +925,51 @@ test("a demo fallback offers Open in a new tab once", async () => {
   adapter.dispose();
 });
 
+test("DG-622: a demo set to open in a new tab offers only Open in a new tab: no Start, no check, no frame, nothing for Present to follow", async () => {
+  const asked = [];
+  const adapter = createDemoAdapter(sceneOf("demo-refused"), {
+    entry: { ...entries["demo-refused"], open: "tab" },
+    signals: { continue() {} },
+    linkInfo: async (url) => {
+      asked.push(url);
+      return { status: "ready", info: { frameable: false } };
+    },
+  });
+  const el = stage();
+  await adapter.load();
+  await act(async () => adapter.render(el));
+  assert.equal(adapter.view(), "poster");
+  assert.equal(el.querySelector('[data-slot="demo-start"]'), null);
+  const open = el.querySelectorAll('[data-slot="demo-open-tab"]');
+  assert.equal(open.length, 1, "one Open in a new tab, the card's main action");
+  assert.equal(open[0].getAttribute("href"), entries["demo-refused"].ref);
+  assert.equal(open[0].getAttribute("target"), "_blank");
+  assert.equal(open[0].getAttribute("rel"), "noopener noreferrer");
+  assert.ok(
+    !open[0].closest('[data-slot="demo-bar"]'),
+    "the link sits on the card, not in the bar",
+  );
+  assert.match(el.textContent, new RegExp(L.demoTabAccess));
+  assert.equal(adapter.live, undefined);
+  await settle();
+  assert.deepEqual(asked, []);
+  assert.equal(el.querySelector("iframe"), null);
+  adapter.dispose();
+
+  // A tab demo whose address is not checked https opens nothing: Start shows the fallback.
+  const bad = createDemoAdapter(sceneOf("demo"), {
+    entry: { ref: "http://plain.example.test/app", open: "tab" },
+    signals: { continue() {} },
+  });
+  const badEl = stage();
+  await act(async () => bad.render(badEl));
+  assert.equal(badEl.querySelector('[data-slot="demo-open-tab"]'), null);
+  await click(badEl.querySelector('[data-slot="demo-start"]'));
+  await settle();
+  assert.equal(bad.view(), "fallback");
+  bad.dispose();
+});
+
 test("an excerpt without a fixed revision is the placeholder; one whose ref names another document fails to load", async () => {
   const { documentId, revisionId, ...unfixed } = sceneOf("excerpt");
   assert.ok(documentId && revisionId);

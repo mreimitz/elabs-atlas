@@ -110,6 +110,13 @@ export const STORY_CODES = Object.freeze({
     repair:
       "Write the seconds as a whole number from 1 to 300, or remove the duration to use the story's default.",
   }),
+  // DG-622: the scene falls back to opening the demo in a frame.
+  "L-415": Object.freeze({
+    severity: "warn",
+    summary: "A demo's open that is not frame or tab.",
+    repair:
+      "Write open: frame (show the demo inside the story) or open: tab (open it in a new tab), or remove open.",
+  }),
 });
 
 const AT_KEYS = ["sceneId", "connectionId", "routeId", "sectionId"];

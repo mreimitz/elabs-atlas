@@ -52,7 +52,6 @@
 * [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [The audience window draws a board scene without the board's zoom controls](DG-620-the-audience-window-draws/) - Browse the audience window draws a board scene without the board's zoom controls.
-* [Demo scenes can open in a new tab](DG-622-demo-scenes-open-in-new-tab/) - Browse demo scenes can open in a new tab.
 * [Measure layout and document usage on design system pages](DG-623-design-system-layout-document-usage/) - Browse measure layout and document usage on design system pages.
 * [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

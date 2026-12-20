@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-20T05:20:53Z"
+timestamp: "2026-12-20T07:07:55Z"
 status: "current"
 ---
 
@@ -1418,6 +1418,24 @@ Completed 2026-12-20. Roadmap item: [DG-618](/Roadmap/completed/DG-618-base-them
 **Where the code lives:**
 
 - `pack/neutral/theme/extension-defaults.json`
+
+### DG-622 — Demo scenes can open in a new tab
+
+Completed 2026-12-20. Roadmap item: [DG-622](/Roadmap/completed/DG-622-demo-scenes-open-in-new-tab/item.md).
+
+**Shipped:** A demo scene takes open: frame | tab (default frame; any other value is the warning L-415 and falls back to the frame). A tab demo shows its card with Open in a new tab (no Start demo, no frame, nothing for Present to follow); readiness drops the refused-framing problem for it and keeps the address problem; the studio's Switch to a new tab sets it as one undoable story operation, waits for the save, then checks again; MCP story authoring sets it through setSceneEntry (tool contract 5.27.0, API contract unchanged). Landed 98f8ce1f9: units, DB suites managed-story-readiness, managed-story-create and managed-mcp, the studio harness, walk step storyReadinessWalk 34/34 and five fail-without-fix proofs.
+
+**Planned vs delivered:** No new control in the studio's Scene tab (lead decision 2026-12-19, controls rule): the readiness fix, YAML and MCP set open. No JSON schema describes story scenes, so docs/story-envelope.md carries the setting and L-415, and the API contract's lint enum lists L-415 without a version bump, as L-414 did.
+
+**Known gaps:** The walk injects the refused row into one readiness report, because the hosted server cannot reach a site that refuses framing; its check that the switch is offered no more passes without the server change. The server half (a tab demo drops the refused problem and keeps the address problem) is proven by the story-readiness unit test only.
+
+**Where the code lives:**
+
+- `server/managed/story-envelope.mjs`
+- `server/managed/story-readiness.mjs`
+- `src/spec/story-ops/scene-ops.ts`
+- `src/story-player/adapters/demo.tsx`
+- `src/story-studio/readiness-panel.tsx`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

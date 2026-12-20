@@ -1,9 +1,13 @@
 # Demo scenes can open in a new tab Update Log
 
+## 2026-12-20
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-12-19
 
 * **Initialization**: Created roadmap item [item.md](item.md).
-* **From DG-295 (lead, 2026-12-19)**: [DG-295](../DG-295-story-readiness-and-recovery/log.md) S3 found that the hosted studio lists demo framing rows but cannot apply "Switch to a new tab": the story envelope has no open-mode setting for a demo scene, only the studio harness wires `newTab` (gap against DG-295 criterion 6). Allocated by the lead on main 302304fc62; P2; MCP in this item, because authors and MCP clients write the same story file.
+* **From DG-295 (lead, 2026-12-19)**: [DG-295](../../DG-295-story-readiness-and-recovery/log.md) S3 found that the hosted studio lists demo framing rows but cannot apply "Switch to a new tab": the story envelope has no open-mode setting for a demo scene, only the studio harness wires `newTab` (gap against DG-295 criterion 6). Allocated by the lead on main 302304fc62; P2; MCP in this item, because authors and MCP clients write the same story file.
 * **Lead decision 2026-12-19, Q1 the setting**: the demo scene's entry key is `open: frame | tab`, default `frame`. Any other value is the new lint L-415 (warn) and is dropped from what the story compiles to, so the scene falls back to the frame.
 * **Lead decision 2026-12-19, Q2 what tab clears**: a demo set to `tab` clears only the readiness rows for a site that refuses framing. The rows for an address the player will not open (not https, local or private) stay, because the player opens only checked https addresses, in a frame or a tab. Readiness offers "Switch to a new tab" only on a refusal row.
 * **Lead decision 2026-12-19, Q3 no scene-panel control**: no new control in the studio's Scene tab, because a new control needs a place in the design target (controls rule). The readiness fix applies the story operation `setSceneEntry` `{ id, open: "tab" }`; YAML and MCP set it too. The walk check goes in `storyReadinessWalk`.

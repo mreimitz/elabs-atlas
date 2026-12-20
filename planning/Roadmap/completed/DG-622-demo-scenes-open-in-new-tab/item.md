@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "Demo scenes can open in a new tab"
 description: "A story author can set a demo scene to open in a new tab, in the story file and in the studio, so the readiness report's Switch to a new tab fix works in hosted Atlas."
 tags: ["roadmap", "DG-622"]
-timestamp: "2026-12-19T23:30:00Z"
-status: "active"
-priority: "P2"
+timestamp: "2026-12-20T07:07:55Z"
+status: "done"
 mcp: "in-item"
+priority: "P2"
 ---
 
 # Demo scenes can open in a new tab

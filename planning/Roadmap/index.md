@@ -48,7 +48,6 @@
 * [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
-* [The audience window draws a board scene without the board's zoom controls](DG-620-the-audience-window-draws/) - Browse the audience window draws a board scene without the board's zoom controls.
 * [Measure layout and document usage on design system pages](DG-623-design-system-layout-document-usage/) - Browse measure layout and document usage on design system pages.
 * [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.
 * [Design overview: ready under 1 s from fewer reads in fewer stages](DG-625-design-overview-ready-under/) - Browse design overview: ready under 1 s from fewer reads in fewer stages.

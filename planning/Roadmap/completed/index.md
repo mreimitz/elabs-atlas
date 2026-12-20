@@ -526,6 +526,7 @@
 * [Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome](DG-616-phone-hit-areas-of/) - Browse phone hit areas of at least 44 px in the shared top bar, story reader and document chrome.
 * [SCIM in use from the first successful SCIM write, not the first token](DG-617-scim-in-use-from/) - Browse scim in use from the first successful scim write, not the first token.
 * [Base theme roles pass Health](DG-618-base-theme-roles-pass-health/) - Browse base theme roles pass health.
+* [The audience window draws a board scene without the board's zoom controls](DG-620-the-audience-window-draws/) - Browse the audience window draws a board scene without the board's zoom controls.
 * [SCIM failed-authentication limiter](DG-621-scim-failed-authentication-limiter/) - Browse scim failed-authentication limiter.
 * [Demo scenes can open in a new tab](DG-622-demo-scenes-open-in-new-tab/) - Browse demo scenes can open in a new tab.
 * [Insert previews name a linked scene or route of another story](DG-626-insert-previews-name-a/) - Browse insert previews name a linked scene or route of another story.

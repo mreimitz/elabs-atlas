@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T08:38:42Z"
+timestamp: "2026-12-20T08:55:45Z"
 status: "active"
 ---
 
@@ -83,7 +83,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
 * [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
-* [DG-620-the-audience-window-draws](DG-620-the-audience-window-draws/item.md) — The audience window draws a board scene without the board's zoom controls · `planned`
 * [DG-623-design-system-layout-document-usage](DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `planned`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
@@ -615,6 +614,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-616-phone-hit-areas-of](completed/DG-616-phone-hit-areas-of/item.md) — Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome · `done`
 * [DG-617-scim-in-use-from](completed/DG-617-scim-in-use-from/item.md) — SCIM in use from the first successful SCIM write, not the first token · `done`
 * [DG-618-base-theme-roles-pass-health](completed/DG-618-base-theme-roles-pass-health/item.md) — Base theme roles pass Health · `done`
+* [DG-620-the-audience-window-draws](completed/DG-620-the-audience-window-draws/item.md) — The audience window draws a board scene without the board's zoom controls · `done`
 * [DG-621-scim-failed-authentication-limiter](completed/DG-621-scim-failed-authentication-limiter/item.md) — SCIM failed-authentication limiter · `done`
 * [DG-622-demo-scenes-open-in-new-tab](completed/DG-622-demo-scenes-open-in-new-tab/item.md) — Demo scenes can open in a new tab · `done`
 * [DG-626-insert-previews-name-a](completed/DG-626-insert-previews-name-a/item.md) — Insert previews name a linked scene or route of another story · `done`

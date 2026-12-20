@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "The audience window draws a board scene without the board's zoom controls"
 description: "When a story with a board scene is presented, the audience window draws the board as a projection: the board's zoom controls (fit, zoom out, zoom in, zoom level) are not shown there, while the presenter window and the story reader keep them."
 tags: ["roadmap", "DG-620"]
-timestamp: "2026-12-19T20:28:19Z"
-status: "planned"
-priority: "P2"
+timestamp: "2026-12-20T08:50:55Z"
+status: "done"
 mcp: "n/a: presentation chrome of an existing scene, no hosted capability"
+priority: "P2"
 ---
 
 # The audience window draws a board scene without the board's zoom controls
@@ -21,7 +21,7 @@ DG-544's Present check (G12) found the audience window showing the board's zoom 
 
 ## Milestones
 
-- [ ] In the audience window a board scene shows no zoom controls at any of its steps, checked by the G12 helper of presentWalk (scripts/tests/helpers/whiteboard-present-walk.mjs), while the presenter's board still shows them
+- [x] In the audience window a board scene shows no zoom controls at any of its steps, checked by the G12 helper of presentWalk (scripts/tests/helpers/whiteboard-present-walk.mjs), while the presenter's board still shows them
 
 ## Linked research
 

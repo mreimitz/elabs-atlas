@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-19T16:36:09Z"
+timestamp: "2026-12-20T08:50:55Z"
 status: "current"
 ---
 
@@ -249,3 +249,19 @@ Completed 2026-12-19. Roadmap item: [DG-567](/Roadmap/completed/DG-567-whiteboar
 - `src/managed/whiteboard-combine/`
 - `server/managed/whiteboard-combine-services.mjs`
 - `server/managed/review-services.mjs`
+
+### DG-620 — The audience window draws a board scene without the board's zoom controls
+
+Completed 2026-12-20. Roadmap item: [DG-620](/Roadmap/completed/DG-620-the-audience-window-draws/item.md).
+
+**Shipped:** When a story with a board scene is presented, the audience window draws the board as a projection without its zoom controls at every step, while the presenter window, the story reader and the editor keep them (c9b8cc546). Proof: presentWalk G12 at c9b8cc546, 103 checks, 0 failed; story-whiteboard-adapter 8/8, the new case failing without the change (7/8); typecheck, audit-ui and story-route-modes 31/31 green.
+
+**Planned vs delivered:** The controls are left out of the audience window's board (not mounted), not hidden with CSS, so nothing there can be focused or pressed.
+
+**Known gaps:** The board canvas's own keyboard zoom keys stay bound in the audience window; nobody types there, so they are left as they are.; Checked in Chromium only; WebKit, Firefox and a second physical screen were not run.
+
+**Where the code lives:**
+
+- `src/whiteboard/whiteboard-view.tsx`
+- `src/story-player/adapters/`
+- `src/story-player/page/`

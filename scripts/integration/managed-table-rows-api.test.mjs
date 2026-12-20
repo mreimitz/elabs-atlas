@@ -12,6 +12,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
+import { defineTable } from "../../server/managed/table-define.mjs";
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { createServiceContext } from "../../server/managed/service-context.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
@@ -2267,6 +2268,189 @@ views:
         rows: [],
         truncated: true,
       });
+    },
+  );
+
+  // DG-585 (lead call 2026-12-20): a choice rename in a definition save
+  // (`renameOptions`) rewrites the rows holding the old word in the save's
+  // own transaction (content-services.mjs execute, then
+  // table-row-services.mjs renameChoiceCells).
+  // Revert note: drop the renameTableOptions call from content-services
+  // execute and the first rename leaves A and C on "In progress" (the rows
+  // and view assertions fail); drop the throw in the decide seam's branch
+  // and the all-or-nothing case saves the definition alone.
+  await t.test(
+    "a choice rename carries the rows in the definition's save, all or nothing; a reader is refused",
+    async () => {
+      const stagesText = `table: 1
+title: Stages
+one: task
+columns:
+  - { key: no, label: No, type: text }
+  - { key: stage, label: Stage, type: choice, options: [Open, In progress, Done] }
+rows: {"change":"contributors"}
+views:
+  - { id: all, name: All, kind: grid }
+  - { id: doing, name: Doing, kind: grid, filters: [{ key: stage, op: is, value: In progress }] }
+`;
+      const id = await table("Stages", null, stagesText);
+      await assetReader(id, reader);
+      created(
+        await add(owner, id, [
+          { no: "A", stage: "In progress" },
+          { no: "B", stage: "Open" },
+          { no: "C", stage: "In progress" },
+        ]),
+      );
+      const head = async () => {
+        const res = await w.get(owner, `/api/v1/documents/${id}`);
+        assert.equal(res.status, 200, res.body);
+        return { revision: res.json.headRevisionId, etag: res.headers.etag };
+      };
+      const stages = async (query = "") =>
+        Object.fromEntries(
+          (await list(owner, id, query)).json.rows.map((row) => [
+            row.cells.no,
+            row.cells.stage,
+          ]),
+        );
+      const rename = async (who, yaml, from, to) => {
+        const at = await head();
+        return send(
+          who,
+          "POST",
+          `/api/v1/documents/${id}/revisions`,
+          {
+            expectedRevisionId: at.revision,
+            yaml,
+            schemaVersion: "1",
+            summary: "Rename",
+            renameOptions: [{ key: "stage", from, to }],
+          },
+          { "If-Match": at.etag },
+        );
+      };
+      const renamed = defineTable(stagesText, [
+        { op: "renameOption", key: "stage", from: "In progress", to: "Doing" },
+      ]).yaml;
+      const before = await head();
+
+      // A reader may not change the definition, so no row changes either.
+      const byReader = await rename(reader, renamed, "In progress", "Doing");
+      assert.ok([403, 404].includes(byReader.status), byReader.body);
+      assert.equal((await head()).revision, before.revision);
+
+      // A rename the head does not allow is refused before anything is written.
+      refused(
+        await rename(owner, renamed, "Started", "Doing"),
+        400,
+        "invalid-request",
+      );
+
+      // The row write refused inside the save: the definition is not saved either.
+      decideHook = (...args) => {
+        if (args[3] === "table.rows.write") throw new StoreError("forbidden");
+      };
+      try {
+        const failed = await rename(owner, renamed, "In progress", "Doing");
+        assert.equal(failed.status, 403, failed.body);
+      } finally {
+        decideHook = null;
+      }
+      assert.equal((await head()).revision, before.revision);
+      assert.deepEqual(await stages(), {
+        A: "In progress",
+        B: "Open",
+        C: "In progress",
+      });
+
+      // The rename: the definition and the rows together; the view follows.
+      const saved = await rename(owner, renamed, "In progress", "Doing");
+      assert.ok(saved.status < 300, saved.body);
+      assert.notEqual((await head()).revision, before.revision);
+      assert.deepEqual(await stages(), { A: "Doing", B: "Open", C: "Doing" });
+      assert.deepEqual(
+        Object.keys(await stages("?view=doing")).sort(),
+        ["A", "C"],
+      );
+      const rows = (await list(owner, id)).json.rows;
+      for (const row of rows)
+        assert.equal(row.version, row.cells.no === "B" ? 1 : 2, row.cells.no);
+
+      // The card's Undo: the inverse rename on the new head brings the word back.
+      const back = defineTable(renamed, [
+        { op: "renameOption", key: "stage", from: "Doing", to: "In progress" },
+      ]).yaml;
+      const undone = await rename(owner, back, "Doing", "In progress");
+      assert.ok(undone.status < 300, undone.body);
+      assert.deepEqual(await stages(), {
+        A: "In progress",
+        B: "Open",
+        C: "In progress",
+      });
+
+      // Two renames chained on one column in one save (MCP may send them): the rows get the
+      // final word, never the passing one, which the saved text no longer lists.
+      // Revert note: write `to` instead of the final word in renameChoiceCells and A and C are
+      // left on "Doing", marked as no option of the column.
+      const chained = defineTable(back, [
+        { op: "renameOption", key: "stage", from: "In progress", to: "Doing" },
+        { op: "renameOption", key: "stage", from: "Doing", to: "Busy" },
+      ]).yaml;
+      const at = await head();
+      const chain = await send(
+        owner,
+        "POST",
+        `/api/v1/documents/${id}/revisions`,
+        {
+          expectedRevisionId: at.revision,
+          yaml: chained,
+          schemaVersion: "1",
+          summary: "Rename twice",
+          renameOptions: [
+            { key: "stage", from: "In progress", to: "Doing" },
+            { key: "stage", from: "Doing", to: "Busy" },
+          ],
+        },
+        { "If-Match": at.etag },
+      );
+      assert.ok(chain.status < 300, chain.body);
+      assert.deepEqual(await stages(), { A: "Busy", B: "Open", C: "Busy" });
+      const after = (await list(owner, id)).json;
+      assert.equal(after.marked ?? 0, 0, JSON.stringify(after.marked));
+
+      // Two options swapped in one save through a passing word (MCP may send it): each row
+      // moves from the word it held before the save, so the two options never merge.
+      // Revert note: read each rename's rows after the earlier renames are written (one SELECT
+      // per rename on `from`) and "Busy" to "Open" also picks up B, already moved from "Open",
+      // so every row ends on "Open": A, B and C all "Open".
+      const swapped = defineTable(chained, [
+        { op: "renameOption", key: "stage", from: "Open", to: "Swap" },
+        { op: "renameOption", key: "stage", from: "Busy", to: "Open" },
+        { op: "renameOption", key: "stage", from: "Swap", to: "Busy" },
+      ]).yaml;
+      const swapAt = await head();
+      const swap = await send(
+        owner,
+        "POST",
+        `/api/v1/documents/${id}/revisions`,
+        {
+          expectedRevisionId: swapAt.revision,
+          yaml: swapped,
+          schemaVersion: "1",
+          summary: "Swap",
+          renameOptions: [
+            { key: "stage", from: "Open", to: "Swap" },
+            { key: "stage", from: "Busy", to: "Open" },
+            { key: "stage", from: "Swap", to: "Busy" },
+          ],
+        },
+        { "If-Match": swapAt.etag },
+      );
+      assert.ok(swap.status < 300, swap.body);
+      assert.deepEqual(await stages(), { A: "Open", B: "Busy", C: "Open" });
+      const settled = (await list(owner, id)).json;
+      assert.equal(settled.marked ?? 0, 0, JSON.stringify(settled.marked));
     },
   );
 });

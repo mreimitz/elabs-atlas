@@ -422,3 +422,130 @@ test("deleting a column only a view filters by asks with Delete anyway, and save
     page.unmount();
   }
 });
+
+// DG-585: a choice renamed in the card. A React input changes through its value setter and an
+// input event, as a person typing does.
+const typeInto = (input, value) =>
+  React.act(() => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+
+test("a choice renamed in place is a renameOption; anything else stays the whole list", () => {
+  const stage = COLUMNS[2];
+  assert.deepEqual(
+    define.setOperations(stage, {
+      label: "Stage",
+      type: "choice",
+      options: ["Open", "Finished"],
+    }),
+    [{ op: "renameOption", key: "stage", from: "Done", to: "Finished" }],
+  );
+  // A swap is a reorder, an added choice a new list: no rename.
+  assert.deepEqual(
+    define.setOperations(stage, {
+      label: "Stage",
+      type: "choice",
+      options: ["Done", "Open"],
+    }),
+    [{ op: "setColumn", key: "stage", set: { options: ["Done", "Open"] } }],
+  );
+  assert.deepEqual(
+    define.renameOperations(stage, {
+      label: "Stage",
+      type: "choice",
+      options: ["Open", "Done", "Later"],
+    }),
+    [],
+  );
+  // A renamed column too: the renames first, then its name; the Undo back in reverse.
+  const both = define.setOperations(stage, {
+    label: "Phase",
+    type: "choice",
+    options: ["New", "Done"],
+  });
+  assert.deepEqual(both, [
+    { op: "renameOption", key: "stage", from: "Open", to: "New" },
+    { op: "setColumn", key: "stage", set: { label: "Phase" } },
+  ]);
+  assert.deepEqual(define.renameUndo(stage, both), [
+    { op: "renameOption", key: "stage", from: "New", to: "Open" },
+    { op: "setColumn", key: "stage", set: { label: "Stage" } },
+  ]);
+});
+
+// Revert note: make setOperations skip renameOperations (src/managed/tables/table-column-define.ts)
+// and the save carries no renameOptions (it sends set.options); make the card's save use `report`
+// for a rename (table-column-card.tsx) and its Undo restores rev-1 instead of saving the inverse
+// rename on rev-2, so the second save never comes.
+test("the card sends a renamed choice as renameOption with the save, and its Undo renames it back on the new head", async () => {
+  const live = liveDeps(TABLE);
+  const page = mount(live.deps);
+  try {
+    const edit = page.got.controls
+      .items(COLUMNS[2], false)
+      .find((i) => i.id === "edit-column");
+    React.act(() => edit.onSelect());
+    const dialog = slot("table-column-card");
+    typeInto(
+      dialog.querySelector(
+        `input[aria-label="${labels.COLUMN_LABELS.choice(1)}"]`,
+      ),
+      "New",
+    );
+    React.act(() => dialog.querySelector("form").requestSubmit());
+    await settle();
+    assert.equal(live.calls.saves.length, 1);
+    const [save] = live.calls.saves;
+    assert.deepEqual(save.input.renameOptions, [
+      { key: "stage", from: "Open", to: "New" },
+    ]);
+    assert.match(save.input.yaml, /options: \[ ?New, Done ?\]/);
+    assert.equal(page.said.done.length, 1);
+    assert.equal(
+      page.said.done[0].message,
+      labels.COLUMN_LABELS.renamed("Open", "New"),
+    );
+    assert.equal(page.said.done[0].undoLabel, labels.TABLE_LABELS.undo);
+    page.said.done[0].undo();
+    await settle();
+    assert.equal(live.calls.saves.length, 2);
+    const back = live.calls.saves[1].input;
+    assert.equal(back.expectedRevisionId, "rev-2");
+    assert.deepEqual(back.renameOptions, [
+      { key: "stage", from: "New", to: "Open" },
+    ]);
+    assert.match(back.yaml, /options: \[ ?Open, Done ?\]/);
+    assert.deepEqual(page.said.failed, []);
+  } finally {
+    page.unmount();
+  }
+});
+
+// Revert note: remove `key={...}` from <ColumnCardDialog> in useColumnCard
+// (src/managed/tables/table-column-card.tsx) and this fails: React keeps the first card's state,
+// so the second column's card shows the name typed into the first ("Phase", not "Days").
+test("editing a second column does not take over the first form", async () => {
+  const live = liveDeps(TABLE);
+  const page = mount(live.deps);
+  try {
+    const editOf = (column) =>
+      page.got.controls
+        .items(column, false)
+        .find((i) => i.id === "edit-column");
+    React.act(() => editOf(COLUMNS[2]).onSelect());
+    const nameInput = () =>
+      slot("table-column-card").querySelector('input[id$="-name"]');
+    typeInto(nameInput(), "Phase");
+    assert.equal(nameInput().value, "Phase");
+    React.act(() => editOf(COLUMNS[1]).onSelect());
+    await settle();
+    assert.equal(nameInput().value, "Days");
+    assert.equal(live.calls.saves.length, 0);
+  } finally {
+    page.unmount();
+  }
+});

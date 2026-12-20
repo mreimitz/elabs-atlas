@@ -99,16 +99,33 @@ export async function heldTableText(
  * pending edits are saved first; edits that cannot be saved stop it (an error, nothing saved), and
  * so does an edit that cannot be made (`edit` gives null). An edit that changes nothing saves
  * nothing (null back). The page shows the new head at once: the editor opens it.
+ *
+ * DG-585: `renameOptions`, the choices the edit renames, go with the save so the server rewrites
+ * the rows holding each old word in the same transaction; `onHead`, when given, is the head the
+ * edit must be made on (an Undo's), and another head says the table changed since.
  */
 export async function saveTableText(
   documentId: string,
   edit: (yaml: string) => string | null,
   summary: string,
   deps: InternalSaveDeps,
+  {
+    renameOptions,
+    onHead,
+  }: {
+    readonly renameOptions?: readonly {
+      key: string;
+      from: string;
+      to: string;
+    }[];
+    readonly onHead?: string;
+  } = {},
 ): Promise<TableSaved | null> {
   const editing = deps.editing();
   if (await editing.settle()) throw new Error(INTERNAL_LABELS.failed);
   const loaded = await heldTable(documentId, deps);
+  if (onHead !== undefined && loaded.head.id !== onHead)
+    throw new Error(INTERNAL_LABELS.changedSince);
   const yaml = edit(loaded.head.yaml);
   if (yaml === null) throw new Error(INTERNAL_LABELS.failed);
   if (yaml === loaded.head.yaml) return null;
@@ -121,6 +138,9 @@ export async function saveTableText(
       schemaVersion: DOCUMENT_SCHEMA_VERSION,
       summary,
       ...(base === undefined ? {} : { reviewBasePublicationId: base }),
+      ...(renameOptions?.length
+        ? { renameOptions: renameOptions.map((r) => ({ ...r })) }
+        : {}),
     },
     loaded.etag,
   );

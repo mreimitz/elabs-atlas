@@ -118020,7 +118020,7 @@ async function designAreaWalk(
   // C2): on the Colours page, Edit is how a theme's draft starts; its More menu holds New design
   // system alone (the same as the theme step of the design review walk).
   check(
-    "designAreaWalk: the administrator sees New draft",
+    "designAreaWalk: the administrator sees Edit, where a theme's draft starts",
     (await admin.locator("[data-colours-edit]").count()) > 0,
   );
   // DG-547 (DG-603): a theme package is a design system. Its overview header names it with its

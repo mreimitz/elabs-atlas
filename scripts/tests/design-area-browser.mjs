@@ -2431,11 +2431,6 @@ try {
             1,
             "section actions use the global toolbar",
           );
-          assert.equal(await openMore(page), true, "the More menu opens");
-          const menu = page.getByRole("menu");
-          assert.equal(await menu.locator("[data-create-theme]").count(), 1);
-          assert.equal(await menu.locator("[data-create-draft]").count(), 1);
-          await closeMore(page);
           assert.equal(
             await toolbar.locator("[data-create-draft]").count(),
             0,

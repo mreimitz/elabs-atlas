@@ -106,11 +106,11 @@
  *      table, W92 the opened row, W93 the "Only for us" eye, W94 the column menu, W95 Save for
  *      everyone, W96 the board, W97 the phone list, W98 the opened row on a phone.
  *  W99 after each screen's captures the page is back in its own theme
- *  W100 to W105, the column card's screens and the totals row, checked as W91 to W98 (the same
+ *  W110 to W115, the column card's screens and the totals row, checked as W91 to W98 (the same
  *      three themes, contrast, crossing, no colour kept from light, screenshots, W99 after
- *      each): W100 the formula card with its first-row sample, W101 asking before a type change,
- *      W102 the refused delete, W103 the choice picker's Add, W104 the totals row with the
- *      footer's note, W105 the column card with At the bottom
+ *      each): W110 the formula card with its first-row sample, W111 asking before a type change,
+ *      W112 the refused delete, W113 the choice picker's Add, W114 the totals row with the
+ *      footer's note, W115 the column card with At the bottom
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -2255,10 +2255,10 @@ export async function tableEditorWalk(
         await expect(card).toHaveCount(0);
       }
     }
-    // ----- W100: the formula card in every theme (the page is back in light) -----
+    // ----- W110: the formula card in every theme (the page is back in light) -----
     await themeChecks(
       page,
-      "W100",
+      "W110",
       who,
       "the formula card",
       "column-formula-card",
@@ -2333,10 +2333,10 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-column-ask-change");
-    // ----- W101: asking before a type change, in every theme -----
+    // ----- W111: asking before a type change, in every theme -----
     await themeChecks(
       page,
-      "W101",
+      "W111",
       who,
       "the question before a type change",
       "column-ask-change",
@@ -2376,10 +2376,10 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-column-ask-delete");
-    // ----- W102: the refused delete, in every theme -----
+    // ----- W112: the refused delete, in every theme -----
     await themeChecks(
       page,
-      "W102",
+      "W112",
       who,
       "the refused delete",
       "column-ask-delete",
@@ -2432,10 +2432,10 @@ export async function tableEditorWalk(
     await verify(`W56 ${who}: a new word is offered as Add ${word}`, () =>
       expect(pickerOption(WORDS.pickerAdd(word))).toBeVisible(),
     );
-    // ----- W103: the choice picker offering Add, in every theme -----
+    // ----- W113: the choice picker offering Add, in every theme -----
     await themeChecks(
       page,
-      "W103",
+      "W113",
       who,
       "the choice picker's Add",
       "editor-picker-add",
@@ -2596,8 +2596,8 @@ export async function tableEditorWalk(
         expect(foot.y + foot.height).toBeLessThanOrEqual(newRow.y + 0.5);
       },
     );
-    // ----- W104: the totals row and the footer's note, in every theme -----
-    await themeChecks(page, "W104", who, "the totals row", "editor-totals", {
+    // ----- W114: the totals row and the footer's note, in every theme -----
+    await themeChecks(page, "W114", who, "the totals row", "editor-totals", {
       scope: '[data-slot="table-asset-view"]',
       headers:
         '[data-slot="data-table-totals"] td, [data-slot="table-totals-note"]',
@@ -2684,10 +2684,10 @@ export async function tableEditorWalk(
         );
       },
     );
-    // ----- W105: the column card with At the bottom, in every theme -----
+    // ----- W115: the column card with At the bottom, in every theme -----
     await themeChecks(
       page,
-      "W105",
+      "W115",
       who,
       "the column card",
       "column-card",

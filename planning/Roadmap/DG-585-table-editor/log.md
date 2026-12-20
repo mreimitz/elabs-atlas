@@ -151,8 +151,8 @@
   * **Checks**: walk checks W90 to W99 in `scripts/tests/helpers/table-editor-walk.mjs`. Not run in this session (owner rule of 14:02); the batch run is `pnpm gate --walk -- --only tableEditorWalk`.
 
 * **Views and column card joined (orchestrator go, 2026-12-20)**: the column card branch (column card, totals, At the bottom) and the views branch with the theme captures meet in one merge commit, with conflict resolutions only and no new behaviour. The table definition operations are those of both sides (the card side adds `after` and `total`); the grid wraps each column once, group heading inside its total, and takes one row height.
-* **Card and totals theme captures, built**: walk checks W100 to W105 wear the column card's screens and the totals row in light, dark and the walk's second theme, with the same checks as W91 to W98 (header text at least 4.5:1, no part crossing another, no colour kept from light, a screenshot per theme, W99 after each): W100 the formula card with its first-row sample, W101 the question before a type change, W102 the refused delete, W103 the choice picker offering Add, W104 the totals row with the footer's note, W105 the column card with At the bottom.
-  * The totals row now exists and W104 covers it; this replaces the earlier "No totals row" note above.
+* **Card and totals theme captures, built**: walk checks W110 to W115 wear the column card's screens and the totals row in light, dark and the walk's second theme, with the same checks as W91 to W98 (header text at least 4.5:1, no part crossing another, no colour kept from light, a screenshot per theme, W99 after each): W110 the formula card with its first-row sample, W111 the question before a type change, W112 the refused delete, W113 the choice picker offering Add, W114 the totals row with the footer's note, W115 the column card with At the bottom.
+  * The totals row now exists and W114 covers it; this replaces the earlier "No totals row" note above.
   * **Checks**: not run in this session (owner rule of 14:02); the batch runs `pnpm gate --walk -- --only tableEditorWalk`, the typecheck and the table unit tests.
 
 ## 2026-12-19

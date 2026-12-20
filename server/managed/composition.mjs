@@ -64,6 +64,8 @@ import { createHomePublished } from "./home-published-services.mjs";
 import { homePublishedAdapter } from "./routes/home-published.mjs";
 import { createHomeFeatured } from "./home-featured-services.mjs";
 import { homeFeaturedAdapter } from "./routes/home-featured.mjs";
+import { createBrandSettings } from "./brand-settings-services.mjs";
+import { brandSettingsAdapter } from "./routes/brand-settings.mjs";
 import { createHomeSetup } from "./home-setup-services.mjs";
 import { homeSetupAdapter } from "./routes/home-setup.mjs";
 import { createEventServices } from "./event-services.mjs";
@@ -1840,6 +1842,9 @@ function composeWith({
       // upload (uploadThemeArtwork); DG-547: the version a theme package
       // draft needs (packageBump, a design write's dry run). Built here once so the MCP adapter and
       // anything composing from these dependencies share the same object.
+      // DG-610: the workspace's brand settings, for their admin routes and the design facade's
+      // brand-settings verb (read only over MCP; the change stays browser-only).
+      const brandSettingsServices = createBrandSettings(catalogConfig);
       if (
         typeof dependencies.presentationContracts?.designImpact ===
           "function" &&
@@ -1852,6 +1857,8 @@ function composeWith({
           packageBump: (args) =>
             dependencies.presentationContracts.packageBump(args),
           uploadArtwork: (args) => dependencies.themeArtwork.upload(args),
+          // DG-610: the brand settings, as their admin read answers an administrator.
+          brandSettings: (args) => brandSettingsServices.mcpSettings(args),
           // DG-549: the font verbs upload and look up font files the same way.
           uploadFont: (args) => dependencies.themeFonts.upload(args),
           knownFonts: (args) => dependencies.themeFonts.known(args),
@@ -2493,6 +2500,10 @@ function composeWith({
       // DG-494: the publications featured on Home (read; administrators set).
       dependencies.homeFeatured = homeFeaturedAdapter({
         featured: createHomeFeatured(catalogConfig),
+      });
+      // DG-610: the workspace's brand settings (administrators read and change them).
+      dependencies.brandSettings = brandSettingsAdapter({
+        settings: brandSettingsServices,
       });
       // DG-491 Home setup facts: derived at read time, plus the one stored
       // choice that the person hid the list.

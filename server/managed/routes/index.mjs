@@ -59,6 +59,7 @@ import { eventRoutes } from "./events.mjs";
 import { homePinRoutes } from "./home-pins.mjs";
 import { homePublishedRoutes } from "./home-published.mjs";
 import { homeFeaturedRoutes } from "./home-featured.mjs";
+import { brandSettingsRoutes } from "./brand-settings.mjs";
 import { homeSetupRoutes } from "./home-setup.mjs";
 import { MCP_PATH, mcpMethodNotAllowed, mcpRoutes } from "./mcp.mjs";
 
@@ -186,6 +187,8 @@ const coreRoutes = defineRoutes([
  * session); 503 until the composition provides `dependencies.homePublished`.
  * `homeFeaturedRoutes` (DG-494) read the publications featured on Home and let an administrator
  * (everyone else 404) set them; 503 until the composition provides `dependencies.homeFeatured`.
+ * `brandSettingsRoutes` (DG-610) let an administrator (everyone else 404) read and change the
+ * workspace's brand settings; 503 until the composition provides `dependencies.brandSettings`.
  * `homeAnnouncementRoutes` (DG-494) read the announcement Home shows the signed-in person and
  * dismiss it; 503 until the composition provides `dependencies.homeAnnouncement`.
  * `homeSetupRoutes` (DG-491) read the signed-in person's Home setup facts and hide their setup
@@ -251,6 +254,7 @@ export const managedRouteFragments = Object.freeze([
   homePinRoutes,
   homePublishedRoutes,
   homeFeaturedRoutes,
+  brandSettingsRoutes,
   homeAnnouncementRoutes,
   homeSetupRoutes,
 ]);

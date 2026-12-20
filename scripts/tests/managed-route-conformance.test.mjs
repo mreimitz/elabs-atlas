@@ -226,6 +226,11 @@ const VALID_INPUT = Object.freeze({
   "PUT document-watch-set": { body: { state: "watching" } },
   "PUT me-notification-settings-set": { body: { offEvents: [] } },
   "PUT me-pins-set": { body: { items: [] } },
+  // DG-610: the brand settings write needs its If-Match and both settings.
+  "PUT admin-brand-settings-update": {
+    headers: { "if-match": `"${"A".repeat(43)}"` },
+    body: { offBrandPublic: false, folderSystemsPublic: false },
+  },
   "POST image-assets-promote": { headers: ONE_TIME },
   "POST design-systems-publish": {
     headers: ONE_TIME,

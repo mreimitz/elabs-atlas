@@ -53,6 +53,16 @@ export interface ReleaseNote {
  */
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    date: "2026-12-20",
+    title: "A quieter sign-in page",
+    changes: [
+      {
+        type: "improved",
+        text: "Where Google or a passkey is the normal way to sign in, the owner’s email and password sign-in now stays folded away behind a small Owner sign-in link below those buttons. Choosing the link opens the form and puts the cursor in the email field. After a wrong password the form stays open with its message.",
+      },
+    ],
+  },
+  {
     date: "2026-12-08",
     version: "1.261208.154055",
     title: "Whiteboards and charts",

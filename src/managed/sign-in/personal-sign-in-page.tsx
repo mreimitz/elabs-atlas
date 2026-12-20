@@ -11,6 +11,12 @@
  * and a passkey, which then come first, Google as the page's accent. The words never say who
  * the owner is.
  *
+ * Owner request 2026-12-20: there the owner's part starts folded away. Below Google and the
+ * passkey stands only its heading, a quiet "Owner sign-in" text button (`aria-expanded`); it
+ * reveals the owner wording, the form and "Forgot password?" in place and puts focus in the
+ * email field. A password error the page opens with keeps it open; a failed attempt never folds
+ * it (the button waits while an attempt runs). No animation.
+ *
  * DG-398: the same page opens an invitation (`#invitation=…`) or a reset link (`#reset=…`) from
  * its fragment, and offers "Forgot password?" where the deployment sends reset links
  * (`passwordReset`); those screens live in `sign-in-link-forms.tsx`.
@@ -125,7 +131,16 @@ type PageProps = {
   link?: SignInLink | "invalid" | null;
   /** Test seam: open on the "Forgot password?" screen. */
   initialForgot?: boolean;
+  /** Test seam: open with the owner's part unfolded (where the form is the owner's alone). */
+  initialOwnerOpen?: boolean;
 };
+
+/** The errors that belong to the email and password form: they keep the owner's part open. */
+const OWNER_FORM_ERRORS: ReadonlySet<PersonalSignInError> = new Set([
+  "missing-fields",
+  "wrong-password",
+  "too-many-tries",
+]);
 
 export function PersonalSignInPage({
   link: given,
@@ -162,6 +177,7 @@ function PasswordSignIn({
   onStartAgain,
   initialError = null,
   initialForgot = false,
+  initialOwnerOpen = false,
 }: Omit<PageProps, "link" | "navigate" | "onStartAgain"> & {
   navigate: (url: string) => void;
   onStartAgain: () => void;
@@ -169,6 +185,7 @@ function PasswordSignIn({
   const titleId = useId();
   const errorId = useId();
   const breakGlassId = useId();
+  const ownerRegionId = useId();
   const email = useRef<HTMLInputElement>(null);
   const ssoButton = useRef<HTMLButtonElement>(null);
   // DG-399: single sign-on leads; email and password is the break-glass administrator's.
@@ -183,6 +200,18 @@ function PasswordSignIn({
   // Under single sign-on the break-glass section speaks for the owner instead.
   const ownerOnly = !sso && ownerOnlyPassword(methods);
   const [forgot, setForgot] = useState(initialForgot);
+  // Folded by default where the form is the owner's alone; a password error keeps it open.
+  const [ownerOpen, setOwnerOpen] = useState(
+    () =>
+      initialOwnerOpen ||
+      (initialError !== null && OWNER_FORM_ERRORS.has(initialError)),
+  );
+  const focusOwnerForm = useRef(false);
+  useEffect(() => {
+    if (!ownerOpen || !focusOwnerForm.current) return;
+    focusOwnerForm.current = false;
+    email.current?.focus();
+  }, [ownerOpen]);
   useEffect(() => {
     if (forgot) return;
     if (sso) ssoButton.current?.focus();
@@ -439,27 +468,46 @@ function PasswordSignIn({
                   )}
                 </div>
               ) : null}
-              <div
-                aria-hidden="true"
-                className="mt-6 flex items-center gap-3 text-meta text-muted-foreground"
-              >
-                <span className="h-px flex-1 bg-rule" />
-                {PERSONAL_SIGN_IN_LABELS.or}
-                <span className="h-px flex-1 bg-rule" />
-              </div>
-              <Heading level={2} size="subtitle" className="mt-6">
-                {PERSONAL_SIGN_IN_LABELS.ownerHeading}
+              {/* Folded away by default (owner request 2026-12-20): Google and a passkey are the
+                  way in; the owner opens the form with the heading's quiet text button. */}
+              <Heading level={2} className="mt-6 self-center">
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="px-0 text-muted-foreground hover:text-foreground"
+                  data-slot="personal-sign-in-owner-toggle"
+                  aria-expanded={ownerOpen}
+                  aria-controls={ownerRegionId}
+                  disabled={pending}
+                  onClick={() => {
+                    focusOwnerForm.current = !ownerOpen;
+                    setOwnerOpen(!ownerOpen);
+                  }}
+                >
+                  {PERSONAL_SIGN_IN_LABELS.ownerHeading}
+                </Button>
               </Heading>
-              <Text
-                as="p"
-                tone="muted"
-                className="mt-2 text-pretty"
-                data-slot="personal-sign-in-owner"
+              <div
+                id={ownerRegionId}
+                className="flex flex-col"
+                data-slot="personal-sign-in-owner-region"
+                hidden={!ownerOpen}
               >
-                {PERSONAL_SIGN_IN_LABELS.ownerBody}
-              </Text>
-              {passwordForm}
-              {forgotLink}
+                {ownerOpen ? (
+                  <>
+                    <Text
+                      as="p"
+                      tone="muted"
+                      className="mt-2 text-pretty"
+                      data-slot="personal-sign-in-owner"
+                    >
+                      {PERSONAL_SIGN_IN_LABELS.ownerBody}
+                    </Text>
+                    {passwordForm}
+                    {forgotLink}
+                  </>
+                ) : null}
+              </div>
             </>
           ) : (
             <>

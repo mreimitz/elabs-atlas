@@ -107236,9 +107236,28 @@ async function ownerOnlyPasswordWalk(browser) {
     });
     const signIn = page.locator('[data-slot="personal-sign-in"]');
     const form = signIn.locator('[data-slot="personal-sign-in-form"]');
+    // Owner request 2026-12-20: the owner's part starts folded behind its heading's text
+    // button; pressing it unfolds the form in place with focus in the email field.
+    const toggle = signIn.getByRole("button", {
+      name: "Owner sign-in",
+      exact: true,
+    });
     await verify(
-      "owner-only password walk: a signed-out visit lands on the sign-in form",
-      () => expect(form).toBeVisible({ timeout: 120_000 }),
+      "owner-only password walk: a signed-out visit lands on the sign-in page, the owner's form folded",
+      async () => {
+        await expect(toggle).toBeVisible({ timeout: 120_000 });
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await expect(form).toHaveCount(0);
+      },
+    );
+    await toggle.click();
+    await verify(
+      "owner-only password walk: Owner sign-in unfolds the form, focus in the email field",
+      async () => {
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+        await expect(form).toBeVisible();
+        await expect(form.getByLabel("Email address")).toBeFocused();
+      },
     );
     await verify(
       "owner-only password walk: the form is worded for the owner",

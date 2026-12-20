@@ -253,12 +253,16 @@ test("methods: the password key is read when present, only as a boolean", async 
 // DG-509 (owner ruling 2026-12-01, option b): the form stays for the owner, under owner wording
 // that names nobody, below Google, which comes first and is the page's one accent; "Forgot
 // password?" stays.
+// Owner request 2026-12-20: the owner's part starts folded behind its heading's text button, so
+// this page is drawn unfolded (`initialOwnerOpen`); the folded page and the unfolding are
+// personal-sign-in-owner-toggle.test.mjs.
 test("email and password the owner's alone: Google first as the accent, then the owner's form", () => {
   const labels = ui.PERSONAL_SIGN_IN_LABELS;
   const page = html(ui.PersonalSignInPage, {
     state: STATE,
     methods: { ...BOTH, password: false, passwordReset: true },
     supportsPasskey: true,
+    initialOwnerOpen: true,
   });
   assert.deepEqual(ui.otherSignInMethods({ ...BOTH, password: false }, true), [
     "google",

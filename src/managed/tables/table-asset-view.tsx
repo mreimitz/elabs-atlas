@@ -61,6 +61,7 @@ import {
   storeView,
   toApiFilter,
   type ViewAction,
+  type ViewSort,
   type ViewState,
 } from "./table-view-state";
 
@@ -180,6 +181,11 @@ function TableReady({
         state: reduceView(h.state, action, columns),
       })),
     [columns],
+  );
+  // DG-585: the grid's header sorts the view, as the tools bar's Sort does.
+  const setSort = useCallback(
+    (sort: ViewSort | null) => dispatchLook({ type: "setSort", sort }),
+    [dispatchLook],
   );
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
@@ -474,6 +480,9 @@ function TableReady({
           onLoadMore={loadMore}
           onOpenRow={setOpenRow}
           onToggleInternal={toggleInternal}
+          sort={look.sort}
+          onSort={setSort}
+          unsortable={unsortable}
         />
       </div>
       <TableRowPanel

@@ -47,6 +47,8 @@
  *  W27 the toast's Undo takes the mark off: no icon, the saved head has no mark
  *  W28 marked again, the menu offers "Show to customers again"
  *  W29 the reader sees the eye icon on Hours and no column menu
+ *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
+ *      header's mark, rows in descending order); Clear sort takes it off again
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -111,6 +113,8 @@ const WORDS = {
   columnOptions: (name) => `Column options, ${name}`,
   onlyForUs: "Only for us",
   showAgain: "Show to customers again",
+  sortDescending: "Sort descending",
+  clearSort: "Clear sort",
   undo: "Undo",
   markedToast: (name) => `${name} is left out of everything made for customers`,
 };
@@ -923,8 +927,16 @@ export async function tableEditorWalk(
     await sortMenu.click();
     await sortMenu.click();
     await verify(`W10 ${who}: the arrow on Due says descending`, async () => {
-      await expect(page.getByLabel("descending")).toBeVisible();
+      await expect(
+        page.getByLabel("descending", { exact: true }),
+      ).toBeVisible();
       await expect(sortArrow).toBeVisible();
+      // The header shows the view's sort too (the header sorts the view, DG-585 W30).
+      await expect(
+        page
+          .locator('[data-slot="table-grid"] thead th')
+          .filter({ hasText: /^Due/ }),
+      ).toHaveAttribute("aria-sort", "descending");
     });
     await page.keyboard.press("Escape");
     const raw10 = (await readAll(admin, "&sort=-due"))
@@ -1416,6 +1428,55 @@ export async function tableEditorWalk(
         ).toBeVisible(),
     );
     await page.keyboard.press("Escape");
+
+    // ----- W30: the header menu sorts the view, as the tools bar does -----
+    await openHoursMenu();
+    await page
+      .getByRole("menuitem", { name: WORDS.sortDescending, exact: true })
+      .click();
+    await verify(
+      `W30 ${who}: Sort descending from the Hours menu shows the view's sort chip and the header's mark`,
+      async () => {
+        await expect(sortArrow).toBeVisible({ timeout: 30000 });
+        await expect(hoursHeader).toHaveAttribute("aria-sort", "descending");
+      },
+    );
+    await verify(
+      `W30 ${who}: the rows on screen are in descending Hours order`,
+      () =>
+        expect
+          .poll(
+            async () => {
+              const shown = await page.evaluate(() =>
+                [
+                  ...document.querySelectorAll(
+                    '[data-slot="table-grid"] tbody td[data-column="hours"]',
+                  ),
+                ]
+                  .map((td) => td.textContent.replace(/[^0-9.-]/g, ""))
+                  .filter((t) => t !== "")
+                  .map(Number),
+              );
+              return (
+                shown.length > 1 &&
+                shown.every((h, i) => i === 0 || shown[i - 1] >= h)
+              );
+            },
+            { timeout: 30000 },
+          )
+          .toBe(true),
+    );
+    await openHoursMenu();
+    await page
+      .getByRole("menuitem", { name: WORDS.clearSort, exact: true })
+      .click();
+    await verify(
+      `W30 ${who}: Clear sort takes the view's sort off`,
+      async () => {
+        await expect(sortArrow).toHaveCount(0, { timeout: 30000 });
+        await expect(hoursHeader).toHaveAttribute("aria-sort", "none");
+      },
+    );
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

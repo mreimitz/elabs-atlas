@@ -26,6 +26,7 @@ const load = async (file) =>
 const labels = await load("src/managed/tables/labels.ts");
 const client = await load("src/managed/tables/table-client.ts");
 const internal = await load("src/managed/tables/table-column-internal.tsx");
+const viewState = await load("src/managed/tables/table-view-state.ts");
 
 const BLOCK = `# Orders we track
 title: Orders
@@ -205,4 +206,28 @@ test("the toast says what happened", () => {
     labels.internalToast("Cost", false),
     "Cost goes to customers again",
   );
+});
+
+test("the header's sort sets the view's sort, as the tools bar's does, and clears it", () => {
+  const columns = [{ key: "hours", label: "Hours", type: "number" }];
+  const base = {
+    filters: [],
+    sort: null,
+    group: null,
+    hidden: [],
+    rowHeight: 36,
+  };
+  const sorted = viewState.reduceView(
+    base,
+    { type: "setSort", sort: { key: "hours", desc: true } },
+    columns,
+  );
+  assert.deepEqual(sorted.sort, { key: "hours", desc: true });
+  assert.equal(sorted.filters, base.filters);
+  const cleared = viewState.reduceView(
+    sorted,
+    { type: "setSort", sort: null },
+    columns,
+  );
+  assert.equal(cleared.sort, null);
 });

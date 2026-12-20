@@ -66,6 +66,17 @@ export const FOLDER_DESIGN_LABELS = {
     confirm: "Use for this folder",
     cancel: "Cancel",
   },
+  /** A design system's Move to Trash (RS-50 §5): its dialog counts first, its toast undoes. */
+  trash: {
+    counts: (follow: number, chosen: number, partial: boolean) =>
+      partial
+        ? `At least ${follow} assets follow it; at least ${chosen} chose it.`
+        : `${follow} ${follow === 1 ? "asset follows" : "assets follow"} it; ${chosen} chose it.`,
+    fallBack:
+      "Until it is restored, they draw with the next folder up or the workspace default.",
+    chosenHealth: "Design home lists the ones that chose it.",
+    undo: "Undo",
+  },
 } as const;
 
 /** What a folder's banner shows; null when no design system reaches the folder. */
@@ -251,6 +262,44 @@ export function moveToastName(input: {
   const now = input.to?.nearest?.packageId ?? null;
   if (was === now || now === null) return null;
   return input.nameOf(now);
+}
+
+/** What a design system's trash dialog counts: who follows it and who chose it. */
+export interface TrashDesignCounts {
+  follow: number;
+  chosen: number;
+  /** The read stopped early: both figures are a floor. */
+  partial: boolean;
+}
+
+/**
+ * The counts a design system's Move to Trash dialog shows first (RS-50 §5), from its one-system
+ * read: `usage.total` is every readable asset it draws, `usage.chosen` those that name it
+ * themselves, and a `usage-partial` health item says the read stopped early. Null when nothing
+ * readable uses it, so the dialog says nothing more.
+ */
+export function trashDesignCounts(
+  system: Pick<DesignSystem, "usage" | "health">,
+): TrashDesignCounts | null {
+  const total = system.usage.total;
+  if (total <= 0) return null;
+  const chosen = Math.min(Math.max(system.usage.chosen ?? 0, 0), total);
+  return {
+    follow: total - chosen,
+    chosen,
+    partial: system.health.some((item) => item.id === "usage-partial"),
+  };
+}
+
+/** The dialog's added sentences for `counts`, or "" when there are none. */
+export function trashDesignSentence(counts: TrashDesignCounts | null): string {
+  if (!counts) return "";
+  const words = FOLDER_DESIGN_LABELS.trash;
+  return [
+    words.counts(counts.follow, counts.chosen, counts.partial),
+    words.fallBack,
+    ...(counts.chosen > 0 ? [words.chosenHealth] : []),
+  ].join(" ");
 }
 
 /** A folder's path, "Parent / Child", from the folders the client already knows. */

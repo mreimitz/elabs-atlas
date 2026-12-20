@@ -1,5 +1,5 @@
 // DG-611: the folder design system model: banner words, the Properties choice, move toast and
-// the Design home sections. Pure logic, run as it is.
+// the Design home sections, and a design system's trash counts and Undo. Pure logic, run as it is.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,6 +19,7 @@ const home = await load("src/design/design-system-model.ts");
 const fixtures = await load("src/design/design-system-fixtures.ts");
 const pin = await load("src/story-player/compare/template-pin.ts");
 const moved = await load("src/managed/move-design-toast.ts");
+const trashed = await load("src/managed/trash-design-toast.ts");
 
 const A = "11111111-1111-4111-8111-111111111111";
 const F1 = "22222222-2222-4222-8222-222222222222";
@@ -212,13 +213,14 @@ test("folder paths walk the known parents", () => {
   assert.equal(model.folderPath(folders, "b"), "Customers / Acme");
 });
 
-test("Design home lists folder systems under In folders, with where they live", () => {
+test("Design home lists folder systems under In folders, with where they live and one Used by figure", () => {
   const folderSystem = {
     ...fixtures.FIXTURE_CORPORATE,
     id: "33333333-3333-4333-8333-333333333333",
     official: false,
     isDefault: false,
     lives: { area: "folder", folderId: F1, path: ["Customers", "Acme"] },
+    usage: { total: 7, chosen: 2 },
   };
   const sections = home.systemSections([
     fixtures.FIXTURE_CORPORATE,
@@ -229,6 +231,8 @@ test("Design home lists folder systems under In folders, with where they live", 
     sections.inFolders.map((r) => [r.id, r.livesIn]),
     [[folderSystem.id, "Customers / Acme"]],
   );
+  // DG-611: one figure per system, as the RS-50 prototype shows; assets that chose it are in it.
+  assert.equal(sections.inFolders[0].usage, "Used by 7 assets");
   assert.equal(sections.official.length, 2);
   assert.equal(sections.official.filter((r) => r.isDefault).length, 1);
 });
@@ -338,6 +342,90 @@ test("a refused Undo shows the server's message; one needing confirmation sends 
   assert.deepEqual(confirm.errors, [moved.MOVE_TOAST_LABELS.needsConfirmation]);
 });
 
+const nameAfterCopy = (yaml, folderId) =>
+  moved.designNameAfter({
+    client: () => ({
+      getDocument: async () => ({
+        value: { kind: "doc", headRevisionId: "r1", folderId },
+      }),
+      getRevision: async () => ({ yaml }),
+      getFolderDesignSystem: async (id) =>
+        id === "to" ? state(A, F1, false) : state(null, null, false),
+      getDesignSystems: async () => ({ systems: [{ id: A, label: "Acme" }] }),
+    }),
+    documentId: "copy-1",
+    fromFolderId: "from",
+  });
+
+test("a copy names the design system it follows in its new folder, and only then", async () => {
+  assert.equal(await nameAfterCopy("---\ntitle: x\n---\nbody\n", "to"), "Acme");
+  assert.equal(
+    await nameAfterCopy("---\ndesign: acme\n---\nbody\n", "to"),
+    null,
+  );
+  assert.equal(await nameAfterCopy("---\ntitle: x\n---\nbody\n", "from"), null);
+});
+
+const copyUndo = async (refuse = new Set()) => {
+  const deleted = [];
+  const shown = [];
+  const errors = [];
+  const forgotten = [];
+  const folders = {
+    "copy-1": "P",
+    "copy-2": "P",
+    "src-1": "F1",
+    "src-2": "F1",
+  };
+  const action = trashed.copyUndoAction({
+    client: () => ({
+      getDocument: async (id) => ({
+        etag: `"e-${id}"`,
+        value: { id, folderId: folders[id] },
+      }),
+      deleteDocument: async (id, etag) => {
+        if (refuse.has(id)) throw new Error("Not allowed");
+        deleted.push([id, etag]);
+      },
+    }),
+    documentIds: ["copy-1", "copy-2"],
+    trashed: (moved) => forgotten.push(...moved),
+    show: (message) => shown.push(message),
+    showError: (message, description) => errors.push([message, description]),
+    errorMessage: (error) => `server said: ${error.message}`,
+  });
+  assert.equal(action.label, "Undo");
+  action.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { deleted, shown, errors, forgotten };
+};
+
+test("a copy's Undo moves every new copy to the Trash and leaves the originals", async () => {
+  assert.equal(
+    trashed.COPY_UNDO_LABELS.made(["Plan (copy)"]),
+    "Copy made: Plan (copy)",
+  );
+  assert.equal(trashed.COPY_UNDO_LABELS.made(["A", "B"]), "2 copies made");
+  const two = await copyUndo();
+  assert.deepEqual(two.deleted, [
+    ["copy-1", '"e-copy-1"'],
+    ["copy-2", '"e-copy-2"'],
+  ]);
+  assert.ok(two.deleted.every(([id]) => !id.startsWith("src-")));
+  assert.deepEqual(two.forgotten, [
+    { id: "copy-1", folderId: "P" },
+    { id: "copy-2", folderId: "P" },
+  ]);
+  assert.deepEqual(two.shown, ["2 copies are in the Trash."]);
+  assert.deepEqual(two.errors, []);
+  const partial = await copyUndo(new Set(["copy-2"]));
+  assert.deepEqual(partial.forgotten, [{ id: "copy-1", folderId: "P" }]);
+  assert.deepEqual(partial.shown, []);
+  assert.deepEqual(partial.errors, [
+    ["1 of 2 copies moved to the Trash.", "server said: Not allowed"],
+  ]);
+});
+
 test("setDiagramThemeChoice sets the theme line, clears it, and leaves a text without one alone", () => {
   const text = "version: 1\ntitle: T\n";
   const set = pin.setDiagramThemeChoice(text, "acme");
@@ -381,4 +469,102 @@ test("a folder's own system with no first version yet shows a waiting banner", (
     model.folderBanner(state(A, F1, false), () => null).waiting,
     false,
   );
+});
+
+test("a design system's trash dialog counts who follows it and who chose it first", () => {
+  const counts = model.trashDesignCounts({
+    usage: { total: 12, chosen: 3 },
+    health: [],
+  });
+  assert.deepEqual(counts, { follow: 9, chosen: 3, partial: false });
+  assert.equal(
+    model.trashDesignSentence(counts),
+    "9 assets follow it; 3 chose it. Until it is restored, they draw with the next folder up or the workspace default. Design home lists the ones that chose it.",
+  );
+  const one = model.trashDesignCounts({ usage: { total: 1 }, health: [] });
+  assert.deepEqual(one, { follow: 1, chosen: 0, partial: false });
+  assert.equal(
+    model.trashDesignSentence(one),
+    "1 asset follows it; 0 chose it. Until it is restored, they draw with the next folder up or the workspace default.",
+  );
+  const partial = model.trashDesignCounts({
+    usage: { total: 5, chosen: 2 },
+    health: [
+      { id: "usage-partial", status: "warning", text: "", action: null },
+    ],
+  });
+  assert.match(
+    model.trashDesignSentence(partial),
+    /^At least 3 assets follow it; at least 2 chose it\. /,
+  );
+  assert.equal(
+    model.trashDesignCounts({ usage: { total: 0, chosen: 0 }, health: [] }),
+    null,
+  );
+  assert.equal(model.trashDesignSentence(null), "");
+});
+
+test("a design system's trash counts read once; a failed read gives none", async () => {
+  const read = await trashed.readTrashDesignCounts(
+    () => ({
+      getDesignSystem: async (id) => {
+        assert.equal(id, A);
+        return { usage: { total: 4, chosen: 1 }, health: [] };
+      },
+    }),
+    A,
+  );
+  assert.deepEqual(read, { follow: 3, chosen: 1, partial: false });
+  const failed = await trashed.readTrashDesignCounts(
+    () => ({
+      getDesignSystem: async () => {
+        throw new Error("gone");
+      },
+    }),
+    A,
+  );
+  assert.equal(failed, null);
+});
+
+test("a design system's trash toast Undo restores it with the tombstone's ETag", async () => {
+  const calls = [];
+  const shown = [];
+  const errors = [];
+  const refreshed = [];
+  const client = (fail) => () => ({
+    getDeleted: async (id) => {
+      calls.push(["getDeleted", id]);
+      return { etag: '"t1"' };
+    },
+    restoreDeleted: async (id, etag) => {
+      calls.push(["restoreDeleted", id, etag]);
+      if (fail) throw new Error("Not allowed");
+      return { id, folderId: F1, title: "Acme" };
+    },
+  });
+  const action = (fail) =>
+    trashed.trashUndoAction({
+      client: client(fail),
+      documentId: A,
+      restored: (folderId) => refreshed.push(folderId),
+      show: (message) => shown.push(message),
+      showError: (message, description) => errors.push([message, description]),
+      errorMessage: (error) => `server said: ${error.message}`,
+    });
+  const ok = action(false);
+  assert.equal(ok.label, "Undo");
+  ok.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, [
+    ["getDeleted", A],
+    ["restoreDeleted", A, '"t1"'],
+  ]);
+  assert.deepEqual(refreshed, [F1]);
+  assert.deepEqual(shown, ["“Acme” restored"]);
+  action(true).onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(errors, [
+    [trashed.TRASH_UNDO_LABELS.failed, "server said: Not allowed"],
+  ]);
+  assert.equal(refreshed.length, 1);
 });

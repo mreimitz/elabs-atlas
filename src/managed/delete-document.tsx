@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Dialog, toast } from "@elabs-ai/components-ui";
 import { DIALOG_SHELL_LABELS, DialogShell } from "../shell/dialog-shell";
 import { navigate } from "../routes/use-hash";
@@ -6,6 +6,12 @@ import { explainedConflict, managedErrorMessage } from "./client";
 import { managedClient, managedNavActions } from "./store";
 import { forgetRecent } from "./recent-store";
 import { TRASH_COPY } from "../shell/copy";
+import type { DocumentKind } from "./guards";
+import {
+  trashDesignSentence,
+  type TrashDesignCounts,
+} from "./folder-design-model";
+import { readTrashDesignCounts, trashUndoAction } from "./trash-design-toast";
 
 /** Move to Trash: restorable, so it never says Delete (copy table, DG-199). */
 export const DELETE_DOCUMENT_LABELS = {
@@ -28,7 +34,15 @@ export interface DeleteTarget {
    * colleague's change since then makes the delete 412 and nothing is deleted.
    */
   etag?: string;
+  /**
+   * DG-611: the asset's kind, when known. A design system (`design-package`) counts who follows
+   * it and who chose it before it goes, and its toast offers Undo (RS-50 §5).
+   */
+  kind?: DocumentKind;
 }
+
+const isDesignSystem = (target: DeleteTarget) =>
+  target.kind === "design-package";
 
 /**
  * Soft delete (DG-65 step 2): DELETE with `If-Match`. The document page sends the ETag it
@@ -58,10 +72,20 @@ export async function deleteManagedDocument(
   forgetRecent(target.id);
   managedNavActions.refreshFolder(target.folderId);
   toast.success(LABELS.done(target.title), {
-    action: {
-      label: LABELS.openTrash,
-      onClick: () => navigate({ kind: "managed", view: "trash" }),
-    },
+    action: isDesignSystem(target)
+      ? trashUndoAction({
+          client: managedClient,
+          documentId: target.id,
+          restored: (folderId) => managedNavActions.refreshFolder(folderId),
+          show: (message) => toast.success(message),
+          showError: (message, description) =>
+            toast.error(message, { description }),
+          errorMessage: managedErrorMessage,
+        })
+      : {
+          label: LABELS.openTrash,
+          onClick: () => navigate({ kind: "managed", view: "trash" }),
+        },
   });
   return true;
 }
@@ -76,6 +100,27 @@ export function DeleteDocumentDialog({
   onDeleted?: () => void;
 }) {
   const [pending, setPending] = useState(false);
+  // DG-611: a design system's dialog counts who follows it and who chose it, once read.
+  const designId = target && isDesignSystem(target) ? target.id : null;
+  const [counts, setCounts] = useState<{
+    id: string;
+    counts: TrashDesignCounts | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!designId) return;
+    const controller = new AbortController();
+    void readTrashDesignCounts(managedClient, designId, controller.signal).then(
+      (read) => {
+        if (!controller.signal.aborted)
+          setCounts({ id: designId, counts: read });
+      },
+    );
+    return () => controller.abort();
+  }, [designId]);
+  const added =
+    designId && counts?.id === designId
+      ? trashDesignSentence(counts.counts)
+      : "";
   return (
     <Dialog
       open={target !== null}
@@ -87,7 +132,13 @@ export function DeleteDocumentDialog({
         size="sm"
         variant="destructive"
         title={LABELS.title}
-        description={target ? LABELS.description(target.title) : ""}
+        description={
+          target
+            ? [LABELS.description(target.title), added]
+                .filter(Boolean)
+                .join(" ")
+            : ""
+        }
         secondary={{ label: DIALOG_SHELL_LABELS.cancel }}
         primary={{
           label: LABELS.confirm,

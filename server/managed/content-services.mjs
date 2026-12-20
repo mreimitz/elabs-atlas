@@ -2942,15 +2942,6 @@ export function createContentServices(config) {
           }
         : undefined,
     );
-    // A replay of the same request answers the first create without running `after`: read the
-    // source that create recorded, so the replayed answer names it too.
-    if (copiedFrom && recorded === null)
-      recorded =
-        (
-          await c.store.read((tx) =>
-            tx.designRecords.copySources([created.value.id]),
-          )
-        ).get(created.value.id) ?? null;
     return firstDraftAnswer(actor, kind, created, null, recorded);
   }
   /**

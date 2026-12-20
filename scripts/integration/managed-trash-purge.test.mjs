@@ -574,6 +574,45 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
   );
 
   await t.test(
+    "DG-611: a design system goes although a kept folder names it; the folder stays and names none",
+    async () => {
+      const chooser = await folder("Chooses a design", team.id);
+      const pkg = await doc(team.id, "Design system");
+      await fixture("UPDATE documents SET kind='design-package' WHERE id=$1", [
+        pkg.id,
+      ]);
+      await fixture(
+        "INSERT INTO folder_design_systems(folder_id,package_id,set_by) VALUES($1,$2,$3)",
+        [chooser.id, pkg.id, owner.id],
+      );
+      const settings = () =>
+        count(
+          "SELECT count(*)::int AS n FROM folder_design_systems WHERE folder_id=$1",
+          [chooser.id],
+        );
+      assert.equal(await settings(), 1);
+      await trashDocument(pkg.id);
+      await deletedAt(pkg.id, "2024-05-15 00:00:00+00");
+      const at = "2024-06-15 00:00:00+00";
+      const preview = await purge({ now: at });
+      assert.equal(
+        byId(preview, pkg.id).result,
+        "purge",
+        byId(preview, pkg.id).reason,
+      );
+      const applied = await purge({
+        now: at,
+        apply: true,
+        expectPlan: preview.planDigest,
+      });
+      assert.equal(byId(applied, pkg.id).result, "purged");
+      assert.equal(await exists("documents", pkg.id), false);
+      assert.ok(await exists("folders", chooser.id), "the folder stays");
+      assert.equal(await settings(), 0, "the folder names no design system");
+    },
+  );
+
+  await t.test(
     "a document in an area slot goes; the slot folder (DG-126) stays",
     async () => {
       const slot = await store.transaction(

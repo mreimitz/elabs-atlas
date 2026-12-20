@@ -1115,6 +1115,30 @@ test("DG-548: a design owner's key starts packages and designs empty or as a cop
     assert.equal(held.name, (input.asNew ?? input.newStoryDesign).name);
     assert.equal(held.version, "1.0.0");
   }
+  // DG-TBD: the same copy sent twice under one idempotencyKey answers the first copy again, its
+  // source among the kept pins, and records one source. The route takes no key, so a retry is
+  // only this: the replay keeps the first answer's ids (mcp-retry-binding.mjs).
+  const retried = {
+    verb: "draft",
+    sourcePublicationId: housePublication,
+    asNew: { name: "house-three", label: "House three" },
+    idempotencyKey: randomUUID(),
+  };
+  const first = ok(await design(paula, retried));
+  assert.equal(first.copiedFromPublicationId, housePublication);
+  const replay = ok(await design(paula, retried));
+  assert.equal(replay.replayed, true, JSON.stringify(replay));
+  assert.equal(replay.documentId, first.documentId);
+  assert.equal(replay.copiedFromPublicationId, first.copiedFromPublicationId);
+  assert.equal(
+    (
+      await w.db.query(
+        "SELECT count(*)::int AS n FROM design_copy_sources WHERE document_id=$1",
+        [first.documentId],
+      )
+    ).rows[0].n,
+    1,
+  );
   assert.equal(
     ok(await design(paula, { verb: "area" })).packages.length,
     2,

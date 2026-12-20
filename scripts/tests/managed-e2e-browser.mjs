@@ -115951,6 +115951,53 @@ async function designImportWalk(origin, { admin, adminName }) {
       },
     );
     await shot(admin, "design-import-marks");
+
+    // The theme draft's own editor shows the marks of the values it holds, with a bare Confirm.
+    const packageId = made.filter(Boolean).at(-1);
+    const markCount = async () =>
+      (parseYaml((await headOf(admin, packageId)).yaml ?? "")?.checks ?? [])
+        .length;
+    await admin
+      .locator('[data-package-member^="theme:"]')
+      .first()
+      .locator('[data-slot="package-member-edit"]')
+      .click();
+    await designDraftReady(admin, "theme");
+    const rowMarks = admin.locator(
+      '[data-design-draft="theme"] [data-row-check]',
+    );
+    await verify(`${who}: the theme editor's rows show a Check this mark`, () =>
+      expect(rowMarks.first()).toBeVisible({ timeout: 30000 }),
+    );
+    const shownMarks = () =>
+      rowMarks.evaluateAll((all) =>
+        all.map((row) => row.getAttribute("data-row-check")),
+      );
+    const marksBefore = await shownMarks();
+    await shot(admin, "design-import-row-marks");
+    await rowMarks.first().locator('[data-slot="row-check-confirm"]').click();
+    await verify(
+      `${who}: Confirm on a row clears that row's mark and no other`,
+      async () => {
+        await expect
+          .poll(shownMarks, { timeout: 30000 })
+          .toEqual(marksBefore.slice(1));
+        await expect.poll(markCount, { timeout: 30000 }).toBe(open - 1);
+      },
+    );
+    check(
+      `${who}: the other marks stay on the package`,
+      (await markCount()) >= 1,
+      String(await markCount()),
+    );
+    await admin.goto(`${origin}/#m/doc/${packageId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await verify(`${who}: the package page counts one mark fewer`, () =>
+      expect(checks).toHaveAttribute("data-open-checks", String(open - 1), {
+        timeout: 30000,
+      }),
+    );
     await checks
       .getByRole("button", { name: "Confirm all", exact: true })
       .click();

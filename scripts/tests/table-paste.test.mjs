@@ -126,7 +126,8 @@ test("read-only for a reader, editable by type for an editor; worked-out columns
       ["d", true],
       ["e", false],
       ["f", false],
-      ["g", false],
+      // A person cell is editable: its picker opens over it, and paste or fill reach it.
+      ["g", true],
     ],
   );
   // Typed, not the library's unfiltered list: the text is matched to the first option.

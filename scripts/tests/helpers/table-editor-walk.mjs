@@ -11,18 +11,20 @@
  *  W1  the page: tabs, grid, footer count, tools in order; light, dark and any further theme the
  *      pack declares, each with a screenshot and colours read from the tokens
  *  W2  type over a number, Enter; undo with the keyboard
- *  W3  a choice: Enter, type, Enter; a click selects, Enter opens the editor
+ *  W3  a choice: Enter, type, Enter; a click selects, Enter opens the picker; the list
+ *      shows the column's options, a click stores one, Enter then Enter changes nothing, Escape
+ *      closes without a change
  *  W4  add three rows in the new-row line; a pasted 3 x 2 block makes rows; one undo takes them
  *  W5  tick three rows and change Status for all of them
  *  W6  a range of Hours shows count, sum and average once
- *  W7  the people search lists the second person (the server half; the cell's picker, and
- *      the row keeping the picked id, come with the picker deliverable)
+ *  W7  the people search lists the second person; the person cell's picker finds and picks them,
+ *      the row keeps the id and the cell shows the name; Enter, Enter keeps the id
  *  W8  Find on the loaded rows, and the note while more rows wait on the server
  *  W9  a Filter condition: chip, count equal to the raw count, removed again
  *  W10 Sort by Due descending: the arrow, and the order of the raw page
  *  W11 Group by Status: headings in option order, "No status" last, counts; screenshots
  *  W12 in the grouped view a copied Status pastes as its stored value, never the heading's text;
- *      the editor starts from the stored value; fill down keeps the stored value
+ *      the picker marks the stored value as current; fill down keeps the stored value
  *  W13 hide Hours; Row height Tall measured
  *  W14 Filter opens from the keyboard; Escape closes it and gives the focus back
  *  W15 a reload brings back filter, sort, group, hidden column and row height
@@ -302,6 +304,11 @@ export async function tableEditorWalk(
   /** Rows are virtualized: scroll from the top, calling `visit` at each stop (capped steps). */
   const sweep = async (name, visit) => {
     await scrollGrid("top");
+    // The virtualizer redraws after the scroll event: wait until the first row is
+    // drawn, or the first visit reads the rows still drawn where the grid was.
+    await expect(
+      page.locator('[data-slot="table-grid"] tr[data-index="0"]'),
+    ).toHaveCount(1);
     for (let step = 0; step < 80; step += 1) {
       if (await visit()) return true;
       if (!(await scrollDown())) return Boolean(await visit());
@@ -383,6 +390,24 @@ export async function tableEditorWalk(
           xs.push((await tool(name).boundingBox()).x);
         }
         expect(xs).toEqual([...xs].sort((a, b) => a - b));
+      },
+    );
+    await verify(
+      `W1 ${who}: the grid, the new-row line and the footer stack in the window without overlapping`,
+      async () => {
+        const box = (slot) =>
+          page.locator(`[data-slot="${slot}"]`).first().boundingBox();
+        const body = await page
+          .locator('[data-slot="table-grid"] [data-slot="data-grid"]')
+          .boundingBox();
+        const newRow = await box("table-new-row");
+        const footer = await box("table-footer");
+        const viewport = page.viewportSize();
+        expect(body.y + body.height).toBeLessThanOrEqual(newRow.y + 0.5);
+        expect(newRow.y + newRow.height).toBeLessThanOrEqual(footer.y + 0.5);
+        expect(footer.y + footer.height).toBeLessThanOrEqual(
+          viewport.height + 0.5,
+        );
       },
     );
     for (const [theme, label] of [
@@ -472,9 +497,9 @@ export async function tableEditorWalk(
       3,
     );
 
-    // ----- W3: a choice by typing, then a click selects and Enter opens -----
-    // The item's interaction table: "Click a cell: selects it ... Enter opens the editor". The
-    // library grid opens on Enter or a double-click; a second single click does not open it.
+    // ----- W3: a choice by typing, then a click selects and Enter opens the picker -----
+    // The item's interaction table: "Click a cell: selects it ... Enter opens the editor"; a
+    // choice cell's editor is the picker.
     const row5 = (await rawByName("walk-5")).id;
     await cell("walk-5", "status").click();
     await page.keyboard.press("Enter");
@@ -485,19 +510,68 @@ export async function tableEditorWalk(
       async () => (await rawRow(row5)).cells.status,
       "Doing",
     );
+    // The picker draws in a popover that Radix may portal outside the cell, so it is found on
+    // the page, not under the cell.
+    const picker = page.locator('[data-slot="table-cell-picker"]');
+    const pickerInput = picker.locator('[data-slot="table-cell-picker-input"]');
+    const pickerOption = (name) =>
+      picker
+        .locator('[data-slot="table-cell-picker-list"]')
+        .getByRole("option", { name, exact: true });
+    const statusOf = async (id) => (await rawRow(id)).cells.status;
+    const row6 = (await rawByName("walk-6")).id;
     const picked = cell("walk-6", "status");
     await picked.click();
-    const first = await picked.locator("input").count();
+    const first = await picker.count();
     await page.keyboard.press("Enter");
     await verify(
-      `W3 ${who}: a click selects, Enter opens the editor`,
+      `W3 ${who}: a click selects, Enter opens the picker`,
       async () => {
         expect(first).toBe(0);
-        await expect(picked.locator("input")).toHaveCount(1);
+        await expect(picker).toHaveCount(1);
+        await expect(pickerInput).toBeFocused();
+      },
+    );
+    await verify(
+      `W3 ${who}: the list shows the column's options (${OPTIONS.join(", ")}) by their words`,
+      async () => {
+        for (const option of OPTIONS)
+          await expect(pickerOption(option)).toBeVisible();
       },
     );
     await page.keyboard.press("Escape");
-    await expect(picked.locator("input")).toHaveCount(0);
+    await verify(`W3 ${who}: Escape closes the picker`, () =>
+      expect(picker).toHaveCount(0),
+    );
+    await expectRaw(
+      `W3 ${who}: Escape changes nothing (raw still Doing)`,
+      () => statusOf(row6),
+      "Doing",
+    );
+    await picked.click();
+    await page.keyboard.press("Enter");
+    await pickerOption("Done").click();
+    await verify(`W3 ${who}: a click on an option closes the picker`, () =>
+      expect(picker).toHaveCount(0),
+    );
+    await expectRaw(
+      `W3 ${who}: a click on "Done" stores it (raw)`,
+      () => statusOf(row6),
+      "Done",
+    );
+    await expect(picked).toHaveText("Done");
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await verify(
+      `W3 ${who}: Enter, Enter on a filled cell closes the picker`,
+      () => expect(picker).toHaveCount(0),
+    );
+    await expectRaw(
+      `W3 ${who}: Enter, Enter leaves the value (raw still Done), never Clear`,
+      () => statusOf(row6),
+      "Done",
+    );
 
     // ----- W4: three rows by typing, a pasted block over the edge, one undo -----
     await loadAll(total0);
@@ -599,8 +673,6 @@ export async function tableEditorWalk(
     );
 
     // ----- W7: the people search (the people slice must be on main) -----
-    // Only the server half exists so far: the person cell's picker in the grid is a later DG-585
-    // deliverable, and its walk lines (type "Ch", pick, the row keeps the id) come with it.
     const search = await api(
       admin,
       "GET",
@@ -613,6 +685,49 @@ export async function tableEditorWalk(
       `W7 ${who}: the people search for "Ch" lists ${readerWho} (200)`,
       search.status === 200 && Boolean(person?.id),
       `${search.status} ${search.body?.code ?? ""}`,
+    );
+    // The cell's own picker: open the Owner cell of walk-12, type "Ch", pick the person found.
+    const row12 = (await rawByName("walk-12")).id;
+    const ownerOf = async () => (await rawRow(row12)).cells.owner;
+    const ownerCell = cell("walk-12", "owner");
+    await ownerCell.click();
+    await page.keyboard.press("Enter");
+    await verify(`W7 ${who}: the Owner cell opens the person picker`, () =>
+      expect(picker).toHaveCount(1),
+    );
+    await page.keyboard.type("Ch");
+    const found = picker
+      .locator('[data-slot="table-cell-picker-list"]')
+      .getByRole("option")
+      .filter({ hasText: readerName });
+    await verify(
+      `W7 ${who}: typing "Ch" in the picker lists ${readerWho} by name`,
+      () => expect(found.first()).toBeVisible({ timeout: 15000 }),
+    );
+    await found.first().click();
+    await verify(`W7 ${who}: picking a person closes the picker`, () =>
+      expect(picker).toHaveCount(0),
+    );
+    await expectRaw(
+      `W7 ${who}: the row keeps ${readerWho}'s id (raw)`,
+      ownerOf,
+      person?.id,
+    );
+    await verify(`W7 ${who}: the Owner cell shows ${readerWho}'s name`, () =>
+      expect(ownerCell).toContainText(readerName, { timeout: 15000 }),
+    );
+    await ownerCell.click();
+    await page.keyboard.press("Enter");
+    await expect(picker).toHaveCount(1);
+    await page.keyboard.press("Enter");
+    await verify(
+      `W7 ${who}: Enter, Enter on the filled person cell closes the picker`,
+      () => expect(picker).toHaveCount(0),
+    );
+    await expectRaw(
+      `W7 ${who}: Enter, Enter keeps ${readerWho}'s id (raw)`,
+      ownerOf,
+      person?.id,
     );
 
     // ----- W8: Find, after a reload so that pages are waiting again -----
@@ -762,6 +877,36 @@ export async function tableEditorWalk(
     );
     await scrollGrid("top");
     await page.waitForTimeout(200);
+    await verify(
+      `W11 ${who}: grouped, each tick box stays in its own column, clear of the row's name`,
+      async () => {
+        const gaps = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              '[data-slot="table-grid"] tbody tr:has(td[data-column="name"]) [data-slot="data-table-select-cell"]',
+            ),
+          ]
+            .slice(0, 5)
+            .map((tick) => {
+              const own = tick.closest("td").getBoundingClientRect();
+              const name = tick
+                .closest("tr")
+                .querySelector('td[data-column="name"]')
+                .getBoundingClientRect();
+              const at = tick.getBoundingClientRect();
+              return {
+                inside: at.right <= own.right + 0.5,
+                gap: Math.round(name.left - at.right),
+              };
+            }),
+        );
+        expect(gaps.length).toBeGreaterThan(0);
+        for (const { inside, gap } of gaps) {
+          expect(inside).toBe(true);
+          expect(gap).toBeGreaterThanOrEqual(8);
+        }
+      },
+    );
     await shot(page, "table-editor-grouped");
 
     // ----- W12: copy, editor and fill down in the grouped view -----
@@ -784,11 +929,19 @@ export async function tableEditorWalk(
     const editing = cell(firstOpen.name, "status");
     await editing.click();
     await page.keyboard.press("Enter");
+    // Enter opens the picker; the stored value carries the check mark, the heading's text never
+    // reaches it.
     await verify(
-      `W12 ${who}: the editor on a grouped Status cell starts from "Open"`,
-      () => expect(editing.locator("input")).toHaveValue("Open"),
+      `W12 ${who}: the picker on a grouped Status cell marks "Open" as the current value`,
+      async () => {
+        await expect(picker).toHaveCount(1);
+        await expect(pickerOption("Open").locator("svg")).toHaveCount(1);
+        for (const option of OPTIONS.filter((o) => o !== "Open"))
+          await expect(pickerOption(option).locator("svg")).toHaveCount(0);
+      },
     );
     await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
     // Fill down over the edge between the Open and the Doing group: the Doing row keeps "Open".
     await scrollGrid("top");
     check(

@@ -59,6 +59,19 @@ import {
  *   delete. Answers `{documentId, erased}`, a dry run `{documentId, erased,
  *   counts, dryRun: true}`; never row content. Switched off (the default,
  *   ATLAS_TABLE_ERASURE) it is 409 `erasure-off` before any table is read.
+ * - `GET /api/v1/me/answers?cursor&limit` (DG-615, milestone 3): my form
+ *   answers in the tables I may open now, newest first, `{erasure, tables:
+ *   [{tableId, title, columns, answers}], nextCursor}`; `limit` 1 to 200,
+ *   default 100.
+ * - `GET /api/v1/me/answers/export`: all of them as a download
+ *   (`my-answers.json`), cells by column label; more than 10000 answers is
+ *   422 `too-many-answers` with `max`.
+ * - `POST /api/v1/me/answers/erase`: `{answers: [{tableId, rowId}] (1 to
+ *   500)}` or `{all: true}`, `dryRun?`; erases my own answers for good. A
+ *   named row that is not my answer in a table I may open is 403
+ *   `not-own-answer`, nothing erased; off it is 409 `erasure-off`. Answers
+ *   `{erased, remaining}`, a dry run `{dryRun: true, counts, remaining}`
+ *   (all: details counted for the first 2000 answers, `remaining` the rest).
  *
  * Each accepts exactly one credential: the browser session (commands need
  * the exact Origin and the session's `X-CSRF-Token`) or one personal API key
@@ -96,6 +109,13 @@ const ADAPTER_METHODS = Object.freeze([
 // (a services double without them keeps the other routes); without them the
 // erase route answers 503.
 const ERASE_METHODS = Object.freeze(["erase", "erasureOn"]);
+// DG-615 (milestone 3): my answers, their export and their erase. Optional
+// in the adapter as the erase; without them their routes answer 503.
+const ANSWER_METHODS = Object.freeze([
+  "myAnswers",
+  "exportMyAnswers",
+  "eraseMyAnswers",
+]);
 export const ROWS_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
 export const QUERY_BODY_BYTES = 64 * 1024;
 const FILTER_QUERY_CHARS = 4096;
@@ -110,7 +130,7 @@ export function tableRowsAdapter({ tableRows } = {}) {
     Object.fromEntries(
       [
         ...ADAPTER_METHODS,
-        ...ERASE_METHODS.filter(
+        ...[...ERASE_METHODS, ...ANSWER_METHODS].filter(
           (name) => typeof tableRows[name] === "function",
         ),
       ].map((name) => [name, (input) => tableRows[name](input)]),
@@ -212,6 +232,21 @@ export function tableRowsError(error) {
             key:
               typeof error.details.key === "string" ? error.details.key : null,
           },
+        );
+      case "not-own-answer":
+        // DG-615 (milestone 3): the same answer for a row that is someone
+        // else's, a team-list row, a missing row and a table I may not open.
+        return new TransportError(
+          403,
+          "not-own-answer",
+          "You may erase only your own answers in tables you can open. Nothing was erased.",
+        );
+      case "too-many-answers":
+        return new DetailedError(
+          422,
+          "too-many-answers",
+          "You have too many answers to download at once.",
+          { max: error.details.max },
         );
       case "not-own-row":
         return new TransportError(
@@ -547,6 +582,31 @@ export const BODIES = Object.freeze({
     if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw invalid();
     return { dryRun: optionalBoolean(body.dryRun), rows };
   },
+  // DG-615 (milestone 3): my answers to erase, named (each once) or all.
+  answersErase(body) {
+    closed(body, ["answers", "all", "dryRun"]);
+    const dryRun = optionalBoolean(body.dryRun);
+    if (body.all !== undefined) {
+      if (body.all !== true || body.answers !== undefined) throw invalid();
+      return { dryRun, all: true };
+    }
+    if (
+      !Array.isArray(body.answers) ||
+      body.answers.length < 1 ||
+      body.answers.length > ROWS_PER_CALL
+    )
+      throw invalid();
+    const answers = body.answers.map((answer) => {
+      closed(answer, ["tableId", "rowId"], ["tableId", "rowId"]);
+      return { tableId: rowId(answer.tableId), rowId: rowId(answer.rowId) };
+    });
+    if (
+      new Set(answers.map((a) => `${a.tableId}/${a.rowId}`)).size !==
+      answers.length
+    )
+      throw invalid();
+    return { dryRun, answers };
+  },
   // DG-615 (slice S5): an erase names rows only; no version (a row erased
   // goes whatever it holds).
   erase(body) {
@@ -581,7 +641,16 @@ export const TABLE_ROWS_WAIT_MS = 2 * 4 * 5000 + 15_000;
  * a slow read (`TABLE_ROWS_WAIT_MS`).
  */
 function rowsRoute(
-  { unsafe, body, keyed = false, query: queryOf = pageQuery, holdMs = null },
+  {
+    unsafe,
+    body,
+    keyed = false,
+    query: queryOf = pageQuery,
+    // DG-615 (milestone 3): a route of the person's own answers names no
+    // table.
+    tableless = false,
+    holdMs = null,
+  },
   run,
 ) {
   return async ({
@@ -627,8 +696,8 @@ function rowsRoute(
       try {
         let parsed = null;
         try {
-          const tableId = params.tableId;
-          if (!UUID.test(tableId ?? "")) throw invalid();
+          const tableId = tableless ? null : params.tableId;
+          if (!tableless && !UUID.test(tableId ?? "")) throw invalid();
           const query = unsafe
             ? (parseQuery(req.url, {}), null)
             : queryOf(req.url);
@@ -673,6 +742,9 @@ function rowsRoute(
         throw mapped;
       }
       res.setHeader("Cache-Control", "no-store");
+      // DG-615: the answer export's Content-Disposition.
+      for (const [name, value] of Object.entries(result.headers ?? {}))
+        res.setHeader(name, value);
       json(req, res, result.status, result.body);
     } catch (error) {
       if (error instanceof DetailedError) {
@@ -826,6 +898,89 @@ export const tableRowRoutes = defineRoutes([
           }),
         };
       },
+    ),
+  },
+]);
+
+/** DG-615: the query of my answers, `cursor` and `limit` (1 to 200). */
+export function answersQuery(target) {
+  return parseQuery(target, {
+    cursor: (value) => {
+      if (!value || value.length > 4096) throw invalid();
+      return value;
+    },
+    limit: (value) => {
+      if (!/^[1-9][0-9]{0,2}$/.test(value)) throw invalid();
+      const n = Number(value);
+      if (n > ANSWERS_PAGE_MAX) throw invalid();
+      return n;
+    },
+  });
+}
+const ANSWERS_PAGE_MAX = 200;
+const noQuery = (target) => parseQuery(target, {});
+const ANSWERS = "/api/v1/me/answers";
+const answersOf = (tableRows, name) => {
+  if (typeof tableRows[name] !== "function") throw unavailable();
+  return tableRows[name];
+};
+
+/** DG-615 (milestone 3) fragment; mounted through `routes/index.mjs`. */
+export const myAnswerRoutes = defineRoutes([
+  {
+    name: "me-answers-list",
+    method: "GET",
+    path: ANSWERS,
+    handler: rowsRoute(
+      { tableless: true, query: answersQuery },
+      async ({ actor, query, tableRows }) => ({
+        status: 200,
+        body: await answersOf(
+          tableRows,
+          "myAnswers",
+        )({
+          actor,
+          cursor: query.cursor,
+          limit: query.limit,
+        }),
+      }),
+    ),
+  },
+  {
+    name: "me-answers-export",
+    method: "GET",
+    path: `${ANSWERS}/export`,
+    handler: rowsRoute(
+      { tableless: true, query: noQuery },
+      async ({ actor, tableRows }) => ({
+        status: 200,
+        headers: {
+          "Content-Disposition": 'attachment; filename="my-answers.json"',
+        },
+        body: await answersOf(tableRows, "exportMyAnswers")({ actor }),
+      }),
+    ),
+  },
+  {
+    // Switched off unless the operator's ATLAS_TABLE_ERASURE=on.
+    name: "me-answers-erase",
+    method: "POST",
+    path: `${ANSWERS}/erase`,
+    maxBodyBytes: QUERY_BODY_BYTES,
+    handler: rowsRoute(
+      { unsafe: true, body: "answersErase", tableless: true },
+      async ({ actor, body, tableRows, auditRequestId }) => ({
+        status: 200,
+        body: await answersOf(
+          tableRows,
+          "eraseMyAnswers",
+        )({
+          actor,
+          ...(body.all ? { all: true } : { answers: body.answers }),
+          dryRun: body.dryRun,
+          requestId: auditRequestId,
+        }),
+      }),
     ),
   },
 ]);

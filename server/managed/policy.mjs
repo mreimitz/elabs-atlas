@@ -106,6 +106,9 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   // DG-400 S1: list, create and revoke the SCIM provisioning tokens
   // (untargeted).
   "admin.provisioning.manage",
+  // DG-615 (milestone 4): erase one person's form answers in the workspace
+  // (targeted); counting them is `admin.user.read`.
+  "admin.user.answers.erase",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**
@@ -3456,6 +3459,7 @@ const TARGETED_ADMINISTRATION = new Set([
   "admin.user.invite",
   "admin.user.uninvite",
   "admin.user.invitation-email",
+  "admin.user.answers.erase",
 ]);
 /**
  * Administration decisions (owner decisions 2026-10-04) over
@@ -3544,8 +3548,12 @@ export function evaluateAdministration({
         requireFact(target.id !== actor.id, "self-action");
         requireFact(target.invited === true, "state-conflict");
         return;
+      // DG-615 (milestone 4): erasing answers reaches any person of the
+      // workspace, oneself included (one's own answers one may erase
+      // anyway), suspended or not.
       case "admin.user.read":
       case "admin.session.revoke":
+      case "admin.user.answers.erase":
         return;
       case "admin.user.suspend":
         requireFact(target.id !== actor.id, "self-action");

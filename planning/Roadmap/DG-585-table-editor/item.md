@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table editor"
 description: "The page where people work in a table: edit in place like a spreadsheet, views, filter, sort, group, board, the opened row, undo of one's own changes, phone layout, all in the Atlas theme on the elabs grid."
 tags: ["roadmap", "DG-585"]
-timestamp: "2026-12-19T23:35:00Z"
+timestamp: "2026-12-20T13:30:00Z"
 status: "active"
 depends_on: ["DG-584", "DG-583"]
 mcp: "in-item"
@@ -31,7 +31,7 @@ The editor decides whether people leave Excel for Atlas. Five simulated testers 
 - [ ] Undo and redo of the person's own changes only; a cell someone else changed since stays theirs and the message says so
 - [ ] Phone: rows as a list, one tap opens the row; 44 px targets
 - [ ] The column menu item "Only for us" (marks `internal`, owner decision 29) with its eye icon in the header
-- [ ] MCP `table` verb `define` with operations (add, set, remove column; add, set view; set colours), as the chart tool's operations
+- [ ] MCP `table` verb `define` with operations (add, set, remove and hide column; add, set and remove view), as the chart tool's operations; colour rules (`setColours`) moved to DG-586 (lead call LC-T3)
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill adds a board view grouped by Status, adds a column, marks it "Only for us", and saves a filtered view for everyone, recorded in the item's log
 ## Scope
@@ -64,12 +64,12 @@ What a person does in this item: Views (add, rename, delete, save for everyone),
 | In the UI | Over MCP |
 | --- | --- |
 | Add, rename, delete a view; board view | `table define` operations `addView`, `setView`, `removeView` (`kind: grid | board`) |
-| Filter, sort, group, hide for oneself | `table read` and `query` take `filter`, `sort`, `group`, `hidden` for the call; `table define setView {personal: true}` keeps them as the person's own |
+| Filter, sort, group, hide for oneself | `table read` and `query` take `filter`, `sort`, `group`, `hidden` for the call; the person's own look stays kept in their browser (owner answer "just them, until shared"), so no personal view is stored over MCP |
 | Save a view for everyone | `table define setView {forEveryone: true}` |
 | Add, edit, delete, hide a column | `table define` `addColumn`, `setColumn`, `removeColumn`, `hideColumn`; a type change with `dryRun` answers what stops working, as the card lists it |
 | "Only for us" | `table define setColumn {internal: true}` |
 | Undo one's own change | `table restore` of one's own change (DG-594); until then `write` with the old value |
-| Not offered (UI only) | Column width, density, row height, scroll: excluded as family `ui-only` in `x-managed-mcp.exclusions` with that reason |
+| Not offered (UI only) | Column width, density, row height, scroll: browser only, said in the served skill's `references/tables.md`; no `x-managed-mcp.exclusions` family, because the contract lists a family only with operations (orchestrator 2026-12-20) |
 
 Skill: Extends `references/tables.md` with views and columns, and the `define` operations in `references/tools.md`.
 

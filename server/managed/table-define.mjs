@@ -20,7 +20,8 @@ import { loadTable } from "../../src/spec/table-source.mjs";
  * are written with labels (`{Day rate} * 2`) and stored with keys
  * (`{day_rate} * 2`), DG-596's label reader. The save itself, its rights,
  * revision and conflict check are the content services', as diagram_write's.
- * Views, colours and removing a column are DG-585's.
+ * DG-585 adds removing and hiding a column, "Only for us" (`internal`) and
+ * the views (add, set, remove; grid or board). Colour rules are DG-586's.
  */
 
 /** The fields a column operation may set (key and type are a column's identity). */
@@ -31,11 +32,33 @@ export const DEFINE_FIELDS = Object.freeze([
   "options",
   "about",
   "formula",
+  "internal",
 ]);
-/** Fields setColumn may clear with null. */
-const CLEARABLE = new Set(["label", "unit", "options", "about"]);
+/** Fields setColumn may clear with null (internal: false clears it too). */
+const CLEARABLE = new Set(["label", "unit", "options", "about", "internal"]);
+/** DG-585: the fields a view operation may set (id is a view's identity). */
+export const VIEW_FIELDS = Object.freeze([
+  "name",
+  "kind",
+  "filters",
+  "sort",
+  "group",
+  "hidden",
+]);
+/** DG-585: a view's look, which changes what everyone sees (forEveryone). */
+export const VIEW_LOOK = Object.freeze(["filters", "sort", "group", "hidden"]);
 /** Operations one define call takes. */
 export const DEFINE_OPERATIONS_MAX = 20;
+/** DG-585: the operations of define, columns then views. */
+export const DEFINE_OPS = Object.freeze([
+  "addColumn",
+  "setColumn",
+  "removeColumn",
+  "hideColumn",
+  "addView",
+  "setView",
+  "removeView",
+]);
 /** The formula diagnostics' codes (DG-596) a save names under the column's key. */
 const FORMULA_CODES = new Set([
   "bad-formula",
@@ -61,16 +84,127 @@ const plain = (value) =>
     ? JSON.parse(JSON.stringify(value))
     : value;
 
+/** The `{key}` names a formula reads, or none when it does not parse. */
+function readsOf(formula) {
+  if (typeof formula !== "string") return [];
+  try {
+    const { ast } = parse(formula);
+    return ast ? formulaReads(ast) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * `operations` applied to the table text `yaml`: `{yaml, columns, changed}`,
- * `changed` the keys of the columns added or set, each once. A formula is
- * read from labels to keys against the columns as they are after the change.
- * A setColumn giving a type other than formula drops the column's formula
- * (a formula column turned back into a plain one). Throws DefineError naming
- * the operation it cannot apply (for a column's final state, the last
- * operation that touched it).
+ * DG-585: what stops working when the column `key` goes or changes its type,
+ * as the column card lists it ("This uses it and stops working"): each
+ * formula column reading it, each view filtering, sorting or grouping by it,
+ * and each colour rule on it. A view that only hides it is not listed.
+ * `{column, what: "column"|"view"|"colour", id, name, how}`.
  */
-export function defineColumns(yaml, operations) {
+export function usesOf(doc, key) {
+  const out = [];
+  const js = doc.toJS() ?? {};
+  for (const c of Array.isArray(js.columns) ? js.columns : [])
+    if (
+      c?.key !== key &&
+      c?.type === "formula" &&
+      readsOf(c.formula).includes(key)
+    )
+      out.push({
+        column: key,
+        what: "column",
+        id: c.key,
+        name: c.label ?? c.key,
+        how: "reads it",
+      });
+  for (const v of Array.isArray(js.views) ? js.views : []) {
+    const at = { column: key, what: "view", id: v?.id, name: v?.name ?? v?.id };
+    if ((v?.filters ?? []).some((f) => f?.key === key))
+      out.push({ ...at, how: "filters by it" });
+    if (v?.sort?.key === key) out.push({ ...at, how: "sorts by it" });
+    if (v?.group === key) out.push({ ...at, how: "groups by it" });
+  }
+  (Array.isArray(js.colours) ? js.colours : []).forEach((r, i) => {
+    if (r?.key === key)
+      out.push({
+        column: key,
+        what: "colour",
+        id: i,
+        name: `Colour rule ${i + 1}`,
+        how: "colours by it",
+      });
+  });
+  return out;
+}
+
+/**
+ * DG-585: drops the column `key` from every view and colour rule, so the
+ * definition stays loadable where it can: a view's hidden entry, filter,
+ * sort and a grid's group by it, and a colour rule on it. A board keeps its
+ * group (a board must group by a column: `board-needs-choice` until the same
+ * call changes or removes the board), and a formula column reading it keeps
+ * its formula (`unknown-column`); both are in the column's `stops`.
+ */
+function dropMentions(doc, key) {
+  const views = doc.get("views", true);
+  for (const view of isSeq(views) ? views.items : []) {
+    if (!isMap(view)) continue;
+    for (const field of ["hidden", "filters"]) {
+      const list = view.get(field, true);
+      if (!isSeq(list)) continue;
+      list.items = list.items.filter((item) =>
+        field === "hidden"
+          ? (item?.value ?? item) !== key
+          : !(isMap(item) && item.get("key") === key),
+      );
+      if (!list.items.length) view.delete(field);
+    }
+    const sort = view.get("sort", true);
+    if (isMap(sort) && sort.get("key") === key) view.delete("sort");
+    if (view.get("group") === key && view.get("kind") !== "board")
+      view.delete("group");
+  }
+  const colours = doc.get("colours", true);
+  if (isSeq(colours)) {
+    colours.items = colours.items.filter(
+      (item) => !(isMap(item) && item.get("key") === key),
+    );
+    if (!colours.items.length) doc.delete("colours");
+  }
+}
+
+/** A new item in `seq`, in the flow style of the items already there. */
+function pushItem(doc, seq, value) {
+  const node = doc.createNode(value);
+  const last = seq.items.filter((item) => isMap(item)).at(-1);
+  if (last?.flow) node.flow = true;
+  seq.items.push(node);
+}
+
+/** `value`'s fields named in `fields` that are given (not undefined or null). */
+const given = (value, fields) =>
+  Object.fromEntries(
+    fields
+      .filter((field) => value[field] !== undefined && value[field] !== null)
+      .map((field) => [field, plain(value[field])]),
+  );
+
+/**
+ * `operations` applied to the table text `yaml`: `{yaml, columns, views,
+ * changed, changedViews, stops}`: `changed` the keys of the columns added,
+ * set, removed or hidden, each once; `changedViews` the ids of the views
+ * added, set or removed; `stops` (DG-585) what stops working for each column
+ * removed or given another type (`usesOf`, at the moment of its operation).
+ * A formula is read from labels to keys against the columns as they are
+ * after the change. A setColumn giving a type other than formula drops the
+ * column's formula (a formula column turned back into a plain one). A key
+ * removed in this call is never added again in it (a key never comes back;
+ * the save refuses one removed by an earlier save, table-keys.mjs). Throws
+ * DefineError naming the operation it cannot apply (for a column's final
+ * state, the last operation that touched it).
+ */
+export function defineTable(yaml, operations) {
   const doc = parseDocument(String(yaml ?? ""), { maxAliasCount: 0 });
   if (doc.errors.length)
     throw new DefineError(0, "the table text does not load.");
@@ -78,53 +212,159 @@ export function defineColumns(yaml, operations) {
   if (!isSeq(seq)) throw new DefineError(0, "the table has no columns list.");
   const items = () => seq.items.filter((item) => isMap(item));
   const find = (key) => items().find((item) => item.get("key") === key);
-  // Each changed key with the last operation that touched it.
+  const viewSeq = () => doc.get("views", true);
+  const findView = (id) => {
+    const views = viewSeq();
+    return isSeq(views)
+      ? views.items.find((item) => isMap(item) && item.get("id") === id)
+      : undefined;
+  };
+  // Each added or set key with the last operation that touched it.
   const touched = new Map();
+  const changed = new Set();
+  const changedViews = new Set();
+  const removed = new Set();
+  const stops = [];
   operations.forEach((operation, index) => {
-    if (operation.op === "addColumn") {
-      const column = operation.column ?? {};
-      if (find(column.key))
-        throw new DefineError(
-          index,
-          `a column ${column.key} exists; use setColumn.`,
-        );
-      const node = doc.createNode(
-        Object.fromEntries(
-          ["key", ...DEFINE_FIELDS]
-            .filter(
-              (field) => column[field] !== undefined && column[field] !== null,
-            )
-            .map((field) => [field, plain(column[field])]),
-        ),
-      );
-      const last = items().at(-1);
-      if (last?.flow) node.flow = true;
-      seq.items.push(node);
-      touched.set(column.key, index);
-      return;
+    switch (operation.op) {
+      case "addColumn": {
+        const column = operation.column ?? {};
+        if (removed.has(column.key))
+          throw new DefineError(
+            index,
+            `the key ${column.key} belongs to the column this call removes; a key never comes back. Give the new column another key.`,
+          );
+        if (find(column.key))
+          throw new DefineError(
+            index,
+            `a column ${column.key} exists; use setColumn.`,
+          );
+        const value = given(column, ["key", ...DEFINE_FIELDS]);
+        if (value.internal === false) delete value.internal;
+        pushItem(doc, seq, value);
+        touched.set(column.key, index);
+        changed.add(column.key);
+        return;
+      }
+      case "setColumn": {
+        const item = find(operation.key);
+        if (!item)
+          throw new DefineError(
+            index,
+            `the table has no column ${operation.key}.`,
+          );
+        const set = operation.set ?? {};
+        if (Object.hasOwn(set, "type") && set.type !== item.get("type"))
+          stops.push(...usesOf(doc, operation.key));
+        for (const field of DEFINE_FIELDS) {
+          if (!Object.hasOwn(set, field)) continue;
+          const value = set[field];
+          if (value === null || (field === "internal" && value === false)) {
+            if (!CLEARABLE.has(field))
+              throw new DefineError(index, `${field} cannot be cleared.`);
+            item.delete(field);
+          } else item.set(field, doc.createNode(plain(value)));
+        }
+        // A type other than formula, with no formula given, drops the old one.
+        if (
+          Object.hasOwn(set, "type") &&
+          set.type !== "formula" &&
+          !Object.hasOwn(set, "formula")
+        )
+          item.delete("formula");
+        touched.set(operation.key, index);
+        changed.add(operation.key);
+        return;
+      }
+      case "removeColumn": {
+        const item = find(operation.key);
+        if (!item)
+          throw new DefineError(
+            index,
+            `the table has no column ${operation.key}.`,
+          );
+        stops.push(...usesOf(doc, operation.key));
+        seq.items = seq.items.filter((each) => each !== item);
+        dropMentions(doc, operation.key);
+        touched.delete(operation.key);
+        removed.add(operation.key);
+        changed.add(operation.key);
+        return;
+      }
+      case "hideColumn": {
+        if (!find(operation.key))
+          throw new DefineError(
+            index,
+            `the table has no column ${operation.key}.`,
+          );
+        const view = findView(operation.id);
+        if (!view)
+          throw new DefineError(
+            index,
+            `the table has no view ${operation.id}.`,
+          );
+        const hidden = view.get("hidden", true);
+        if (isSeq(hidden)) {
+          if (!hidden.items.some((h) => (h?.value ?? h) === operation.key))
+            hidden.items.push(doc.createNode(operation.key));
+        } else {
+          const node = doc.createNode([operation.key]);
+          if (view.flow) node.flow = true;
+          view.set("hidden", node);
+        }
+        changed.add(operation.key);
+        changedViews.add(operation.id);
+        return;
+      }
+      case "addView": {
+        const view = operation.view ?? {};
+        if (findView(view.id))
+          throw new DefineError(
+            index,
+            `a view ${view.id} exists; use setView.`,
+          );
+        const views = viewSeq();
+        if (!isSeq(views))
+          throw new DefineError(index, "the table has no views list.");
+        pushItem(doc, views, given(view, ["id", ...VIEW_FIELDS]));
+        changedViews.add(view.id);
+        return;
+      }
+      case "setView": {
+        const view = findView(operation.id);
+        if (!view)
+          throw new DefineError(
+            index,
+            `the table has no view ${operation.id}.`,
+          );
+        const set = operation.set ?? {};
+        for (const field of VIEW_FIELDS) {
+          if (!Object.hasOwn(set, field)) continue;
+          if (set[field] === null) {
+            if (!VIEW_LOOK.includes(field))
+              throw new DefineError(index, `${field} cannot be cleared.`);
+            view.delete(field);
+          } else view.set(field, doc.createNode(plain(set[field])));
+        }
+        changedViews.add(operation.id);
+        return;
+      }
+      case "removeView": {
+        const view = findView(operation.id);
+        if (!view)
+          throw new DefineError(
+            index,
+            `the table has no view ${operation.id}.`,
+          );
+        const views = viewSeq();
+        views.items = views.items.filter((each) => each !== view);
+        changedViews.add(operation.id);
+        return;
+      }
+      default:
+        throw new DefineError(index, `unknown operation ${operation.op}.`);
     }
-    const item = find(operation.key);
-    if (!item)
-      throw new DefineError(index, `the table has no column ${operation.key}.`);
-    for (const field of DEFINE_FIELDS) {
-      if (!Object.hasOwn(operation.set ?? {}, field)) continue;
-      const value = operation.set[field];
-      if (value === null) {
-        if (!CLEARABLE.has(field))
-          throw new DefineError(index, `${field} cannot be cleared.`);
-        item.delete(field);
-      } else item.set(field, doc.createNode(plain(value)));
-    }
-    // A type other than formula, with no formula given, drops the old one.
-    if (
-      Object.hasOwn(operation.set ?? {}, "type") &&
-      operation.set.type !== "formula" &&
-      !Object.hasOwn(operation.set, "formula")
-    )
-      item.delete("formula");
-    touched.set(operation.key, index);
   });
-  const changed = [...touched.keys()];
   // A formula as written with labels, stored with keys (every column's label as it is now).
   const names = items().map((item) => ({
     key: item.get("key"),
@@ -132,7 +372,7 @@ export function defineColumns(yaml, operations) {
       ? { label: item.get("label") }
       : {}),
   }));
-  for (const key of changed) {
+  for (const key of touched.keys()) {
     const item = find(key);
     const formula = item?.get("formula");
     if (item.get("type") === "formula" && typeof formula !== "string")
@@ -150,8 +390,19 @@ export function defineColumns(yaml, operations) {
   }
   const indentSeq = !/^columns:[ \t]*\r?\n-/m.test(String(yaml));
   const text = doc.toString({ lineWidth: 0, indentSeq });
-  return { yaml: text, columns: doc.toJS().columns, changed };
+  const js = doc.toJS() ?? {};
+  return {
+    yaml: text,
+    columns: js.columns,
+    views: Array.isArray(js.views) ? js.views : [],
+    changed: [...changed],
+    changedViews: [...changedViews],
+    stops,
+  };
 }
+
+/** DG-583's name for `defineTable` (columns only then). */
+export const defineColumns = defineTable;
 
 /**
  * The problems of the changed table: every formula column's (DG-596's codes,

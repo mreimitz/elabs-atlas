@@ -23,6 +23,7 @@ import {
   whiteboardIdSets,
 } from "../whiteboard-ids.mjs";
 import { placementIndex } from "../whiteboard-placement-index.mjs";
+import { addedColumnKeys, reusedKeyProblems } from "../table-keys.mjs";
 import { documentBoardScopes } from "../document-board-scopes.mjs";
 import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
 
@@ -168,6 +169,54 @@ export function contentRepositories(tx) {
     );
     return requireRow(result.rows[0]).whiteboardIds ?? null;
   }
+  /**
+   * DG-585 (left open by DG-584): refuses `text`, a new revision of table `doc` after
+   * `parentRevisionId`, when it adds a column key an earlier revision had: the cells of a
+   * removed column stay in the row store and would come back under it (table-keys.mjs).
+   * The earlier revisions are the table's own and, along its copy lineage, its source's up
+   * to the revision the copy was made from (whose cells a copy with rows took). Read only
+   * when the save adds a key, and only the revisions whose bytes hold one of the added keys.
+   */
+  async function refuseRemovedTableKeys(doc, parentRevisionId, text) {
+    requireUuid(parentRevisionId);
+    const parent = requireRow(
+      (
+        await tx.query("SELECT source_bytes FROM revisions WHERE id=$1", [
+          parentRevisionId,
+        ])
+      ).rows[0],
+    );
+    const added = addedColumnKeys(
+      Buffer.from(parent.sourceBytes).toString("utf8"),
+      text,
+    );
+    if (!added.length) return;
+    const { rows } = await tx.query(
+      `WITH RECURSIVE line(document_id, upto, depth) AS (
+         SELECT $1::uuid, NULL::timestamptz, 0
+         UNION ALL
+         SELECT c.source_document_id,
+                LEAST(l.upto, (SELECT r.created_at FROM revisions r WHERE r.id=c.source_revision_id)),
+                l.depth + 1
+           FROM line l JOIN copy_origins c ON c.document_id=l.document_id
+          WHERE l.depth < 32
+       )
+       SELECT r.source_bytes AS bytes FROM revisions r JOIN line l ON r.document_id=l.document_id
+        WHERE (l.upto IS NULL OR r.created_at<=l.upto)
+          AND EXISTS (SELECT 1 FROM unnest($2::text[]) k WHERE position(convert_to(k,'UTF8') IN r.source_bytes)>0)`,
+      [doc.id, added],
+    );
+    const problems = reusedKeyProblems(
+      text,
+      added,
+      rows.map((r) => Buffer.from(r.bytes).toString("utf8")),
+    );
+    if (problems.length) {
+      const error = new StoreError("invalid-content");
+      error.storyProblems = problems;
+      throw error;
+    }
+  }
   /** DG-534: what each whiteboard revision this transaction wrote leaves retired. */
   const writtenRetiredIds = new Map();
   async function insertRevision(
@@ -282,6 +331,19 @@ export function contentRepositories(tx) {
         chain,
         // DG-534: proved by the save's inspection; trusted callers only.
         input.returnedWhiteboardIds ?? [],
+      );
+    // DG-585: no revision but a restore brings a removed table column's key back, whichever
+    // service writes it (a save, MCP define, diagram_write, an approval).
+    if (
+      assetKind(doc.kind)?.format === "table" &&
+      parentRevisionId &&
+      revisionKind !== "restore" &&
+      input.restoredFromRevisionId == null
+    )
+      await refuseRemovedTableKeys(
+        doc,
+        parentRevisionId,
+        bytes.toString("utf8"),
       );
     const boardIds = board
       ? whiteboardIdSets(chain?.ids ?? null, bytes.toString("utf8"))

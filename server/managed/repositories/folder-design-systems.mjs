@@ -56,7 +56,7 @@ const LIVE_SETTING = (s) =>
 // setting, leaving that folder and everything under it out: its content follows that setting,
 // not the start folder's. A setting whose package is in the Trash or unpublished does not stop
 // it, because resolution passes over such a setting (NEAREST), so the content below it is drawn
-// by the start folder's choice. On a schema before migration 167 there is no setting to stop
+// by the start folder's choice. On a schema before migration 168 there is no setting to stop
 // at (`bounded` false).
 const subtreeContentSql = (bounded) => `WITH RECURSIVE tree AS (
     SELECT f.id, 0 AS depth FROM folders f WHERE f.id = $1 AND f.deleted_at IS NULL
@@ -78,7 +78,7 @@ export const SUBTREE_CONTENT = Object.freeze({
 });
 
 /**
- * DG-611 (RS-50 output 2026-12-19 §3; migration 167): a folder's design system, one row per
+ * DG-611 (RS-50 output 2026-12-19 §3; migration 168): a folder's design system, one row per
  * folder that names one. Nothing here decides who may read or set what
  * (folder-design-system-services.mjs does); every write takes the caller's audit row and
  * appends it in the same transaction. On an older schema (an upgrade suite's, before 167)

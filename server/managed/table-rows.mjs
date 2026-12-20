@@ -1377,7 +1377,7 @@ function guardOf(guard) {
  * that reads the epoch) and `s` (the store, locked after `g`), plus the
  * scalar checks the answer reports when `g` is empty.
  */
-function guardSql(bind, store, guard) {
+function guardSql(bind, store, guard, { trashed = false } = {}) {
   const s = `${bind(store)}::uuid`;
   const actor = `${bind(guard.actor)}::uuid`;
   const kind = `${bind(guard.kind)}::text`;
@@ -1395,7 +1395,9 @@ function guardSql(bind, store, guard) {
     `NOT EXISTS(SELECT 1 FROM subjects ue WHERE ue.id=${actor} AND ue.eligibility_revoked_at IS NOT NULL AND (${c}.eligibility_checked_at IS NULL OR ue.eligibility_revoked_at>=${c}.eligibility_checked_at))`;
   const credential = `CASE ${kind} WHEN 'session' THEN EXISTS(SELECT 1 FROM sessions se WHERE se.id=${cred} AND se.subject_id=${actor} AND se.version=${version} AND se.revoked_at IS NULL AND se.absolute_expires_at>now() AND se.idle_expires_at>now() AND ${eligible("se")}) WHEN 'api-key' THEN EXISTS(SELECT 1 FROM api_keys ak WHERE ak.id=${cred} AND ak.subject_id=${actor} AND ak.version=${version} AND ak.revoked_at IS NULL AND (ak.expires_at IS NULL OR ak.expires_at>now()) AND ${eligible("ak")}) ELSE false END`;
   const person = `EXISTS(SELECT 1 FROM subjects u JOIN table_stores ts ON ts.id=${s} WHERE u.id=${actor} AND u.tenant_id=ts.tenant_id AND u.suspended_at IS NULL)`;
-  const table = `EXISTS(SELECT 1 FROM table_stores ts JOIN documents d ON d.id=ts.document_id WHERE ts.id=${s} AND d.deleted_at IS NULL)`;
+  // DG-615 (milestone 4): an administrator's erase of one person's answers
+  // reaches tables in the Trash too (`trashed`, only with `answersOf`).
+  const table = `EXISTS(SELECT 1 FROM table_stores ts JOIN documents d ON d.id=ts.document_id WHERE ts.id=${s}${trashed ? "" : " AND d.deleted_at IS NULL"})`;
   return {
     s,
     actor,
@@ -1728,31 +1730,46 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * exactly `true` (the operator's ATLAS_TABLE_ERASURE=on, config.mjs) it
  * throws `erasure-off` before any statement, so nothing is deleted until the
  * owner approves the retention rules (G-RETENTION) and switches it on.
- * Its one caller is table-row-services' `erase` (slice S5: the route
+ * Its callers are table-row-services' `erase` (slice S5: the route
  * `POST /api/v1/tables/{tableId}/rows/erase` and the MCP `table` verb
  * `erase`), inside its `write` (the rights check and `ownOnly`), as `remove`
- * calls `deleteRows`; nothing else calls this
- * (managed-table-erasure.test.mjs holds it to one call site).
+ * calls `deleteRows`, and its `eraseAnswerBatches` (DG-615 milestones 3 and
+ * 4: a person's own answers, after the read decision on each table, and an
+ * administrator's erase of one person's answers, after the administrator
+ * check); nothing else calls this (managed-table-erasure.test.mjs holds it
+ * to those two call sites).
  *
  * The write is guarded like every row write (`guardSql`). With `ownOnly`,
  * every named row must exist and be created by the actor, else
  * `not-own-row` and nothing is erased (an already erased row counts as not
- * own: fail closed). Returns `{ erased }`, the rows anything was erased of;
- * erasing them again erases 0.
+ * own: fail closed). With `answersOf` (a subject id), every named row must
+ * exist and be that person's form answer (`via_form` set, `created_by` the
+ * person), else `not-own-answer` and nothing is erased, checked in the same
+ * statement as the erase; `trashed` (only with `answersOf`) lets the guard
+ * pass a table in the Trash. Returns `{ erased }`, the rows anything was
+ * erased of; erasing them again erases 0.
  */
 export async function eraseRows(
   db,
-  { storeId, guard, rows, enabled, ownOnly = false },
+  {
+    storeId,
+    guard,
+    rows,
+    enabled,
+    ownOnly = false,
+    answersOf = null,
+    trashed = false,
+  },
 ) {
   if (enabled !== true) throw new TableRowsError("erasure-off");
   const store = uuid(storeId, "store");
   const g = guardOf(guard);
   const ids = [...new Set(batch(rows).map((row) => uuid(row?.id, "row")))];
-  if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
+  const only = erasedOnly({ ownOnly, answersOf, trashed });
   const { values, bind } = binder();
-  const G = guardSql(bind, store, g);
+  const G = guardSql(bind, store, g, { trashed: only.trashed });
   const list = `${bind(ids)}::uuid[]`;
-  const foreign = foreignErased(G, list, ownOnly);
+  const foreign = foreignErased(bind, G, list, only);
   // Sent unnamed: it runs rarely, and its one write is the function call.
   const sql = `WITH ${[
     ...G.ctes,
@@ -1762,19 +1779,49 @@ export async function eraseRows(
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT n FROM e) AS erased`;
   const row = (await runStatement(db, sql, values)).rows[0];
   refused(row);
-  notOwn(row.chk);
+  notOwnErased(row.chk, only);
   if (row.erased == null) throw new TableRowsError("table-gone");
   return { erased: row.erased };
 }
 
 /**
- * With `ownOnly`, the count of named rows that do not exist in the store or
- * were not created by the actor (fail closed); without it, always 0.
+ * The erase's limit to some rows: `ownOnly` (the table's `rows.own`) or
+ * `answersOf` (DG-615 milestones 3 and 4: one person's form answers, a
+ * subject id), never both; `trashed` (the administrator's erase reaches
+ * tables in the Trash) only with `answersOf`.
  */
-function foreignErased(G, list, ownOnly) {
-  return ownOnly
+function erasedOnly({ ownOnly, answersOf, trashed }) {
+  if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
+  if (typeof trashed !== "boolean") throw invalid("trashed");
+  if (answersOf === null || answersOf === undefined) {
+    if (trashed) throw invalid("trashed");
+    return { ownOnly, answersOf: null, trashed: false };
+  }
+  if (ownOnly) throw invalid("answersOf");
+  return { ownOnly: false, answersOf: uuid(answersOf, "answersOf"), trashed };
+}
+
+/**
+ * With `ownOnly`, the count of named rows that do not exist in the store or
+ * were not created by the actor (fail closed); with `answersOf`, of named
+ * rows that are not that person's form answers in the store (`via_form`
+ * set, `created_by` the person); without either, always 0.
+ */
+function foreignErased(bind, G, list, only) {
+  if (only.answersOf)
+    return `(SELECT count(*) FROM unnest(${list}) AS i(id) WHERE NOT EXISTS (SELECT 1 FROM table_rows r WHERE r.store_id=${G.s} AND r.id=i.id AND r.via_form IS NOT NULL AND r.created_by=${bind(only.answersOf)}::uuid))::int`;
+  return only.ownOnly
     ? `(SELECT count(*) FROM unnest(${list}) AS i(id) WHERE NOT EXISTS (SELECT 1 FROM table_rows r WHERE r.store_id=${G.s} AND r.id=i.id AND r.created_by=${G.actor}))::int`
     : "0";
+}
+
+/** `not-own-row`, or with `answersOf` `not-own-answer`, when a named row is foreign. */
+function notOwnErased(chk, only) {
+  if (only.answersOf && chk && Number(chk.foreign_rows) > 0)
+    throw new TableRowsError("not-own-answer", {
+      rows: Number(chk.foreign_rows),
+    });
+  notOwn(chk);
 }
 
 /**
@@ -1793,16 +1840,16 @@ function foreignErased(G, list, ownOnly) {
  */
 export async function countErasure(
   db,
-  { storeId, guard, rows, ownOnly = false },
+  { storeId, guard, rows, ownOnly = false, answersOf = null, trashed = false },
 ) {
   const store = uuid(storeId, "store");
   const g = guardOf(guard);
   const ids = [...new Set(batch(rows).map((row) => uuid(row?.id, "row")))];
-  if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
+  const only = erasedOnly({ ownOnly, answersOf, trashed });
   const { values, bind } = binder();
-  const G = guardSql(bind, store, g);
+  const G = guardSql(bind, store, g, { trashed: only.trashed });
   const list = `${bind(ids)}::uuid[]`;
-  const foreign = foreignErased(G, list, ownOnly);
+  const foreign = foreignErased(bind, G, list, only);
   const sql = `WITH ${[
     ...G.ctes,
     `chk AS (SELECT s.id, ${foreign} AS foreign_rows FROM s)`,
@@ -1815,7 +1862,7 @@ export async function countErasure(
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM (SELECT id::text FROM cr UNION SELECT row_id::text FROM cc UNION SELECT row_id::text FROM cl UNION SELECT row_id FROM ct) u)::int AS rows, (SELECT count(*) FROM cc)::int AS changes, (SELECT count(*) FROM cl)::int AS links, (SELECT count(*) FROM ct)::int AS threads, (SELECT count(*) FROM cp)::int AS pictures`;
   const row = (await runStatement(db, sql, values)).rows[0];
   refused(row);
-  notOwn(row.chk);
+  notOwnErased(row.chk, only);
   if (row.chk == null) throw new TableRowsError("table-gone");
   return {
     rows: row.rows,
@@ -1824,6 +1871,120 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
     threads: row.threads,
     pictures: row.pictures,
   };
+}
+
+/**
+ * DG-615 (milestones 3 and 4): the per-person answer reads. An answer is a
+ * row written through a form (`via_form IS NOT NULL`); its person is
+ * `created_by` (a team-list row is never one). Each read is bounded to the
+ * workspace's stores (`tenantId`) and served by the partial index
+ * `table_rows_answers` (migration 167).
+ */
+
+/**
+ * The stores of the workspace holding answers of `subjectId`, by store id:
+ * `[{ storeId, documentId, title, answers }]`. Tables in the Trash only with
+ * `trashed` (the administrator's erase); the person's own list never.
+ */
+export async function answerStores(
+  db,
+  { tenantId, subjectId, trashed = false },
+) {
+  if (typeof trashed !== "boolean") throw invalid("trashed");
+  const { rows } = await runStatement(
+    db,
+    `SELECT a.store_id, s.document_id, d.title, a.answers
+       FROM (SELECT r.store_id, count(*)::int AS answers FROM public.table_rows r
+              WHERE r.created_by=$2::uuid AND r.via_form IS NOT NULL
+              GROUP BY r.store_id) a
+       JOIN public.table_stores s ON s.id=a.store_id AND s.tenant_id=$1::uuid
+       JOIN public.documents d ON d.id=s.document_id
+      WHERE $3::boolean OR d.deleted_at IS NULL
+      ORDER BY a.store_id`,
+    [uuid(tenantId, "tenant"), uuid(subjectId, "subject"), trashed],
+  );
+  return rows.map((row) => ({
+    storeId: row.store_id,
+    documentId: row.document_id,
+    title: row.title,
+    answers: row.answers,
+  }));
+}
+
+/**
+ * One page of the answers of `subjectId` in `storeIds`, newest first
+ * (`answeredAt`, then store and row id, descending): `{ rows: [{ storeId,
+ * rowId, answeredAt, private, cells }], next }`. `after` is the previous
+ * page's `next` (`{ at, store, row }`, `at` with microseconds); `next` is
+ * null on the last page.
+ */
+export async function answerPage(
+  db,
+  { storeIds, subjectId, after = null, limit },
+) {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw invalid("limit");
+  const stores = (Array.isArray(storeIds) ? storeIds : []).map((id) =>
+    uuid(id, "store"),
+  );
+  if (!stores.length) return { rows: [], next: null };
+  const values = [stores, uuid(subjectId, "subject"), limit + 1];
+  let keyset = "";
+  if (after !== null) {
+    if (typeof after?.at !== "string" || after.at.length > 40)
+      throw invalid("after");
+    values.push(after.at, uuid(after.store, "after"), uuid(after.row, "after"));
+    keyset =
+      " AND (r.created_at, r.store_id, r.id) < ($4::timestamptz, $5::uuid, $6::uuid)";
+  }
+  const { rows } = await runStatement(
+    db,
+    `SELECT r.store_id, r.id, r.cells, r.private_answer,
+            to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+       FROM public.table_rows r
+      WHERE r.store_id=ANY($1::uuid[]) AND r.created_by=$2::uuid
+        AND r.via_form IS NOT NULL${keyset}
+      ORDER BY r.created_at DESC, r.store_id DESC, r.id DESC
+      LIMIT $3`,
+    values,
+  );
+  const page = rows.slice(0, limit).map((row) => ({
+    storeId: row.store_id,
+    rowId: row.id,
+    answeredAt: new Date(row.at).toISOString(),
+    private: row.private_answer === true,
+    cells: row.cells ?? {},
+    at: row.at,
+  }));
+  const last = page.at(-1);
+  return {
+    rows: page.map(({ at: _at, ...row }) => row),
+    next:
+      rows.length > limit
+        ? { at: last.at, store: last.storeId, row: last.rowId }
+        : null,
+  };
+}
+
+/**
+ * At most `limit` answer ids of `subjectId` in `storeIds`, by store id then
+ * row id (the order an erase takes them): `[{ storeId, rowId }]`.
+ */
+export async function answerIds(db, { storeIds, subjectId, limit }) {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw invalid("limit");
+  const stores = (Array.isArray(storeIds) ? storeIds : []).map((id) =>
+    uuid(id, "store"),
+  );
+  if (!stores.length) return [];
+  const { rows } = await runStatement(
+    db,
+    `SELECT r.store_id, r.id FROM public.table_rows r
+      WHERE r.store_id=ANY($1::uuid[]) AND r.created_by=$2::uuid
+        AND r.via_form IS NOT NULL
+      ORDER BY r.store_id, r.id
+      LIMIT $3`,
+    [stores, uuid(subjectId, "subject"), limit],
+  );
+  return rows.map((row) => ({ storeId: row.store_id, rowId: row.id }));
 }
 
 /**

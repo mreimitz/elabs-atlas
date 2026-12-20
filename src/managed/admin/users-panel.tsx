@@ -57,6 +57,7 @@ export function UserPanel({
   onAction,
   onClose,
   selfExtra,
+  answers,
 }: {
   id?: string;
   user: AdminUser;
@@ -66,6 +67,8 @@ export function UserPanel({
   onClose: () => void;
   /** What the signed-in administrator's own panel adds beside the name (the test email). */
   selfExtra?: React.ReactNode;
+  /** DG-615: the person's Answers section (numbers only), drawn under the facts. */
+  answers?: React.ReactNode;
 }) {
   const status = personStatus(user);
   const managed = user.administrator.group;
@@ -207,6 +210,7 @@ export function UserPanel({
           </Row>
         )}
       </dl>
+      {answers}
       <div
         role="group"
         aria-label={PANEL_LABELS.actions}

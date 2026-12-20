@@ -301,6 +301,18 @@ const TABLE_HISTORY_OPERATIONS = Object.freeze([
 const TABLE_PEOPLE_OPERATIONS = Object.freeze(["searchTablePeople"]);
 // DG-615 (slice S5): erasing rows takes the rows API's credentials.
 const TABLE_ERASURE_OPERATIONS = Object.freeze(["eraseTableRows"]);
+// DG-615 (milestone 3): a person's own answers, read, exported and erased.
+const TABLE_ANSWER_OPERATIONS = Object.freeze([
+  "listMyAnswers",
+  "exportMyAnswers",
+  "eraseMyAnswers",
+]);
+// DG-615 (milestone 4): the administrator's counts and erase of one person's
+// answers; session only, the admin routes' check.
+const ADMIN_ANSWER_OPERATIONS = Object.freeze([
+  "getAdminUserAnswers",
+  "eraseAdminUserAnswers",
+]);
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   "getStoryRenderImage",
   "getChartRenderImage",
@@ -312,6 +324,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   ...TABLE_HISTORY_OPERATIONS,
   ...TABLE_PEOPLE_OPERATIONS,
   ...TABLE_ERASURE_OPERATIONS,
+  ...TABLE_ANSWER_OPERATIONS,
 ]);
 
 /**
@@ -696,6 +709,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_HISTORY_ROUTES[route] &&
       !TABLE_PEOPLE_ROUTES[route] &&
       !TABLE_ERASURE_ROUTES[route] &&
+      !TABLE_ANSWER_ROUTES[route] &&
       !PROJECT_ROUTES[route] &&
       !PRODUCT_ROUTES[route] &&
       !SHARED_ARRANGEMENT_ROUTES[route] &&
@@ -2608,6 +2622,61 @@ const TABLE_ERASURE_ROUTES = {
   "POST /api/v1/tables/{tableId}/rows/erase": "table-rows-erase",
 };
 
+// DG-615 (milestones 3 and 4): my answers and the administrator's erase of
+// one person's answers (asserted in their own test below).
+const TABLE_ANSWER_ROUTES = {
+  "GET /api/v1/me/answers": "me-answers-list",
+  "GET /api/v1/me/answers/export": "me-answers-export",
+  "POST /api/v1/me/answers/erase": "me-answers-erase",
+  "GET /api/v1/admin/users/{subjectId}/answers": "admin-users-answers",
+  "POST /api/v1/admin/users/{subjectId}/answers/erase":
+    "admin-users-answers-erase",
+};
+
+test("DG-615 answers: mounted, decided credentials, erasure-off, admin counts only, on the table tool", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter(
+    (op) =>
+      TABLE_ANSWER_OPERATIONS.includes(op.operationId) ||
+      ADMIN_ANSWER_OPERATIONS.includes(op.operationId),
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(TABLE_ANSWER_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, TABLE_ANSWER_ROUTES[key], key);
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-615", key);
+    assert.deepEqual(
+      op.security,
+      ADMIN_ANSWER_OPERATIONS.includes(op.operationId)
+        ? [{ managedSession: [] }]
+        : [{ managedSession: [] }, { personalApiKey: [] }],
+      key,
+    );
+  }
+  const byId = Object.fromEntries(ops.map((op) => [op.operationId, op]));
+  for (const id of ["eraseMyAnswers", "eraseAdminUserAnswers"])
+    assert.ok(byId[id].responses["409"], `${id}: erasure-off is 409`);
+  assert.ok(byId.exportMyAnswers.responses["422"], "too-many-answers");
+  assert.ok(byId.eraseMyAnswers.responses["403"], "not-own-answer");
+  // The administrator sees numbers only: no title, table or row id, no cell.
+  const counts = JSON.stringify(contract.components.schemas.AdminUserAnswers);
+  for (const word of ["title", "tableId", "rowId", "cells"])
+    assert.ok(!counts.includes(`"${word}"`), word);
+  const tableTool = contract["x-managed-mcp"].tools.find(
+    (tool) => tool.name === "table",
+  );
+  for (const operationId of ["listMyAnswers", "eraseMyAnswers"])
+    assert.ok(tableTool.operations.includes(operationId), operationId);
+});
+
 test("DG-585 table people: mounted, session or one API key, table.rows.write, at most 20 of exactly three keys", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const ops = operations.filter((op) =>
@@ -2648,6 +2717,29 @@ test("DG-585 table people: mounted, session or one API key, table.rows.write, at
   assert.equal(item.additionalProperties, false);
   assert.deepEqual(item.required, ["id", "displayName", "email"]);
   assert.deepEqual(item.properties.email.type, ["string", "null"]);
+});
+
+test("DG-585 names in person cells: a rows page and a query answer people, names by id, never an email", () => {
+  const schemas = contract.components.schemas;
+  for (const name of ["TableRowsPage", "TableRowsQueryResult"]) {
+    const body = schemas[name];
+    assert.equal(body.additionalProperties, false, name);
+    assert.ok(body.required.includes("people"), `${name} always has people`);
+    const people = body.properties.people;
+    assert.equal(people.type, "object", name);
+    assert.equal(people.propertyNames.format, "uuid", name);
+    // A name and nothing else: no object per person, so no email field.
+    assert.deepEqual(people.additionalProperties.type, "string", name);
+    assert.doesNotMatch(JSON.stringify(people.additionalProperties), /email/);
+  }
+  const answer = (operationId) =>
+    operations.find((op) => op.operationId === operationId).responses["200"]
+      .content["application/json"].schema.$ref;
+  assert.equal(answer("listTableRows"), "#/components/schemas/TableRowsPage");
+  assert.equal(
+    answer("queryTableRows"),
+    "#/components/schemas/TableRowsQueryResult",
+  );
 });
 
 test("DG-584 rows API: mounted, session or one API key, decided actions, the rows refusals", () => {
@@ -3474,6 +3566,7 @@ test("personal API keys: the contract is exactly the mounted routes, models and 
     if (
       !TABLE_ROW_OPERATIONS.includes(operationId) &&
       operationId !== "restoreTable" &&
+      operationId !== "eraseMyAnswers" &&
       !TABLE_ERASURE_OPERATIONS.includes(operationId)
     )
       assert.equal(op.method, "get", operationId);

@@ -9,6 +9,12 @@
  * it changes arrives here as one batch (`onCellEdit`), which this module writes through the rows
  * API under each row's version. Left out because 6.0.0 lacks it (the library adds it later): a
  * draggable fill handle and a row grip under virtualization.
+ *
+ * A choice or person cell opens the grid's own picker (`table-cell-picker.tsx`): typing a
+ * character, Enter, F2 and a double-click on such a cell are caught here in the capture phase,
+ * before the library would open its text editor. The pick goes through `onCellEdit`, the same
+ * batch a typed value makes: one write, one entry in the person's own history, spread to ticked
+ * rows. Paste, Delete and Ctrl+D on those cells stay the library's.
  */
 import {
   DataGrid,
@@ -25,6 +31,7 @@ import {
   useState,
   type ClipboardEvent,
   type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import { managedErrorMessage } from "../client";
 import {
@@ -36,7 +43,14 @@ import {
   rowsAddedBeforeRefusal,
   tickedLabel,
 } from "./labels";
-import { gridColumns, isEditableColumn } from "./table-cell-editors";
+import {
+  gridColumns,
+  isEditableColumn,
+  isPickerColumn,
+  pickerSeed,
+  type PersonName,
+} from "./table-cell-editors";
+import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import {
   buildHeadings,
   collapsedFrom,
@@ -50,8 +64,10 @@ import {
   isTableApiError,
   patchRows,
   refuseOffline,
+  searchTablePeople,
   tableTransport,
   type TableColumn,
+  type TablePerson,
   type TableRow,
   type TableTransport,
 } from "./table-client";
@@ -681,6 +697,21 @@ export function useTableEditing(options: TableEditingOptions) {
       });
     },
     clearTicks: () => setRowSelection({}),
+    /**
+     * A value taken in a cell's picker: the same batch a typed value makes (one write, one entry
+     * in the person's own history, spread to the ticked rows). Null clears.
+     */
+    pickCell: (rowId: string, key: string, value: unknown) => {
+      const row = rowsRef.current.find((r) => r.id === rowId);
+      if (!row) return;
+      gesture.current = "edit";
+      onCellEdit([
+        { rowId, columnId: key, value, previousValue: row.cells[key] ?? null },
+      ]);
+    },
+    /** The people a person cell can name (row writers only; the server checks). */
+    searchPeople: (q: string, signal: AbortSignal) =>
+      searchTablePeople(tableId, q, { signal, transport }),
   };
 }
 
@@ -699,8 +730,55 @@ export interface TableGridProps {
   readonly rowHeight?: number;
   /** Rows per group over the whole view (null key: no value), from the server. */
   readonly groupTotals?: ReadonlyMap<string | null, number>;
-  /** A person's display name from the stored value, when the page has it (else the value shows). */
-  readonly personName?: (value: string) => string | null;
+  /**
+   * A person's display name from the stored id, from the rows answers (never an email); null: no
+   * name, and the cell says "Unknown person".
+   */
+  readonly personName?: PersonName;
+  /** A person just picked in a cell: the name is known at once, before any reload. */
+  readonly onPersonPicked?: (person: TablePerson) => void;
+}
+
+/** The cell a picker is open on. */
+interface PickerAt {
+  readonly rowId: string;
+  readonly columnId: string;
+  readonly seed: string;
+  readonly cell: HTMLElement;
+}
+
+/** The body cell an event started in, when it is a choice or person cell of a loaded row. */
+export function pickerCellOf(
+  target: EventTarget | null,
+  columns: readonly TableColumn[],
+  rows: readonly TableRow[],
+): {
+  readonly rowId: string;
+  readonly column: TableColumn;
+  readonly cell: HTMLElement;
+} | null {
+  if (!(target instanceof Element)) return null;
+  const cell = target.closest("[data-grid-row][data-grid-col]");
+  if (!(cell instanceof HTMLElement)) return null;
+  const rowId = cell.getAttribute("data-grid-row") ?? "";
+  const column = columns.find(
+    (c) => c.key === cell.getAttribute("data-grid-col"),
+  );
+  if (!column || !isPickerColumn(column) || !rows.some((r) => r.id === rowId))
+    return null;
+  return { rowId, column, cell };
+}
+
+/**
+ * How a group heading names a stored value: a person column's id by the page's name for it, or
+ * "Unknown person" when the page named no one (never the id); any other column by its value.
+ */
+export function groupNameOf(
+  column: TableColumn | undefined,
+  personName: PersonName | undefined,
+): ((value: string) => string | null) | undefined {
+  if (column?.type !== "person") return undefined;
+  return (id) => personName?.(id) ?? TABLE_LABELS.unknownPerson;
 }
 
 /**
@@ -753,6 +831,7 @@ export function TableGrid({
   rowHeight = 36,
   groupTotals,
   personName,
+  onPersonPicked,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -767,7 +846,10 @@ export function TableGrid({
             String(columns.find((c) => c.key === group)?.label ?? group),
             { none: noGroupLabel, heading: groupHeading },
             groupTotals,
-            personName,
+            groupNameOf(
+              columns.find((c) => c.key === group),
+              personName,
+            ),
           ),
     [columns, group, groupTotals, rows, personName],
   );
@@ -781,9 +863,81 @@ export function TableGrid({
         canEdit,
         unsaved,
         () => (gesture.current === "paste" ? "pasted" : "typed"),
+        personName,
       ).map((def) => withGroupHeading(def, group, headings)),
-    [columns, hidden, group, headings, canEdit, unsaved, gesture],
+    [columns, hidden, group, headings, canEdit, unsaved, gesture, personName],
   );
+
+  // The picker of a choice or person cell; only someone who may change rows ever opens it.
+  const [picker, setPicker] = useState<PickerAt | null>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const openPicker = (target: EventTarget | null, seed: string): boolean => {
+    if (!canEdit) return false;
+    const at = pickerCellOf(target, columns, rows);
+    if (!at) return false;
+    setPicker({
+      rowId: at.rowId,
+      columnId: at.column.key,
+      seed,
+      cell: at.cell,
+    });
+    return true;
+  };
+  const closePicker = (at: PickerAt, outcome: PickerOutcome) => {
+    setPicker(null);
+    if (outcome.picked) {
+      if (outcome.person) onPersonPicked?.(outcome.person);
+      editing.pickCell(at.rowId, at.columnId, outcome.value);
+    }
+    if (!outcome.refocus) return;
+    // Back on the cell (found again: the grid may have drawn it anew), then on to the next or
+    // previous one with the grid's own arrow keys, as its text editor does after Tab.
+    setTimeout(() => {
+      const selector = `[data-grid-row="${CSS.escape(at.rowId)}"][data-grid-col="${CSS.escape(at.columnId)}"]`;
+      const cell =
+        wrapper.current?.querySelector<HTMLElement>(selector) ??
+        (at.cell.isConnected ? at.cell : null);
+      if (!cell) return;
+      cell.focus({ preventScroll: true });
+      if (outcome.move !== 0)
+        cell.dispatchEvent(
+          new window.KeyboardEvent("keydown", {
+            key: outcome.move > 0 ? "ArrowRight" : "ArrowLeft",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+    }, 0);
+  };
+  // The grid body scrolls under an open picker: the picker closes without a change (its cell may
+  // leave the page), and focus goes back to the cell if it is still drawn. The picker's own list
+  // is in a portal, outside this wrapper, so its scrolling never closes it.
+  const closeRef = useRef(closePicker);
+  closeRef.current = closePicker;
+  // The row or column left the page under an open picker (a reload, a filter, another change), or
+  // the person may no longer edit: the picker is gone, and stays gone when they come back.
+  const pickerGone =
+    picker !== null &&
+    (!canEdit ||
+      !columns.some((c) => c.key === picker.columnId) ||
+      !rows.some((r) => r.id === picker.rowId));
+  useEffect(() => {
+    if (pickerGone) setPicker(null);
+  }, [pickerGone]);
+  useEffect(() => {
+    const box = wrapper.current;
+    if (!picker || !box) return;
+    const onScroll = () =>
+      closeRef.current(picker, {
+        picked: false,
+        value: null,
+        person: null,
+        move: 0,
+        refocus: true,
+      });
+    box.addEventListener("scroll", onScroll, { capture: true, once: true });
+    return () => box.removeEventListener("scroll", onScroll, { capture: true });
+  }, [picker]);
 
   // Groups stay as the person left them while counts change the heading text: what is closed is
   // remembered by stored value, and the grid's own record (keyed by heading) is rebuilt from it.
@@ -805,6 +959,13 @@ export function TableGrid({
   // Ctrl+Z and Ctrl+Y are the person's own history; the grid's own is never reached.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!canEdit || isTyping(event.target)) return;
+    // Typing, Enter or F2 on a choice or person cell opens its picker, not the text editor.
+    const seed = pickerSeed(event);
+    if (seed !== null && openPicker(event.target, seed)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const action = gestureOfKey(event);
     gesture.current = "edit";
     if (action === "undo" || action === "redo") {
@@ -812,6 +973,12 @@ export function TableGrid({
       event.stopPropagation();
       void (action === "undo" ? undo() : redo());
     } else if (action !== null) gesture.current = action;
+  };
+  const onDoubleClickCapture = (event: MouseEvent<HTMLDivElement>) => {
+    if (canEdit && !isTyping(event.target) && openPicker(event.target, "")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
   };
   const onPasteCapture = (event: ClipboardEvent<HTMLDivElement>) => {
     if (canEdit && !event.defaultPrevented && !isTyping(event.target)) {
@@ -822,12 +989,17 @@ export function TableGrid({
 
   return (
     <div
+      ref={wrapper}
       data-slot="table-grid"
       // The footer (table-footer.tsx) already shows the row count, with the server total. Hide
       // only the library status bar's own count (its first span); the selection count and the
       // range stats stay. Requested from the library: an option to hide the count.
-      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden"
+      // Grouped, the library indents the first cell of each row to line it up under its heading;
+      // with ticks that first cell is the tick column, so the box was pushed onto the name. The
+      // tick cell keeps no indent (its inline padding needs the important mark).
+      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0!"
       onKeyDownCapture={onKeyDownCapture}
+      onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}
     >
       {canEdit && editing.ticked.size > 0 ? (
@@ -847,6 +1019,10 @@ export function TableGrid({
           ? { grouping: [group], expanded, onExpandedChange }
           : {})}
         maxBodyHeight="calc(100dvh - 14rem)"
+        // The grid takes the room left above the new-row line and the footer, and its body
+        // scrolls within it: a body as tall as the cap would push the new-row line over the
+        // footer on a short window.
+        className="flex min-h-0 flex-1 flex-col"
         enablePagination={false}
         enableFilterUI={false}
         showFilterChips={false}
@@ -868,7 +1044,46 @@ export function TableGrid({
           : {})}
       />
       {canEdit ? <NewRowLine editing={editing} /> : null}
+      {canEdit && picker && !pickerGone ? (
+        <PickerFor
+          at={picker}
+          columns={columns}
+          rows={rows}
+          editing={editing}
+          onDone={closePicker}
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** The picker of the open cell, while its row and column are still on the page. */
+function PickerFor({
+  at,
+  columns,
+  rows,
+  editing,
+  onDone,
+}: {
+  readonly at: PickerAt;
+  readonly columns: readonly TableColumn[];
+  readonly rows: readonly TableRow[];
+  readonly editing: ReturnType<typeof useTableEditing>;
+  readonly onDone: (at: PickerAt, outcome: PickerOutcome) => void;
+}) {
+  const column = columns.find((c) => c.key === at.columnId);
+  const row = rows.find((r) => r.id === at.rowId);
+  if (!column || !row) return null;
+  return (
+    <TableCellPicker
+      key={`${at.rowId}\u0000${at.columnId}`}
+      column={column}
+      value={row.cells[column.key] ?? null}
+      seed={at.seed}
+      anchor={at.cell}
+      search={column.type === "person" ? editing.searchPeople : undefined}
+      onDone={(outcome) => onDone(at, outcome)}
+    />
   );
 }
 
@@ -880,7 +1095,10 @@ export function TickedBar({
   readonly editing: ReturnType<typeof useTableEditing>;
   readonly columns: readonly TableColumn[];
 }) {
-  const editable = columns.filter(isEditableColumn);
+  // A person is picked in the cell, never typed as text here.
+  const editable = columns.filter(
+    (c) => isEditableColumn(c) && c.type !== "person",
+  );
   const [key, setKey] = useState(editable[0]?.key ?? "");
   const [text, setText] = useState("");
   return (
@@ -950,7 +1168,10 @@ export function NewRowLine({
     if (ok) setText("");
   };
   return (
-    <div data-slot="table-new-row" className="border-t border-border px-1 py-1">
+    <div
+      data-slot="table-new-row"
+      className="shrink-0 border-t border-border px-1 py-1"
+    >
       <input
         aria-label={TABLE_LABELS.newRowLabel}
         placeholder={TABLE_LABELS.newRowPlaceholder}

@@ -1,5 +1,9 @@
 # Forms and polls Update Log
 
+## 2026-12-20
+
+* **Open check from DG-615** ([table erasure](../DG-615-table-erasure/item.md), review finding F2): answers a person gave in a table they can no longer open stay with the administrator while erasure is off. Before erasure is switched on, either this item's form page shows that person those answers and lets them erase them, or the owner accepts the administrator route. Recorded on the orchestrator's instruction of 2026-12-20.
+
 ## 2026-12-19
 
 * **From DG-585**: prototype checks that need this item moved here from the table editor's acceptance (owner decision 2026-12-19: the editor is judged on its own steps only); the acceptance section names them.

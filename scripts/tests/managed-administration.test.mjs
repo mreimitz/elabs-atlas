@@ -109,6 +109,7 @@ const targeted = [
   "admin.user.invite",
   "admin.user.uninvite",
   "admin.user.invitation-email",
+  "admin.user.answers.erase",
 ];
 
 test("administration actions are a separate registry, never content or session actions", () => {
@@ -128,6 +129,7 @@ test("administration actions are a separate registry, never content or session a
     "admin.sign-in.manage",
     "admin.starter-content.manage",
     "admin.statistics.read",
+    "admin.user.answers.erase",
     "admin.user.invitation-email",
     "admin.user.invite",
     "admin.user.list",
@@ -1335,4 +1337,53 @@ test("DG-499: the audit export refuses bad filters, limits and positions before 
     reached,
   );
   assert.equal(touched, 1);
+});
+
+test("DG-615 milestone 4: an administrator may erase any workspace person's answers, a non-administrator never", () => {
+  const f = fixture();
+  const action = "admin.user.answers.erase";
+  for (const source of ["administrator-group", "atlas-grant"]) {
+    const admin = evidence(f, "erin", { source });
+    // Active, suspended, oneself: the administrator check is the whole rule.
+    allowed(
+      decide(f, action, { admin, target: person("bob") }, { subjectId: "bob" }),
+    );
+    allowed(
+      decide(
+        f,
+        action,
+        { admin, target: person("bob", { status: "suspended" }) },
+        { subjectId: "bob" },
+      ),
+    );
+    allowed(
+      decide(
+        f,
+        action,
+        { admin, target: person("erin") },
+        { subjectId: "erin" },
+      ),
+    );
+  }
+  // It always names its person, and only one of this workspace.
+  denied(decide(f, action, { target: person("bob") }, {}), "invalid-scope");
+  denied(
+    decide(
+      f,
+      action,
+      { target: person("bob", { tenantId: "other" }) },
+      { subjectId: "bob" },
+    ),
+    "invalid-scope",
+  );
+  denied(decide(f, action, {}, { subjectId: "bob" }), "not-found");
+  denied(
+    decide(
+      f,
+      action,
+      { admin: null, target: person("bob") },
+      { subjectId: "bob" },
+    ),
+    "gate-closed",
+  );
 });

@@ -1,5 +1,5 @@
 // DG-611 phase A: a folder names a design system for everything below it, on PostgreSQL
-// (migration 167, server/managed/folder-design-system-services.mjs, the nearest-folder step of
+// (migration 168, server/managed/folder-design-system-services.mjs, the nearest-folder step of
 // server/managed/design-resolution.mjs). The HTTP shapes are checked by the contract test; this
 // suite drives the composed write adapter the routes call.
 import assert from "node:assert/strict";

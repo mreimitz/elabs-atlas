@@ -21863,6 +21863,495 @@ async function storyBarThemesWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * Step 21d3 (DG-164 gate): the diagram's tools in both themes, operated by keyboard, each acting
+ * on the canvas. workspaceCompositionWalk counts the bar and opens its menus; contextMenuWalk
+ * proves the right-click menu opens. This step uses the tools: in light and in dark, the fixed
+ * presentation (the bar) and the floating one (the right-click menu, by Shift+F10) act on one
+ * diagram. Reading: L switches the lens, View options by keyboard turns your own view top to
+ * bottom and back (the canvas follows), P presents and Escape returns, Comments opens its panel.
+ * Editing (E): Layout by keyboard writes the direction (the canvas and the YAML follow), the
+ * bar's Undo and Redo and their keys step it back and forth, Delete… from the floating menu
+ * takes a node off the canvas and the bar's Undo brings it back, the Inspector opens and Escape
+ * closes it, Source hides and shows the YAML, and E leaves with the diagram as it was stored.
+ */
+async function diagramToolbarWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: diagram tools (DG-164)`;
+  const stamp = randomUUID().slice(0, 6);
+  const yaml = [
+    'diagram: "1"',
+    `title: Diagram tools ${stamp}`,
+    "direction: LR",
+    "nodes:",
+    ...["a", "b", "c"].map(
+      (id) => `  - { id: ${id}, icon: lucide/server, title: Node ${id} }`,
+    ),
+    "flows:",
+    "  - a -> b",
+    "  - b -> c",
+    "",
+  ].join("\n");
+  const created = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: await personalRootId(admin),
+    title: `Diagram tools ${stamp}`,
+    kind: "diagram",
+    yaml,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  if (created.status !== 201)
+    check(
+      `${who}: the three-node diagram is saved`,
+      false,
+      `${created.status} ${JSON.stringify(created.body)}`,
+    );
+  const id = created.body.id;
+  const storedText = async () => {
+    const doc = await api(admin, "GET", `/api/v1/documents/${id}`);
+    const head = doc.body?.headRevisionId;
+    if (!head) return null;
+    const revision = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${id}/revisions/${head}`,
+    );
+    return typeof revision.body?.yaml === "string" ? revision.body.yaml : null;
+  };
+  const accent = /(?<![-:\w])bg-primary(?![-/\w])/;
+  const toolbar = admin.locator('[data-slot="diagram-toolbar"]');
+  const edit = admin.locator('[data-slot="managed-document-edit"]');
+  const viewOptions = toolbar.getByRole("button", {
+    name: "View options",
+    exact: true,
+  });
+  const layoutMenu = toolbar.getByRole("button", {
+    name: "Layout",
+    exact: true,
+  });
+  const present = admin.getByRole("button", { name: "Present", exact: true });
+  const undo = toolbar.getByRole("button", { name: "Undo", exact: true });
+  const redo = toolbar.getByRole("button", { name: "Redo", exact: true });
+  const commentsToggle = toolbar.locator('[data-slot="comments-toggle"]');
+  const commentsPanel = admin.getByRole("region", {
+    name: "Comments",
+    exact: true,
+  });
+  const inspectorToggle = admin.locator(
+    'button[aria-pressed][aria-label="Inspector"]',
+  );
+  const inspectorPanel = admin.locator(
+    '[data-slot="inspector-panel"]:not([inert])',
+  );
+  const sourceToggle = toolbar.locator('[data-slot="diagram-source-toggle"]');
+  const technicalChoice = toolbar.getByRole("radio", {
+    name: "Technical view (L)",
+    exact: true,
+  });
+  const visualChoice = toolbar.getByRole("radio", {
+    name: "Visual view (L)",
+    exact: true,
+  });
+  const yamlPane = admin.locator('[data-slot="document-authoring-toolbar"]');
+  const menu = admin.getByRole("menu");
+  const floating = admin.locator('[data-slot="canvas-context-menu"]');
+  const technical = admin.locator('[data-lens-pane="technical"]');
+  const node = (nodeId) =>
+    technical.locator(`.react-flow__node[data-id="${nodeId}"]`);
+  /** Node b sits right of a (left to right) or below it (top to bottom), as drawn. */
+  const drawnDirection = async () => {
+    const [a, b] = await Promise.all([
+      node("a").boundingBox(),
+      node("b").boundingBox(),
+    ]);
+    if (!a || !b) return "missing";
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (dx > a.width / 2 && Math.abs(dy) < a.height / 2) return "LR";
+    if (dy > a.height / 2 && Math.abs(dx) < a.width / 2) return "TB";
+    return `neither (dx ${Math.round(dx)}, dy ${Math.round(dy)})`;
+  };
+  const drawn = (where, direction, label) =>
+    verify(`${where}: ${label}: the canvas draws ${direction}`, () =>
+      expect.poll(drawnDirection, { timeout: 30000 }).toBe(direction),
+    );
+  /** A letter shortcut reaches the shell only from outside a text field. */
+  const pressOutsideText = async (key) => {
+    await admin.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) active.blur();
+    });
+    await admin.keyboard.press(key);
+  };
+  /** Opens a bar menu from the keyboard: focus, Enter, and the menu holds the focus. */
+  const openByKeyboard = async (where, trigger, name) => {
+    await trigger.focus();
+    await admin.keyboard.press("Enter");
+    await verify(
+      `${where}: Enter on ${name} opens its menu, focus inside`,
+      async () => {
+        await expect(menu).toBeVisible({ timeout: 10000 });
+        await expect(admin.locator('[role="menu"]:focus-within')).toHaveCount(
+          1,
+          {
+            timeout: 5000,
+          },
+        );
+      },
+    );
+  };
+  /** Chooses a menu entry from the keyboard; the menu closes and gives focus back. */
+  const chooseByKeyboard = async (where, trigger, role, name) => {
+    await menu.getByRole(role, { name, exact: true }).focus();
+    await admin.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0, { timeout: 10000 });
+    await verify(
+      `${where}: after ${name}, focus is back on the menu's button`,
+      () => expect(trigger).toBeFocused({ timeout: 5000 }),
+    );
+  };
+  const open = async (theme) => {
+    await preferTheme(admin, theme);
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    // The preference applies when the page loads; a hash change alone does not reload it.
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect
+      .poll(() => appliedTheme(admin), { timeout: 15000 })
+      .toBe(theme);
+    await expect(node("c")).toBeVisible({ timeout: 120000 });
+    await expect(edit).toBeVisible({ timeout: 60000 });
+    await expect(toolbar).toHaveAttribute("aria-busy", "false", {
+      timeout: 30000,
+    });
+  };
+  // The width workspaceCompositionWalk counts the bar at: every tool is in the bar, none folded.
+  const wide = { width: 1718, height: 900 };
+  const kept = await keepTheme(admin);
+  // The Comments choice is kept per person in this browser (src/comments/store.ts, VISIBLE_KEY);
+  // the step turns it on and off, so it puts back what it found. The Inspector's open state is
+  // held in memory only and starts closed on every load: nothing to put back.
+  const commentsKey = "atlas:comments-visible";
+  const keptComments = await admin.evaluate(
+    (key) => localStorage.getItem(key),
+    commentsKey,
+  );
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await admin.setViewportSize(wide);
+      await open(theme);
+
+      // ── Reading ──────────────────────────────────────────────────────────────────────────
+      let where = `${who} (read, ${theme})`;
+      await verify(
+        `${where}: Edit and Present announce their keys, E and P`,
+        async () => {
+          await expect(edit).toHaveAttribute("aria-keyshortcuts", "E");
+          await expect(present).toHaveAttribute("aria-keyshortcuts", "P");
+        },
+      );
+      await drawn(where, "LR", "as opened");
+      await pressOutsideText("l");
+      await verify(`${where}: L shows the visual view`, () =>
+        expect(visualChoice).toHaveAttribute("aria-checked", "true", {
+          timeout: 15000,
+        }),
+      );
+      await pressOutsideText("l");
+      await verify(`${where}: L again shows the technical view`, () =>
+        expect(technicalChoice).toHaveAttribute("aria-checked", "true", {
+          timeout: 15000,
+        }),
+      );
+      await drawn(where, "LR", "back on the technical view");
+
+      await openByKeyboard(where, viewOptions, "View options");
+      await shot(admin, `dg164-tools-view-options-${theme}`);
+      await chooseByKeyboard(
+        where,
+        viewOptions,
+        "menuitemradio",
+        "TB, top to bottom",
+      );
+      await drawn(where, "TB", "your own view, top to bottom");
+      await openByKeyboard(where, viewOptions, "View options");
+      await chooseByKeyboard(
+        where,
+        viewOptions,
+        "menuitem",
+        "Reset to the diagram’s own setting",
+      );
+      await drawn(where, "LR", "reset to the diagram's own setting");
+
+      await pressOutsideText("p");
+      await verify(`${where}: P presents the diagram`, async () => {
+        await expect(admin).toHaveURL(new RegExp(`#m/doc/${id}.*present`), {
+          timeout: 15000,
+        });
+        await expect(
+          admin.getByRole("main", { name: "Diagram presentation" }),
+        ).toBeFocused({ timeout: 30000 });
+      });
+      await shot(admin, `dg164-tools-present-${theme}`);
+      await admin.keyboard.press("Escape");
+      await verify(`${where}: Escape returns from presenting`, async () => {
+        await expect(admin).toHaveURL(new RegExp(`#m/doc/${id}$`), {
+          timeout: 15000,
+        });
+        await expect(edit).toBeVisible({ timeout: 30000 });
+      });
+
+      // The panel never opens on a page load by itself (src/comments/store.ts: panelOpen is not
+      // stored, only whether the marks show), so after the load it is closed: wait for the
+      // toggle to be bound and the panel to be closed, then press.
+      await verify(
+        `${where}: Comments is in the bar, its panel closed after the load`,
+        async () => {
+          await expect(commentsToggle).toBeVisible({ timeout: 30000 });
+          await expect(commentsToggle).toHaveAttribute(
+            "aria-pressed",
+            /^(true|false)$/,
+          );
+          await expect(commentsPanel).toBeHidden({ timeout: 10000 });
+        },
+      );
+      await commentsToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Comments, by Enter, opens its panel`,
+        async () => {
+          await expect(commentsToggle).toHaveAttribute("aria-pressed", "true", {
+            timeout: 10000,
+          });
+          await expect(commentsPanel).toBeVisible({ timeout: 10000 });
+        },
+      );
+      await shot(admin, `dg164-tools-comments-${theme}`);
+      await commentsToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(`${where}: Comments again closes it`, async () => {
+        await expect(commentsToggle).toHaveAttribute("aria-pressed", "false", {
+          timeout: 10000,
+        });
+        await expect(commentsPanel).toBeHidden({ timeout: 10000 });
+      });
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-read-${theme}`);
+
+      // ── Editing ──────────────────────────────────────────────────────────────────────────
+      where = `${who} (edit, ${theme})`;
+      await pressOutsideText("e");
+      await verify(
+        `${where}: E opens editing; Done is the accent`,
+        async () => {
+          await expect(edit).toHaveAccessibleName("Done", { timeout: 30000 });
+          await expect(edit).toHaveClass(accent);
+          await expect(yamlPane).toBeVisible({ timeout: 30000 });
+        },
+      );
+      await verify(`${where}: Undo and Redo announce their keys`, async () => {
+        await expect(undo).toHaveAttribute(
+          "aria-keyshortcuts",
+          "Control+Z Meta+Z",
+        );
+        await expect(redo).toHaveAttribute(
+          "aria-keyshortcuts",
+          "Control+Shift+Z Meta+Shift+Z Control+Y",
+        );
+      });
+      await drawn(where, "LR", "as opened for editing");
+      const opened = await editorText(admin);
+
+      await openByKeyboard(where, layoutMenu, "Layout");
+      await shot(admin, `dg164-tools-layout-${theme}`);
+      await chooseByKeyboard(
+        where,
+        layoutMenu,
+        "menuitemradio",
+        "TB, top to bottom",
+      );
+      await drawn(where, "TB", "Layout, top to bottom");
+      await verify(`${where}: Layout wrote the direction into the YAML`, () =>
+        expect
+          .poll(() => editorText(admin), { timeout: 30000 })
+          .toContain("direction: TB"),
+      );
+      await undo.focus();
+      await admin.keyboard.press("Enter");
+      await drawn(where, "LR", "the bar's Undo, by Enter");
+      await verify(`${where}: Undo restores the YAML as opened`, () =>
+        expect.poll(() => editorText(admin), { timeout: 30000 }).toBe(opened),
+      );
+      await pressOutsideText("ControlOrMeta+Shift+z");
+      await drawn(where, "TB", "Redo's key");
+      await pressOutsideText("ControlOrMeta+z");
+      await drawn(where, "LR", "Undo's key");
+      await verify(`${where}: Undo's key restores the YAML as opened`, () =>
+        expect.poll(() => editorText(admin), { timeout: 30000 }).toBe(opened),
+      );
+
+      // The floating presentation: the right-click menu at the focused node, by Shift+F10.
+      await node("b").focus();
+      await admin.keyboard.press("Shift+F10");
+      await verify(
+        `${where}: Shift+F10 on a focused node opens the floating tools at it, focus inside`,
+        async () => {
+          await expect(floating).toBeVisible({ timeout: 10000 });
+          await expect(
+            admin.locator('[data-slot="canvas-context-menu"]:focus-within'),
+          ).toHaveCount(1, { timeout: 5000 });
+        },
+      );
+      await verify(
+        `${where}: the floating tools name Edit…, Delete… and Add comment as the tool table does`,
+        async () => {
+          await expect(
+            floating.locator('[data-menu-entry="edit-element"]'),
+          ).toContainText("Edit…");
+          await expect(
+            floating.locator('[data-menu-entry="delete-element"]'),
+          ).toContainText("Delete…");
+          await expect(
+            floating.locator('[data-menu-entry="add-comment"]'),
+          ).toContainText("Add comment");
+        },
+      );
+      check(
+        `${where}: the theme is applied as the floating tools are captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-floating-${theme}`);
+      await floating.locator('[data-menu-entry="delete-element"]').focus();
+      await admin.keyboard.press("Enter");
+      const confirm = admin.locator('[data-slot="element-delete"]');
+      await verify(`${where}: Delete… asks first, naming the node`, () =>
+        expect(confirm).toContainText("Delete Node b?", { timeout: 10000 }),
+      );
+      await confirm.locator('[data-slot="element-delete-confirm"]').focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Delete… takes the node off the canvas`,
+        async () => {
+          await expect(confirm).toHaveCount(0, { timeout: 10000 });
+          await expect(node("b")).toHaveCount(0, { timeout: 30000 });
+          await expect(node("a")).toBeVisible();
+        },
+      );
+      await undo.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: the bar's Undo brings back what the floating tools deleted`,
+        async () => {
+          await expect(node("b")).toBeVisible({ timeout: 30000 });
+          await expect
+            .poll(() => editorText(admin), { timeout: 30000 })
+            .toBe(opened);
+        },
+      );
+
+      await node("a").click();
+      await expect(node("a")).toHaveClass(/selected/, { timeout: 30000 });
+      if ((await inspectorToggle.getAttribute("aria-pressed")) === "true") {
+        await inspectorToggle.click();
+        await expect(inspectorToggle).toHaveAttribute("aria-pressed", "false");
+      }
+      await inspectorToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Inspector, by Enter, opens its panel`,
+        async () => {
+          await expect(inspectorToggle).toHaveAttribute(
+            "aria-pressed",
+            "true",
+            {
+              timeout: 10000,
+            },
+          );
+          await expect(inspectorPanel).toHaveCount(1, { timeout: 10000 });
+        },
+      );
+      await shot(admin, `dg164-tools-inspector-${theme}`);
+      await admin.keyboard.press("Escape");
+      await verify(
+        `${where}: Escape closes the Inspector and stays in Edit`,
+        async () => {
+          await expect(inspectorPanel).toHaveCount(0, { timeout: 10000 });
+          await expect(inspectorToggle).toHaveAttribute(
+            "aria-pressed",
+            "false",
+          );
+          await expect(edit).toHaveAccessibleName("Done");
+        },
+      );
+
+      await technicalChoice.focus();
+      await admin.keyboard.press("Space");
+      await verify(
+        `${where}: Technical, by Space, hides the YAML`,
+        async () => {
+          await expect(sourceToggle).toHaveAttribute("aria-checked", "false", {
+            timeout: 10000,
+          });
+          await expect(
+            admin.locator('[data-panel-id="editor"]'),
+          ).toHaveAttribute("inert", "", { timeout: 10000 });
+        },
+      );
+      await sourceToggle.focus();
+      await admin.keyboard.press("Space");
+      await verify(`${where}: Source, by Space, shows it again`, async () => {
+        await expect(sourceToggle).toHaveAttribute("aria-checked", "true", {
+          timeout: 10000,
+        });
+        await expect(yamlPane).toBeVisible({ timeout: 10000 });
+      });
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-edit-${theme}`);
+
+      await pressOutsideText("e");
+      await verify(`${where}: E leaves editing`, () =>
+        expect(edit).not.toHaveAccessibleName("Done", { timeout: 30000 }),
+      );
+      await verify(
+        `${where}: the stored diagram is as it was opened, every step undone`,
+        () => expect.poll(storedText, { timeout: 30000 }).toBe(yaml),
+      );
+    }
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+    await restoreTheme(admin, kept);
+    // The test diagram goes to Trash, so later steps and shards never list it.
+    try {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      await api(admin, "DELETE", `/api/v1/documents/${id}`, undefined, {
+        "If-Match": current.etag,
+      });
+    } catch {
+      // Cleanup only; a failure here must not hide the step's own result.
+    }
+    await admin
+      .evaluate(
+        ([key, value]) =>
+          value === null
+            ? localStorage.removeItem(key)
+            : localStorage.setItem(key, value),
+        [commentsKey, keptComments],
+      )
+      .catch(() => {
+        // Cleanup only, as above.
+      });
+  }
+}
+
+/**
  * Step 21e (bug report 2026-10-11): a document another client moves shows in one place. With
  * two Personal folders listed in the sidebar (the source open, the destination read once and
  * closed), the document moves through the API, not through this page. Opening it by address
@@ -54226,6 +54715,294 @@ async function twoChartEditWalk(origin, { admin, adminName }) {
     `${adminName}: no server error (5xx) during the two-chart walk`,
     failed.length === 0,
     failed.join(", "),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Step 21t2d (DG-615, milestones 3 and 4): a person lists, downloads and erases their own form
+// answers in Settings → Personal → My answers; an administrator sees counts only and erases one
+// person's answers in that person's Users panel. Forms (DG-590) are not built yet, so the walk
+// marks rows as answers in the database, as the DB suite does.
+// ---------------------------------------------------------------------------
+
+const MY_ANSWERS_TEXT = (title) => `table: 1
+title: ${title}
+one: answer
+columns:
+  - { key: topic, label: Topic, type: text }
+  - { key: score, label: Score, type: number }
+views:
+  - { id: all, name: All answers, kind: grid }
+`;
+
+async function myAnswersWalk(origin, { admin, adminName, reader, readerName }) {
+  const who = `${readerName}: My answers`;
+  const errorsBefore = reader.errors.length;
+  const serverErrorsBefore = [admin, reader].map((p) => p.serverErrors.length);
+  const title = `E2E answers ${randomUUID().slice(0, 8)}`;
+  const listed = await apiAgain(
+    admin,
+    "GET",
+    "/api/v1/admin/users?status=all&limit=100",
+  );
+  const chrisId = listed.body?.items?.find(
+    (item) => item.displayName === readerName,
+  )?.id;
+  // Rows are read on the table's head (a reader of its publication only reads
+  // none): the table sits in a restricted folder where Chris contributes.
+  const root = await personalRootId(admin);
+  const principal = async (name) => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const found = await principalSearch(admin, root, name);
+      const hit = found.body?.items?.find((item) => item.displayName === name);
+      if (hit)
+        return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
+      await admin.waitForTimeout(500);
+    }
+    return null;
+  };
+  const self = await principal(
+    (await sessionStatus(admin)).body?.subject?.displayName ?? adminName,
+  );
+  const chrisPrincipal = await principal(readerName);
+  const folder = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `DG615 My answers ${title.slice(-8)}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: chrisPrincipal, role: "contributor" },
+    ],
+  });
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title,
+    kind: "table",
+    yaml: MY_ANSWERS_TEXT(title),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const tableId = made.body?.id;
+  const added = tableId
+    ? await apiAgain(admin, "POST", `/api/v1/tables/${tableId}/rows`, {
+        rows: [1, 2, 3, 4].map((n) => ({
+          cells: { topic: `Answer ${n}`, score: n },
+        })),
+      })
+    : { status: 0 };
+  const rowIds = (added.body?.rows ?? []).map((row) => row.id);
+  check(
+    `${adminName}: a table with four rows in a folder ${readerName} contributes to`,
+    Boolean(chrisId) &&
+      folder.status === 201 &&
+      made.status === 201 &&
+      rowIds.length === 4,
+    `${folder.status} ${made.status} ${added.status} ${rowIds.length} ${chrisId ? "" : "no Chris"}`,
+  );
+  if (!chrisId || rowIds.length !== 4) return;
+  const [answerIds, teamRow] = [rowIds.slice(0, 3), rowIds[3]];
+
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const store = createPostgresStore({
+    connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+    ssl: false,
+  });
+  const left = async () =>
+    store.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        "SELECT id FROM public.table_rows WHERE id = ANY($1::uuid[])",
+        [rowIds],
+      );
+      return new Set(rows.map((row) => row.id));
+    });
+  try {
+    // Three rows become Chris's form answers; the fourth stays a team row.
+    const marked = await store.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        `UPDATE public.table_rows SET created_by = $2, via_form = $3
+          WHERE id = ANY($1::uuid[]) RETURNING id`,
+        [answerIds, chrisId, randomUUID()],
+      );
+      return rows.length;
+    });
+    check(
+      `${who}: three rows are marked as Chris's form answers`,
+      marked === 3,
+      String(marked),
+    );
+
+    const mine = await apiAgain(reader, "GET", "/api/v1/me/answers");
+    const erasureOn = mine.body?.erasure === "on";
+    const listedTable = mine.body?.tables?.find(
+      (table) => table.tableId === tableId,
+    );
+    check(
+      `${who}: the answers read lists the table with its three answers`,
+      mine.status === 200 && listedTable?.answers?.length === 3,
+      `${mine.status} ${mine.body?.tables?.length ?? "-"} tables, ${listedTable?.answers?.length ?? "no"} answers here`,
+    );
+    const dialog = await openSettings(reader, readerName);
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+    const section = dialog.locator('[data-settings-section="my-answers"]');
+    const ours = section.locator('[data-slot="my-answers-table"]', {
+      hasText: title,
+    });
+    await verify(
+      `${who}: the three answers are listed under the table's title`,
+      () =>
+        expect(ours.locator('[data-slot="my-answer"]')).toHaveCount(3, {
+          timeout: 30000,
+        }),
+    );
+    await shot(reader, "chris-my-answers");
+
+    const [download] = await Promise.all([
+      reader.waitForEvent("download", { timeout: 30000 }),
+      section.locator('[data-slot="my-answers-download"]').click(),
+    ]);
+    const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
+    const exportedTable = exported.tables?.find(
+      (table) => table.tableId === tableId,
+    );
+    check(
+      `${who}: the download holds the three answers, cells by column label`,
+      download.suggestedFilename() === "my-answers.json" &&
+        exportedTable?.answers?.length === 3 &&
+        exportedTable.answers.every(
+          (answer) => "Topic" in (answer.cells ?? {}),
+        ),
+      `${download.suggestedFilename()} ${exportedTable?.answers?.length}`,
+    );
+
+    if (!erasureOn) {
+      // Switched off (ATLAS_TABLE_ERASURE, e.g. with --origin): one line, erase disabled.
+      await verify(
+        `${who}: switched off, the erase controls say so`,
+        async () => {
+          await expect(
+            section.locator('[data-slot="my-answers-off"]'),
+          ).toBeVisible();
+          await expect(
+            section.locator('[data-slot="my-answers-erase-all"]'),
+          ).toBeDisabled();
+        },
+      );
+      await closeSettings(reader, dialog);
+      return;
+    }
+
+    // Erase one selected answer: the dialog shows counts, then the toast and two left.
+    await ours
+      .locator('[data-slot="my-answer"]')
+      .first()
+      .getByRole("checkbox")
+      .check();
+    await section.locator('[data-slot="my-answers-erase-selected"]').click();
+    const confirm = reader.locator('[data-slot="erase-answers-dialog"]');
+    await verify(
+      `${who}: the erase dialog counts one answer before erasing`,
+      async () => {
+        await expect(confirm).toBeVisible({ timeout: 30000 });
+        await expect(
+          confirm.locator('[data-slot="erase-answers-counts"]'),
+        ).toContainText("1", {
+          timeout: 30000,
+        });
+      },
+    );
+    await shot(reader, "chris-erase-answers-dialog");
+    await confirm
+      .getByRole("button", { name: "Erase for good", exact: true })
+      .click();
+    await verify(`${who}: one answer erased, two left`, async () => {
+      await expect(reader.getByText("1 answer was erased")).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(ours.locator('[data-slot="my-answer"]')).toHaveCount(2, {
+        timeout: 30000,
+      });
+    });
+    const afterOne = await left();
+    check(
+      `${who}: the database lost exactly the erased answer`,
+      afterOne.size === 3 && afterOne.has(teamRow),
+      String(afterOne.size),
+    );
+    await closeSettings(reader, dialog);
+
+    // Refusals: a team row is not Chris's answer; the admin route is not Chris's to read.
+    const notOwn = await api(reader, "POST", "/api/v1/me/answers/erase", {
+      answers: [{ tableId, rowId: teamRow }],
+    });
+    check(
+      `${who}: erasing a team row is 403 not-own-answer`,
+      notOwn.status === 403 && notOwn.body?.code === "not-own-answer",
+      `${notOwn.status} ${notOwn.body?.code}`,
+    );
+    const peek = await api(
+      reader,
+      "GET",
+      `/api/v1/admin/users/${chrisId}/answers`,
+    );
+    check(
+      `${who}: a non-administrator cannot read the admin answers route (404)`,
+      peek.status === 404,
+      String(peek.status),
+    );
+
+    // The administrator: counts only, then erase the person's answers.
+    const settings = await openSettings(admin, adminName);
+    await settings.getByRole("tab", { name: "Users", exact: true }).click();
+    const panel = await showPerson(settings, readerName);
+    const answers = panel.locator('[data-slot="admin-answers"]');
+    await verify(
+      `${adminName}: Chris's panel shows counts, no titles or cells`,
+      async () => {
+        await expect(
+          answers.locator('[data-slot="admin-answers-count"]'),
+        ).toHaveText(/2 answers in 1 table/, { timeout: 30000 });
+        await expect(answers).not.toContainText(title);
+        // The cells' text, whole: an expected string is whitespace-trimmed, so
+        // "Answer " would match the section's own "Answers" heading.
+        for (const n of [1, 2, 3])
+          await expect(answers).not.toContainText(`Answer ${n}`);
+      },
+    );
+    await shot(admin, "alex-chris-answers-counts");
+    await answers.locator('[data-slot="admin-answers-erase"]').click();
+    const adminConfirm = admin.locator('[data-slot="erase-answers-dialog"]');
+    await expect(adminConfirm).toBeVisible({ timeout: 30000 });
+    await adminConfirm
+      .getByRole("button", { name: "Erase for good", exact: true })
+      .click();
+    await verify(`${adminName}: after erasing, Chris has no answers`, () =>
+      expect(answers.locator('[data-slot="admin-answers-count"]')).toHaveText(
+        "No answers.",
+        {
+          timeout: 30000,
+        },
+      ),
+    );
+    const afterAll = await left();
+    check(
+      `${adminName}: only the team row is left in the database`,
+      afterAll.size === 1 && afterAll.has(teamRow),
+      String(afterAll.size),
+    );
+    await closeSettings(admin, settings);
+  } finally {
+    await store.close();
+  }
+  check(
+    `${who}: no console errors and no server error (5xx)`,
+    reader.errors.length === errorsBefore &&
+      [admin, reader].every(
+        (p, i) => p.serverErrors.length === serverErrorsBefore[i],
+      ),
+    reader.errors.slice(errorsBefore).join(" | "),
   );
 }
 
@@ -108801,6 +109578,9 @@ function walkSteps(origin) {
     admin(storyStepWalk),
     // Step 21d2 (DG-164 gate): the story bar read and edited, light and dark, and at 390 px.
     admin(storyBarThemesWalk),
+    // Step 21d3 (DG-164 gate): the diagram's tools used by keyboard, light and dark: the bar and the
+    // right-click menu act on the canvas.
+    admin(diagramToolbarWalk),
     // Step 21e (bug report 2026-10-11): a document another client moves shows in one place.
     admin(remoteMoveWalk),
     // DG-338 (C2): a colleague's save shows within two seconds; an idle page reads nothing.
@@ -109002,6 +109782,9 @@ function walkSteps(origin) {
     admin(tableCopyRowsWalk),
     // Step 21t2c (DG-585): the table editor: grid, people search, tools bar, a reader.
     adminAndReader(tableEditorWalk),
+    // Step 21t2d (DG-615): My answers lists, downloads and erases a person's own form answers;
+    // the administrator's Users panel shows counts only and erases one person's answers.
+    adminAndReader(myAnswersWalk),
     // Step 21t4 (DG-193): the block handle's menu and the Block panel, in both themes.
     admin(blockPanelWalk),
     // Step 21t5 (DG-194): the bubble, the slim top bar and the node toolbar, both themes, phone.
@@ -121306,6 +122089,8 @@ try {
             ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
             ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
             ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
+            // DG-615: myAnswersWalk erases answers; the throwaway server switches erasure on.
+            ATLAS_TABLE_ERASURE: "on",
           },
         },
       );

@@ -1431,6 +1431,19 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       );
       assert.equal(http.status, 200, http.body);
       assert.equal(http.json.own.trashed, true);
+      // Lead call 2026-12-20: a reader of the folder who cannot read the
+      // system (nobody reads one in the Trash) learns that the choice is
+      // trashed, never which system it named.
+      const nadiaOwn = (await get(nadia, picks.id)).own;
+      assert.equal(nadiaOwn.trashed, true);
+      assert.equal(nadiaOwn.packageId, null);
+      const nadiaHttp = await w.get(
+        nadia,
+        `/api/v1/folders/${picks.id}/design-system`,
+      );
+      assert.equal(nadiaHttp.status, 200, nadiaHttp.body);
+      assert.equal(nadiaHttp.json.own.trashed, true);
+      assert.equal(nadiaHttp.json.own.packageId, null);
     },
   );
 });

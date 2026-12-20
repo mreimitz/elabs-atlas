@@ -110,6 +110,9 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // the person cannot open, or one with no SQL form on a table too large.
   "hidden-source",
   "too-large-to-sort",
+  // DG-615 (milestone 3): table verb erase-my-answers naming a row that is
+  // not the person's own answer in a table they may open.
+  "not-own-answer",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

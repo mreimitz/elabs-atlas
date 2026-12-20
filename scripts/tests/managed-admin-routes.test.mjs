@@ -124,6 +124,16 @@ function services() {
           policyVersion: "7",
         };
       }),
+      // DG-615 milestone 4: a person's form answers, counts only.
+      userAnswers: record("userAnswers", () => ({
+        erasure: "on",
+        answers: 2,
+        tables: 1,
+      })),
+      eraseUserAnswers: record("eraseUserAnswers", () => ({
+        erased: 2,
+        remaining: 0,
+      })),
       getUser: record("getUser", ({ subjectId }) => {
         if (subjectId !== SUBJECT) throw new StoreError("not-found");
         return { value: user(), etag: TAG };
@@ -367,6 +377,11 @@ function dependencies(stub, extra = {}) {
       designDefaultServices: stub.designDefaults,
       signInSettingsServices: stub.signIn,
       provisioningTokenServices: stub.provisioning,
+      // DG-615 milestone 4: the table row services' answer methods.
+      answerServices: {
+        userAnswers: stub.admin.userAnswers,
+        eraseUserAnswers: stub.admin.eraseUserAnswers,
+      },
     }),
   };
 }
@@ -507,6 +522,9 @@ const requests = [
     method: "DELETE",
     unsafe: true,
   },
+  // DG-615 milestone 4 (appended: earlier entries are used by index).
+  { path: `${user1}/answers` },
+  { path: `${user1}/answers/erase`, method: "POST", unsafe: true, body: {} },
 ];
 /** The route template a request exercises (its UUIDs and query removed). */
 const template = (r) =>

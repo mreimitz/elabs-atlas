@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
-import { requireUuid } from "./facts.mjs";
-import { draftAccess, effectiveDocumentAccess } from "./policy.mjs";
+import {
+  createAdministratorAuthority,
+  loadAdministrationFacts,
+  requireUuid,
+} from "./facts.mjs";
+import {
+  draftAccess,
+  effectiveDocumentAccess,
+  evaluateAdministration,
+} from "./policy.mjs";
 import { CursorError, cursorContextFromActor } from "./cursors.mjs";
 import { createPrincipalSearchLimit } from "./principal-search.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
@@ -33,6 +41,9 @@ import {
   TOO_LARGE_TO_SORT_WORDS,
   TableRowsError,
   addRows,
+  answerIds,
+  answerPage,
+  answerStores,
   columnRanges,
   columnRows,
   countErasure,
@@ -980,6 +991,223 @@ export function createTableRowServices(config) {
     }
   }
 
+  /**
+   * DG-615 (milestones 3 and 4): one person's form answers. `administrators`
+   * is the check every `/api/v1/admin/*` route makes (an Atlas
+   * administrator, by group or grant, not suspended).
+   */
+  const administrators = createAdministratorAuthority({
+    tenantId,
+    groupEvidence: config.administratorEvidence,
+  });
+  const erasureState = () => (config.tableErasure === true ? "on" : "off");
+
+  /**
+   * The tables `actor` holds answers in and may open now, by store id:
+   * `[{ storeId, documentId, title, answers, columns }]`. The same read
+   * decision as the table's rows (`readable`); a table they may not open,
+   * or whose definition does not load, is left out. Tables in the Trash
+   * never.
+   */
+  async function openAnswerStores(tx, actor, state) {
+    const open = [];
+    for (const held of await answerStores(tx, {
+      tenantId,
+      subjectId: actor.id,
+    })) {
+      try {
+        const { columns } = await readable(tx, actor, state, held.documentId);
+        open.push({ ...held, columns });
+      } catch (error) {
+        if (!closedTable(error)) throw error;
+      }
+    }
+    return open;
+  }
+
+  /**
+   * The named answers `[{ tableId, rowId }]` as erase batches, each table
+   * decided first: a table `actor` may not open (or without a store) refuses
+   * the whole call `not-own-answer`, the answer a foreign row gets, so the
+   * refusal says nothing of the table.
+   */
+  async function namedAnswerPlan(tx, actor, state, named) {
+    const byTable = new Map();
+    for (const { tableId, rowId } of named) {
+      if (!byTable.has(tableId)) byTable.set(tableId, new Set());
+      byTable.get(tableId).add(rowId);
+    }
+    const plan = [];
+    for (const [tableId, rowIds] of byTable) {
+      try {
+        await readable(tx, actor, state, tableId);
+      } catch (error) {
+        if (closedTable(error)) throw new TableRowsError("not-own-answer");
+        throw error;
+      }
+      const found = await storeOf(tx, tableId);
+      if (!found) throw new TableRowsError("not-own-answer");
+      plan.push({
+        storeId: found.id,
+        rows: [...rowIds].map((id) => ({ id })),
+      });
+    }
+    return plan;
+  }
+
+  /**
+   * The answers of `subjectId` in `held` (answerStores' list) as erase
+   * batches, at most `ANSWER_LIMITS.perRequest` of them, a dry run too (one
+   * request never loads or counts more). `remaining` is what the erase leaves
+   * for the next request; `total` and `tables` count every held answer.
+   */
+  async function heldAnswerPlan(tx, held, subjectId) {
+    const total = held.reduce((sum, store) => sum + store.answers, 0);
+    const tables = held.filter((store) => store.answers > 0).length;
+    if (total === 0) return { plan: [], remaining: 0, total, tables };
+    const limit = Math.min(total, ANSWER_LIMITS.perRequest);
+    const ids = await answerIds(tx, {
+      storeIds: held.map((store) => store.storeId),
+      subjectId,
+      limit,
+    });
+    const byStore = new Map();
+    for (const { storeId, rowId } of ids) {
+      if (!byStore.has(storeId)) byStore.set(storeId, []);
+      byStore.get(storeId).push({ id: rowId });
+    }
+    return {
+      plan: [...byStore].map(([storeId, rows]) => ({ storeId, rows })),
+      remaining: Math.max(0, total - ids.length),
+      total,
+      tables,
+    };
+  }
+
+  /**
+   * A dry run's answer. For a whole held set (`all`), `answers` and `tables`
+   * count every answer, while changes, links, threads and pictures cover the
+   * first `ANSWER_LIMITS.perRequest` answers; `remaining` says how many were
+   * left out of those (0 for a named list).
+   */
+  function dryRunAnswer(done, held) {
+    if (!held) return { dryRun: true, counts: done.counts, remaining: 0 };
+    return {
+      dryRun: true,
+      counts: { ...done.counts, answers: held.total, tables: held.tables },
+      remaining: held.remaining,
+    };
+  }
+
+  /**
+   * Counts, and unless `dryRun` erases, the answers of `plan` (`[{ storeId,
+   * rows }]`): the stores in id order (two erases never wait on each other
+   * in a circle), at most ROWS_PER_CALL rows a statement, each statement
+   * refusing the whole call `not-own-answer` when one named row is not
+   * `subjectId`'s form answer (`answersOf`). `trashed` reaches tables in the
+   * Trash (the administrator's erase only). Answers `{ counts, erased,
+   * storeIds }`.
+   */
+  async function eraseAnswerBatches(
+    tx,
+    { plan, subjectId, guard, dryRun, trashed = false },
+  ) {
+    const counts = {
+      answers: 0,
+      tables: 0,
+      changes: 0,
+      links: 0,
+      threads: 0,
+      pictures: 0,
+    };
+    let erased = 0;
+    const storeIds = [];
+    const ordered = plan
+      .filter((batch) => batch.rows.length > 0)
+      .sort((a, b) =>
+        a.storeId < b.storeId ? -1 : a.storeId > b.storeId ? 1 : 0,
+      );
+    for (const { storeId, rows } of ordered) {
+      counts.tables++;
+      storeIds.push(storeId);
+      for (let at = 0; at < rows.length; at += ROWS_PER_CALL) {
+        const options = {
+          storeId,
+          guard,
+          rows: rows.slice(at, at + ROWS_PER_CALL),
+          answersOf: subjectId,
+          trashed,
+        };
+        const counted = await countErasure(tx, options);
+        counts.answers += counted.rows;
+        counts.changes += counted.changes;
+        counts.links += counted.links;
+        counts.threads += counted.threads;
+        counts.pictures += counted.pictures;
+        if (!dryRun)
+          erased += (
+            await eraseRows(tx, {
+              ...options,
+              enabled: config.tableErasure === true,
+            })
+          ).erased;
+      }
+    }
+    return { counts, erased, storeIds };
+  }
+
+  /**
+   * The one transaction of an answer erase (own or administrator): the
+   * person checked first (`enter`), then `run(tx, actor, state)`; a dry run
+   * rolls back.
+   */
+  async function answerWrite(input, run) {
+    try {
+      return await c.store.transaction(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        const result = await run(tx, actor, state);
+        if (input.dryRun === true) throw new DryRunDone(result);
+        return result;
+      }, WRITE_OPTIONS);
+    } catch (error) {
+      const cause = rowsCause(error);
+      if (cause instanceof DryRunDone) return cause.result;
+      throw cause;
+    }
+  }
+
+  /**
+   * The administration decision of `action` on the person, decided as every
+   * administration action is (`evaluateAdministration` over
+   * `loadAdministrationFacts`): `admin.user.read` for the count,
+   * `admin.user.answers.erase` for the erase. Anyone but an administrator,
+   * an unknown person and another workspace's person: `not-found`.
+   */
+  async function answersSubject(tx, actor, state, subjectId, action) {
+    const facts = await loadAdministrationFacts(tx, {
+      tenantId,
+      actor,
+      now: state.now,
+      action,
+      authority: administrators,
+      readBudget: state.readBudget,
+      subjectId,
+    });
+    const decision = evaluateAdministration({
+      actor,
+      action,
+      facts,
+      operation: { subjectId },
+      now: state.now,
+    });
+    if (decision.allowed) return subjectId;
+    if (decision.code === "authentication-required")
+      throw new StoreError("authentication-required");
+    if (["gate-closed", "forbidden", "not-found"].includes(decision.code))
+      throw notFound();
+    throw new StoreError("unavailable");
+  }
+
   return Object.freeze({
     /**
      * A page: `{ documentId, view?, filter?, sort?, after?, limit? }`.
@@ -1613,7 +1841,337 @@ export function createTableRowServices(config) {
         return { documentId: input.documentId, erased };
       });
     },
+
+    /**
+     * DG-615 (milestone 3): my answers, a page `{ actor, cursor?, limit? }`
+     * (limit 1 to 200, default 100), newest first. Answers `{ erasure,
+     * tables: [{ tableId, title, columns: [{ key, label }], answers: [{
+     * rowId, answeredAt, private, cells }] }], nextCursor }`; a table is on
+     * every page that holds answers of it. Only tables the person may open
+     * now; never the Trash. A read: it works while erasure is off.
+     */
+    async myAnswers(input) {
+      const limit = input.limit ?? ANSWER_LIMITS.pageDefault;
+      if (
+        !Number.isSafeInteger(limit) ||
+        limit < 1 ||
+        limit > ANSWER_LIMITS.pageMax
+      )
+        throw new TableRowsError("invalid-input", { reason: "limit" });
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        if (!codec) throw new StoreError("store-unavailable");
+        const binding = {
+          purpose: ANSWERS_CURSOR_PURPOSE,
+          context: cursorContextFromActor(actor, {
+            tenantId,
+            policyVersion: String(tx.policyEpoch),
+          }),
+          filters: { limit },
+          limit: CURSOR_CODEC_LIMIT,
+        };
+        const after =
+          input.cursor == null
+            ? null
+            : codec.decode(input.cursor, binding).position;
+        const open = await openAnswerStores(tx, actor, state);
+        const page = await answerPage(tx, {
+          storeIds: open.map((store) => store.storeId),
+          subjectId: actor.id,
+          after,
+          limit,
+        });
+        return {
+          erasure: erasureState(),
+          tables: answerTables(open, page.rows, false),
+          nextCursor: page.next
+            ? codec.encode({ ...binding, position: page.next })
+            : null,
+        };
+      });
+    },
+
+    /**
+     * DG-615 (milestone 3): every answer of mine in the tables I may open,
+     * `{ exportedAt, tables: [{ tableId, title, answers: [{ rowId,
+     * answeredAt, private, cells }] }] }`, cells by column label. More than
+     * ANSWER_LIMITS.exportMax answers is `too-many-answers` (`max`). A read:
+     * it works while erasure is off.
+     */
+    async exportMyAnswers(input) {
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        const open = await openAnswerStores(tx, actor, state);
+        const total = open.reduce((sum, store) => sum + store.answers, 0);
+        if (total > ANSWER_LIMITS.exportMax)
+          throw new TableRowsError("too-many-answers", {
+            max: ANSWER_LIMITS.exportMax,
+          });
+        const page = await answerPage(tx, {
+          storeIds: open.map((store) => store.storeId),
+          subjectId: actor.id,
+          limit: ANSWER_LIMITS.exportMax,
+        });
+        return {
+          exportedAt: new Date(state.now).toISOString(),
+          tables: answerTables(open, page.rows, true).map(
+            ({ tableId, title, answers }) => ({ tableId, title, answers }),
+          ),
+        };
+      });
+    },
+
+    /**
+     * DG-615 (milestone 3): erases my own answers for good: `{ actor,
+     * answers: [{ tableId, rowId }] (1 to 500) | all: true, dryRun?,
+     * requestId }`. Its own rights check, never `table.rows.write`: each
+     * named table must be one I may open now, and each named row my own form
+     * answer in it, else `not-own-answer` and nothing is erased. `all` takes
+     * my answers in the tables I may open, at most ANSWER_LIMITS.perRequest
+     * a request (`remaining` says how many are left). Off: `erasure-off`
+     * before any statement, dry run included. A dry run answers `{ dryRun:
+     * true, counts }`, the erase `{ erased, remaining }` and appends one
+     * audit event `table.answers.erase` (counts and store ids, never
+     * content or row ids).
+     */
+    async eraseMyAnswers(input) {
+      if (config.tableErasure !== true) throw new TableRowsError("erasure-off");
+      const named = answerRequest(input);
+      const dryRun = input.dryRun === true;
+      return answerWrite(input, async (tx, actor, state) => {
+        const audit = dryRun
+          ? null
+          : commandAudit(actor, ANSWERS_ERASE_AUDIT_ACTION, input.requestId);
+        const heldPlan = named
+          ? null
+          : await heldAnswerPlan(
+              tx,
+              await openAnswerStores(tx, actor, state),
+              actor.id,
+            );
+        const { plan, remaining } = heldPlan ?? {
+          plan: await namedAnswerPlan(tx, actor, state, named),
+          remaining: 0,
+        };
+        const done = await eraseAnswerBatches(tx, {
+          plan,
+          subjectId: actor.id,
+          guard: guardOf(tx, actor),
+          dryRun,
+        });
+        if (dryRun) return dryRunAnswer(done, heldPlan);
+        await tx.audit.append({
+          ...audit,
+          resourceId: actor.id,
+          details: {
+            storeIds: done.storeIds,
+            erased: done.erased,
+            remaining,
+            counted: done.counts,
+          },
+        });
+        return { erased: done.erased, remaining };
+      });
+    },
+
+    /**
+     * DG-615 (milestone 4): how many answers one person holds in this
+     * workspace, Trash included, for an administrator only (anyone else, an
+     * unknown person and another workspace's person: `not-found`). Numbers
+     * only: `{ erasure, answers, tables }`.
+     */
+    async userAnswers(input) {
+      const subjectId = requireUuid(input.subjectId);
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        await answersSubject(tx, actor, state, subjectId, "admin.user.read");
+        const held = await answerStores(tx, {
+          tenantId,
+          subjectId,
+          trashed: true,
+        });
+        return {
+          erasure: erasureState(),
+          answers: held.reduce((sum, store) => sum + store.answers, 0),
+          tables: held.length,
+        };
+      });
+    },
+
+    /**
+     * DG-615 (milestone 4): an administrator erases one person's answers in
+     * this workspace, Trash included: `{ actor, subjectId, dryRun?,
+     * requestId }`, at most ANSWER_LIMITS.perRequest a request. The
+     * administrator check is its rights check (no table right is needed or
+     * gained). Off: `erasure-off` before any statement. A dry run answers
+     * `{ dryRun: true, counts, remaining }` (changes, links, threads and
+     * pictures counted for the first perRequest answers only; `remaining`
+     * names the rest, so a dry run stays bounded), the erase `{ erased, remaining }` and
+     * appends one audit event `admin.answers.erase` (the person, counts and
+     * store ids; never content, never row ids).
+     */
+    async eraseUserAnswers(input) {
+      if (config.tableErasure !== true) throw new TableRowsError("erasure-off");
+      const subjectId = requireUuid(input.subjectId);
+      const dryRun = input.dryRun === true;
+      return answerWrite(input, async (tx, actor, state) => {
+        const audit = dryRun
+          ? null
+          : commandAudit(
+              actor,
+              ADMIN_ANSWERS_ERASE_AUDIT_ACTION,
+              input.requestId,
+            );
+        await answersSubject(
+          tx,
+          actor,
+          state,
+          subjectId,
+          "admin.user.answers.erase",
+        );
+        const held = await answerStores(tx, {
+          tenantId,
+          subjectId,
+          trashed: true,
+        });
+        const heldPlan = await heldAnswerPlan(tx, held, subjectId);
+        const { plan, remaining } = heldPlan;
+        const done = await eraseAnswerBatches(tx, {
+          plan,
+          subjectId,
+          guard: guardOf(tx, actor),
+          dryRun,
+          trashed: true,
+        });
+        if (dryRun) return dryRunAnswer(done, heldPlan);
+        await tx.audit.append({
+          ...audit,
+          resourceId: subjectId,
+          details: {
+            subjectId,
+            storeIds: done.storeIds,
+            erased: done.erased,
+            remaining,
+            counted: done.counts,
+          },
+        });
+        return { erased: done.erased, remaining };
+      });
+    },
   });
+}
+
+/** DG-615: the audit action of an own-answer erase (one event per request). */
+export const ANSWERS_ERASE_AUDIT_ACTION = "table.answers.erase";
+/** DG-615: the audit action of an administrator's answer erase. */
+export const ADMIN_ANSWERS_ERASE_AUDIT_ACTION = "admin.answers.erase";
+
+/**
+ * DG-615 (milestones 3 and 4, design 2026-12-20): a page of my answers 1 to
+ * `pageMax` (default `pageDefault`); an export at most `exportMax` answers;
+ * a named erase 1 to `named` answers; an erase of all answers at most
+ * `perRequest` a request (ROWS_PER_CALL a statement).
+ */
+export const ANSWER_LIMITS = Object.freeze({
+  pageDefault: 100,
+  pageMax: 200,
+  exportMax: 10000,
+  named: 500,
+  perRequest: 2000,
+});
+const ANSWERS_CURSOR_PURPOSE = "table.answers";
+
+/** A table refused to this person (or unreadable): left out, never told apart. */
+function closedTable(error) {
+  return (
+    (error instanceof StoreError && error.code === "not-found") ||
+    (error instanceof TableRowsError && error.code === "table-unreadable")
+  );
+}
+
+/**
+ * The named answers of an erase request, or null for `all: true`; exactly
+ * one of them, else `invalid-input`.
+ */
+function answerRequest(input) {
+  if (input.dryRun !== undefined && typeof input.dryRun !== "boolean")
+    throw new TableRowsError("invalid-input", { reason: "dryRun" });
+  if (input.all !== undefined) {
+    if (input.all !== true || input.answers !== undefined)
+      throw new TableRowsError("invalid-input", { reason: "all" });
+    return null;
+  }
+  if (
+    !Array.isArray(input.answers) ||
+    input.answers.length < 1 ||
+    input.answers.length > ANSWER_LIMITS.named
+  )
+    throw new TableRowsError("invalid-input", {
+      reason: "answers",
+      max: ANSWER_LIMITS.named,
+    });
+  return input.answers.map((answer) => ({
+    tableId: requireUuid(answer?.tableId),
+    rowId: requireUuid(answer?.rowId),
+  }));
+}
+
+/**
+ * Answer rows grouped by table in the order they come (newest first): `{
+ * tableId, title, columns, answers }`, each answer's cells only of the
+ * table's readable columns, keyed by column key or (`byLabel`) by label (a
+ * label two columns share gets its key added).
+ */
+function answerTables(open, rows, byLabel) {
+  const byStore = new Map(open.map((store) => [store.storeId, store]));
+  const tables = new Map();
+  for (const row of rows) {
+    const store = byStore.get(row.storeId);
+    if (!store) continue;
+    let table = tables.get(row.storeId);
+    if (!table) {
+      table = {
+        tableId: store.documentId,
+        title: store.title,
+        columns: store.columns.map((column) => ({
+          key: column.key,
+          label: column.label,
+        })),
+        names: cellNames(store.columns, byLabel),
+        answers: [],
+      };
+      tables.set(row.storeId, table);
+    }
+    const cells = row.cells ?? {};
+    table.answers.push({
+      rowId: row.rowId,
+      answeredAt: row.answeredAt,
+      private: row.private,
+      cells: Object.fromEntries(
+        store.columns
+          .filter((column) => Object.hasOwn(cells, column.key))
+          .map((column) => [table.names.get(column.key), cells[column.key]]),
+      ),
+    });
+  }
+  return [...tables.values()].map(({ names: _names, ...table }) => table);
+}
+
+/** Each column's name in an answer's cells: its key, or its label. */
+function cellNames(columns, byLabel) {
+  if (!byLabel)
+    return new Map(columns.map((column) => [column.key, column.key]));
+  const seen = new Map();
+  for (const column of columns)
+    seen.set(column.label, (seen.get(column.label) ?? 0) + 1);
+  return new Map(
+    columns.map((column) => [
+      column.key,
+      seen.get(column.label) > 1
+        ? `${column.label} (${column.key})`
+        : column.label,
+    ]),
+  );
 }
 
 /** DG-615: the audit action of an erase (one event per erase). */

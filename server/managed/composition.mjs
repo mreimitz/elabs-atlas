@@ -2199,20 +2199,21 @@ function composeWith({
       // rows, each decided on the table's head and written in the row
       // store's one guarded statement. The limits are the operator's
       // (`services.tableLimits`, else the defaults).
+      const tableRowServices = (
+        seams.createTableRowServices ?? createTableRowServices
+      )({
+        ...serviceConfig,
+        cursorCodec: cursors.codec,
+        // DG-585: the people search counts against the principal search's limit.
+        principalSearchLimiter,
+        ...(services?.tableLimits ? { tableLimits: services.tableLimits } : {}),
+        // DG-615 (slice S5): erasure is on only with the operator's
+        // ATLAS_TABLE_ERASURE=on (config.mjs); absent, it answers
+        // `erasure-off`.
+        ...(services?.tableErasure === true ? { tableErasure: true } : {}),
+      });
       dependencies.tableRows = tableRowsAdapter({
-        tableRows: (seams.createTableRowServices ?? createTableRowServices)({
-          ...serviceConfig,
-          cursorCodec: cursors.codec,
-          // DG-585: the people search counts against the principal search's limit.
-          principalSearchLimiter,
-          ...(services?.tableLimits
-            ? { tableLimits: services.tableLimits }
-            : {}),
-          // DG-615 (slice S5): erasure is on only with the operator's
-          // ATLAS_TABLE_ERASURE=on (config.mjs); absent, it answers
-          // `erasure-off`.
-          ...(services?.tableErasure === true ? { tableErasure: true } : {}),
-        }),
+        tableRows: tableRowServices,
       });
       // DG-594: a row's changes (90 days) and restore, over the same row
       // store and limits (the restore limits among them:
@@ -2548,6 +2549,13 @@ function composeWith({
                 administratorEvidence,
               }),
             }
+          : {}),
+        // DG-615 (milestone 4): one person's answers, counted and erased by
+        // an administrator through the table row services (a services
+        // double without them leaves the routes 503).
+        ...(typeof tableRowServices.userAnswers === "function" &&
+        typeof tableRowServices.eraseUserAnswers === "function"
+          ? { answerServices: tableRowServices }
           : {}),
       });
       // DG-82 personal API keys (owner decisions 2026-10-04): the person's

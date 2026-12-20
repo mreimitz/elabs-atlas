@@ -255,6 +255,9 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-rows-api.test.mjs",
   // DG-594: its own database; a row's changes and restore over HTTP.
   "scripts/integration/managed-table-history.test.mjs",
+  // DG-615 (milestones 3 and 4): its own databases; my answers and the
+  // administrator's answer erase over HTTP, switched off and on.
+  "scripts/integration/managed-table-answers.test.mjs",
   // DG-594: its own database; the table tool's history and restore over /mcp.
   "scripts/integration/managed-mcp-table-history.test.mjs",
   // DG-584: its own database; the table kind through the document routes.

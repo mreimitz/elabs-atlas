@@ -8,6 +8,7 @@ import { FlaskConical } from "lucide-react";
 import { Button, DialogSection, Text } from "@elabs-ai/components-ui";
 import { MyFeedbackSection } from "../feedback/feedback-lists";
 import { ApiKeysSection } from "../managed/api-keys/api-keys-section";
+import { MyAnswersSection } from "../managed/profile/my-answers-page";
 import { PasskeySection } from "../managed/sign-in/passkey-section";
 import { SETTINGS_PREVIEW_ROUTE, navigate } from "../routes/use-hash";
 import { SessionUnavailableNote } from "../shell/session-unavailable";
@@ -44,6 +45,7 @@ export function PersonalTab({
       <EditorToolbarSection />
       {managed ? <NotificationsSection paused={paused} /> : null}
       {managed ? <MyFeedbackSection /> : null}
+      {managed ? <MyAnswersSection paused={paused} /> : null}
       {managed ? (
         <ApiKeysSection id={API_KEYS_ANCHOR} paused={paused} />
       ) : (

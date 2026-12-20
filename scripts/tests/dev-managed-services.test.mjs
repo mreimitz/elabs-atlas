@@ -90,6 +90,21 @@ test("the composition gets the started services, or the environment's when it na
   );
 });
 
+test("ATLAS_TABLE_ERASURE=on reaches the composition as tableErasure; anything else leaves erasure off", () => {
+  assert.deepEqual(
+    devCompositionServices({ env: { ATLAS_TABLE_ERASURE: "on" } }),
+    { tableErasure: true },
+  );
+  for (const value of [undefined, "off", "ON", "1", "true"])
+    assert.deepEqual(
+      devCompositionServices({
+        env: value === undefined ? {} : { ATLAS_TABLE_ERASURE: value },
+      }),
+      {},
+      String(value),
+    );
+});
+
 test("flags: --no-render, --no-convert, --render, --convert and their refusals", () => {
   assert.equal(parseDevArgs(["--no-render"]).render, "off");
   assert.equal(parseDevArgs(["--no-convert"]).convert, "off");

@@ -126,6 +126,9 @@ function tableWorld({
     // DG-615 S5: switched off unless a test switches it on.
     erase: async (input) => record("erase")(input),
     erasureOn: () => rowOverrides.erasureOn?.() === true,
+    // DG-615 milestone 3: the person's own answers.
+    myAnswers: async (input) => record("myAnswers")(input),
+    eraseMyAnswers: async (input) => record("eraseMyAnswers")(input),
     findRows: async (input) => {
       calls.push(["findRows", input]);
       return rowOverrides.findRows?.(input) ?? { rows: [], truncated: false };
@@ -1211,4 +1214,165 @@ test("erase, switched on, passes the person, the table and the rows to the servi
   assert.equal(duplicate.ok, false);
   assert.equal(duplicate.value.code, "invalid-request");
   assert.equal(w.rowCalls("erase").length, 1);
+});
+
+// DG-615 milestone 3: the verbs my-answers and erase-my-answers over the row
+// services' myAnswers and eraseMyAnswers. PostgreSQL parity (only your own
+// answers, not-own-answer for anyone else's): the routes' DB suite,
+// scripts/integration/managed-table-answers.test.mjs.
+const ANSWER = { tableId: TABLE, rowId: ROW };
+
+test("my-answers passes the key's person, the cursor and the page size to myAnswers and answers its page", async () => {
+  const page = {
+    erasure: "off",
+    tables: [
+      {
+        tableId: TABLE,
+        title: "Suppliers",
+        columns: [{ key: "name", label: "Name" }],
+        answers: [
+          {
+            rowId: ROW,
+            answeredAt: "2026-12-20T10:00:00.000Z",
+            private: false,
+            cells: { name: "Ada" },
+          },
+        ],
+      },
+    ],
+    nextCursor: "next",
+  };
+  const w = tableWorld({ rows: { myAnswers: () => page } });
+  const first = await w.call("table", { verb: "my-answers" });
+  assert.equal(first.ok, true, JSON.stringify(first.value));
+  assert.equal(first.value.verb, "my-answers");
+  assert.equal(first.value.erasure, "off");
+  assert.deepEqual(first.value.tables, page.tables);
+  assert.equal(first.value.nextCursor, "next");
+  const second = await w.call("table", {
+    verb: "my-answers",
+    cursor: "next",
+    limit: 50,
+  });
+  assert.equal(second.ok, true, JSON.stringify(second.value));
+  const [one, two] = w.rowCalls("myAnswers");
+  assert.equal(one.actor, w.author);
+  assert.equal(one.limit, 100);
+  assert.equal(one.cursor, undefined);
+  assert.equal(two.cursor, "next");
+  assert.equal(two.limit, 50);
+  // Only the person's own answers: the services read no other person.
+  for (const input of [one, two])
+    assert.deepEqual(
+      Object.keys(input).sort(),
+      ["actor", "limit"]
+        .concat(input.cursor === undefined ? [] : ["cursor"])
+        .sort(),
+    );
+});
+
+test("erase-my-answers answers erasure-off while switched off, before any call", async () => {
+  const w = tableWorld();
+  for (const args of [{ answers: [ANSWER] }, { all: true, dryRun: true }]) {
+    const before = w.calls.length;
+    const answer = await w.call("table", { verb: "erase-my-answers", ...args });
+    assert.equal(answer.ok, false);
+    assert.equal(
+      answer.value.code,
+      "erasure-off",
+      JSON.stringify(answer.value),
+    );
+    assert.equal(w.calls.length, before, "nothing was read or called");
+  }
+  assert.deepEqual(w.rowCalls("eraseMyAnswers"), []);
+});
+
+test("erase-my-answers, switched on, passes the person and the answers to eraseMyAnswers and answers its counts", async () => {
+  const counts = {
+    answers: 1,
+    tables: 1,
+    changes: 2,
+    links: 0,
+    threads: 0,
+    pictures: 0,
+  };
+  const w = tableWorld({
+    rows: {
+      erasureOn: () => true,
+      eraseMyAnswers: (input) =>
+        input.dryRun
+          ? { counts, dryRun: true, remaining: input.all ? 7 : 0 }
+          : { erased: 1, remaining: input.all ? 3 : 0 },
+    },
+  });
+  const dry = await w.call("table", {
+    verb: "erase-my-answers",
+    answers: [{ tableId: TABLE.toUpperCase(), rowId: ROW }],
+    dryRun: true,
+  });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.deepEqual(dry.value.counts, counts);
+  assert.equal(dry.value.dryRun, true);
+  assert.equal(dry.value.erased, undefined);
+  assert.equal(dry.value.remaining, 0);
+  // Review F3: a dry run of all counts details for the first 2000 and names
+  // the rest.
+  const dryAll = await w.call("table", {
+    verb: "erase-my-answers",
+    all: true,
+    dryRun: true,
+  });
+  assert.equal(dryAll.ok, true, JSON.stringify(dryAll.value));
+  assert.equal(dryAll.value.remaining, 7);
+  const all = await w.call("table", { verb: "erase-my-answers", all: true });
+  assert.equal(all.ok, true, JSON.stringify(all.value));
+  assert.equal(all.value.erased, 1);
+  assert.equal(all.value.remaining, 3);
+  const [named, , every] = w.rowCalls("eraseMyAnswers");
+  assert.equal(named.actor, w.author);
+  assert.deepEqual(named.answers, [ANSWER]);
+  assert.equal(named.dryRun, true);
+  assert.equal(named.all, undefined);
+  assert.equal(typeof named.requestId, "string");
+  assert.equal(every.actor, w.author);
+  assert.equal(every.all, true);
+  assert.equal(every.answers, undefined);
+  assert.equal(every.dryRun, undefined);
+});
+
+test("erase-my-answers refuses answers with all, neither, or one answer twice, before any call", async () => {
+  const w = tableWorld({ rows: { erasureOn: () => true } });
+  for (const args of [
+    { all: true, answers: [ANSWER] },
+    {},
+    { answers: [ANSWER, { tableId: TABLE.toUpperCase(), rowId: ROW }] },
+    { answers: [] },
+  ]) {
+    const answer = await w.call("table", { verb: "erase-my-answers", ...args });
+    assert.equal(answer.ok, false, JSON.stringify(args));
+    assert.equal(answer.value.code, "invalid-request", JSON.stringify(args));
+  }
+  assert.deepEqual(w.rowCalls("eraseMyAnswers"), []);
+});
+
+test("erase-my-answers answers the service's not-own-answer unchanged: someone else's row erases nothing", async () => {
+  const w = tableWorld({
+    rows: {
+      erasureOn: () => true,
+      eraseMyAnswers: () => {
+        throw new TableRowsError("not-own-answer");
+      },
+    },
+  });
+  const answer = await w.call("table", {
+    verb: "erase-my-answers",
+    answers: [ANSWER],
+  });
+  assert.equal(answer.ok, false);
+  assert.equal(
+    answer.value.code,
+    "not-own-answer",
+    JSON.stringify(answer.value),
+  );
+  assert.equal(w.rowCalls("eraseMyAnswers").length, 1);
 });

@@ -1992,7 +1992,9 @@ export function devServicePlan(options, env = process.env) {
 /**
  * The `renderService` and `convertService` entries of the composition's `services`: the ones
  * the environment names (devServiceSettings), else the ones this start runs itself
- * (startDevRenderService, startDevConvertService results with status `on`).
+ * (startDevRenderService, startDevConvertService results with status `on`). With
+ * ATLAS_TABLE_ERASURE=on, as `config.mjs` reads it on a deployment, also `tableErasure`
+ * (DG-615: the hosted walk switches erasure on); otherwise erasure stays off.
  */
 export function devCompositionServices({
   env = process.env,
@@ -2007,6 +2009,7 @@ export function devCompositionServices({
       ? { convertService: converting.convertService }
       : {}),
     ...devServiceSettings(env),
+    ...(env.ATLAS_TABLE_ERASURE === "on" ? { tableErasure: true } : {}),
   };
 }
 

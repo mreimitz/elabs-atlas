@@ -116,6 +116,24 @@ overwrite someone else's change without saying so.
 - The rights are the delete's: a Reader gets `forbidden`, and under `own: true` one row added by
   someone else refuses the whole call. A row id of another table counts 0 and is no error.
 
+## Your own answers
+
+- An answer is a row someone sent through a table's form; it is theirs (a row added in the
+  table itself never is). `my-answers` (`cursor?`, `limit?` 1 to 200, default 100) lists your
+  answers in the tables you may open now, never the Trash: `{erasure, tables: [{tableId, title,
+columns: [{key, label}], answers: [{rowId, answeredAt, private, cells}]}], nextCursor}`; follow
+  `nextCursor`. `erasure` says whether erasing is `on` or `off`. Reading works while it is off.
+- `erase-my-answers` erases your answers for good, as `erase` does a row: either named
+  (`answers: [{tableId, rowId}]`, 1 to 500, each once) or `all: true`, which erases at most 2000
+  a call and answers `remaining`: call again until it is 0. First `dryRun: true`, which answers
+  `counts` (`answers`, `tables`, `changes`, `links`, `threads`, `pictures`), then the erase, which
+  answers `erased` and `remaining`. No row's content is in either answer.
+- One named row that is not your own answer (someone else's, or a row added in the table)
+  refuses the whole call `not-own-answer` and nothing is erased. While the operator has erasure
+  off, it answers `erasure-off`, `dryRun` included.
+- The download of your answers (`GET /api/v1/me/answers/export`) and the administrator's
+  erase of one person's answers are browser only.
+
 ## Trash and links
 
 A table in the Trash keeps its rows. Link cells of other tables that point into it show the linked

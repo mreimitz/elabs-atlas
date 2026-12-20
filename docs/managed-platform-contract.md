@@ -1494,6 +1494,21 @@ Status: built and switched off. `POST /api/v1/tables/{tableId}/rows/erase` (`era
 - **Audit.** One event `table.rows.erase` per erase, in the erase's transaction: the table, the store, the row ids, `erased`, the counts and the person, never content. A `dryRun` writes none.
 - **Credentials.** As the rows routes: one session (with Origin and `X-CSRF-Token`) or one personal API key.
 
+### My answers and the administrator's answer erase (DG-615 milestones 3 and 4, API contract 1.132.0, MCP 5.39.0)
+
+Status: built; every erase switched off as above. The version numbers are placeholders until the milestones land. No screen yet. An answer is a row written through a table's form (`via_form` set); its person is the one who sent it (`created_by`). A row added in the table itself is never an answer.
+
+- **`GET /api/v1/me/answers?cursor&limit`** (`listMyAnswers`, `limit` 1 to 200, default 100): the caller's answers in the tables they may open now (the rows read decision), never a table in the Trash. `{erasure, tables: [{tableId, title, columns: [{key, label}], answers: [{rowId, answeredAt, private, cells}]}], nextCursor}`; `erasure` is `on` or `off`. A read: it works while erasure is off.
+- **`GET /api/v1/me/answers/export`** (`exportMyAnswers`): the same answers as one download (`Content-Disposition: attachment; filename="my-answers.json"`), `{exportedAt, tables: [{tableId, title, answers}]}`, cells keyed by column label (a label two columns share gets its key in brackets). More than 10000 answers is 422 `too-many-answers` with `max`.
+- **`POST /api/v1/me/answers/erase`** (`eraseMyAnswers`): `{answers: [{tableId, rowId}]}` (1 to 500, each once) or `{all: true}`, with `dryRun?`. A dry run answers `{dryRun: true, counts: {answers, tables, changes, links, threads, pictures}, remaining}`: for `all`, `answers` and `tables` count everything, while changes, links, threads and pictures are counted for the first 2000 answers only and `remaining` names the rest, so a dry run stays bounded; an erase `{erased, remaining}`: `all` erases at most 2000 a request, and `remaining` says how many are left for the next. One named row that is not the caller's own answer (someone else's, a row added in the table, or a table they may not open) refuses the whole request 403 `not-own-answer`, decided in the same statement as the erase, and nothing is erased. The rights check is this one, never `table.rows.write`.
+- **`GET /api/v1/admin/users/{subjectId}/answers`** (`getAdminUserAnswers`, action `admin.user.read`): numbers only, `{erasure, answers, tables}`, across the workspace, Trash included. No title, table id, row id or cell.
+- **`POST /api/v1/admin/users/{subjectId}/answers/erase`** (`eraseAdminUserAnswers`, action `admin.user.answers.erase`): `{dryRun?}`; erases that person's answers across the workspace, Trash included, 2000 a request (`remaining`); answers as the own erase, without row or table ids.
+- **Administrator check.** The admin routes' own: anyone else, an unknown person and another workspace's person get 404. Session only.
+- **Switched off.** Both erases answer 409 `erasure-off` before any statement, `dryRun` included.
+- **Order.** Stores are taken in id order, at most 500 rows a statement; receipts are written with the acting person, as for any erase.
+- **Audit.** `table.answers.erase` (the own erase) and `admin.answers.erase` (the administrator's), one per erase, with counts, `erased`, `remaining` and store ids, never content or row ids. A dry run writes none.
+- **Assistants.** The MCP `table` verbs `my-answers` and `erase-my-answers`; the download and the admin routes are browser only (`x-managed-mcp.exclusions`).
+
 ### Copying a table
 
 A table's private copy (`createPrivateCopy`, `POST /api/v1/copies`) takes `rows`, required when the publication is a table's and refused (400 `invalid-request`) for every other kind:

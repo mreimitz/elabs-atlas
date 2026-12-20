@@ -54719,6 +54719,294 @@ async function twoChartEditWalk(origin, { admin, adminName }) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 21t2d (DG-615, milestones 3 and 4): a person lists, downloads and erases their own form
+// answers in Settings → Personal → My answers; an administrator sees counts only and erases one
+// person's answers in that person's Users panel. Forms (DG-590) are not built yet, so the walk
+// marks rows as answers in the database, as the DB suite does.
+// ---------------------------------------------------------------------------
+
+const MY_ANSWERS_TEXT = (title) => `table: 1
+title: ${title}
+one: answer
+columns:
+  - { key: topic, label: Topic, type: text }
+  - { key: score, label: Score, type: number }
+views:
+  - { id: all, name: All answers, kind: grid }
+`;
+
+async function myAnswersWalk(origin, { admin, adminName, reader, readerName }) {
+  const who = `${readerName}: My answers`;
+  const errorsBefore = reader.errors.length;
+  const serverErrorsBefore = [admin, reader].map((p) => p.serverErrors.length);
+  const title = `E2E answers ${randomUUID().slice(0, 8)}`;
+  const listed = await apiAgain(
+    admin,
+    "GET",
+    "/api/v1/admin/users?status=all&limit=100",
+  );
+  const chrisId = listed.body?.items?.find(
+    (item) => item.displayName === readerName,
+  )?.id;
+  // Rows are read on the table's head (a reader of its publication only reads
+  // none): the table sits in a restricted folder where Chris contributes.
+  const root = await personalRootId(admin);
+  const principal = async (name) => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const found = await principalSearch(admin, root, name);
+      const hit = found.body?.items?.find((item) => item.displayName === name);
+      if (hit)
+        return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
+      await admin.waitForTimeout(500);
+    }
+    return null;
+  };
+  const self = await principal(
+    (await sessionStatus(admin)).body?.subject?.displayName ?? adminName,
+  );
+  const chrisPrincipal = await principal(readerName);
+  const folder = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `DG615 My answers ${title.slice(-8)}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: chrisPrincipal, role: "contributor" },
+    ],
+  });
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title,
+    kind: "table",
+    yaml: MY_ANSWERS_TEXT(title),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const tableId = made.body?.id;
+  const added = tableId
+    ? await apiAgain(admin, "POST", `/api/v1/tables/${tableId}/rows`, {
+        rows: [1, 2, 3, 4].map((n) => ({
+          cells: { topic: `Answer ${n}`, score: n },
+        })),
+      })
+    : { status: 0 };
+  const rowIds = (added.body?.rows ?? []).map((row) => row.id);
+  check(
+    `${adminName}: a table with four rows in a folder ${readerName} contributes to`,
+    Boolean(chrisId) &&
+      folder.status === 201 &&
+      made.status === 201 &&
+      rowIds.length === 4,
+    `${folder.status} ${made.status} ${added.status} ${rowIds.length} ${chrisId ? "" : "no Chris"}`,
+  );
+  if (!chrisId || rowIds.length !== 4) return;
+  const [answerIds, teamRow] = [rowIds.slice(0, 3), rowIds[3]];
+
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const store = createPostgresStore({
+    connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+    ssl: false,
+  });
+  const left = async () =>
+    store.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        "SELECT id FROM public.table_rows WHERE id = ANY($1::uuid[])",
+        [rowIds],
+      );
+      return new Set(rows.map((row) => row.id));
+    });
+  try {
+    // Three rows become Chris's form answers; the fourth stays a team row.
+    const marked = await store.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        `UPDATE public.table_rows SET created_by = $2, via_form = $3
+          WHERE id = ANY($1::uuid[]) RETURNING id`,
+        [answerIds, chrisId, randomUUID()],
+      );
+      return rows.length;
+    });
+    check(
+      `${who}: three rows are marked as Chris's form answers`,
+      marked === 3,
+      String(marked),
+    );
+
+    const mine = await apiAgain(reader, "GET", "/api/v1/me/answers");
+    const erasureOn = mine.body?.erasure === "on";
+    const listedTable = mine.body?.tables?.find(
+      (table) => table.tableId === tableId,
+    );
+    check(
+      `${who}: the answers read lists the table with its three answers`,
+      mine.status === 200 && listedTable?.answers?.length === 3,
+      `${mine.status} ${mine.body?.tables?.length ?? "-"} tables, ${listedTable?.answers?.length ?? "no"} answers here`,
+    );
+    const dialog = await openSettings(reader, readerName);
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+    const section = dialog.locator('[data-settings-section="my-answers"]');
+    const ours = section.locator('[data-slot="my-answers-table"]', {
+      hasText: title,
+    });
+    await verify(
+      `${who}: the three answers are listed under the table's title`,
+      () =>
+        expect(ours.locator('[data-slot="my-answer"]')).toHaveCount(3, {
+          timeout: 30000,
+        }),
+    );
+    await shot(reader, "chris-my-answers");
+
+    const [download] = await Promise.all([
+      reader.waitForEvent("download", { timeout: 30000 }),
+      section.locator('[data-slot="my-answers-download"]').click(),
+    ]);
+    const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
+    const exportedTable = exported.tables?.find(
+      (table) => table.tableId === tableId,
+    );
+    check(
+      `${who}: the download holds the three answers, cells by column label`,
+      download.suggestedFilename() === "my-answers.json" &&
+        exportedTable?.answers?.length === 3 &&
+        exportedTable.answers.every(
+          (answer) => "Topic" in (answer.cells ?? {}),
+        ),
+      `${download.suggestedFilename()} ${exportedTable?.answers?.length}`,
+    );
+
+    if (!erasureOn) {
+      // Switched off (ATLAS_TABLE_ERASURE, e.g. with --origin): one line, erase disabled.
+      await verify(
+        `${who}: switched off, the erase controls say so`,
+        async () => {
+          await expect(
+            section.locator('[data-slot="my-answers-off"]'),
+          ).toBeVisible();
+          await expect(
+            section.locator('[data-slot="my-answers-erase-all"]'),
+          ).toBeDisabled();
+        },
+      );
+      await closeSettings(reader, dialog);
+      return;
+    }
+
+    // Erase one selected answer: the dialog shows counts, then the toast and two left.
+    await ours
+      .locator('[data-slot="my-answer"]')
+      .first()
+      .getByRole("checkbox")
+      .check();
+    await section.locator('[data-slot="my-answers-erase-selected"]').click();
+    const confirm = reader.locator('[data-slot="erase-answers-dialog"]');
+    await verify(
+      `${who}: the erase dialog counts one answer before erasing`,
+      async () => {
+        await expect(confirm).toBeVisible({ timeout: 30000 });
+        await expect(
+          confirm.locator('[data-slot="erase-answers-counts"]'),
+        ).toContainText("1", {
+          timeout: 30000,
+        });
+      },
+    );
+    await shot(reader, "chris-erase-answers-dialog");
+    await confirm
+      .getByRole("button", { name: "Erase for good", exact: true })
+      .click();
+    await verify(`${who}: one answer erased, two left`, async () => {
+      await expect(reader.getByText("1 answer was erased")).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(ours.locator('[data-slot="my-answer"]')).toHaveCount(2, {
+        timeout: 30000,
+      });
+    });
+    const afterOne = await left();
+    check(
+      `${who}: the database lost exactly the erased answer`,
+      afterOne.size === 3 && afterOne.has(teamRow),
+      String(afterOne.size),
+    );
+    await closeSettings(reader, dialog);
+
+    // Refusals: a team row is not Chris's answer; the admin route is not Chris's to read.
+    const notOwn = await api(reader, "POST", "/api/v1/me/answers/erase", {
+      answers: [{ tableId, rowId: teamRow }],
+    });
+    check(
+      `${who}: erasing a team row is 403 not-own-answer`,
+      notOwn.status === 403 && notOwn.body?.code === "not-own-answer",
+      `${notOwn.status} ${notOwn.body?.code}`,
+    );
+    const peek = await api(
+      reader,
+      "GET",
+      `/api/v1/admin/users/${chrisId}/answers`,
+    );
+    check(
+      `${who}: a non-administrator cannot read the admin answers route (404)`,
+      peek.status === 404,
+      String(peek.status),
+    );
+
+    // The administrator: counts only, then erase the person's answers.
+    const settings = await openSettings(admin, adminName);
+    await settings.getByRole("tab", { name: "Users", exact: true }).click();
+    const panel = await showPerson(settings, readerName);
+    const answers = panel.locator('[data-slot="admin-answers"]');
+    await verify(
+      `${adminName}: Chris's panel shows counts, no titles or cells`,
+      async () => {
+        await expect(
+          answers.locator('[data-slot="admin-answers-count"]'),
+        ).toHaveText(/2 answers in 1 table/, { timeout: 30000 });
+        await expect(answers).not.toContainText(title);
+        // The cells' text, whole: an expected string is whitespace-trimmed, so
+        // "Answer " would match the section's own "Answers" heading.
+        for (const n of [1, 2, 3])
+          await expect(answers).not.toContainText(`Answer ${n}`);
+      },
+    );
+    await shot(admin, "alex-chris-answers-counts");
+    await answers.locator('[data-slot="admin-answers-erase"]').click();
+    const adminConfirm = admin.locator('[data-slot="erase-answers-dialog"]');
+    await expect(adminConfirm).toBeVisible({ timeout: 30000 });
+    await adminConfirm
+      .getByRole("button", { name: "Erase for good", exact: true })
+      .click();
+    await verify(`${adminName}: after erasing, Chris has no answers`, () =>
+      expect(answers.locator('[data-slot="admin-answers-count"]')).toHaveText(
+        "No answers.",
+        {
+          timeout: 30000,
+        },
+      ),
+    );
+    const afterAll = await left();
+    check(
+      `${adminName}: only the team row is left in the database`,
+      afterAll.size === 1 && afterAll.has(teamRow),
+      String(afterAll.size),
+    );
+    await closeSettings(admin, settings);
+  } finally {
+    await store.close();
+  }
+  check(
+    `${who}: no console errors and no server error (5xx)`,
+    reader.errors.length === errorsBefore &&
+      [admin, reader].every(
+        (p, i) => p.serverErrors.length === serverErrorsBefore[i],
+      ),
+    reader.errors.slice(errorsBefore).join(" | "),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Step 21t2b (DG-584): a table's copy asks "With rows" or "Empty"; cancelling copies nothing.
 // ---------------------------------------------------------------------------
 
@@ -109494,6 +109782,9 @@ function walkSteps(origin) {
     admin(tableCopyRowsWalk),
     // Step 21t2c (DG-585): the table editor: grid, people search, tools bar, a reader.
     adminAndReader(tableEditorWalk),
+    // Step 21t2d (DG-615): My answers lists, downloads and erases a person's own form answers;
+    // the administrator's Users panel shows counts only and erases one person's answers.
+    adminAndReader(myAnswersWalk),
     // Step 21t4 (DG-193): the block handle's menu and the Block panel, in both themes.
     admin(blockPanelWalk),
     // Step 21t5 (DG-194): the bubble, the slim top bar and the node toolbar, both themes, phone.
@@ -121550,6 +121841,8 @@ try {
             ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
             ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
             ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
+            // DG-615: myAnswersWalk erases answers; the throwaway server switches erasure on.
+            ATLAS_TABLE_ERASURE: "on",
           },
         },
       );

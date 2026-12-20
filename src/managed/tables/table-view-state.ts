@@ -367,6 +367,11 @@ export type ViewAction =
       column?: TableColumn;
     }
   | { type: "removeFilter"; index: number }
+  /**
+   * DG-585: "Show only" from a cell: its condition replaces one on the same column, as in the
+   * prototype, else it is added; a full list stays as it is.
+   */
+  | { type: "showOnly"; filter: ViewFilter }
   | { type: "cycleSort"; key: string }
   | { type: "turnSort" }
   | { type: "clearSort" }
@@ -409,6 +414,15 @@ export function reduceView(
               },
         ),
       };
+    }
+    case "showOnly": {
+      const rest = state.filters.filter((f) => f.key !== action.filter.key);
+      if (rest.length >= MAX_CONDITIONS) return state;
+      const filter = {
+        ...action.filter,
+        value: action.filter.value.slice(0, MAX_VALUE_LENGTH),
+      };
+      return { ...state, filters: [...rest, filter] };
     }
     case "removeFilter":
       return {

@@ -20,12 +20,17 @@ export interface UndoCell {
 
 export type UndoEntry =
   | { readonly kind: "cells"; readonly cells: readonly UndoCell[] }
-  /** Rows made by typing in the new-row line; undoing deletes them. */
+  /**
+   * Rows made by typing in the new-row line, a paste, Shift+Enter or Duplicate; undoing deletes
+   * them. A row made below another keeps that place (`position`, beside `after`) when redone.
+   */
   | {
       readonly kind: "rows";
       readonly rows: readonly {
         readonly rowId: string;
         readonly cells: Readonly<Record<string, unknown>>;
+        readonly position?: string;
+        readonly after?: string;
       }[];
     }
   /** One gesture that did both: parts in the order they happened (cells, then the rows made). */

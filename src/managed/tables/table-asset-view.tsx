@@ -94,6 +94,7 @@ import {
   storeView,
   toApiFilter,
   type ViewAction,
+  type ViewFilter,
   type ViewSort,
   type ViewState,
 } from "./table-view-state";
@@ -267,6 +268,11 @@ function TableReady({
     look();
     return () => window.clearTimeout(timer);
   }, [addedKey, columns]);
+  // DG-585: "Show only" in a cell's context menu narrows the view to that value.
+  const showOnly = useCallback(
+    (filter: ViewFilter) => dispatchLook({ type: "showOnly", filter }),
+    [dispatchLook],
+  );
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);
   }, [held.state, tableId, view, saved]);
@@ -881,6 +887,7 @@ function TableReady({
             widths={look.widths}
             onOrder={setOrder}
             onWidths={setWidths}
+            onShowOnly={showOnly}
           />
         )}
       </div>

@@ -101,7 +101,7 @@ async function mountEditing(initialRows, server, more = {}) {
     box.api = grid.useTableEditing({
       ...more,
       tableId: "t-1",
-      columns: COLUMNS,
+      columns: more.columns ?? COLUMNS,
       rows,
       setRows,
       canEdit: true,
@@ -905,6 +905,166 @@ test("a group undo whose later step is refused keeps what landed: the rows go, t
     );
     assert.equal(view.rows().length, 3);
     assert.equal(view.cell("r-1", "no"), "A");
+  } finally {
+    await view.unmount();
+  }
+});
+
+const PLACED = () => [
+  { id: "r-1", version: 1, position: "1", cells: { no: "Old", days: 3 } },
+  { id: "r-2", version: 1, position: "2", cells: { no: "Other", days: 5 } },
+];
+
+test("Shift+Enter's new row goes right below its row: the server gets a position between the two, the page shows it there, and undo deletes it", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(PLACED(), server);
+  try {
+    let id = null;
+    await act(async () => {
+      id = await view.api().addRowBelow("r-1");
+    });
+    assert.equal(id, "n-1");
+    const post = server.calls.find((c) => c.method === "POST");
+    assert.deepEqual(post.body.rows, [{ cells: {}, position: "1.5" }]);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "n-1", "r-2"],
+    );
+    assert.equal(view.rows()[1].position, "1.5");
+    assert.deepEqual(view.counts, [1]);
+
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(server.calls.at(-1).method, "DELETE");
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2"],
+    );
+
+    // Redo puts it back in the same place.
+    await act(async () => view.api().redo());
+    await settle();
+    assert.equal(server.calls.at(-1).method, "POST");
+    assert.equal(server.calls.at(-1).body.rows[0].position, "1.5");
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "n-2", "r-2"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("Shift+Enter in a grouped view: the new row takes the group's value so it stays under the same heading", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(PLACED(), server);
+  try {
+    await act(async () => {
+      await view.api().addRowBelow("r-2", "no");
+    });
+    const post = server.calls.find((c) => c.method === "POST");
+    assert.deepEqual(post.body.rows[0].cells, { no: "Other" });
+    // The last loaded row: halfway to the next whole step, never past it.
+    assert.equal(post.body.rows[0].position, "2.5");
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2", "n-1"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("Duplicate: a copy of each ticked row right below it, one undo step, the toast says how many and the ticks clear", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(PLACED(), server);
+  try {
+    await act(async () =>
+      view.api().setRowSelection({ "r-1": true, "r-2": true }),
+    );
+    await act(async () => view.api().duplicateTicked());
+    await settle();
+    const posts = server.calls.filter((c) => c.method === "POST");
+    assert.equal(posts.length, 1);
+    assert.deepEqual(posts[0].body.rows, [
+      { cells: { no: "Old", days: 3 }, position: "1.5" },
+      { cells: { no: "Other", days: 5 }, position: "2.5" },
+    ]);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "n-1", "r-2", "n-2"],
+    );
+    assert.deepEqual(view.rows()[1].cells, { no: "Old", days: 3 });
+    assert.equal(view.api().ticked.size, 0);
+    const toast = view.toasts.at(-1);
+    assert.equal(toast.message, labels.rowsDuplicated(2));
+    assert.equal(toast.message, "2 rows duplicated");
+    assert.equal(typeof toast.undo, "function");
+
+    await act(async () => toast.undo());
+    await settle();
+    const deletes = server.calls.filter((c) => c.method === "DELETE");
+    assert.equal(deletes.length, 1);
+    assert.deepEqual(
+      view.rows().map((r) => r.id),
+      ["r-1", "r-2"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a paste past the last column says how many values had no column to go to", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(ORDERS(), server);
+  try {
+    await act(async () =>
+      view.api().onCellSelectionChange([
+        {
+          anchorRowId: "r-1",
+          anchorColumnId: "days",
+          focusRowId: "r-1",
+          focusColumnId: "days",
+        },
+      ]),
+    );
+    view.api().gesture.current = "paste";
+    view.api().notePaste("4\textra");
+    await settle();
+    assert.deepEqual(
+      view.toasts.map((t) => t.message),
+      ["1 value had no column to go to"],
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a paste onto a computed column, or onto a column the view hides, says the value had no column to go to", async () => {
+  const server = fakeServer();
+  const columns = [
+    ...COLUMNS,
+    { key: "weight", label: "Weight", type: "formula", formula: "days * 2" },
+  ];
+  const view = await mountEditing(ORDERS(), server, { columns });
+  try {
+    await act(async () =>
+      view.api().onCellSelectionChange([
+        {
+          anchorRowId: "r-1",
+          anchorColumnId: "weight",
+          focusRowId: "r-1",
+          focusColumnId: "weight",
+        },
+      ]),
+    );
+    view.api().gesture.current = "paste";
+    view.api().notePaste("99", columns);
+    await settle();
+    assert.deepEqual(
+      view.toasts.map((t) => t.message),
+      ["1 value had no column to go to"],
+    );
   } finally {
     await view.unmount();
   }

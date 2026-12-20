@@ -35,6 +35,8 @@ export const TABLE_LABELS = Object.freeze({
   rowsTicked: "ticked",
   clearTicks: "Clear ticks",
   setForTicked: "Set for ticked rows",
+  /** The ticked-row bar: a copy of each ticked row, right below it. */
+  duplicateTicked: "Duplicate",
   valueLabel: "Value",
   columnLabel: "Column",
   loadMoreFailed: "More rows could not be loaded.",
@@ -279,6 +281,18 @@ export function forbiddenMessage(count: number): string {
     ? "1 cell is in a row you did not add, so it was not changed."
     : `${count} cells are in rows you did not add, so they were not changed.`;
 }
+
+/** A cell's menu: only rows holding this value are shown (a long value is cut to 24 characters). */
+export const showOnlyLabel = (value: string) =>
+  `Show only “${value.length > 24 ? `${value.slice(0, 24)}…` : value}”`;
+
+/** After Duplicate in the ticked-row bar. */
+export const rowsDuplicated = (count: number) =>
+  `${plural(count, "row", "rows")} duplicated`;
+
+/** After a paste whose values ran past the last column or onto a column that takes none. */
+export const noColumnMessage = (count: number) =>
+  `${plural(count, "value", "values")} had no column to go to`;
 
 /** The bar over ticked rows. */
 export function tickedLabel(count: number): string {

@@ -1484,7 +1484,10 @@ try {
       await panelOf(dialog)
         .getByText("No design system matches", { exact: true })
         .waitFor();
-      // The old "who to ask" note is not drawn: the panel is the one place the choice is said.
+      // Nobody here can read a design: the block still says who to ask, once.
+      const ask = dialog.locator("[data-slot=design-none-ask]");
+      await ask.getByText("Ask someone who manages designs.").waitFor();
+      await ask.getByText("Dana Reyes").waitFor();
       assert.equal(
         await dialog.locator("[data-slot=design-none]").count(),
         0,

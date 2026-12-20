@@ -256,50 +256,51 @@ export function DocumentPropertiesDialog({
           />
         ) : null}
         <DesignNoticeSlot.Provider value={notice}>
-        <Suspense
-          fallback={
-            panelKind ? (
-              <PropertiesPanelLoading
-                kind={panelKind}
+          <Suspense
+            fallback={
+              panelKind ? (
+                <PropertiesPanelLoading
+                  kind={panelKind}
+                  text={text}
+                  readOnly={readOnly}
+                  editing={editing}
+                  hideChoice
+                />
+              ) : null
+            }
+          >
+            {storyId ? (
+              <StoryTemplatePanel
+                documentId={storyId}
                 text={text}
+                onChange={onChange}
+                readOnly={!canFill}
+                mayEdit={!readOnly}
+                loadDesigns={loadDesigns}
+                hideChoice
+              />
+            ) : null}
+            {isDocument ? (
+              <DocumentDesignPanel
+                text={text}
+                onChange={onChange}
                 readOnly={readOnly}
                 editing={editing}
+                load={loadDesigns}
+                hideChoice
               />
-            ) : null
-          }
-        >
-          {storyId ? (
-            <StoryTemplatePanel
-              documentId={storyId}
-              text={text}
-              onChange={onChange}
-              readOnly={!canFill}
-              mayEdit={!readOnly}
-              loadDesigns={loadDesigns}
-              hideChoice
-            />
-          ) : null}
-          {isDocument ? (
-            <DocumentDesignPanel
-              text={text}
-              onChange={onChange}
-              readOnly={readOnly}
-              editing={editing}
-              load={loadDesigns}
-              hideChoice
-            />
-          ) : null}
-          {isDiagram ? (
-            <DiagramThemePanel
-              text={text}
-              onChange={onChange}
-              readOnly={readOnly}
-              editing={editing}
-              load={loadDesigns}
-              hideChoice
-            />
-          ) : null}
-        </Suspense>
+            ) : null}
+            {isDiagram ? (
+              <DiagramThemePanel
+                text={text}
+                onChange={onChange}
+                readOnly={readOnly}
+                editing={editing}
+                load={loadDesigns}
+                hideChoice
+              />
+            ) : null}
+          </Suspense>
         </DesignNoticeSlot.Provider>
         {/* Its own wait: the slide editor it brings is large, and the Design above needs none of it. */}
         {storyId ? (

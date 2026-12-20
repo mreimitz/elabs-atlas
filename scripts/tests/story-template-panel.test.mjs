@@ -810,3 +810,49 @@ test("with the cards above, a conflict keeps its notice and the line says the ve
   assert.match(line(html), /version 9\.9\.9 not found$/);
   assert.doesNotMatch(line(html), /Design|9\.9\.9 ·/);
 });
+
+test("with the cards above, a person who can read no design is still told who to ask", () => {
+  const html = renderOwn(
+    null,
+    { status: "unnamed" },
+    {
+      design: {
+        ...hiddenDesign(null),
+        designs: {
+          status: "ready",
+          hosted: {
+            data: { ...designData, storyDesigns: [], documentDesigns: [] },
+            entries: new Map(),
+            absent: false,
+          },
+        },
+      },
+    },
+  );
+  assert.match(html, /data-slot="design-none-ask"/);
+  assert.match(visible(html), /Ask someone who manages designs\./);
+  // The cards say none matches; no second "none" alert repeats it.
+  assert.doesNotMatch(html, /data-slot="design-none"/);
+});
+
+test("with the cards above, the loading block draws the reduced shape", () => {
+  const loadingDesign = (hideChoice) => ({
+    named: null,
+    designs: { status: "loading" },
+    onRetry() {},
+    onSwitch() {},
+    readOnlyNote: "Only the story’s editors can change its design.",
+    hideChoice,
+  });
+  const reduced = visible(
+    renderOwn(null, { status: "loading" }, { design: loadingDesign(true) }),
+  );
+  assert.doesNotMatch(reduced, /Choose a design|Switch design/);
+  assert.doesNotMatch(reduced, /Uses the default design/);
+  assert.doesNotMatch(reduced, /Only the story’s editors/);
+  // Without the cards the same block still offers the picker and the default note.
+  const full = visible(
+    renderOwn(null, { status: "loading" }, { design: loadingDesign(false) }),
+  );
+  assert.match(full, /Choose a design/);
+});

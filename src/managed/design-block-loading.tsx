@@ -87,10 +87,13 @@ export function DesignBlockLoading({
   chosenByKind,
   canWrite,
   readOnlyNote,
+  hideChoice = false,
 }: {
   section: DesignSection;
   named: string | null;
   pinned: string | null;
+  /** DG-611: the design cards choose and name the design: no picker, no default or read-only note. */
+  hideChoice?: boolean | undefined;
   /** DG-547: `pinned` is a version of the design's theme package, not of the design. */
   inPackage?: boolean | undefined;
   chosenByKind?: boolean | undefined;
@@ -99,8 +102,9 @@ export function DesignBlockLoading({
 }) {
   const labels = DESIGN_PROPERTIES_LABELS;
   const seen = lastDesignCount(section);
-  const offerSwitch = canWrite && (named === null || seen === null || seen > 1);
-  const defaulted = named === null && !chosenByKind;
+  const offerSwitch =
+    !hideChoice && canWrite && (named === null || seen === null || seen > 1);
+  const defaulted = named === null && !chosenByKind && !hideChoice;
   const shownPin = pinned
     ? inPackage
       ? labels.package(pinned)
@@ -125,7 +129,8 @@ export function DesignBlockLoading({
           </span>
           <div className="flex min-w-0 flex-col gap-1">
             <div>
-              <LineBar bar="w-5/6" />
+              {/* With the cards above, the line holds no design name: one row. */}
+              {hideChoice ? null : <LineBar bar="w-5/6" />}
               <LineBar bar="w-1/2" />
               {/* A phone's narrow column breaks a pinned line once more. */}
               {pinned ? (
@@ -179,7 +184,7 @@ export function DesignBlockLoading({
             </div>
           </SameSize>
         ) : null}
-        {!canWrite && readOnlyNote ? (
+        {!canWrite && readOnlyNote && !hideChoice ? (
           <Text variant="meta" tone="muted">
             {readOnlyNote}
           </Text>
@@ -265,10 +270,13 @@ export function ThemeBlockLoading({
   named,
   canWrite,
   readOnly,
+  hideChoice = false,
 }: {
   named: string | null;
   canWrite: boolean;
   readOnly: boolean;
+  /** DG-611: the theme cards choose: no picker skeleton. */
+  hideChoice?: boolean | undefined;
 }) {
   const labels = DESIGN_PROPERTIES_LABELS;
   return (
@@ -287,7 +295,7 @@ export function ThemeBlockLoading({
             </Alert>
           </SameSize>
         )}
-        {canWrite ? (
+        {hideChoice && canWrite ? null : canWrite ? (
           <div className="flex flex-col gap-1.5">
             <Label>{named ? labels.switchTheme : labels.chooseTheme}</Label>
             <Skeleton className="h-control w-full" />
@@ -315,11 +323,14 @@ export function PropertiesPanelLoading({
   text,
   readOnly,
   editing,
+  hideChoice = false,
 }: {
   kind: "story" | "doc" | "diagram";
   text: string;
   readOnly: boolean;
   editing: boolean;
+  /** DG-611: the design cards above choose: the reduced shape of the block. */
+  hideChoice?: boolean | undefined;
 }) {
   const labels = DESIGN_PROPERTIES_LABELS;
   const canWrite = editing && !readOnly;
@@ -336,6 +347,7 @@ export function PropertiesPanelLoading({
             named={diagramTheme(text)}
             canWrite={canWrite}
             readOnly={readOnly}
+            hideChoice={hideChoice}
           />
         </div>
       </section>
@@ -360,6 +372,7 @@ export function PropertiesPanelLoading({
               inPackage={inPackage}
               canWrite={canWrite}
               readOnlyNote={note}
+              hideChoice={hideChoice}
             />
           </li>
           {named ? (
@@ -379,6 +392,7 @@ export function PropertiesPanelLoading({
           chosenByKind={!named && chosenByFront(text) !== null}
           canWrite={canWrite}
           readOnlyNote={note}
+          hideChoice={hideChoice}
         />
       )}
     </section>

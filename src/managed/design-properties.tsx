@@ -371,6 +371,7 @@ export function DesignBlock({
         chosenByKind={chosenByKind}
         canWrite={canWrite}
         readOnlyNote={readOnlyNote}
+        hideChoice={hideChoice}
       />
     );
   const theme = themeOf(data, listed?.theme ?? null);
@@ -478,11 +479,7 @@ export function DesignBlock({
                   </LinePart>
                 </>
               ) : null}{" "}
-              <LinePart
-                first={
-                  hideChoice && !theme && !(version && !conflict)
-                }
-              >
+              <LinePart first={hideChoice && !theme && !(version && !conflict)}>
                 <span data-slot="story-template-mode">
                   {conflict
                     ? labels.versionMissing(shortVersion(pinned ?? ""))
@@ -530,7 +527,17 @@ export function DesignBlock({
             ) : null}
           </AlertDescription>
         </Alert>
-      ) : hideChoice && (!known || defaulted) ? null : !known ? (
+      ) : hideChoice && !known ? (
+        // Nothing readable and none named: the cards say none matches; this says who to ask.
+        <Text variant="meta" tone="muted" data-slot="design-none-ask">
+          {labels.noneAsk}
+          {data ? (
+            <Suspense fallback={null}>
+              <DesignOwners data={data} />
+            </Suspense>
+          ) : null}
+        </Text>
+      ) : hideChoice && defaulted ? null : !known ? (
         <Alert variant="info" data-slot="design-none">
           <Info aria-hidden="true" />
           <AlertTitle>{labels.noneTitle}</AlertTitle>

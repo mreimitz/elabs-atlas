@@ -116899,6 +116899,39 @@ async function designAreaWalk(
       await expect(view.locator("[data-health-item]")).toHaveCount(
         detail.health.length,
       );
+      // The Who uses it card equals the read: legend per version (current first), a row per
+      // kind in the read's order, and one bar segment per version that has uses.
+      expect(detail.usage?.byVersion).toBeTruthy();
+      const { byVersion, byKind, total } = detail.usage;
+      if (total === 0) {
+        await expect(view.locator("[data-usage-empty]")).toHaveCount(1);
+        await expect(view.locator("[data-usage-segment]")).toHaveCount(0);
+      } else {
+        const ordered = [
+          ...byVersion.filter((v) => v.current),
+          ...byVersion.filter((v) => !v.current),
+        ];
+        const legend = view.locator("[data-usage-legend] li");
+        await expect(legend).toHaveCount(ordered.length);
+        const legendText = (await legend.allInnerTexts()).map((t) =>
+          t.replace(/\s+/g, " ").trim(),
+        );
+        expect(legendText).toEqual(
+          ordered.map((v) => `${v.version} · ${v.count}`),
+        );
+        await expect(view.locator("[data-usage-segment]")).toHaveCount(
+          byVersion.filter((v) => v.count > 0).length,
+        );
+      }
+      const kindRows = view.locator("[data-usage-kind]");
+      await expect(kindRows).toHaveCount(byKind.length);
+      const shownKinds = await kindRows.evaluateAll((rows) =>
+        rows.map((row) => [
+          row.getAttribute("data-usage-kind"),
+          Number(row.querySelector(".tabular-nums")?.textContent),
+        ]),
+      );
+      expect(shownKinds).toEqual(byKind.map((k) => [k.kind, k.count]));
       await expect(view.locator("[data-export-row]")).toHaveCount(1);
       await expect(view.locator("[data-mcp-lines]")).toContainText(
         `design read documentId=${corporatePack.documentId} part=design-md`,

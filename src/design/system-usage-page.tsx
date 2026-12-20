@@ -4,24 +4,21 @@
  * with their one action), Export (the DESIGN.md file, to download or copy) and For assistants
  * (the MCP lines that read this system). Read only; the bar's Edit is the page's one accent.
  */
-import { Badge, Card, IconButton, cn } from "@elabs-ai/components-ui";
+import { Badge, Card, IconButton, cn, toast } from "@elabs-ai/components-ui";
 import {
-  CircleAlert,
-  CircleCheck,
   Copy,
   Download,
   FileText,
   Image,
   Network,
   Presentation,
-  TriangleAlert,
 } from "lucide-react";
 import type { ComponentType } from "react";
-import { toast } from "sonner";
 import { managedErrorMessage } from "../managed/client";
 import type { DesignSystem } from "../managed/guards";
 import { managedClient } from "../managed/store";
-import { downloadText } from "./design-system-download";
+import { HealthList } from "./design-health-list";
+import { downloadFile } from "./design-system-download";
 import {
   DESIGN_MD_NAME,
   healthBadge,
@@ -29,6 +26,7 @@ import {
   mcpLines,
   usageHealthRows,
   usageSegments,
+  type UsageSegment,
 } from "./system-usage-model";
 
 const KIND_ICONS: Record<string, ComponentType<{ className?: string }>> = {
@@ -57,36 +55,15 @@ export const USAGE_LABELS = {
   designMdLine:
     "Brand, colours, type, logos and rules in one file other AI tools read",
   download: "Download",
-  copy: "Copy",
+  copy: "Copy DESIGN.md",
+  copyMcp: "Copy MCP lines",
+  notUsed: "Not used yet",
   copied: "DESIGN.md copied",
   mcp: "For assistants (MCP)",
   mcpCopied: "Lines copied",
   mcpNote:
     "Any assistant connected to Atlas reads this design system with the same rights as you. Proposals still go through review.",
 } as const;
-
-function HealthIcon({ status }: { status: "ok" | "warning" | "error" }) {
-  if (status === "ok")
-    return (
-      <CircleCheck
-        aria-hidden="true"
-        className="size-4 shrink-0 text-success-text"
-      />
-    );
-  if (status === "warning")
-    return (
-      <TriangleAlert
-        aria-hidden="true"
-        className="size-4 shrink-0 text-warning-text"
-      />
-    );
-  return (
-    <CircleAlert
-      aria-hidden="true"
-      className="size-4 shrink-0 text-destructive"
-    />
-  );
-}
 
 async function copyText(text: string, done: string) {
   try {
@@ -95,6 +72,43 @@ async function copyText(text: string, done: string) {
   } catch {
     toast.error("Could not copy");
   }
+}
+
+function UsageBar({ segments }: { segments: UsageSegment[] }) {
+  return (
+    <>
+      <div
+        className="flex h-2 w-full overflow-hidden rounded-full bg-muted"
+        data-usage-bar=""
+      >
+        {segments
+          .filter((s) => s.count > 0)
+          .map((s) => (
+            <div
+              key={s.version}
+              className={toneClass(s.tone)}
+              style={{ width: `${s.share}%` }}
+              data-usage-segment={s.version}
+              data-current={s.current ? "" : undefined}
+            />
+          ))}
+      </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1" data-usage-legend="">
+        {segments.map((s) => (
+          <li
+            key={s.version}
+            className="flex items-center gap-1.5 text-caption text-muted-foreground"
+          >
+            <span
+              aria-hidden="true"
+              className={cn("size-2 rounded-sm", toneClass(s.tone))}
+            />
+            {s.version} · {s.count}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }
 
 export function SystemUsagePage({ system }: { system: DesignSystem }) {
@@ -107,20 +121,37 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
   const exportText = () => managedClient().getDesignSystemExport(system.id);
   const download = async () => {
     try {
-      downloadText(DESIGN_MD_NAME, await exportText());
+      downloadFile(DESIGN_MD_NAME, await exportText(), "text/markdown");
     } catch (error) {
       toast.error(managedErrorMessage(error));
     }
   };
-  const copy = async () => {
-    let text: string;
-    try {
-      text = await exportText();
-    } catch (error) {
+  // The clipboard write starts inside the click (WebKit refuses one made after an await): the
+  // item's text is the pending fetch, or the plain write where ClipboardItem is missing.
+  const copy = () => {
+    const pending = exportText();
+    const done = () => toast.success(USAGE_LABELS.copied);
+    const failed = (error: unknown) =>
       toast.error(managedErrorMessage(error));
+    if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) {
+      pending.then(
+        (text) =>
+          navigator.clipboard.writeText(text).then(done, () =>
+            toast.error("Could not copy"),
+          ),
+        failed,
+      );
       return;
     }
-    await copyText(text, USAGE_LABELS.copied);
+    navigator.clipboard
+      .write([
+        new ClipboardItem({
+          "text/plain": pending.then(
+            (text) => new Blob([text], { type: "text/plain" }),
+          ),
+        }),
+      ])
+      .then(done, failed);
   };
 
   return (
@@ -130,36 +161,16 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
     >
       <Card className="gap-3 p-4" data-usage-card="who">
         <h2 className="text-subtitle">{USAGE_LABELS.who}</h2>
-        <div
-          className="flex h-2 w-full overflow-hidden rounded-full bg-muted"
-          data-usage-bar=""
-        >
-          {segments
-            .filter((s) => s.count > 0)
-            .map((s) => (
-              <div
-                key={s.version}
-                className={toneClass(s.tone)}
-                style={{ width: `${s.share}%` }}
-                data-usage-segment={s.version}
-                data-current={s.current ? "" : undefined}
-              />
-            ))}
-        </div>
-        <ul className="flex flex-wrap gap-x-4 gap-y-1" data-usage-legend="">
-          {segments.map((s) => (
-            <li
-              key={s.version}
-              className="flex items-center gap-1.5 text-caption text-muted-foreground"
-            >
-              <span
-                aria-hidden="true"
-                className={cn("size-2 rounded-sm", toneClass(s.tone))}
-              />
-              {s.version} · {s.count}
-            </li>
-          ))}
-        </ul>
+        {system.usage.total === 0 ? (
+          <p
+            className="text-caption text-muted-foreground"
+            data-usage-empty=""
+          >
+            {USAGE_LABELS.notUsed}
+          </p>
+        ) : (
+          <UsageBar segments={segments} />
+        )}
         <ul className="flex flex-col" data-usage-kinds="">
           {rows.map((row) => {
             const Icon = KIND_ICONS[row.kind] ?? FileText;
@@ -190,36 +201,7 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
             </Badge>
           ) : null}
         </div>
-        {healthRows.length === 0 ? (
-          <p className="text-caption text-muted-foreground">
-            {USAGE_LABELS.nothingToCheck}
-          </p>
-        ) : (
-          <ul className="flex flex-col" data-health="">
-            {healthRows.map((item) => {
-              const action = item.action;
-              return (
-                <li
-                  key={item.id}
-                  data-health-item={item.id}
-                  data-status={item.status}
-                  className="flex items-start gap-2 border-t border-border py-2 text-body first:border-t-0"
-                >
-                  <HealthIcon status={item.status} />
-                  <span className="min-w-0 flex-1">{item.text}</span>
-                  {action ? (
-                    <a
-                      href={action.href}
-                      className="focus-ring shrink-0 rounded-sm text-caption underline"
-                    >
-                      {action.label}
-                    </a>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <HealthList rows={healthRows} />
       </Card>
 
       <Card className="gap-3 p-4" data-usage-card="export">
@@ -253,7 +235,7 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
               variant="ghost"
               size="icon-sm"
               data-export-copy="design-md"
-              onClick={() => void copy()}
+              onClick={copy}
             />
           </li>
         </ul>
@@ -263,7 +245,7 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-subtitle">{USAGE_LABELS.mcp}</h2>
           <IconButton
-            label={USAGE_LABELS.copy}
+            label={USAGE_LABELS.copyMcp}
             icon={<Copy />}
             variant="ghost"
             size="icon-sm"

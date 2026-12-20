@@ -142,12 +142,31 @@ test("the page draws four cards, one export row and the MCP lines", () => {
   assert.doesNotMatch(markup, /pinned|All \d+ assets/);
 });
 
-test("the built-in base shows no health action links", () => {
+test("the built-in base draws no action link even when a health item carries one", () => {
+  const withAction = render(system);
+  assert.match(withAction, /href="#m\/design\/sys-1\/colours"/);
+  const markup = render({ ...system, id: "base" });
+  assert.match(markup, /Infrastructure on Ground/);
+  assert.doesNotMatch(markup, /data-health[^>]*>[\s\S]*<a /);
+  assert.doesNotMatch(markup, /href="#m\/design\/base\//);
+});
+
+test("the export and MCP buttons are named for what they copy", () => {
+  const markup = render(system);
+  assert.match(markup, /aria-label="Copy DESIGN\.md"/);
+  assert.match(markup, /aria-label="Copy MCP lines"/);
+  assert.match(markup, /aria-label="Download"/);
+});
+
+test("an unused system says so once, with no bar and no legend", () => {
   const markup = render({
     ...system,
-    id: "base",
-    health: [{ ...health[2] }],
+    usage: {
+      total: 0,
+      byVersion: [{ version: "1.4", count: 0, current: true }],
+      byKind: [],
+    },
   });
-  assert.doesNotMatch(markup, /to fix/);
-  assert.doesNotMatch(markup, /Fix|Upload/);
+  assert.match(markup, /Not used yet/);
+  assert.doesNotMatch(markup, /data-usage-bar|data-usage-legend/);
 });

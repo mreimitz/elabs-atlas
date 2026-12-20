@@ -68,7 +68,8 @@ export function healthBadge(health: readonly HealthRead[]): string | null {
 
 /**
  * The health rows as this page draws them: the overview's rows (`healthRow`, one name per
- * action), except that an action which opens this page itself is left out.
+ * action), except that an action which opens this page itself is left out, and that the built-in
+ * base has no action at all (nothing in it can be fixed in a draft).
  */
 export function usageHealthRows(
   systemId: string,
@@ -76,7 +77,8 @@ export function usageHealthRows(
 ): HealthRow[] {
   return health.map((item) => {
     const row = healthRow(systemId, item);
-    return item.action?.kind === "open" && item.action.page === "usage"
+    return systemId === "base" ||
+      (item.action?.kind === "open" && item.action.page === "usage")
       ? { ...row, action: null }
       : row;
   });

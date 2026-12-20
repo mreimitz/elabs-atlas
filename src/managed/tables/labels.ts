@@ -199,7 +199,8 @@ export const ROW_LABELS = Object.freeze({
   /** The restore window. */
   restoreTitle: "Restore",
   restoreTableTitle: "Restore the table to a moment",
-  restoreTable: "Restore the table to a moment",
+  /** The opened row's foot: the whole table to a moment (the window says it in full). */
+  restoreTable: "Restore table",
   moment: "Moment",
   momentHint: "Any moment of the last 90 days.",
   momentTooOld: "Choose a moment within the last 90 days.",

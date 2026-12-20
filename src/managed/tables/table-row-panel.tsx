@@ -8,7 +8,7 @@
  * button closes it, and focus goes back to the row's cell.
  *
  * Restore: from a change, one cell or the whole row goes back to how it was before that change
- * (the state right after the change before it, `seq - 1`); from the tools bar, the whole table
+ * (the state right after the change before it, `seq - 1`); from the row's foot, the whole table
  * goes back to a moment of the last 90 days. Each first asks the server for the list of what
  * changes (`dryRun`) and shows it; only "Restore" writes, with the list's `basedOn`, so a table
  * changed since is refused and the list is shown again. A reader sees the row and its changes but
@@ -40,6 +40,7 @@ import {
   History,
   Maximize2,
   RotateCcw,
+  Undo2,
 } from "lucide-react";
 import {
   useCallback,
@@ -136,19 +137,17 @@ export function rowTitle(
   );
 }
 
-/** A stored value as words: a person by name, anything else as the cell shows it. */
+/**
+ * A stored value as words: a person by name ("Someone" when nobody can name them, never empty),
+ * anything else as the cell shows it.
+ */
 export function valueText(
   column: TableColumn | undefined,
   value: unknown,
   personName: PersonName = noNames,
 ): string {
-  if (
-    column?.type === "person" &&
-    typeof value === "string" &&
-    value !== "" &&
-    !Array.isArray(value)
-  )
-    return personName(value) ?? "";
+  if (column?.type === "person" && typeof value === "string" && value !== "")
+    return personName(value) ?? ROW_LABELS.someone;
   return cellText(value);
 }
 
@@ -188,10 +187,10 @@ export function momentProblem(
   return null;
 }
 
-/** A local `datetime-local` value (minutes) for a time. */
+/** A local `datetime-local` value, to the second, for a time. */
 function localInput(time: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}T${pad(time.getHours())}:${pad(time.getMinutes())}`;
+  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}T${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`;
 }
 
 export interface TableRowPanelProps {
@@ -234,6 +233,8 @@ export function TableRowPanel({
   const { previous, next } =
     rowId === null ? { previous: null, next: null } : neighbours(rows, rowId);
   const [restoring, setRestoring] = useState<RestoreTarget | null>(null);
+  // The table to a moment, offered at the row's foot (RS-45: every restore sits in the opened row).
+  const [momentOpen, setMomentOpen] = useState(false);
   const [reloads, setReloads] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
@@ -350,17 +351,37 @@ export function TableRowPanel({
               />
             ) : null}
           </div>
+          {canEdit ? (
+            <div
+              data-slot="table-row-foot"
+              className="flex border-t border-border px-5 py-3"
+            >
+              <Button
+                type="button"
+                variant="secondary"
+                data-slot="table-restore-table"
+                onClick={() => setMomentOpen(true)}
+              >
+                <History aria-hidden="true" />
+                {ROW_LABELS.restoreTable}
+              </Button>
+            </div>
+          ) : null}
         </SheetContent>
       </Sheet>
       {canEdit ? (
         <RestoreDialog
           tableId={tableId}
           target={restoring}
+          moment={momentOpen && restoring === null}
           columns={columns}
           rows={rows}
           personName={personName}
           transport={transport}
-          onClose={() => setRestoring(null)}
+          onClose={() => {
+            setRestoring(null);
+            setMomentOpen(false);
+          }}
           onRestored={restored}
         />
       ) : null}
@@ -563,7 +584,7 @@ function ChangeEntry({
           <IconButton
             data-slot="table-restore-row"
             label={ROW_LABELS.restoreRow}
-            icon={<History />}
+            icon={<RotateCcw />}
             variant="ghost"
             size="icon-sm"
             type="button"
@@ -604,7 +625,7 @@ function ChangeEntry({
                   <IconButton
                     data-slot="table-restore-cell"
                     label={restoreCellLabel(column.label, was)}
-                    icon={<RotateCcw />}
+                    icon={<Undo2 />}
                     variant="ghost"
                     size="icon-sm"
                     type="button"
@@ -640,11 +661,20 @@ function Value({ text }: { readonly text: string }) {
   );
 }
 
+/** A list on screen keeps the target it was asked for: Restore writes that target, never another. */
 type ReviewState =
   | { readonly status: "idle" }
   | { readonly status: "checking" }
-  | { readonly status: "listed"; readonly answer: RestoreAnswer }
-  | { readonly status: "writing"; readonly answer: RestoreAnswer }
+  | {
+      readonly status: "listed";
+      readonly answer: RestoreAnswer;
+      readonly target: RestoreTarget;
+    }
+  | {
+      readonly status: "writing";
+      readonly answer: RestoreAnswer;
+      readonly target: RestoreTarget;
+    }
   | { readonly status: "failed"; readonly message: string };
 
 /**
@@ -681,29 +711,38 @@ export function RestoreDialog({
   const [state, setState] = useState<ReviewState>({ status: "idle" });
   const [notice, setNotice] = useState<string | null>(null);
   const [when, setWhen] = useState("");
-  const [asked, setAsked] = useState<RestoreTarget | null>(null);
   const inputId = useId();
   const hintId = useId();
+  // Each request takes the next number; an answer whose number is no longer the latest (a newer
+  // list was asked for, the moment changed, the window closed) is dropped.
+  const latest = useRef(0);
+  const forget = () => {
+    latest.current += 1;
+  };
 
   const check = useCallback(
     (what: RestoreTarget) => {
-      setAsked(what);
+      const mine = ++latest.current;
       setState({ status: "checking" });
       restoreRows(tableId, what, { dryRun: true, transport })
-        .then((answer) => setState({ status: "listed", answer }))
-        .catch((error: unknown) =>
-          setState({ status: "failed", message: refusalText(error) }),
-        );
+        .then((answer) => {
+          if (mine === latest.current)
+            setState({ status: "listed", answer, target: what });
+        })
+        .catch((error: unknown) => {
+          if (mine === latest.current)
+            setState({ status: "failed", message: refusalText(error) });
+        });
     },
     [tableId, transport],
   );
 
-  // A cell or a row: the list is asked for as the window opens.
+  // A cell or a row: the list is asked for as the window opens. Closing drops any answer still due.
   useEffect(() => {
     setNotice(null);
     if (target !== null) check(target);
     else {
-      setAsked(null);
+      forget();
       setState({ status: "idle" });
       if (moment) setWhen(localInput(now()));
     }
@@ -721,10 +760,12 @@ export function RestoreDialog({
   };
 
   const write = () => {
-    if (state.status !== "listed" || asked === null) return;
-    const answer = state.answer;
-    setState({ status: "writing", answer });
-    restoreRows(tableId, asked, {
+    if (state.status !== "listed") return;
+    // The list on screen and the target it was made for, never a later request's.
+    const { answer, target: shown } = state;
+    const mine = ++latest.current;
+    setState({ status: "writing", answer, target: shown });
+    restoreRows(tableId, shown, {
       dryRun: false,
       basedOn: answer.basedOn,
       transport,
@@ -735,10 +776,11 @@ export function RestoreDialog({
         onRestored();
       })
       .catch((error: unknown) => {
+        if (mine !== latest.current) return;
         if (isTableApiError(error) && error.code === "cell-changed") {
           // The table changed since the list was made: the list again, never a blind write.
           setNotice(ROW_LABELS.changedSince);
-          check(asked);
+          check(shown);
           return;
         }
         setState({ status: "failed", message: refusalText(error) });
@@ -778,6 +820,7 @@ export function RestoreDialog({
                   id={inputId}
                   name="moment"
                   type="datetime-local"
+                  step={1}
                   value={when}
                   min={localInput(
                     new Date(now().getTime() - RESTORE_DAYS * DAY_MS),
@@ -786,6 +829,7 @@ export function RestoreDialog({
                   aria-invalid={problem !== null || undefined}
                   aria-describedby={hintId}
                   onChange={(event) => {
+                    forget();
                     setWhen(event.target.value);
                     setState({ status: "idle" });
                   }}
@@ -951,48 +995,6 @@ function RestoreList({
           {moreRowsLabel(answer.rows.length - shown.length)}
         </p>
       ) : null}
-    </>
-  );
-}
-
-/** The tools bar's offer to restore the whole table to a moment; editors only. */
-export function TableMomentRestore({
-  tableId,
-  columns,
-  rows,
-  personName,
-  onRestored,
-  transport,
-}: {
-  readonly tableId: string;
-  readonly columns: readonly TableColumn[];
-  readonly rows: readonly TableRow[];
-  readonly personName?: PersonName;
-  readonly onRestored: () => void;
-  readonly transport?: TableTransport;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <IconButton
-        data-slot="table-restore-table"
-        label={ROW_LABELS.restoreTable}
-        icon={<History />}
-        variant="ghost"
-        type="button"
-        onClick={() => setOpen(true)}
-      />
-      <RestoreDialog
-        tableId={tableId}
-        target={null}
-        moment={open}
-        columns={columns}
-        rows={rows}
-        personName={personName}
-        transport={transport}
-        onClose={() => setOpen(false)}
-        onRestored={onRestored}
-      />
     </>
   );
 }

@@ -32,7 +32,8 @@ const labels = await load("src/managed/tables/labels.ts");
 const client = await load("src/managed/tables/table-client.ts");
 const grid = await load("src/managed/tables/table-grid.tsx");
 const panel = await load("src/managed/tables/table-row-panel.tsx");
-const view = await load("src/managed/tables/table-asset-view.tsx");
+// The page and the session seam from one module graph (one React context).
+const view = await load("scripts/tests/helpers/table-row-panel-entry.ts");
 
 const COLUMNS = [
   { key: "name", label: "Order", type: "text" },
@@ -100,7 +101,8 @@ function fakeServer({ restore } = {}) {
     if (/\/rows\/r-\d\/changes\?/.test(path)) return reply(200, CHANGES);
     if (path === "/api/v1/tables/t-1/restore") {
       restores += 1;
-      const [status, answer] = restore(body, restores);
+      // An answer may be a promise: a test decides when (and in which order) it arrives.
+      const [status, answer] = await restore(body, restores);
       return reply(status, answer);
     }
     return reply(404, { code: "not-found", error: "Not found." });
@@ -613,13 +615,14 @@ test("the table to a moment: the moment, then the list, then Restore; an old mom
   await settle();
   const input = q("[data-slot='table-restore-moment'] input");
   assert.equal(input.type, "datetime-local");
-  assert.equal(input.max, "2026-12-20T12:00");
+  assert.equal(input.max, "2026-12-20T12:00:00");
+  assert.equal(input.step, "1", "a moment to the second");
   // 90 days of 24 hours back (the local clock may change hour across a summer-time end).
   const early = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
   const pad = (n) => String(n).padStart(2, "0");
   assert.equal(
     input.min,
-    `${early.getFullYear()}-${pad(early.getMonth() + 1)}-${pad(early.getDate())}T${pad(early.getHours())}:${pad(early.getMinutes())}`,
+    `${early.getFullYear()}-${pad(early.getMonth() + 1)}-${pad(early.getDate())}T${pad(early.getHours())}:${pad(early.getMinutes())}:${pad(early.getSeconds())}`,
     "90 days back",
   );
   const setMoment = (value) =>
@@ -677,13 +680,14 @@ test("the table to a moment: the moment, then the list, then Restore; an old mom
 // --- On the page --------------------------------------------------------------------------------
 
 /** The table page with a fetch stub, drawn in a 600 x 800 px box so the grid draws its rows. */
-async function mountPage(canEdit) {
+async function mountPage(canEdit, { session = null, found = [] } = {}) {
   const original = globalThis.fetch;
   const asked = [];
   globalThis.fetch = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
     asked.push({ method: init.method ?? "GET", path });
     if (/\/changes\?/.test(path)) return reply(200, CHANGES);
+    if (/\/people\?/.test(path)) return reply(200, { people: found });
     return reply(200, { rows: ROWS, nextCursor: null, marked: 0, people: {} });
   };
   const proto = window.HTMLElement.prototype;
@@ -704,22 +708,27 @@ async function mountPage(canEdit) {
   const reactRoot = createRoot(host);
   await act(async () =>
     reactRoot.render(
-      h(view.TableAssetView, {
-        state: {
-          status: "ready",
-          text: `
+      h(
+        view.GateSessionProvider,
+        { value: session },
+        h(view.TableAssetView, {
+          state: {
+            status: "ready",
+            text: `
 title: Orders
 columns:
   - { key: name, label: Order, type: text }
   - { key: status, label: Status, type: choice, options: [Open, Done] }
   - { key: paid, label: Paid, type: check }
+  - { key: owner, label: Owner, type: person }
 views:
   - { id: all, name: All orders, kind: grid }
 `,
-        },
-        tableId: "t-1",
-        canEdit,
-      }),
+          },
+          tableId: "t-1",
+          canEdit,
+        }),
+      ),
     ),
   );
   await settle(60);
@@ -774,16 +783,13 @@ test("on the page a reader opens a row with Space and sees its changes, and gets
   }
 });
 
-test("on the page an editor has the table restore in the tools and restore offers in the row", async () => {
+test("on the page an editor has the table restore at the opened row's foot, not in the tools", async () => {
   const page = await mountPage(true);
   try {
-    const tool = page.host.querySelector(
-      "[data-slot='table-toolbar'] [data-slot='table-restore-table']",
-    );
-    assert.ok(tool, "the table restore sits in the tools");
     assert.equal(
-      tool.getAttribute("aria-label"),
-      "Restore the table to a moment",
+      page.host.querySelector("[data-slot='table-restore-table']"),
+      null,
+      "no table restore in the tools bar",
     );
     await click(
       page.host.querySelector(
@@ -793,6 +799,197 @@ test("on the page an editor has the table restore in the tools and restore offer
     await settle();
     assert.equal(q("[data-slot='table-row-title']")?.textContent, "Second");
     assert.ok(q("[data-slot='table-restore-cell']"));
+    const foot = q(
+      "[data-slot='table-row-panel'] [data-slot='table-row-foot'] [data-slot='table-restore-table']",
+    );
+    assert.ok(foot, "the table restore sits at the opened row's foot");
+    assert.equal(foot.textContent.trim(), "Restore table");
+    await click(foot);
+    await settle();
+    assert.ok(
+      q("[data-slot='table-restore-moment'] input"),
+      "it asks for the moment first",
+    );
+    assert.ok(
+      page.asked.every((a) => a.method === "GET"),
+      "opening it writes nothing",
+    );
+  } finally {
+    await page.unmount();
+  }
+});
+
+// --- Review round 1 -----------------------------------------------------------------------------
+
+test("two lists answered out of order: the list on screen is the newest asked, and Restore writes what it shows", async () => {
+  const now = new Date(2026, 11, 20, 12, 0);
+  // The first list (moment A) arrives only after the second (moment B).
+  let releaseA;
+  const gateA = new Promise((resolve) => (releaseA = resolve));
+  const listFor = (rowId, basedOn) => ({
+    ...LIST(basedOn),
+    scope: "table",
+    rows: [
+      {
+        rowId,
+        action: "change",
+        cells: { status: { now: "Done", then: "Open" } },
+      },
+    ],
+  });
+  const server = fakeServer({
+    restore: async (body, n) => {
+      if (!body.dryRun) return [200, { ...listFor("r-3", 81), dryRun: false }];
+      if (n === 1) {
+        await gateA;
+        return [200, listFor("r-1", 80)];
+      }
+      return [200, listFor("r-3", 81)];
+    },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  function Page() {
+    const [open, setOpen] = useState(true);
+    return h(panel.RestoreDialog, {
+      tableId: "t-1",
+      target: null,
+      moment: open,
+      columns: COLUMNS,
+      rows: ROWS,
+      personName,
+      transport: server.transport,
+      onClose: () => setOpen(false),
+      onRestored() {},
+      now: () => now,
+    });
+  }
+  try {
+    await act(async () => reactRoot.render(h(Page)));
+    await settle();
+    const input = q("[data-slot='table-restore-moment'] input");
+    const setMoment = (value) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value",
+        ).set.call(input, value);
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+    const submit = () =>
+      act(async () => {
+        q("[data-slot='table-restore-moment']").dispatchEvent(
+          new window.Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+    await setMoment("2026-12-01T09:15:00");
+    await submit();
+    await settle();
+    await setMoment("2026-12-02T10:30:00");
+    await submit();
+    await settle();
+    assert.deepEqual(
+      qa("[data-slot='table-restore-list'] li").map((li) =>
+        li.getAttribute("data-row"),
+      ),
+      ["r-3"],
+      "moment B's list",
+    );
+    releaseA();
+    await settle();
+    assert.deepEqual(
+      qa("[data-slot='table-restore-list'] li").map((li) =>
+        li.getAttribute("data-row"),
+      ),
+      ["r-3"],
+      "moment A's late answer is dropped",
+    );
+    await click(q("[data-slot='table-restore-confirm']"));
+    await settle();
+    assert.deepEqual(server.restores().at(-1).body, {
+      scope: "table",
+      at: new Date(2026, 11, 2, 10, 30).toISOString(),
+      basedOn: 81,
+      dryRun: false,
+    });
+  } finally {
+    await act(async () => reactRoot.unmount());
+    host.remove();
+  }
+});
+
+test("a person id nobody can name reads as Someone, never as empty", () => {
+  const OWNER = { key: "owner", label: "Owner", type: "person" };
+  assert.equal(panel.valueText(OWNER, ANN, personName), "Ann Example");
+  assert.equal(
+    panel.valueText(OWNER, "99999999-9999-4999-8999-999999999999", personName),
+    "Someone",
+  );
+  assert.equal(panel.valueText(OWNER, null, personName), "", "an empty cell");
+});
+
+test("the row's changes name the signed-in person by the session's name", async () => {
+  const page = await mountPage(false, {
+    session: {
+      version: 2,
+      mode: "managed",
+      subject: { id: ANN, tenantId: "t", displayName: "Ann Example" },
+      userAuthorizationEnforced: true,
+      deploymentRole: "employee",
+      capabilities: {},
+    },
+  });
+  try {
+    await press(
+      page.host.querySelector("[data-grid-row='r-2'][data-grid-col='status']"),
+      " ",
+    );
+    await settle();
+    const entries = qa("[data-slot='table-row-change']");
+    assert.match(entries[0].textContent, /^Ann Example through an assistant/);
+    assert.match(entries[1].textContent, /^Someone,/, "nobody else is named");
+  } finally {
+    await page.unmount();
+  }
+});
+
+test("the row's changes name a person the person picker found", async () => {
+  const page = await mountPage(true, {
+    found: [{ id: ANN, displayName: "Ann Example", email: null }],
+  });
+  try {
+    const owner = page.host.querySelector(
+      "[data-grid-row='r-1'][data-grid-col='owner']",
+    );
+    assert.ok(owner, "the grid drew the owner cell");
+    await act(async () => owner.focus());
+    await press(owner, "Enter");
+    await settle();
+    const box = document.querySelector("input[role='combobox']");
+    assert.ok(box, "the person picker opened");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set.call(box, "Ann");
+      box.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await settle(400);
+    assert.ok(
+      page.asked.some((a) => a.path.startsWith("/api/v1/tables/t-1/people?")),
+      "the picker searched",
+    );
+    await press(box, "Escape");
+    await settle();
+    await press(
+      page.host.querySelector("[data-grid-row='r-2'][data-grid-col='status']"),
+      " ",
+    );
+    await settle();
+    const entries = qa("[data-slot='table-row-change']");
+    assert.ok(entries.length > 0, "the row opened");
+    assert.match(entries[0].textContent, /^Ann Example through an assistant/);
   } finally {
     await page.unmount();
   }

@@ -218,9 +218,10 @@ export const BRIEF = "brief";
  * Theo owns Themes alone, Dora Document designs alone; Nick is signed in and owns nothing.
  * `backfill()` makes the corporate package (1.0.0).
  */
-export async function packageWorld(t) {
+export async function packageWorld(t, options = {}) {
   clearDesignResolutionCache();
-  const w = await templateWorld(t);
+  // `options` goes to `templateWorld` as is (its `seams`, `services`, `logger`).
+  const w = await templateWorld(t, options);
   const settings = {
     store: w.store,
     tenantId,

@@ -526,6 +526,7 @@
 * [Base theme roles pass Health](DG-618-base-theme-roles-pass-health/) - Browse base theme roles pass health.
 * [SCIM failed-authentication limiter](DG-621-scim-failed-authentication-limiter/) - Browse scim failed-authentication limiter.
 * [Demo scenes can open in a new tab](DG-622-demo-scenes-open-in-new-tab/) - Browse demo scenes can open in a new tab.
+* [Insert previews name a linked scene or route of another story](DG-626-insert-previews-name-a/) - Browse insert previews name a linked scene or route of another story.
 * [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.
 * [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.
 * [Shell polish: one title on screen, title block at reading size with description, examples carry descriptions](DG-68-shell-polish-title/) - Browse shell polish: one title on screen, title block at reading size with description, examples carry descriptions.

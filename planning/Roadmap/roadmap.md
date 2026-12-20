@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T07:57:25Z"
+timestamp: "2026-12-20T08:10:21Z"
 status: "active"
 ---
 
@@ -89,7 +89,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-623-design-system-layout-document-usage](DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `planned`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
-* [DG-626-insert-previews-name-a](DG-626-insert-previews-name-a/item.md) — Insert previews name a linked scene or route of another story · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
 ## Completed Roadmap Items
@@ -618,6 +617,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-618-base-theme-roles-pass-health](completed/DG-618-base-theme-roles-pass-health/item.md) — Base theme roles pass Health · `done`
 * [DG-621-scim-failed-authentication-limiter](completed/DG-621-scim-failed-authentication-limiter/item.md) — SCIM failed-authentication limiter · `done`
 * [DG-622-demo-scenes-open-in-new-tab](completed/DG-622-demo-scenes-open-in-new-tab/item.md) — Demo scenes can open in a new tab · `done`
+* [DG-626-insert-previews-name-a](completed/DG-626-insert-previews-name-a/item.md) — Insert previews name a linked scene or route of another story · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`
 * [DG-68-shell-polish-title](completed/DG-68-shell-polish-title/item.md) — Shell polish: one title on screen, title block at reading size with description, examples carry descriptions · `done`

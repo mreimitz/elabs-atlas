@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-20T07:50:27Z"
+timestamp: "2026-12-20T08:10:21Z"
 status: "current"
 ---
 
@@ -1453,6 +1453,22 @@ Completed 2026-12-20. Roadmap item: [DG-622](/Roadmap/completed/DG-622-demo-scen
 - `src/spec/story-ops/scene-ops.ts`
 - `src/story-player/adapters/demo.tsx`
 - `src/story-studio/readiness-panel.tsx`
+
+### DG-626 — Insert previews name a linked scene or route of another story
+
+Completed 2026-12-20. Roadmap item: [DG-626](/Roadmap/completed/DG-626-insert-previews-name-a/item.md).
+
+**Shipped:** An insertSectionInstance preview names what a live link really is: a shared section, a scene of another story, or a route of another story; the studio passes the kind it chose, and MCP story write fills source.kind from a readable link when the caller leaves it out (MCP contract 5.29.0, main 55ad8c09e). This closes the preview gap recorded at DG-613's retirement.
+
+**Planned vs delivered:** Built under the number DG-625 and renumbered DG-626 at landing, because DG-625 was taken by the Design overview item; the MCP number was a placeholder until landing order set 5.29.0. A figure step naming an unreadable illustration now gets the misfit instead of not-found, a review fix made in the same item.
+
+**Known gaps:** No browser step: the studio change is covered by the story-studio-chooser unit test and MCP by managed-story-tools (owner decision 2026-12-18 on server-only and unit-provable slices); the full proof runs in the nightly supervisor run.; When the target of a link cannot be read by the caller, the preview keeps the shared-section wording.
+
+**Where the code lives:**
+
+- `src/spec/story-ops/`
+- `src/story-studio/`
+- `server/managed/mcp/`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

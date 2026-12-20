@@ -228,6 +228,24 @@ test("held offline edits go as their own write and undo step, are held again on 
   assert.match(source, /gesture\.current === "paste" \? "pasted" : "typed"/);
 });
 
+test("a group heading row keeps its own height at every row height; body rows take the chosen one", () => {
+  // DG-585 walk carry-over (2): the heading took the fixed row height too, so Short crowded it and
+  // Tall left a tall empty band. The library hands rowClassName each row, the heading included.
+  const body = { getIsGrouped: () => false };
+  const heading = { getIsGrouped: () => true };
+  const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };
+  for (const height of [30, 36, 52]) {
+    const props = grid.rowHeightProps(height);
+    assert.equal(props.rowClassName(body), expected[height], `body ${height}`);
+    assert.equal(
+      props.rowClassName(heading),
+      grid.GROUP_HEADING_CLASS,
+      `heading ${height}`,
+    );
+  }
+  assert.equal(grid.GROUP_HEADING_CLASS, "h-9");
+});
+
 test("Row height sizes the drawn rows: Short, Medium and Tall each set their height class (and Short the compact cells), not only the scroll estimate", async () => {
   const labels = await load("src/managed/tables/labels.ts");
   const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };

@@ -360,8 +360,11 @@ function TableReady({
   // The grid asks for more as the end comes into view; after a failure only the footer's retry
   // asks again, so a broken page is not requested in a loop. While Find has text the short list
   // always shows its end, so the grid would read every page by itself: then only the note's
-  // "Load more" reads a page.
+  // "Load more" reads a page, and the grid is told there is no more (`gridHasMore`), so clearing
+  // Find tells it again and its end-of-list watch re-arms even when every loaded row matched and
+  // the row count did not change (DG-585 walk carry-over).
   const finding = find.trim() !== "";
+  const gridHasMore = cursor !== null && !finding;
   const loadMore = useCallback(() => {
     if (!moreFailed && !finding) fetchMore();
   }, [fetchMore, moreFailed, finding]);
@@ -465,7 +468,7 @@ function TableReady({
           personName={personName}
           onPersonPicked={onPersonPicked}
           loading={status === "loading"}
-          hasMore={cursor !== null}
+          hasMore={gridHasMore}
           loadingMore={status === "more"}
           onLoadMore={loadMore}
           onOpenRow={setOpenRow}

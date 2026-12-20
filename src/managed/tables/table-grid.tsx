@@ -842,11 +842,20 @@ const ROW_HEIGHT_CLASS: Readonly<Record<number, string>> = Object.freeze({
   52: "h-13",
 });
 
+/**
+ * A group heading row keeps its own height whatever the rows' height: Short would crowd its label
+ * and count, Tall would leave a tall empty band between groups (DG-585 walk carry-over).
+ */
+export const GROUP_HEADING_CLASS = "h-9";
+
 export function rowHeightProps(height: number) {
   return {
     rowHeight: height,
     density: height <= 30 ? ("compact" as const) : ("default" as const),
-    rowClassName: (): string => ROW_HEIGHT_CLASS[height] ?? "h-9",
+    rowClassName: (row?: { getIsGrouped?: () => boolean }): string =>
+      row?.getIsGrouped?.() === true
+        ? GROUP_HEADING_CLASS
+        : (ROW_HEIGHT_CLASS[height] ?? "h-9"),
   };
 }
 

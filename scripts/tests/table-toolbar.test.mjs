@@ -514,6 +514,121 @@ test("a reader has every tool, and a sort reloads from the first page with the s
   await page.unmount();
 });
 
+test("clearing Find when every loaded row matched reads on: the grid asks for the next page while its end is in view, without a scroll", async () => {
+  // DG-585 walk carry-over (1). A stand-in for the browser's IntersectionObserver: like the real
+  // one, a watch that starts reports at once whether its target is in view, and a watch already
+  // running reports only a change.
+  window.localStorage?.clear();
+  const watches = [];
+  const sight = { endInView: false };
+  class Watch {
+    constructor(callback) {
+      this.callback = callback;
+      this.live = true;
+      watches.push(this);
+    }
+    observe(target) {
+      const callback = this.callback;
+      const live = () => this.live;
+      queueMicrotask(() => {
+        if (live())
+          callback([{ target, isIntersecting: sight.endInView }], this);
+      });
+    }
+    disconnect() {
+      this.live = false;
+    }
+    unobserve() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  const was = {
+    global: globalThis.IntersectionObserver,
+    window: window.IntersectionObserver,
+    fetch: globalThis.fetch,
+  };
+  globalThis.IntersectionObserver = Watch;
+  window.IntersectionObserver = Watch;
+  const gets = [];
+  globalThis.fetch = async (path, init = {}) => {
+    const json = (body) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    if (path === "/api/auth/csrf") return json({ token: "t".repeat(40) });
+    // The footer's total of a view with more rows than it loaded.
+    if (init.method === "POST") return json({ count: 3 });
+    gets.push(path);
+    const second = path.includes("after=");
+    return json({
+      rows: second
+        ? [{ id: "r-3", version: 1, cells: { name: "Row 3", days: 3 } }]
+        : [
+            { id: "r-1", version: 1, cells: { name: "Row 1", days: 1 } },
+            { id: "r-2", version: 1, cells: { name: "Row 2", days: 2 } },
+          ],
+      nextCursor: second ? null : "c1",
+      marked: 0,
+    });
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  try {
+    await act(async () =>
+      reactRoot.render(
+        h(view.TableAssetView, {
+          state: { status: "ready", text: TABLE },
+          tableId: "t-1",
+          canEdit: false,
+        }),
+      ),
+    );
+    await settle();
+    const later = () => gets.filter((g) => g.includes("after="));
+    assert.deepEqual(later(), [], "the first page only, its end not yet in view");
+
+    // Find text that every loaded row holds: the list keeps its length.
+    await click(named("Find"));
+    const input = document.querySelector(
+      "input[aria-label='Find in this table']",
+    );
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    const type = (text) =>
+      act(async () => {
+        setter.call(input, text);
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+    await type("Row");
+    await settle();
+    // The person scrolls to the end while Find has text: the grid reads no page by itself.
+    sight.endInView = true;
+    await act(async () => {
+      for (const w of watches)
+        if (w.live) w.callback([{ isIntersecting: true }], w);
+    });
+    await settle();
+    assert.deepEqual(later(), [], "no page while Find has text");
+
+    // Find is cleared with the end still in view: the next page is read, no scroll needed.
+    await type("");
+    await settle();
+    assert.equal(later().length, 1, "the next page is read on clearing Find");
+    assert.match(later()[0], /after=c1/);
+  } finally {
+    globalThis.fetch = was.fetch;
+    globalThis.IntersectionObserver = was.global;
+    window.IntersectionObserver = was.window;
+    await act(async () => reactRoot.unmount());
+    host.remove();
+  }
+});
+
 // DG-585 fix round 1: counts of groups are capped, paused, once per view, and fail soft.
 const gc = await load("src/managed/tables/table-group-counts.ts");
 
@@ -1403,9 +1518,11 @@ test("while Find has text, the end of the short list reads no page by itself; on
       input.dispatchEvent(new window.Event("input", { bubbles: true }));
     });
     await settle();
+    // DG-585 walk carry-over (1): while Find has text the grid is told there is no more, so it
+    // stops watching its end; clearing Find tells it again and a fresh watch reads on.
     assert.ok(
-      observers.some((o) => o.connected),
-      "the grid watches its end",
+      !observers.some((o) => o.connected),
+      "the grid does not watch its end while Find has text",
     );
     await endInView();
     await settle();

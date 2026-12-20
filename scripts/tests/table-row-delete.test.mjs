@@ -321,10 +321,11 @@ test("the words: Delete row, Delete 3 rows, the toast and the ask", () => {
   assert.equal(labels.rowsDeleted(1), "1 row deleted");
   assert.equal(labels.rowsDeleted(21), "21 rows deleted");
   assert.equal(labels.DELETE_ROWS_ASK.title(21), "Delete 21 rows?");
-  // Undo brings the same rows back by id; the ask says what comes with them.
+  // Undo brings the same rows back by id; the ask says what comes with them, and promises no
+  // links: a row's own outgoing links are not restored.
   assert.equal(
     labels.DELETE_ROWS_ASK.description,
-    "Undo brings them back with their comments, history and links.",
+    "Undo brings them back with their comments and history.",
   );
 });
 

@@ -14,6 +14,9 @@
  * - give every reason the one generic sentence: the per-reason word tests fail;
  * - drop `readRefused` from the client's 409 (refused always empty): the client test fails (every
  *   row made anew, the live one twice);
+ * - in `undeleteAndRead`, rethrow `invalid-undelete` instead of reading the rows back: the "could not
+ *   be read" test fails; let a failed re-read's own refusal through: the "re-read that fails" test
+ *   fails (the row is made anew);
  * - put the old "deleted" undo (reversePart of the made rows) back in the grid: the last test fails.
  */
 import assert from "node:assert/strict";
@@ -265,6 +268,83 @@ test("the client carries the server's refused rows, so the helper sorts them by 
   assert.deepEqual(result.expired, ["b"]);
 });
 
+test("a yes whose answer could not be read: the rows are read back by id and shown, none made anew", async () => {
+  const asked = [];
+  const back = await undelete.undeleteAndRead(["a", "b", "c"], {
+    undelete: async () => {
+      throw new Error("invalid-undelete");
+    },
+    reread: async (ids) => {
+      asked.push([...ids]);
+      // "b" was deleted again since; "x" was never asked for.
+      return [
+        { id: "c", version: 4, position: "3", cells: { name: "C" } },
+        { id: "a", version: 2, cells: { name: "A" } },
+        { id: "x", version: 1, cells: {} },
+      ];
+    },
+  });
+  assert.deepEqual(asked, [["a", "b", "c"]]);
+  assert.deepEqual(back, [
+    { rowId: "c", version: 4, position: "3", cells: { name: "C" } },
+    { rowId: "a", version: 2, cells: { name: "A" } },
+  ]);
+});
+
+test("a re-read that fails is thrown as a broken answer, so the undo never makes rows that are back", async () => {
+  const made = [];
+  await assert.rejects(
+    undelete.undoRowDelete(["a"], {
+      undelete: (ids) =>
+        undelete.undeleteAndRead(ids, {
+          undelete: async () => {
+            throw new Error("invalid-undelete");
+          },
+          reread: async () => {
+            throw refusal(503, "store-unavailable");
+          },
+        }),
+      recreate: async (ids) => {
+        made.push(...ids);
+        return new Map();
+      },
+    }),
+    (error) =>
+      error.message === "invalid-undelete" && error.status === undefined,
+  );
+  assert.deepEqual(made, []);
+});
+
+test("an undelete answer that reads, or a refusal, is passed on as it is; no re-read", async () => {
+  let rereads = 0;
+  const io = (answer) => ({
+    undelete: async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    reread: async () => {
+      rereads += 1;
+      return [];
+    },
+  });
+  assert.deepEqual(
+    await undelete.undeleteAndRead(["a"], io([{ rowId: "a", version: 3 }])),
+    [{ rowId: "a", version: 3 }],
+  );
+  const refused = refusal(409, "not-deleted", [{ rowId: "a", reason: "live" }]);
+  await assert.rejects(
+    undelete.undeleteAndRead(["a"], io(refused)),
+    (e) => e === refused,
+  );
+  // An HTTP refusal that happens to carry the same message is still a refusal.
+  const named = refusal(500, "invalid-undelete");
+  await assert.rejects(
+    undelete.undeleteAndRead(["a"], io(named)),
+    (e) => e === named,
+  );
+  assert.equal(rereads, 0);
+});
+
 test("the grid's undo of a delete asks for the same rows first and says each reason", async () => {
   const grid = await readFile(
     `${root}src/managed/tables/table-grid.tsx`,
@@ -275,7 +355,9 @@ test("the grid's undo of a delete asks for the same rows first and says each rea
     /entry\.kind === "deleted" && direction === "undo"\)\s*return bringBack\(entry\.rows\)/,
   );
   assert.match(grid, /undoRowDelete\(/);
-  assert.match(grid, /undeleteRows\(tableId, ids, \{ transport \}\)/);
+  assert.match(grid, /undeleteAndRead\(ids, \{/);
+  assert.match(grid, /undeleteRows\(tableId, want, \{ transport \}\)/);
+  assert.match(grid, /fetchRowsByIds\(tableId, want, \{ transport \}\)/);
   assert.match(grid, /const said = undoWords\(outcome\)/);
   assert.match(
     grid,

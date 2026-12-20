@@ -12,7 +12,8 @@
  *   every row again under new ids.
  * - A rights refusal (401, 403) never falls back: adding the rows anew would be refused the same
  *   way, or would sidestep "own rows only". Neither does a failure that is not an HTTP answer (the
- *   network, a broken answer): the caller reports it and nothing is made.
+ *   network, a broken answer): the caller reports it and nothing is made. A yes whose answer could
+ *   not be read is no failure: `undeleteAndRead` reads the rows back by id so they show.
  *
  * The result says which happened, with the old-to-new id map the undo stacks need when rows were
  * made again, and `undoWords` gives the toast words for each reason. Pure: the writes are passed
@@ -192,6 +193,68 @@ export function undoWords(outcome: RowDeleteUndo): string[] {
         : rowsRecreatedMessage(rest),
     );
   return said;
+}
+
+/** A row the server brought back by id: from its answer, or read again when that answer was broken. */
+export interface BackRow {
+  readonly rowId: string;
+  readonly version: number;
+  readonly position?: string;
+  /** The row's cells as the server holds them, when read again; absent from an undelete answer. */
+  readonly cells?: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * Undelete by id, and read the rows back when the server said yes but its answer could not be read
+ * (the client's `invalid-undelete`: a 2xx whose body is not the undelete's). The rows are back under
+ * their ids then, so they are read by id and shown; a row the re-read no longer finds (deleted again
+ * since) is left out. A failed re-read is thrown as `invalid-undelete`, never as the re-read's own
+ * HTTP refusal: `undoRowDelete` would take that for a refused undelete and make rows anew that are
+ * already back.
+ */
+export async function undeleteAndRead(
+  ids: readonly string[],
+  io: {
+    readonly undelete: (ids: readonly string[]) => Promise<readonly BackRow[]>;
+    readonly reread: (ids: readonly string[]) => Promise<
+      readonly {
+        readonly id: string;
+        readonly version: number;
+        readonly position?: string;
+        readonly cells: Readonly<Record<string, unknown>>;
+      }[]
+    >;
+  },
+): Promise<readonly BackRow[]> {
+  try {
+    return await io.undelete(ids);
+  } catch (error) {
+    if (!answerUnreadable(error)) throw error;
+    let rows: Awaited<ReturnType<typeof io.reread>>;
+    try {
+      rows = await io.reread(ids);
+    } catch {
+      throw new Error("invalid-undelete");
+    }
+    const asked = new Set(ids);
+    return rows
+      .filter((r) => asked.has(r.id))
+      .map((r) => ({
+        rowId: r.id,
+        version: r.version,
+        ...(r.position ? { position: r.position } : {}),
+        cells: r.cells,
+      }));
+  }
+}
+
+/** The client's own "the server said yes, but its answer is not an undelete's" (never an HTTP refusal). */
+function answerUnreadable(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message === "invalid-undelete" &&
+    httpRefusal(error) === null
+  );
 }
 
 /** The words for an undo the server refused on rights (403); null for any other failure. */

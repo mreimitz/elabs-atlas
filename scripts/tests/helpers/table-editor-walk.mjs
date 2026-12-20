@@ -192,7 +192,7 @@
  *  W164 two ticked rows deleted from the ticked bar: "2 rows deleted", gone on the server, the
  *      toast's Undo (and Ctrl/Cmd+Z) brings them back with their values and places and with the
  *      same ids (undelete by id; no "came back as new rows" toast); the ask says Undo brings them
- *      back with their comments, history and links; a cell's menu offers "Delete row"; a ticked
+ *      back with their comments and history; a cell's menu offers "Delete row"; a ticked
  *      run of more than 20 rows asks "Delete N rows?" and Cancel deletes nothing
  *  W165 the reader has no tick column and no delete entry in a cell's menu
  *  W166 with Show only on a Status value, a row typed in the new-row line carries that Status
@@ -638,8 +638,7 @@ const WORDS = {
   rowsDuplicated: (count) =>
     `${count} ${count === 1 ? "row" : "rows"} duplicated`,
   deleteRows: (count) => (count === 1 ? "Delete row" : `Delete ${count} rows`),
-  deleteUndoKeeps:
-    "Undo brings them back with their comments, history and links.",
+  deleteUndoKeeps: "Undo brings them back with their comments and history.",
   rowsDeleted: (count) => `${count} ${count === 1 ? "row" : "rows"} deleted`,
   rowsRecreated: "came back as new rows",
   deleteAskTitle: (count) => `Delete ${count} rows?`,

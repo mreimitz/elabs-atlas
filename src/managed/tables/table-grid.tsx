@@ -183,9 +183,11 @@ import {
   type WrittenCell,
 } from "./table-formula-reread";
 import {
+  undeleteAndRead,
   undoRefusedWords,
   undoRowDelete,
   undoWords,
+  type BackRow,
   type RowDeleteUndo,
 } from "./table-undelete";
 
@@ -642,7 +644,8 @@ export function useTableEditing(options: TableEditingOptions) {
    * page shows them where they were. When the server refuses for a reason other than rights (a
    * row that cannot come back, a limit, an older server), the rows are made again from their
    * values under new ids, every entry naming an old id is renamed (review A2), and a toast says
-   * what did not come back. A rights refusal, or a failure that is not an answer, stays held.
+   * what did not come back. A rights refusal, or a failure that is not an answer, stays held. A yes
+   * whose answer could not be read reads the rows back by id (`undeleteAndRead`), so they show.
    */
   async function bringBack(
     rows: readonly UndoRow[],
@@ -664,22 +667,29 @@ export function useTableEditing(options: TableEditingOptions) {
         rows.map((r) => r.rowId),
         {
           undelete: async (ids) => {
+            // A yes whose answer could not be read: the rows are back, read again by id.
             const answer = new Map(
               (
                 await queue.current.run(() =>
-                  undeleteRows(tableId, ids, { transport }),
+                  undeleteAndRead(ids, {
+                    undelete: (want) =>
+                      undeleteRows(tableId, want, { transport }),
+                    reread: async (want) =>
+                      (await fetchRowsByIds(tableId, want, { transport })).rows,
+                  }),
                 )
               ).map((r) => [r.rowId, r]),
             );
-            const asked = subset(ids);
+            // A row the re-read no longer finds was deleted again since: not shown.
+            const asked = subset(ids).filter((r) => answer.has(r.rowId));
             const shown: TableRow[] = asked.map((r) => {
-              const row = answer.get(r.rowId);
-              const position = row?.position ?? r.position;
+              const row = answer.get(r.rowId) as BackRow;
+              const position = row.position ?? r.position;
               return {
                 id: r.rowId,
-                version: row?.version ?? 1,
+                version: row.version,
                 ...(position ? { position } : {}),
-                cells: r.cells,
+                cells: row.cells ?? r.cells,
               };
             });
             for (const row of shown) written.current.set(row.id, row.version);
@@ -711,7 +721,7 @@ export function useTableEditing(options: TableEditingOptions) {
       (id) => !rowsRef.current.some((r) => r.id === id),
     );
     if (live.length > 0)
-      void fetchRowsByIds(tableId, live.slice(0, 100), { transport })
+      void fetchRowsByIds(tableId, live, { transport })
         .then((page) => {
           const fresh = page.rows.filter(
             (r) => !rowsRef.current.some((had) => had.id === r.id),

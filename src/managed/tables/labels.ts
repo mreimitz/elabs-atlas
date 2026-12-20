@@ -347,11 +347,13 @@ export const deleteRowsLabel = (count: number) =>
   count === 1 ? "Delete row" : `Delete ${count} rows`;
 /**
  * What an undo of a delete brings back, said in the ask: undo brings the same rows back by id
- * (`POST …/rows/undelete`), so their comments, history and the links other tables hold to them
- * return. When the server cannot, undo adds the rows anew and says so then (`rowsRecreatedMessage`).
+ * (`POST …/rows/undelete`), with their comments and history, and the links other tables hold to
+ * them resolve again. The words promise comments and history only: a row's own outgoing links and
+ * its form origin are not restored (the history service's `undelete`, `server/managed/table-history.mjs`). When the server cannot,
+ * undo adds the rows anew and says so then (`undoWords`).
  */
 export const DELETE_UNDO_KEEPS =
-  "Undo brings them back with their comments, history and links.";
+  "Undo brings them back with their comments and history.";
 /** After a delete; the toast carries Undo. */
 export const rowsDeleted = (count: number) =>
   `${plural(count, "row", "rows")} deleted`;

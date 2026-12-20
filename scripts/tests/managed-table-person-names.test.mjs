@@ -136,11 +136,14 @@ function world({
           : { rows: [] };
       if (/SELECT id FROM table_stores/.test(sql))
         return { rows: [{ id: STORE }] };
-      // The query's whole-table reads (table-rows.mjs wholeTableRead): the
-      // settings, the count, then the sum grouped by the group column's
-      // stored value (`groups`, as the database answers them).
+      // A whole-table read (table-rows.mjs wholeTableRead) first sends its
+      // planner settings: the query's reads and a filtered or sorted page
+      // read alike (an "@me" filter makes the page read one).
+      if (/^SELECT set_config\(/.test(sql)) return { rows: [] };
+      // The query's whole-table reads: the count, then the sum grouped by
+      // the group column's stored value (`groups`, as the database answers
+      // them).
       if (groups) {
-        if (/^SELECT set_config\(/.test(sql)) return { rows: [] };
         if (/AS value, sum\(/.test(sql))
           return {
             rows: groups.map((g) => ({ ...g, marked: 0, settings_on: true })),

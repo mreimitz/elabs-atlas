@@ -10,10 +10,12 @@
  * the page shows it at once.
  */
 import { toast } from "@elabs-ai/components-ui";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
+import { parse } from "yaml";
 import {
   defineTable,
   DefineError,
+  VIEW_FIELDS,
   type DefineOperation,
 } from "../../spec/table-define.mjs";
 import { managedErrorMessage, type ManagedClient } from "../client";
@@ -24,8 +26,16 @@ import {
   type EditingLoaded,
   type ManagedEditing,
 } from "../editing/managed-editing";
-import { VIEW_LABELS } from "./labels";
-import { viewFields, type ViewState } from "./table-view-state";
+import { TABLE_LABELS, VIEW_LABELS } from "./labels";
+import type { TableColumn, TableViewTab } from "./table-client";
+import {
+  boardColumns,
+  boardGroupFor,
+  viewFields,
+  type ViewState,
+} from "./table-view-state";
+
+export { boardColumns, boardGroupFor };
 
 export interface ViewSaveDeps {
   readonly client: () => ManagedClient;
@@ -54,14 +64,15 @@ export function viewSaveMessage(error: unknown): string {
 
 /**
  * Saves `operations` on the table `documentId` as its new head revision; nothing when they change
- * nothing. A refused operation (`DefineError`) saves nothing.
+ * nothing. A refused operation (`DefineError`) saves nothing. Returns the head's text the
+ * operations were applied to (what an undo puts back), null when nothing was saved.
  */
 export async function saveDefinition(
   documentId: string,
   operations: readonly DefineOperation[],
   summary: string,
   deps: ViewSaveDeps,
-): Promise<void> {
+): Promise<string | null> {
   const editing = deps.editing();
   if (await editing.settle()) throw new ViewSaveRefused(VIEW_LABELS.saveFailed);
   const held = editing.store.get();
@@ -78,7 +89,7 @@ export async function saveDefinition(
     };
   }
   const { yaml } = defineTable(loaded.head.yaml, operations);
-  if (yaml === loaded.head.yaml) return;
+  if (yaml === loaded.head.yaml) return null;
   const base = editing.reviewBase(loaded.document);
   const saved = await deps.client().saveRevision(
     documentId,
@@ -97,6 +108,7 @@ export async function saveDefinition(
       etag: saved.etag,
       head: saved.value,
     });
+  return loaded.head.yaml;
 }
 
 /**
@@ -157,4 +169,226 @@ export function useSaveForEveryone(
     [tableId, deps],
   );
   return canEdit ? save : undefined;
+}
+
+type AddedView = Extract<DefineOperation, { op: "addView" }>["view"];
+
+/** V8: the views a table holds at most (the table format's limit). */
+export const MAX_VIEWS = 50;
+/** V6: a view's name, 1 to 200 characters. */
+export const MAX_VIEW_NAME = 200;
+
+/** V5: `base`, else `base 2`, `base 3` and on, whichever no view is named yet (case ignored). */
+export function uniqueViewName(
+  base: string,
+  views: readonly { readonly name: string }[],
+): string {
+  const taken = new Set(views.map((v) => v.name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++)
+    if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+}
+
+/** A new view's id: a key (letters, digits, `_`) no view has, from its kind. */
+export function newViewId(
+  kind: "grid" | "board",
+  views: readonly { readonly id: string }[],
+): string {
+  const base = kind === "board" ? "board" : "view";
+  const taken = new Set(views.map((v) => v.id));
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}_${n}`)) return `${base}_${n}`;
+}
+
+/** Why a new view of `kind` cannot be made, or null when it can (V4, V8). */
+export function newViewRefusal(
+  kind: "grid" | "board",
+  views: readonly unknown[],
+  columns: readonly TableColumn[],
+): string | null {
+  if (views.length >= MAX_VIEWS) return VIEW_LABELS.tooManyViews;
+  if (kind === "board" && boardGroupFor(null, columns) === null)
+    return VIEW_LABELS.boardNeedsColumn;
+  return null;
+}
+
+/**
+ * V5: a new view that copies the person's look (filter, sort, group, hidden columns), named "New
+ * view" or "New board", made unique. A board groups by the column `boardGroupFor` picks. "Is not
+ * empty" has no word in a saved view and is left out of the copy.
+ */
+export function newViewOperations(
+  kind: "grid" | "board",
+  look: ViewState,
+  views: readonly TableViewTab[],
+  columns: readonly TableColumn[],
+): { id: string; name: string; operations: DefineOperation[] } {
+  const refusal = newViewRefusal(kind, views, columns);
+  if (refusal !== null) throw new ViewSaveRefused(refusal);
+  const fields = viewFields(look);
+  const filters = fields.filters.filter((f) => f.op !== "notEmpty");
+  const group =
+    kind === "board" ? boardGroupFor(fields.group, columns) : fields.group;
+  const id = newViewId(kind, views);
+  const name = uniqueViewName(
+    kind === "board" ? VIEW_LABELS.newBoardName : VIEW_LABELS.newViewName,
+    views,
+  );
+  return {
+    id,
+    name,
+    operations: [
+      {
+        op: "addView",
+        view: {
+          id,
+          name,
+          kind,
+          ...(filters.length > 0 ? { filters } : {}),
+          ...(fields.sort ? { sort: fields.sort } : {}),
+          ...(group !== null ? { group } : {}),
+          ...(fields.hidden.length > 0 ? { hidden: fields.hidden } : {}),
+        },
+      },
+    ],
+  };
+}
+
+/** V6: a view's new name, trimmed; refused when empty (the field holds at most 200). */
+export function renameOperations(id: string, name: string): DefineOperation[] {
+  const trimmed = name.trim();
+  if (trimmed === "") throw new ViewSaveRefused(VIEW_LABELS.nameEmpty);
+  return [
+    { op: "setView", id, set: { name: trimmed.slice(0, MAX_VIEW_NAME) } },
+  ];
+}
+
+/** V7: removes a view; the last one stays (a table has at least one view). */
+export function deleteOperations(
+  id: string,
+  views: readonly unknown[],
+): DefineOperation[] {
+  if (views.length <= 1) throw new ViewSaveRefused(VIEW_LABELS.lastView);
+  return [{ op: "removeView", id }];
+}
+
+/**
+ * V7: the view `id` as the text `yaml` holds it (its id and every field a view takes), to put back
+ * with its id and definition; null when the text has no such view.
+ */
+export function storedView(yaml: string, id: string): AddedView | null {
+  let root: unknown;
+  try {
+    root = parse(yaml);
+  } catch {
+    return null;
+  }
+  const views = (root as { views?: unknown } | null)?.views;
+  if (!Array.isArray(views)) return null;
+  const found = views.find(
+    (v: unknown) =>
+      v !== null && typeof v === "object" && (v as { id?: unknown }).id === id,
+  ) as Record<string, unknown> | undefined;
+  if (!found) return null;
+  return Object.fromEntries(
+    ["id", ...VIEW_FIELDS]
+      .filter((field) => Object.hasOwn(found, field))
+      .map((field) => [field, found[field]]),
+  ) as unknown as AddedView;
+}
+
+export interface ViewActions {
+  /** V4, V5: makes the view; resolves with its id, or null when it was refused (said in a toast). */
+  readonly add: (
+    kind: "grid" | "board",
+    look: ViewState,
+    views: readonly TableViewTab[],
+    columns: readonly TableColumn[],
+  ) => Promise<string | null>;
+  /** V6. Resolves true when the name was saved (or did not change). */
+  readonly rename: (view: TableViewTab, name: string) => Promise<boolean>;
+  /** V7: deletes, then offers Undo, which puts the view back with its id and definition. */
+  readonly remove: (
+    view: TableViewTab,
+    views: readonly TableViewTab[],
+  ) => Promise<boolean>;
+}
+
+/** The views' own changes on the table `tableId` (V4 to V8); undefined for a reader. */
+export function useViewActions(
+  tableId: string,
+  canEdit: boolean,
+  deps: ViewSaveDeps = SAVE_DEPS,
+): ViewActions | undefined {
+  const run = useCallback(
+    async (
+      make: () => DefineOperation[],
+      summary: string,
+    ): Promise<string | null | false> => {
+      try {
+        return await saveDefinition(tableId, make(), summary, deps);
+      } catch (error) {
+        toast.error(viewSaveMessage(error));
+        return false;
+      }
+    },
+    [tableId, deps],
+  );
+  const add = useCallback<ViewActions["add"]>(
+    async (kind, look, views, columns) => {
+      let made: ReturnType<typeof newViewOperations>;
+      try {
+        made = newViewOperations(kind, look, views, columns);
+      } catch (error) {
+        toast.error(viewSaveMessage(error));
+        return null;
+      }
+      const done = await run(
+        () => made.operations,
+        VIEW_LABELS.summaryAdded(made.name),
+      );
+      return done === false ? null : made.id;
+    },
+    [run],
+  );
+  const rename = useCallback<ViewActions["rename"]>(
+    async (view, name) =>
+      (await run(
+        () => renameOperations(view.id, name),
+        VIEW_LABELS.summaryRenamed(view.name, name.trim()),
+      )) !== false,
+    [run],
+  );
+  const remove = useCallback<ViewActions["remove"]>(
+    async (view, views) => {
+      const before = await run(
+        () => deleteOperations(view.id, views),
+        VIEW_LABELS.summaryDeleted(view.name),
+      );
+      if (before === false) return false;
+      const definition = before === null ? null : storedView(before, view.id);
+      toast(
+        VIEW_LABELS.deleted(view.name),
+        definition
+          ? {
+              action: {
+                label: TABLE_LABELS.undo,
+                onClick: () =>
+                  void run(
+                    () => [{ op: "addView", view: definition }],
+                    VIEW_LABELS.summaryRestored(view.name),
+                  ),
+              },
+            }
+          : undefined,
+      );
+      return true;
+    },
+    [run],
+  );
+  const actions = useMemo(
+    () => ({ add, rename, remove }),
+    [add, rename, remove],
+  );
+  return canEdit ? actions : undefined;
 }

@@ -4,6 +4,9 @@
  * is a bare icon button with a tooltip; a tool that is on shows its state beside it as chips. The
  * state is the person's own and read-only people have every tool (they change what they see only).
  * The state itself and its rules are in table-view-state.ts.
+ *
+ * On a board (V11) Group reads "Board columns": it offers the choice and person columns only, and a
+ * board always has one, so the chip has no remove and choosing the current column keeps it.
  */
 import {
   Button,
@@ -32,6 +35,7 @@ import { useState, type ReactNode } from "react";
 import {
   ROW_HEIGHT_CHOICES,
   TABLE_LABELS,
+  VIEW_LABELS,
   foundInFirstRows,
   groupChipLabel,
   GROUPED_COLUMN_REASON,
@@ -40,6 +44,8 @@ import {
 import type { TableColumn } from "./table-client";
 import { TableFilterMenu } from "./table-filter-menu";
 import {
+  boardColumns,
+  boardGroupFor,
   filterChipText,
   groupableColumns,
   isDirty,
@@ -80,6 +86,8 @@ export interface TableToolsProps {
    * from the saved view in filter, sort, group or hidden columns; row height alone never offers it.
    */
   readonly onSaveForEveryone?: (() => void) | null;
+  /** V11: the view is a board; Group picks its lanes' column. */
+  readonly board?: boolean;
 }
 
 function Chip({
@@ -170,10 +178,12 @@ export function TableTools({
   showRowHeight = true,
   movedOut = null,
   onSaveForEveryone = null,
+  board = false,
 }: TableToolsProps) {
   const [open, setOpen] = useState<ToolName | null>(null);
   const [finding, setFinding] = useState(find !== "");
-  const groupable = groupableColumns(columns);
+  const groupable = board ? boardColumns(columns) : groupableColumns(columns);
+  const group = board ? boardGroupFor(state.group, columns) : state.group;
   const labelOf = (key: string) => columns.find((c) => c.key === key)?.label;
   const words = { yes: TABLE_LABELS.yes, no: TABLE_LABELS.no };
   const tool = (
@@ -238,14 +248,18 @@ export function TableTools({
         {sortLabel}
       </Chip>
     ) : null;
-  const groupLabel = state.group ? labelOf(state.group) : undefined;
+  const groupLabel = group ? labelOf(group) : undefined;
   const groupChip = groupLabel ? (
     <Chip
       onOpen={() => setOpen("group")}
-      remove={TABLE_LABELS.removeGrouping}
-      onRemove={() => dispatch({ type: "setGroup", key: null })}
+      {...(board
+        ? {}
+        : {
+            remove: TABLE_LABELS.removeGrouping,
+            onRemove: () => dispatch({ type: "setGroup", key: null }),
+          })}
     >
-      {groupChipLabel(groupLabel)}
+      {board ? groupLabel : groupChipLabel(groupLabel)}
     </Chip>
   ) : null;
   const hiddenChip =
@@ -329,21 +343,22 @@ export function TableTools({
       {groupable.length > 0
         ? tool(
             "group",
-            TABLE_LABELS.group,
+            board ? VIEW_LABELS.boardColumns : TABLE_LABELS.group,
             <Group />,
             <>
               {groupable.map((column) => {
-                const on = state.group === column.key;
+                const on = group === column.key;
                 return (
                   <Option
                     key={column.key}
                     on={on}
                     trailing={on ? <Check aria-hidden /> : null}
                     onClick={() => {
-                      dispatch({
-                        type: "setGroup",
-                        key: on ? null : column.key,
-                      });
+                      if (!(board && on))
+                        dispatch({
+                          type: "setGroup",
+                          key: on ? null : column.key,
+                        });
                       close();
                     }}
                   >
@@ -368,8 +383,8 @@ export function TableTools({
               {column.label}
               <Switch
                 className="ms-auto"
-                disabled={index === 0 || state.group === column.key}
-                {...(state.group === column.key
+                disabled={index === 0 || group === column.key}
+                {...(group === column.key
                   ? {
                       "aria-description": GROUPED_COLUMN_REASON,
                       title: GROUPED_COLUMN_REASON,
@@ -377,7 +392,7 @@ export function TableTools({
                   : {})}
                 checked={
                   index === 0 ||
-                  state.group === column.key ||
+                  group === column.key ||
                   !state.hidden.includes(column.key)
                 }
                 onCheckedChange={(shown) =>

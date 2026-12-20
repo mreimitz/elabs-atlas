@@ -56,6 +56,14 @@
  *  W40 Filter Status is Open, then Save for everyone: the toast, "Only you see this" gone, the
  *      saved head's view holds the condition; the reader, reloaded, sees the chip and the Open
  *      count; the filter taken off and saved again leaves the view without conditions
+ *  W41 New view, Board: the name field opens on "New board"; named "Walk board" it is the selected
+ *      tab, the saved head holds it (kind board, group status), the page shows lanes Open, Doing,
+ *      Done and No status with the server's counts, and the tools bar's Group reads "Board columns"
+ *      with no Row height
+ *  W42 Right on an Open card moves it to Doing with the focus on it; the server row holds Doing;
+ *      Ctrl/Cmd+Z puts it back in Open, on the server too
+ *  W43 F2 on the tab renames the board to "Walk lanes"; its menu's Delete removes it with the toast
+ *      "Deleted the view “Walk lanes”"; the toast's Undo puts it back with its id and definition
  *  W44 a row being worked in stays in place: with Filter Status is Open, a row's Status picked
  *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
  *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
@@ -134,6 +142,14 @@ const WORDS = {
   savedForEveryone: (view) =>
     `\u201c${view}\u201d now looks like this for everyone`,
   showMoved: "Show",
+  newView: "New view",
+  board: "Board",
+  boardColumns: "Board columns",
+  viewName: "View name",
+  newBoardName: "New board",
+  renameView: "Rename",
+  deleteView: "Delete",
+  deletedView: (view) => `Deleted the view \u201c${view}\u201d`,
 };
 const TOOLS = [
   WORDS.find,
@@ -1647,6 +1663,188 @@ export async function tableEditorWalk(
       !/filters:/.test(putBackView),
       viewLines(putBackView, /filters/),
     );
+
+    // ----- W41: a new board view, named, with lanes by Status -----
+    const tabNamed = (name) =>
+      page
+        .locator('[data-slot="table-tabs"]')
+        .getByRole("tab", { name, exact: true });
+    const nameField = page.locator('[data-slot="table-view-name"]');
+    const boardEl = page.locator(
+      '[data-slot="table-board"][data-state="ready"]',
+    );
+    const laneOf = (value) =>
+      page.locator(`[data-slot="table-board-lane"][data-lane="${value}"]`);
+    await page.locator('[data-slot="table-new-view"]').click();
+    await page
+      .getByRole("menuitem", { name: WORDS.board, exact: true })
+      .click();
+    await verify(
+      `W41 ${who}: New view, Board opens the name field on "${WORDS.newBoardName}"`,
+      () =>
+        expect(nameField).toHaveValue(WORDS.newBoardName, { timeout: 30000 }),
+    );
+    await nameField.fill("Walk board");
+    await nameField.press("Enter");
+    const boardView = (text) =>
+      /- id: board\b[\s\S]*?kind: board/.test(text) ||
+      /id: board,[^}]*kind: board/.test(text);
+    await verify(`W41 ${who}: "Walk board" is the selected tab`, () =>
+      expect(tabNamed("Walk board")).toHaveAttribute("aria-selected", "true", {
+        timeout: 30000,
+      }),
+    );
+    let boardHead = "";
+    await verify(
+      `W41 ${who}: the saved head holds the board (kind board, group status)`,
+      () =>
+        expect
+          .poll(
+            async () => {
+              boardHead = await headYaml();
+              return (
+                boardView(boardHead) &&
+                /Walk board/.test(boardHead) &&
+                /group: status/.test(boardHead)
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true),
+    );
+    const everyRow = await rawRows();
+    const countOf = (value) =>
+      everyRow.filter((r) => (r.cells.status ?? null) === value).length;
+    await verify(
+      `W41 ${who}: lanes Open, Doing, Done and No status with the server's counts`,
+      async () => {
+        await expect(boardEl).toHaveAttribute("data-group", "status", {
+          timeout: 60000,
+        });
+        for (const [value, label] of [
+          ["Open", "Open"],
+          ["Doing", "Doing"],
+          ["Done", "Done"],
+          ["", "No status"],
+        ]) {
+          const heading = laneOf(value).locator(
+            '[data-slot="table-board-lane-heading"]',
+          );
+          await expect(heading).toContainText(label);
+          await expect(
+            heading.locator('[data-slot="table-board-lane-count"]'),
+          ).toHaveText(String(countOf(value || null)), { timeout: 30000 });
+        }
+      },
+    );
+    await verify(
+      `W41 ${who}: on the board Group reads "${WORDS.boardColumns}" and Row height is gone`,
+      async () => {
+        await expect(tool(WORDS.boardColumns)).toBeVisible();
+        await expect(tool(WORDS.group)).toHaveCount(0);
+        await expect(tool(WORDS.rowHeight)).toHaveCount(0);
+      },
+    );
+    await shot(page, "table-editor-board");
+
+    // ----- W42: a card moved by arrow, then undone -----
+    const firstOpen = laneOf("Open").locator("[data-card-id]").first();
+    const cardId = await firstOpen.getAttribute("data-card-id");
+    const cardIn = (value) =>
+      laneOf(value).locator(`[data-card-id="${cardId}"]`);
+    const serverStatus = async () =>
+      (await rawRow(cardId))?.cells.status ?? null;
+    await firstOpen.focus();
+    await page.keyboard.press("ArrowRight");
+    await verify(
+      `W42 ${who}: Right moves the card to Doing and the focus stays on it`,
+      async () => {
+        await expect(cardIn("Doing")).toBeVisible({ timeout: 30000 });
+        await expect(cardIn("Doing")).toBeFocused();
+      },
+    );
+    await verify(`W42 ${who}: the server row holds Doing`, () =>
+      expect
+        .poll(serverStatus, { timeout: 30000, intervals: [300] })
+        .toBe("Doing"),
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W42 ${who}: Ctrl/Cmd+Z puts the card back in Open, on the server too`,
+      async () => {
+        await expect(cardIn("Open")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(serverStatus, { timeout: 30000, intervals: [300] })
+          .toBe("Open");
+      },
+    );
+
+    // ----- W43: rename from the tab, delete, Undo -----
+    await tabNamed("Walk board").focus();
+    await page.keyboard.press("F2");
+    await expect(nameField).toBeVisible({ timeout: 30000 });
+    await nameField.fill("Walk lanes");
+    await nameField.press("Enter");
+    await verify(
+      `W43 ${who}: F2 renames the board to "Walk lanes"`,
+      async () => {
+        await expect(tabNamed("Walk lanes")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(async () => /Walk lanes/.test(await headYaml()), {
+            timeout: 30000,
+            intervals: [300],
+          })
+          .toBe(true);
+      },
+    );
+    await tabNamed("Walk lanes").click({ button: "right" });
+    await page
+      .getByRole("menuitem", { name: WORDS.deleteView, exact: true })
+      .click();
+    const deletedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.deletedView("Walk lanes") });
+    await verify(
+      `W43 ${who}: Delete removes the tab with the toast "${WORDS.deletedView("Walk lanes")}"`,
+      async () => {
+        await expect(deletedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(tabNamed("Walk lanes")).toHaveCount(0);
+        await expect
+          .poll(async () => boardView(await headYaml()), {
+            timeout: 30000,
+            intervals: [300],
+          })
+          .toBe(false);
+      },
+    );
+    await deletedToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W43 ${who}: Undo puts the board back with its id and definition`,
+      async () => {
+        await expect(tabNamed("Walk lanes")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(
+            async () => {
+              const text = await headYaml();
+              return (
+                boardView(text) &&
+                /Walk lanes/.test(text) &&
+                /group: status/.test(text)
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    // The steps after work in the grid.
+    await tabNamed("All tasks").click();
+    await expect(page.locator('[data-slot="table-grid"]')).toBeVisible({
+      timeout: 30000,
+    });
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

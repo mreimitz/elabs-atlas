@@ -153,6 +153,27 @@ export const groupableColumns = (columns: readonly TableColumn[]) =>
   columns.filter((c) => ["choice", "person", "link"].includes(c.type));
 
 /** A new condition for a column: its first condition, and a value to start from. */
+/** The columns a board can lay its lanes out by (V4, V11): choice and person columns. */
+export const boardColumns = (columns: readonly TableColumn[]) =>
+  columns.filter((c) => c.type === "choice" || c.type === "person");
+
+/**
+ * V5: the column a new board groups by: the look's group when a board can use it, else the first
+ * choice column, else the first person column; null when the table has neither.
+ */
+export function boardGroupFor(
+  group: string | null,
+  columns: readonly TableColumn[],
+): string | null {
+  const usable = boardColumns(columns);
+  if (group !== null && usable.some((c) => c.key === group)) return group;
+  return (
+    usable.find((c) => c.type === "choice")?.key ??
+    usable.find((c) => c.type === "person")?.key ??
+    null
+  );
+}
+
 export function newFilter(column: TableColumn): ViewFilter {
   const op = opsFor(column)[0] ?? "is";
   const value =

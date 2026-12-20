@@ -39,6 +39,7 @@ import {
 } from "./table-group-counts";
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
+import { TableBoard } from "./table-board";
 import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowList } from "./table-row-list";
@@ -55,7 +56,12 @@ import {
   type HeldCells,
 } from "./table-row-hold";
 import { useInternalToggle } from "./table-column-internal";
-import { useSaveForEveryone } from "./table-view-save";
+import {
+  boardGroupFor,
+  newViewRefusal,
+  useSaveForEveryone,
+  useViewActions,
+} from "./table-view-save";
 import { TableToolbar } from "./table-toolbar";
 import { TableTools } from "./table-tools";
 import {
@@ -143,8 +149,8 @@ function TableReady({
   const [saving, setSaving] = useState<SavingState>("idle");
   const [find, setFind] = useState("");
   const narrow = useNarrow();
-  const gridView =
-    (definition.views.find((v) => v.id === view)?.kind ?? "grid") === "grid";
+  const viewKind = definition.views.find((v) => v.id === view)?.kind ?? "grid";
+  const gridView = viewKind === "grid";
   const [unsortable, setUnsortable] = useState<readonly string[]>([]);
   // The names of the people in the person cells read so far, from every page (never an email).
   const [people, setPeople] = useState<Readonly<Record<string, string>>>({});
@@ -214,6 +220,30 @@ function TableReady({
     saveLook && viewTab && !narrow && shapeDiffers(look, saved)
       ? () => saveLook(viewTab, look)
       : null;
+  // DG-585 (V4 to V8): an editor makes, renames and deletes views from the tabs, not on a phone.
+  const viewActions = useViewActions(tableId, canEdit && !narrow);
+  const views = definition.views;
+  const tabsEditing = useMemo(
+    () =>
+      viewActions
+        ? {
+            refusal: (kind: "grid" | "board") =>
+              newViewRefusal(kind, views, columns),
+            onAdd: (kind: "grid" | "board") =>
+              viewActions.add(kind, look, views, columns),
+            onRename: (tab: (typeof views)[number], name: string) =>
+              viewActions.rename(tab, name),
+            onDelete: (tab: (typeof views)[number]) =>
+              void viewActions.remove(tab, views),
+          }
+        : null,
+    [viewActions, views, columns, look],
+  );
+  // V9, V11: a board lays its rows out by its choice or person column (the look's, when a board can
+  // use it). On a phone a board shows the list, like every view.
+  const boardGroup =
+    viewKind === "board" ? boardGroupFor(look.group, columns) : null;
+  const showBoard = boardGroup !== null && !narrow;
 
   // What the server is asked: the saved view as it is while the person has not changed it, else
   // the person's own conditions (the saved view then is not sent, it is already in them).
@@ -227,7 +257,7 @@ function TableReady({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filterText],
   );
-  const groupKey = look.group;
+  const groupKey = viewKind === "board" ? boardGroup : look.group;
   const countsKey = JSON.stringify([
     tableId,
     sendView,
@@ -597,6 +627,7 @@ function TableReady({
             views={definition.views}
             selected={view ?? ""}
             onSelect={setView}
+            editing={tabsEditing}
           />
           <TableToolbar>
             <TableTools
@@ -611,6 +642,7 @@ function TableReady({
               hasMore={cursor !== null}
               onLoadMore={fetchMore}
               showRowHeight={gridView && !narrow}
+              board={viewKind === "board"}
               onSaveForEveryone={offerSave}
               movedOut={
                 movedOut === null ? null : { text: movedOut, onShow: showMoved }
@@ -641,6 +673,27 @@ function TableReady({
             personName={personName}
             openRowId={openRow}
             onOpenRow={setOpenRow}
+            loading={status === "loading"}
+            hasMore={cursor !== null}
+            loadingMore={status === "more"}
+            onLoadMore={loadMore}
+          />
+        ) : showBoard ? (
+          <TableBoard
+            columns={definition.columns}
+            rows={shown as TableRow[]}
+            group={boardGroup}
+            groupTotals={groupTotals}
+            hidden={look.hidden}
+            personName={personName}
+            canEdit={canEdit}
+            openRowId={openRow}
+            onOpenRow={setOpenRow}
+            onMove={(rowId, value) =>
+              tableEditing.setCell(rowId, boardGroup, value)
+            }
+            onUndo={tableEditing.undo}
+            onRedo={tableEditing.redo}
             loading={status === "loading"}
             hasMore={cursor !== null}
             loadingMore={status === "more"}

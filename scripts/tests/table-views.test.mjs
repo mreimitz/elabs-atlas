@@ -3,7 +3,10 @@
  * group and hidden columns become the view's, through the one define path (`defineTable` from
  * `src/spec/table-define.mjs`, the code the MCP `table define` verb runs), saved as a new revision
  * with the editor's save; row height alone never offers it; a reader gets no Save; "is not empty",
- * which the table format cannot hold, is refused with its reason.
+ * which the table format cannot hold, is refused with its reason. New view, rename and delete (V4 to
+ * V8): a new table or board view copies the look under a unique name and opens its name field;
+ * a board needs a choice or person column; at most 50 views; a name is 1 to 200 characters; the
+ * last view stays; Undo of a delete puts the view back with its id and definition.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-views.test.mjs
  */
@@ -32,6 +35,7 @@ const client = await load("src/managed/tables/table-client.ts");
 const vs = await load("src/managed/tables/table-view-state.ts");
 const save = await load("src/managed/tables/table-view-save.ts");
 const view = await load("src/managed/tables/table-asset-view.tsx");
+const tabs = await load("src/managed/tables/table-tabs.tsx");
 
 const BLOCK = `# Orders we track
 title: Orders
@@ -333,4 +337,281 @@ test("row height alone shows Only you see this but offers no Save; a reader gets
   } finally {
     await reader.unmount();
   }
+});
+
+// --- New view, rename, delete (V4 to V8) -------------------------------------------------------
+
+const PEOPLE_BLOCK = `title: People
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: owner, label: Owner, type: person }
+views:
+  - id: all
+    name: All
+    kind: grid
+`;
+const TEXT_ONLY = client.readTableDefinition(`title: Notes
+columns:
+  - { key: name, label: Name, type: text }
+views:
+  - id: all
+    name: All
+    kind: grid
+`).columns;
+
+test("a new view's name and id are unique; a board groups by the look's choice or person column, else the first choice, else the first person", () => {
+  const views = [
+    { id: "all", name: "All orders" },
+    { id: "view", name: "New view" },
+    { id: "view_2", name: "new VIEW 2" },
+  ];
+  assert.equal(save.uniqueViewName("New view", views), "New view 3");
+  assert.equal(save.uniqueViewName("New board", views), "New board");
+  assert.equal(save.newViewId("grid", views), "view_3");
+  assert.equal(save.newViewId("board", views), "board");
+  assert.match(save.newViewId("grid", views), /^[A-Za-z][A-Za-z0-9_]{0,63}$/);
+  assert.equal(save.boardGroupFor("status", COLUMNS), "status");
+  assert.equal(save.boardGroupFor("days", COLUMNS), "status");
+  assert.equal(save.boardGroupFor(null, COLUMNS), "status");
+  const people = client.readTableDefinition(PEOPLE_BLOCK).columns;
+  assert.equal(save.boardGroupFor(null, people), "owner");
+  assert.equal(save.boardGroupFor(null, TEXT_ONLY), null);
+  assert.deepEqual(
+    save.boardColumns([...COLUMNS, ...people]).map((c) => c.key),
+    ["status", "owner"],
+  );
+});
+
+test("Board is refused without a choice or person column, and every new view at 50 views, each with its reason", () => {
+  const one = [{ id: "all", name: "All" }];
+  assert.equal(save.newViewRefusal("grid", one, TEXT_ONLY), null);
+  assert.equal(
+    save.newViewRefusal("board", one, TEXT_ONLY),
+    "A board needs a choice or person column.",
+  );
+  assert.equal(save.newViewRefusal("board", one, COLUMNS), null);
+  const fifty = Array.from({ length: 50 }, (_, i) => ({
+    id: `v${i}`,
+    name: `V${i}`,
+  }));
+  for (const kind of ["grid", "board"])
+    assert.equal(
+      save.newViewRefusal(kind, fifty, COLUMNS),
+      "A table has at most 50 views.",
+    );
+  assert.throws(
+    () => save.newViewOperations("board", SAVED, one, TEXT_ONLY),
+    (error) =>
+      save.viewSaveMessage(error) ===
+      "A board needs a choice or person column.",
+  );
+});
+
+test("a new board copies the look, groups by Status and is saved through defineTable as a new revision, comments kept", async () => {
+  const views = client.readTableDefinition(BLOCK).views;
+  const look = {
+    ...SAVED,
+    filters: [
+      { key: "status", op: "is", value: "Open" },
+      { key: "name", op: "notEmpty", value: "" },
+    ],
+    sort: { key: "days", desc: true },
+    hidden: ["days"],
+  };
+  const made = save.newViewOperations("board", look, views, COLUMNS);
+  assert.equal(made.id, "board");
+  assert.equal(made.name, "New board");
+  const { calls, deps } = stubDeps({ id: "rev-1", yaml: BLOCK });
+  const before = await save.saveDefinition(
+    "t-1",
+    made.operations,
+    labels.VIEW_LABELS.summaryAdded(made.name),
+    deps,
+  );
+  assert.equal(before, BLOCK, "the text the change was made on comes back");
+  const sent = calls.saves[0].input;
+  assert.match(sent.yaml, /# the one everyone starts from/);
+  const read = client.readTableDefinition(sent.yaml);
+  assert.deepEqual(
+    read.views.map((v) => v.id),
+    ["all", "board"],
+  );
+  const board = read.views[1];
+  assert.equal(board.kind, "board");
+  assert.equal(board.name, "New board");
+  assert.equal(board.group, "status");
+  assert.deepEqual(board.filters, [{ key: "status", op: "is", value: "Open" }]);
+  assert.deepEqual(board.sort, { key: "days", desc: true });
+  assert.deepEqual(board.hidden, ["days"]);
+  // A second table view next to it is "New view"; a second board "New board 2".
+  assert.equal(
+    save.newViewOperations("grid", SAVED, read.views, COLUMNS).name,
+    "New view",
+  );
+  assert.equal(
+    save.newViewOperations("board", SAVED, read.views, COLUMNS).name,
+    "New board 2",
+  );
+});
+
+test("rename trims and keeps 200 characters; an empty name is refused; the last view cannot be deleted", () => {
+  assert.deepEqual(save.renameOperations("all", "  Walk board "), [
+    { op: "setView", id: "all", set: { name: "Walk board" } },
+  ]);
+  assert.equal(
+    save.renameOperations("all", "x".repeat(250))[0].set.name.length,
+    200,
+  );
+  assert.throws(
+    () => save.renameOperations("all", "   "),
+    (error) => save.viewSaveMessage(error) === "A view needs a name.",
+  );
+  assert.throws(
+    () => save.deleteOperations("all", [{ id: "all" }]),
+    (error) =>
+      save.viewSaveMessage(error) === "The last view cannot be deleted.",
+  );
+  assert.deepEqual(save.deleteOperations("all", [{ id: "all" }, { id: "b" }]), [
+    { op: "removeView", id: "all" },
+  ]);
+});
+
+test("delete, then Undo: the view comes back with its id and definition", async () => {
+  const withBoard = `${BLOCK}  - id: board
+    name: Walk board
+    kind: board
+    group: status
+    sort: { key: days, desc: true }
+    hidden: [days]
+`;
+  const views = client.readTableDefinition(withBoard).views;
+  const gone = stubDeps({ id: "rev-1", yaml: withBoard });
+  const before = await save.saveDefinition(
+    "t-1",
+    save.deleteOperations("board", views),
+    "x",
+    gone.deps,
+  );
+  const after = gone.calls.saves[0].input.yaml;
+  assert.deepEqual(
+    client.readTableDefinition(after).views.map((v) => v.id),
+    ["all"],
+  );
+  const stored = save.storedView(before, "board");
+  assert.deepEqual(stored, {
+    id: "board",
+    name: "Walk board",
+    kind: "board",
+    group: "status",
+    sort: { key: "days", desc: true },
+    hidden: ["days"],
+  });
+  assert.equal(save.storedView(before, "nothing"), null);
+  const back = stubDeps({ id: "rev-2", yaml: after });
+  await save.saveDefinition(
+    "t-1",
+    [{ op: "addView", view: stored }],
+    "x",
+    back.deps,
+  );
+  const restored = client
+    .readTableDefinition(back.calls.saves[0].input.yaml)
+    .views.find((v) => v.id === "board");
+  assert.deepEqual(
+    restored,
+    views.find((v) => v.id === "board"),
+  );
+  assert.equal(
+    labels.VIEW_LABELS.deleted("Walk board"),
+    "Deleted the view “Walk board”",
+  );
+});
+
+// --- The tabs ---------------------------------------------------------------------------------
+
+async function mountTabs(
+  editing,
+  views = client.readTableDefinition(BLOCK).views,
+) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  let selected = views[0].id;
+  const picked = [];
+  const render = () =>
+    reactRoot.render(
+      h(tabs.TableTabs, {
+        views,
+        selected,
+        onSelect: (id) => {
+          picked.push(id);
+          selected = id;
+        },
+        editing,
+      }),
+    );
+  await act(async () => render());
+  return {
+    host,
+    picked,
+    tab: (id) => host.querySelector(`[data-view-tab="${id}"]`),
+    field: () => host.querySelector("[data-slot='table-view-name']"),
+    unmount: async () => {
+      await act(async () => reactRoot.unmount());
+      host.remove();
+    },
+  };
+}
+
+const key = (el, k) =>
+  act(async () => {
+    el.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: k, bubbles: true }),
+    );
+  });
+
+test("a reader's tabs offer no New view and no name field", async () => {
+  const page = await mountTabs(null);
+  assert.equal(page.host.querySelector("[data-slot='table-new-view']"), null);
+  await key(page.tab("all"), "F2");
+  assert.equal(page.field(), null);
+  await page.unmount();
+});
+
+test("an editor renames a tab with F2 and Enter, Escape keeps the name, double-click opens the field", async () => {
+  const renamed = [];
+  const page = await mountTabs({
+    refusal: () => null,
+    onAdd: async () => null,
+    onRename: async (v, name) => renamed.push([v.id, name]),
+    onDelete() {},
+  });
+  assert.ok(page.host.querySelector("[data-slot='table-new-view']"));
+  await key(page.tab("all"), "F2");
+  const field = page.field();
+  assert.ok(field, "F2 opens the name field");
+  assert.equal(field.getAttribute("aria-label"), "View name");
+  assert.equal(field.maxLength, 200);
+  await key(field, "Escape");
+  assert.equal(page.field(), null);
+  assert.deepEqual(renamed, [], "Escape keeps the name");
+  await act(async () => {
+    page
+      .tab("all")
+      .dispatchEvent(new window.MouseEvent("dblclick", { bubbles: true }));
+  });
+  const again = page.field();
+  assert.ok(again, "double-click opens the name field");
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    set.call(again, "Walk board");
+    again.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await key(again, "Enter");
+  assert.deepEqual(renamed, [["all", "Walk board"]]);
+  assert.equal(page.field(), null);
+  await page.unmount();
 });

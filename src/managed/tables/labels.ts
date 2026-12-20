@@ -135,6 +135,32 @@ export const VIEW_LABELS = Object.freeze({
   notEmptyNotSaved:
     "\u201cIs not empty\u201d cannot be saved in a view. Take that condition off first.",
   summarySaved: (view: string) => `${view}: look saved for everyone`,
+  /** V4: the bare button after the tabs, and its menu. */
+  newView: "New view",
+  table: "Table",
+  board: "Board",
+  boardNeedsColumn: "A board needs a choice or person column.",
+  tooManyViews: "A table has at most 50 views.",
+  renameView: "Rename this view",
+  deleteView: "Delete this view",
+  lastView: "The last view cannot be deleted.",
+  /** V5: the names a new view starts with (" 2", " 3" when taken). */
+  newViewName: "New view",
+  newBoardName: "New board",
+  /** V6: the tab's name field. */
+  viewName: "View name",
+  nameEmpty: "A view needs a name.",
+  /** V7. */
+  deleted: (view: string) => `Deleted the view “${view}”`,
+  /** V11: the Group tool on a board. */
+  boardColumns: "Board columns",
+  /** V9, V10: a board's lanes and cards. */
+  lanes: "Board",
+  moveHint: "Left and right arrows move the card to the next lane",
+  summaryAdded: (view: string) => `${view}: view added`,
+  summaryRenamed: (from: string, to: string) => `${from}: renamed to ${to}`,
+  summaryDeleted: (view: string) => `${view}: view deleted`,
+  summaryRestored: (view: string) => `${view}: view restored`,
 });
 /** The toast after "Only for us" or "Show to customers again". */
 export const internalToast = (column: string, internal: boolean) =>

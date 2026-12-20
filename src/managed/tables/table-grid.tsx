@@ -784,6 +784,30 @@ export function useTableEditing(options: TableEditingOptions) {
           notify(m);
       });
     },
+    /**
+     * DG-585 (V10): one cell of one row, as one write and one step of the person's history (a
+     * board's card moved to another lane). Never spread to the ticked rows. Null clears.
+     */
+    setCell: (rowId: string, key: string, value: unknown) => {
+      if (!canEdit) return;
+      const row = rowsRef.current.find((r) => r.id === rowId);
+      const previous = row?.cells[key] ?? null;
+      if (!row || sameCell(previous, value)) return;
+      void perform([{ rowId, key, value, previous }], "edit").then((result) => {
+        if (!result) return;
+        const entry = entryOf(result.outcome.applied);
+        if (entry) stack.current.record(entry);
+        for (const m of outcomeMessages(
+          result.outcome,
+          columnList,
+          "edit",
+          nameOf,
+          null,
+          me,
+        ))
+          notify(m);
+      });
+    },
     clearTicks: () => setRowSelection({}),
     /**
      * A value taken in a cell's picker: the same batch a typed value makes (one write, one entry

@@ -1,5 +1,11 @@
 # Brand restrictions per design system Update Log
 
+## 2026-12-20 (orchestrator decisions)
+
+* **Decision (orchestrator, 2026-12-20)**: owner question 1 is answered (a). Off brand covers colours only in this item: a colour value wherever a colour role is accepted. Fonts outside the design system become their own later item, allocated after batch 3 lands. Reason: no asset sets its own font today, so fonts per asset would be new authoring in every kind and would double this item, while colours only widen what each kind already validates.
+* **Decision (orchestrator, 2026-12-20, pending the owner)**: question 2 went to the owner. Building assumes (a): the two Public settings are readable over MCP and changed in the browser only, with the update recorded as an MCP exclusion. If the owner answers (b), slice E adds the update to MCP and removes the exclusion.
+* **Build go (orchestrator, 2026-12-20)**: slice A (contract and settings) starts on `wp/DG-610-A`, stacked on batch 3 (`wp/batch3` f5f8bb76a). The migration is built as the base number plus one (170) and renamed at landing. The API and tool contract numbers stay placeholders (1.98x and 5.98x) until landing. Slices B, C and D start once A is READY. A lands only after DG-608 and DG-611 retire.
+
 ## 2026-12-20 (plan, before building)
 
 * **Plan (c32883, 2026-12-20)**: written before any build, at the orchestrator's request. DG-604 is retired; DG-608 retires once batch 2 lands and DG-611 once batch 3 lands, so building starts stacked on batch 3 only when the orchestrator says go. Read for this plan: item.md, RS-50 output 2026-12-19-design-system-asset-and-scope (sections 4 to 9) with its scope-picker and scope-public prototypes, RS-41's theme package build plan, and the DG-604, DG-607, DG-608 and DG-611 code at the batch 2 tree 60a816e2a.

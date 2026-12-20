@@ -190,10 +190,10 @@
  *      choice column", Owner untouched (raw), one Ctrl/Cmd+Z puts all three back ("Undone"); a
  *      range of Status alone says "Set 3 cells"
  *  W164 two ticked rows deleted from the ticked bar: "2 rows deleted", gone on the server, the
- *      toast's Undo (and Ctrl/Cmd+Z) brings them back with their values and places (compared
- *      without ids); the toast and the ask carry the warning that Undo keeps values and places
- *      only; a cell's menu offers "Delete row"; a ticked run of more than 20 rows asks
- *      "Delete N rows?" and Cancel deletes nothing
+ *      toast's Undo (and Ctrl/Cmd+Z) brings them back with their values and places and with the
+ *      same ids (undelete by id; no "came back as new rows" toast); the ask says Undo brings them
+ *      back with their comments, history and links; a cell's menu offers "Delete row"; a ticked
+ *      run of more than 20 rows asks "Delete N rows?" and Cancel deletes nothing
  *  W165 the reader has no tick column and no delete entry in a cell's menu
  *  W166 with Show only on a Status value, a row typed in the new-row line carries that Status
  *      (raw) and stays in view; undone
@@ -639,9 +639,9 @@ const WORDS = {
     `${count} ${count === 1 ? "row" : "rows"} duplicated`,
   deleteRows: (count) => (count === 1 ? "Delete row" : `Delete ${count} rows`),
   deleteUndoKeeps:
-    "Undo brings back values and places, not comments, history or links from other tables.",
-  rowsDeleted: (count) =>
-    `${count} ${count === 1 ? "row" : "rows"} deleted. ${WORDS.deleteUndoKeeps}`,
+    "Undo brings them back with their comments, history and links.",
+  rowsDeleted: (count) => `${count} ${count === 1 ? "row" : "rows"} deleted`,
+  rowsRecreated: "came back as new rows",
   deleteAskTitle: (count) => `Delete ${count} rows?`,
   noColumn: (count) =>
     `${count} ${count === 1 ? "value" : "values"} had no column to go to`,
@@ -799,6 +799,12 @@ export async function tableEditorWalk(
   const rawRow = async (id) => (await rawRows()).find((r) => r.id === id);
   const rawByName = async (name) =>
     (await rawRows()).find((r) => r.cells.name === name);
+  /** The server ids of the rows with these names, sorted (undelete by id keeps them). */
+  const idsByName = async (names) =>
+    (await rawRows())
+      .filter((r) => names.includes(r.cells.name))
+      .map((r) => r.id)
+      .sort();
   const filterQuery = (list) =>
     `&filter=${encodeURIComponent(JSON.stringify(list))}`;
 
@@ -1904,6 +1910,7 @@ export async function tableEditorWalk(
       );
     const before164 = await shape164();
     const count164 = before164.length;
+    const ids164 = await idsByName(["walk-15", "walk-16"]);
     for (const n of [15, 16])
       await nameCell(`walk-${n}`).getByRole("checkbox").click();
     await expect(bar.locator('[data-slot="table-ticked-count"]')).toHaveText(
@@ -1935,6 +1942,15 @@ export async function tableEditorWalk(
       `W164 ${who}: one Ctrl/Cmd+Z brings both back with their values and places (raw, compared without ids)`,
       shape164,
       before164,
+    );
+    await expectRaw(
+      `W164 ${who}: the undo brings the same rows back, by id (raw ids of walk-15 and walk-16)`,
+      () => idsByName(["walk-15", "walk-16"]),
+      ids164,
+    );
+    await verify(
+      `W164 ${who}: no toast says the rows "${WORDS.rowsRecreated}"`,
+      () => expect(toastOf(WORDS.rowsRecreated)).toHaveCount(0),
     );
     // The cell's own menu.
     await cell("walk-15", "status").click({ button: "right" });

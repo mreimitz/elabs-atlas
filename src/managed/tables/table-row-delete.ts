@@ -4,8 +4,9 @@
  *
  * Deleting: the rows a cell's menu deletes (the ticked rows when the cell's row is ticked, else that
  * row), the one ask above 20 rows, what the undo entry keeps of each row (its values and its place),
- * where rows made again are shown, and the delete itself in requests of at most 500 rows. The server
- * has no undelete by id, so one undo makes the rows again with their values and positions.
+ * where rows brought back or made again are shown, and the delete itself in requests of at most 500
+ * rows. Undo brings the same rows back by id (`table-undelete.ts`); only when the server refuses
+ * that for a reason other than rights does it make the rows again with their values and positions.
  *
  * New rows: a row added while a condition "is" holds on a text or choice column takes that value, so
  * it stays in view. Every other condition (a range, "contains", "is not", empty or not, yes or no)

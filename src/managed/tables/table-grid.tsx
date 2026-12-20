@@ -100,6 +100,7 @@ import {
   refuseOffline,
   searchTablePeople,
   tableTransport,
+  undeleteRows,
   type ConflictRow,
   type TableColumn,
   type TablePerson,
@@ -142,6 +143,7 @@ import {
   remapEntry,
   reverseEdits,
   type UndoEntry,
+  type UndoRow,
 } from "./table-undo";
 import {
   deleteInChunks,
@@ -180,6 +182,12 @@ import {
   mergeReread,
   type WrittenCell,
 } from "./table-formula-reread";
+import {
+  undoRefusedWords,
+  undoRowDelete,
+  undoWords,
+  type RowDeleteUndo,
+} from "./table-undelete";
 
 export interface TableEditingOptions {
   readonly tableId: string;
@@ -521,9 +529,11 @@ export function useTableEditing(options: TableEditingOptions) {
     /** Rows made again under new ids: old id to new id (review A2). */
     renamed?: ReadonlyMap<string, string>;
   }> {
+    if (entry.kind === "deleted" && direction === "undo")
+      return bringBack(entry.rows);
     if (entry.kind === "deleted") {
-      // DG-585: the mirror of made rows. Undo makes them again where they were; redo deletes them
-      // again under the version this page wrote. What landed is kept as a deleted entry again.
+      // DG-585: the mirror of made rows. Redo deletes them again under the version this page
+      // wrote. What landed is kept as a deleted entry again.
       const part = await reversePart(
         { kind: "rows", rows: entry.rows },
         direction === "undo" ? "redo" : "undo",
@@ -623,6 +633,114 @@ export function useTableEditing(options: TableEditingOptions) {
         null,
         me,
       ),
+    };
+  }
+
+  /**
+   * Undo of a delete (tables follow-up "undelete rows by id"): the server brings the same rows back
+   * by id, with their places, comments, history and the links other tables hold to them, and the
+   * page shows them where they were. When the server refuses for a reason other than rights (a
+   * row that cannot come back, a limit, an older server), the rows are made again from their
+   * values under new ids, every entry naming an old id is renamed (review A2), and a toast says
+   * what did not come back. A rights refusal, or a failure that is not an answer, stays held.
+   */
+  async function bringBack(
+    rows: readonly UndoRow[],
+  ): ReturnType<typeof reversePart> {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      refuseOffline(null, (message) => notify(message));
+      return { kept: null, held: true, said: [], failed: true };
+    }
+    const subset = (ids: readonly string[]) => {
+      const want = new Set(ids);
+      return rows.filter((r) => want.has(r.rowId));
+    };
+    /** The rows that came back by id, in the order asked. */
+    const back: UndoRow[] = [];
+    let remade: Awaited<ReturnType<typeof reversePart>> | null = null;
+    let outcome: RowDeleteUndo;
+    try {
+      outcome = await undoRowDelete(
+        rows.map((r) => r.rowId),
+        {
+          undelete: async (ids) => {
+            const answer = new Map(
+              (
+                await queue.current.run(() =>
+                  undeleteRows(tableId, ids, { transport }),
+                )
+              ).map((r) => [r.rowId, r]),
+            );
+            const asked = subset(ids);
+            const shown: TableRow[] = asked.map((r) => {
+              const row = answer.get(r.rowId);
+              const position = row?.position ?? r.position;
+              return {
+                id: r.rowId,
+                version: row?.version ?? 1,
+                ...(position ? { position } : {}),
+                cells: r.cells,
+              };
+            });
+            for (const row of shown) written.current.set(row.id, row.version);
+            update(placeRows(rowsRef.current, shown, asked.map(placeOf)));
+            optionsRef.current.onRowCount?.(shown.length);
+            // Formula cells are the server's: every column of a row back counts as written.
+            reread(
+              shown.flatMap((row) =>
+                columnList.map((c) => ({ rowId: row.id, key: c.key })),
+              ),
+            );
+            back.push(...asked);
+          },
+          recreate: async (ids) => {
+            remade = await reversePart(
+              { kind: "rows", rows: subset(ids) },
+              "redo",
+            );
+            return remade.renamed ?? new Map<string, string>();
+          },
+        },
+      );
+    } catch (error) {
+      notify(undoRefusedWords(error) ?? managedErrorMessage(error));
+      return { kept: null, held: true, said: [], failed: true };
+    }
+    // Rows someone else brought back are the server's as they are now: shown, never made again.
+    const live = outcome.live.filter(
+      (id) => !rowsRef.current.some((r) => r.id === id),
+    );
+    if (live.length > 0)
+      void fetchRowsByIds(tableId, live.slice(0, 100), { transport })
+        .then((page) => {
+          const fresh = page.rows.filter(
+            (r) => !rowsRef.current.some((had) => had.id === r.id),
+          );
+          if (fresh.length === 0) return;
+          update(
+            placeRows(
+              rowsRef.current,
+              fresh,
+              fresh.map((r) =>
+                placeOf(rows.find((u) => u.rowId === r.id) as UndoRow),
+              ),
+            ),
+          );
+          optionsRef.current.onRowCount?.(fresh.length);
+        })
+        .catch(() => undefined);
+    const said = undoWords(outcome);
+    const part = remade as Awaited<ReturnType<typeof reversePart>> | null;
+    // What redo deletes again: the rows back by id and the rows made anew (never the live ones).
+    const kept = [
+      ...back,
+      ...(part?.kept?.kind === "rows" ? part.kept.rows : []),
+    ];
+    return {
+      ...(part?.renamed ? { renamed: part.renamed } : {}),
+      kept: kept.length > 0 ? { kind: "deleted", rows: kept } : null,
+      held: false,
+      said: [...said, ...(part?.said ?? [])],
     };
   }
 
@@ -1011,8 +1129,8 @@ export function useTableEditing(options: TableEditingOptions) {
   );
 
   /**
-   * DG-585: deletes rows as one step of the person's history (undo makes them again with their
-   * values and places). A row someone changed since this page saw it stays, and is said.
+   * DG-585: deletes rows as one step of the person's history (undo brings the same rows back,
+   * `bringBack`). A row someone changed since this page saw it stays, and is said.
    */
   async function deleteNow(ids: readonly string[]) {
     if (!canEdit) return;

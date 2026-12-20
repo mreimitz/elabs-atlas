@@ -289,6 +289,38 @@ export function rowsRecreatedMessage(count: number): string {
     : `${count} rows came back as new rows: their comments, history and links from other tables did not come back.`;
 }
 
+/** Said when the undo of a delete met rows someone had already brought back: they stay as they are. */
+export function rowsAlreadyBackMessage(count: number): string {
+  return count === 1
+    ? "1 row was already back and stays as it is."
+    : `${count} rows were already back and stay as they are.`;
+}
+
+/** Said when the undo of a delete met rows deleted too long ago to come back as they were. */
+export function rowsExpiredMessage(count: number): string {
+  return count === 1
+    ? "1 row was deleted too long ago to come back as it was: it came back as a new row, without its comments, history and links."
+    : `${count} rows were deleted too long ago to come back as they were: they came back as new rows, without their comments, history and links.`;
+}
+
+/** Said when the undo of a delete met rows the table's history does not hold. */
+export function rowsUnknownMessage(count: number): string {
+  return count === 1
+    ? "1 row was not in the table's history: it came back as a new row, without its comments, history and links."
+    : `${count} rows were not in the table's history: they came back as new rows, without their comments, history and links.`;
+}
+
+/** Said when the undo of a delete asked for more rows than one undo brings back as they were. */
+export function rowsOverLimitMessage(count: number): string {
+  return count === 1
+    ? "Too much to bring back at once: 1 row came back as a new row, without its comments, history and links."
+    : `Too many rows to bring back at once: ${count} rows came back as new rows, without their comments, history and links.`;
+}
+
+/** Said when the server refused the undo of a delete on rights (a reader; own rows only). */
+export const undeleteForbiddenMessage =
+  "You may not bring these rows back, so they stay deleted.";
+
 /** Said when a change reached a row the person may not change. */
 export function forbiddenMessage(count: number): string {
   return count === 1
@@ -314,14 +346,15 @@ export const rowsDuplicated = (count: number) =>
 export const deleteRowsLabel = (count: number) =>
   count === 1 ? "Delete row" : `Delete ${count} rows`;
 /**
- * What an undo of a delete brings back, said in the ask and in the toast: undo makes the rows again
- * from their values, so what hangs on a row's identity does not come back (orchestrator, option A,
- * 2026-12-20; a server undelete by id is a follow-up item).
+ * What an undo of a delete brings back, said in the ask: undo brings the same rows back by id
+ * (`POST …/rows/undelete`), so their comments, history and the links other tables hold to them
+ * return. When the server cannot, undo adds the rows anew and says so then (`rowsRecreatedMessage`).
  */
 export const DELETE_UNDO_KEEPS =
-  "Undo brings back values and places, not comments, history or links from other tables.";
+  "Undo brings them back with their comments, history and links.";
+/** After a delete; the toast carries Undo. */
 export const rowsDeleted = (count: number) =>
-  `${plural(count, "row", "rows")} deleted. ${DELETE_UNDO_KEEPS}`;
+  `${plural(count, "row", "rows")} deleted`;
 export const DELETE_ROWS_ASK = Object.freeze({
   title: (count: number) => `Delete ${count} rows?`,
   description: DELETE_UNDO_KEEPS,

@@ -128,7 +128,7 @@ test("one undo shows the rows where they were: in order after the row above, or 
   ];
   const entry = del.deletedRows(list, ["r-1", "r-3", "r-4"], COLUMNS);
   const left = list.filter((r) => r.id === "r-2");
-  // Made again under new ids (the server has no undelete by id).
+  // Made again under new ids (the fallback when the server refuses the undelete by id).
   const made = entry.map((r, i) => row(`n-${i + 1}`, r.position, r.cells));
   const places = entry.map(del.placeOf);
   assert.deepEqual(places, [
@@ -318,13 +318,14 @@ test("the editing hook gives the view's values to typed, pasted and Shift+Enter 
 test("the words: Delete row, Delete 3 rows, the toast and the ask", () => {
   assert.equal(labels.deleteRowsLabel(1), "Delete row");
   assert.equal(labels.deleteRowsLabel(3), "Delete 3 rows");
-  const keeps =
-    "Undo brings back values and places, not comments, history or links from other tables.";
-  assert.equal(labels.rowsDeleted(1), `1 row deleted. ${keeps}`);
-  assert.equal(labels.rowsDeleted(21), `21 rows deleted. ${keeps}`);
+  assert.equal(labels.rowsDeleted(1), "1 row deleted");
+  assert.equal(labels.rowsDeleted(21), "21 rows deleted");
   assert.equal(labels.DELETE_ROWS_ASK.title(21), "Delete 21 rows?");
-  // Undo makes the rows again from their values; the ask and the toast say what stays lost.
-  assert.equal(labels.DELETE_ROWS_ASK.description, keeps);
+  // Undo brings the same rows back by id; the ask says what comes with them.
+  assert.equal(
+    labels.DELETE_ROWS_ASK.description,
+    "Undo brings them back with their comments, history and links.",
+  );
 });
 
 test("the ticked bar's delete is a bare icon button named for the count, and deletes the ticked rows", async () => {

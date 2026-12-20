@@ -265,10 +265,29 @@ export class TableApiError extends ManagedApiError {
     readonly rows: readonly ConflictRow[] = [],
     /** The column a refusal names (`unknown-column`, `too-large-to-sort`, `hidden-source`). */
     readonly key: string | null = null,
+    /** An undelete's refused rows, each with its reason (`not-deleted`: live, expired, unknown). */
+    readonly refused: readonly RefusedRow[] = [],
   ) {
     super(status, code, message, requestId);
     this.name = "TableApiError";
   }
+}
+
+/** A row an undelete refused (`409 not-deleted`), with why. */
+export interface RefusedRow {
+  readonly rowId: string;
+  readonly reason: string;
+}
+
+function readRefused(body: unknown): RefusedRow[] {
+  const list = record(body)?.rows;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry: unknown) => {
+    const r = record(entry);
+    return r && typeof r.rowId === "string" && typeof r.reason === "string"
+      ? [{ rowId: r.rowId, reason: r.reason }]
+      : [];
+  });
 }
 
 /** A refusal of a table request, by its name (the same class may be loaded twice by a bundler). */
@@ -354,6 +373,7 @@ export function createTableTransport(
       typeof head?.requestId === "string" ? head.requestId : null,
       code === "cell-changed" ? readConflicts(body) : [],
       typeof head?.key === "string" ? head.key : null,
+      code === "not-deleted" ? readRefused(body) : [],
     );
     // A session that ended goes to the sign-in screen, once per page.
     noteAuthRefusal(error.status, error.code);

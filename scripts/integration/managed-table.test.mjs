@@ -5,6 +5,7 @@ import { call, templateWorld } from "./template-versions-fixture.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { addRows, createStore } from "../../server/managed/table-rows.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import { defineTable } from "../../src/spec/table-define.mjs";
 
 /**
  * DG-584: the hosted table kind on PostgreSQL through the real managed server. A table is
@@ -413,8 +414,24 @@ test("DG-584: the table kind is created, read, saved, trashed, moved, guarded an
       // non-member and an unknown document are the same 404, as for saveRevision").
       assert.equal(refused.status, 404, refused.body);
       assert.equal(refused.json.code, "not-found", refused.body);
+      // DG-585 design A: "Save for everyone" of a moved and widened column is the same save of
+      // the definition (moveColumn and setColumn width, as the browser and MCP define write it),
+      // and a Reader's is refused the same way; the head keeps its order and widths.
+      const arranged = defineTable(text, [
+        { op: "moveColumn", key: "days", after: null },
+        { op: "setColumn", key: "no", set: { width: 320 } },
+      ]).yaml;
+      assert.notEqual(arranged, text);
+      const arrangedRefused = await save(reader, table.id, arranged);
+      assert.equal(arrangedRefused.status, 404, arrangedRefused.body);
+      assert.equal(arrangedRefused.json.code, "not-found");
       assert.equal(await headText(table.id), text);
       assert.equal(await revisionCount(table.id), 1);
+      // The author's same save lands: one revision, the order and width as sent.
+      const landed = await save(author, table.id, arranged);
+      assert.equal(landed.status, 201, landed.body);
+      assert.equal(await headText(table.id), arranged);
+      assert.equal(await revisionCount(table.id), 2);
     },
   );
 

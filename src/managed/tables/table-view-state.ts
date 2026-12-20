@@ -35,7 +35,8 @@ export interface ViewState {
   /**
    * DG-585 (grips and widths): the person's own column order (every key, when it differs from the
    * authored order) and column widths (only those that differ from the column's start). Absent
-   * when there are none, so a look without them reads as before. Never saved for everyone.
+   * when there are none, so a look without them reads as before. "Save for everyone" writes them
+   * to the table's columns (design A), which makes them the start of everyone's look.
    */
   readonly order?: readonly string[];
   readonly widths?: ColumnWidths;
@@ -256,9 +257,17 @@ export function viewFields(state: ViewState): SavedViewFields {
   };
 }
 
-/** Whether the look differs from the saved view in what a save would write (never row height). */
+/**
+ * Whether the look differs from the saved view in what a save would write: the view's fields, and
+ * (design A) the column order and widths, written to the table's columns. Never row height.
+ */
 export const shapeDiffers = (current: ViewState, saved: ViewState): boolean =>
-  JSON.stringify(viewFields(current)) !== JSON.stringify(viewFields(saved));
+  JSON.stringify([
+    viewFields(current),
+    current.order ?? [],
+    current.widths ?? {},
+  ]) !==
+  JSON.stringify([viewFields(saved), saved.order ?? [], saved.widths ?? {}]);
 
 /** A date the server can read: yyyy-mm-dd naming a real day. */
 export function isValidDate(text: string): boolean {
@@ -383,7 +392,8 @@ export type ViewAction =
   /** DG-585: the grid moved a column (the order it draws now) or sized columns (by key). */
   | { type: "setOrder"; order: readonly string[] }
   | { type: "setWidths"; widths: Readonly<Record<string, unknown>> }
-  | { type: "reset"; to: ViewState };
+  | { type: "reset"; to: ViewState }
+  | { type: "rearrange" };
 
 /** Sort cycle of the prototype: not sorted, then up, then down, then not sorted. */
 export function reduceView(
@@ -476,6 +486,16 @@ export function reduceView(
     }
     case "reset":
       return action.to;
+    case "rearrange": {
+      // The table's columns changed (a save for everyone, a column added or removed): the kept
+      // order and widths are checked again, and one the table now has itself is dropped.
+      const order = sanitizeOrder(state.order, columns);
+      const widths = sanitizeWidths(state.widths, columns);
+      return sameList(order, state.order ?? []) &&
+        sameWidths(widths, state.widths ?? {})
+        ? state
+        : withArrangement(state, order, widths);
+    }
   }
 }
 
@@ -533,6 +553,9 @@ export function applyRefusal(
 
 const same = (a: ViewState, b: ViewState) =>
   JSON.stringify(a) === JSON.stringify(b);
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((k, i) => k === b[i]);
+
 /** Whether the person's look differs from the saved view's ("Only you see this"). */
 /**
  * Whether the rows asked for differ from the saved view's: only the conditions that would be sent,

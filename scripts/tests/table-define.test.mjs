@@ -326,3 +326,91 @@ test("totalChoices offers sum and average for number, formula and rollup columns
   for (const type of ["text", "choice", "date", "link", "lookup", "x"])
     assert.deepEqual([...totalChoices(type)], [], type);
 });
+
+// DG-585, "Save for everyone" of the layout (design A): the table text holds
+// the column order and each column's width. Revert note: without "width" in
+// DEFINE_FIELDS/CLEARABLE the set is ignored and the null is refused; without
+// the moveColumn case the operation is not one the engine knows.
+test("setColumn width sets a column's width in the table text; null clears it", () => {
+  const wide = defineTable(TABLE_YAML, [
+    { op: "setColumn", key: "amount", set: { width: 240 } },
+  ]);
+  assert.equal(wide.columns[1].width, 240);
+  assert.deepEqual(wide.changed, ["amount"]);
+  assert.ok(
+    wide.yaml.includes(
+      "  - { key: amount, label: Amount, type: number, unit: EUR, width: 240 }",
+    ),
+    wide.yaml,
+  );
+  const cleared = defineTable(wide.yaml, [
+    { op: "setColumn", key: "amount", set: { width: null } },
+  ]);
+  assert.equal("width" in cleared.columns[1], false);
+  assert.equal(cleared.yaml, TABLE_YAML);
+});
+
+test("moveColumn puts a column right after another, or first for null, keeping the list's style", () => {
+  const moved = defineTable(TABLE_YAML, [
+    { op: "moveColumn", key: "name", after: "amount" },
+  ]);
+  assert.deepEqual(
+    moved.columns.map((column) => column.key),
+    ["amount", "name", "rate"],
+  );
+  assert.deepEqual(moved.changed, ["name"]);
+  assert.ok(
+    moved.yaml.includes(
+      "  - { key: amount, label: Amount, type: number, unit: EUR }\n  - { key: name, label: Name, type: text }\n  - { key: rate,",
+    ),
+    moved.yaml,
+  );
+  const first = defineTable(TABLE_YAML, [
+    { op: "moveColumn", key: "rate", after: null },
+  ]);
+  assert.deepEqual(
+    first.columns.map((column) => column.key),
+    ["rate", "name", "amount"],
+  );
+  // A whole order, as the grid's Save for everyone sends it, in one call.
+  const order = defineTable(TABLE_YAML, [
+    { op: "moveColumn", key: "rate", after: null },
+    { op: "moveColumn", key: "amount", after: "rate" },
+    { op: "setColumn", key: "name", set: { width: 300 } },
+  ]);
+  assert.deepEqual(
+    order.columns.map((column) => [column.key, column.width]),
+    [
+      ["rate", undefined],
+      ["amount", undefined],
+      ["name", 300],
+    ],
+  );
+});
+
+test("moveColumn of a missing column, after itself, after a missing one or one this call removes, is refused in words", () => {
+  const refused = (operations, message) =>
+    assert.throws(
+      () => defineTable(TABLE_YAML, operations),
+      (error) => error instanceof DefineError && error.message === message,
+    );
+  refused(
+    [{ op: "moveColumn", key: "nothing", after: null }],
+    "changes[0]: the table has no column nothing.",
+  );
+  refused(
+    [{ op: "moveColumn", key: "name", after: "name" }],
+    "changes[0]: a column cannot go after itself (name).",
+  );
+  refused(
+    [{ op: "moveColumn", key: "name", after: "nothing" }],
+    "changes[0]: the table has no column nothing to move after.",
+  );
+  refused(
+    [
+      { op: "removeColumn", key: "amount" },
+      { op: "moveColumn", key: "name", after: "amount" },
+    ],
+    "changes[1]: the table has no column amount to move after.",
+  );
+});

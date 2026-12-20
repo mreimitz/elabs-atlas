@@ -101,8 +101,9 @@
  *  W67 the totals row shows the average of every row's Hours, named "Average" before it
  *  W68 the toast's Undo brings Sum back: the saved head has total: sum, the totals row the sum
  *  W69 a Text column's card (Name) has no At the bottom
- *  W70 a drag of the Paid header onto Status puts Paid before Status: "Only you see this" with no
- *      Save for everyone, and the table text keeps its column order
+ *  W70 a drag of the Paid header onto Status puts Paid before Status: "Only you see this" offers
+ *      the editor Save for everyone (design A), and the table text keeps its column order until it
+ *      is pressed
  *  W71 Shift+Right on the focused Paid header moves it back after Status, the focus kept on it
  *  W72 the narrow Paid header's resize grip (at most 8 px) covers none of its text, sort mark or
  *      menu button
@@ -113,6 +114,9 @@
  *  W75 the second person sees Paid at its start width in the authored order, sizes it for
  *      themselves only ("Only you see this", no Save for everyone), and the first person's width
  *      and the table text are unchanged
+ *  W76 the editor moves Paid before Status and widens it, then Save for everyone: "Only you see
+ *      this" goes, the saved head lists paid before status with the drawn width; the second
+ *      person, reloaded, sees Paid before Status at that same width (the table is put back after)
  *  W80 the opened row edits in place: walk-2's Hours typed as 4545 in the opened row and left
  *      with Tab is written (raw 4545) and shown in the grid; Ctrl/Cmd+Z in the grid takes it back
  *      (raw as before); the reader's opened row (W20) shows the values with no field
@@ -581,7 +585,8 @@ const WORDS = {
   deletedView: (view) => `Deleted the view \u201c${view}\u201d`,
   showOnly: (value) => `Show only \u201c${value}\u201d`,
   duplicate: "Duplicate",
-  rowsDuplicated: (count) => `${count} ${count === 1 ? "row" : "rows"} duplicated`,
+  rowsDuplicated: (count) =>
+    `${count} ${count === 1 ? "row" : "rows"} duplicated`,
   noColumn: (count) =>
     `${count} ${count === 1 ? "value" : "values"} had no column to go to`,
   moveRow: (name) => `Move row ${name}`,
@@ -964,7 +969,8 @@ export async function tableEditorWalk(
   // its body and its buttons must not cross.
   const CARD_LAYOUT = (...body) => ({
     scope: '[data-slot="table-column-card"]',
-    headers: '[data-slot="dialog-title"], [data-slot="table-column-card"] label',
+    headers:
+      '[data-slot="dialog-title"], [data-slot="table-column-card"] label',
     apart: [
       '[data-slot="dialog-header"]',
       ...body,
@@ -1573,20 +1579,18 @@ export async function tableEditorWalk(
       },
     );
     const madeBelow = (await rawRows())[sourceAt + 1].id;
-    await verify(
-      `W121 ${who}: the focus is on the new row's Name cell`,
-      () =>
-        expect(
-          page.locator(
-            `[data-grid-row="${madeBelow}"][data-grid-col="name"]`,
-          ),
-        ).toBeFocused({ timeout: 10000 }),
-    );
-    // Focus alone left the grid's active cell on walk-5, where a paste then landed.
-    await verify(`W121 ${who}: the new row's Name cell is the active cell`, () =>
+    await verify(`W121 ${who}: the focus is on the new row's Name cell`, () =>
       expect(
         page.locator(`[data-grid-row="${madeBelow}"][data-grid-col="name"]`),
-      ).toHaveAttribute("data-active", "true", { timeout: 10000 }),
+      ).toBeFocused({ timeout: 10000 }),
+    );
+    // Focus alone left the grid's active cell on walk-5, where a paste then landed.
+    await verify(
+      `W121 ${who}: the new row's Name cell is the active cell`,
+      () =>
+        expect(
+          page.locator(`[data-grid-row="${madeBelow}"][data-grid-col="name"]`),
+        ).toHaveAttribute("data-active", "true", { timeout: 10000 }),
     );
     await clipboard(belowName);
     await page.keyboard.press("ControlOrMeta+v");
@@ -1635,8 +1639,9 @@ export async function tableEditorWalk(
     const dupToast = page
       .locator("[data-sonner-toast]")
       .filter({ hasText: WORDS.rowsDuplicated(2) });
-    await verify(`W122 ${who}: the toast says "${WORDS.rowsDuplicated(2)}"`, () =>
-      expect(dupToast.first()).toBeVisible({ timeout: 30000 }),
+    await verify(
+      `W122 ${who}: the toast says "${WORDS.rowsDuplicated(2)}"`,
+      () => expect(dupToast.first()).toBeVisible({ timeout: 30000 }),
     );
     await expectRaw(
       `W122 ${who}: a copy of each ticked row sits right below its source on the server`,
@@ -1662,8 +1667,7 @@ export async function tableEditorWalk(
     await expectRaw(
       `W122 ${who}: raw, one row of each name is left`,
       async () =>
-        (await rawRows()).filter((r) => dupNames.includes(r.cells.name))
-          .length,
+        (await rawRows()).filter((r) => dupNames.includes(r.cells.name)).length,
       2,
     );
 
@@ -1675,15 +1679,13 @@ export async function tableEditorWalk(
     await cell("walk-13", "paid").click();
     await clipboard("x\textra");
     await page.keyboard.press("ControlOrMeta+v");
-    await verify(
-      `W123 ${who}: the toast says "${WORDS.noColumn(1)}"`,
-      () =>
-        expect(
-          page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: WORDS.noColumn(1) })
-            .first(),
-        ).toBeVisible({ timeout: 30000 }),
+    await verify(`W123 ${who}: the toast says "${WORDS.noColumn(1)}"`, () =>
+      expect(
+        page
+          .locator("[data-sonner-toast]")
+          .filter({ hasText: WORDS.noColumn(1) })
+          .first(),
+      ).toBeVisible({ timeout: 30000 }),
     );
     await expectRaw(
       `W123 ${who}: the value that had a column is stored (Paid true)`,
@@ -3014,8 +3016,9 @@ export async function tableEditorWalk(
       }),
     );
     await page.keyboard.press("ArrowDown");
-    await verify(`W57a ${who}: ArrowDown goes to Due date in the second row`, () =>
-      expect(dueCells.nth(1)).toBeFocused({ timeout: 10000 }),
+    await verify(
+      `W57a ${who}: ArrowDown goes to Due date in the second row`,
+      () => expect(dueCells.nth(1)).toBeFocused({ timeout: 10000 }),
     );
     const dueDate = (await headColumns()).find((c) => c.key === "due_date");
     check(
@@ -3763,7 +3766,7 @@ export async function tableEditorWalk(
     });
     await page.mouse.up();
     await verify(
-      `W70 ${who}: a drag of the Paid header puts Paid before Status; "${WORDS.onlyYou}" with no ${WORDS.saveForEveryone}, and the table text is unchanged`,
+      `W70 ${who}: a drag of the Paid header puts Paid before Status; "${WORDS.onlyYou}" offers ${WORDS.saveForEveryone}, and the table text is unchanged until it is pressed`,
       async () => {
         await expect
           .poll(
@@ -3775,12 +3778,13 @@ export async function tableEditorWalk(
           )
           .toBe(true);
         await expect(onlyYouNow).toContainText(WORDS.onlyYou);
+        // Design A (DG-585): the column order is the table's, so an editor may save it for everyone.
         await expect(
           onlyYouNow.getByRole("button", {
             name: WORDS.saveForEveryone,
             exact: true,
           }),
-        ).toHaveCount(0);
+        ).toBeVisible();
         expect(columnsAsAuthored(await headYaml())).toBe(true);
       },
     );
@@ -3978,6 +3982,94 @@ export async function tableEditorWalk(
       .click();
     await onlyYouNow.getByRole("button", { name: WORDS.backToSaved }).click();
     await expect(onlyYouNow).toHaveCount(0, { timeout: 30000 });
+
+    // ----- W76: the editor saves the column order and a width for everyone (design A) -----
+    const beforeArrange = await headYaml();
+    const paidAt = await headerAt(page, "Paid").boundingBox();
+    const statusAt = await headerAt(page, "Status").boundingBox();
+    await page.mouse.move(paidAt.x + 16, paidAt.y + paidAt.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(statusAt.x + 8, statusAt.y + statusAt.height / 2, {
+      steps: 12,
+    });
+    await page.mouse.up();
+    await expect
+      .poll(async () => adjacent(await headerOrder(page), "paid", "status"), {
+        timeout: 30000,
+        intervals: [300],
+      })
+      .toBe(true);
+    const paidMoved = await headerAt(page, "Paid").boundingBox();
+    const edgeX = paidMoved.x + paidMoved.width - 3;
+    await page.mouse.move(edgeX, paidMoved.y + paidMoved.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(
+      edgeX + (150 - paidMoved.width),
+      paidMoved.y + paidMoved.height / 2,
+      { steps: 8 },
+    );
+    await page.mouse.up();
+    await expect
+      .poll(() => widthOf(page, "Paid"), { timeout: 30000 })
+      .toBeGreaterThan(130);
+    const arrangedWidth = await widthOf(page, "Paid");
+    await onlyYouNow
+      .getByRole("button", { name: WORDS.saveForEveryone, exact: true })
+      .click();
+    await verify(
+      `W76 ${who}: Save for everyone with Paid moved before Status and sized to ${arrangedWidth} px: "${WORDS.onlyYou}" goes, and the saved head lists paid before status with width ${arrangedWidth}`,
+      async () => {
+        await expect(onlyYouNow).toHaveCount(0, { timeout: 30000 });
+        const saved = await headColumns();
+        const keys = keysOf(saved);
+        expect(keys.indexOf("paid")).toBe(keys.indexOf("status") - 1);
+        expect(saved.find((c) => c.key === "paid")?.width).toBe(arrangedWidth);
+        expect(await widthOf(page, "Paid")).toBe(arrangedWidth);
+      },
+    );
+    await reader.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      reader.locator('[data-slot="table-asset-view"][data-state="ready"]'),
+    ).toBeVisible({ timeout: 60000 });
+    await verify(
+      `W76 ${readerWho}: reloaded, the second person sees Paid before Status at ${arrangedWidth} px, with no "${WORDS.onlyYou}"`,
+      async () => {
+        await expect
+          .poll(() => widthOf(reader, "Paid"), { timeout: 30000 })
+          .toBe(arrangedWidth);
+        expect(adjacent(await headerOrder(reader), "paid", "status")).toBe(
+          true,
+        );
+        await expect(readerOnlyYou).toHaveCount(0);
+      },
+    );
+    // Put the table back as authored for the steps after: one revision with the text before W76.
+    const arrangedHead = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${tableId}`,
+    );
+    const putBackColumns = await api(
+      admin,
+      "POST",
+      `/api/v1/documents/${tableId}/revisions`,
+      {
+        expectedRevisionId: arrangedHead.body?.headRevisionId,
+        yaml: beforeArrange,
+        schemaVersion: "1",
+        summary: "The columns back as authored.",
+      },
+      { "If-Match": arrangedHead.etag },
+    );
+    check(
+      `W76 ${who}: the columns are put back as authored for the steps after`,
+      putBackColumns.status === 201 && columnsAsAuthored(await headYaml()),
+      `${putBackColumns.status} ${putBackColumns.body?.code ?? ""}`,
+    );
+    await open();
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {
@@ -4431,10 +4523,12 @@ export async function tableEditorWalk(
       // Moved again, for the reload and the row's history.
       await orderCell(n3).click();
       await page.keyboard.press("Alt+Shift+ArrowUp");
-      await expectOrder(
-        `W135 ${who}: Alt+Shift+Up moves ${n3} above ${n2}`,
-        [n1, n3, n2, n4],
-      );
+      await expectOrder(`W135 ${who}: Alt+Shift+Up moves ${n3} above ${n2}`, [
+        n1,
+        n3,
+        n2,
+        n4,
+      ]);
 
       // W135: a reload draws the order the server holds.
       await openOrder(page);

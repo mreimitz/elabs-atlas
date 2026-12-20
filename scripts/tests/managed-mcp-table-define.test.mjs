@@ -285,6 +285,34 @@ test("define saves through saveRevision with the head and etag; comments and unt
   );
 });
 
+// DG-585 design A. Revert note: take "moveColumn" out of DEFINE_OPS (src/spec/table-define.mjs)
+// or "width" out of the tool's column fields (server/managed/mcp/table-tools.mjs) and the call is
+// refused, so the ok assertion fails.
+test("define moveColumn and setColumn width: one save, the column order and width as asked, the comment kept", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      { op: "moveColumn", key: "due", after: null },
+      { op: "setColumn", key: "name", set: { width: 320 } },
+    ],
+    summary: "order and width",
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(w.of("saveRevision").length, 1);
+  const after = w.saved[0].split("\n");
+  const columns = after.filter((l) => l.startsWith("  - { key: "));
+  assert.deepEqual(
+    columns.map((l) => l.match(/key: (\w+)/)[1]),
+    ["due", "name", "amount", "rate"],
+  );
+  assert.ok(
+    after.includes("  - { key: name, label: Name, type: text, width: 320 }"),
+  );
+  assert.ok(after.includes("# The money columns are in EUR."));
+});
+
 test("a read-only person is refused define, its dryRun too, and nothing is saved", async () => {
   const w = world();
   for (const dryRun of [true, false]) {
@@ -709,6 +737,9 @@ const VIEW_OPS = [
   { op: "removeColumn", key: "due" },
   { op: "hideColumn", key: "due", id: "all", forEveryone: true },
   { op: "setColumn", key: "name", set: { internal: true } },
+  // DG-585 design A: "Save for everyone" of the column order and widths.
+  { op: "moveColumn", key: "due", after: null },
+  { op: "setColumn", key: "name", set: { width: 320 } },
 ];
 
 test("a read-only person is refused every view and column operation, dryRun too, and nothing is saved", async () => {

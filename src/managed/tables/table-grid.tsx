@@ -456,16 +456,20 @@ export function useTableEditing(options: TableEditingOptions) {
    * order at once, and writes it as one change (`after`, under the row's version; `undoing` uses
    * the version this page last wrote, as an undo of cells does). Refused, the row goes back right
    * after the row it followed and the refusal is said. Resolves to whether the move landed.
+   *
+   * Review F1: the version is read, and the answer settled, inside the queued job, as `writeEdits`'
+   * `rowOf` does: a move or a cell edit of the same row queued before this one has written its
+   * version by then, so two quick moves both land. `back`, the row the moved one followed, is the
+   * shown order before this move's own placement, so it is taken at the call; inside the job a
+   * refusal puts the row back only while this move's placement still stands, and a move whose
+   * row an earlier refused move already put back is not sent (it was a step from that place).
    */
   async function sendMove(
     rowId: string,
     after: string | null,
     undoing: boolean,
   ): Promise<boolean> {
-    const row = rowsRef.current.find((r) => r.id === rowId);
-    const version =
-      (undoing ? written.current.get(rowId) : undefined) ?? row?.version;
-    if (version === undefined) {
+    if (!rowsRef.current.some((r) => r.id === rowId)) {
       notify(TABLE_LABELS.rowGone);
       return false;
     }
@@ -475,26 +479,41 @@ export function useTableEditing(options: TableEditingOptions) {
     }
     const back = aboveOf(rowsRef.current, rowId);
     update(placeAfter(rowsRef.current, rowId, after));
-    try {
-      const versions = await queue.current.run(() =>
-        patchRows(tableId, [{ rowId, version, after }], transport),
-      );
-      const next = versions.get(rowId);
-      if (next !== undefined) {
-        written.current.set(rowId, next);
-        update(
-          rowsRef.current.map((r) =>
-            r.id === rowId ? { ...r, version: next } : r,
-          ),
-        );
+    const placed = () => aboveOf(rowsRef.current, rowId) === after;
+    // The job answers `error` when the move did not land, so the footer is left idle, not Saved.
+    const result = await queue.current.run(async () => {
+      if (!placed()) return { landed: false, error: "put-back" };
+      const row = rowsRef.current.find((r) => r.id === rowId);
+      const version =
+        (undoing ? written.current.get(rowId) : undefined) ?? row?.version;
+      if (version === undefined) {
+        notify(TABLE_LABELS.rowGone);
+        return { landed: false, error: "gone" };
       }
-      return true;
-    } catch (error) {
-      if (back !== undefined)
-        update(placeAfter(rowsRef.current, rowId, back));
-      notify(moveRefusalMessage(error, nameOf, me));
-      return false;
-    }
+      try {
+        const versions = await patchRows(
+          tableId,
+          [{ rowId, version, after }],
+          transport,
+        );
+        const next = versions.get(rowId);
+        if (next !== undefined) {
+          written.current.set(rowId, next);
+          update(
+            rowsRef.current.map((r) =>
+              r.id === rowId ? { ...r, version: next } : r,
+            ),
+          );
+        }
+        return { landed: true, error: null };
+      } catch (error) {
+        if (back !== undefined && placed())
+          update(placeAfter(rowsRef.current, rowId, back));
+        notify(moveRefusalMessage(error, nameOf, me));
+        return { landed: false, error };
+      }
+    });
+    return result.landed;
   }
 
   const reverseRef = useRef(reverse);

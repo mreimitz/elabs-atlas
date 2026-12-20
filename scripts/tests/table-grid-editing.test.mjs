@@ -889,10 +889,7 @@ test("a group undo whose later step is refused keeps what landed: the rows go, t
     // Nothing is left to undo: the refused cell is not kept for another try.
     await act(async () => view.api().undo());
     await settle();
-    assert.equal(
-      view.toasts.at(-1).message,
-      labels.TABLE_LABELS.nothingToUndo,
-    );
+    assert.equal(view.toasts.at(-1).message, labels.TABLE_LABELS.nothingToUndo);
 
     // Redo brings back what was undone, the rows, and writes no cell.
     server.state.refuse = {};
@@ -1131,6 +1128,44 @@ test("a moved row changes place at once and is sent as one change with `after` a
   }
 });
 
+// Review F1. Revert note: read the row's version at the call again (before `queue.current.run` in
+// `sendMove`, table-grid.tsx) and the second request carries version 1, the version the first
+// move had already used (a real server refuses it as changed since): the request assertion fails.
+test("two quick moves of one row, the second sent before the first answered: the second goes under the version the first wrote, and both land", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(THREE(), server);
+  try {
+    let first;
+    let second;
+    await act(async () => {
+      const one = view.api().moveRow("r-1", "r-2");
+      const two = view.api().moveRow("r-1", "r-3");
+      [first, second] = await Promise.all([one, two]);
+    });
+    await settle();
+    assert.equal(first, true);
+    assert.equal(second, true);
+    assert.deepEqual(
+      server.calls.map((c) => c.body),
+      [
+        { rows: [{ rowId: "r-1", version: 1, after: "r-2" }] },
+        { rows: [{ rowId: "r-1", version: 2, after: "r-3" }] },
+      ],
+    );
+    assert.deepEqual(ids(view), ["r-2", "r-3", "r-1"]);
+    assert.equal(view.rows().find((r) => r.id === "r-1").version, 3);
+    // Each move is its own step: undo puts the row after the row it followed before the second.
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(ids(view), ["r-2", "r-1", "r-3"]);
+    assert.deepEqual(server.calls[2].body, {
+      rows: [{ rowId: "r-1", version: 3, after: "r-2" }],
+    });
+  } finally {
+    await view.unmount();
+  }
+});
+
 // Revert note: drop the put-back in `sendMove`'s catch (table-grid.tsx) and the order assertions
 // fail (the row stays where it was dropped though nothing was saved).
 test("a refused move puts the row back where it was and says why; it is not an undo step", async () => {
@@ -1172,9 +1207,7 @@ test("a refused move puts the row back where it was and says why; it is not an u
     assert.equal(landed, false);
     assert.deepEqual(ids(view), ["r-1", "r-2", "r-3"]);
     assert.ok(
-      view.toasts.some(
-        (t) => t.message === labels.rowConflictMessage(1, null),
-      ),
+      view.toasts.some((t) => t.message === labels.rowConflictMessage(1, null)),
     );
 
     await act(async () => view.api().undo());

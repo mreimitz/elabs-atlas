@@ -75,7 +75,9 @@ A column has a `key`, a `label` and a `type`.
 - **`key`** is a letter, then letters, digits or `_`, at most 64 characters, unique in the table.
   **A key never changes.** Formulas, views, colour rules and the stored cells all name a column
   by its key, so renaming a column changes its `label` only. Two columns may not share a label
-  (compared without regard to case).
+  (compared without regard to case). A removed column's key never comes back either: the rows
+  keep a removed column's cells, so a later column needs another key (the server refuses the
+  save, `key-removed`); restoring an earlier revision brings the removed column back.
 - **`label`** is what people see, 1 to 200 characters, and may change freely.
 
 | `type`    | A cell holds                                                      | Settings                                                                                                                                          |

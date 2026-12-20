@@ -137,6 +137,10 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "folder_grants.folder_grants_folder_id_fkey": "owner",
   "folder_owners.folder_owners_folder_id_fkey": "owner",
   "folder_tags.folder_tags_folder_id_fkey": "owner",
+  // DG-611: a folder's design system goes with the folder, and with the
+  // package it names (the folder then follows the next folder up).
+  "folder_design_systems.folder_design_systems_folder_fk": "owner",
+  "folder_design_systems.folder_design_systems_package_fk": "cascade",
   "move_previews.move_previews_destination_folder_id_fkey": "cascade",
   // Document-scoped rows.
   "asset_access.asset_access_document_id_fkey": "owner",

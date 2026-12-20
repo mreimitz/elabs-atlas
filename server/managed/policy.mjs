@@ -106,6 +106,9 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   // DG-400 S1: list, create and revoke the SCIM provisioning tokens
   // (untargeted).
   "admin.provisioning.manage",
+  // DG-615 (milestone 4): erase one person's form answers in the workspace
+  // (targeted); counting them is `admin.user.read`.
+  "admin.user.answers.erase",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**
@@ -1209,6 +1212,41 @@ function inDesignArea(ctx, folderId) {
   return slotOf(record(ctx, "folders", boundaryId)) === DESIGN_ROOT_SLOT;
 }
 /**
+ * DG-611: whether a folder may hold a design system in a folder: a Personal or team folder, so
+ * neither the Design area nor the Public area (both curated roots, `publicArea`).
+ */
+function folderDesignSystemFolder(ctx, folderId) {
+  const { boundaryId } = folderRole(ctx, folderId);
+  return !publicArea(ctx, boundaryId);
+}
+/**
+ * DG-611: whether the actor may edit folder `folderId` (a contributor or a folder owner there):
+ * the test the folder design system rule of `reviewer` makes of each folder, and the one
+ * `folderSystemMember` makes of each member such a system publishes in place.
+ */
+function editsFolder(ctx, folderId) {
+  return (
+    roles.indexOf(folderRole(ctx, folderId).role) >=
+    roles.indexOf("contributor")
+  );
+}
+/**
+ * DG-611 (owner decision 2026-12-19; lead decision 2026-12-20, review fix round 1): a member a
+ * design system in a folder publishes in place, over the review core's internal proposal of the
+ * member to itself. The package itself was approved under `reviewer`'s folder rule in the same
+ * transaction; each member is approved when it is a design (never a package) proposed to itself
+ * in a Personal or team folder that the actor may edit. Its owner of record and the folder's
+ * owner rule (`reviewer`'s last lines) play no part: the folder's editors publish the system.
+ */
+function folderSystemMember(ctx, target, doc) {
+  return (
+    target.kind !== "design-package" &&
+    target.id === doc.id &&
+    folderDesignSystemFolder(ctx, target.folderId) &&
+    editsFolder(ctx, target.folderId)
+  );
+}
+/**
  * The folder's owners and the document's assigned owner review a proposal. In the Design area
  * the named design owners alone do (owner decision H7, DG-326): the owner of record of a seeded
  * or formerly owned design holds no review right through that.
@@ -1218,12 +1256,30 @@ function inDesignArea(ctx, folderId) {
  * each of them (`memberFolderIds`, the submit's member snapshot). A proposal that changes no
  * member (its label only) is reviewed where the package lies, as any design. A proposal whose
  * member folders are not in the facts is reviewed by nobody.
+ *
+ * DG-611 (owner decision 2026-12-19, RS-50 asset and scope, line 31): a design system in a folder
+ * publishes its versions without review. When the package and every member it changes lie in
+ * Personal or team folders (none in the Design area or the Public area), whoever may edit each
+ * of those folders (contributor or folder owner) approves the package, their own proposal too;
+ * for the package's own folder its owner of record is enough. That is the package alone: each
+ * member the version changes is then approved under `folderSystemMember`, which needs edit
+ * rights on the member's folder even when it is the package's folder (lead decision 2026-12-20,
+ * review round 2). So an owner of record who may only read the folder publishes only a version
+ * that changes no member. An official package, and any package with a member in the Design or
+ * Public area, keeps the rule above exactly.
  */
 function reviewer(ctx, target, p) {
   const value = access(ctx, target.folderId);
   if (target.kind === "design-package") {
     const folderIds = p?.memberFolderIds;
     if (!Array.isArray(folderIds)) return false;
+    const all = [target.folderId, ...folderIds];
+    if (all.every((id) => folderDesignSystemFolder(ctx, id)))
+      return all.every(
+        (id) =>
+          editsFolder(ctx, id) ||
+          (id === target.folderId && target.ownerId === ctx.actor.id),
+      );
     return (folderIds.length ? folderIds : [target.folderId]).every(
       (id) =>
         inDesignArea(ctx, id) && folderRole(ctx, id).role === "folder-owner",
@@ -2393,18 +2449,35 @@ export function provePublicationAudience({
 /** Current approval authority only, for an already-stored idempotent success.
  * The service checks this before returning that success; it must use the normal
  * publication.approve action before creating any new publication.
+ *
+ * DG-611: `packageInPlace: true` is the review core's alone, for a member of a design system in
+ * a folder that the package publishes in place (`folderSystemMember` instead of `reviewer`); the
+ * package itself is approved without it. Any other value keeps the ordinary rule.
+ *
+ * The in-place path is not reached only by the folder publish (`publishFolderSystem`): the
+ * ordinary approval, `approveProposal` (and MCP `proposal_approve`), runs the same approval step
+ * (`approveIn`, then `publishPackageProposal`), which passes `packageInPlace` for every member of
+ * a package proposed to itself in a Personal or team folder. For such a member this is the
+ * approval's authority itself, not only a stored-success re-check, so a change here changes who
+ * may publish a folder design system by either route.
  */
 export function authorizePublicationApprover({
   actor,
   proposalId,
   facts,
   now,
+  packageInPlace = false,
 } = {}) {
   return guarded(facts, () => {
     const ctx = context(facts, actor, now);
     const { p, target, doc, rev } = proposal(ctx, proposalId);
     requireFact(!target.missing, "not-found");
-    requireFact(reviewer(ctx, target, p) && rev.valid === true, "forbidden");
+    requireFact(
+      (packageInPlace === true
+        ? folderSystemMember(ctx, target, doc)
+        : reviewer(ctx, target, p)) && rev.valid === true,
+      "forbidden",
+    );
     traverse(ctx, doc.id, rev.id, {
       kind: "proposal",
       id: p.id,
@@ -3386,6 +3459,7 @@ const TARGETED_ADMINISTRATION = new Set([
   "admin.user.invite",
   "admin.user.uninvite",
   "admin.user.invitation-email",
+  "admin.user.answers.erase",
 ]);
 /**
  * Administration decisions (owner decisions 2026-10-04) over
@@ -3474,8 +3548,12 @@ export function evaluateAdministration({
         requireFact(target.id !== actor.id, "self-action");
         requireFact(target.invited === true, "state-conflict");
         return;
+      // DG-615 (milestone 4): erasing answers reaches any person of the
+      // workspace, oneself included (one's own answers one may erase
+      // anyway), suspended or not.
       case "admin.user.read":
       case "admin.session.revoke":
+      case "admin.user.answers.erase":
         return;
       case "admin.user.suspend":
         requireFact(target.id !== actor.id, "self-action");

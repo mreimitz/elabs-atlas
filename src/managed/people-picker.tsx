@@ -11,6 +11,13 @@
  * An ARIA 1.2 combobox with a listbox popup: focus stays in the field, the highlighted row is its
  * `aria-activedescendant`. Hand-built rather than brand-ui's `Command`, whose input is a borderless
  * palette row and whose root clips a popup; `Combobox` searches only a fixed option list.
+ *
+ * A table's person cell (DG-585) draws it too, inside the cell's popover: there the list sits in
+ * the flow (`inlineList`), says when a search is on its way (`busy`), marks the person the cell
+ * holds (`currentKey`), ends with "Clear" on a filled cell (`clearLabel`, `onClear`), and Tab or
+ * Shift+Tab hand the highlighted row to the cell, which takes it and moves on (`onTab`), and
+ * while nothing is typed no row is highlighted and Enter hands back to the cell (`onEmptyEnter`). Unset,
+ * each of these leaves the field as every other place draws it.
  */
 import {
   useEffect,
@@ -85,16 +92,44 @@ export interface PeoplePickerProps {
    */
   escapeRef?: MutableRefObject<(() => boolean) | null>;
   className?: string;
+  /** A search is on its way: the list says so (`aria-busy`). */
+  busy?: boolean;
+  /**
+   * Tab and Shift+Tab hand the highlighted row's key (null: none, or "Clear") to the caller, with
+   * the direction (1 next, -1 previous), instead of moving focus. Unset, Tab moves focus as usual.
+   */
+  onTab?: (direction: 1 | -1, key: string | null) => void;
+  /** The words of a last row that empties the value; drawn only with `onClear`. */
+  clearLabel?: string;
+  onClear?: () => void;
+  /** The key of the person held now: that row carries a check mark. */
+  currentKey?: string | null;
+  /** The list sits in the flow under the field (inside a popover), not as a panel over the page. */
+  inlineList?: boolean;
+  /**
+   * Set: while the field is empty no row is highlighted, and Enter calls this instead of taking a
+   * row; only an arrow, a click or a typed letter reaches a row. Unset, the first row is
+   * highlighted whenever the list changes.
+   */
+  onEmptyEnter?: () => void;
 }
 
-/** The first row at or after `from` (stepping by `step`) that can be chosen, else -1. */
+/**
+ * The first row at or after `from` (stepping by `step`) that can be chosen, else -1. `extra` rows
+ * after the options (the "Clear" row) can always be chosen.
+ */
 function nextPickable(
   options: readonly PeoplePickerOption[],
   from: number,
   step: 1 | -1,
+  extra = 0,
 ): number {
-  for (let index = from; index >= 0 && index < options.length; index += step)
-    if (!options[index]?.state) return index;
+  for (
+    let index = from;
+    index >= 0 && index < options.length + extra;
+    index += step
+  )
+    if (index >= options.length || !options[index]?.state) return index;
   return -1;
 }
 
@@ -124,6 +159,13 @@ export function PeoplePicker({
   optionSlot,
   escapeRef,
   className,
+  busy = false,
+  onTab,
+  clearLabel,
+  onClear,
+  currentKey = null,
+  inlineList = false,
+  onEmptyEnter,
 }: PeoplePickerProps) {
   const id = useId();
   const listId = `${id}-list`;
@@ -132,26 +174,35 @@ export function PeoplePicker({
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(-1);
   const listRef = useRef<HTMLUListElement>(null);
-  const open = focused && !dismissed && !disabled && options.length > 0;
+  // "Clear" is one more row after the matches, at index `options.length`.
+  const extra = clearLabel !== undefined && onClear ? 1 : 0;
+  const open = focused && !dismissed && !disabled && options.length + extra > 0;
 
+  // An empty field with `onEmptyEnter` highlights nothing until an arrow moves.
+  const idle = onEmptyEnter !== undefined && value.trim() === "";
   // New matches: highlight the first one that can be chosen. A row just chosen: move on to the
-  // next one that can. Keyed by content, since callers build the options afresh each render.
-  const people = options.map((option) => option.key).join("|");
+  // next one that can. Keyed by content, since callers build the options afresh each render; the
+  // field emptying or filling under `onEmptyEnter` counts as new matches too.
+  const people =
+    options.map((option) => option.key).join("|") +
+    (extra ? "|\u0000" : "") +
+    (idle ? "|\u0001" : "");
   const chosenMarks = options
     .map((option) => (option.state ? "+" : "-"))
     .join("");
-  const latest = useRef(options);
-  latest.current = options;
+  const latest = useRef({ options, extra, idle });
+  latest.current = { options, extra, idle };
   const shownPeople = useRef(people);
   useEffect(() => {
     const fresh = shownPeople.current !== people;
     shownPeople.current = people;
     setActive((current) => {
-      const now = latest.current;
-      if (fresh || current < 0) return nextPickable(now, 0, 1);
-      if (!now[current]?.state) return current;
-      const after = nextPickable(now, current, 1);
-      return after >= 0 ? after : nextPickable(now, current, -1);
+      const { options: now, extra: more, idle: blank } = latest.current;
+      if (fresh || current < 0)
+        return blank ? -1 : nextPickable(now, 0, 1, more);
+      if (current >= now.length || !now[current]?.state) return current;
+      const after = nextPickable(now, current, 1, more);
+      return after >= 0 ? after : nextPickable(now, current, -1, more);
     });
   }, [people, chosenMarks]);
 
@@ -176,6 +227,11 @@ export function PeoplePicker({
   }, [active, open]);
 
   const pick = (index: number) => {
+    if (extra && index === options.length) {
+      onClear?.();
+      if (!multiple) setDismissed(true);
+      return;
+    }
     const option = options[index];
     if (!option || option.state) return;
     onPick(option.key);
@@ -183,6 +239,21 @@ export function PeoplePicker({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (
+      event.key === "Tab" &&
+      onTab &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      event.preventDefault();
+      const highlighted =
+        open && active >= 0 && active < options.length
+          ? (options[active]?.key ?? null)
+          : null;
+      onTab(event.shiftKey ? -1 : 1, highlighted);
+      return;
+    }
     if (event.key === "Escape") {
       if (open) {
         event.preventDefault();
@@ -197,18 +268,24 @@ export function PeoplePicker({
         return;
       }
       const step = event.key === "ArrowDown" ? 1 : -1;
-      const next = nextPickable(options, active + step, step);
+      const next = nextPickable(options, active + step, step, extra);
       if (next >= 0) setActive(next);
       return;
     }
     if (event.key === "Home" && open) {
       event.preventDefault();
-      setActive(nextPickable(options, 0, 1));
+      setActive(nextPickable(options, 0, 1, extra));
       return;
     }
     if (event.key === "End" && open) {
       event.preventDefault();
-      setActive(nextPickable(options, options.length - 1, -1));
+      setActive(nextPickable(options, options.length + extra - 1, -1, extra));
+      return;
+    }
+    if (event.key === "Enter" && idle && active < 0) {
+      // Nothing typed and nothing highlighted: the caller decides (the cell closes unchanged).
+      event.preventDefault();
+      onEmptyEnter?.();
       return;
     }
     if (event.key === "Enter" && open && active >= 0) {
@@ -279,14 +356,22 @@ export function PeoplePicker({
           id={listId}
           role="listbox"
           aria-label={listLabel}
+          aria-busy={busy || undefined}
           data-slot={listSlot}
           hidden={!open}
           // A press on a row keeps focus in the field (Safari never focuses a pressed row).
           onMouseDown={(event) => event.preventDefault()}
-          className="absolute inset-x-0 top-full z-20 m-0 mt-1 max-h-[min(16rem,40dvh)] list-none overflow-y-auto overscroll-contain rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-popover"
+          className={cn(
+            "m-0 mt-1 max-h-[min(16rem,40dvh)] list-none overflow-y-auto overscroll-contain",
+            inlineList
+              ? "p-0"
+              : "absolute inset-x-0 top-full z-20 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-popover",
+          )}
         >
           {options.map((option, index) => {
             const chosen = Boolean(option.state);
+            const current =
+              !chosen && currentKey !== null && option.key === currentKey;
             return (
               <li
                 key={option.key}
@@ -333,10 +418,28 @@ export function PeoplePicker({
                     <Check aria-hidden="true" className="size-3.5" />
                     {option.state}
                   </span>
+                ) : current ? (
+                  <Check aria-hidden="true" className="size-4 shrink-0" />
                 ) : null}
               </li>
             );
           })}
+          {extra ? (
+            <li
+              id={optionId(options.length)}
+              role="option"
+              aria-selected={active === options.length}
+              data-slot={optionSlot}
+              data-kind="clear"
+              onMouseMove={() => {
+                if (active !== options.length) setActive(options.length);
+              }}
+              onClick={() => pick(options.length)}
+              className="flex min-w-0 cursor-pointer items-center rounded-sm px-2 py-1.5 text-body text-muted-foreground aria-selected:bg-accent aria-selected:text-accent-foreground"
+            >
+              {clearLabel}
+            </li>
+          ) : null}
         </ul>
       </div>
       <p

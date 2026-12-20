@@ -135,6 +135,76 @@ test("a reader gets the status bar with the range sum too; selecting is not edit
   assert.match(source, /^\s*showStatusBar$/m);
 });
 
+test("the library status bar's own row count is hidden, so the footer shows the count once; selection count and stats stay", async () => {
+  const { JSDOM } = await import("jsdom");
+  const wrapper = render(false).match(/data-slot="table-grid" class="([^"]*)"/);
+  assert.ok(wrapper, "wrapper class found");
+  const token = wrapper[1]
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+    .split(" ")
+    .find((t) => t.includes("data-table-status-bar"));
+  assert.ok(token, "the wrapper hides part of the status bar");
+  const m = token.match(/^\[&_(.*)\]:hidden$/);
+  assert.ok(m, "a descendant variant that sets hidden");
+  const selector = m[1];
+  const { document } = new JSDOM(
+    `<div data-slot="data-table-status-bar"><div class="flex items-center gap-3"><span id="count">2 rows</span><span id="sel">1 selected</span><dl id="stats"><dt>Sum</dt><dd>12</dd></dl></div></div>`,
+  ).window;
+  assert.equal(document.querySelector(selector)?.id, "count");
+  assert.equal(document.querySelectorAll(selector).length, 1);
+  assert.ok(!document.querySelector("#sel").matches(selector));
+  assert.ok(!document.querySelector("#stats").matches(selector));
+});
+
+test("the grid fills the room above the new-row line and its body shrinks to fit, so the new-row line never lies over the footer", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { document } = new JSDOM(render(true)).window;
+  const wrapper = document.querySelector('[data-slot="table-grid"]');
+  const root = wrapper.querySelector('[data-slot="data-grid"]');
+  assert.ok(root, "the library grid is drawn");
+  // A flex item of the wrapper that fills what is left and may shrink below its content.
+  for (const c of ["flex", "flex-col", "flex-1", "min-h-0"])
+    assert.ok(root.classList.contains(c), `the grid has ${c}`);
+  // Its scroll body is a flex item that scrolls (an overflow box shrinks to fit).
+  const body = root.querySelector(':scope > [role="group"]');
+  assert.ok(body, "the scroll body is the grid's own child");
+  assert.ok(body.classList.contains("overflow-auto"));
+  // The new-row line keeps its own height.
+  const newRow = wrapper.querySelector('[data-slot="table-new-row"]');
+  assert.ok(newRow.classList.contains("shrink-0"));
+});
+
+test("grouped, the tick cell keeps no indent, so the tick box stays in its column; the name cell's indent stays", async () => {
+  const { JSDOM } = await import("jsdom");
+  const wrapper = render(true).match(/data-slot="table-grid" class="([^"]*)"/);
+  assert.ok(wrapper, "wrapper class found");
+  const token = wrapper[1]
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+    .split(" ")
+    .find((t) => t.includes("data-column=select"));
+  assert.ok(token, "the wrapper sets the tick cell's indent");
+  const m = token.match(/^\[&_(.*)\]:ps-0!$/);
+  assert.ok(
+    m,
+    "a descendant variant that sets the start padding to 0, important",
+  );
+  const selector = m[1];
+  // A grouped leaf row as the library draws it (data-table.tsx, `renderBodyCell`): the row's
+  // first cell, here the tick cell, wraps its content in a div indented by an inline padding.
+  const { document } = new JSDOM(
+    `<table><tbody><tr>
+      <td data-column="select"><div id="tick" style="padding-inline-start:2.5rem"><button data-slot="data-table-select-cell"></button></div></td>
+      <td data-column="no"><div id="name" style="padding-inline-start:2.5rem">A</div></td>
+    </tr></tbody></table>`,
+  ).window;
+  assert.deepEqual(
+    [...document.querySelectorAll(selector)].map((e) => e.id),
+    ["tick"],
+  );
+});
+
 test("a value typed offline is held as not saved and sent when the browser is back or with the next edit", () => {
   const source = read("src/managed/tables/table-grid.tsx");
   assert.match(source, /pending\.current\.set\(/);
@@ -156,4 +226,49 @@ test("held offline edits go as their own write and undo step, are held again on 
   assert.match(source, /batchMessage\("paste", extra\.cells, extra\.marked\)/);
   // Paste reads strictly, a typed edit takes the first match.
   assert.match(source, /gesture\.current === "paste" \? "pasted" : "typed"/);
+});
+
+test("Row height sizes the drawn rows: Short, Medium and Tall each set their height class (and Short the compact cells), not only the scroll estimate", async () => {
+  const labels = await load("src/managed/tables/labels.ts");
+  const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };
+  // The grid passes the props to the library, not just the estimate.
+  assert.match(
+    read("src/managed/tables/table-grid.tsx"),
+    /\{\.\.\.rowHeightProps\(rowHeight\)\}/,
+  );
+  assert.deepEqual(
+    labels.ROW_HEIGHT_CHOICES.map((c) => c.height),
+    [30, 36, 52],
+  );
+  for (const { height } of labels.ROW_HEIGHT_CHOICES) {
+    const props = grid.rowHeightProps(height);
+    assert.equal(props.rowHeight, height, "the scroll estimate matches");
+    assert.equal(props.rowClassName({}), expected[height]);
+    assert.equal(props.density, height === 30 ? "compact" : "default");
+    // The library draws a body row with these props: its <tr> and the cell padding carry them. (The
+    // virtualized grid draws no rows without a measured viewport, so the unvirtualized grid shows it.)
+    const { DataGrid } = await import("@elabs-ai/components-data");
+    const drawn = { density: props.density, rowClassName: props.rowClassName };
+    const markup = renderToStaticMarkup(
+      h(DataGrid, {
+        columns: [{ id: "no", accessorKey: "no", header: "Order" }],
+        data: [{ id: "r-1", no: "A" }],
+        getRowId: (row) => row.id,
+        enableRowVirtualization: false,
+        enablePagination: false,
+        ...drawn,
+      }),
+    );
+    const rows = markup.split("<tr").filter((t) => t.includes("group/row"));
+    assert.ok(rows.length > 0, "a body row is drawn");
+    assert.ok(
+      rows.every((t) => t.split(">")[0].includes(expected[height])),
+      `every drawn body row carries ${expected[height]} at ${height}px`,
+    );
+    assert.equal(
+      /\bpy-1\b/.test(markup),
+      height === 30,
+      "Short draws compact cells",
+    );
+  }
 });

@@ -328,8 +328,8 @@ export const DOCUMENT_GUIDE = Object.freeze({
   rules: Object.freeze([
     "A document is Markdown with optional front matter between --- lines; the front matter's kind field names the document kind and its required fields.",
     "Every heading carries a {#id} at its end; headings without one get one on save. Never reuse one id for two headings.",
-    // DG-268 (owner decision 2026-11-02).
-    'A chart may carry an id attribute (:::chart{type="bar" id="chart-x1y2"}), its hidden name: comments on the chart follow it. Keep a chart\'s id as it is, never give two charts one id, and leave it out on a new chart (the visual editor names it).',
+    // DG-268 (owner decision 2026-11-02); DG-557 (lead call 2026-12-20): a new chart is a chart asset.
+    "A chart is placed only with ::chart-asset{ref=ws/<chart id>}: make it with the chart tool first. An older chart already written in the text keeps its id attribute, its hidden name that comments follow: leave it as it is.",
     "A reference to a part you may not read, or that does not exist, is reported the same way: do not try to tell them apart, and never guess ids.",
     "At most 60 embed directives, include depth 3 and 2,000,000 bytes of resolved text per document.",
     "Write placeholders as {{name}}; they are filled with template_fields, and an unfilled one is not an error.",

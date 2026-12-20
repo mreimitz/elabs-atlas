@@ -7,6 +7,10 @@
  * virtualises them, so a table of 100,000 rows stays usable. Switching tabs reads the first page
  * of that view again. States: loading (grey bars, no spinner), failed ("could not be loaded"
  * with Try again), ready. A reader without access never reaches this view.
+ *
+ * Person cells hold subject ids; every rows answer names the people on its page (`people`, names
+ * only, never an email). The names of all pages read so far are kept in one map, and a person
+ * picked in a cell joins it at once; an id no answer named shows "Unknown person".
  */
 import { Button, StatePanel, toast } from "@elabs-ai/components-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +28,7 @@ import {
   readTableDefinition,
   resolveView,
   type TableDefinition,
+  type TablePerson,
   type TableRow,
 } from "./table-client";
 import {
@@ -115,6 +120,23 @@ function TableReady({
   const gridView =
     (definition.views.find((v) => v.id === view)?.kind ?? "grid") === "grid";
   const [unsortable, setUnsortable] = useState<readonly string[]>([]);
+  // The names of the people in the person cells read so far, from every page (never an email).
+  const [people, setPeople] = useState<Readonly<Record<string, string>>>({});
+  const learnPeople = useCallback((found: Readonly<Record<string, string>>) => {
+    if (Object.keys(found).length > 0)
+      setPeople((known) => ({ ...known, ...found }));
+  }, []);
+  const personName = useCallback(
+    (id: string) =>
+      Object.prototype.hasOwnProperty.call(people, id)
+        ? (people[id] ?? null)
+        : null,
+    [people],
+  );
+  const onPersonPicked = useCallback(
+    (person: TablePerson) => learnPeople({ [person.id]: person.displayName }),
+    [learnPeople],
+  );
 
   // The person's own look (filter, sort, group, hidden columns, row height): the saved view's to
   // start with, then what this browser kept for this table and view.
@@ -199,6 +221,7 @@ function TableReady({
     })
       .then((page) => {
         if (controller.signal.aborted) return;
+        learnPeople(page.people);
         setRows(page.rows);
         setCursor(page.nextCursor);
         setUnsortable(page.unsortableColumns);
@@ -311,6 +334,7 @@ function TableReady({
     })
       .then((page) => {
         if (controller?.signal.aborted) return;
+        learnPeople(page.people);
         setRows((held) => [...held, ...page.rows]);
         setCursor(page.nextCursor);
         setStatus("ready");
@@ -321,12 +345,15 @@ function TableReady({
         setMoreFailed(true);
         setStatus("ready");
       });
-  }, [cursor, status, tableId, sendView, filterText, sortText]);
+  }, [cursor, status, tableId, sendView, filterText, sortText, learnPeople]);
   // The grid asks for more as the end comes into view; after a failure only the footer's retry
-  // asks again, so a broken page is not requested in a loop.
+  // asks again, so a broken page is not requested in a loop. While Find has text the short list
+  // always shows its end, so the grid would read every page by itself: then only the note's
+  // "Load more" reads a page.
+  const finding = find.trim() !== "";
   const loadMore = useCallback(() => {
-    if (!moreFailed) fetchMore();
-  }, [fetchMore, moreFailed]);
+    if (!moreFailed && !finding) fetchMore();
+  }, [fetchMore, moreFailed, finding]);
 
   const onSaving = useCallback((phase: SavingState) => {
     if (savedTimer.current) clearTimeout(savedTimer.current);
@@ -412,6 +439,8 @@ function TableReady({
           rowHeight={gridView && !narrow ? look.rowHeight : DEFAULT_ROW_HEIGHT}
           canEdit={canEdit}
           editing={editing}
+          personName={personName}
+          onPersonPicked={onPersonPicked}
           loading={status === "loading"}
           hasMore={cursor !== null}
           loadingMore={status === "more"}

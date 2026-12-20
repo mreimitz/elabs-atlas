@@ -1430,6 +1430,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-388 file import: the draft, its pictures and their Media filing in one
     // transaction that gates with c.authenticate(tx) before any repository call.
     "file-import-services.mjs": 1,
+    // DG-611: set and clear a folder's design system.
+    "folder-design-system-services.mjs": 2,
     // DG-388 file import jobs: the start (lookup, purge, cap, create), the
     // status read's expiry of an ended lease, and the job's own lease renewal
     // and outcome; each gates with c.authenticate(tx, actor) as the person
@@ -1559,8 +1561,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-584 table rows: one write site (`write`) for add, change and delete,
     // gating through enter(tx, actor) as its first call, which runs
     // c.authenticate(tx, given, { deferred: true }) before the table read,
-    // the idempotency lock and the store create.
-    "table-row-services.mjs": 1,
+    // the idempotency lock and the store create. DG-615 adds `answerWrite`
+    // (the own and the administrator's answers erase, dry runs included),
+    // gating the same way through enter(tx, actor) as its first call.
+    "table-row-services.mjs": 2,
     // DG-594 table restore: one write site (`restore`, also its dry run),
     // gating through enter(tx, actor) as its first call, which runs
     // c.authenticate(tx, given, { deferred: true }) before the table read.

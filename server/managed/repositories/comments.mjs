@@ -219,6 +219,27 @@ export function commentRepositories(tx) {
           email: typeof r.email === "string" ? r.email : null,
         }));
       },
+      /**
+       * DG-585: the display names of the people the person cells of one
+       * rows answer name, by subject id: the tenant's subjects among `ids`,
+       * `[{ id, displayName }]`, in one statement. Unlike `searchPeople` it
+       * keeps suspended and ineligible people: those rules decide who may
+       * be picked anew, while a cell that already names someone shows who
+       * it names (as `people` keeps suspended authors attributed). An id of
+       * another tenant, or one no subject has, is left out. Never the
+       * sign-in address.
+       */
+      async peopleNames({ tenantId, ids }) {
+        requireUuid(tenantId);
+        if (!Array.isArray(ids) || !ids.length) return [];
+        ids.forEach((id) => requireUuid(id));
+        const { rows } = await tx.query(
+          `SELECT s.id, s.display_name FROM public.subjects s
+            WHERE s.tenant_id=$1 AND s.id = ANY($2::uuid[])`,
+          [tenantId, [...new Set(ids)]],
+        );
+        return rows.map((r) => ({ id: r.id, displayName: r.display_name }));
+      },
       async pictureOf(assetId) {
         const { rows } = await tx.query(
           `SELECT c.asset_id, c.document_id, c.uploaded_by, a.object_key, a.content_type,

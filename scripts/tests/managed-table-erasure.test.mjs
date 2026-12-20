@@ -100,11 +100,13 @@ test("while erasure is on, eraseRows sends one guarded statement through erase_t
   assert.ok(sent[0].values.some((v) => Array.isArray(v) && v.length === 1));
 });
 
-// Slice S5: the erase has exactly one way in. Every route and the MCP verb
-// reach eraseRows through table-row-services' erase (its write: the rights
-// check, rows.own and the guard); nothing in server/managed calls it
-// directly.
-test("eraseRows has exactly one call site in server/managed: table-row-services.mjs", () => {
+// Slice S5: the erase has exactly these ways in. Every route and the MCP verb
+// reach eraseRows through table-row-services: its erase (its write: the
+// rights check, rows.own and the guard) and, for DG-615 milestones 3 and 4,
+// its eraseAnswerBatches (after the person's own read decision or the
+// administrator check, with answersOf); nothing else in server/managed
+// calls it.
+test("eraseRows has exactly two call sites in server/managed: table-row-services.mjs erase and eraseAnswerBatches", () => {
   const root = fileURLToPath(new URL("../../server/managed/", import.meta.url));
   const files = [];
   const walk = (dir) => {
@@ -118,13 +120,20 @@ test("eraseRows has exactly one call site in server/managed: table-row-services.
   const sites = [];
   for (const path of files) {
     const lines = readFileSync(path, "utf8").split("\n");
-    lines.forEach((line, index) => {
+    // The function each call sits in: the nearest enclosing
+    // `async name(` method or `async function name(` above it.
+    let within = null;
+    lines.forEach((line) => {
+      const opened = /^\s*async (?:function )?([A-Za-z]\w*)\(/.exec(line);
+      if (opened) within = opened[1];
       if (/\beraseRows\(/.test(line) && !/function eraseRows\(/.test(line))
-        sites.push(`${relative(root, path)}:${index + 1}`);
+        sites.push(`${relative(root, path)}:${within}`);
     });
   }
-  assert.equal(sites.length, 1, sites.join(", "));
-  assert.match(sites[0], /^table-row-services\.mjs:\d+$/);
+  assert.deepEqual(sites.sort(), [
+    "table-row-services.mjs:erase",
+    "table-row-services.mjs:eraseAnswerBatches",
+  ]);
 });
 
 const TABLE = "00000000-0000-4000-8000-0000000000e1";

@@ -21,7 +21,8 @@ import {
   LoadingState,
   Text,
 } from "@elabs-ai/components-ui";
-import { Download, MoreHorizontal, Plus } from "lucide-react";
+import { Download, LayoutGrid, List, MoreHorizontal, Plus } from "lucide-react";
+import { useState } from "react";
 import { PersonAvatar } from "../managed/person-avatar";
 import { WithTooltip } from "../shell/with-tooltip";
 import { useDesignData } from "./design-data";
@@ -32,10 +33,14 @@ import {
   useDesignView,
 } from "./design-shared";
 import { downloadFile, jsonBody } from "./design-system-download";
+import { HealthIcon } from "./design-health-list";
 import {
+  homeHealth,
   systemCard,
+  systemSections,
   unfiledSummary,
   type SystemCard,
+  type SystemRow,
 } from "./design-system-model";
 
 /** Owners as overlapping faces, then how many. */
@@ -170,6 +175,114 @@ function SystemCardView({ card }: { card: SystemCard }) {
   );
 }
 
+const LIST_LABELS = {
+  official: "Official",
+  inFolders: "In folders",
+  name: "Name",
+  livesIn: "Lives in",
+  usedBy: "Used by",
+  owner: "Owner",
+  more: "More",
+  workspaceDefault: "Workspace default",
+  cards: "Cards",
+  list: "List",
+  none: "No design systems in folders yet",
+} as const;
+
+function RowMenu({ row }: { row: SystemRow }) {
+  return (
+    <DropdownMenu>
+      <WithTooltip label={`${LIST_LABELS.more}: ${row.label}`}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm">
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+      </WithTooltip>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem asChild>
+          <a href={row.href}>Open</a>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <a href={`${row.href}/usage`}>Usage and export</a>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** One section of the list view: a table with a caption naming it. */
+function SystemTable({
+  heading,
+  rows,
+  empty,
+}: {
+  heading: string;
+  rows: SystemRow[];
+  empty?: string;
+}) {
+  return (
+    <section className="flex flex-col gap-2" data-section={heading}>
+      <h2 className="text-subtitle">{heading}</h2>
+      {rows.length === 0 ? (
+        <Text className="text-caption text-muted-foreground">{empty}</Text>
+      ) : (
+        <table className="w-full text-start text-body" data-list="systems">
+          <thead className="text-caption text-muted-foreground">
+            <tr>
+              <th scope="col" className="py-1 text-start font-normal">
+                {LIST_LABELS.name}
+              </th>
+              <th scope="col" className="py-1 text-start font-normal">
+                {LIST_LABELS.livesIn}
+              </th>
+              <th scope="col" className="py-1 text-start font-normal">
+                {LIST_LABELS.usedBy}
+              </th>
+              <th scope="col" className="py-1 text-start font-normal">
+                {LIST_LABELS.owner}
+              </th>
+              <th scope="col" className="w-10 py-1">
+                <span className="sr-only">{LIST_LABELS.more}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map((row) => (
+              <tr key={row.id} data-design-system={row.id}>
+                <td className="py-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <a
+                      href={row.href}
+                      className="focus-ring truncate rounded-sm"
+                      data-open={`system-${row.id}`}
+                    >
+                      {row.label}
+                    </a>
+                    {row.isDefault ? (
+                      <Badge variant="secondary">
+                        {LIST_LABELS.workspaceDefault}
+                      </Badge>
+                    ) : null}
+                  </span>
+                </td>
+                <td className="py-2 text-muted-foreground">{row.livesIn}</td>
+                <td className="py-2 text-muted-foreground">{row.usage}</td>
+                <td className="py-2">
+                  <OwnerFaces owners={row.owners} label={null} />
+                </td>
+                <td className="py-2">
+                  <RowMenu row={row} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function WaitingPanel() {
   const data = useDesignData();
   const { canEdit, state, navigate } = useDesignView();
@@ -271,6 +384,9 @@ export function DesignHome() {
   const cards = (data.systems ?? []).map((system) => systemCard(system));
   const canStart = data.startNewSystem && !phone;
   const unfiled = unfiledSummary(data.entryIds, data.packages ?? []);
+  const [view, setView] = useState<"cards" | "list">("cards");
+  const sections = systemSections(data.systems ?? []);
+  const health = homeHealth(data.systemsHealth);
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-surface="overview">
       <DesignBar trail={[{ label: "Design" }]} />
@@ -287,6 +403,15 @@ export function DesignHome() {
             </Text>
           </div>
           <div className="flex items-center gap-2">
+            <IconButton
+              label={view === "cards" ? LIST_LABELS.list : LIST_LABELS.cards}
+              icon={view === "cards" ? <List /> : <LayoutGrid />}
+              variant="ghost"
+              size="icon-sm"
+              data-design-view={view}
+              disabled={reading || failed}
+              onClick={() => setView(view === "cards" ? "list" : "cards")}
+            />
             <IconButton
               label="Download design systems"
               icon={<Download />}
@@ -330,47 +455,84 @@ export function DesignHome() {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-            <div className="flex min-w-0 flex-col gap-4">
-              {cards.length === 0 ? (
-                <EmptyState
-                  title="No design systems yet"
-                  description="Stories, documents and diagrams use the built-in look until a design system is published."
-                />
-              ) : (
-                <ul
-                  className="grid grid-cols-1 content-start gap-4 xl:grid-cols-2"
-                  aria-label="Design systems"
-                  data-section-cards=""
-                >
-                  {cards.map((card) => (
-                    <li key={card.id} className="min-w-0">
-                      <SystemCardView card={card} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {unfiled.count > 0 ? (
-                <p
-                  className="text-caption text-muted-foreground"
-                  data-unfiled=""
-                >
-                  <a
-                    href={`#m/design/unfiled/${unfiled.page}`}
-                    className="focus-ring rounded-sm underline"
+          <>
+            {health.length > 0 ? (
+              <ul className="flex flex-col gap-2" data-home-health="">
+                {health.map((item) => (
+                  <li
+                    key={item.id}
+                    data-health-item={item.id}
+                    data-status={item.status}
+                    className="flex items-start gap-2 text-body"
                   >
-                    {unfiled.count === 1
-                      ? "1 design not in a design system"
-                      : `${unfiled.count} designs not in a design system`}
-                  </a>
-                </p>
-              ) : null}
+                    <HealthIcon status={item.status} />
+                    <span className="min-w-0 flex-1">{item.text}</span>
+                    {item.action ? (
+                      <a
+                        href={item.action.href}
+                        className="focus-ring shrink-0 rounded-sm text-caption underline"
+                      >
+                        {item.action.label}
+                      </a>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+              <div className="flex min-w-0 flex-col gap-4">
+                {cards.length > 0 && view === "list" ? (
+                  <div className="flex flex-col gap-6" data-systems-list="">
+                    <SystemTable
+                      heading={LIST_LABELS.official}
+                      rows={sections.official}
+                    />
+                    <SystemTable
+                      heading={LIST_LABELS.inFolders}
+                      rows={sections.inFolders}
+                      empty={LIST_LABELS.none}
+                    />
+                  </div>
+                ) : cards.length === 0 ? (
+                  <EmptyState
+                    title="No design systems yet"
+                    description="Stories, documents and diagrams use the built-in look until a design system is published."
+                  />
+                ) : (
+                  <ul
+                    className="grid grid-cols-1 content-start gap-4 xl:grid-cols-2"
+                    aria-label="Design systems"
+                    data-section-cards=""
+                  >
+                    {cards.map((card) => (
+                      <li key={card.id} className="min-w-0">
+                        <SystemCardView card={card} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {unfiled.count > 0 ? (
+                  <p
+                    className="text-caption text-muted-foreground"
+                    data-unfiled=""
+                  >
+                    <a
+                      href={`#m/design/unfiled/${unfiled.page}`}
+                      className="focus-ring rounded-sm underline"
+                    >
+                      {unfiled.count === 1
+                        ? "1 design not in a design system"
+                        : `${unfiled.count} designs not in a design system`}
+                    </a>
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex flex-col gap-4" data-overview-panels="">
+                <WaitingPanel />
+                <OwnersPanel />
+              </div>
             </div>
-            <div className="flex flex-col gap-4" data-overview-panels="">
-              <WaitingPanel />
-              <OwnersPanel />
-            </div>
-          </div>
+          </>
         )}
       </div>
     </div>

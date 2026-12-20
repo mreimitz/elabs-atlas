@@ -27,6 +27,8 @@ import { readJsonBody, requireJsonContentType } from "./body.mjs";
 import { PRINCIPAL_SEARCH } from "../principal-search.mjs";
 import { RENDER_UNAVAILABLE_REASONS } from "../render-reasons.mjs";
 import { signInProbeCookie } from "../sign-in-settings.mjs";
+import { TableRowsError } from "../table-rows.mjs";
+import { tableRowsError } from "./table-rows.mjs";
 
 /**
  * Administration over HTTP (owner decisions 2026-10-04; DG-72, DG-73): the
@@ -76,6 +78,8 @@ export const ADMIN_BODY_BYTES = Object.freeze({
   // DG-400 S1 CreateProvisioningTokenRequest: {"name": ≤64 characters,
   // "expiresInDays": ≤730}.
   provisioningToken: 1024,
+  // DG-615 (milestone 4) {"dryRun": true}.
+  answers: 1024,
 });
 /**
  * DG-130 invitation and DG-198 bulk methods, present when the admin services
@@ -126,6 +130,9 @@ const ADAPTER_METHODS = Object.freeze([
  * - `provisioningTokenServices` (optional):
  *   `createProvisioningTokenServices(...)` (DG-400 S1); without it the
  *   provisioning token routes answer 404, as if they did not exist.
+ * - `answerServices` (optional): the table row services' `userAnswers` and
+ *   `eraseUserAnswers` (DG-615, milestone 4); without them the person's
+ *   answer routes answer an administrator 503.
  */
 export function adminAdapter({
   adminServices,
@@ -136,6 +143,7 @@ export function adminAdapter({
   designDefaultServices,
   signInSettingsServices,
   provisioningTokenServices,
+  answerServices,
 } = {}) {
   if (
     ![
@@ -165,6 +173,10 @@ export function adminAdapter({
     (provisioningTokenServices !== undefined &&
       !["list", "create", "revoke"].every(
         (name) => typeof provisioningTokenServices?.[name] === "function",
+      )) ||
+    (answerServices !== undefined &&
+      !["userAnswers", "eraseUserAnswers"].every(
+        (name) => typeof answerServices?.[name] === "function",
       ))
   )
     throw new Error("Invalid managed administration adapter configuration.");
@@ -243,6 +255,20 @@ export function adminAdapter({
             provisioningTokenServices.create({ actor, input, requestId }),
           revokeProvisioningToken: ({ actor, tokenId, requestId }) =>
             provisioningTokenServices.revoke({ actor, tokenId, requestId }),
+        }
+      : {}),
+    // DG-615 (milestone 4): absent, the person's answer routes answer 503.
+    ...(answerServices
+      ? {
+          userAnswers: ({ actor, subjectId }) =>
+            answerServices.userAnswers({ actor, subjectId }),
+          eraseUserAnswers: ({ actor, subjectId, dryRun, requestId }) =>
+            answerServices.eraseUserAnswers({
+              actor,
+              subjectId,
+              dryRun,
+              requestId,
+            }),
         }
       : {}),
   });
@@ -461,6 +487,64 @@ const getUser = adminRoute({}, async ({ actor, params, admin }) => {
   });
   return { body: value, etag };
 });
+
+/**
+ * DG-615 (milestone 4): the row store's refusals (`erasure-off` above all)
+ * answer as the rows API answers them; the rest as every administration
+ * route.
+ */
+async function answerCall(run) {
+  try {
+    return await run();
+  } catch (error) {
+    // The services answer the row store's error itself (never wrapped).
+    throw error instanceof TableRowsError ? tableRowsError(error) : error;
+  }
+}
+
+/**
+ * GET /api/v1/admin/users/{subjectId}/answers → `{erasure, answers,
+ * tables}` (DG-615, milestone 4): how many form answers the person holds in
+ * this workspace, Trash included. Numbers only: never a table, a row or a
+ * cell.
+ */
+const getUserAnswers = adminRoute(
+  { methods: ["userAnswers"] },
+  async ({ actor, params, admin }) => ({
+    body: await answerCall(() =>
+      admin.userAnswers({ actor, subjectId: params.subjectId }),
+    ),
+  }),
+);
+
+/**
+ * POST /api/v1/admin/users/{subjectId}/answers/erase `{dryRun?}` (DG-615,
+ * milestone 4): erases the person's form answers in this workspace, Trash
+ * included, at most 2000 a request (`remaining`). Off: 409 `erasure-off`.
+ */
+const eraseUserAnswers = adminRoute(
+  { unsafe: true, body: true, methods: ["eraseUserAnswers"] },
+  async ({ actor, params, input, requestId, admin }) => {
+    if (
+      input === null ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      Object.keys(input).some((key) => key !== "dryRun") ||
+      (input.dryRun !== undefined && typeof input.dryRun !== "boolean")
+    )
+      throw invalid();
+    return {
+      body: await answerCall(() =>
+        admin.eraseUserAnswers({
+          actor,
+          subjectId: params.subjectId,
+          dryRun: input.dryRun === true,
+          requestId,
+        }),
+      ),
+    };
+  },
+);
 
 /** POST /api/v1/admin/users/{subjectId}/suspension {reason} + If-Match. */
 const suspend = adminRoute(
@@ -961,6 +1045,19 @@ export const adminRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/admin/users/{subjectId}",
     handler: getUser,
+  },
+  {
+    name: "admin-users-answers",
+    method: "GET",
+    path: "/api/v1/admin/users/{subjectId}/answers",
+    handler: getUserAnswers,
+  },
+  {
+    name: "admin-users-answers-erase",
+    method: "POST",
+    path: "/api/v1/admin/users/{subjectId}/answers/erase",
+    maxBodyBytes: ADMIN_BODY_BYTES.answers,
+    handler: eraseUserAnswers,
   },
   {
     name: "admin-users-suspend",

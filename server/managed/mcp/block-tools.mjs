@@ -80,6 +80,10 @@ const bounded = (value) =>
     ? { ...value, warnings: value.warnings.slice(0, BLOCK_SHOWN_WARNINGS) }
     : value;
 
+/** Why document_block_put makes no new chart block, and what to do instead. */
+export const NEW_CHART_BLOCK_REFUSED =
+  'kind: "chart" makes no new block. Make a chart asset with the chart tool (verb create; parentDocumentId for a chart of this document only) and place it with ::chart-asset{ref=ws/<chart id>} through document_write.';
+
 /** document_block_put's argument combinations, checked before any read. */
 export function blockPutArguments(args) {
   const has = (key) => Object.hasOwn(args, key);
@@ -90,6 +94,9 @@ export function blockPutArguments(args) {
     );
     if (has("etag"))
       issues.push("etag: only with blockId; a new block has none.");
+    // DG-557 (lead call 2026-12-20): a new chart is a chart asset; chart blocks
+    // that exist can still be changed until the old forms are converted.
+    if (args.kind === "chart") issues.push(NEW_CHART_BLOCK_REFUSED);
     if (issues.length) throw new ToolArgumentError(issues);
     return "create";
   }
@@ -228,12 +235,12 @@ export function blockTools({ tool, envelope, blocks }) {
         "**`documentId`**, `blockId`, `etag`, `kind`, `title`, `definition`, `editLive` (no blockId: a new block from kind, title and definition; blockId and etag: a new definition, title or both)",
       example: {
         documentId: "00000000-0000-4000-8000-000000000002",
-        kind: "chart",
+        kind: "datatable",
         title: "Sales",
-        definition: "type: bar\ndata: |\n  a,b\n  1,2\n",
+        definition: "data: |\n  a,b\n  1,2\n",
       },
       title: "Create or change a block",
-      description: `Create or change one block of a Markdown document the person may edit. Without blockId it creates a block from kind (${BLOCK_KINDS.join(", ")}), title and definition and returns its new id; insert the returned directive (${blockDirective("<id>")}) into the document's text with document_write so the document shows it. With blockId and its etag it changes that block: definition saves the block's whole new definition as a new block version, title renames it, both do both (definition first, then title; when the title is then refused, the error says definitionSaved with the new etag). The kind of a block never changes. The definition is a YAML mapping checked against its kind's schema (keys, * required, any other refused: ${DEFINITION_KEYS}; at most ${DEFINITION_LIMITS} UTF-8 bytes): a refused one is validation-failed with problems [{path, message}] and nothing is saved. A title is 1 to ${BLOCK_LIMITS.titleCharacters} characters on one line, unique among the document's blocks ignoring case (else block-title-taken); a document holds at most ${BLOCK_LIMITS.maxBlocks} blocks (else blocks-full). Readers see a changed block only when the document's text is next saved and published (in Public, editLive: true only allows the block change itself; it publishes nothing). A stale etag is precondition-failed: read again with document_block_get. Returns {created, id, ref, kind, title, revision, pinnedInHead, etag, directive} plus, after a definition was saved, definition, markdown and warnings (the first ${BLOCK_SHOWN_WARNINGS}). A document or block the person cannot change is not-found.`,
+      description: `Create or change one block of a Markdown document the person may edit. Without blockId it creates a block from kind (${BLOCK_KINDS.filter((kind) => kind !== "chart").join(", ")}), title and definition and returns its new id (kind chart is refused with invalid-request: a new chart is a chart asset, made with the chart tool and placed with ::chart-asset{ref=ws/<chart id>}); insert the returned directive (${blockDirective("<id>")}) into the document's text with document_write so the document shows it. With blockId and its etag it changes that block: definition saves the block's whole new definition as a new block version, title renames it, both do both (definition first, then title; when the title is then refused, the error says definitionSaved with the new etag). The kind of a block never changes. The definition is a YAML mapping checked against its kind's schema (keys, * required, any other refused: ${DEFINITION_KEYS}; at most ${DEFINITION_LIMITS} UTF-8 bytes): a refused one is validation-failed with problems [{path, message}] and nothing is saved. A title is 1 to ${BLOCK_LIMITS.titleCharacters} characters on one line, unique among the document's blocks ignoring case (else block-title-taken); a document holds at most ${BLOCK_LIMITS.maxBlocks} blocks (else blocks-full). Readers see a changed block only when the document's text is next saved and published (in Public, editLive: true only allows the block change itself; it publishes nothing). A stale etag is precondition-failed: read again with document_block_get. Returns {created, id, ref, kind, title, revision, pinnedInHead, etag, directive} plus, after a definition was saved, definition, markdown and warnings (the first ${BLOCK_SHOWN_WARNINGS}). A document or block the person cannot change is not-found.`,
       kind: "write",
       mapError: blockError,
       maxBodyBytes: envelope(BLOCK_DEFINITION_BODY_BYTES),

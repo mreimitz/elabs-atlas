@@ -489,12 +489,20 @@ export const STORY_CREATE_ELSEWHERE =
 /**
  * DG-504: the `Idempotency-Key` header of a route that declares it optional:
  * undefined when absent, else one canonical UUID (400 for any other value
- * or a repeated header). `"forbidden"`: any value is 400.
+ * or a repeated header). `"forbidden"`: any value is 400. DG-611 `"required"`: as optional,
+ * and absent is 400 too.
  */
 export function optionalKey(req, idempotency) {
   const key = singleHeader(req, "idempotency-key");
-  if (key === undefined) return undefined;
-  if (idempotency !== "optional" || !UUID.test(key)) throw invalid();
+  if (key === undefined) {
+    if (idempotency === "required") throw invalid();
+    return undefined;
+  }
+  if (
+    (idempotency !== "optional" && idempotency !== "required") ||
+    !UUID.test(key)
+  )
+    throw invalid();
   return key;
 }
 
@@ -1065,7 +1073,8 @@ export function protectedDelete(
  * 6. headers: `Idempotency-Key` is refused, except where `idempotency:
  *    "optional"` (DG-504, the two sharing emails): absent passes, present
  *    must be one canonical UUID (else 400) and reaches the run as
- *    `idempotencyKey`; `If-Match` is required (absent is 428) where `ifMatch: "required"`
+ *    `idempotencyKey`; with `idempotency: "required"` (DG-611, the folder design-system
+ *    publish) absent is 400 too; `If-Match` is required (absent is 428) where `ifMatch: "required"`
  *    and refused where `"forbidden"`; its format and freshness are the
  *    service's (malformed 400, stale 412);
  * 7. `Content-Type: application/json`, then the streamed, byte-bounded body;
@@ -1091,7 +1100,7 @@ export function protectedWrite(
 ) {
   if (!["required", "forbidden"].includes(ifMatch))
     throw new Error("Invalid protected write precondition mode.");
-  if (!["optional", "forbidden"].includes(idempotency))
+  if (!["optional", "required", "forbidden"].includes(idempotency))
     throw new Error("Invalid protected write idempotency mode.");
   return async ({
     req,

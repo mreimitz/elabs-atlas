@@ -1322,3 +1322,104 @@ test("F4: hiding a column or changing the row height asks the route nothing new;
   showsTable(page);
   await page.unmount();
 });
+
+test("while Find has text, the end of the short list reads no page by itself; only Load more reads one", async () => {
+  window.localStorage?.clear();
+  const gets = [];
+  const observers = [];
+  const originalFetch = globalThis.fetch;
+  const originalObserver = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = [];
+      this.connected = true;
+      observers.push(this);
+    }
+    observe(target) {
+      this.targets.push(target);
+    }
+    disconnect() {
+      this.connected = false;
+    }
+  };
+  // The end of the list comes into view: every watching observer reports it.
+  const endInView = () =>
+    act(async () => {
+      for (const o of observers)
+        if (o.connected)
+          o.callback(
+            o.targets.map((target) => ({ target, isIntersecting: true })),
+          );
+    });
+  globalThis.fetch = async (path) => {
+    const json = (body) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    if (path === "/api/auth/csrf") return json({ token: "t".repeat(40) });
+    gets.push(path);
+    const second = path.includes("after=");
+    return json({
+      rows: second
+        ? [{ id: "r9", version: 1, cells: { name: "Alpha 9" } }]
+        : [
+            { id: "r0", version: 1, cells: { name: "Alpha 0" } },
+            { id: "r1", version: 1, cells: { name: "Beta 1" } },
+            { id: "r2", version: 1, cells: { name: "Gamma 2" } },
+          ],
+      nextCursor: second ? null : "c1",
+      marked: 0,
+    });
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  try {
+    await act(async () =>
+      reactRoot.render(
+        h(view.TableAssetView, {
+          state: {
+            status: "ready",
+            text: "title: Orders\ncolumns:\n  - { key: name, label: Order, type: text }\n",
+          },
+          tableId: "t-1",
+          canEdit: false,
+        }),
+      ),
+    );
+    await settle();
+    await click(named("Find"));
+    const input = document.querySelector(
+      "input[aria-label='Find in this table']",
+    );
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    await act(async () => {
+      setter.call(input, "Alpha");
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await settle();
+    assert.ok(
+      observers.some((o) => o.connected),
+      "the grid watches its end",
+    );
+    await endInView();
+    await settle();
+    assert.equal(
+      gets.filter((g) => g.includes("after=")).length,
+      0,
+      "the end in view reads no page while Find has text",
+    );
+    await click(named("Load more"));
+    await settle();
+    assert.equal(gets.filter((g) => g.includes("after=")).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.IntersectionObserver = originalObserver;
+    await act(async () => reactRoot.unmount());
+  }
+});

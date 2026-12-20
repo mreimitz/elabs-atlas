@@ -56,6 +56,11 @@ export interface TableRowsPage {
   readonly marked: number;
   /** Columns the server cannot sort by here (newer servers; absent means none). */
   readonly unsortableColumns: readonly string[];
+  /**
+   * The display name of each person id in this page's person cells (never an email). An id that
+   * is not here is a person no longer known; an older server sends none (read as empty).
+   */
+  readonly people: Readonly<Record<string, string>>;
 }
 
 const asText = (value: unknown): string =>
@@ -194,7 +199,23 @@ function readPage(body: unknown): TableRowsPage {
           (k: unknown): k is string => typeof k === "string",
         )
       : [],
+    people: readPeople(page.people),
   };
+}
+
+/**
+ * The `people` map of a rows page: person id to display name, names only. Missing or broken reads
+ * as empty, so every person cell then says "Unknown person". (A query answer grouped by a person
+ * column carries the map too, but this client asks the query for counts only, never with
+ * `groupBy`; group headings name people from the loaded rows, whose pages carry the map.)
+ */
+export function readPeople(value: unknown): Readonly<Record<string, string>> {
+  const people: Record<string, string> = {};
+  const map = record(value);
+  if (!map) return people;
+  for (const [id, name] of Object.entries(map))
+    if (typeof name === "string" && name.trim() !== "") people[id] = name;
+  return people;
 }
 
 /** One row the server answers a stale write with (409 `cell-changed`). */

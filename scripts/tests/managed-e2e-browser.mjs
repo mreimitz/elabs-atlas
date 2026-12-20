@@ -484,6 +484,7 @@ import { runOwnedChartWalk } from "./helpers/owned-chart-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartFormsWalk } from "./helpers/chart-forms-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
+import { tableEditorWalk as runTableEditorWalk } from "./helpers/table-editor-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
@@ -21858,6 +21859,495 @@ async function storyBarThemesWalk(origin, { admin, adminName }) {
     } catch {
       // Cleanup only; a failure here must not hide the step's own result.
     }
+  }
+}
+
+/**
+ * Step 21d3 (DG-164 gate): the diagram's tools in both themes, operated by keyboard, each acting
+ * on the canvas. workspaceCompositionWalk counts the bar and opens its menus; contextMenuWalk
+ * proves the right-click menu opens. This step uses the tools: in light and in dark, the fixed
+ * presentation (the bar) and the floating one (the right-click menu, by Shift+F10) act on one
+ * diagram. Reading: L switches the lens, View options by keyboard turns your own view top to
+ * bottom and back (the canvas follows), P presents and Escape returns, Comments opens its panel.
+ * Editing (E): Layout by keyboard writes the direction (the canvas and the YAML follow), the
+ * bar's Undo and Redo and their keys step it back and forth, Delete… from the floating menu
+ * takes a node off the canvas and the bar's Undo brings it back, the Inspector opens and Escape
+ * closes it, Source hides and shows the YAML, and E leaves with the diagram as it was stored.
+ */
+async function diagramToolbarWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: diagram tools (DG-164)`;
+  const stamp = randomUUID().slice(0, 6);
+  const yaml = [
+    'diagram: "1"',
+    `title: Diagram tools ${stamp}`,
+    "direction: LR",
+    "nodes:",
+    ...["a", "b", "c"].map(
+      (id) => `  - { id: ${id}, icon: lucide/server, title: Node ${id} }`,
+    ),
+    "flows:",
+    "  - a -> b",
+    "  - b -> c",
+    "",
+  ].join("\n");
+  const created = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: await personalRootId(admin),
+    title: `Diagram tools ${stamp}`,
+    kind: "diagram",
+    yaml,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  if (created.status !== 201)
+    check(
+      `${who}: the three-node diagram is saved`,
+      false,
+      `${created.status} ${JSON.stringify(created.body)}`,
+    );
+  const id = created.body.id;
+  const storedText = async () => {
+    const doc = await api(admin, "GET", `/api/v1/documents/${id}`);
+    const head = doc.body?.headRevisionId;
+    if (!head) return null;
+    const revision = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${id}/revisions/${head}`,
+    );
+    return typeof revision.body?.yaml === "string" ? revision.body.yaml : null;
+  };
+  const accent = /(?<![-:\w])bg-primary(?![-/\w])/;
+  const toolbar = admin.locator('[data-slot="diagram-toolbar"]');
+  const edit = admin.locator('[data-slot="managed-document-edit"]');
+  const viewOptions = toolbar.getByRole("button", {
+    name: "View options",
+    exact: true,
+  });
+  const layoutMenu = toolbar.getByRole("button", {
+    name: "Layout",
+    exact: true,
+  });
+  const present = admin.getByRole("button", { name: "Present", exact: true });
+  const undo = toolbar.getByRole("button", { name: "Undo", exact: true });
+  const redo = toolbar.getByRole("button", { name: "Redo", exact: true });
+  const commentsToggle = toolbar.locator('[data-slot="comments-toggle"]');
+  const commentsPanel = admin.getByRole("region", {
+    name: "Comments",
+    exact: true,
+  });
+  const inspectorToggle = admin.locator(
+    'button[aria-pressed][aria-label="Inspector"]',
+  );
+  const inspectorPanel = admin.locator(
+    '[data-slot="inspector-panel"]:not([inert])',
+  );
+  const sourceToggle = toolbar.locator('[data-slot="diagram-source-toggle"]');
+  const technicalChoice = toolbar.getByRole("radio", {
+    name: "Technical view (L)",
+    exact: true,
+  });
+  const visualChoice = toolbar.getByRole("radio", {
+    name: "Visual view (L)",
+    exact: true,
+  });
+  const yamlPane = admin.locator('[data-slot="document-authoring-toolbar"]');
+  const menu = admin.getByRole("menu");
+  const floating = admin.locator('[data-slot="canvas-context-menu"]');
+  const technical = admin.locator('[data-lens-pane="technical"]');
+  const node = (nodeId) =>
+    technical.locator(`.react-flow__node[data-id="${nodeId}"]`);
+  /** Node b sits right of a (left to right) or below it (top to bottom), as drawn. */
+  const drawnDirection = async () => {
+    const [a, b] = await Promise.all([
+      node("a").boundingBox(),
+      node("b").boundingBox(),
+    ]);
+    if (!a || !b) return "missing";
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    if (dx > a.width / 2 && Math.abs(dy) < a.height / 2) return "LR";
+    if (dy > a.height / 2 && Math.abs(dx) < a.width / 2) return "TB";
+    return `neither (dx ${Math.round(dx)}, dy ${Math.round(dy)})`;
+  };
+  const drawn = (where, direction, label) =>
+    verify(`${where}: ${label}: the canvas draws ${direction}`, () =>
+      expect.poll(drawnDirection, { timeout: 30000 }).toBe(direction),
+    );
+  /** A letter shortcut reaches the shell only from outside a text field. */
+  const pressOutsideText = async (key) => {
+    await admin.evaluate(() => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) active.blur();
+    });
+    await admin.keyboard.press(key);
+  };
+  /** Opens a bar menu from the keyboard: focus, Enter, and the menu holds the focus. */
+  const openByKeyboard = async (where, trigger, name) => {
+    await trigger.focus();
+    await admin.keyboard.press("Enter");
+    await verify(
+      `${where}: Enter on ${name} opens its menu, focus inside`,
+      async () => {
+        await expect(menu).toBeVisible({ timeout: 10000 });
+        await expect(admin.locator('[role="menu"]:focus-within')).toHaveCount(
+          1,
+          {
+            timeout: 5000,
+          },
+        );
+      },
+    );
+  };
+  /** Chooses a menu entry from the keyboard; the menu closes and gives focus back. */
+  const chooseByKeyboard = async (where, trigger, role, name) => {
+    await menu.getByRole(role, { name, exact: true }).focus();
+    await admin.keyboard.press("Enter");
+    await expect(menu).toHaveCount(0, { timeout: 10000 });
+    await verify(
+      `${where}: after ${name}, focus is back on the menu's button`,
+      () => expect(trigger).toBeFocused({ timeout: 5000 }),
+    );
+  };
+  const open = async (theme) => {
+    await preferTheme(admin, theme);
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    // The preference applies when the page loads; a hash change alone does not reload it.
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect
+      .poll(() => appliedTheme(admin), { timeout: 15000 })
+      .toBe(theme);
+    await expect(node("c")).toBeVisible({ timeout: 120000 });
+    await expect(edit).toBeVisible({ timeout: 60000 });
+    await expect(toolbar).toHaveAttribute("aria-busy", "false", {
+      timeout: 30000,
+    });
+  };
+  // The width workspaceCompositionWalk counts the bar at: every tool is in the bar, none folded.
+  const wide = { width: 1718, height: 900 };
+  const kept = await keepTheme(admin);
+  // The Comments choice is kept per person in this browser (src/comments/store.ts, VISIBLE_KEY);
+  // the step turns it on and off, so it puts back what it found. The Inspector's open state is
+  // held in memory only and starts closed on every load: nothing to put back.
+  const commentsKey = "atlas:comments-visible";
+  const keptComments = await admin.evaluate(
+    (key) => localStorage.getItem(key),
+    commentsKey,
+  );
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await admin.setViewportSize(wide);
+      await open(theme);
+
+      // ── Reading ──────────────────────────────────────────────────────────────────────────
+      let where = `${who} (read, ${theme})`;
+      await verify(
+        `${where}: Edit and Present announce their keys, E and P`,
+        async () => {
+          await expect(edit).toHaveAttribute("aria-keyshortcuts", "E");
+          await expect(present).toHaveAttribute("aria-keyshortcuts", "P");
+        },
+      );
+      await drawn(where, "LR", "as opened");
+      await pressOutsideText("l");
+      await verify(`${where}: L shows the visual view`, () =>
+        expect(visualChoice).toHaveAttribute("aria-checked", "true", {
+          timeout: 15000,
+        }),
+      );
+      await pressOutsideText("l");
+      await verify(`${where}: L again shows the technical view`, () =>
+        expect(technicalChoice).toHaveAttribute("aria-checked", "true", {
+          timeout: 15000,
+        }),
+      );
+      await drawn(where, "LR", "back on the technical view");
+
+      await openByKeyboard(where, viewOptions, "View options");
+      await shot(admin, `dg164-tools-view-options-${theme}`);
+      await chooseByKeyboard(
+        where,
+        viewOptions,
+        "menuitemradio",
+        "TB, top to bottom",
+      );
+      await drawn(where, "TB", "your own view, top to bottom");
+      await openByKeyboard(where, viewOptions, "View options");
+      await chooseByKeyboard(
+        where,
+        viewOptions,
+        "menuitem",
+        "Reset to the diagram’s own setting",
+      );
+      await drawn(where, "LR", "reset to the diagram's own setting");
+
+      await pressOutsideText("p");
+      await verify(`${where}: P presents the diagram`, async () => {
+        await expect(admin).toHaveURL(new RegExp(`#m/doc/${id}.*present`), {
+          timeout: 15000,
+        });
+        await expect(
+          admin.getByRole("main", { name: "Diagram presentation" }),
+        ).toBeFocused({ timeout: 30000 });
+      });
+      await shot(admin, `dg164-tools-present-${theme}`);
+      await admin.keyboard.press("Escape");
+      await verify(`${where}: Escape returns from presenting`, async () => {
+        await expect(admin).toHaveURL(new RegExp(`#m/doc/${id}$`), {
+          timeout: 15000,
+        });
+        await expect(edit).toBeVisible({ timeout: 30000 });
+      });
+
+      // The panel never opens on a page load by itself (src/comments/store.ts: panelOpen is not
+      // stored, only whether the marks show), so after the load it is closed: wait for the
+      // toggle to be bound and the panel to be closed, then press.
+      await verify(
+        `${where}: Comments is in the bar, its panel closed after the load`,
+        async () => {
+          await expect(commentsToggle).toBeVisible({ timeout: 30000 });
+          await expect(commentsToggle).toHaveAttribute(
+            "aria-pressed",
+            /^(true|false)$/,
+          );
+          await expect(commentsPanel).toBeHidden({ timeout: 10000 });
+        },
+      );
+      await commentsToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Comments, by Enter, opens its panel`,
+        async () => {
+          await expect(commentsToggle).toHaveAttribute("aria-pressed", "true", {
+            timeout: 10000,
+          });
+          await expect(commentsPanel).toBeVisible({ timeout: 10000 });
+        },
+      );
+      await shot(admin, `dg164-tools-comments-${theme}`);
+      await commentsToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(`${where}: Comments again closes it`, async () => {
+        await expect(commentsToggle).toHaveAttribute("aria-pressed", "false", {
+          timeout: 10000,
+        });
+        await expect(commentsPanel).toBeHidden({ timeout: 10000 });
+      });
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-read-${theme}`);
+
+      // ── Editing ──────────────────────────────────────────────────────────────────────────
+      where = `${who} (edit, ${theme})`;
+      await pressOutsideText("e");
+      await verify(
+        `${where}: E opens editing; Done is the accent`,
+        async () => {
+          await expect(edit).toHaveAccessibleName("Done", { timeout: 30000 });
+          await expect(edit).toHaveClass(accent);
+          await expect(yamlPane).toBeVisible({ timeout: 30000 });
+        },
+      );
+      await verify(`${where}: Undo and Redo announce their keys`, async () => {
+        await expect(undo).toHaveAttribute(
+          "aria-keyshortcuts",
+          "Control+Z Meta+Z",
+        );
+        await expect(redo).toHaveAttribute(
+          "aria-keyshortcuts",
+          "Control+Shift+Z Meta+Shift+Z Control+Y",
+        );
+      });
+      await drawn(where, "LR", "as opened for editing");
+      const opened = await editorText(admin);
+
+      await openByKeyboard(where, layoutMenu, "Layout");
+      await shot(admin, `dg164-tools-layout-${theme}`);
+      await chooseByKeyboard(
+        where,
+        layoutMenu,
+        "menuitemradio",
+        "TB, top to bottom",
+      );
+      await drawn(where, "TB", "Layout, top to bottom");
+      await verify(`${where}: Layout wrote the direction into the YAML`, () =>
+        expect
+          .poll(() => editorText(admin), { timeout: 30000 })
+          .toContain("direction: TB"),
+      );
+      await undo.focus();
+      await admin.keyboard.press("Enter");
+      await drawn(where, "LR", "the bar's Undo, by Enter");
+      await verify(`${where}: Undo restores the YAML as opened`, () =>
+        expect.poll(() => editorText(admin), { timeout: 30000 }).toBe(opened),
+      );
+      await pressOutsideText("ControlOrMeta+Shift+z");
+      await drawn(where, "TB", "Redo's key");
+      await pressOutsideText("ControlOrMeta+z");
+      await drawn(where, "LR", "Undo's key");
+      await verify(`${where}: Undo's key restores the YAML as opened`, () =>
+        expect.poll(() => editorText(admin), { timeout: 30000 }).toBe(opened),
+      );
+
+      // The floating presentation: the right-click menu at the focused node, by Shift+F10.
+      await node("b").focus();
+      await admin.keyboard.press("Shift+F10");
+      await verify(
+        `${where}: Shift+F10 on a focused node opens the floating tools at it, focus inside`,
+        async () => {
+          await expect(floating).toBeVisible({ timeout: 10000 });
+          await expect(
+            admin.locator('[data-slot="canvas-context-menu"]:focus-within'),
+          ).toHaveCount(1, { timeout: 5000 });
+        },
+      );
+      await verify(
+        `${where}: the floating tools name Edit…, Delete… and Add comment as the tool table does`,
+        async () => {
+          await expect(
+            floating.locator('[data-menu-entry="edit-element"]'),
+          ).toContainText("Edit…");
+          await expect(
+            floating.locator('[data-menu-entry="delete-element"]'),
+          ).toContainText("Delete…");
+          await expect(
+            floating.locator('[data-menu-entry="add-comment"]'),
+          ).toContainText("Add comment");
+        },
+      );
+      check(
+        `${where}: the theme is applied as the floating tools are captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-floating-${theme}`);
+      await floating.locator('[data-menu-entry="delete-element"]').focus();
+      await admin.keyboard.press("Enter");
+      const confirm = admin.locator('[data-slot="element-delete"]');
+      await verify(`${where}: Delete… asks first, naming the node`, () =>
+        expect(confirm).toContainText("Delete Node b?", { timeout: 10000 }),
+      );
+      await confirm.locator('[data-slot="element-delete-confirm"]').focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Delete… takes the node off the canvas`,
+        async () => {
+          await expect(confirm).toHaveCount(0, { timeout: 10000 });
+          await expect(node("b")).toHaveCount(0, { timeout: 30000 });
+          await expect(node("a")).toBeVisible();
+        },
+      );
+      await undo.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: the bar's Undo brings back what the floating tools deleted`,
+        async () => {
+          await expect(node("b")).toBeVisible({ timeout: 30000 });
+          await expect
+            .poll(() => editorText(admin), { timeout: 30000 })
+            .toBe(opened);
+        },
+      );
+
+      await node("a").click();
+      await expect(node("a")).toHaveClass(/selected/, { timeout: 30000 });
+      if ((await inspectorToggle.getAttribute("aria-pressed")) === "true") {
+        await inspectorToggle.click();
+        await expect(inspectorToggle).toHaveAttribute("aria-pressed", "false");
+      }
+      await inspectorToggle.focus();
+      await admin.keyboard.press("Enter");
+      await verify(
+        `${where}: Inspector, by Enter, opens its panel`,
+        async () => {
+          await expect(inspectorToggle).toHaveAttribute(
+            "aria-pressed",
+            "true",
+            {
+              timeout: 10000,
+            },
+          );
+          await expect(inspectorPanel).toHaveCount(1, { timeout: 10000 });
+        },
+      );
+      await shot(admin, `dg164-tools-inspector-${theme}`);
+      await admin.keyboard.press("Escape");
+      await verify(
+        `${where}: Escape closes the Inspector and stays in Edit`,
+        async () => {
+          await expect(inspectorPanel).toHaveCount(0, { timeout: 10000 });
+          await expect(inspectorToggle).toHaveAttribute(
+            "aria-pressed",
+            "false",
+          );
+          await expect(edit).toHaveAccessibleName("Done");
+        },
+      );
+
+      await technicalChoice.focus();
+      await admin.keyboard.press("Space");
+      await verify(
+        `${where}: Technical, by Space, hides the YAML`,
+        async () => {
+          await expect(sourceToggle).toHaveAttribute("aria-checked", "false", {
+            timeout: 10000,
+          });
+          await expect(
+            admin.locator('[data-panel-id="editor"]'),
+          ).toHaveAttribute("inert", "", { timeout: 10000 });
+        },
+      );
+      await sourceToggle.focus();
+      await admin.keyboard.press("Space");
+      await verify(`${where}: Source, by Space, shows it again`, async () => {
+        await expect(sourceToggle).toHaveAttribute("aria-checked", "true", {
+          timeout: 10000,
+        });
+        await expect(yamlPane).toBeVisible({ timeout: 10000 });
+      });
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-tools-edit-${theme}`);
+
+      await pressOutsideText("e");
+      await verify(`${where}: E leaves editing`, () =>
+        expect(edit).not.toHaveAccessibleName("Done", { timeout: 30000 }),
+      );
+      await verify(
+        `${where}: the stored diagram is as it was opened, every step undone`,
+        () => expect.poll(storedText, { timeout: 30000 }).toBe(yaml),
+      );
+    }
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+    await restoreTheme(admin, kept);
+    // The test diagram goes to Trash, so later steps and shards never list it.
+    try {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      await api(admin, "DELETE", `/api/v1/documents/${id}`, undefined, {
+        "If-Match": current.etag,
+      });
+    } catch {
+      // Cleanup only; a failure here must not hide the step's own result.
+    }
+    await admin
+      .evaluate(
+        ([key, value]) =>
+          value === null
+            ? localStorage.removeItem(key)
+            : localStorage.setItem(key, value),
+        [commentsKey, keptComments],
+      )
+      .catch(() => {
+        // Cleanup only, as above.
+      });
   }
 }
 
@@ -54229,6 +54719,294 @@ async function twoChartEditWalk(origin, { admin, adminName }) {
 }
 
 // ---------------------------------------------------------------------------
+// Step 21t2d (DG-615, milestones 3 and 4): a person lists, downloads and erases their own form
+// answers in Settings → Personal → My answers; an administrator sees counts only and erases one
+// person's answers in that person's Users panel. Forms (DG-590) are not built yet, so the walk
+// marks rows as answers in the database, as the DB suite does.
+// ---------------------------------------------------------------------------
+
+const MY_ANSWERS_TEXT = (title) => `table: 1
+title: ${title}
+one: answer
+columns:
+  - { key: topic, label: Topic, type: text }
+  - { key: score, label: Score, type: number }
+views:
+  - { id: all, name: All answers, kind: grid }
+`;
+
+async function myAnswersWalk(origin, { admin, adminName, reader, readerName }) {
+  const who = `${readerName}: My answers`;
+  const errorsBefore = reader.errors.length;
+  const serverErrorsBefore = [admin, reader].map((p) => p.serverErrors.length);
+  const title = `E2E answers ${randomUUID().slice(0, 8)}`;
+  const listed = await apiAgain(
+    admin,
+    "GET",
+    "/api/v1/admin/users?status=all&limit=100",
+  );
+  const chrisId = listed.body?.items?.find(
+    (item) => item.displayName === readerName,
+  )?.id;
+  // Rows are read on the table's head (a reader of its publication only reads
+  // none): the table sits in a restricted folder where Chris contributes.
+  const root = await personalRootId(admin);
+  const principal = async (name) => {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const found = await principalSearch(admin, root, name);
+      const hit = found.body?.items?.find((item) => item.displayName === name);
+      if (hit)
+        return { type: "user", tenantId: hit.tenantId, objectId: hit.objectId };
+      await admin.waitForTimeout(500);
+    }
+    return null;
+  };
+  const self = await principal(
+    (await sessionStatus(admin)).body?.subject?.displayName ?? adminName,
+  );
+  const chrisPrincipal = await principal(readerName);
+  const folder = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `DG615 My answers ${title.slice(-8)}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: chrisPrincipal, role: "contributor" },
+    ],
+  });
+  const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title,
+    kind: "table",
+    yaml: MY_ANSWERS_TEXT(title),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const tableId = made.body?.id;
+  const added = tableId
+    ? await apiAgain(admin, "POST", `/api/v1/tables/${tableId}/rows`, {
+        rows: [1, 2, 3, 4].map((n) => ({
+          cells: { topic: `Answer ${n}`, score: n },
+        })),
+      })
+    : { status: 0 };
+  const rowIds = (added.body?.rows ?? []).map((row) => row.id);
+  check(
+    `${adminName}: a table with four rows in a folder ${readerName} contributes to`,
+    Boolean(chrisId) &&
+      folder.status === 201 &&
+      made.status === 201 &&
+      rowIds.length === 4,
+    `${folder.status} ${made.status} ${added.status} ${rowIds.length} ${chrisId ? "" : "no Chris"}`,
+  );
+  if (!chrisId || rowIds.length !== 4) return;
+  const [answerIds, teamRow] = [rowIds.slice(0, 3), rowIds[3]];
+
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const store = createPostgresStore({
+    connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+    ssl: false,
+  });
+  const left = async () =>
+    store.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        "SELECT id FROM public.table_rows WHERE id = ANY($1::uuid[])",
+        [rowIds],
+      );
+      return new Set(rows.map((row) => row.id));
+    });
+  try {
+    // Three rows become Chris's form answers; the fourth stays a team row.
+    const marked = await store.transaction(async (tx) => {
+      const { rows } = await tx.query(
+        `UPDATE public.table_rows SET created_by = $2, via_form = $3
+          WHERE id = ANY($1::uuid[]) RETURNING id`,
+        [answerIds, chrisId, randomUUID()],
+      );
+      return rows.length;
+    });
+    check(
+      `${who}: three rows are marked as Chris's form answers`,
+      marked === 3,
+      String(marked),
+    );
+
+    const mine = await apiAgain(reader, "GET", "/api/v1/me/answers");
+    const erasureOn = mine.body?.erasure === "on";
+    const listedTable = mine.body?.tables?.find(
+      (table) => table.tableId === tableId,
+    );
+    check(
+      `${who}: the answers read lists the table with its three answers`,
+      mine.status === 200 && listedTable?.answers?.length === 3,
+      `${mine.status} ${mine.body?.tables?.length ?? "-"} tables, ${listedTable?.answers?.length ?? "no"} answers here`,
+    );
+    const dialog = await openSettings(reader, readerName);
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+    const section = dialog.locator('[data-settings-section="my-answers"]');
+    const ours = section.locator('[data-slot="my-answers-table"]', {
+      hasText: title,
+    });
+    await verify(
+      `${who}: the three answers are listed under the table's title`,
+      () =>
+        expect(ours.locator('[data-slot="my-answer"]')).toHaveCount(3, {
+          timeout: 30000,
+        }),
+    );
+    await shot(reader, "chris-my-answers");
+
+    const [download] = await Promise.all([
+      reader.waitForEvent("download", { timeout: 30000 }),
+      section.locator('[data-slot="my-answers-download"]').click(),
+    ]);
+    const exported = JSON.parse(readFileSync(await download.path(), "utf8"));
+    const exportedTable = exported.tables?.find(
+      (table) => table.tableId === tableId,
+    );
+    check(
+      `${who}: the download holds the three answers, cells by column label`,
+      download.suggestedFilename() === "my-answers.json" &&
+        exportedTable?.answers?.length === 3 &&
+        exportedTable.answers.every(
+          (answer) => "Topic" in (answer.cells ?? {}),
+        ),
+      `${download.suggestedFilename()} ${exportedTable?.answers?.length}`,
+    );
+
+    if (!erasureOn) {
+      // Switched off (ATLAS_TABLE_ERASURE, e.g. with --origin): one line, erase disabled.
+      await verify(
+        `${who}: switched off, the erase controls say so`,
+        async () => {
+          await expect(
+            section.locator('[data-slot="my-answers-off"]'),
+          ).toBeVisible();
+          await expect(
+            section.locator('[data-slot="my-answers-erase-all"]'),
+          ).toBeDisabled();
+        },
+      );
+      await closeSettings(reader, dialog);
+      return;
+    }
+
+    // Erase one selected answer: the dialog shows counts, then the toast and two left.
+    await ours
+      .locator('[data-slot="my-answer"]')
+      .first()
+      .getByRole("checkbox")
+      .check();
+    await section.locator('[data-slot="my-answers-erase-selected"]').click();
+    const confirm = reader.locator('[data-slot="erase-answers-dialog"]');
+    await verify(
+      `${who}: the erase dialog counts one answer before erasing`,
+      async () => {
+        await expect(confirm).toBeVisible({ timeout: 30000 });
+        await expect(
+          confirm.locator('[data-slot="erase-answers-counts"]'),
+        ).toContainText("1", {
+          timeout: 30000,
+        });
+      },
+    );
+    await shot(reader, "chris-erase-answers-dialog");
+    await confirm
+      .getByRole("button", { name: "Erase for good", exact: true })
+      .click();
+    await verify(`${who}: one answer erased, two left`, async () => {
+      await expect(reader.getByText("1 answer was erased")).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(ours.locator('[data-slot="my-answer"]')).toHaveCount(2, {
+        timeout: 30000,
+      });
+    });
+    const afterOne = await left();
+    check(
+      `${who}: the database lost exactly the erased answer`,
+      afterOne.size === 3 && afterOne.has(teamRow),
+      String(afterOne.size),
+    );
+    await closeSettings(reader, dialog);
+
+    // Refusals: a team row is not Chris's answer; the admin route is not Chris's to read.
+    const notOwn = await api(reader, "POST", "/api/v1/me/answers/erase", {
+      answers: [{ tableId, rowId: teamRow }],
+    });
+    check(
+      `${who}: erasing a team row is 403 not-own-answer`,
+      notOwn.status === 403 && notOwn.body?.code === "not-own-answer",
+      `${notOwn.status} ${notOwn.body?.code}`,
+    );
+    const peek = await api(
+      reader,
+      "GET",
+      `/api/v1/admin/users/${chrisId}/answers`,
+    );
+    check(
+      `${who}: a non-administrator cannot read the admin answers route (404)`,
+      peek.status === 404,
+      String(peek.status),
+    );
+
+    // The administrator: counts only, then erase the person's answers.
+    const settings = await openSettings(admin, adminName);
+    await settings.getByRole("tab", { name: "Users", exact: true }).click();
+    const panel = await showPerson(settings, readerName);
+    const answers = panel.locator('[data-slot="admin-answers"]');
+    await verify(
+      `${adminName}: Chris's panel shows counts, no titles or cells`,
+      async () => {
+        await expect(
+          answers.locator('[data-slot="admin-answers-count"]'),
+        ).toHaveText(/2 answers in 1 table/, { timeout: 30000 });
+        await expect(answers).not.toContainText(title);
+        // The cells' text, whole: an expected string is whitespace-trimmed, so
+        // "Answer " would match the section's own "Answers" heading.
+        for (const n of [1, 2, 3])
+          await expect(answers).not.toContainText(`Answer ${n}`);
+      },
+    );
+    await shot(admin, "alex-chris-answers-counts");
+    await answers.locator('[data-slot="admin-answers-erase"]').click();
+    const adminConfirm = admin.locator('[data-slot="erase-answers-dialog"]');
+    await expect(adminConfirm).toBeVisible({ timeout: 30000 });
+    await adminConfirm
+      .getByRole("button", { name: "Erase for good", exact: true })
+      .click();
+    await verify(`${adminName}: after erasing, Chris has no answers`, () =>
+      expect(answers.locator('[data-slot="admin-answers-count"]')).toHaveText(
+        "No answers.",
+        {
+          timeout: 30000,
+        },
+      ),
+    );
+    const afterAll = await left();
+    check(
+      `${adminName}: only the team row is left in the database`,
+      afterAll.size === 1 && afterAll.has(teamRow),
+      String(afterAll.size),
+    );
+    await closeSettings(admin, settings);
+  } finally {
+    await store.close();
+  }
+  check(
+    `${who}: no console errors and no server error (5xx)`,
+    reader.errors.length === errorsBefore &&
+      [admin, reader].every(
+        (p, i) => p.serverErrors.length === serverErrorsBefore[i],
+      ),
+    reader.errors.slice(errorsBefore).join(" | "),
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Step 21t2b (DG-584): a table's copy asks "With rows" or "Empty"; cancelling copies nothing.
 // ---------------------------------------------------------------------------
 
@@ -54424,6 +55202,24 @@ async function tableCopyRowsWalk(origin, { admin, adminName }) {
     failed.length === 0,
     failed.join(", "),
   );
+}
+
+/**
+ * DG-585: the table editor on its page (scripts/tests/helpers/table-editor-walk.mjs): the grid,
+ * the people search and the tools bar, for an author and a reader with access to this table only.
+ */
+async function tableEditorWalk(origin, people) {
+  await runTableEditorWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    record,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -91425,7 +92221,11 @@ async function storyStampWalk(origin, { admin }) {
   const plain = await make("unstamped", fixture);
   if (!stamped || !plain) return;
   const ZONE = '[data-zone="confidentiality"]';
+  // DG-597: each view loads from a blank page. A hash-only goto keeps the page that is open, so
+  // right after presentWalk (whose story has no stamp) the old slide's empty stamp place was read
+  // at once (the night walk of 2026-12-20 failed in 1 s).
   const presented = async ({ id, first }) => {
+    await admin.goto("about:blank");
     await admin.goto(`${origin}/#story/${id}/${first}&present`, {
       waitUntil: "domcontentloaded",
     });
@@ -91437,6 +92237,7 @@ async function storyStampWalk(origin, { admin }) {
     return (await zone.textContent())?.trim() ?? null;
   };
   const printed = async ({ id }) => {
+    await admin.goto("about:blank");
     await admin.goto(`${origin}/#story/${id}&print-pdf&draft`, {
       waitUntil: "domcontentloaded",
     });
@@ -100365,15 +101166,28 @@ async function wearTheme(page, origin, theme) {
 
 async function storyStudioWireWalk(origin, people) {
   // Both parts run, so a failure in one still leaves the other's pictures and checks.
+  // DG-597: the walk's slowest step (717 s on 2026-12-18); each part's seconds go to the log, so a
+  // night run shows which part holds the time.
   let failure = null;
+  const partsStarted = Date.now();
   try {
     await storyStudioWireParts(origin, people);
   } catch (error) {
     failure = error;
     console.log(`The studio parts stopped: ${error.message}`);
   }
+  const statesStarted = Date.now();
+  console.log(
+    `storyStudioWireWalk: the studio parts took ${Math.round((statesStarted - partsStarted) / 1000)} s`,
+  );
   await people.admin.setViewportSize(VIEWPORT);
-  await storyStudioWireStates(origin, people);
+  try {
+    await storyStudioWireStates(origin, people);
+  } finally {
+    console.log(
+      `storyStudioWireWalk: the wire states took ${Math.round((Date.now() - statesStarted) / 1000)} s`,
+    );
+  }
   if (failure) throw failure;
 }
 
@@ -108184,8 +108998,8 @@ async function homeAnnouncementDismissWalk(
  * DG-491: the new user's Home. The walk's named people all own documents, keys or recent reads
  * by the time these steps run, so the steps use Fay Newcomer, who no other step signs in as: she
  * is outside the employees group, so an administrator invites her here (the invitation walk,
- * later in the full walk, invites and cancels her again), and the last step cancels the
- * invitation again. The steps run in
+ * earlier in the full walk, invited her and cancelled it before she signed in), and the last step
+ * cancels the invitation if it is still open. The steps run in
  * this order in the full walk and each starts by checking what it needs of her, so an order
  * dependence shows as a setup failure.
  */
@@ -108764,6 +109578,9 @@ function walkSteps(origin) {
     admin(storyStepWalk),
     // Step 21d2 (DG-164 gate): the story bar read and edited, light and dark, and at 390 px.
     admin(storyBarThemesWalk),
+    // Step 21d3 (DG-164 gate): the diagram's tools used by keyboard, light and dark: the bar and the
+    // right-click menu act on the canvas.
+    admin(diagramToolbarWalk),
     // Step 21e (bug report 2026-10-11): a document another client moves shows in one place.
     admin(remoteMoveWalk),
     // DG-338 (C2): a colleague's save shows within two seconds; an idle page reads nothing.
@@ -108963,6 +109780,11 @@ function walkSteps(origin) {
     admin(twoChartEditWalk),
     // Step 21t2b (DG-584): a table's copy asks "With rows" or "Empty"; cancelling copies nothing.
     admin(tableCopyRowsWalk),
+    // Step 21t2c (DG-585): the table editor: grid, people search, tools bar, a reader.
+    adminAndReader(tableEditorWalk),
+    // Step 21t2d (DG-615): My answers lists, downloads and erases a person's own form answers;
+    // the administrator's Users panel shows counts only and erases one person's answers.
+    adminAndReader(myAnswersWalk),
     // Step 21t4 (DG-193): the block handle's menu and the Block panel, in both themes.
     admin(blockPanelWalk),
     // Step 21t5 (DG-194): the bubble, the slim top bar and the node toolbar, both themes, phone.
@@ -109092,10 +109914,18 @@ function walkSteps(origin) {
         }),
       ),
     ),
+    // Step 23 (DG-130): an administrator invites a colleague outside the group and cancels it.
+    // DG-597: before the new user's Home steps. inviteWalk needs Eve and Fay never signed in (their
+    // rows show Invited, then Not signed in yet); those steps sign Fay in, and once she has signed
+    // in her account is active and no cancellation makes her uninvited again (the night walk of
+    // 2026-12-20 failed here).
+    step(inviteWalk, async (w) =>
+      pages.push(await inviteWalk(browser, origin, await w.admin())),
+    ),
     // DG-491: the new user's Home, with Fay Newcomer, whom no other step signs in as and who owns
     // nothing. Before homeAnnouncementDismissWalk: an account first signed in after it still sees
-    // that announcement. No earlier step invites Fay; these steps invite her themselves (so a
-    // --only run works) and the last cancels it, so inviteWalk later finds her uninvited again.
+    // that announcement. After inviteWalk, which leaves Fay uninvited and never signed in; these
+    // steps invite her themselves (so a --only run works) and sign her in for good.
     // Hide runs before the document flips her to an author.
     ...[
       homeNewUserStartHereWalk,
@@ -109160,10 +109990,6 @@ function walkSteps(origin) {
     // Step 22b (DG-214): the compare review dialog.
     step(compareReviewWalk, async (w) =>
       compareReviewWalk(browser, origin, { name: await w.adminName() }),
-    ),
-    // Step 23 (DG-130): an administrator invites a colleague outside the group and cancels it.
-    step(inviteWalk, async (w) =>
-      pages.push(await inviteWalk(browser, origin, await w.admin())),
     ),
     // Step 24 (DG-186): Escape closes only the topmost layer; edit mode asks before leaving only
     // when a change could not be saved. Bea's seeded folder, or Alex's with --origin.
@@ -109715,6 +110541,11 @@ function walkSteps(origin) {
       } finally {
         await giveBack();
       }
+    }),
+    // DG-611: a folder's design system, the banner, the Properties choice and the header badge.
+    step(folderDesignWalk, async (w) => {
+      await w.ensureStarterContent();
+      return folderDesignWalk(origin, await w.admin());
     }),
     step(designAreaWalk, async (w) => {
       await w.ensureStarterContent();
@@ -111600,10 +112431,13 @@ async function designReviewWalk(
   }
 }
 
+/** Text as a regular expression matches it literally. */
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /**
  * designPickerWalk (DG-329): the design and theme choice, in hosted Atlas. Create writes the chosen
  * design's name: a story from a starter (`template:`) and a document (`design:`), the tenant's
- * default preselected. Properties shows one line and no theme pin, Pin and Switch change one line,
+ * default preselected. Properties shows one line (version, theme, pin mode; the design's name is on its card) and no theme pin, Pin and Switch change one line,
  * one undo takes it back. A story and a document naming none show the default and "Uses the default
  * design"; a diagram offers its Theme and writes its root line; outside Edit nothing writes; a
  * project still offers no Properties. On a phone the window does not scroll sideways. Calls its
@@ -111666,6 +112500,35 @@ async function designPickerWalk(origin, { admin, adminName }) {
     await admin.locator(".monaco-editor textarea").first().focus();
     await admin.keyboard.press("ControlOrMeta+z");
   };
+  // DG-611: Properties chooses a design through the design cards (the old Switch list is hidden).
+  // The card of a system writes the member of it that the folder step would use: the one named
+  // like the system, else the first by name (`folderChoice`). So the target is a system whose
+  // document-design member is that name, and the check says what the text must then hold.
+  const switchTarget = async (current) => {
+    const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
+    const found = [];
+    for (const system of list.body?.systems ?? []) {
+      if (system.id === "base") continue;
+      const full = await apiRaw(
+        admin,
+        "GET",
+        `/api/v1/design-systems/${system.id}`,
+      );
+      const names = (full.body?.members ?? [])
+        .filter((member) => member.kind === "document-design")
+        .map((member) => member.name)
+        .sort();
+      const name = names.includes(system.name) ? system.name : names[0];
+      if (name && name !== current) found.push({ system, name });
+    }
+    return found.find((entry) => entry.name === "plain") ?? found[0];
+  };
+  const chooseSystem = async ({ system }) => {
+    const panel = properties.locator('[data-slot="design-choice-panel"]');
+    await expect(panel).toBeVisible({ timeout: 30000 });
+    if (!system.official) await panel.getByRole("searchbox").fill(system.label);
+    await panel.getByRole("radio", { name: system.label, exact: true }).click();
+  };
 
   // Pin writes the version of the design's theme package.
   await starterPackages(admin, who);
@@ -111720,15 +112583,20 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await verify(
     `${who}: Properties shows one line with the design, the theme and following latest, and no theme pin`,
     async () => {
-      await expect(properties).toContainText("Design", { timeout: 30000 });
-      await expect(line).toContainText(/Corporate \d+\.\d+/, {
+      // The cards name the design once; the line says only its version, theme and pin mode.
+      await expect(line).toContainText(/^Version \d+\.\d+ · Theme/, {
         timeout: 30000,
       });
+      await expect(line).not.toContainText(/Corporate \d/);
       await expect(line).toContainText(/Theme\s*corporate \d+\.\d+/i);
       await expect(line).toContainText("following latest");
-      await expect(properties.getByRole("radio")).toHaveCount(2);
+      // The version controls (DG-611: the design cards above carry their own radios).
+      const pinControls = properties.locator(
+        '[data-slot="story-template-source"]',
+      );
+      await expect(pinControls.getByRole("radio")).toHaveCount(2);
       await expect(
-        properties.getByRole("radio", { name: "Follow latest" }),
+        pinControls.getByRole("radio", { name: "Follow latest" }),
       ).toBeVisible();
     },
   );
@@ -111825,16 +112693,12 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await chooseSourceEditor(admin);
   await openProperties();
   // A blank document leaves no field open; its order is checked on the fields' document below.
-  await properties
-    .locator('[data-slot="design-switch"] [role="combobox"]')
-    .click();
-  await admin.getByRole("option", { name: /^Plain/ }).click();
-  // The picked list fades out still holding focus, and its Radix layer still takes an Escape
-  // (measured: 10 ms after the click, `data-state="closed"`, key used; gone by 300 ms). The window's
-  // Escape waits until it is gone, as `fileMenu` does for a closing menu.
-  await expect(admin.locator('[role="listbox"]')).toHaveCount(0, {
-    timeout: 10000,
-  });
+  const target = await switchTarget("whitepaper");
+  check(
+    `${who}: a design system offers another document design to switch to`,
+    Boolean(target),
+  );
+  await chooseSystem(target);
   await closeProperties();
   const switched = await savedAfter(documentId, documentText);
   check(
@@ -111843,7 +112707,7 @@ async function designPickerWalk(origin, { admin, adminName }) {
       frontMatterOf(switched) ===
         frontMatterOf(documentText).replace(
           /^design: whitepaper$/m,
-          "design: plain",
+          `design: ${target.name}`,
         ) &&
       oneLineApart(
         withoutHeadingIds(documentText),
@@ -111864,20 +112728,16 @@ async function designPickerWalk(origin, { admin, adminName }) {
   await closeProperties();
   const pinnedDocument = await savedAfter(documentId, switchedBack);
   await openProperties();
-  await properties
-    .locator('[data-slot="design-switch"] [role="combobox"]')
-    .click();
-  await admin.getByRole("option", { name: /^Plain/ }).click();
-  await expect(admin.locator('[role="listbox"]')).toHaveCount(0, {
-    timeout: 10000,
-  });
+  await chooseSystem(target);
   await closeProperties();
   const switchedPinned = await savedAfter(documentId, pinnedDocument);
   check(
     `${who}: a switch of a pinned document names the new design and drops the pin`,
     /^package-version: /m.test(pinnedDocument) &&
       !/^design-version: /m.test(pinnedDocument) &&
-      /^design: plain$/m.test(switchedPinned) &&
+      new RegExp(`^design: ${escapeRegExp(target.name)}$`, "m").test(
+        switchedPinned,
+      ) &&
       !/^(design|package)-version: /m.test(switchedPinned),
     JSON.stringify(switchedPinned.slice(0, 200)),
   );
@@ -111936,11 +112796,19 @@ async function designPickerWalk(origin, { admin, adminName }) {
     await openDocumentEditor(admin);
     await openProperties();
     await verify(
-      `${who}: a ${label} naming no design shows its default with "Uses the default design"`,
+      `${who}: a ${label} naming no design follows the folder and says the workspace default draws it`,
       async () => {
+        // DG-611: the design cards say it; the old note is hidden beside them.
+        const cards = properties.locator('[data-slot="design-choice-panel"]');
         await expect(
-          properties.locator('[data-slot="design-default-note"]'),
-        ).toContainText("Uses the default design", { timeout: 30000 });
+          cards.getByRole("radio", { name: "Follow the folder" }),
+        ).toBeChecked({ timeout: 30000 });
+        await expect(
+          cards.getByText(
+            "No folder design system; the workspace default draws it",
+            { exact: true },
+          ),
+        ).toBeVisible({ timeout: 30000 });
         await expect(line).toBeVisible();
       },
     );
@@ -116014,6 +116882,212 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
  * reader the restricted state, since its editors are read-only for everyone until DG-327 and
  * DG-328.
  */
+// ---------------------------------------------------------------------------
+// DG-611: a folder's design system, through the UI, checked against the API read.
+// ---------------------------------------------------------------------------
+
+/**
+ * Step folderDesignWalk (DG-611): an administrator names a design system for a new Personal
+ * subfolder, sees the folder banner, opens a document's Properties, picks an own design and sees
+ * the header badge, switches back to follow and clears the folder setting. Every value is read
+ * from the API (`getFolderDesignSystem`, the design systems list), never a fixed label.
+ */
+async function folderDesignWalk(origin, { admin }) {
+  const who = "folderDesignWalk";
+  const root = await personalRootId(admin);
+  const stamp = Date.now();
+  const folder = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: root,
+    name: `Folder design ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(`${who}: the folder is made`, folder.status === 201, folder.status);
+  const folderId = folder.body.id;
+  // DG-611-d: a subfolder with no choice of its own; it inherits the folder's system.
+  const inheriting = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: folderId,
+    name: `Inheriting ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(
+    `${who}: the inheriting subfolder is made`,
+    inheriting.status === 201,
+    inheriting.status,
+  );
+  const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
+  const systems = (list.body?.systems ?? []).filter(
+    (system) => system.id !== "base" && system.publicationId,
+  );
+  check(`${who}: a published design system exists`, systems.length > 0);
+  const picked = systems.find((system) => system.official) ?? systems[0];
+  const state = async () =>
+    (await apiRaw(admin, "GET", `/api/v1/folders/${folderId}/design-system`))
+      .body;
+  const document = await apiRaw(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Design walk ${stamp}`,
+    kind: "doc",
+    yaml: "# Design walk\n",
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `${who}: the document is made`,
+    document.status === 201,
+    document.status,
+  );
+  // The saved text of the document, read through the API (autosave may lag: poll for a match).
+  const savedText = async (accept) => {
+    let text = "";
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const head = await apiRaw(
+        admin,
+        "GET",
+        `/api/v1/documents/${document.body.id}`,
+      );
+      const revision = head.body?.headRevisionId;
+      const read = revision
+        ? await apiRaw(
+            admin,
+            "GET",
+            `/api/v1/documents/${document.body.id}/revisions/${revision}`,
+          )
+        : null;
+      text = read?.body?.yaml ?? "";
+      if (accept(text)) return text;
+      await admin.waitForTimeout(500);
+    }
+    return text;
+  };
+  // The radio's exact accessible name: an official system says so after its label.
+  // A system with no first version yet adds " · Not published yet" to its label.
+  const radioName = (system) =>
+    new RegExp(
+      `^${escapeRegExp(
+        system.official ? `${system.label} · Official` : system.label,
+      )}( · Not published yet)?$`,
+    );
+  // 1. set the folder's design system through the UI. Personal is opened deterministically from
+  // the sidebar: the shortcut alone reopens whatever folder an earlier step left the explorer on.
+  await admin.goto(`${origin}/#home`);
+  await expandSidebar(admin);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+  const item = explorerItem(admin, folderId);
+  await item.waitFor({ timeout: 15_000 });
+  await item.dblclick();
+  const banner = admin.locator('[data-slot="folder-design-banner"]');
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Change design system" }).click();
+  const dialog = admin.getByRole("dialog", {
+    name: "Use this design system for the folder",
+  });
+  await dialog
+    .getByRole("radio", { name: radioName(picked), exact: true })
+    .click();
+  await dialog.locator('[data-slot="folder-design-choose-confirm"]').click();
+  // 2. the banner shows what the API read says
+  await admin
+    .locator(
+      `[data-slot="folder-design-banner"][data-design-system="${picked.id}"]`,
+    )
+    .waitFor({ timeout: 15_000 });
+  const set = await state();
+  check(
+    `${who}: the API read names the system the banner shows`,
+    set.own?.packageId === picked.id && set.nearest?.inherited === false,
+    JSON.stringify(set.nearest),
+  );
+  check(
+    `${who}: the banner carries the system's name`,
+    (await banner.innerText()).includes(picked.label),
+  );
+  // DG-611-d: the count sentence is the API's own counts, not a number written here.
+  const counted = await apiRaw(
+    admin,
+    "GET",
+    `/api/v1/folders/${folderId}/design-system?include=counts`,
+  );
+  const counts = counted.body?.counts;
+  const sentence = counts
+    ? `${counts.complete ? `${counts.follow} of ${counts.follow + counts.own}` : `At least ${counts.follow}`} assets follow it`
+    : "";
+  check(
+    `${who}: the banner's count sentence matches the counts read`,
+    !!counts &&
+      (await banner.innerText()).toLowerCase().includes(sentence.toLowerCase()),
+    `${sentence} | ${await banner.innerText()}`,
+  );
+  // DG-611-d: in list view the inheriting subfolder's row carries the design chip.
+  await chooseLayout(admin, "List view");
+  const inheritingChip = explorerItem(admin, inheriting.body.id).locator(
+    "[data-design-chip]",
+  );
+  await inheritingChip.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the list row of a subfolder that inherits shows "<name> · from parent"`,
+    (await inheritingChip.innerText()).trim() ===
+      `${picked.label} · from parent`,
+    await inheritingChip.innerText(),
+  );
+  await chooseLayout(admin, "Grid view");
+  // 3. Properties > Design: an own choice
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#m/document/${document.body.id}`);
+  await admin.getByRole("button", { name: "File", exact: true }).click();
+  await admin.getByRole("menuitem", { name: /Properties/ }).click();
+  const choice = admin.locator('[data-slot="design-choice-panel"]');
+  await choice.waitFor({ timeout: 15_000 });
+  const own = systems.find((system) => system.id !== picked.id) ?? picked;
+  if (!own.official) await choice.getByRole("searchbox").fill(own.label);
+  await choice.getByRole("radio", { name: own.label, exact: true }).click();
+  // 4. the header badge shows an own choice only
+  const badge = admin.locator('[data-slot="design-chosen-badge"]');
+  await badge.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the header badge says the choice was made`,
+    (await badge.innerText()).endsWith("· chosen"),
+  );
+  const ownText = await savedText((text) => /^design:\s*\S+/m.test(text));
+  check(
+    `${who}: the document's saved text names its own design`,
+    /^design:\s*(?!follow\b)\S+/m.test(ownText),
+    ownText.slice(0, 200),
+  );
+  // 5. back to follow: the badge goes
+  await choice.getByRole("radio", { name: "Follow the folder" }).click();
+  await badge.waitFor({ state: "detached", timeout: 15_000 });
+  const followText = await savedText((text) => !/^design:/m.test(text));
+  check(
+    `${who}: following saves the text with no design key`,
+    !/^design:/m.test(followText),
+    followText.slice(0, 200),
+  );
+  // 6. clear the folder setting through the banner's own button
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#home`);
+  await admin
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole("button", { name: "Actions for your Personal area" })
+    .click();
+  await admin.getByRole("menuitem", { name: "Show in Explorer" }).click();
+  await explorerItem(admin, folderId).dblclick();
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Clear design system" }).click();
+  await admin
+    .locator('[data-slot="folder-design-banner"][data-design-system]')
+    .waitFor({ state: "detached", timeout: 15_000 });
+  check(
+    `${who}: the read has no own setting again`,
+    (await state()).own === null,
+  );
+}
+
 async function designAreaWalk(
   origin,
   { admin, adminName, reader, owner, ownerName },
@@ -121099,6 +122173,8 @@ try {
             ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
             ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
             ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
+            // DG-615: myAnswersWalk erases answers; the throwaway server switches erasure on.
+            ATLAS_TABLE_ERASURE: "on",
           },
         },
       );

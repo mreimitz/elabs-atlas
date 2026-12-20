@@ -737,4 +737,67 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
       assert.equal((await exportOf(w.stranger, packageId)).status, 200);
     },
   );
+
+  await t.test(
+    "DG-603 carry-over 2: the path names only the folders the reader may read",
+    async () => {
+      // Nested, a restricted folder inside Hidden that Nick reads; Hidden he may not.
+      const nested = await w.store.transaction(
+        async (tx) => {
+          const f = await tx.folders.create({
+            audit: {
+              actorId: w.stranger.actor.id,
+              action: "design-systems.fixture",
+              requestId: randomUUID(),
+            },
+            parentId: w.hidden.id,
+            name: "Nested",
+            ownerIds: [w.stranger.actor.id],
+            accessMode: "restricted",
+          });
+          for (const [who, role] of [
+            [w.stranger, "folder-owner"],
+            [nick, "reader"],
+          ])
+            await tx.grants.add({
+              folderId: f.id,
+              tenantId,
+              principalType: "user",
+              objectId: who.actor.objectId,
+              role,
+            });
+          return f;
+        },
+        { policyMutation: true },
+      );
+      await w.store.transaction(
+        async (tx) =>
+          tx.documents.move({
+            id: packageId,
+            expectedVersion: (await tx.documents.get(packageId)).version,
+            folderId: nested.id,
+            audit: {
+              actorId: w.stranger.actor.id,
+              action: "design-systems.fixture",
+              requestId: randomUUID(),
+            },
+          }),
+        { policyMutation: true },
+      );
+      assert.deepEqual((await detail(nick, packageId)).lives, {
+        area: "folder",
+        folderId: nested.id,
+        path: ["Nested"],
+      });
+      const summary = (await list(nick)).systems.find(
+        (s) => s.id === packageId,
+      );
+      assert.deepEqual(summary.lives.path, ["Nested"]);
+      assert.deepEqual((await detail(w.stranger, packageId)).lives, {
+        area: "folder",
+        folderId: nested.id,
+        path: ["Hidden", "Nested"],
+      });
+    },
+  );
 });

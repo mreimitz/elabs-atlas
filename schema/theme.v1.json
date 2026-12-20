@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Atlas theme v1",
-  "description": "A stored theme (DG-320; RS-27 concept §3.1): overrides of its parent only. `tokens` overrides base tokens by scheme, exactly the names of @elabs-ai/components-tokens@6.0.0 (THEME_TOKEN_NAMES); the extension groups (brand, fonts, logos, artwork, slide, document, diagram, illustration) override Atlas roles, a bare colour applying to both schemes; `typefaces` (DG-549) names the font files of a family. `extends` is `base` (the shipped theme) or one stored theme that extends `base` (depth at most 2), checked by server/managed/theme.mjs.",
+  "description": "A stored theme (DG-320; RS-27 concept §3.1): overrides of its parent only. `tokens` overrides base tokens by scheme, exactly the names of @elabs-ai/components-tokens@6.1.0 (THEME_TOKEN_NAMES); the extension groups (brand, fonts, logos, artwork, slide, document, diagram, illustration) override Atlas roles, a bare colour applying to both schemes; `typefaces` (DG-549) names the font files of a family. `extends` is `base` (the shipped theme) or one stored theme that extends `base` (depth at most 2), checked by server/managed/theme.mjs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["theme", "version", "extends"],

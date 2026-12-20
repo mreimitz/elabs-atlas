@@ -61,6 +61,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-design-bundles.test.mjs",
   // DG-603: the design system reads over HTTP and MCP; its own database (template-versions-fixture).
   "scripts/integration/hosted-design-systems.test.mjs",
+  // DG-611: a folder names a design system for everything below it (template-versions-fixture).
+  "scripts/integration/hosted-folder-design-systems.test.mjs",
   // DG-573: a hundred releases in a row, the second file those of a theme package.
   "scripts/integration/managed-design-releases.test.mjs",
   "scripts/integration/managed-design-package-releases.test.mjs",
@@ -223,6 +225,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-publish-yaml-bound.test.mjs",
   "scripts/integration/managed-catalog-area-migration.test.mjs",
   "scripts/integration/hosted-design-area.test.mjs",
+  // DG-625: its own database.
+  "scripts/integration/hosted-design-overview.test.mjs",
   "scripts/integration/hosted-design-defaults.test.mjs",
   "scripts/integration/managed-story-kinds-migration.test.mjs",
   "scripts/integration/managed-story-manifest.test.mjs",
@@ -253,6 +257,9 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-rows-api.test.mjs",
   // DG-594: its own database; a row's changes and restore over HTTP.
   "scripts/integration/managed-table-history.test.mjs",
+  // DG-615 (milestones 3 and 4): its own databases; my answers and the
+  // administrator's answer erase over HTTP, switched off and on.
+  "scripts/integration/managed-table-answers.test.mjs",
   // DG-594: its own database; the table tool's history and restore over /mcp.
   "scripts/integration/managed-mcp-table-history.test.mjs",
   // DG-584: its own database; the table kind through the document routes.

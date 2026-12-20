@@ -1,0 +1,313 @@
+/**
+ * DG-611: "New design system" with a place to live (RS-50 prototype "scope-new"). It asks for the
+ * name, Where the system lives (a folder, or the workspace: the person's own area) and what to
+ * start from: Empty (from Base), an official system "with your changes" (sends `basedOn`, so it
+ * follows that system's updates; needs a folder) or a copy of another readable system (the
+ * draft's copy request, into the chosen folder). Import belongs to DG-609. "Use it for this
+ * folder" names the new system for the folder it lives in; the server refuses a system that is not yet published, and its message is shown. Its one lime
+ * button is "Create and edit".
+ */
+import { useEffect, useMemo, useState } from "react";
+import {
+  Checkbox,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Text,
+  toast,
+} from "@elabs-ai/components-ui";
+import { ManagedApiError } from "../managed/client";
+import { useKnownFolders, managedClient } from "../managed/store";
+import { useExplorer } from "../explorer/explorer-store";
+import { folderPath } from "../managed/folder-design-model";
+import type {
+  DesignSystemSummary,
+  FolderDesignSystem,
+} from "../managed/guards";
+import {
+  basableSystems,
+  copyableSystems,
+  followLine,
+  newSystemRequest,
+  type StartFrom,
+} from "./design-system-model";
+import { StartChoice } from "./design-start-fields";
+import {
+  NewDesignBody,
+  NewDesignDialog,
+  type NewDesignDialogProps,
+} from "./new-design-dialog";
+
+/** The Where choice for no folder (a Select item cannot be an empty string). */
+const WORKSPACE = "workspace";
+
+export const NEW_SYSTEM_LABELS = {
+  title: "New design system",
+  description:
+    "A design system holds the colours, type, logos, artwork and designs that stories, documents and diagrams are drawn with.",
+  name: "Name",
+  placeholder: "For example, Customer brand",
+  id: "System id",
+  idHelp: "Its designs take this id too. It cannot change later.",
+  start: "Create and edit",
+  starting: "Creating…",
+  cancel: "Cancel",
+  close: "Close",
+  refused: "You can no longer start a design system here. Nothing was created.",
+  started: "Design system created.",
+  where: "Where",
+  workspace: "Workspace (your own area)",
+  startFrom: "Start from",
+  empty: "Empty, from Base",
+  emptyHint: "Changes only what you set.",
+  officialWith: (name: string) => `${name}, with your changes`,
+  officialHint: "Follows the official system's updates. Needs a folder.",
+  copy: "Copy of another design system",
+  copyHint: "A separate system you can change freely.",
+  copyOf: "Copy of",
+  basedOn: "Based on",
+  useForFolder: "Use it for this folder",
+} as const;
+
+export function NewSystemDialog({
+  open,
+  onClose,
+  ...rest
+}: NewDesignDialogProps) {
+  return (
+    <NewDesignDialog open={open} onClose={onClose}>
+      <NewSystemBody onClose={onClose} {...rest} />
+    </NewDesignDialog>
+  );
+}
+
+function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
+  const folders = useKnownFolders();
+  const current = useExplorer((s) => s.folderId);
+  const choices = useMemo(
+    () =>
+      folders
+        .filter((folder) => !folder.slot)
+        .map((folder) => ({
+          id: folder.id,
+          path: folderPath(folders, folder.id),
+        }))
+        .sort((a, b) => a.path.localeCompare(b.path)),
+    [folders],
+  );
+  const [where, setWhere] = useState<string>(() =>
+    choices.some((choice) => choice.id === current) ? (current ?? "") : "",
+  );
+  const [use, setUse] = useState(false);
+  const [from, setFrom] = useState<StartFrom>("empty");
+  const [systems, setSystems] = useState<readonly DesignSystemSummary[]>([]);
+  const [basedOn, setBasedOn] = useState<string | null>(null);
+  const [copyOf, setCopyOf] = useState<string | null>(null);
+  const [counts, setCounts] = useState<FolderDesignSystem["counts"] | null>(
+    null,
+  );
+  // One list read for the Start from choices; no per-system reads.
+  useEffect(() => {
+    const controller = new AbortController();
+    managedClient()
+      .getDesignSystems(controller.signal)
+      .then(
+        (list) => {
+          if (!controller.signal.aborted) setSystems(list.systems);
+        },
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, []);
+  const official = useMemo(() => basableSystems(systems), [systems]);
+  const copyable = useMemo(() => copyableSystems(systems), [systems]);
+  const basedId = basedOn ?? official[0]?.id ?? null;
+  const copyId = copyOf ?? copyable[0]?.id ?? null;
+  // The folder's own read with counts: how many assets would follow the new system.
+  useEffect(() => {
+    setCounts(null);
+    if (!where || !use) return;
+    const controller = new AbortController();
+    managedClient()
+      .getFolderDesignSystem(where, controller.signal, true)
+      .then(
+        (state) => {
+          if (!controller.signal.aborted) setCounts(state.counts ?? null);
+        },
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, [where, use]);
+  return (
+    <NewDesignBody
+      {...props}
+      slot="new-system"
+      labels={NEW_SYSTEM_LABELS}
+      noun="design system"
+      create={(design) =>
+        managedClient().createDesignDraft(
+          newSystemRequest({
+            from,
+            design,
+            folderId: where,
+            basedOn: basedId,
+            copyOf: copyId,
+          }),
+        )
+      }
+      onCreated={async (draft) => {
+        if (!where || !use) return;
+        try {
+          await managedClient().setFolderDesignSystem(where, draft.id);
+        } catch (error) {
+          toast.error(
+            error instanceof ManagedApiError
+              ? error.message
+              : "The folder's design system was not set.",
+          );
+        }
+      }}
+      before={
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="new-system-where">{NEW_SYSTEM_LABELS.where}</Label>
+          <Select
+            value={where || WORKSPACE}
+            onValueChange={(next) => {
+              const value = next === WORKSPACE ? "" : next;
+              setWhere(value);
+              if (!value) setUse(false);
+              if (!value && from === "official") setFrom("empty");
+            }}
+          >
+            <SelectTrigger id="new-system-where" data-slot="new-system-where">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={WORKSPACE}>
+                {NEW_SYSTEM_LABELS.workspace}
+              </SelectItem>
+              {choices.map((choice) => (
+                <SelectItem key={choice.id} value={choice.id}>
+                  {choice.path}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      }
+      after={
+        <>
+          <StartChoice<StartFrom>
+            slot="new-system-from"
+            label={NEW_SYSTEM_LABELS.startFrom}
+            value={from}
+            onValue={setFrom}
+            options={[
+              {
+                value: "empty",
+                label: NEW_SYSTEM_LABELS.empty,
+                hint: NEW_SYSTEM_LABELS.emptyHint,
+              },
+              ...(where && official.length > 0
+                ? [
+                    {
+                      value: "official" as const,
+                      label: NEW_SYSTEM_LABELS.officialWith(
+                        (official.find((s) => s.id === basedId) ?? official[0])
+                          ?.label ?? "",
+                      ),
+                      hint: NEW_SYSTEM_LABELS.officialHint,
+                    },
+                  ]
+                : []),
+              ...(copyable.length > 0
+                ? [
+                    {
+                      value: "copy" as const,
+                      label: NEW_SYSTEM_LABELS.copy,
+                      hint: NEW_SYSTEM_LABELS.copyHint,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+          {from === "official" && official.length > 1 ? (
+            <SystemSelect
+              slot="new-system-based-on"
+              label={NEW_SYSTEM_LABELS.basedOn}
+              value={basedId}
+              items={official}
+              onValue={setBasedOn}
+            />
+          ) : null}
+          {from === "copy" ? (
+            <SystemSelect
+              slot="new-system-copy-of"
+              label={NEW_SYSTEM_LABELS.copyOf}
+              value={copyId}
+              items={copyable}
+              onValue={setCopyOf}
+            />
+          ) : null}
+          {where ? (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="new-system-use"
+                checked={use}
+                onCheckedChange={(next) => setUse(next === true)}
+              />
+              <Label htmlFor="new-system-use" className="font-normal">
+                {NEW_SYSTEM_LABELS.useForFolder}
+              </Label>
+            </div>
+          ) : null}
+          {where && use ? (
+            <Text variant="caption" tone="muted">
+              {[
+                followLine(counts),
+                "The folder uses it once the system is published.",
+              ]
+                .filter(Boolean)
+                .join(". ")}
+            </Text>
+          ) : null}
+        </>
+      }
+    />
+  );
+}
+
+function SystemSelect({
+  slot,
+  label,
+  value,
+  items,
+  onValue,
+}: {
+  slot: string;
+  label: string;
+  value: string | null;
+  items: readonly { id: string; label: string }[];
+  onValue: (id: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>{label}</Label>
+      <Select value={value ?? undefined} onValueChange={onValue}>
+        <SelectTrigger aria-label={label} data-slot={slot}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.id} value={item.id}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}

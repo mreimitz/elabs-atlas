@@ -386,6 +386,34 @@ test("the chart conversion dry run on PostgreSQL reports every form and writes n
   );
   assert.deepEqual(byId.get(plain.id).inventory.charts, []);
 
+  // The compare page asks for each old chart's attributes and text (DG-557, 2026-12-20):
+  // read in the same read-only transaction, every form, and nothing else changes.
+  readOnly = null;
+  const drawn = await collectChartInventory(watched, {
+    pageSize: 2,
+    withDrawing: true,
+  });
+  assert.equal(readOnly, "on");
+  const drawnCharts = drawn.documents.flatMap((d) => d.inventory.charts);
+  assert.equal(drawnCharts.length, 5);
+  for (const chart of drawnCharts) {
+    assert.equal(chart.drawing.attributes.type, chart.type, chart.form);
+    assert.equal(typeof chart.drawing.body, "string");
+    assert.ok(chart.drawing.body.trim(), `${chart.form} ${chart.type} body`);
+  }
+  assert.deepEqual(drawnCharts.map((c) => c.form).sort(), [
+    "block",
+    "inline",
+    "inline",
+    "inline",
+    "story",
+  ]);
+  const withoutDrawing = structuredClone(drawn.documents);
+  for (const d of withoutDrawing)
+    for (const c of d.inventory.charts) delete c.drawing;
+  assert.deepEqual(withoutDrawing, documents, "otherwise the same inventory");
+  assert.deepEqual(drawn.totals, totals);
+
   const report = formatReport({ documents, totals }, { details: true });
   assert.match(report, /Nothing was written/);
   assert.match(report, /Old charts: 5 \(4 would convert, 1 would not\)/);

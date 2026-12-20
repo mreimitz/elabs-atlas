@@ -158,6 +158,10 @@ export const REFUSAL_RULES = Object.freeze({
   "design-package-member": 409,
   // DG-567: reconciling a whiteboard proposal; it is combined in the browser instead.
   "whiteboard-combine": 400,
+  // DG-611: a design system started in a Public folder, until DG-610 decides about Public.
+  "folder-design-system-public": 400,
+  // DG-611: a private draft of a design system in a folder; it is changed in place instead.
+  "folder-design-system-in-place": 400,
 });
 
 /** `error`'s listed rule (REFUSAL_RULES) when it is answered with `status`, else undefined. */

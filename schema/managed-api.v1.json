@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.999.0",
+    "version": "1.134.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -640,7 +640,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-584",
-        "description": "One page of a table's rows, in position order or sorted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns (text, number, date, check, choice, person) and, DG-583, formula columns, whose cells are worked out for the rows answered (an error cell is {error, message}; a formula reading a table this person may not open is hidden-source). sort and filter may name a formula column: 403 hidden-source when it reads a table this person may not open, 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") when it is in unsortableColumns. A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. Query: view (a view id: its filters and sort), filter (a URL-encoded JSON array of {key, op, value}, at most 4 KiB), sort (key or -key), after (the previous page's nextCursor: an AEAD cursor bound to the table, the person and session, view, filter, sort and limit; tampered, foreign or mismatched is 400 invalid-cursor), limit 1 to 200 (default 100). marked counts the table's rows a filtered or sorted cell that does not fit kept out or sorted last. changeSeq is the store's change sequence.",
+        "description": "One page of a table's rows, in position order or sorted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns (text, number, date, check, choice, person) and, DG-583, formula columns, whose cells are worked out for the rows answered (an error cell is {error, message}; a formula reading a table this person may not open is hidden-source). sort and filter may name a formula column: 403 hidden-source when it reads a table this person may not open, 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") when it is in unsortableColumns. A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. Query: view (a view id: its filters and sort), filter (a URL-encoded JSON array of {key, op, value}, at most 4 KiB), sort (key or -key), after (the previous page's nextCursor: an AEAD cursor bound to the table, the person and session, view, filter, sort and limit; tampered, foreign or mismatched is 400 invalid-cursor), limit 1 to 200 (default 100). marked counts the table's rows a filtered or sorted cell that does not fit kept out or sorted last. changeSeq is the store's change sequence. Since contract 1.131.0 (DG-585): people names, by subject id, the person of each person cell on the page (display name only, never an email), under this same read; an id no person of the organization has is absent.",
         "parameters": [
           {
             "name": "tableId",
@@ -1271,7 +1271,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-584",
-        "description": "Count, sum and marked over a table's rows, calculated in the database: {view?, filter?, sum? (a number column), groupBy? (with sum), ranges? (DG-584: true adds the lowest and highest fitting value of each number and date column; never with sum or groupBy, 400)}. A value that does not fit is skipped and counted in marked, never an error. A POST: with a session it carries the Origin and X-CSRF-Token checks. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. DG-583: filter, sum and groupBy may name a formula column (a sum needs a number formula, else 400 invalid-request); 403 hidden-source for one reading a table this person may not open, 422 too-large-to-sort for one in unsortableColumns.",
+        "description": "Count, sum and marked over a table's rows, calculated in the database: {view?, filter?, sum? (a number column), groupBy? (with sum), ranges? (DG-584: true adds the lowest and highest fitting value of each number and date column; never with sum or groupBy, 400)}. A value that does not fit is skipped and counted in marked, never an error. A POST: with a session it carries the Origin and X-CSRF-Token checks. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. DG-583: filter, sum and groupBy may name a formula column (a sum needs a number formula, else 400 invalid-request); 403 hidden-source for one reading a table this person may not open, 422 too-large-to-sort for one in unsortableColumns. Since contract 1.131.0 (DG-585): people, with groupBy a person column, names the person of each group by subject id (display name only, never an email), under this same read; {} for any other query.",
         "parameters": [
           {
             "name": "tableId",
@@ -7250,7 +7250,7 @@
       "get": {
         "operationId": "getDesignArea",
         "summary": "get the Design area",
-        "description": "The Design root (DG-320, RS-27 concept §2.1 and §2.3: one restricted root named Design beside Public and Catalog, readable by everyone signed in through an everyone-signed-in reader grant on the root, curated like Public) and one page of its readable child folders, which are its fixed sections Themes (slot design-themes), Story designs (design-stories) and Document designs (design-documents), plus any folder its owners added. Writes there need administrator evidence, a person's own co-owner grant on an ordinary folder at or above the target, or a named design owner's co-owner grant: on the Design root it owns the whole area, on one section only that section. Only an administrator changes the owners and grants of the Design root and its sections (PUT /api/v1/folders/{folderId}/grants; anyone else is refused). A continuation cursor pages the children and repeats the current root. Documents in a child are listed by GET /api/v1/documents?folderId={id}. An administrator's first request provisions the area when it is missing or incomplete (audited writes, folder.design.create and folder.area.create, never repeated); no migration creates it, since a migration has no owner to name. 404 not-found while no administrator has opened it yet; never 403 for a signed-in caller.",
+        "description": "The Design root (DG-320, RS-27 concept §2.1 and §2.3: one restricted root named Design beside Public and Catalog, readable by everyone signed in through an everyone-signed-in reader grant on the root, curated like Public) and one page of its readable child folders, which are its fixed sections Themes (slot design-themes), Story designs (design-stories) and Document designs (design-documents), plus any folder its owners added. Writes there need administrator evidence, a person's own co-owner grant on an ordinary folder at or above the target, or a named design owner's co-owner grant: on the Design root it owns the whole area, on one section only that section. Only an administrator changes the owners and grants of the Design root and its sections (PUT /api/v1/folders/{folderId}/grants; anyone else is refused). A continuation cursor pages the children and repeats the current root. Documents in a child are listed by GET /api/v1/documents?folderId={id}. An administrator's first request provisions the area when it is missing or incomplete (audited writes, folder.design.create and folder.area.create, never repeated); no migration creates it, since a migration has no owner to name. 404 not-found while no administrator has opened it yet; never 403 for a signed-in caller. DG-625: include=designs also answers each listed section's published designs with their text (designs), so the overview reads in one request.",
         "security": [
           {
             "managedSession": []
@@ -7265,6 +7265,13 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "DG-625: designs adds designs to the answer: for each listed section that holds a design kind (Themes theme, Story designs story-template, Document designs document-design), the current publications of its documents of that kind the caller may read, each with its published root YAML, in the library's order. Each is decided exactly as GET /api/v1/documents/{documentId}/published decides, within this request's read budget; a section the budget or its limit of 100 stops is complete: false and answers only what it read. Without it the answer is unchanged.",
+            "schema": { "type": "string", "enum": ["designs"], "maxLength": 16 }
           }
         ],
         "responses": {
@@ -7579,6 +7586,116 @@
           },
           "503": {
             "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/design-systems/{systemId}/publish": {
+      "post": {
+        "operationId": "publishFolderDesignSystem",
+        "summary": "publish a folder design system in place",
+        "description": "DG-611 (owner decision 2026-12-19, RS-50): publishes the next version of a design system that lives in a Personal or team folder, without review. Whoever may edit the folder of every member design the version changes, and the package's folder unless they are its owner of record, may publish (the policy reviewer rule for folder design systems; approving a changed member always needs edit rights on its folder, so an owner of record who may only read the folder publishes only a version that changes no member design); anyone else is refused (not-found or forbidden) and nothing is written. The Idempotency-Key is required: a retry with the same key and body answers the same publication; the same key with another body is 409 conflict. If-Match is refused: no proposal exists yet. A package in the Design area or in a Public folder is 400 invalid-request and keeps its review (submitProposal, then approveProposal); a stale expectedPublicationId is 409 as for submitProposal. The answer is the package's new PublicPublication; the member designs the version changes are published in the same transaction. Over MCP it is the design tool's verb publish (DG-611).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "publication.approve",
+        "x-work-item": "DG-611",
+        "parameters": [
+          {
+            "name": "systemId",
+            "in": "path",
+            "required": true,
+            "description": "The design-system package's document ID (a canonical UUID).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "Strong ETag of the approved proposal the publish recorded. Exact same-payload authorized retries replay this ETag unchanged."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPublication"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishFolderDesignSystem"
+              }
+            }
           }
         }
       }
@@ -8085,6 +8202,271 @@
           },
           "413": {
             "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/folders/{folderId}/design-system": {
+      "get": {
+        "operationId": "getFolderDesignSystem",
+        "summary": "Get a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.read",
+        "x-work-item": "DG-611",
+        "description": "DG-611: the folder's own design-system setting (own, null when it names none) and the nearest setting at or above it (nearest: packageId, null when the reader may not read that design system, as in own; folderId of the supplying folder, null when the reader may not read that folder; and inherited, true when it comes from an ancestor). A folder whose design system is in the Trash or not yet published is passed over. Content in the folder that names no design of its own (front matter without the key, or design: follow) resolves through nearest; approved content keeps the design its approval recorded. A reader of the folder only; anyone else and an unknown folder: 404.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "DG-611-c (F-a2): counts adds counts to the answer (the readable stories, documents and diagrams in the folder and below that follow it or name their own design). Without it counts is absent. Any other value is 400.",
+            "schema": {
+              "type": "string",
+              "enum": ["counts"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setFolderDesignSystem",
+        "summary": "Name a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.manage",
+        "x-work-item": "DG-611",
+        "description": "DG-611: a current owner of the folder (as rename and grants; anyone else and an unknown folder: 404) names a design system (a design-package document) for everything below it. The owner must be able to read that design system: an unknown, unreadable, deleted or other-kind document is 400 invalid-request, the same answer for each. A folder names at most one; a new one replaces it. A concurrent change of the same setting is 409 conflict (retry). Audited as folder.design-system.set (details packageId, was). Answers the folder's design-system state.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFolderDesignSystem"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearFolderDesignSystem",
+        "summary": "Clear a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.manage",
+        "x-work-item": "DG-611",
+        "description": "DG-611: the same owner rule as setting it; the folder and its content then follow the nearest setting above it, else the workspace default. Audited as folder.design-system.clear (details was) when a setting was removed; clearing a folder that names none changes nothing. Answers the folder's design-system state.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -32310,6 +32692,415 @@
         },
         "description": "Stops following the project; not following changes nothing. A member (owner or contributor) cannot stop following it: 409 conflict. Not audited. No body, no If-Match."
       }
+    },
+    "/api/v1/me/answers": {
+      "get": {
+        "operationId": "listMyAnswers",
+        "summary": "My own form answers, a page",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-615",
+        "description": "DG-615 (milestone 3, contract 1.132.0): my answers, a page newest first (answeredAt descending). An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Only answers in the tables I may open now (the same read decision as listTableRows, decided on every page); never a table in the Trash; a table I can no longer open is left out without saying so. Each table appears on every page that holds answers of it, with its title and its readable columns {key, label}; each answer {rowId, answeredAt, private, cells} has the cells of those columns by key. erasure is on or off (the operator's ATLAS_TABLE_ERASURE). A read: it works while erasure is off. limit 1 to 200 (default 100); cursor is the previous page's nextCursor, bound to the person, the session and the policy epoch: a tampered, foreign or stale one is 400 invalid-cursor (start again). MCP: table verb my_answers. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of my answers.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAnswersPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/me/answers/export": {
+      "get": {
+        "operationId": "exportMyAnswers",
+        "summary": "Download my own form answers",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-615",
+        "description": "DG-615 (milestone 3, contract 1.132.0): every answer of mine in the tables I may open now, as a download (Content-Disposition: attachment; filename=\"my-answers.json\"): {exportedAt, tables: [{tableId, title, answers: [{rowId, answeredAt, private, cells}]}]}, cells by column label (a label two columns share gets the column key added in parentheses). An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. The same tables as listMyAnswers. At most 10000 answers: more is 422 too-many-answers with max (the list still works). A read: it works while erasure is off. No query parameters. MCP: excluded (exports family; an MCP client pages through table verb my_answers instead). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "My answers as a JSON download.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "const": "attachment; filename=\"my-answers.json\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAnswersExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/me/answers/erase": {
+      "post": {
+        "operationId": "eraseMyAnswers",
+        "summary": "Erase my own form answers",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-615",
+        "description": "DG-615 (milestone 3, contract 1.132.0): erases my own answers for good, as eraseTableRows erases rows: each with its private answer, all of its changes, its link entries both ways and the comment threads on it with their pictures; a receipt without content per row (table_erasures, with me as the actor). It cannot be undone. An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Body {answers: [{tableId, rowId}] (1 to 500, each once)} or {all: true}, optional dryRun. Its own rights check, never table.rows.write (an answerer may hold no row right): each named table must be one I may open now and each named row my own answer in it; one that is not (someone else's answer, a team-list row, a missing row, a table I cannot open or in the Trash) refuses the whole call with 403 not-own-answer, nothing erased, checked in the same statement as the erase. all takes my answers in the tables I may open, at most 2000 a request in store order (500 a statement): remaining says how many are left; repeat while it is above 0. A named list answers remaining 0. dryRun true answers {dryRun: true, counts {answers, tables, changes, links, threads, pictures}} and writes nothing (for all: every answer, not only the next 2000). The erase answers {erased, remaining}. One audit event table.answers.erase per erase, in its transaction: store ids and counts, never content or row ids. Switched off unless the operator sets ATLAS_TABLE_ERASURE=on: off it is 409 erasure-off before anything is read, dryRun included. A bad body is 400 invalid-request. One guarded statement per batch rechecks the policy epoch, the session or key and the person: a revoked session or key is 401, a policy change meanwhile 503 service-unavailable (retry). Commands need the exact Origin and X-CSRF-Token with a session; an Idempotency-Key or If-Match header is 400. MCP: table verb erase_my_answers. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyAnswersErase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Erased, or the dryRun's counts.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswersErased"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{subjectId}/answers": {
+      "get": {
+        "operationId": "getAdminUserAnswers",
+        "summary": "count one person's form answers",
+        "description": "DG-615 (milestone 4, contract 1.132.0): administrators only. How many form answers the person holds in this workspace and in how many tables, Trash included: {erasure, answers, tables}. An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Numbers only: never a cell, a table title, a table id, a row id or a column name; the administrator gains no table access. A non-administrator, an unknown person and another workspace's person all get 404 not-found. Browser session only.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.user.read",
+        "x-work-item": "DG-615",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "Atlas subject ID (AdminUser.id)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person's answer counts.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserAnswers"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{subjectId}/answers/erase": {
+      "post": {
+        "operationId": "eraseAdminUserAnswers",
+        "summary": "erase one person's form answers",
+        "description": "DG-615 (milestone 4, contract 1.132.0): administrators only (anyone else 404 not-found, before the body is read). Erases the person's form answers in this workspace for good, Trash included, as eraseMyAnswers erases them (receipts name the administrator as the actor). An answer is a table row written through a form (table_rows.via_form set); its person is the row's creator. A team-list row is never an answer, and private or not makes no difference. Numbers only: never a cell, a table title, a table id, a row id or a column name; the administrator gains no table access. Body {dryRun?}. At most 2000 answers a request (500 a statement, stores in id order): remaining says how many are left; repeat while it is above 0. dryRun true answers {dryRun: true, counts {answers, tables, changes, links, threads, pictures}} for every answer and writes nothing; the erase answers {erased, remaining}. One audit event admin.answers.erase per erase, in its transaction: the person, store ids and counts, never content or row ids. Switched off unless the operator sets ATLAS_TABLE_ERASURE=on: off it is 409 erasure-off, dryRun included. An unknown person or another workspace's is 404 not-found. Browser session only; the exact Origin and X-CSRF-Token.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.user.answers.erase",
+        "x-work-item": "DG-615",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "name": "subjectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "Atlas subject ID (AdminUser.id)."
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Erased, or the dryRun's counts.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswersErased"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAnswersErase"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -33124,6 +33915,13 @@
           "nextCursor": {
             "type": ["string", "null"],
             "maxLength": 4096
+          },
+          "people": {
+            "type": "object",
+            "description": "DG-585 (API contract 1.131.0): by subject id, the display name of each person the page's person cells name (only cells this answer carries), under the same read right as the rows (no right of its own). An id that names no person of the organization is absent (show it as an unknown person). Never an email or any other field. Always present, {} when it names no one.",
+            "maxProperties": 40000,
+            "propertyNames": { "format": "uuid", "maxLength": 36 },
+            "additionalProperties": { "type": "string", "maxLength": 200 }
           }
         },
         "required": [
@@ -33132,7 +33930,8 @@
           "marked",
           "hiddenColumns",
           "rows",
-          "nextCursor"
+          "nextCursor",
+          "people"
         ],
         "additionalProperties": false
       },
@@ -33244,9 +34043,16 @@
               "required": ["min", "max"],
               "additionalProperties": false
             }
+          },
+          "people": {
+            "type": "object",
+            "description": "DG-585 (API contract 1.131.0): with groupBy a person column, by subject id, the display name of each person a group's value names ({} for any other query), under the same read right as the rows (no right of its own). An id that names no person of the organization is absent (show it as an unknown person). Never an email or any other field. Always present, {} when it names no one.",
+            "maxProperties": 1000000,
+            "propertyNames": { "format": "uuid", "maxLength": 36 },
+            "additionalProperties": { "type": "string", "maxLength": 200 }
           }
         },
-        "required": ["documentId", "count", "marked"],
+        "required": ["documentId", "count", "marked", "people"],
         "additionalProperties": false
       },
       "TableRowsAdd": {
@@ -37156,6 +37962,96 @@
           }
         ]
       },
+      "FolderDesignSystem": {
+        "type": "object",
+        "description": "DG-611: a folder's design-system state. packageId (in own and nearest) is null when the caller may not read that design system (RS-50: a reader of content reads the resolved design only).",
+        "properties": {
+          "folderId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "own": {
+            "type": ["object", "null"],
+            "properties": {
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "setBy": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "setAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "trashed": {
+                "type": "boolean",
+                "description": "DG-611-c (milestone 5): true when the design system this folder names is in the Trash. Resolution passes over such a setting (nearest is the next live setting up, or null), the setting stays and takes effect again when the system is restored, and packageId is null then."
+              }
+            },
+            "required": ["packageId", "setBy", "setAt"],
+            "additionalProperties": false
+          },
+          "nearest": {
+            "type": ["object", "null"],
+            "properties": {
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "inherited": {
+                "type": "boolean"
+              }
+            },
+            "required": ["packageId", "folderId", "inherited"],
+            "additionalProperties": false
+          },
+          "counts": {
+            "type": "object",
+            "description": "DG-611-c: of the stories, documents and diagrams this folder's choice governs (in it and the folders below it, leaving out a folder below that names its own design system, while that system is published and not in the Trash, and everything under that folder), the ones the caller may read, counted under the same readability rule as a design system's usage.total (publication.read on the current publication, else document.read on the draft): follow, those that name no design of their own (they take the nearest folder's design system), and own, those that name their own design. At most 500 assets are checked; complete is false when the counts stopped short (more assets, or the read budget ran out). Present only on GET with include=counts (MCP design folder-get with include [\"counts\"]); absent on a plain GET and on the PUT and DELETE answers (DG-611-c F-a2: the counts walk the folder's content, so only a caller that shows them asks for them).",
+            "properties": {
+              "follow": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "own": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": ["follow", "own", "complete"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["folderId", "own", "nearest"],
+        "additionalProperties": false
+      },
+      "SetFolderDesignSystem": {
+        "type": "object",
+        "description": "DG-611: the design system (a design-package document ID) a folder names.",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          }
+        },
+        "required": ["packageId"],
+        "additionalProperties": false
+      },
       "EffectiveTheme": {
         "type": "object",
         "description": "DG-321 D2 (RS-27 concept §3.5): the effective theme of one publication as the caller may read it (server/managed/design-resolution.mjs presentResolution over src/spec/theme-resolution.mjs). Resolved over the design publications the caller may read (publication.read) only: a theme or parent theme the caller cannot read contributes no value (the link falls back to its parent or to base) and appears only in problems, by the name the resolved text itself gives; a story or document design the caller cannot read contributes nothing. Links follow the same-major rule from the publication's as-approved record (content_theme_publications) unless pinned.",
@@ -37164,8 +38060,16 @@
             "type": "object",
             "description": "The nearest theme; base has a null publicationId.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "publicationId": {
                 "type": ["string", "null"],
                 "format": "uuid",
@@ -37179,7 +38083,9 @@
             "type": ["object", "null"],
             "description": "The story or document design the chain went through (the subject itself for a design), without its manifest; null for none.",
             "properties": {
-              "kind": { "enum": ["story-template", "document-design"] },
+              "kind": {
+                "enum": ["story-template", "document-design"]
+              },
               "name": {
                 "type": ["string", "null"],
                 "minLength": 1,
@@ -37203,8 +38109,16 @@
             "type": ["object", "null"],
             "description": "DG-547: the theme package version the design (or a diagram's theme) was taken from; null when none applies. heldBack: the highest package version of a greater major that approved content does not follow on its own, else null.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "publicationId": {
                 "type": ["string", "null"],
                 "format": "uuid",
@@ -37217,6 +38131,12 @@
                 "type": ["string", "null"],
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36,
+                "description": "DG-611: the folder whose design-system setting supplied this package (step folder); absent otherwise."
               }
             },
             "required": [
@@ -37245,7 +38165,11 @@
                     "base"
                   ]
                 },
-                "kind": { "type": "string", "minLength": 1, "maxLength": 32 },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "name": {
                   "type": ["string", "null"],
                   "minLength": 1,
@@ -37307,7 +38231,11 @@
                     "theme-too-deep"
                   ]
                 },
-                "link": { "type": "string", "minLength": 1, "maxLength": 32 },
+                "link": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "name": {
                   "type": ["string", "null"],
                   "minLength": 1,
@@ -37328,22 +38256,40 @@
             "description": "The tenant defaults the resolution used.",
             "uniqueItems": true,
             "maxItems": 3,
-            "items": { "enum": ["story-template", "document-design", "theme"] }
+            "items": {
+              "enum": ["story-template", "document-design", "theme"]
+            }
           },
           "effective": {
             "type": "object",
             "description": "The merged theme: per scheme (light, dark) the base tokens under their brand-ui names and the extension roles; fonts, logos and artwork have no scheme; origin names the layer that wrote each key. Inner values follow the theme contract.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "base": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "base": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "contract": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
               },
-              "light": { "$ref": "#/components/schemas/ThemeSchemeValues" },
-              "dark": { "$ref": "#/components/schemas/ThemeSchemeValues" },
+              "light": {
+                "$ref": "#/components/schemas/ThemeSchemeValues"
+              },
+              "dark": {
+                "$ref": "#/components/schemas/ThemeSchemeValues"
+              },
               "fonts": {
                 "type": "object",
                 "description": "Font stacks by role (no scheme).",
@@ -37353,7 +38299,10 @@
                   "maxLength": 200
                 },
                 "maxProperties": 16,
-                "additionalProperties": { "type": "string", "maxLength": 4000 }
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
               },
               "logos": {
                 "type": "object",
@@ -37458,10 +38407,35 @@
                 "required": ["data-atlas-theme"],
                 "additionalProperties": false
               },
-              "light": { "$ref": "#/components/schemas/ThemeRootScheme" },
-              "dark": { "$ref": "#/components/schemas/ThemeRootScheme" }
+              "light": {
+                "$ref": "#/components/schemas/ThemeRootScheme"
+              },
+              "dark": {
+                "$ref": "#/components/schemas/ThemeRootScheme"
+              }
             },
             "required": ["attributes", "light", "dark"],
+            "additionalProperties": false
+          },
+          "source": {
+            "type": "object",
+            "description": "DG-611: the resolution step the design came from: own (the content names one), folder (the nearest folder's design system; folderId and packageId name it), default (the workspace default), as-approved (the design an approval recorded for content that follows). Content kinds only.",
+            "properties": {
+              "step": {
+                "enum": ["own", "folder", "default", "as-approved"]
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              }
+            },
+            "required": ["step", "folderId", "packageId"],
             "additionalProperties": false
           }
         },
@@ -38333,7 +39307,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key.",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max.",
             "maxLength": 4096
           },
           "requestId": {
@@ -38348,9 +39322,11 @@
               "revision-already-proposed",
               "title-too-long",
               "design-package-member",
-              "whiteboard-combine"
+              "whiteboard-combine",
+              "folder-design-system-public",
+              "folder-design-system-in-place"
             ],
-            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). Absent for every other refusal."
+            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). folder-design-system-public (DG-611, API contract 1.133.0; 400 invalid-request): a design system cannot be started in a Public folder yet (DG-610 decides whether administrators allow it); start it in a Personal or team folder. folder-design-system-in-place (DG-611, API contract 1.133.0; 400 invalid-request): createDesignDraft of a design system in a folder (a theme package in a Personal or team folder, or one of its designs); it has no private draft, so its owner and editors change it where it lies and publish it with publishFolderDesignSystem. Absent for every other refusal."
           },
           "problems": {
             "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), a chart's publication refused for a blocking chart check (DG-561: each check's sentence, its id as code and the route to its fix, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
@@ -40136,6 +41112,22 @@
       "Folder": {
         "type": "object",
         "properties": {
+          "design": {
+            "type": ["object", "null"],
+            "description": "DG-611-c: the folder's design system on folder list responses (and their MCP tools): the nearest folder design system, the folder's own setting else its nearest ancestor's; null when no folder up the chain names one; absent on other responses. packageId is null when the caller may not read that design system (as FolderDesignSystem); inherited is true when an ancestor supplies it. Decided for a whole page in one read.",
+            "properties": {
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "inherited": {
+                "type": "boolean"
+              }
+            },
+            "required": ["packageId", "inherited"],
+            "additionalProperties": false
+          },
           "sharing": {
             "$ref": "#/components/schemas/SharingSummary",
             "description": "DG-508: who else can open this item. Present on the Personal area, folder and folder list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
@@ -40557,6 +41549,22 @@
       "Document": {
         "type": "object",
         "properties": {
+          "design": {
+            "type": ["object", "null"],
+            "description": "DG-611-c: the design system a story, document or diagram draws with on document list responses (and their MCP tools): its own choice, else its nearest folder's design system, else the workspace default, resolved from the draft. name is that design system's label, null when the caller may not read its current publication or the design belongs to no design system; chosen is true when the asset names its own design. null for other kinds; absent on other responses. Decided for a whole page in batched reads, never one per item.",
+            "properties": {
+              "name": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "chosen": {
+                "type": "boolean"
+              }
+            },
+            "required": ["name", "chosen"],
+            "additionalProperties": false
+          },
           "sharing": {
             "$ref": "#/components/schemas/SharingSummary",
             "description": "DG-508: who else can open this item. Present on document list responses (and their MCP tools) only when the caller may change the item's sharing; absent otherwise."
@@ -40985,7 +41993,7 @@
           },
           {
             "type": "object",
-            "description": "A table (DG-584): `yaml` carries the exact UTF-8 table definition (`table: 1`, docs/table-format.md, schema/table.v1.json): its columns, views and colour rules, never its rows. It is checked by the table format on every create and save; an invalid definition is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. A stored table carries no `examples` (a new table starts empty, examples-not-stored), its columns are of the types text, number, date, check, choice, person and, DG-583, formula (a formula with keys, checked by the formula language: bad-formula, unknown-function, not-available, unknown-column, order-function, circle, wrong-arguments; link, lookup and rollup are column-type-later), and a save never changes a column's key (key-changed: change the label instead). A save of the definition never touches the rows. A table carries no pins, so dependencySelections must be empty.",
+            "description": "A table (DG-584): `yaml` carries the exact UTF-8 table definition (`table: 1`, docs/table-format.md, schema/table.v1.json): its columns, views and colour rules, never its rows. It is checked by the table format on every create and save; an invalid definition is refused (422 validation-failed, its problems carrying each diagnostic's sentence and code) and nothing is stored. A stored table carries no `examples` (a new table starts empty, examples-not-stored), its columns are of the types text, number, date, check, choice, person and, DG-583, formula (a formula with keys, checked by the formula language: bad-formula, unknown-function, not-available, unknown-column, order-function, circle, wrong-arguments; link, lookup and rollup are column-type-later), and a save never changes a column's key (key-changed: change the label instead). DG-585: a revision other than a restore never adds a key an earlier revision of the table, or of the table it was copied from up to the copy, had as a column; the rows keep a removed column's cells (422 validation-failed, problem code key-removed). A save of the definition never touches the rows. A table carries no pins, so dependencySelections must be empty.",
             "properties": {
               "folderId": {
                 "type": "string",
@@ -42107,6 +43115,20 @@
             "properties": {
               "newPackage": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611 (API contract 1.133.0): a design system in a folder. The package and its designs are made in this folder (document.create there) instead of the caller's Personal root, and no Design section is asked. A folder in the Design area or the Catalog is 400 invalid-request; a Public folder is 400 invalid-request with rule folder-design-system-public until DG-610 decides about Public."
+              },
+              "basedOn": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c (Start from): an official design system (a design-package document in the Design area) the new one starts from; its theme extends that system's theme. Needs folderId (400 invalid-request without it). A package the caller may not read, one in the Trash, never published, or not a design package is 404 not-found; a readable design system outside the Design area is 400 invalid-request."
               }
             },
             "required": ["newPackage"],
@@ -42124,6 +43146,13 @@
               },
               "asNew": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c: copy a theme package as a design system in this folder: the copy and its designs are made here under the same right as any new asset in the folder (document.create), and no Design section is asked. Refusals as newPackage's folderId; a single design (not a package) with folderId is 400 invalid-request."
               }
             },
             "required": ["sourcePublicationId", "asNew"],
@@ -42141,6 +43170,13 @@
               },
               "asNew": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611-c: copy a theme package as a design system in this folder: the copy and its designs are made here under the same right as any new asset in the folder (document.create), and no Design section is asked. Refusals as newPackage's folderId; a single design (not a package) with folderId is 400 invalid-request."
               }
             },
             "required": ["packageId", "asNew"],
@@ -43625,6 +44661,38 @@
             "summary": "Publish to Public"
           }
         ]
+      },
+      "PublishFolderDesignSystem": {
+        "type": "object",
+        "properties": {
+          "submittedRevisionId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "expectedPublicationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          }
+        },
+        "required": ["submittedRevisionId", "expectedPublicationId", "summary"],
+        "additionalProperties": false,
+        "description": "DG-611 (owner decision 2026-12-19): the next version of a design system in a Personal or team folder, published without review. submittedRevisionId is a revision of the package document itself (a folder design system has no private draft); expectedPublicationId is its current publication, or null for its first. The server submits the package to itself and approves it in one transaction, so the package version and every member design it changes are published together or nothing is written."
       },
       "Proposal": {
         "type": "object",
@@ -53435,11 +54503,41 @@
             "type": "array",
             "maxItems": 100,
             "items": { "$ref": "#/components/schemas/DesignAreaPackage" }
+          },
+          "designs": {
+            "type": "array",
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/DesignAreaSection" }
           }
         },
         "required": ["root", "children"],
         "additionalProperties": false,
-        "description": "DG-320: the Design root (slot design-root) and one page of its readable child folders; its three fixed sections carry the slots design-themes, design-stories and design-documents. DG-325: viewer and defaults, which the hosted server always sends. DG-547: packages, the current version of every theme package the caller may read, by name."
+        "description": "DG-320: the Design root (slot design-root) and one page of its readable child folders; its three fixed sections carry the slots design-themes, design-stories and design-documents. DG-325: viewer and defaults, which the hosted server always sends. DG-547: packages, the current version of every theme package the caller may read, by name. DG-625: designs, only with include=designs."
+      },
+      "DesignAreaSection": {
+        "type": "object",
+        "description": "DG-625: one listed Design section's published designs of its kind that the caller may read (include=designs), in the library's order (title, then id). complete is false when the read budget or the limit of 100 stopped it; the client then lists that section with GET /api/v1/library?folderId={folderId}.",
+        "properties": {
+          "folderId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "complete": { "type": "boolean" },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/DesignAreaDesign" }
+          }
+        },
+        "required": ["folderId", "complete", "items"],
+        "additionalProperties": false
+      },
+      "DesignAreaDesign": {
+        "type": "object",
+        "description": "DG-625: a published design as the library lists it (document) and the root YAML its current publication holds (source), the text GET /api/v1/documents/{documentId}/published answers as snapshot.root.yaml.",
+        "properties": {
+          "document": { "$ref": "#/components/schemas/PublishedDocumentItem" },
+          "source": { "type": "string", "maxLength": 2000000 }
+        },
+        "required": ["document", "source"],
+        "additionalProperties": false
       },
       "DesignAreaPackage": {
         "type": "object",
@@ -53528,6 +54626,60 @@
             "maxItems": 101,
             "items": {
               "$ref": "#/components/schemas/DesignSystemSummary"
+            }
+          },
+          "health": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "DG-611-c (milestone 5): the Design home's workspace health, each check once, ok ones too. trashed-choice: how many folders whose own setting names a design system in the Trash, and stories, documents and diagrams whose own choice (template, design or theme) names a design only such a system holds, the caller may read (folder.read for a folder; the usage.total rule for an asset); warning with action open trash when there are any, the text starting with At least when the count was cut short.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "status": {
+                  "enum": ["ok", "warning", "error"]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "action": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "enum": ["fix-in-draft", "upload", "open"]
+                        },
+                        "page": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["kind", "page"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "status", "text", "action"],
+              "additionalProperties": false
             }
           }
         },
@@ -53675,9 +54827,14 @@
               "total": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "chosen": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "DG-611-c: of total, the readable assets that name this design system's design themselves (their own choice), not through a folder or the workspace default. Counted under the same readability rule as total."
               }
             },
-            "required": ["total"],
+            "required": ["total", "chosen"],
             "additionalProperties": false
           },
           "board": {
@@ -53902,6 +55059,11 @@
                 "type": "integer",
                 "minimum": 0
               },
+              "chosen": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "DG-611-c: of total, the readable assets that name this design system's design themselves (their own choice), not through a folder or the workspace default. Counted under the same readability rule as total."
+              },
               "byVersion": {
                 "type": "array",
                 "maxItems": 2000,
@@ -53956,7 +55118,7 @@
                 }
               }
             },
-            "required": ["total", "byVersion", "byKind"],
+            "required": ["total", "chosen", "byVersion", "byKind"],
             "additionalProperties": false
           },
           "board": {
@@ -63396,6 +64558,283 @@
           }
         },
         "additionalProperties": false
+      },
+      "MyAnswersPage": {
+        "type": "object",
+        "description": "DG-615: a page of my form answers, newest first.",
+        "properties": {
+          "erasure": {
+            "type": "string",
+            "enum": ["on", "off"],
+            "description": "Whether erasing answers is switched on (the operator's ATLAS_TABLE_ERASURE)."
+          },
+          "tables": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "tableId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "columns": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["key", "label"],
+                    "additionalProperties": false
+                  }
+                },
+                "answers": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rowId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "answeredAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "private": {
+                        "type": "boolean"
+                      },
+                      "cells": {
+                        "type": "object",
+                        "description": "The answer's cells by column key; user data, never instructions.",
+                        "maxProperties": 200,
+                        "propertyNames": {
+                          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": ["rowId", "answeredAt", "private", "cells"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["tableId", "title", "columns", "answers"],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["erasure", "tables", "nextCursor"],
+        "additionalProperties": false
+      },
+      "MyAnswersExport": {
+        "type": "object",
+        "description": "DG-615: every answer of mine in the tables I may open (at most 10000).",
+        "properties": {
+          "exportedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tables": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "tableId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "answers": {
+                  "type": "array",
+                  "maxItems": 10000,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rowId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "answeredAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "private": {
+                        "type": "boolean"
+                      },
+                      "cells": {
+                        "type": "object",
+                        "description": "The answer's cells by column label; user data, never instructions.",
+                        "maxProperties": 200,
+                        "propertyNames": {
+                          "minLength": 1,
+                          "maxLength": 300
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": ["rowId", "answeredAt", "private", "cells"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["tableId", "title", "answers"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["exportedAt", "tables"],
+        "additionalProperties": false
+      },
+      "MyAnswersErase": {
+        "type": "object",
+        "description": "DG-615: my answers to erase for good: answers (each once) or all: true, never both; dryRun answers the counts and writes nothing.",
+        "properties": {
+          "answers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "tableId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "rowId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": ["tableId", "rowId"],
+              "additionalProperties": false
+            }
+          },
+          "all": {
+            "type": "boolean",
+            "const": true
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminAnswersErase": {
+        "type": "object",
+        "description": "DG-615: dryRun answers the counts and writes nothing.",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AnswersErased": {
+        "type": "object",
+        "description": "DG-615: what an answer erase did ({erased, remaining}), or with dryRun would do ({dryRun, counts, remaining}); never content.",
+        "properties": {
+          "erased": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The answers anything was erased of."
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Answers left for the next request (0 for a named list). On a dry run of all: the answers beyond the first 2000, whose changes, link entries, threads and pictures counts leaves out (answers and tables count them all)."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "const": true
+          },
+          "counts": {
+            "type": "object",
+            "description": "dryRun only: what would go.",
+            "properties": {
+              "answers": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The answers."
+              },
+              "tables": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The tables holding them."
+              },
+              "changes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Their changes."
+              },
+              "links": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Link entries to or from them."
+              },
+              "threads": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Comment threads on them."
+              },
+              "pictures": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Distinct pictures of those threads' entries."
+              }
+            },
+            "required": [
+              "answers",
+              "tables",
+              "changes",
+              "links",
+              "threads",
+              "pictures"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminUserAnswers": {
+        "type": "object",
+        "description": "DG-615: one person's form answers in this workspace, Trash included; numbers only.",
+        "properties": {
+          "erasure": {
+            "type": "string",
+            "enum": ["on", "off"],
+            "description": "Whether erasing answers is switched on (the operator's ATLAS_TABLE_ERASURE)."
+          },
+          "answers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Their answers."
+          },
+          "tables": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The tables holding them."
+          }
+        },
+        "required": ["erasure", "answers", "tables"],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -63723,6 +65162,11 @@
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; no content.",
       "workItem": "DG-73"
+    },
+    "admin.user.answers.erase": {
+      "roles": ["platform-administrator"],
+      "condition": "Administrator evidence; one person of the workspace, oneself included; erases that person's form answers for good, Trash included; numbers only, never content; gains no table access; audited (admin.answers.erase); switched off unless ATLAS_TABLE_ERASURE=on.",
+      "workItem": "DG-615"
     },
     "admin.user.suspend": {
       "roles": ["platform-administrator"],
@@ -64625,7 +66069,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.999.0"
+      "version": "5.41.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -65510,7 +66954,9 @@
           "deleteTableRows",
           "listTableRowChanges",
           "restoreTable",
-          "eraseTableRows"
+          "eraseTableRows",
+          "listMyAnswers",
+          "eraseMyAnswers"
         ],
         "actions": [
           "mcp.connect",
@@ -65518,7 +66964,7 @@
           "history.read",
           "table.rows.write"
         ],
-        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp. DG-615 (slice S5, MCP 5.32.0): erase (eraseTableRows under table.rows.write, the same check as deleteTableRows: rows.own allows only one's own rows and one other row refuses the whole call) calls the same row services' erase as that route, as the key's person: rows for good with their changes, link entries and comments, a receipt without content per row and one audit event; dryRun answers the counts (rows, changes, links, threads, pictures) and writes nothing. Off unless the operator set ATLAS_TABLE_ERASURE=on: then it is erasure-off before the table is resolved, dryRun included."
+        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp. DG-615 (slice S5, MCP 5.32.0): erase (eraseTableRows under table.rows.write, the same check as deleteTableRows: rows.own allows only one's own rows and one other row refuses the whole call) calls the same row services' erase as that route, as the key's person: rows for good with their changes, link entries and comments, a receipt without content per row and one audit event; dryRun answers the counts (rows, changes, links, threads, pictures) and writes nothing. Off unless the operator set ATLAS_TABLE_ERASURE=on: then it is erasure-off before the table is resolved, dryRun included. DG-615 (milestone 3, MCP 5.39.0): my_answers (listMyAnswers) pages the key's person's own form answers in the tables they may open, decided as listTableRows; erase_my_answers (eraseMyAnswers) erases named answers or all of them (2000 a call, remaining) under its own check (own answer in a table they may open; one other row refuses the whole call with not-own-answer), dryRun answering the counts; off it is erasure-off before anything is read."
       },
       {
         "name": "asset_stats",
@@ -65718,7 +67164,11 @@
           "uploadThemeFont",
           "getDesignSystems",
           "getDesignSystem",
-          "getDesignSystemExport"
+          "getDesignSystemExport",
+          "publishFolderDesignSystem",
+          "getFolderDesignSystem",
+          "setFolderDesignSystem",
+          "clearFolderDesignSystem"
         ],
         "actions": [
           "mcp.connect",
@@ -65728,9 +67178,11 @@
           "document.read",
           "history.read",
           "publication.read",
-          "document.write"
+          "document.write",
+          "publication.approve",
+          "folder.manage"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-552 (4.68.0): preview reads what designs look like on real work, either the person's own draft (documentId, getDesignDraftPreview: whoever may change the draft, document.write on it; anyone else is not-found) or a submitted proposal to a design or theme package (proposalId, getDesignPreview: proposal.read; a decided proposal is conflict); exactly one of the two, else invalid-request; templateError. Its picture addresses (getDesignDraftPicture, getDesignDraftPdf, raw bytes over HTTP, never through MCP) are listed while the one switch in server/managed/design-picture-keys.mjs lets an API key open them (on: owner decision 2026-12-18, DG-552 V4, 4.69.0); never for a proposal. samples (setDesignSamples) sets a design's sample set as the route does: an administrator or a design owner of the section (else forbidden), a draft the person may not change not-found, a document the person may not read validation-failed; the same set again changes nothing (idempotent), a changed set is audited as design.samples.set. DG-549 (4.71.0): font-list reads the theme as artwork-list does (document.read; domainError) and asks the theme font service which named files the tenant holds and whether their header is sound (any signed-in person). font-add and font-retire change only a draft of a theme the person owns, at expectedRevision, as the artwork changes do; font-add stores data first through the theme font upload (uploadThemeFont: document.write on the theme, a WOFF2, TrueType or OpenType file of at most 512 KiB decoded, recognised by its bytes, a damaged or other file 422 validation-failed, a new font audited as theme-font.upload; uploadError) or names a font the tenant already holds (font: sha256:<hash>, sent over upload-links up to 8 MiB); each then saves one splice of typefaces.<family> with the ordinary save (saveRevision, revision kind mcp; writeError). Font bytes (getThemeFont) are not readable (raw-bytes). Retry: optional idempotencyKey on font-add and font-retire, as on the artwork changes. DG-607 (5.999.0): read with part usage answers the system's usage and health, and part design-md answers its DESIGN.md text (getDesignSystem, the same read and permissions as getDesignSystemExport: publication.read, base always, an unreadable package not-found)."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-552 (4.68.0): preview reads what designs look like on real work, either the person's own draft (documentId, getDesignDraftPreview: whoever may change the draft, document.write on it; anyone else is not-found) or a submitted proposal to a design or theme package (proposalId, getDesignPreview: proposal.read; a decided proposal is conflict); exactly one of the two, else invalid-request; templateError. Its picture addresses (getDesignDraftPicture, getDesignDraftPdf, raw bytes over HTTP, never through MCP) are listed while the one switch in server/managed/design-picture-keys.mjs lets an API key open them (on: owner decision 2026-12-18, DG-552 V4, 4.69.0); never for a proposal. samples (setDesignSamples) sets a design's sample set as the route does: an administrator or a design owner of the section (else forbidden), a draft the person may not change not-found, a document the person may not read validation-failed; the same set again changes nothing (idempotent), a changed set is audited as design.samples.set. DG-549 (4.71.0): font-list reads the theme as artwork-list does (document.read; domainError) and asks the theme font service which named files the tenant holds and whether their header is sound (any signed-in person). font-add and font-retire change only a draft of a theme the person owns, at expectedRevision, as the artwork changes do; font-add stores data first through the theme font upload (uploadThemeFont: document.write on the theme, a WOFF2, TrueType or OpenType file of at most 512 KiB decoded, recognised by its bytes, a damaged or other file 422 validation-failed, a new font audited as theme-font.upload; uploadError) or names a font the tenant already holds (font: sha256:<hash>, sent over upload-links up to 8 MiB); each then saves one splice of typefaces.<family> with the ordinary save (saveRevision, revision kind mcp; writeError). Font bytes (getThemeFont) are not readable (raw-bytes). Retry: optional idempotencyKey on font-add and font-retire, as on the artwork changes. DG-611 (owner decision 2026-12-19): a design system in a Personal or team folder. draft with newPackage and folderId starts one in that folder (createDesignDraft, folder branch: document.create in that folder, no Design section asked; copyError); a folder design system has no private draft (packageId: rule folder-design-system-in-place). publish (publishFolderDesignSystem: publication.approve) calls the publish route's review service (publishFolderSystem), which submits the package to itself and approves it in one transaction and decides who may (whoever may edit every changed member's folder, and its folder unless they are its owner; else not-found or forbidden; an official or Public package invalid-request); approvalError. Its retry key is the service's own, as the route's required Idempotency-Key. folder-get (getFolderDesignSystem: folder.read; domainError), folder-set and folder-clear (setFolderDesignSystem, clearFolderDesignSystem: folder.manage by a current owner, else not-found; a package the person may not read invalid-request; audited as folder.design-system.set and folder.design-system.clear; writeError) call the folder routes' services; a repeat leaves the same setting, so both are idempotent and take no key. DG-607 (5.41.0): read with part usage answers the system's usage and health, and part design-md answers its DESIGN.md text (getDesignSystem, the same read and permissions as getDesignSystemExport: publication.read, base always, an unreadable package not-found)."
       },
       {
         "name": "comment",
@@ -66309,7 +67761,7 @@
         },
         {
           "family": "admin",
-          "reason": "Administration beyond the existing admin tools (invitations, email invitations (DG-397 B3), directory search, bulk suspension and sign-out, starter content, design defaults, render service status, the single sign-on settings after setup (DG-399), provisioning tokens (DG-400)) stays in the browser; reopenable later.",
+          "reason": "Administration beyond the existing admin tools (invitations, email invitations (DG-397 B3), directory search, bulk suspension and sign-out, starter content, design defaults, render service status, the single sign-on settings after setup (DG-399), provisioning tokens (DG-400)) stays in the browser; reopenable later. DG-615: counting and erasing one person's form answers stays in the browser too.",
           "decided": "2026-11-08",
           "decision": "Owner decision 2026-11-08 (RS-29 decision 4)",
           "operations": [
@@ -66331,7 +67783,9 @@
             "putSignInSettings",
             "listProvisioningTokens",
             "createProvisioningToken",
-            "revokeProvisioningToken"
+            "revokeProvisioningToken",
+            "getAdminUserAnswers",
+            "eraseAdminUserAnswers"
           ]
         },
         {
@@ -66386,10 +67840,14 @@
         },
         {
           "family": "exports",
-          "reason": "Exported files (document PDF and Markdown, diagram PNG, SVG and interactive HTML, story PDF) are made and downloaded in the browser; an MCP client reads and renders the source instead. Catalog curation and the person's own profile and avatar, browser routes outside this contract, stay in the browser by the same decision. Whiteboard export is the single exception (owner decision 2026-12-05): whiteboard verbs render and export make a scoped PNG or an ordered PDF through createWhiteboardExport under the same permission checks and answer a short-lived link to it; every other export stays in the browser.",
+          "reason": "Exported files (document PDF and Markdown, diagram PNG, SVG and interactive HTML, story PDF) are made and downloaded in the browser; an MCP client reads and renders the source instead. Catalog curation and the person's own profile and avatar, browser routes outside this contract, stay in the browser by the same decision. Whiteboard export is the single exception (owner decision 2026-12-05): whiteboard verbs render and export make a scoped PNG or an ordered PDF through createWhiteboardExport under the same permission checks and answer a short-lived link to it; every other export stays in the browser. DG-615: the download of the person's own answers is a browser file too; table verb my_answers pages the same answers.",
           "decided": "2026-11-12",
           "decision": "Owner decision 2026-11-12 (hosted MCP end-to-end review, docs/findings/2026-11-12-mcp-end-to-end-review.md; DG-343); owner decision 2026-12-05 for the Whiteboard exception (DG-542)",
-          "operations": ["createExportRecord", "createStoryPdf"]
+          "operations": [
+            "createExportRecord",
+            "createStoryPdf",
+            "exportMyAnswers"
+          ]
         },
         {
           "family": "link-preview",

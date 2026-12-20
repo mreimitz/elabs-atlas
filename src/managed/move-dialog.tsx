@@ -15,6 +15,11 @@
  *   destination ETag in the body, so it applies only to the state the person saw. A stale or
  *   expired preview is refused (409/412); the dialog asks to check again.
  */
+import {
+  announceDesignChange,
+  MOVE_TOAST_ID,
+  moveDocumentBack,
+} from "./move-design-toast";
 import { useEffect, useId, useMemo, useState } from "react";
 import { Folder, FolderLock, ShieldAlert } from "lucide-react";
 import {
@@ -225,7 +230,23 @@ export function MoveDialog({
         },
         preview.sourceEtag,
       );
-      toast.success(MOVE_LABELS.moved);
+      toast.success(MOVE_LABELS.moved, { id: MOVE_TOAST_ID });
+      const from = target.currentFolderId;
+      if (target.kind === "document" && from)
+        void announceDesignChange({
+          client: managedClient,
+          documentId: target.id,
+          fromFolderId: from,
+          toFolderId: preview.destinationFolderId,
+          errorMessage: moveErrorMessage,
+          show: toast,
+          showError: toast.error,
+          undo: async () => {
+            const done = await moveDocumentBack(managedClient, target.id, from);
+            if (done) await managedNavActions.refreshAll();
+            return done;
+          },
+        });
       onMoved?.(value);
       onOpenChange(false);
     } catch (caught) {

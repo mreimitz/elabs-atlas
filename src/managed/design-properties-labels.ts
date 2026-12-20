@@ -14,6 +14,8 @@ const NOUN: Readonly<Record<DesignSection, string>> = {
 export const DESIGN_PROPERTIES_LABELS = {
   heading: "Design",
   design: "Design",
+  /** The status line when the design cards name the design: only its version. */
+  versionLine: (version: string) => `Version ${version}`,
   theme: "Theme",
   following: "following latest",
   pinnedTo: (version: string) => `pinned to ${version}`,

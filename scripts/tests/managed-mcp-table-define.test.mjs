@@ -701,3 +701,137 @@ test("the row services without hiddenColumns fail closed: no table tool, and the
   });
   assert.equal(typeof adapter.hiddenColumns, "function");
 });
+
+// DG-585: views and columns through define, and the person's own look on read.
+const VIEW_OPS = [
+  { op: "addView", view: { id: "late", name: "Late", kind: "grid" } },
+  { op: "setView", id: "all", set: { name: "Everything" } },
+  { op: "removeColumn", key: "due" },
+  { op: "hideColumn", key: "due", id: "all", forEveryone: true },
+  { op: "setColumn", key: "name", set: { internal: true } },
+];
+
+test("a read-only person is refused every view and column operation, dryRun too, and nothing is saved", async () => {
+  const w = world();
+  for (const change of VIEW_OPS)
+    for (const dryRun of [true, false]) {
+      const answer = await w.call(
+        { verb: "define", table: TABLE, changes: [change], dryRun },
+        w.reader,
+      );
+      assert.equal(answer.ok, false, `${change.op} dryRun ${dryRun}`);
+      assert.equal(answer.value.code, "not-found", change.op);
+    }
+  assert.equal(w.saved.length, 0);
+  assert.equal(w.head().id, ID(610));
+});
+
+test("a view or column operation on a Public table needs editLive", async () => {
+  const w = world({ inPublic: true });
+  for (const change of VIEW_OPS) {
+    const answer = await w.call({
+      verb: "define",
+      table: TABLE,
+      changes: [change],
+    });
+    assert.equal(answer.ok, false, change.op);
+    assert.equal(answer.value.reason, "public-live-edit-required", change.op);
+  }
+  assert.equal(w.of("saveRevision").length, 0, "refused before the save");
+  assert.equal(w.saved.length, 0);
+});
+
+test("define dryRun of removeColumn answers the new definition and what would stop, and saves nothing", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [{ op: "removeColumn", key: "amount" }],
+    dryRun: true,
+  });
+  // The formula column Rate reads Amount: the change is refused as it stands,
+  // and the answer says what stops.
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.dryRun, true);
+  assert.equal(answer.value.valid, false);
+  assert.equal(answer.value.diagnostics[0].code, "unknown-reference");
+  assert.equal(answer.value.diagnostics[0].column, "rate");
+  assert.deepEqual(answer.value.changed, ["amount"]);
+  assert.deepEqual(
+    answer.value.stops.map((stop) => `${stop.what}:${stop.id}:${stop.how}`),
+    ["column:rate:reads it"],
+  );
+  assert.deepEqual(
+    answer.value.definition.columns.map((column) => column.key),
+    ["name", "due", "rate"],
+  );
+  assert.deepEqual(
+    answer.value.definition.views.map((view) => view.id),
+    ["all"],
+  );
+  assert.equal(w.saved.length, 0);
+  assert.equal(w.of("saveRevision")[0].dryRun, true);
+});
+
+test("changing a saved view's look or hiding a column needs forEveryone: true; nothing reaches the save without it", async () => {
+  const w = world();
+  const cases = [
+    { op: "setView", id: "all", set: { sort: { key: "amount" } } },
+    { op: "hideColumn", key: "due", id: "all" },
+  ];
+  for (const change of cases) {
+    const answer = await w.call({
+      verb: "define",
+      table: TABLE,
+      changes: [change],
+    });
+    assert.equal(answer.ok, false, change.op);
+    assert.match(JSON.stringify(answer.value), /forEveryone: true/);
+  }
+  assert.equal(w.of("saveRevision").length, 0);
+  const saved = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [{ ...cases[1], forEveryone: true }],
+  });
+  assert.equal(saved.ok, true, JSON.stringify(saved.value));
+  assert.deepEqual(saved.value.changedViews, ["all"]);
+  assert.match(w.saved[0], /hidden: \[ due \]/);
+});
+
+test("read takes the person's own group and hidden columns for the call", async () => {
+  const w = world({
+    list: () => ({
+      rows: [
+        {
+          id: ROW1,
+          version: 1,
+          cells: { name: "Ada", amount: 200, due: "2026-01-02" },
+        },
+      ],
+      nextCursor: null,
+      changeSeq: 1,
+      marked: 0,
+      hiddenColumns: [],
+      unsortableColumns: [],
+    }),
+  });
+  const answer = await w.call({
+    verb: "read",
+    table: TABLE,
+    group: "due",
+    hidden: ["amount", "due"],
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(w.of("list")[0].sort, { key: "due", dir: "asc" });
+  assert.deepEqual(answer.value.rows[0].cells, { name: "Ada" });
+  const both = await w.call({
+    verb: "read",
+    table: TABLE,
+    group: "due",
+    sort: { key: "name" },
+  });
+  assert.equal(both.ok, false);
+  assert.match(JSON.stringify(both.value), /give group or sort, not both/);
+  assert.equal(w.of("list").length, 1);
+});

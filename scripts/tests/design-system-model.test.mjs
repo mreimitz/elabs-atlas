@@ -282,3 +282,52 @@ test("the client guards accept the contract's shapes and refuse the rest", () =>
     dark: "#2F3742",
   });
 });
+
+test("DG-611-d: the home health lists only what needs a look and maps the Trash action", () => {
+  const rows = model.homeHealth([
+    { id: "other", status: "ok", text: "Fine", action: null },
+    {
+      id: "trashed-choice",
+      status: "warning",
+      text: "2 folders still choose a design system in the Trash.",
+      action: { kind: "open", page: "trash" },
+    },
+    { id: "bare", status: "warning", text: "Look", action: null },
+  ]);
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ["trashed-choice", "bare"],
+  );
+  assert.deepEqual(rows[0].action, { label: "Open Trash", href: "#m/trash" });
+  assert.equal(rows[1].action, null);
+  assert.deepEqual(model.homeHealth(undefined), []);
+});
+
+test("DG-611-d: Start from sends basedOn only for an official system, copy names the folder", () => {
+  const design = { name: "acme", label: "Acme" };
+  const base = { design, folderId: "f1", basedOn: "o1", copyOf: "c1" };
+  assert.deepEqual(model.newSystemRequest({ ...base, from: "official" }), {
+    newPackage: design,
+    folderId: "f1",
+    basedOn: "o1",
+  });
+  assert.equal(
+    "basedOn" in model.newSystemRequest({ ...base, from: "empty" }),
+    false,
+  );
+  assert.deepEqual(model.newSystemRequest({ ...base, from: "copy" }), {
+    packageId: "c1",
+    asNew: design,
+    folderId: "f1",
+  });
+  assert.equal(
+    "basedOn" in
+      model.newSystemRequest({ ...base, from: "official", folderId: "" }),
+    false,
+  );
+  assert.equal(
+    model.followLine({ follow: 1 }),
+    "1 asset in this folder will follow it",
+  );
+  assert.equal(model.followLine(null), null);
+});

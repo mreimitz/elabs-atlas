@@ -2,9 +2,9 @@
 
 Atlas pins its brand-ui packages to one exact version. Keep `src/compat/` and `patches/` until a reviewed package release replaces the specific APIs and fixes they provide.
 
-The editor patch (`patches/@elabs-ai__components-editor@6.0.0.patch`, DG-157) keeps the Markdown editor's slash menu inside the window: without room below the caret line it opens above the line, and if it fits on neither side it takes the roomier side and scrolls. Remove it once a package release places the menu inside the window itself.
+The editor patch (`patches/@elabs-ai__components-editor@6.1.0.patch`, DG-157) keeps the Markdown editor's slash menu inside the window: without room below the caret line it opens above the line, and if it fits on neither side it takes the roomier side and scrolls. Remove it once a package release places the menu inside the window itself.
 
-The charts patch (`patches/@elabs-ai__components-charts@6.0.0.patch`, DG-555) draws a stacked area on the value axis beside it. The published package makes that axis for the single values and builds a second scale for the stack in `Area`, so a stack of 160 stood at the label 100. Atlas gives the axis the range of the sums (`stackDomain` in `src/chart/chart-value-scale.mjs`, for chart sheets and for chart blocks in documents), and with the patch a stack on the zero line uses the chart's axis when that axis spans it; every other case is as published. Remove it once a package release does this itself; `scripts/tests/chart-stacked-area.test.mjs` fails without it.
+The charts patch (`patches/@elabs-ai__components-charts@6.1.0.patch`, DG-555) draws a stacked area on the value axis beside it. The published package makes that axis for the single values and builds a second scale for the stack in `Area`, so a stack of 160 stood at the label 100. Atlas gives the axis the range of the sums (`stackDomain` in `src/chart/chart-value-scale.mjs`, for chart sheets and for chart blocks in documents), and with the patch a stack on the zero line uses the chart's axis when that axis spans it; every other case is as published. Remove it once a package release does this itself; `scripts/tests/chart-stacked-area.test.mjs` fails without it.
 
 The same patch corrects stacked bars (DG-557). The published package has two ways to place the parts of a plain stack (`stacked`). The quick one is right only for standing bars with amounts of zero or more: lying bars were drawn one behind the other instead of on each other, a negative amount pulled the next part over its neighbour, and a value stood at the end of the bar instead of in its part. With the patch such a stack takes the package's second way, the layout it already uses for percent and middle-line stacks, and keeps its rounded end there. A standing stack of positive amounts without values is drawn as published. This also corrects the older chart blocks in documents, which draw from the same package. Remove it once a package release does this itself; the three measuring tests in `scripts/tests/chart-stacked-bars.test.mjs` ("every part of a stack …", "a lying stack in a document's own chart block …", "a value stands in the middle of its own part") fail without it.
 
@@ -21,6 +21,19 @@ Atlas pins its five component packages and CLI to 6.0.0. The [flow release notes
 The [UI release notes](https://github.com/mreimitz/elabs-components/releases/tag/%40elabs-ai%2Fcomponents-ui%406.0.0) add `@elabs-ai/components-ui/definition`, improve theme transition handling, and expand chart locale and zoom behavior. The [tokens release notes](https://github.com/mreimitz/elabs-components/releases/tag/%40elabs-ai%2Fcomponents-tokens%406.0.0) make saved motion preferences effective on first render. Atlas does not use the chart package, and its diagram dialect still uses the local definition implementation.
 
 The full `pnpm check` passes. An example diagram was inspected in Bright and Dark, with Dark retained after reload.
+
+## 6.1.0 adoption (2026-12-20)
+
+Atlas pins all nine packages (`ai`, `charts`, `cli`, `data`, `editor`, `flow`, `icons`, `tokens`, `ui`) to 6.1.0. The release notes list one real change, a charts minor: `DensityScatterChart` takes `shapeBy.colors`, a fixed colour per value of the shape column. Atlas does not use that chart. The other packages list only dependency bumps or "No changes". A comparison of the published 6.0.0 and 6.1.0 files confirms this: `ai`, `data`, `editor`, `flow`, `icons`, `tokens` and `ui` differ only in `package.json`. The CLI differs in its manifest, its definitions and its MCP script, for the new chart exports. The charts package was rebuilt, so its bundle file names changed.
+
+Compatibility decisions:
+
+- **Editor patch: kept, unchanged.** The editor's files are byte-identical, so the slash menu still needs it. It is renamed to the new version.
+- **Charts patch: kept and ported.** Each of its twelve hunks finds its unchanged original text in exactly one 6.1.0 bundle file; five of the seven files have new names. The ported patch changes exactly the same lines. Because the original text is still there, 6.1.0 has not fixed any of the behaviours the patch corrects.
+- **`src/compat/`: kept.** The flow and UI packages are unchanged.
+- **Tokens:** the token list is unchanged. `pack/*/theme/tokens.generated.json` and the theme schema now name the 6.1.0 contract.
+
+U1–U3, the upstream asks recorded in DG-148, are still absent from the 6.1.0 editor.
 
 ## Refresh the agent tools
 

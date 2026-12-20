@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T10:03:21Z"
+timestamp: "2026-12-20T10:22:22Z"
 status: "active"
 ---
 
@@ -43,7 +43,7 @@ This concept is the live project-level index of roadmap items and research topic
 ## Roadmap Items
 
 * [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `active`
-* [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
+* [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `blocked`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `active`
 * [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
@@ -55,7 +55,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-529-pack-test-kit-edition-checks](DG-529-pack-test-kit-edition-checks/item.md) — Pack test kit covers the first edition's checks · `active`
-* [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
+* [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `active`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
@@ -80,9 +80,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
 * [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
-* [DG-623-design-system-layout-document-usage](DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `active`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
+* [DG-627-long-offline-editing-of](DG-627-long-offline-editing-of/item.md) — Long offline editing of shared drafts · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
 ## Completed Roadmap Items
@@ -617,6 +617,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-620-the-audience-window-draws](completed/DG-620-the-audience-window-draws/item.md) — The audience window draws a board scene without the board's zoom controls · `done`
 * [DG-621-scim-failed-authentication-limiter](completed/DG-621-scim-failed-authentication-limiter/item.md) — SCIM failed-authentication limiter · `done`
 * [DG-622-demo-scenes-open-in-new-tab](completed/DG-622-demo-scenes-open-in-new-tab/item.md) — Demo scenes can open in a new tab · `done`
+* [DG-623-design-system-layout-document-usage](completed/DG-623-design-system-layout-document-usage/item.md) — Measure layout and document usage on design system pages · `done`
 * [DG-626-insert-previews-name-a](completed/DG-626-insert-previews-name-a/item.md) — Insert previews name a linked scene or route of another story · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`

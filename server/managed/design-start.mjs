@@ -128,9 +128,10 @@ export const titleOf = (label, kind) => `${label} (${KIND_TITLES[kind]})`;
  * An empty theme package `name`: `{ text, members: [{ kind, name, title, text }] }`, the theme
  * first.
  */
-export function newPackageTexts({ name, label }) {
+export function newPackageTexts({ name, label, extendsTheme }) {
+  // DG-611-c: `extendsTheme` (optional) the official system's theme a new one starts from.
   const members = [
-    { kind: "theme", text: newThemeText({ name, label }) },
+    { kind: "theme", text: newThemeText({ name, label, extendsTheme }) },
     {
       kind: "story-template",
       text: newStoryDesignText({ name, label, theme: name }),

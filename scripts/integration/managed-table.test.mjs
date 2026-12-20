@@ -21,7 +21,9 @@ import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
  * 404 and writes nothing. A copy "with" rows of a publication that is not of the table's
  * current definition is refused (409 rows-not-at-publication) and "empty" still copies it; a
  * design or package draft never copies a table. A restore and an approval meet the key rule
- * as a save does, against the head they replace.
+ * as a save does, against the head they replace. DG-585: a removed column's key never comes
+ * back in a later save (its own table's, or a copy's of the source up to the copy); a restore
+ * brings the column back.
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-table
  */
@@ -796,6 +798,115 @@ views:
       assert.equal(after.publicationId, published.publicationId);
       assert.equal(after.headRevisionId, published.headRevisionId);
       assert.equal(await headText(table.id), first);
+    },
+  );
+
+  await t.test(
+    "DG-585: a removed column's key never comes back in a later save, its own table's or a copy's; a restore brings the column back",
+    async () => {
+      const keyRemoved = (response, key) =>
+        (response.json.problems ?? []).some(
+          (problem) =>
+            problem.code === "key-removed" &&
+            String(problem.message).startsWith(
+              `columns[1].key: the key ${key} `,
+            ),
+        );
+      const first = columnsText("Kept keys", [
+        ["no", "Order"],
+        ["days", "Days"],
+      ]);
+      const table = await made("Kept keys", first);
+      const firstRevision = (await w.record(table.id)).headRevisionId;
+      const dropped = await save(
+        author,
+        table.id,
+        columnsText("Kept keys", [["no", "Order"]]),
+      );
+      assert.equal(dropped.status, 201, dropped.body);
+      const head = await headText(table.id);
+      const back = await save(author, table.id, first);
+      assert.equal(back.status, 422, back.body);
+      assert.equal(back.json.code, "validation-failed", back.body);
+      assert.ok(keyRemoved(back, "days"), back.body);
+      assert.equal(await headText(table.id), head);
+      assert.equal(await revisionCount(table.id), 2);
+      // Another key is a new column.
+      const fresh = await save(
+        author,
+        table.id,
+        columnsText("Kept keys", [
+          ["no", "Order"],
+          ["lead", "Lead time"],
+        ]),
+      );
+      assert.equal(fresh.status, 201, fresh.body);
+      // A restore brings the removed column back under its own key.
+      const current = await open(author, table.id);
+      const restored = await send(
+        author,
+        "POST",
+        `/api/v1/documents/${table.id}/restore`,
+        {
+          revisionId: firstRevision,
+          expectedRevisionId: current.headRevisionId,
+          summary: "Days back",
+        },
+        { "If-Match": current.etag },
+      );
+      assert.equal(restored.status, 201, restored.body);
+      assert.equal(await headText(table.id), first);
+
+      // A copy: the source's removed keys up to the copy stay removed in it; a
+      // key the source gains after the copy is not the copy's.
+      const source = await made(
+        "Copied keys",
+        columnsText("Copied keys", [
+          ["no", "Order"],
+          ["gone", "Gone"],
+        ]),
+      );
+      const less = await save(
+        author,
+        source.id,
+        columnsText("Copied keys", [["no", "Order"]]),
+      );
+      assert.equal(less.status, 201, less.body);
+      assert.equal((await w.publish(source.id)).status, 201);
+      const copied = await send(author, "POST", "/api/v1/copies", {
+        sourcePublicationId: (await w.record(source.id)).publicationId,
+        rows: "empty",
+      });
+      assert.equal(copied.status, 201, copied.body);
+      const draft = copied.json.documentId;
+      const later = await save(
+        author,
+        source.id,
+        columnsText("Copied keys", [
+          ["no", "Order"],
+          ["after", "After"],
+        ]),
+      );
+      assert.equal(later.status, 201, later.body);
+      const inCopy = await save(
+        author,
+        draft,
+        columnsText("Copied keys", [
+          ["no", "Order"],
+          ["gone", "Gone"],
+        ]),
+      );
+      assert.equal(inCopy.status, 422, inCopy.body);
+      assert.ok(keyRemoved(inCopy, "gone"), inCopy.body);
+      const own = await save(
+        author,
+        draft,
+        columnsText("Copied keys", [
+          ["no", "Order"],
+          ["after", "After"],
+        ]),
+      );
+      assert.equal(own.status, 201, own.body);
     },
   );
 });

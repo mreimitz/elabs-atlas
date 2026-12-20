@@ -21,7 +21,11 @@ import {
   type StoryDesignSummary,
   type ThemeSummary,
 } from "./design-fixtures";
-import type { DesignSystem, DesignSystemSummary } from "../managed/guards";
+import type {
+  DesignHealthItem,
+  DesignSystem,
+  DesignSystemSummary,
+} from "../managed/guards";
 import type { DesignPackage, ThemeLayer } from "./design-model";
 import {
   FIXTURE_DESIGN_SYSTEMS,
@@ -60,6 +64,8 @@ export interface DesignData {
    */
   systems?: readonly DesignSystemSummary[];
   systemsState?: "loading" | "error" | "ready";
+  /** DG-611-d: the list's workspace health checks (`DesignSystemList.health`). */
+  systemsHealth?: readonly DesignHealthItem[];
   retrySystems?: () => void;
   /** DG-603: one design system's read (`GET /api/v1/design-systems/{system}`). */
   loadSystem?: (id: string, signal?: AbortSignal) => Promise<DesignSystem>;

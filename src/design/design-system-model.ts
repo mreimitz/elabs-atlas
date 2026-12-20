@@ -6,6 +6,7 @@
  */
 import type {
   DesignAreaPackage,
+  DesignHealthItem,
   DesignSystem,
   DesignSystemSummary,
 } from "../managed/guards";
@@ -396,6 +397,26 @@ export interface HealthRow {
   action: { label: string; href: string } | null;
 }
 
+/**
+ * The Design home's workspace health (`DesignSystemList.health`): only what needs a look. An
+ * `ok` check is quiet there; its page is the system page. A `trash` action opens the Trash.
+ */
+export function homeHealth(
+  items: readonly DesignHealthItem[] | undefined,
+): HealthRow[] {
+  return (items ?? [])
+    .filter((item) => item.status !== "ok")
+    .map((item) => ({
+      id: item.id,
+      status: item.status,
+      text: item.text,
+      action:
+        item.action?.kind === "open" && item.action.page === "trash"
+          ? { label: "Open Trash", href: "#m/trash" }
+          : null,
+    }));
+}
+
 const ACTION_LABELS = {
   "fix-in-draft": "Fix",
   upload: "Upload",
@@ -510,4 +531,111 @@ export function systemOverview(
     hasDocuments: system.counts.documentDesigns > 0,
     hasSlides: system.counts.slideLayouts > 0,
   };
+}
+
+// ── Design home, list view (DG-611) ────────────────────────────────────────────────────
+
+export interface SystemRow {
+  id: string;
+  label: string;
+  href: string;
+  official: boolean;
+  isDefault: boolean;
+  /** Where the system lives: its folder path ("Customers / Acme"), "Design", or "Built in". */
+  livesIn: string;
+  /** "Used by 12 assets". */
+  usage: string;
+  owners: { id: string; name: string }[];
+}
+
+export interface SystemSections {
+  official: SystemRow[];
+  inFolders: SystemRow[];
+}
+
+/** The sections of the list view: Official (Design area, built in) and In folders. */
+export function systemSections(
+  summaries: readonly DesignSystemSummary[],
+): SystemSections {
+  const sections: SystemSections = { official: [], inFolders: [] };
+  for (const summary of summaries) {
+    const card = systemCard(summary);
+    const folder = summary.lives.area === "folder";
+    const row: SystemRow = {
+      id: summary.id,
+      label: summary.label,
+      href: card.href,
+      official: summary.official,
+      isDefault: summary.isDefault,
+      livesIn: folder
+        ? summary.lives.path.join(" / ")
+        : summary.lives.area === "built-in"
+          ? "Built in"
+          : "Design",
+      usage: card.usage,
+      owners: card.owners,
+    };
+    (folder ? sections.inFolders : sections.official).push(row);
+  }
+  return sections;
+}
+
+// ── New design system: Start from ──────────────────────────────────────────────────────────
+
+export type StartFrom = "empty" | "official" | "copy";
+
+/** The official systems a new one may be based on: published, in the Design area, not Base. */
+export function basableSystems(
+  systems: readonly Pick<
+    DesignSystemSummary,
+    "id" | "label" | "official" | "publicationId"
+  >[],
+): { id: string; label: string }[] {
+  return systems
+    .filter((s) => s.official && s.id !== "base" && s.publicationId !== null)
+    .map((s) => ({ id: s.id, label: s.label }));
+}
+
+/** The systems a person may copy into a folder: any published one but Base. */
+export function copyableSystems(
+  systems: readonly Pick<
+    DesignSystemSummary,
+    "id" | "label" | "publicationId"
+  >[],
+): { id: string; label: string }[] {
+  return systems
+    .filter((s) => s.id !== "base" && s.publicationId !== null)
+    .map((s) => ({ id: s.id, label: s.label }));
+}
+
+/**
+ * The design draft request for a new system. Empty and "based on" start a package (the latter
+ * sends `basedOn` and so follows the official system's updates); Copy asks for a copy of a
+ * readable system under the new name, in the folder when one is chosen.
+ */
+export function newSystemRequest(input: {
+  from: StartFrom;
+  design: { name: string; label: string };
+  folderId: string;
+  basedOn: string | null;
+  copyOf: string | null;
+}) {
+  const folder = input.folderId ? { folderId: input.folderId } : {};
+  if (input.from === "copy" && input.copyOf)
+    return { packageId: input.copyOf, asNew: input.design, ...folder };
+  return {
+    newPackage: input.design,
+    ...folder,
+    ...(input.from === "official" && input.basedOn && input.folderId
+      ? { basedOn: input.basedOn }
+      : {}),
+  };
+}
+
+/** "N assets in this folder will follow it", from the folder read's counts; null when unknown. */
+export function followLine(
+  counts: { follow: number } | null | undefined,
+): string | null {
+  if (!counts) return null;
+  return `${counts.follow} ${counts.follow === 1 ? "asset" : "assets"} in this folder will follow it`;
 }

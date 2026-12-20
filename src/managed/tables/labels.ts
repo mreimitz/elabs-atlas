@@ -57,7 +57,24 @@ export const TABLE_LABELS = Object.freeze({
   cannotSort: "Too large to sort",
   yes: "Yes",
   no: "No",
+  /** The cell pickers (lead call 2026-12-20, the item's log). */
+  findChoice: "Find",
+  findPerson: "Find a person",
+  clear: "Clear",
+  searching: "Searching",
+  noOneFound: "No one found",
+  noMatch: "No match",
+  typeToSearch: "Type 2 letters to search",
+  tooManySearches: "Too many searches. Try again in a moment.",
+  searchUnavailable: "Search is not available right now",
+  unknownPerson: "Unknown person",
 });
+
+/** What the picker's status says about its list: "3 choices", "1 person". */
+export const choiceCountLabel = (count: number) =>
+  count === 1 ? "1 choice" : `${count} choices`;
+export const peopleCountLabel = (count: number) =>
+  count === 1 ? "1 person" : `${count} people`;
 
 /** What a condition says, per operation (the prototype's words). */
 export const CONDITION_WORDS = Object.freeze({

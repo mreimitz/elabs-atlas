@@ -225,6 +225,14 @@ const VALID_INPUT = Object.freeze({
   "PUT me-notification-settings-set": { body: { offEvents: [] } },
   "PUT me-pins-set": { body: { items: [] } },
   "POST image-assets-promote": { headers: ONE_TIME },
+  "POST design-systems-publish": {
+    headers: ONE_TIME,
+    body: {
+      submittedRevisionId: SOME_ID,
+      expectedPublicationId: null,
+      summary: "Next version",
+    },
+  },
   "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
   "PUT design-draft-samples": { body: { documentIds: [SOME_ID] } },
   "POST stories-pdf": { body: { acknowledgeUngoverned: true } },
@@ -273,6 +281,10 @@ const VALID_INPUT = Object.freeze({
   "POST table-rows-erase": {
     body: { rows: [{ rowId: SOME_ID }], dryRun: true },
   },
+  // DG-615: an answers erase names its answers or all; dryRun keeps the
+  // control safe. The administrator's erase takes dryRun only.
+  "POST me-answers-erase": { body: { all: true, dryRun: true } },
+  "POST admin-users-answers-erase": { body: { dryRun: true } },
   // DG-594: a restore names its scope and the change to go back to.
   "POST table-restore": { body: { scope: "table", seq: 1, dryRun: true } },
   "POST admin-announcements-send": { headers: ONE_TIME },

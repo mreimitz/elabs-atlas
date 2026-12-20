@@ -106,9 +106,13 @@ GROUP BY document_id`;
 /**
  * Reads every document and returns `{ documents, totals }`: per document its owner, folder and
  * state, and its inventory (chart-conversion.mjs `inventoryCharts`). Runs in one read
- * transaction of `store`, set read only in PostgreSQL before the first read.
+ * transaction of `store`, set read only in PostgreSQL before the first read. With `withDrawing`
+ * each readable chart also carries its old text (`inventoryCharts`), for the comparison.
  */
-export async function collectChartInventory(store, { pageSize = PAGE } = {}) {
+export async function collectChartInventory(
+  store,
+  { pageSize = PAGE, withDrawing = false } = {},
+) {
   const documents = await store.read(async (tx) => {
     await tx.query("SELECT set_config('transaction_read_only','on',true)");
     const found = [];
@@ -170,6 +174,7 @@ export async function collectChartInventory(store, { pageSize = PAGE } = {}) {
           text,
           documentTitle: row.title,
           blocks: row.kind === "doc" ? (blocks.get(row.id) ?? []) : [],
+          withDrawing,
         });
         found.push({ ...entry, inventory });
       }

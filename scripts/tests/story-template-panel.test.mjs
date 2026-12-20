@@ -62,6 +62,7 @@ const {
   readPrevious,
   packagedDesign,
   readPackageVersions,
+  PropertiesPanelLoading,
 } = panelModule;
 
 const STORY = uuid(7401);
@@ -737,4 +738,175 @@ test("DG-547: the package's versions are read newest first, with the designs eac
       .versions[0].designs,
     { report: "2.0.0" },
   );
+});
+
+// DG-611: with the design cards above, the block says only what the cards do not.
+const hiddenDesign = (named, readOnlyNote = "") => ({
+  named,
+  designs: {
+    status: "ready",
+    hosted: { data: designData, entries: new Map(), absent: false },
+  },
+  onRetry() {},
+  onSwitch() {},
+  readOnlyNote,
+  hideChoice: true,
+});
+
+test("with the cards above, the line holds only version, theme and pin mode", () => {
+  const state = {
+    status: "ready",
+    panel: {
+      ...ownPanel,
+      template: "corporate",
+      templateDocument: { documentId: TEMPLATE, title: "Corporate" },
+      latest: { ...ownPanel.latest, version: "1.4.0" },
+    },
+  };
+  const html = renderOwn("corporate", state, {
+    design: hiddenDesign("corporate"),
+  });
+  assert.equal(
+    line(html),
+    "Version 1.4 · Theme Corporate 1.2 · following latest",
+  );
+  assert.doesNotMatch(line(html), /Design/);
+  // The design's stored title above the line is not drawn either: its name is on the card.
+  assert.doesNotMatch(html, /House brand/);
+  const pinned = renderOwn("corporate", state, {
+    design: hiddenDesign("corporate"),
+    pinned: "1.0.0",
+  });
+  assert.equal(
+    line(pinned),
+    "Version 1.0 · Theme Corporate 1.2 · pinned to 1.0",
+  );
+});
+
+test("with the cards above, a read-only block does not repeat the reason the cards give", () => {
+  const html = renderOwn(
+    "corporate",
+    { status: "failed", message: "x" },
+    {
+      canWrite: false,
+      design: hiddenDesign(
+        "corporate",
+        "Only the story’s editors can change its design.",
+      ),
+    },
+  );
+  assert.match(html, /data-design-state="read-only"/);
+  assert.doesNotMatch(html, /design-read-only/);
+  assert.doesNotMatch(visible(html), /Only the story’s editors/);
+});
+
+test("with the cards above, a conflict keeps its notice and the line says the version is missing", () => {
+  const html = renderOwn(
+    "house",
+    { status: "ready", panel: ownPanel },
+    { pinned: "9.9.9", design: hiddenDesign("house") },
+  );
+  // No slot above the cards is mounted here, so the notice stays in its block.
+  assert.match(html, /data-slot="design-conflict"/);
+  assert.match(line(html), /version 9\.9\.9 not found$/);
+  assert.doesNotMatch(line(html), /Design|9\.9\.9 ·/);
+});
+
+test("with the cards above, a person who can read no design is still told who to ask", () => {
+  const html = renderOwn(
+    null,
+    { status: "unnamed" },
+    {
+      design: {
+        ...hiddenDesign(null),
+        designs: {
+          status: "ready",
+          hosted: {
+            data: { ...designData, storyDesigns: [], documentDesigns: [] },
+            entries: new Map(),
+            absent: false,
+          },
+        },
+      },
+    },
+  );
+  assert.match(html, /data-slot="design-none-ask"/);
+  assert.match(visible(html), /Ask someone who manages designs\./);
+  // The cards say none matches; no second "none" alert repeats it.
+  assert.doesNotMatch(html, /data-slot="design-none"/);
+});
+
+test("with the cards above, readable designs and none named send no one to ask, even with no readable default", () => {
+  // The cards offer the readable designs; they are the way forward. Neither story design is
+  // the default here, so nothing named resolves to nothing known.
+  const html = renderOwn(
+    null,
+    { status: "unnamed" },
+    {
+      design: {
+        ...hiddenDesign(null),
+        designs: {
+          status: "ready",
+          hosted: {
+            data: {
+              ...designData,
+              storyDesigns: designData.storyDesigns.map((design) => ({
+                ...design,
+                isDefault: false,
+              })),
+            },
+            entries: new Map(),
+            absent: false,
+          },
+        },
+      },
+    },
+  );
+  assert.ok(designData.storyDesigns.length > 0);
+  assert.doesNotMatch(html, /data-slot="design-none-ask"/);
+  assert.doesNotMatch(visible(html), /Ask someone/);
+  assert.doesNotMatch(html, /data-slot="design-none"/);
+});
+
+test("with the cards above, the loading block draws the reduced shape", () => {
+  const loadingDesign = (hideChoice) => ({
+    named: null,
+    designs: { status: "loading" },
+    onRetry() {},
+    onSwitch() {},
+    readOnlyNote: "Only the story’s editors can change its design.",
+    hideChoice,
+  });
+  const reduced = visible(
+    renderOwn(null, { status: "loading" }, { design: loadingDesign(true) }),
+  );
+  assert.doesNotMatch(reduced, /Choose a design|Switch design/);
+  assert.doesNotMatch(reduced, /Uses the default design/);
+  assert.doesNotMatch(reduced, /Only the story’s editors/);
+  // Without the cards the same block still offers the picker and the default note.
+  const full = visible(
+    renderOwn(null, { status: "loading" }, { design: loadingDesign(false) }),
+  );
+  assert.match(full, /Choose a design/);
+});
+
+test("the dialog's loading fallback for a diagram draws no theme picker when the cards choose", () => {
+  const loading = (hideChoice) =>
+    visible(
+      renderToStaticMarkup(
+        h(PropertiesPanelLoading, {
+          kind: "diagram",
+          text: "---\ntheme: corporate\n---\n",
+          readOnly: false,
+          editing: true,
+          hideChoice,
+        }),
+      ),
+    );
+  const reduced = loading(true);
+  assert.doesNotMatch(reduced, /Switch theme|Choose a theme/);
+  // The status rows stay: the theme's host line is still drawn.
+  assert.match(reduced, /Theme/);
+  // Without the cards above, the same fallback keeps the picker's place.
+  assert.match(loading(false), /Switch theme/);
 });

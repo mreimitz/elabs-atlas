@@ -456,6 +456,16 @@ test("put's argument combinations are refused before any service call", async ()
       { documentId: DOC, blockId: BLK, etag: ETAG("a") },
       /definition, title or both/,
     ],
+    // DG-557: a new chart is a chart asset, placed with ::chart-asset.
+    [
+      {
+        documentId: DOC,
+        kind: "chart",
+        title: "T",
+        definition: "type: bar\ndata: |\n  a,b\n  1,2\n",
+      },
+      /kind: "chart" makes no new block\. Make a chart asset .*::chart-asset\{ref=ws\/<chart id>\}/,
+    ],
   ];
   for (const [args, pattern] of cases) {
     assert.throws(
@@ -474,7 +484,7 @@ test("put's argument combinations are refused before any service call", async ()
   assert.equal(
     blockPutArguments({
       documentId: DOC,
-      kind: "chart",
+      kind: "datatable",
       title: "T",
       definition: "d",
     }),

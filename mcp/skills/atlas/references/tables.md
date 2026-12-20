@@ -29,14 +29,18 @@ views:
   `own: true` limits a person to the rows they added.
 - A `person` cell holds an Atlas person id. Find it with `people` verb `table` (`tableId`, `q`
   of 2 to 100 characters): at most 20 people, each `{id, displayName, email}`, for someone who
-  may change the table's rows.
+  may change the table's rows. Reading rows needs no search: `read` names the people its page's
+  person cells hold.
 
 ## Create, change, copy
 
 - Create with `diagram_create`, `kind: "table"`, `schemaVersion: "1"`, `yaml` the definition;
   `dryRun: true` checks it first. A new table has no rows.
-- Change columns or views with `diagram_read`, then `diagram_write` (its `etag` and
-  `expectedRevisionId`).
+- Change columns and views with the `table` verb `define` (below); colour rules, or the whole
+  text at once, with `diagram_read`, then `diagram_write` (its `etag` and `expectedRevisionId`).
+- A column's key never changes and never comes back: a column removed in one save keeps its
+  cells in the rows, so a later column needs another key (`key-removed`, whichever tool saves).
+  Restoring an earlier revision brings the removed column back.
 - Rename, move, Trash and restore with `diagram_rename`, `diagram_move`, `diagram_trash` and
   `deleted_restore`; tags and sharing (`asset_access_get`, `asset_access_set`) as for any document.
 - `document_copy` of a table needs `rows: "with"` (its rows too) or `rows: "empty"`; another kind
@@ -54,9 +58,12 @@ named.
    the table's weaknesses (values that do not fit their column, dates after today); `leftOut`
    names what the answer did not cover.
 2. `read` answers a page of rows (default 100, at most 200) in a view's filters and order
-   (`view`) or your own (`filter`, `sort`). Each row has its `id`, `version`, `cells` and who
-   changed it last. Follow `nextCursor` with the same arguments; `invalid-cursor` means the
-   definition or someone's access changed: read again from the start.
+   (`view`) or your own for this call (`filter`, `sort`, or `group` to order by a column's
+   values; `hidden` leaves columns out of the answer). Each row has its `id`, `version`, `cells` and who
+   changed it last. `people` gives the display name of each person id in the page's person
+   cells; an id it lacks is a person Atlas no longer knows. Follow `nextCursor` with the same
+   arguments; `invalid-cursor` means the definition or someone's access changed: read again
+   from the start.
 3. `write` adds, sets or deletes up to 500 rows in one all-or-nothing call, one op a call:
    `add {cells, position?}`, `set {rowId, expectedVersion, cells}`, `delete {rowId,
 expectedVersion?}`. `dryRun: true` checks and saves nothing. One call's request body is at
@@ -109,6 +116,24 @@ overwrite someone else's change without saying so.
 - The rights are the delete's: a Reader gets `forbidden`, and under `own: true` one row added by
   someone else refuses the whole call. A row id of another table counts 0 and is no error.
 
+## Your own answers
+
+- An answer is a row someone sent through a table's form; it is theirs (a row added in the
+  table itself never is). `my-answers` (`cursor?`, `limit?` 1 to 200, default 100) lists your
+  answers in the tables you may open now, never the Trash: `{erasure, tables: [{tableId, title,
+columns: [{key, label}], answers: [{rowId, answeredAt, private, cells}]}], nextCursor}`; follow
+  `nextCursor`. `erasure` says whether erasing is `on` or `off`. Reading works while it is off.
+- `erase-my-answers` erases your answers for good, as `erase` does a row: either named
+  (`answers: [{tableId, rowId}]`, 1 to 500, each once) or `all: true`, which erases at most 2000
+  a call and answers `remaining`: call again until it is 0. First `dryRun: true`, which answers
+  `counts` (`answers`, `tables`, `changes`, `links`, `threads`, `pictures`), then the erase, which
+  answers `erased` and `remaining`. No row's content is in either answer.
+- One named row that is not your own answer (someone else's, or a row added in the table)
+  refuses the whole call `not-own-answer` and nothing is erased. While the operator has erasure
+  off, it answers `erasure-off`, `dryRun` included.
+- The download of your answers (`GET /api/v1/me/answers/export`) and the administrator's
+  erase of one person's answers are browser only.
+
 ## Trash and links
 
 A table in the Trash keeps its rows. Link cells of other tables that point into it show the linked
@@ -153,7 +178,31 @@ options?, about?, formula?}}`) or changes one (`{op: "setColumn", key, set: {...
 - `define` saves a new revision exactly as `diagram_write` does: the same right, and
   `expectedRevisionId` and `etag` from `describe` (a table changed since is `conflict` or
   `precondition-failed`: read again). A table in Public needs `editLive: true`, only after the
-  person confirmed. Views, colours and removing a column stay with `diagram_write`.
+  person confirmed.
+- Columns: `{op: "removeColumn", key}` takes a column out (its cells stay kept; the key never
+  comes back); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`;
+  `set: {internal: true}` marks it "Only for us", left out of everything made for a customer
+  (`internal: false` clears it).
+- Removing a column, or changing its `type`, answers `stops`: each formula column that reads it,
+  each view that filters, sorts or groups by it, each colour rule on it. Show them to the person
+  before saving; to keep them working, hide the column instead. Removing drops it from views'
+  filters, sort and hidden lists, from a grid view's group, and drops the colour rules on it; a
+  formula or a board still using it is refused.
+- Views: `{op: "addView", view: {id, name, kind: "grid" | "board", filters?, sort?, group?,
+hidden?}}`, `{op: "setView", id, set: {...}}` (`null` clears filters, sort, group or hidden)
+  and `{op: "removeView", id}`. A board groups by a choice, person or link column; a table keeps
+  at least one view.
+- A new view is everyone's from the start: add one with filters, sort, group or hidden columns
+  only once the person agreed.
+- A saved view is everyone's: changing its filters, sort, group or hidden columns (and
+  `hideColumn`) needs `forEveryone: true`, sent only once the person agreed. For the person's
+  own look, give `filter`, `sort`, `group` or `hidden` to `read` (or `filter` and `groupBy` to
+  `query`) for the call. The person's own look stays kept in their browser; Atlas stores no
+  personal view for an assistant.
+- `dryRun` answers the new `definition` (columns and views), `changed`, `changedViews` and
+  `stops`; nothing is saved.
+- Not offered: colour rules (they come with conditional colours; use `diagram_write` meanwhile)
+  and the browser-only settings column width, row height (density) and scrolling.
 - `describe` shows each formula column's `formula` with labels and its `kind` (number, text,
   date, boolean or list). `read`'s first page (no `cursor`) names `unsortableColumns`; a later
   page leaves it out.

@@ -1,6 +1,7 @@
 // DG-246: the browser walk's step selection (`--only`, `--from`, declared needs) and the gate's
 // rerun command for the steps a walk's log names as failed.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import {
   rerunArgs,
@@ -284,4 +285,59 @@ test("DG-597 r2: a slice start records the load before it and a minute after", a
   assert.equal(await result.after, 9.88);
   assert.deepEqual(slept, [60_000]);
   assert.deepEqual(order, ["load", "start", "load"]);
+});
+
+// DG-597: two order facts of the walk's step list, read from its source (the night walk of
+// 2026-12-20 is the evidence; a browser proves them only in a whole walk).
+const walkSource = readFileSync(
+  new URL("./managed-e2e-browser.mjs", import.meta.url),
+  "utf8",
+);
+const stepList = walkSource.slice(walkSource.indexOf("function walkSteps("));
+// Where a step is registered: `step(name,`, `admin(name` or `name,` alone in a list, never a
+// mention in a comment.
+const registered = (name) => {
+  const at = stepList.search(
+    new RegExp(`^\\s*(?:step\\(|admin\\()?${name}\\b[,)]`, "m"),
+  );
+  assert.ok(at >= 0, `${name} is a walk step`);
+  return at;
+};
+
+test("DG-597: inviteWalk runs before the steps that sign Fay in for good", () => {
+  // inviteWalk needs Fay never signed in; once she has, no cancellation makes her uninvited.
+  for (const later of [
+    "homeNewUserStartHereWalk",
+    "homeNewUserKeyTicksSetupWalk",
+    "homeNewUserHideSetupWalk",
+    "homeNewUserFlipsToAuthorWalk",
+  ])
+    assert.ok(
+      registered("inviteWalk") < registered(later),
+      `inviteWalk is registered before ${later}`,
+    );
+});
+
+test("DG-597: every recorded step time names a walk step and is a whole number of seconds", () => {
+  const { seconds } = JSON.parse(
+    readFileSync(
+      new URL("../walk-step-durations.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  // A step is a function of the walk or of one of its helpers.
+  const helpers = new URL("./helpers/", import.meta.url);
+  const sources = [
+    walkSource,
+    ...readdirSync(helpers)
+      .filter((file) => file.endsWith(".mjs"))
+      .map((file) => readFileSync(new URL(file, helpers), "utf8")),
+  ].join("\n");
+  for (const [name, value] of Object.entries(seconds)) {
+    assert.ok(
+      new RegExp(`function ${name}\\(`).test(sources),
+      `${name} is a walk step`,
+    );
+    assert.ok(Number.isInteger(value) && value >= 0, `${name}: ${value}`);
+  }
 });

@@ -71,6 +71,7 @@ import { EmailInvitationsList, useEmailInvitations } from "./email-invitations";
 import { LoadFailure } from "../load-failure";
 import { UsersTable, type RowAction } from "./users-table";
 import { UserPanel } from "./users-panel";
+import { AdminAnswersSection } from "./answers-section";
 
 export { SUSPENSION_REASON_MAX, reasonError };
 
@@ -644,6 +645,13 @@ export function AdminUsersTab({
                       user={current}
                       self={current.id === selfId}
                       paused={paused}
+                      answers={
+                        <AdminAnswersSection
+                          subjectId={current.id}
+                          name={current.displayName}
+                          paused={paused}
+                        />
+                      }
                       onAction={onPanelAction}
                       onClose={() => {
                         const closed = current.id;

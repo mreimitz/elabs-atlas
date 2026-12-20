@@ -35,7 +35,12 @@
  * Environment: ATLAS_OVERVIEW_ROUNDS (default 20), ATLAS_OVERVIEW_COPIES
  * (default 0, at most 20), ATLAS_OVERVIEW_LOAD_LIMIT (default 4, as
  * scripts/search-timing.mjs: the 1-minute load average is sampled over the
- * timed rounds, and a peak above the limit prints NOT QUIET and exits 4).
+ * timed rounds, and a peak above the limit prints NOT QUIET and exits 4),
+ * ATLAS_OVERVIEW_CHAIN (default `old`: the chain above; `a`: DG-625 Option A,
+ * the area read with `include: "designs"` and, for a section it did not
+ * answer in full, that section's list and published reads as the page falls
+ * back to them; `both`: the two alternating round by round under the same
+ * load watch, each reported on its own, ROUNDS rounds each).
  *
  * Exit: 0 a quiet run, 4 not quiet.
  */
@@ -66,6 +71,7 @@ import { loadLine, loadWatch } from "./load-watch.mjs";
 const ROUNDS = Number(process.env.ATLAS_OVERVIEW_ROUNDS ?? 20);
 const COPIES = Number(process.env.ATLAS_OVERVIEW_COPIES ?? 0);
 const LOAD_LIMIT = Number(process.env.ATLAS_OVERVIEW_LOAD_LIMIT ?? 4);
+const CHAIN = process.env.ATLAS_OVERVIEW_CHAIN ?? "old";
 const WARMUP = 3;
 // As the page asks (`loadHostedDesign`, `sectionDocuments`).
 const AREA_LIMIT = 100;
@@ -100,6 +106,15 @@ if (!Number.isInteger(COPIES) || COPIES < 0 || COPIES > 20)
   throw Error("ATLAS_OVERVIEW_COPIES must be 0 to 20");
 if (!Number.isFinite(LOAD_LIMIT) || LOAD_LIMIT <= 0)
   throw Error("ATLAS_OVERVIEW_LOAD_LIMIT must be a positive number");
+if (!["old", "a", "both"].includes(CHAIN))
+  throw Error("ATLAS_OVERVIEW_CHAIN must be old, a or both");
+// The chains timed, in the order each round runs them.
+const CHAINS = Object.freeze(
+  [
+    ["old", "the overview's chain", chain],
+    ["a", "Option A (the area read with its designs)", chainA],
+  ].filter(([key]) => CHAIN === "both" || CHAIN === key),
+);
 const timedLoad = loadWatch({ limit: LOAD_LIMIT });
 
 const name = `atlas_overview_timing_${process.pid}`;
@@ -116,20 +131,25 @@ try {
   store = createPostgresStore({ connectionString: url.href, ssl: false });
   const { reads, administrator, reader } = await fixture(store, starter);
 
-  // Warm-up rounds first, then the timed ones under the load watch.
-  for (let i = 0; i < WARMUP; i += 1) await chain(reads, reader);
-  const rounds = [];
+  // Warm-up rounds first, then the timed ones under the load watch; with
+  // both chains, each round runs them in turn, so both meet the same load.
+  for (let i = 0; i < WARMUP; i += 1)
+    for (const [, , run] of CHAINS) await run(reads, reader);
+  const rounds = new Map(CHAINS.map(([key]) => [key, []]));
   timedLoad.start();
-  for (let i = 0; i < ROUNDS; i += 1) {
-    const empty = await cost(() => store.read(async () => undefined));
-    rounds.push({ ...(await chain(reads, reader)), empty });
-  }
+  for (let i = 0; i < ROUNDS; i += 1)
+    for (const [key, , run] of CHAINS) {
+      const empty = await cost(() => store.read(async () => undefined));
+      rounds.get(key).push({ ...(await run(reads, reader)), empty });
+    }
   const measured = timedLoad.stop();
-  report(rounds);
-  const asAdministrator = await chain(reads, administrator);
-  console.log(
-    `the administrator's chain (one round, not timed): ${asAdministrator.statements} statements over ${asAdministrator.requests.length} requests`,
-  );
+  for (const [key, title, run] of CHAINS) {
+    report(rounds.get(key), title);
+    const asAdministrator = await run(reads, administrator);
+    console.log(
+      `  the administrator's round (one, not timed): ${asAdministrator.statements} statements over ${asAdministrator.requests.length} requests`,
+    );
+  }
   console.log(loadLine(measured));
   quiet = measured?.quiet ?? true;
 } finally {
@@ -331,6 +351,86 @@ async function chain(reads, actor) {
   };
 }
 
+/**
+ * DG-625 Option A, as `loadHostedDesign` runs it: the area read with its
+ * sections' designs; a section it did not answer in full (`complete:
+ * false`, or absent) falls back to its list and published reads.
+ */
+async function chainA(reads, actor) {
+  const requests = [];
+  const stages = [];
+  const started = performance.now();
+  const stage = async (label, calls) => {
+    const from = performance.now();
+    const answers = await Promise.all(
+      calls.map(async ([request, fn]) => {
+        const answer = await cost(fn);
+        requests.push({ stage: label, request, ...answer });
+        return answer.value;
+      }),
+    );
+    stages.push({ label, ms: performance.now() - from, count: calls.length });
+    return answers;
+  };
+
+  const [area] = await stage("area", [
+    [
+      "design-area-get include=designs",
+      () =>
+        reads.designArea({
+          actor,
+          position: null,
+          limit: AREA_LIMIT,
+          include: "designs",
+        }),
+    ],
+  ]);
+  const left = SECTIONS.map(([section, slot, kind]) => ({
+    section,
+    kind,
+    folder: area.items.find((item) => item.slot === slot) ?? null,
+  })).filter(
+    (entry) =>
+      entry.folder &&
+      !area.designs?.find((d) => d.folderId === entry.folder.id)?.complete,
+  );
+  if (left.length) {
+    const pages = await stage(
+      "lists",
+      left.map(({ section, folder }) => [
+        `library-list ${section}`,
+        () =>
+          reads.scan({
+            actor,
+            collection: "library",
+            filters: { folderId: folder.id },
+            position: null,
+            limit: DOCUMENT_LIMIT,
+          }),
+      ]),
+    );
+    const designs = left.flatMap(({ section, kind }, i) =>
+      pages[i].items
+        .filter((document) => document.kind === kind)
+        .map((document) => ({ section, id: document.id })),
+    );
+    await stage(
+      "published",
+      designs.map(({ section, id }) => [
+        `documents-published ${section}`,
+        () => reads.publishedDocument({ actor, documentId: id }),
+      ]),
+    );
+  }
+  return {
+    ms: performance.now() - started,
+    stages,
+    requests,
+    statements: requests.reduce((sum, r) => sum + r.statements, 0),
+    fellBack: left.length,
+  };
+}
+
 /** The `q` quantile of ascending `sorted` (the nearest rank). */
 function quantile(sorted, q) {
   return sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)];
@@ -347,15 +447,20 @@ const range = (values) => {
 };
 
 /** The timed rounds as medians: per stage, per kind of request, whole. */
-function report(rounds) {
+function report(rounds, title) {
   const whole = rounds.map((r) => r.ms).toSorted((a, b) => a - b);
   console.log(
-    `the overview's chain, ${rounds.length} rounds: median ${median(whole).toFixed(1)} ms, p95 ${quantile(whole, 0.95).toFixed(1)} ms; ${range(rounds.map((r) => r.statements))} statements over ${range(rounds.map((r) => r.requests.length))} requests in ${range(rounds.map((r) => r.stages.length))} stages`,
+    `${title}, ${rounds.length} rounds: median ${median(whole).toFixed(1)} ms, p95 ${quantile(whole, 0.95).toFixed(1)} ms; ${range(rounds.map((r) => r.statements))} statements over ${range(rounds.map((r) => r.requests.length))} requests in ${range(rounds.map((r) => r.stages.length))} stages`,
   );
+  const fellBack = rounds.filter((r) => r.fellBack);
+  if (fellBack.length)
+    console.log(
+      `  ${fellBack.length} of ${rounds.length} rounds fell back to lists for ${range(fellBack.map((r) => r.fellBack))} sections; the stages below are the first round's`,
+    );
   for (const [i, { label, count }] of rounds[0].stages.entries()) {
     const ofStage = (r) => r.requests.filter((q) => q.stage === label);
     console.log(
-      `  stage ${i + 1} ${label.padEnd(9)} ${String(count).padStart(3)} requests, wall median ${median(rounds.map((r) => r.stages[i].ms)).toFixed(1)} ms, ${range(rounds.map((r) => ofStage(r).reduce((sum, q) => sum + q.statements, 0)))} statements`,
+      `  stage ${i + 1} ${label.padEnd(9)} ${String(count).padStart(3)} requests, wall median ${median(rounds.flatMap((r) => (r.stages[i] ? [r.stages[i].ms] : []))).toFixed(1)} ms, ${range(rounds.map((r) => ofStage(r).reduce((sum, q) => sum + q.statements, 0)))} statements`,
     );
   }
   const kinds = [...new Set(rounds[0].requests.map((r) => r.request))];

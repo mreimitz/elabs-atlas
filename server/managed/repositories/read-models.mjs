@@ -25,6 +25,11 @@ import {
   PERSONAL_ROOT_MARK,
 } from "../asset-kinds.mjs";
 import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
+import {
+  CATALOG_ROOT_SLOT,
+  DESIGN_ROOT_SLOT,
+  PUBLIC_ROOT_SLOT,
+} from "../area-slots.mjs";
 import { OPEN_PROPOSAL_SQL, notArchivedDraftSql } from "../archived-drafts.mjs";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 // The additive counters of a read budget and of its consumption (`depth`,
@@ -174,6 +179,24 @@ const DOCUMENT_ROW_BYTES = 2000000;
 // read it stands for: the readers and `prefetchDocuments` build both from the
 // same `perRow` builders, so they cannot name a read differently.
 const keyOf = (sql, values) => `${sql}\u0000${JSON.stringify(values)}`;
+/**
+ * DG-625: a prefetched revision's answer to a render read's first check of
+ * it (`perRow.renderPreflight` with nothing known yet), from its measures:
+ * the source size of the one revision measured (`raw_bytes`) and its
+ * catalog entries and image links (`catalog_nodes`, `asset_links`), counted
+ * as that check counts them. A design overview reads each design's root
+ * this way, so it reads no statement per design for it.
+ */
+function answerRenderPreflight(answer, doc, rev, measures, children) {
+  if (String(measures.revision_nodes) !== "1") return;
+  answer(perRow.renderPreflight(doc, rev, [], []), [
+    {
+      source_bytes: measures.raw_bytes,
+      new_catalog_entries: children.catalog_nodes,
+      new_assets: children.asset_links,
+    },
+  ]);
+}
 // Every column of `documents` and `revisions` (the integration test
 // managed-listing-cost compares them with the live schema). One-by-one and
 // batched reads select these, never `*`. The exceptions are
@@ -487,6 +510,13 @@ const perRow = {
     [documentId, revisionId],
   ],
   revisionActor: (id) => ["SELECT actor_id FROM revisions WHERE id=$1", [id]],
+  // DG-625: a render read's check of one revision (`preflightRenderRecord`):
+  // its source size and the catalog entries and image links it adds to what
+  // the render already holds.
+  renderPreflight: (documentId, revisionId, catalog, assets) => [
+    "SELECT octet_length(source_bytes)::bigint AS source_bytes,(SELECT count(*) FROM revision_catalog_snapshots c WHERE c.revision_id=r.id AND c.reference<>ALL($3::text[]))::bigint AS new_catalog_entries,(SELECT count(*) FROM revision_assets a WHERE a.revision_id=r.id AND a.asset_id<>ALL($4::uuid[]))::bigint AS new_assets FROM revisions r WHERE document_id=$1 AND id=$2",
+    [documentId, revisionId, catalog, assets],
+  ],
   revision: (documentId, id) => [
     laterRevisions(
       `SELECT ${REVISION_COLUMNS} FROM revisions WHERE document_id=$1 AND id=$2`,
@@ -1959,11 +1989,18 @@ export function readModelRepositories(
     // snapshot), which decide who reviews it (policy.mjs `reviewer`). No other kind has any.
     // DG-548: a design it publishes for the first time counts as in the Design section it will be
     // published into; without that section it stays in its author's folder, which no one reviews.
+    // DG-611: except a design system in a folder, proposed to itself (`in_place`: the package's
+    // root is no curated root, as review-services.mjs `folderSystemPlace` decides): its new
+    // designs are published where they lie, so they count in their own folders.
     if (m.submittedKind === "design-package") {
       const rows = (
         await tx.query(
-          "SELECT DISTINCT COALESCE(s.id,d.folder_id) AS folder_id FROM design_package_proposal_members m JOIN documents d ON d.id=m.member_document_id LEFT JOIN folders s ON m.expected_publication_id IS NULL AND s.deleted_at IS NULL AND s.slot=CASE d.kind WHEN 'theme' THEN 'design-themes' WHEN 'story-template' THEN 'design-stories' WHEN 'document-design' THEN 'design-documents' END WHERE m.proposal_id=$1 ORDER BY 1 LIMIT $2",
-          [id, MAX_PACKAGE_FOLDERS + 1],
+          "WITH RECURSIVE up AS (SELECT f.id,f.parent_id,f.slot,0 AS depth FROM proposals p JOIN documents t ON t.id=p.target_document_id AND t.id=p.submitted_document_id JOIN folders f ON f.id=t.folder_id WHERE p.id=$1 UNION ALL SELECT f.id,f.parent_id,f.slot,up.depth+1 FROM folders f JOIN up ON f.id=up.parent_id WHERE up.depth<256), in_place AS (SELECT EXISTS(SELECT 1 FROM up WHERE up.parent_id IS NULL AND (up.slot IS NULL OR up.slot<>ALL($3::text[]))) AS yes) SELECT DISTINCT COALESCE(s.id,d.folder_id) AS folder_id FROM design_package_proposal_members m JOIN documents d ON d.id=m.member_document_id CROSS JOIN in_place LEFT JOIN folders s ON m.expected_publication_id IS NULL AND NOT in_place.yes AND s.deleted_at IS NULL AND s.slot=CASE d.kind WHEN 'theme' THEN 'design-themes' WHEN 'story-template' THEN 'design-stories' WHEN 'document-design' THEN 'design-documents' END WHERE m.proposal_id=$1 ORDER BY 1 LIMIT $2",
+          [
+            id,
+            MAX_PACKAGE_FOLDERS + 1,
+            [PUBLIC_ROOT_SLOT, CATALOG_ROOT_SLOT, DESIGN_ROOT_SLOT],
+          ],
         )
       ).rows;
       if (rows.length > MAX_PACKAGE_FOLDERS)
@@ -2368,8 +2405,10 @@ export function readModelRepositories(
       answer(perRow.revisionIds(doc, rev), [{ id: rev }]);
       answer(perRow.revisionActor(rev), [{ actor_id: r.batch_actor }]);
       answer(perRow.measure(doc, [rev]), [measures]);
-      if (children.has(rev))
+      if (children.has(rev)) {
         answer(perRow.measureChildren([rev], overrideBases), [child]);
+        answerRenderPreflight(answer, doc, rev, r, child);
+      }
     }
     if (!found.size) return publications;
     // Each load charges at least its head revision's measures (as
@@ -2908,11 +2947,12 @@ export function readModelRepositories(
       // Each revision's child measures came with it (`setSql`), measured
       // as the schema's own probe (`override_bases`) says they are read.
       const children = new Map();
-      for (const { rev, r } of found) {
+      for (const { doc, rev, r } of found) {
         if (children.has(rev) || r.override_bases !== overrideBases) continue;
         const c = Object.fromEntries(SET_CHILD_KEYS.map((k) => [k, r[k]]));
         children.set(rev, { ...c, batch_content: r.batch_content });
         answer(perRow.measureChildren([rev], overrideBases), [c]);
+        answerRenderPreflight(answer, doc, rev, r, c);
       }
       if (page) {
         // A scan page (`page`): as `prefetchDocuments`, every row of the
@@ -4395,15 +4435,16 @@ export function readModelRepositories(
           maxNewAssets: 500,
         }))
           if (!Number.isSafeInteger(v[k]) || v[k] < 0 || v[k] > max) bad();
+        // DG-625: a revision a scan page prefetched answers its first check
+        // (nothing known yet) from the page's measures, without a statement.
         const r = (
-          await tx.query(
-            "SELECT octet_length(source_bytes)::bigint AS source_bytes,(SELECT count(*) FROM revision_catalog_snapshots c WHERE c.revision_id=r.id AND c.reference<>ALL($3::text[]))::bigint AS new_catalog_entries,(SELECT count(*) FROM revision_assets a WHERE a.revision_id=r.id AND a.asset_id<>ALL($4::uuid[]))::bigint AS new_assets FROM revisions r WHERE document_id=$1 AND id=$2",
-            [
+          await ask(
+            perRow.renderPreflight(
               v.documentId,
               v.revisionId,
               v.knownCatalogReferences,
               v.knownAssetIds,
-            ],
+            ),
           )
         ).rows[0];
         if (!r) throw new StoreError("not-found");

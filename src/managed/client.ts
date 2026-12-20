@@ -71,6 +71,7 @@ import {
   parseDesignArea,
   parseDesignSystem,
   parseDesignSystemList,
+  parseFolderDesignSystem,
   parseDesignDefaults,
   parsePublicArea,
   parseProposal,
@@ -109,6 +110,7 @@ import {
   type DesignAreaBody,
   type DesignSystem,
   type DesignSystemList,
+  type FolderDesignSystem,
   type DesignDefaults,
   type PublicAreaBody,
   type PrincipalDisplay,
@@ -625,6 +627,11 @@ export interface ListOptions {
   cursor?: string | null;
   limit?: number;
   signal?: AbortSignal;
+}
+
+/** DG-625: `getDesignArea`'s options; `include: "designs"` asks for the sections' designs. */
+export interface DesignAreaOptions extends ListOptions {
+  include?: "designs";
 }
 
 /**
@@ -1489,14 +1496,29 @@ export interface ManagedClient {
   createDesignDraft(
     input:
       | { sourcePublicationId: string; title?: string }
-      | { sourcePublicationId: string; asNew: { name: string; label: string } }
-      | { packageId: string; asNew?: { name: string; label: string } }
+      | {
+          packageId: string;
+          asNew?: { name: string; label: string };
+          /** DG-611-d: with `asNew`, the copy of a design system lands in this folder. */
+          folderId?: string;
+        }
       | { newTheme: { name: string; label: string } }
       | {
           newStoryDesign: { name: string; label: string };
           packageDraftId?: string;
         }
-      | { newPackage: { name: string; label: string } }
+      | {
+          newPackage: { name: string; label: string };
+          folderId?: string;
+          /** DG-611-d: an official design system the new one starts from and follows. */
+          basedOn?: string;
+        }
+      | {
+          sourcePublicationId: string;
+          asNew: { name: string; label: string };
+          /** DG-611-d: copy a design system into this folder. */
+          folderId?: string;
+        }
       | {
           newDocumentDesign: {
             name: string;
@@ -1574,12 +1596,29 @@ export interface ManagedClient {
   getPublicArea(options?: ListOptions): Promise<Tagged<PublicAreaBody>>;
   /** DG-299: the Catalog area (`GET /api/v1/catalog-area`), like the Public root route. */
   getCatalogArea(options?: ListOptions): Promise<Tagged<CatalogAreaBody>>;
-  /** DG-320/DG-325: `GET /api/v1/design-area`, the Design root, its sections and the viewer. */
-  getDesignArea(options?: ListOptions): Promise<Tagged<DesignAreaBody>>;
+  /**
+   * DG-320/DG-325: `GET /api/v1/design-area`, the Design root, its sections and the viewer.
+   * DG-625: `include: "designs"` also answers each section's designs with their text.
+   */
+  getDesignArea(options?: DesignAreaOptions): Promise<Tagged<DesignAreaBody>>;
   /** DG-603: `GET /api/v1/design-systems`, every design system the caller may read. */
   getDesignSystems(signal?: AbortSignal): Promise<DesignSystemList>;
   /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
   getDesignSystem(system: string, signal?: AbortSignal): Promise<DesignSystem>;
+  /** DG-611: `GET /api/v1/folders/{folderId}/design-system`, the folder's own and nearest setting. */
+  getFolderDesignSystem(
+    folderId: string,
+    signal?: AbortSignal,
+    /** DG-611-d: also ask for the counts of assets that follow or keep their own choice. */
+    withCounts?: boolean,
+  ): Promise<FolderDesignSystem>;
+  /** DG-611: `PUT` the design system (a design-package document ID) a folder names; owners only. */
+  setFolderDesignSystem(
+    folderId: string,
+    packageId: string,
+  ): Promise<FolderDesignSystem>;
+  /** DG-611: `DELETE` the folder's own setting; the folder then follows the one above it. */
+  clearFolderDesignSystem(folderId: string): Promise<FolderDesignSystem>;
   /**
    * DG-607: `GET /api/v1/design-systems/{system}/export?format=design-md`, the system's DESIGN.md
    * as text (the same file for Download and Copy).
@@ -2366,7 +2405,12 @@ function designDraftBody(
   if ("newTheme" in input) return { newTheme: named(input.newTheme) };
   if ("newStoryDesign" in input)
     return { newStoryDesign: named(input.newStoryDesign), ...inPackage };
-  if ("newPackage" in input) return { newPackage: named(input.newPackage) };
+  if ("newPackage" in input)
+    return {
+      newPackage: named(input.newPackage),
+      ...(input.folderId ? { folderId: id(input.folderId) } : {}),
+      ...(input.basedOn ? { basedOn: id(input.basedOn) } : {}),
+    };
   if ("newDocumentDesign" in input) {
     const { family } = input.newDocumentDesign;
     return {
@@ -2378,7 +2422,14 @@ function designDraftBody(
     };
   }
   const asNew =
-    "asNew" in input && input.asNew ? { asNew: named(input.asNew) } : {};
+    "asNew" in input && input.asNew
+      ? {
+          asNew: named(input.asNew),
+          ...("folderId" in input && input.folderId
+            ? { folderId: id(input.folderId) }
+            : {}),
+        }
+      : {};
   if ("packageId" in input) return { packageId: id(input.packageId), ...asNew };
   return {
     sourcePublicationId: id(input.sourcePublicationId),
@@ -3574,9 +3625,9 @@ export function createManagedClient(
         parseCatalogArea,
         signal,
       ),
-    getDesignArea: async ({ cursor, limit, signal } = {}) =>
+    getDesignArea: async ({ cursor, limit, include, signal } = {}) =>
       getTagged(
-        `${V1}/design-area${query({ cursor, limit })}`,
+        `${V1}/design-area${query({ cursor, limit, include })}`,
         parseDesignArea,
         signal,
       ),
@@ -3595,6 +3646,26 @@ export function createManagedClient(
           { signal, headers: { Accept: "text/markdown" } },
         )
       ).text(),
+    getFolderDesignSystem: async (folderId, signal, withCounts) =>
+      get(
+        withCounts
+          ? `${V1}/folders/${id(folderId)}/design-system?include=counts`
+          : `${V1}/folders/${id(folderId)}/design-system`,
+        parseFolderDesignSystem,
+        signal,
+      ),
+    setFolderDesignSystem: async (folderId, packageId) =>
+      json(
+        await command("PUT", `${V1}/folders/${id(folderId)}/design-system`, {
+          body: { packageId: id(packageId) },
+        }),
+        parseFolderDesignSystem,
+      ),
+    clearFolderDesignSystem: async (folderId) =>
+      json(
+        await command("DELETE", `${V1}/folders/${id(folderId)}/design-system`),
+        parseFolderDesignSystem,
+      ),
     setDesignDefault: async ({ kind, name }) =>
       json(
         await command("PUT", `${V1}/admin/design-defaults`, {

@@ -1,13 +1,13 @@
 /**
  * DG-611: "New design system" with a place to live (RS-50 prototype "scope-new"). It asks for the
  * name, Where the system lives (a folder, or the workspace: the person's own area) and what to
- * start from. Only "Empty, from Base" is built: the draft body has no field that bases a system
- * on an official one (following its updates) or copies another into a folder, and Import
- * belongs to DG-609. "Use it for this folder" names the new system for the folder it lives in;
+ * start from: Empty (from Base), an official system "with your changes" (sends `basedOn`, so it
+ * follows that system's updates; needs a folder) or a copy of another readable system (the
+ * draft's copy request, into the chosen folder). Import belongs to DG-609. "Use it for this folder" names the new system for the folder it lives in;
  * the server refuses a system that is not yet published, and its message is shown. Its one lime
  * button is "Create and edit".
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Checkbox,
   Label,
@@ -23,6 +23,14 @@ import { ManagedApiError } from "../managed/client";
 import { useKnownFolders, managedClient } from "../managed/store";
 import { useExplorer } from "../explorer/explorer-store";
 import { folderPath } from "../managed/folder-design-model";
+import type { DesignSystemSummary, FolderDesignSystem } from "../managed/guards";
+import {
+  basableSystems,
+  copyableSystems,
+  followLine,
+  newSystemRequest,
+  type StartFrom,
+} from "./design-system-model";
 import { StartChoice } from "./design-start-fields";
 import {
   NewDesignBody,
@@ -52,10 +60,15 @@ export const NEW_SYSTEM_LABELS = {
   startFrom: "Start from",
   empty: "Empty, from Base",
   emptyHint: "Changes only what you set.",
+  officialWith: (name: string) => `${name}, with your changes`,
+  officialHint: "Follows the official system's updates. Needs a folder.",
+  copy: "Copy of another design system",
+  copyHint: "A separate system you can change freely.",
+  copyOf: "Copy of",
+  basedOn: "Based on",
   useForFolder: "Use it for this folder",
 } as const;
 
-type From = "empty";
 
 export function NewSystemDialog({
   open,
@@ -84,6 +97,45 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
     choices.some((choice) => choice.id === current) ? (current ?? "") : "",
   );
   const [use, setUse] = useState(false);
+  const [from, setFrom] = useState<StartFrom>("empty");
+  const [systems, setSystems] = useState<readonly DesignSystemSummary[]>([]);
+  const [basedOn, setBasedOn] = useState<string | null>(null);
+  const [copyOf, setCopyOf] = useState<string | null>(null);
+  const [counts, setCounts] = useState<FolderDesignSystem["counts"] | null>(
+    null,
+  );
+  // One list read for the Start from choices; no per-system reads.
+  useEffect(() => {
+    const controller = new AbortController();
+    managedClient()
+      .getDesignSystems(controller.signal)
+      .then(
+        (list) => {
+          if (!controller.signal.aborted) setSystems(list.systems);
+        },
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, []);
+  const official = useMemo(() => basableSystems(systems), [systems]);
+  const copyable = useMemo(() => copyableSystems(systems), [systems]);
+  const basedId = basedOn ?? official[0]?.id ?? null;
+  const copyId = copyOf ?? copyable[0]?.id ?? null;
+  // The folder's own read with counts: how many assets would follow the new system.
+  useEffect(() => {
+    setCounts(null);
+    if (!where || !use) return;
+    const controller = new AbortController();
+    managedClient()
+      .getFolderDesignSystem(where, controller.signal, true)
+      .then(
+        (state) => {
+          if (!controller.signal.aborted) setCounts(state.counts ?? null);
+        },
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, [where, use]);
   return (
     <NewDesignBody
       {...props}
@@ -91,10 +143,15 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
       labels={NEW_SYSTEM_LABELS}
       noun="design system"
       create={(design) =>
-        managedClient().createDesignDraft({
-          newPackage: design,
-          ...(where ? { folderId: where } : {}),
-        })
+        managedClient().createDesignDraft(
+          newSystemRequest({
+            from,
+            design,
+            folderId: where,
+            basedOn: basedId,
+            copyOf: copyId,
+          }),
+        )
       }
       onCreated={async (draft) => {
         if (!where || !use) return;
@@ -137,19 +194,58 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
       }
       after={
         <>
-          <StartChoice<From>
+          <StartChoice<StartFrom>
             slot="new-system-from"
             label={NEW_SYSTEM_LABELS.startFrom}
-            value="empty"
-            onValue={() => undefined}
+            value={from}
+            onValue={setFrom}
             options={[
               {
                 value: "empty",
                 label: NEW_SYSTEM_LABELS.empty,
                 hint: NEW_SYSTEM_LABELS.emptyHint,
               },
+              ...(where && official.length > 0
+                ? [
+                    {
+                      value: "official" as const,
+                      label: NEW_SYSTEM_LABELS.officialWith(
+                        official.find((s) => s.id === basedId)?.label ??
+                          official[0].label,
+                      ),
+                      hint: NEW_SYSTEM_LABELS.officialHint,
+                    },
+                  ]
+                : []),
+              ...(copyable.length > 0
+                ? [
+                    {
+                      value: "copy" as const,
+                      label: NEW_SYSTEM_LABELS.copy,
+                      hint: NEW_SYSTEM_LABELS.copyHint,
+                    },
+                  ]
+                : []),
             ]}
           />
+          {from === "official" && official.length > 1 ? (
+            <SystemSelect
+              slot="new-system-based-on"
+              label={NEW_SYSTEM_LABELS.basedOn}
+              value={basedId}
+              items={official}
+              onValue={setBasedOn}
+            />
+          ) : null}
+          {from === "copy" ? (
+            <SystemSelect
+              slot="new-system-copy-of"
+              label={NEW_SYSTEM_LABELS.copyOf}
+              value={copyId}
+              items={copyable}
+              onValue={setCopyOf}
+            />
+          ) : null}
           {where ? (
             <div className="flex items-center gap-2">
               <Checkbox
@@ -164,11 +260,48 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
           ) : null}
           {where && use ? (
             <Text variant="caption" tone="muted">
-              The folder uses it once the system is published.
+              {[
+                followLine(counts),
+                "The folder uses it once the system is published.",
+              ]
+                .filter(Boolean)
+                .join(". ")}
             </Text>
           ) : null}
         </>
       }
     />
+  );
+}
+
+function SystemSelect({
+  slot,
+  label,
+  value,
+  items,
+  onValue,
+}: {
+  slot: string;
+  label: string;
+  value: string | null;
+  items: readonly { id: string; label: string }[];
+  onValue: (id: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>{label}</Label>
+      <Select value={value ?? undefined} onValueChange={onValue}>
+        <SelectTrigger aria-label={label} data-slot={slot}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.id} value={item.id}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }

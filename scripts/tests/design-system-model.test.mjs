@@ -298,3 +298,29 @@ test("DG-611-d: the home health lists only what needs a look and maps the Trash 
   assert.equal(rows[1].action, null);
   assert.deepEqual(model.homeHealth(undefined), []);
 });
+
+test("DG-611-d: Start from sends basedOn only for an official system, copy names the folder", () => {
+  const design = { name: "acme", label: "Acme" };
+  const base = { design, folderId: "f1", basedOn: "o1", copyOf: "c1" };
+  assert.deepEqual(model.newSystemRequest({ ...base, from: "official" }), {
+    newPackage: design,
+    folderId: "f1",
+    basedOn: "o1",
+  });
+  assert.equal(
+    "basedOn" in model.newSystemRequest({ ...base, from: "empty" }),
+    false,
+  );
+  assert.deepEqual(model.newSystemRequest({ ...base, from: "copy" }), {
+    packageId: "c1",
+    asNew: design,
+    folderId: "f1",
+  });
+  assert.equal(
+    "basedOn" in
+      model.newSystemRequest({ ...base, from: "official", folderId: "" }),
+    false,
+  );
+  assert.equal(model.followLine({ follow: 1 }), "1 asset in this folder will follow it");
+  assert.equal(model.followLine(null), null);
+});

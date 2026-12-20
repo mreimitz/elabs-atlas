@@ -571,3 +571,65 @@ export function systemSections(
   }
   return sections;
 }
+
+// ── New design system: Start from ──────────────────────────────────────────────────────────
+
+export type StartFrom = "empty" | "official" | "copy";
+
+/** The official systems a new one may be based on: published, in the Design area, not Base. */
+export function basableSystems(
+  systems: readonly Pick<
+    DesignSystemSummary,
+    "id" | "label" | "official" | "publicationId"
+  >[],
+): { id: string; label: string }[] {
+  return systems
+    .filter(
+      (s) => s.official && s.id !== "base" && s.publicationId !== null,
+    )
+    .map((s) => ({ id: s.id, label: s.label }));
+}
+
+/** The systems a person may copy into a folder: any published one but Base. */
+export function copyableSystems(
+  systems: readonly Pick<
+    DesignSystemSummary,
+    "id" | "label" | "publicationId"
+  >[],
+): { id: string; label: string }[] {
+  return systems
+    .filter((s) => s.id !== "base" && s.publicationId !== null)
+    .map((s) => ({ id: s.id, label: s.label }));
+}
+
+/**
+ * The design draft request for a new system. Empty and "based on" start a package (the latter
+ * sends `basedOn` and so follows the official system's updates); Copy asks for a copy of a
+ * readable system under the new name, in the folder when one is chosen.
+ */
+export function newSystemRequest(input: {
+  from: StartFrom;
+  design: { name: string; label: string };
+  folderId: string;
+  basedOn: string | null;
+  copyOf: string | null;
+}) {
+  const folder = input.folderId ? { folderId: input.folderId } : {};
+  if (input.from === "copy" && input.copyOf)
+    return { packageId: input.copyOf, asNew: input.design, ...folder };
+  return {
+    newPackage: input.design,
+    ...folder,
+    ...(input.from === "official" && input.basedOn && input.folderId
+      ? { basedOn: input.basedOn }
+      : {}),
+  };
+}
+
+/** "N assets in this folder will follow it", from the folder read's counts; null when unknown. */
+export function followLine(
+  counts: { follow: number } | null | undefined,
+): string | null {
+  if (!counts) return null;
+  return `${counts.follow} ${counts.follow === 1 ? "asset" : "assets"} in this folder will follow it`;
+}

@@ -108,6 +108,7 @@ import {
 import { CursorError } from "./cursors.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { earlierProposalIds } from "./whiteboard-combine-services.mjs";
+import { documentDesigns, folderDesigns } from "./listing-designs.mjs";
 import {
   commentQueryWords,
   createCommentSearch,
@@ -2024,6 +2025,8 @@ export function createManagedReadServices(config) {
           });
           // DG-319: the area's folders carry their tags.
           await attachTags(tx, "folder", page.items ?? []);
+          // DG-611-c: and their nearest design system.
+          await withListingDesigns(tx, actor, now, ledger, "folder", page);
           const rootDto = sharedFolder(
             folderDto(row, facts, actor, now),
             facts,
@@ -2153,7 +2156,14 @@ export function createManagedReadServices(config) {
           await areaTree(tx);
           const ledger = scanLedger(tx);
           // DG-260: a colleague's shared project folder shows its profile.
-          return withFolderProfiles(
+          // DG-611-c: and its nearest design system.
+          return withListingDesigns(
+            tx,
+            actor,
+            now,
+            ledger,
+            "folder",
+            await withFolderProfiles(
             tx,
             actor,
             await policyScan(tx, {
@@ -2216,6 +2226,7 @@ export function createManagedReadServices(config) {
                     });
               },
             }),
+            ),
           );
         },
         withinRead,
@@ -2562,14 +2573,19 @@ export function createManagedReadServices(config) {
           if (namespace === "folders") {
             await withFolderProfiles(tx, actor, page);
             await nameListing(tx, page.items ?? []);
+            // DG-611-c: each folder's nearest design system (one read a page).
+            await withListingDesigns(tx, actor, now, ledger, "folder", page);
             return page;
           }
           // DG-319: documents and Public library items carry their tags.
           if (namespace === "documents" || collection === "library")
             await attachTags(tx, "document", page.items ?? []);
           // DG-508: batched people reads (DG-510) name the page's sharing summaries.
-          if (namespace === "documents")
+          if (namespace === "documents") {
             await nameListing(tx, page.items ?? []);
+            // DG-611-c: each document's design system (batched for the page).
+            await withListingDesigns(tx, actor, now, ledger, "document", page);
+          }
           if (namespace === "publications" && collection !== "library")
             await attachPackages(tx, page.items ?? []);
           return page;
@@ -3971,6 +3987,56 @@ export function createManagedReadServices(config) {
     }
   }
   /** Whether `actor` may read publication `id`, charged to `ledger`; other failures propagate. */
+  /**
+   * DG-611-c: sets `design` on a listed page's folders (`kind` "folder") or documents
+   * ("document"), every decision charged to `ledger` (listing-designs.mjs). A folder names its
+   * nearest system's package only to a reader of that package document (FolderDesignSystem's
+   * rule); a document names its resolved system only to a reader of its current publication.
+   */
+  async function withListingDesigns(tx, actor, now, ledger, kind, page) {
+    const items = page?.items ?? [];
+    if (!items.length) return page;
+    if (kind === "folder")
+      await folderDesigns(tx, items, {
+        readsPackage: (id) => readsDesignPackage(tx, actor, now, ledger, id),
+      });
+    else {
+      const mayRead = (publicationId) =>
+        readsPublication(tx, actor, now, ledger, publicationId);
+      await documentDesigns(tx, items, {
+        readable: async ({ publicationId }) => mayRead(publicationId),
+        mayRead,
+        tenantId: settings.tenantId,
+      });
+    }
+    return page;
+  }
+  /** DG-611-c: whether `actor` may read live design-package document `id`. */
+  async function readsDesignPackage(tx, actor, now, ledger, id) {
+    const resource = { kind: "document", id };
+    try {
+      const facts = await factsFor(
+        tx,
+        actor,
+        now,
+        "document.read",
+        resource,
+        {},
+        ledger.remaining,
+      );
+      ledger.charge(facts.readConsumption);
+      const document = facts.documents?.[id];
+      if (document?.kind !== "design-package" || document.deletedAt != null)
+        return false;
+      requireAllowed(
+        policyDecision(facts, actor, now, "document.read", resource),
+      );
+      return true;
+    } catch (e) {
+      if (e.code !== "not-found" && e.code !== "forbidden") throw e;
+      return false;
+    }
+  }
   async function readsPublication(tx, actor, now, ledger, id) {
     const resource = { kind: "publication", id };
     try {

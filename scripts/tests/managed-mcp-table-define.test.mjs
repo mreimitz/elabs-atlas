@@ -989,3 +989,54 @@ test("a reader's renameOption is refused and nothing is saved", async () => {
   assert.equal(answer.value.code, "not-found");
   assert.equal(w.saved.length, 0);
 });
+
+// DG-585 follow-up (the person picker for person filters): a condition on a person column names the
+// person by the id the people verb and the browser's filter picker use, in a saved view and on read.
+const PEOPLE_YAML = `table: 1
+title: Suppliers
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: owner, label: Owner, type: person }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+const ADA = ID(700);
+
+test("a view filter on a person column keeps the person id; read sends the same id to the rows", async () => {
+  const w = world({ yaml: PEOPLE_YAML });
+  const define = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      {
+        op: "addView",
+        view: {
+          id: "not-ada",
+          name: "Not Ada",
+          kind: "grid",
+          filters: [{ key: "owner", op: "isNot", value: ADA }],
+        },
+      },
+    ],
+  });
+  assert.equal(define.ok, true, JSON.stringify(define.value));
+  assert.equal(w.saved.length, 1);
+  const view = loadTable(w.saved[0]).source.views.find(
+    (v) => v.id === "not-ada",
+  );
+  assert.deepEqual(view.filters, [{ key: "owner", op: "isNot", value: ADA }]);
+  for (const [op, sent] of [
+    ["is", "is"],
+    ["isNot", "is-not"],
+  ]) {
+    const read = await w.call({
+      verb: "read",
+      table: TABLE,
+      filter: [{ key: "owner", op, value: ADA }],
+    });
+    assert.equal(read.ok, true, JSON.stringify(read.value));
+    assert.deepEqual(w.of("list").at(-1).filter, [
+      { key: "owner", op: sent, value: ADA },
+    ]);
+  }
+});

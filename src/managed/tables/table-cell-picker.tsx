@@ -133,9 +133,10 @@ export function pickerEntries(
       ? [{ kind: "add", word }]
       : [];
   return [
-    ...matchingChoices(options, text).map(
-      (option): PickerEntry => ({ kind: "choice", value: option }),
-    ),
+    ...matchingChoices(options, text).map((option): PickerEntry => ({
+      kind: "choice",
+      value: option,
+    })),
     ...add,
     ...clear,
   ];
@@ -356,8 +357,7 @@ function ChoiceBody({
     else if (entry?.kind === "add") {
       onAddChoice?.(entry.word);
       end.leave(move);
-    }
-    else if (query === "") end.leave(move);
+    } else if (query === "") end.leave(move);
     // A word that is not a choice is kept as typed (and marked); no new choice is made.
     else end.pick(parseCellText(column, text, "pasted"), move);
   };
@@ -517,23 +517,20 @@ function Option({
   );
 }
 
-/** A person cell's field: the one people picker over this table's person search. */
-function PersonBody({
-  column,
-  value,
-  seed,
-  search,
-  inputRef,
-  end,
-}: {
-  readonly column: TableColumn;
-  readonly value: unknown;
-  readonly seed: string;
-  readonly search?: TableCellPickerProps["search"];
-  readonly inputRef: RefObject<HTMLInputElement | null>;
-  readonly end: Finish;
-}) {
-  const [text, setText] = useState(seed);
+/**
+ * The person search behind a people list (a person cell's picker, and a person filter's value,
+ * `table-filter-person.tsx`): from 2 letters, one search after the pause; each new text cancels
+ * the search before it, so a late answer never replaces a newer list. Without `search` a query of
+ * 2 letters stays "searching" (the caller decides what a list without search shows).
+ */
+export function usePersonSearch(
+  text: string,
+  search?: TableCellPickerProps["search"],
+): {
+  readonly query: string;
+  readonly phase: SearchPhase;
+  readonly people: readonly TablePerson[];
+} {
   const [answer, setAnswer] = useState<SearchState | null>(null);
   // The grid hands a new search function each time it draws; only the text starts a search.
   const searchRef = useRef(search);
@@ -548,22 +545,6 @@ function PersonBody({
         ? answer.phase
         : "searching";
   const people = phase === "found" && answer ? answer.people : [];
-  const entries = pickerEntries(column, text, value, people);
-  const status = pickerStatus(column, text, entries, phase);
-  const showClear = hasValue(value) && query === "";
-  const options: PeoplePickerOption[] = people
-    .slice(0, PEOPLE_LIMIT)
-    .map((person) => ({
-      key: person.id,
-      subjectId: person.id,
-      name: person.displayName,
-      ...(person.email ? { detail: person.email } : {}),
-    }));
-  const currentKey =
-    typeof value === "string"
-      ? (people.find((p) => p.id.toLowerCase() === value.toLowerCase())?.id ??
-        null)
-      : null;
 
   // From 2 letters, after the pause; the next letter cancels the search before it.
   useEffect(() => {
@@ -602,6 +583,43 @@ function PersonBody({
       controller.abort();
     };
   }, [canSearch, query]);
+  return { query, phase, people };
+}
+
+/** A person cell's field: the one people picker over this table's person search. */
+function PersonBody({
+  column,
+  value,
+  seed,
+  search,
+  inputRef,
+  end,
+}: {
+  readonly column: TableColumn;
+  readonly value: unknown;
+  readonly seed: string;
+  readonly search?: TableCellPickerProps["search"];
+  readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly end: Finish;
+}) {
+  const [text, setText] = useState(seed);
+  const { query, phase, people } = usePersonSearch(text, search);
+  const entries = pickerEntries(column, text, value, people);
+  const status = pickerStatus(column, text, entries, phase);
+  const showClear = hasValue(value) && query === "";
+  const options: PeoplePickerOption[] = people
+    .slice(0, PEOPLE_LIMIT)
+    .map((person) => ({
+      key: person.id,
+      subjectId: person.id,
+      name: person.displayName,
+      ...(person.email ? { detail: person.email } : {}),
+    }));
+  const currentKey =
+    typeof value === "string"
+      ? (people.find((p) => p.id.toLowerCase() === value.toLowerCase())?.id ??
+        null)
+      : null;
 
   const personOf = (key: string | null) =>
     key === null ? undefined : people.find((p) => p.id === key);

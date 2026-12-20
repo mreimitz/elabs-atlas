@@ -125,15 +125,15 @@ many it skipped as `marked`.
 
 ## Views
 
-| Key       | Meaning                                                                                                         |
-| --------- | --------------------------------------------------------------------------------------------------------------- |
-| `id`      | A key, unique among the views.                                                                                  |
-| `name`    | 1 to 200 characters.                                                                                            |
-| `kind`    | `grid` or `board`. (`calendar` comes in version 2.)                                                             |
-| `filters` | Up to 20 of `{ key, op, value }`; `op` is `is`, `isNot`, `has`, `above`, `below`, `before`, `after` or `empty`. |
-| `sort`    | `{ key, desc }`.                                                                                                |
-| `group`   | A column key. A `board` must group by a `choice`, `person` or `link` column.                                    |
-| `hidden`  | Column keys the view leaves out.                                                                                |
+| Key       | Meaning                                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`      | A key, unique among the views.                                                                                                                                     |
+| `name`    | 1 to 200 characters.                                                                                                                                               |
+| `kind`    | `grid` or `board`. (`calendar` comes in version 2.)                                                                                                                |
+| `filters` | Up to 20 of `{ key, op, value }`; `op` is `is`, `isNot`, `has`, `above`, `below`, `before`, `after` or `empty`. On a `person` column the value is the person's id. |
+| `sort`    | `{ key, desc }`.                                                                                                                                                   |
+| `group`   | A column key. A `board` must group by a `choice`, `person` or `link` column.                                                                                       |
+| `hidden`  | Column keys the view leaves out.                                                                                                                                   |
 
 A view that names a column that does not exist is refused.
 

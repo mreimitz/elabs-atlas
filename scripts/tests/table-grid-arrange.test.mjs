@@ -32,6 +32,7 @@ const state = await load("src/managed/tables/table-view-state.ts");
 const client = await load("src/managed/tables/table-client.ts");
 const save = await load("src/managed/tables/table-view-save.ts");
 const grid = await load("src/managed/tables/table-grid.tsx");
+const paste = await load("src/managed/tables/table-paste.ts");
 
 const COLUMNS = [
   { key: "name", label: "Name", type: "text" },
@@ -160,6 +161,54 @@ test("a column added after another lands right after it in the person's own orde
       kept,
     ),
     ["name", "paid", "status", "due", "cost", "days"],
+  );
+});
+
+// Revert note: build shownInOrder from the authored columns (columns.filter, without arrangedKeys)
+// and the count is 0, the made row holds Days instead of Note.
+test("a paste runs over the columns in the person's own order: the count of values with no column and the rows it makes", () => {
+  const editable = (c) => c.type !== "formula";
+  const rows = [{ id: "r1" }];
+  const anchor = { rowId: "r1", columnId: "name" };
+  // Authored Name, Days, Cost (a formula, it takes no typing); the person moved Cost before Days.
+  const counted = [
+    { key: "name", label: "Name", type: "text" },
+    { key: "days", label: "Days", type: "number" },
+    { key: "cost", label: "Cost", type: "formula", formula: "days * 2" },
+  ];
+  const countedShown = arrange.shownInOrder(
+    counted,
+    ["name", "cost", "days"],
+    [],
+  );
+  assert.deepEqual(
+    countedShown.map((c) => c.key),
+    ["name", "cost", "days"],
+  );
+  // "b" lands on Cost, as the person sees it: one value had no column.
+  assert.equal(
+    paste.pasteWithoutColumn("a\tb", rows, countedShown, anchor, editable),
+    1,
+  );
+  // Authored Name, Days, Note; the person moved Note before Days: a line below the last row
+  // makes a row whose second value goes to Note.
+  const made = [
+    { key: "name", label: "Name", type: "text" },
+    { key: "days", label: "Days", type: "number" },
+    { key: "note", label: "Note", type: "text" },
+  ];
+  const madeShown = arrange.shownInOrder(made, ["name", "note", "days"], []);
+  assert.deepEqual(
+    paste.pasteOverflow("a\tb\nx\thello", rows, madeShown, anchor, editable)
+      ?.cellsList,
+    [{ name: "x", note: "hello" }],
+  );
+  // A hidden column is left out, and the first authored column stays drawn even when hidden.
+  assert.deepEqual(
+    arrange
+      .shownInOrder(made, ["note", "days", "name"], ["days", "name"])
+      .map((c) => c.key),
+    ["note", "name"],
   );
 });
 

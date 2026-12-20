@@ -52,7 +52,7 @@ import {
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
 import { TableBoard } from "./table-board";
-import { TableGrid, useTableEditing } from "./table-grid";
+import { activateCell, TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowList } from "./table-row-list";
 import { TableRowPanel } from "./table-row-panel";
@@ -84,6 +84,7 @@ import {
   browserStorage,
   filterParam,
   groupValue,
+  MAX_CONDITIONS,
   queryDirty,
   loadView,
   reduceView,
@@ -186,6 +187,13 @@ function TableReady({
           : null,
     [people, me],
   );
+  // Everyone the page knows by name: what a person condition of the Filter picks from.
+  const knownPeople = useMemo(() => {
+    const known = new Map<string, string>(Object.entries(people));
+    if (me !== null && me.displayName !== "" && !known.has(me.id))
+      known.set(me.id, me.displayName);
+    return [...known].map(([id, name]) => ({ id, name }));
+  }, [people, me]);
   const onPersonPicked = useCallback(
     (person: TablePerson) => learnPeople({ [person.id]: person.displayName }),
     [learnPeople],
@@ -260,7 +268,9 @@ function TableReady({
         `[data-slot="table-grid"] tbody [data-grid-col="${CSS.escape(addedKey)}"]`,
       );
       if (cell) {
-        cell.focus();
+        // The grid's active cell, not focus alone: its ring shows, and an arrow key or a paste
+        // starts from it.
+        activateCell(cell, true);
         setAddedKey(null);
       } else if (++tries < 50) timer = window.setTimeout(look, 100);
       else setAddedKey(null);
@@ -806,6 +816,13 @@ function TableReady({
               movedOut={
                 movedOut === null ? null : { text: movedOut, onShow: showMoved }
               }
+              people={{
+                known: knownPeople,
+                nameOf: personName,
+                // A reader has no person search (the server refuses it): the people the table
+                // shows are theirs to pick from.
+                ...(canEdit ? { search: editing.searchPeople } : {}),
+              }}
             />
           </TableToolbar>
         </div>
@@ -888,6 +905,7 @@ function TableReady({
             onOrder={setOrder}
             onWidths={setWidths}
             onShowOnly={showOnly}
+            showOnlyFull={look.filters.length >= MAX_CONDITIONS}
           />
         )}
       </div>

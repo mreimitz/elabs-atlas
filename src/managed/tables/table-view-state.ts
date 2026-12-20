@@ -69,8 +69,9 @@ export function opsFor(column: TableColumn): readonly ViewOp[] {
     case "choice":
       return ["is", "isNot", "empty"];
     case "person":
-      // Until the people picker lands (people search), a person is only asked for as empty or not.
-      return ["empty", "notEmpty"];
+      // "is" and "is not" take a person picked from the people list (table-filter-person.tsx),
+      // whose value is the person id; a typed name never reaches the server.
+      return ["is", "isNot", "empty", "notEmpty"];
     case "number":
       return ["above", "below", "empty"];
     case "date":
@@ -220,6 +221,10 @@ export function newFilter(column: TableColumn): ViewFilter {
   return { key: column.key, op, value };
 }
 
+/** A person id as a person cell stores it (any case; the server keeps it lower case). */
+export const isPersonId = (text: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(text);
+
 /** A condition with nothing to compare to is kept in the popover but never sent. */
 export const isCompleteFilter = (f: ViewFilter): boolean =>
   f.op === "empty" || f.op === "notEmpty" || f.value !== "";
@@ -292,6 +297,10 @@ export function toApiFilter(
       out.push({ key: f.key, op, value: f.value });
     } else if (column.type === "check") {
       out.push({ key: f.key, op, value: f.value === "true" });
+    } else if (column.type === "person") {
+      // Only a picked person is sent: anything else would make the server refuse the table.
+      if (!isPersonId(f.value)) continue;
+      out.push({ key: f.key, op, value: f.value.toLowerCase() });
     } else out.push({ key: f.key, op, value: f.value });
   }
   return out;
@@ -329,11 +338,16 @@ export function requestKey(
 const labelOf = (columns: readonly TableColumn[], key: string) =>
   columns.find((c) => c.key === key)?.label ?? null;
 
-/** "Status is Open"; "Days is above 3"; "Owner is empty"; "Status is …" while the value is not typed. */
+/**
+ * "Status is Open"; "Days is above 3"; "Owner is empty"; "Status is …" while the value is not typed.
+ * A person condition names the person by `nameOf` (never an email, never the id), or
+ * `words.unknownPerson` for an id the page knows no name for.
+ */
 export function filterChipText(
   filter: ViewFilter,
   columns: readonly TableColumn[],
-  words: { yes: string; no: string },
+  words: { yes: string; no: string; unknownPerson?: string },
+  nameOf: (id: string) => string | null = () => null,
 ): string | null {
   const column = columns.find((c) => c.key === filter.key);
   if (!column) return null;
@@ -347,7 +361,9 @@ export function filterChipText(
         ? filter.value === "true"
           ? words.yes
           : words.no
-        : filter.value;
+        : column.type === "person"
+          ? (nameOf(filter.value) ?? words.unknownPerson ?? "…")
+          : filter.value;
   return `${column.label} ${op} ${value}`;
 }
 

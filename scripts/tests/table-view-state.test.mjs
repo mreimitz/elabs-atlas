@@ -48,9 +48,13 @@ test("the conditions each column type offers are the prototype's words", () => {
       .map((op) => labels.CONDITION_WORDS[op]);
   assert.deepEqual(words("name"), ["contains", "is", "is empty"]);
   assert.deepEqual(words("status"), ["is", "is not", "is empty"]);
-  // A person is asked for only as empty or not until the people picker lands: a half-typed name or
-  // a value that is not a person id made the server refuse the whole table (review round 2, F3).
-  assert.deepEqual(words("owner"), ["is empty", "is not empty"]);
+  // A person is picked from the people list (its id), never typed (review round 2, F3).
+  assert.deepEqual(words("owner"), [
+    "is",
+    "is not",
+    "is empty",
+    "is not empty",
+  ]);
   assert.deepEqual(words("days"), ["is above", "is below", "is empty"]);
   assert.deepEqual(words("due"), ["is before", "is after", "is empty"]);
   assert.deepEqual(words("paid"), ["is"]);
@@ -290,6 +294,64 @@ test("the reducer: the sort cycles up, down, off; the first column cannot be hid
     column: COLUMNS[2],
   });
   assert.deepEqual(moved.filters, [{ key: "days", op: "above", value: "" }]);
+});
+
+const ADA = "0000000a-0000-4000-8000-00000000000a";
+
+test("a person condition sends only a picked person id, lower case; a typed name or half an id is never sent", () => {
+  const filters = [
+    { key: "owner", op: "is", value: ADA.toUpperCase() },
+    { key: "owner", op: "isNot", value: ADA },
+    { key: "owner", op: "is", value: "Ada" },
+    { key: "owner", op: "is", value: ADA.slice(0, 20) },
+    { key: "owner", op: "isNot", value: "" },
+  ];
+  assert.deepEqual(state.toApiFilter(filters, COLUMNS), [
+    { key: "owner", op: "is", value: ADA },
+    { key: "owner", op: "is-not", value: ADA },
+  ]);
+  assert.equal(state.isPersonId(ADA), true);
+  assert.equal(state.isPersonId(`${ADA} `), false);
+});
+
+test("a saved view's person condition keeps its person id and is sent as the view says", () => {
+  const saved = state.savedViewState(
+    {
+      id: "mine",
+      name: "Ada's",
+      kind: "grid",
+      filters: [{ key: "owner", op: "isNot", value: ADA }],
+      hidden: [],
+    },
+    COLUMNS,
+  );
+  assert.deepEqual(saved.filters, [{ key: "owner", op: "isNot", value: ADA }]);
+  assert.equal(
+    state.filterParam(saved.filters, COLUMNS),
+    `[{"key":"owner","op":"is-not","value":"${ADA}"}]`,
+  );
+});
+
+test("a person chip names the person, an unknown id as 'Unknown person', never the id or an email", () => {
+  const words = { ...WORDS, unknownPerson: "Unknown person" };
+  const names = { [ADA]: "Ada Lovelace" };
+  const chip = (filter) =>
+    state.filterChipText(filter, COLUMNS, words, (id) => names[id] ?? null);
+  assert.equal(
+    chip({ key: "owner", op: "is", value: ADA }),
+    "Owner is Ada Lovelace",
+  );
+  assert.equal(
+    chip({ key: "owner", op: "isNot", value: ADA }),
+    "Owner is not Ada Lovelace",
+  );
+  const other = "0000000b-0000-4000-8000-00000000000b";
+  assert.equal(
+    chip({ key: "owner", op: "is", value: other }),
+    "Owner is Unknown person",
+  );
+  assert.equal(chip({ key: "owner", op: "is", value: "" }), "Owner is …");
+  assert.doesNotMatch(chip({ key: "owner", op: "is", value: other }), /0000/);
 });
 
 test("chips say what is on: 'Status is Open', 'Owner is empty', a missing value as an ellipsis", () => {

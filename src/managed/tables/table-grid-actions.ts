@@ -6,7 +6,7 @@
 import { isEditableColumn } from "./table-cell-editors";
 import type { TableColumn, TableRow } from "./table-client";
 import { isMarkedCell } from "./table-paste";
-import type { ViewFilter } from "./table-view-state";
+import { MAX_VALUE_LENGTH, type ViewFilter } from "./table-view-state";
 
 /** The rows API refuses a position longer than this (`routes/table-rows.mjs`). */
 export const MAX_POSITION_LENGTH = 64;
@@ -120,7 +120,9 @@ export function copiedCells(
 
 /**
  * The condition "Show only" adds from a cell: the cell's value with "is". Offered, as in the
- * prototype, on a text or choice cell that holds a value; null for any other cell.
+ * prototype, on a text or choice cell that holds a value; null for any other cell, and for a value
+ * longer than a condition may hold (200 characters), which the condition would cut and so match
+ * other rows than this one.
  */
 export function filterToValue(
   column: TableColumn,
@@ -128,5 +130,6 @@ export function filterToValue(
 ): ViewFilter | null {
   if (column.type !== "text" && column.type !== "choice") return null;
   if (typeof value !== "string" || value.trim() === "") return null;
+  if (value.length > MAX_VALUE_LENGTH) return null;
   return { key: column.key, op: "is", value };
 }

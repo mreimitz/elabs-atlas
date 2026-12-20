@@ -32,31 +32,97 @@ export type CardType = (typeof CARD_TYPES)[number];
 export const isCardType = (type: string): type is CardType =>
   (CARD_TYPES as readonly string[]).includes(type);
 
+/** Words ending in "date" that are no date ("Update", "Candidate"). */
+const NOT_DATES = new Set(["candidate", "update", "validate", "mandate"]);
+/**
+ * Words naming a thing an identifier belongs to; with an identifier mark ("number", "no", "nr",
+ * "id", "code", "#") the name is the identifier, text: "Order number", "Invoice no". Without one it
+ * is a figure of that thing: "Order total", "Invoice amount" are numbers.
+ */
+const IDENTIFIED =
+  /\b(phone|invoice|order|account|serial|reference|zip|postal|customer)s?\b/;
+const IDENTIFIER_MARK = /\b(number|no|nr|id|code)s?\b|#/;
+/** Words naming a way to reach someone: "Contact email" is text, not a person. */
+const REACH = /\b(email|e-mail|mail|phone|address)s?\b/;
+/** Past participles that make a name ending in "on" a date: "Approved on", not "Depends on". */
+const DATED = new Set([
+  "created",
+  "updated",
+  "modified",
+  "approved",
+  "completed",
+  "closed",
+  "opened",
+  "signed",
+  "started",
+  "ended",
+  "paid",
+  "delivered",
+  "shipped",
+  "published",
+  "sent",
+  "received",
+  "submitted",
+  "reviewed",
+  "born",
+  "expires",
+]);
+/** Words naming a figure ("Price", "Hours", "Number of persons", "How many"). */
+const FIGURE =
+  /\b(days|how many|number of|(cost|price|amount|balance|number|count|hour|score|budget|qty|quantity|total)s?)\b/;
+
 /**
  * The type a new column's name suggests, as the card guesses it until the person picks a type
- * (the RS-45 prototype's guess, without its choice guess: a choice column needs its choices):
- * "Due date", "Startdate", "Deadline" a date (not "Update" or "Candidate"); "Owner", "Assignee" a person; "Is paid", "Done",
- * "Approved?" yes or no; "Price", "Hours", "Count", "# of seats", "Budget €" a number; else text.
+ * (the RS-45 prototype's guess, without its choice guess: a choice column needs its choices). Words
+ * are matched whole, in this order:
+ * - a date: "date" as a word or a word's end ("Due date", "Date due", "Startdate", "Last update
+ *   date"; not "Update" or "Candidate"), "deadline", "birthday", "when", a name ending in "on"
+ *   after a past participle ("Approved on", "Created on"; not "Depends on" or "Based on"), or
+ *   "due" unless a number word is there too ("Due" is a date, "Amount due" a number); "Start",
+ *   "End user" and "Day of week" are not;
+ * - a person: a name ending in "by" ("Approved by", "Done by");
+ * - yes or no: a name starting with is, has, can, done, should or approved ("Is paid", "Done",
+ *   "Approved?");
+ * - a number: "#" first, a currency or percent sign, or a figure word: price, cost, amount,
+ *   balance, count, hours, days, score, budget, quantity, total, number, "number of", "how many"
+ *   ("Number of persons", "Person days", "How many?"), but never for an identifier ("Phone
+ *   number", "Order number", "Serial number" are text; "Order total" is a number) and not
+ *   "Opening hours"; "T-shirt size" is text;
+ * - a person: owner, person, who, assignee, contact, reviewer, unless it names a way to reach them
+ *   ("Contact email", "Contact phone" are text);
+ * - yes or no: a name ending in "?" that nothing above matched ("Paid?", "Active?");
+ * - else text.
  */
 export function guessType(name: string): CardType {
   const n = name.trim().toLowerCase();
   if (!n) return "text";
+  const words = n.split(/[^a-z0-9]+/).filter(Boolean);
+  const lastWord = words.at(-1) ?? "";
+  const dateWord = words.some((w) => {
+    const one = w.endsWith("dates") ? w.slice(0, -1) : w;
+    return one === "date" || (one.endsWith("date") && !NOT_DATES.has(one));
+  });
+  const identifier = IDENTIFIED.test(n) && IDENTIFIER_MARK.test(n);
+  const figure =
+    !identifier &&
+    !/\bopening hours\b/.test(n) &&
+    (/^#/.test(n) || /[€$%]/.test(n) || FIGURE.test(n));
   if (
-    /\b(due|deadline|when|start|end|day of)\b/.test(n) ||
-    (/date\b/.test(n) && !/\b(candidate|update|validate|mandate)s?\b/.test(n))
+    dateWord ||
+    /\b(deadline|birthday|when)\b/.test(n) ||
+    (words.length > 1 && lastWord === "on" && DATED.has(words.at(-2) ?? "")) ||
+    (/\bdue\b/.test(n) && !figure)
   )
     return "date";
-  if (/\b(owner|person|who|assignee|contact|reviewer)s?\b/.test(n))
-    return "person";
-  if (/\?$/.test(n) || /^(is|has|done|approved)\b/.test(n)) return "check";
+  if (words.length > 1 && lastWord === "by") return "person";
+  if (/^(is|has|can|done|should|approved)\b/.test(n)) return "check";
+  if (figure) return "number";
   if (
-    /^#/.test(n) ||
-    /[€$%]/.test(n) ||
-    /\b(days|(cost|price|amount|number|count|hour|score|budget|qty|quantity|total|size)s?)\b/.test(
-      n,
-    )
+    /\b(owner|person|who|assignee|contact|reviewer)s?\b/.test(n) &&
+    !REACH.test(n)
   )
-    return "number";
+    return "person";
+  if (n.endsWith("?")) return "check";
   return "text";
 }
 

@@ -1612,7 +1612,7 @@ export function createManagedTools({
       example: {},
       title: "List folders",
       description:
-        "One page of every folder the person can read, at any depth. parentId gives the tree (null: a top folder, or a parent they cannot see). Items the person may share carry sharing {people, everyone, own, inherited, names?}: who else can open it (own: grants on the item itself; names: its first two people; groups unnamed).",
+        "One page of every folder the person can read, at any depth. parentId gives the tree (null: a top folder, or a parent they cannot see). Items the person may share carry sharing {people, everyone, own, inherited, names?}: who else can open it (own: grants on the item itself; names: its first two people; groups unnamed). DG-611-c: each folder carries design {packageId, inherited}: the design system it follows (its own setting, else the nearest folder above; packageId null where you may not read that design system), or null.",
       properties: paging(),
       run: ({ actor, args }) =>
         pageOf(reads, actor, "folders.list", {}, args, ({ position, limit }) =>
@@ -1647,7 +1647,7 @@ export function createManagedTools({
       example: { view: "mine" },
       title: "List documents",
       description:
-        'One page of documents: view "mine" lists the person\'s private documents, "shared-drafts" the shared documents they may edit. folderId narrows the list to one folder, A to Z by title. kind "doc" is a Markdown document (document_read reads it, document_write changes it); kind "image" is an Image asset, changed only in Atlas.',
+        'One page of documents: view "mine" lists the person\'s private documents, "shared-drafts" the shared documents they may edit. folderId narrows the list to one folder, A to Z by title. kind "doc" is a Markdown document (document_read reads it, document_write changes it); kind "image" is an Image asset, changed only in Atlas. DG-611-c: each story, document and diagram carries design {name, chosen}: the label of the design system it draws with (name null where you may not read it), and chosen true when it names its own design rather than following its folder; other kinds design null.',
       properties: {
         view: {
           type: "string",

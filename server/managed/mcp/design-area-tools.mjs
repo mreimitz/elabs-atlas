@@ -269,8 +269,14 @@ const PACKAGE_ID = contractField("CreateDesignDraft", "packageId", {
 });
 /** DG-611: the folder of draft's folder branch and of folder-get, folder-set and folder-clear. */
 const FOLDER_ID = uuid(
-  "DG-611: for draft with newPackage, the Personal or team folder the design system is started in (no Design section asked; a Design area or Catalog folder is invalid-request, a Public folder invalid-request with rule folder-design-system-public); for folder-get, folder-set and folder-clear, the folder whose design-system setting is read or changed.",
+  "DG-611: for draft with newPackage, the Personal or team folder the design system is started in (no Design section asked; a Design area or Catalog folder is invalid-request, a Public folder invalid-request with rule folder-design-system-public); for folder-get, folder-set and folder-clear, the folder whose design-system setting is read or changed. DG-611-c: with asNew and packageId or a package's sourcePublicationId, the folder the copy is made in as a design system there (the same right as any new document in the folder; a single design is invalid-request).",
 );
+/** DG-611-c: draft's Start from: the official design system a new one in a folder builds on. */
+const BASED_ON = contractField("CreateDesignDraft", "basedOn", {
+  branch: 5,
+  description:
+    "DG-611-c: with newPackage and folderId, an official design system (a package in the Design area) the new one starts from; its theme extends that system's theme. Without folderId invalid-request; an unknown package or one you may not read not-found; a package outside the Design area invalid-request.",
+});
 /** DG-611: a folder's design-system state, as the folder routes answer it. */
 const FOLDER_DESIGN_SYSTEM_OUTPUT = {
   type: "object",
@@ -278,8 +284,10 @@ const FOLDER_DESIGN_SYSTEM_OUTPUT = {
     folderId: { type: "string" },
     own: { type: ["object", "null"] },
     nearest: { type: ["object", "null"] },
+    // DG-611-c: what in the folder follows it and what names its own design.
+    counts: { type: "object" },
   },
-  required: ["folderId", "own", "nearest"],
+  required: ["folderId", "own", "nearest", "counts"],
 };
 const TEXT = {
   type: "string",
@@ -781,7 +789,7 @@ export function designFacade({
     operation:
       "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDesignPreview`, `getDesignDraftPreview`, `setDesignSamples`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `uploadThemeFont`, `saveRevision`, `putDesignTransferFile`, `getDesignTransferFile`, `getDesignSystems`, `getDesignSystem`, `publishFolderDesignSystem`, `getFolderDesignSystem`, `setFolderDesignSystem`, `clearFolderDesignSystem`",
     arguments:
-      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `packageId`, `asNew`, `packageDraftId`, `newTheme`, `newStoryDesign`, `newDocumentDesign`, `newPackage`, `proposalId`, `documentId`, `part`, `expectedRevision`, `text`, `dryRun`, `name`, `slug`, `data` with `mediaType`, `kind`, `family`, `font`, `weight`, `style`, `source`, `licence`, `summary`, `files`, `uploadId`, `bundle`, `scheme`, `format`, `documentIds`, `folderId`, `submittedRevisionId`, `expectedPublicationId`",
+      "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `packageId`, `asNew`, `packageDraftId`, `newTheme`, `newStoryDesign`, `newDocumentDesign`, `newPackage`, `basedOn`, `proposalId`, `documentId`, `part`, `expectedRevision`, `text`, `dryRun`, `name`, `slug`, `data` with `mediaType`, `kind`, `family`, `font`, `weight`, `style`, `source`, `licence`, `summary`, `files`, `uploadId`, `bundle`, `scheme`, `format`, `documentIds`, `folderId`, `submittedRevisionId`, `expectedPublicationId`",
     title: "Design area",
     group: "documents",
     summary:
@@ -853,7 +861,7 @@ export function designFacade({
       draft: {
         hint: "write",
         summary:
-          "Starts your private draft in your Personal area, in exactly one mode. Next version: of a design (a theme, story design or document design) from the publication sourcePublicationId names (its current one or an earlier one; optional title), or of a theme package with packageId. Separate copy: the same two with asNew {name, label}, a design or package of its own that leaves the original as it is (a package's copy renames every design in it). Empty: newTheme, newStoryDesign or newPackage {name, label}, or newDocumentDesign {name, label, family?}; an empty package holds a theme, a story design and a document design of that name. A further new story or document design joins your open package draft with packageDraftId. A design in a theme package is drafted inside your draft of that package, which opens with it (packageDraftId); a package or member draft you already have open is answered again as it is. Allowed to an administrator or a design owner of the design's section (for a package's next version, of the section of any design in it; for a new or copied one, of the section of every kind in it); anyone else is not-found and nothing is written. A name already used (by a draft too), base or a reserved name is conflict. Returns the DesignDraft (documentId, basePublicationId, sourceVersion, currentVersion, packageDraftId). Change the draft, then propose it with proposal_submit (a design in a package: propose the package draft; a new or copied one: targetFolderId from area, Design › Themes for a theme or package, else its kind's section). DG-611: newPackage with folderId starts a design system in that Personal or team folder instead, for whoever may create documents there (no Design section asked); it has no private draft and no review: change its package and designs where they lie, then publish it with publish. A draft of a folder design system, or of one of its designs, is invalid-request with rule folder-design-system-in-place.",
+          "Starts your private draft in your Personal area, in exactly one mode. Next version: of a design (a theme, story design or document design) from the publication sourcePublicationId names (its current one or an earlier one; optional title), or of a theme package with packageId. Separate copy: the same two with asNew {name, label}, a design or package of its own that leaves the original as it is (a package's copy renames every design in it). Empty: newTheme, newStoryDesign or newPackage {name, label}, or newDocumentDesign {name, label, family?}; an empty package holds a theme, a story design and a document design of that name. A further new story or document design joins your open package draft with packageDraftId. A design in a theme package is drafted inside your draft of that package, which opens with it (packageDraftId); a package or member draft you already have open is answered again as it is. Allowed to an administrator or a design owner of the design's section (for a package's next version, of the section of any design in it; for a new or copied one, of the section of every kind in it); anyone else is not-found and nothing is written. A name already used (by a draft too), base or a reserved name is conflict. Returns the DesignDraft (documentId, basePublicationId, sourceVersion, currentVersion, packageDraftId). Change the draft, then propose it with proposal_submit (a design in a package: propose the package draft; a new or copied one: targetFolderId from area, Design › Themes for a theme or package, else its kind's section). DG-611: newPackage with folderId starts a design system in that Personal or team folder instead, for whoever may create documents there (no Design section asked); it has no private draft and no review: change its package and designs where they lie, then publish it with publish. A draft of a folder design system, or of one of its designs, is invalid-request with rule folder-design-system-in-place. DG-611-c: newPackage with folderId and basedOn starts from an official design system (its theme extends that one's); asNew with folderId copies a theme package into that folder as a design system there, under the same right.",
         properties: {
           sourcePublicationId: uuid(
             "The design's publication to draft from (publicationId of the design, or one of publications_list).",
@@ -865,6 +873,7 @@ export function designFacade({
           }),
           packageId: PACKAGE_ID,
           folderId: FOLDER_ID,
+          basedOn: BASED_ON,
           asNew: contractField("CreateDesignDraft", "asNew", {
             branch: 6,
             description:
@@ -939,6 +948,7 @@ export function designFacade({
               ? { packageDraftId: args.packageDraftId }
               : {}),
             ...(args.folderId !== undefined ? { folderId: args.folderId } : {}),
+            ...(args.basedOn !== undefined ? { basedOn: args.basedOn } : {}),
             ...Object.fromEntries(
               [
                 "asNew",
@@ -1872,7 +1882,7 @@ export function designFacade({
       "folder-get": {
         hint: "read",
         summary:
-          "DG-611: a folder's design-system setting, for whoever may read the folder (else not-found): {folderId, own (the folder's own setting {packageId, setBy, setAt}, or null), nearest (the setting its content follows {packageId, folderId, inherited}: its own, else the nearest folder above with one whose design system is published and not in the Trash; null when none)}; packageId is null where you may not read that design system, folderId where you may not read that folder.",
+          "DG-611: a folder's design-system setting, for whoever may read the folder (else not-found): {folderId, own (the folder's own setting {packageId, setBy, setAt}, or null), nearest (the setting its content follows {packageId, folderId, inherited}: its own, else the nearest folder above with one whose design system is published and not in the Trash; null when none)}; packageId is null where you may not read that design system, folderId where you may not read that folder. DG-611-c: counts {follow, own, complete}: of the stories, documents and diagrams in the folder and below that you may read (as a design system's usage counts them), follow those naming no design of their own, own those naming one; complete is false when counting stopped at 500 or the read budget.",
         properties: { folderId: FOLDER_ID },
         required: ["folderId"],
         example: { folderId: SAMPLE_FOLDER },

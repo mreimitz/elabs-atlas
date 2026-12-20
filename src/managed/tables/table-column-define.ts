@@ -1,20 +1,21 @@
 /**
- * DG-585: the column card's changes to a table's definition, as edits of the table text. They
- * make the same text the MCP `table` tool's `define` makes for `addColumn`, `setColumn` and
- * `removeColumn` (server/managed/table-define.mjs): the YAML is edited through its document
- * model, so comments, the other columns and every other line stay as they were; a removed column
- * leaves every view and colour rule that names it (`dropColumnMentions`, shared with the server).
- * Each answers null when the text is not a table definition or has no such column.
+ * DG-585: the column card's changes to a table's definition, as operations of the one define path
+ * (`defineTable`, src/spec/table-define.mjs) that the MCP `table` tool's `define` runs on the
+ * server: `addColumn` (with `after`), `setColumn` and `removeColumn`. The card builds the
+ * operations; the define edits the YAML through its document model, so comments, the other
+ * columns and every other line stay as they were, and a removed column leaves every view and
+ * colour rule that names it. A dry run of the same operations on the held text answers what stops
+ * working and what the server would refuse, before anything is saved.
  */
-import { isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
 import {
-  columnUses,
-  dropColumnMentions,
-  parseTable,
-  type ColumnUse,
-} from "../../spec/table-source.mjs";
+  defineDiagnostics,
+  defineTable,
+  type DefineOperation,
+  type DefineStop,
+} from "../../spec/table-define.mjs";
+import type { TableColumn } from "./table-client";
 
-/** The types the card offers; a worked-out column (formula and the like) keeps its own. */
+/** The types the card offers; a worked-out column of another kind (lookup, rollup) keeps its own. */
 export const CARD_TYPES = Object.freeze([
   "text",
   "number",
@@ -22,6 +23,7 @@ export const CARD_TYPES = Object.freeze([
   "person",
   "date",
   "check",
+  "formula",
 ] as const);
 export type CardType = (typeof CARD_TYPES)[number];
 
@@ -34,23 +36,9 @@ export interface ColumnDraft {
   readonly type: string;
   /** A choice column's choices, in order. */
   readonly options?: readonly string[];
-  /** A number column's line at the bottom. */
-  readonly total?: "sum" | "average" | null;
+  /** A formula column's formula as shown (column names in braces); the define stores keys. */
+  readonly formula?: string;
 }
-
-type Columns = { doc: ReturnType<typeof parseDocument>; seq: ColumnsSeq };
-type ColumnsSeq = { items: unknown[] };
-
-function columnsOf(text: string): Columns | null {
-  const doc = parseDocument(text, { maxAliasCount: 0 });
-  if (doc.errors.length) return null;
-  const seq = doc.get("columns", true);
-  if (!isSeq(seq)) return null;
-  return { doc, seq };
-}
-
-const itemKey = (item: unknown) =>
-  isMap(item) ? (item as YAMLMap<unknown, unknown>).get("key") : undefined;
 
 /** The choices as the card leaves them: trimmed, none empty, each once. */
 export function cleanOptions(options: readonly string[]): string[] {
@@ -62,118 +50,151 @@ export function cleanOptions(options: readonly string[]): string[] {
   return out;
 }
 
+/** Letters a decomposition does not split into a base letter and a mark. */
+const FOLDS: Readonly<Record<string, string>> = Object.freeze({
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  ł: "l",
+  đ: "d",
+  þ: "th",
+  ð: "d",
+});
+
 /**
- * A key for a new column: its name in letters, digits and underscores, with four random letters
- * after it. A key never comes back (a key removed by an earlier save is refused,
- * server/managed/table-keys.mjs), and this page cannot see the keys of earlier revisions, so a new
- * column never takes a bare name: deleting "Cost" and adding "Cost" again just works.
+ * A column's name as a key: lower-case letters, digits and underscores, starting with a letter
+ * ("Größe" gives `grosse`, "Day rate" gives `day_rate`); `column` when no letter is left.
+ */
+export function keyStem(label: string): string {
+  const folded = label
+    .toLowerCase()
+    .replace(/[ßæœøłđþð]/g, (letter) => FOLDS[letter] ?? letter)
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^[^a-z]+/, "")
+    .slice(0, 40)
+    .replace(/_+$/, "");
+  return folded || "column";
+}
+
+/**
+ * A key for a new column: its name as a key (`keyStem`) when no column has it and no `tail` is
+ * asked, else with four random letters after it. A removed column's key never comes back (the
+ * server refuses it, server/managed/table-keys.mjs) and this page cannot see earlier revisions,
+ * so the card asks for a tail only after the server refused the bare name.
  */
 export function newColumnKey(
   label: string,
   taken: readonly string[],
-  random: () => number = Math.random,
+  {
+    tail = false,
+    random = Math.random,
+  }: { readonly tail?: boolean; readonly random?: () => number } = {},
 ): string {
-  const stem =
-    label
-      .normalize("NFKD")
-      .replace(/[^A-Za-z0-9]+/g, "_")
-      .replace(/^[^A-Za-z]+|_+$/g, "")
-      .toLowerCase()
-      .slice(0, 40) || "column";
+  const stem = keyStem(label);
+  if (!tail && !taken.includes(stem)) return stem;
   for (;;) {
-    let tail = "";
-    for (let i = 0; i < 4; i += 1)
-      tail += "abcdefghijklmnopqrstuvwxyz"[Math.floor(random() * 26) % 26];
-    const key = `${stem}_${tail}`;
+    let letters = "";
+    for (let i = 0; i < 4; i++)
+      letters += String.fromCharCode(97 + Math.floor(random() * 26));
+    const key = `${stem}_${letters}`;
     if (!taken.includes(key)) return key;
   }
 }
 
-/** The fields of `draft` a column holds, for its type: choices only on a choice column, a total only on a number. */
-function fieldsOf(draft: ColumnDraft): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    label: draft.label.trim(),
-    type: draft.type,
-  };
-  if (draft.type === "choice") out.options = cleanOptions(draft.options ?? []);
-  if (draft.type === "number" && draft.total) out.total = draft.total;
-  return out;
-}
-
-/** The table text with a new column `key` after the column `afterKey` (last when null or unknown). */
-export function addColumnText(
-  text: string,
+/** The operation that adds the draft as the column `key`, right after `after` (last when null). */
+export function addOperation(
   key: string,
   draft: ColumnDraft,
-  afterKey: string | null,
-): string | null {
-  const found = columnsOf(text);
-  if (!found) return null;
-  const { doc, seq } = found;
-  if (seq.items.some((item) => itemKey(item) === key)) return null;
-  const node = doc.createNode({ key, ...fieldsOf(draft) });
-  const maps = seq.items.filter((item) => isMap(item));
-  if (maps.at(-1) && (maps.at(-1) as { flow?: boolean }).flow)
-    (node as { flow?: boolean }).flow = true;
-  const at =
-    afterKey === null
-      ? -1
-      : seq.items.findIndex((item) => itemKey(item) === afterKey);
-  if (at < 0) seq.items.push(node);
-  else seq.items.splice(at + 1, 0, node);
-  return String(doc);
+  after: string | null,
+): DefineOperation {
+  return {
+    op: "addColumn",
+    column: {
+      key,
+      label: draft.label.trim(),
+      type: draft.type,
+      ...(draft.type === "choice"
+        ? { options: cleanOptions(draft.options ?? []) }
+        : {}),
+      ...(draft.type === "formula" ? { formula: draft.formula ?? "" } : {}),
+    },
+    ...(after ? { after } : {}),
+  };
 }
 
 /**
- * The table text with the column `key` shaped as `draft`: its name and type, a choice column's
- * choices, a number column's total. A type the column leaves takes its own fields with it
- * (choices, total, a formula), as define's setColumn drops a formula. The same text back when
- * nothing changes.
+ * The operations that make `column` what the draft says: only the fields that differ (a column
+ * leaving choice drops its choices; one leaving formula drops its formula by the define's rule).
+ * `shownFormula` is the column's formula as the card first showed it. None when nothing differs.
  */
-export function setColumnText(
-  text: string,
-  key: string,
+export function setOperations(
+  column: TableColumn,
   draft: ColumnDraft,
-): string | null {
-  const found = columnsOf(text);
-  if (!found) return null;
-  const { doc, seq } = found;
-  const item = seq.items.find((each) => itemKey(each) === key) as
-    | YAMLMap<unknown, unknown>
-    | undefined;
-  if (!item) return null;
-  const was = item.get("type");
-  const fields = fieldsOf(draft);
-  for (const [field, value] of Object.entries(fields)) {
-    const now = item.get(field, true) as { toJSON?: () => unknown } | unknown;
-    const plain =
-      now && typeof now === "object" && "toJSON" in now
-        ? (now as { toJSON: () => unknown }).toJSON()
-        : now;
-    if (JSON.stringify(plain) !== JSON.stringify(value))
-      item.set(field, doc.createNode(value));
-  }
-  if (draft.type !== "choice") item.delete("options");
-  if (draft.type !== "number" || !draft.total) item.delete("total");
-  if (was !== draft.type) item.delete("formula");
-  const out = String(doc);
-  return out === String(parseDocument(text, { maxAliasCount: 0 }))
-    ? text
-    : out;
+  shownFormula = "",
+): DefineOperation[] {
+  const set: Record<string, unknown> = {};
+  const label = draft.label.trim();
+  if (label !== column.label) set.label = label;
+  if (draft.type !== column.type) set.type = draft.type;
+  if (draft.type === "choice") {
+    const options = cleanOptions(draft.options ?? []);
+    const before = column.options ?? [];
+    if (
+      options.length !== before.length ||
+      options.some((option, i) => option !== before[i])
+    )
+      set.options = options;
+  } else if (column.type === "choice") set.options = null;
+  if (
+    draft.type === "formula" &&
+    (draft.type !== column.type || (draft.formula ?? "") !== shownFormula)
+  )
+    set.formula = draft.formula ?? "";
+  return Object.keys(set).length
+    ? [{ op: "setColumn", key: column.key, set }]
+    : [];
 }
 
-/** The table text without the column `key`, and without it in any view or colour rule. */
-export function removeColumnText(text: string, key: string): string | null {
-  const found = columnsOf(text);
-  if (!found) return null;
-  const { doc, seq } = found;
-  if (!seq.items.some((item) => itemKey(item) === key)) return null;
-  seq.items = seq.items.filter((item) => itemKey(item) !== key);
-  dropColumnMentions(doc, key);
-  return String(doc);
+/** The operation that deletes the column `key`. */
+export const removeOperation = (key: string): DefineOperation => ({
+  op: "removeColumn",
+  key,
+});
+
+/** The table text after `operations` (the define refuses in words: a DefineError). */
+export const applyOperations = (
+  yaml: string,
+  operations: readonly DefineOperation[],
+): string => defineTable(yaml, operations).yaml;
+
+/** What a change would do, worked out on the held text before anything is saved. */
+export interface DryRun {
+  /** What stops working ("Weight reads it", "View “Open” filters by it"). */
+  readonly stops: readonly DefineStop[];
+  /** What the server would refuse that the text did not have before (a formula left reading nothing). */
+  readonly blocked: readonly string[];
 }
 
-/** What stops working when the column `key` goes or takes another type (the server's `stops`). */
-export function columnStops(text: string, key: string): ColumnUse[] {
-  return columnUses(parseTable(text).value, key);
+const problemOf = (d: Record<string, unknown>) =>
+  `${String(d.column ?? "")}\u0000${String(d.code ?? "")}\u0000${String(d.message ?? "")}`;
+
+/** The dry run of `operations` on `yaml`: the define's stops and the problems the change adds. */
+export function dryRun(
+  yaml: string,
+  operations: readonly DefineOperation[],
+): DryRun {
+  const before = defineTable(yaml, []);
+  const after = defineTable(yaml, operations);
+  const had = new Set(
+    defineDiagnostics(before.yaml, before.columns)
+      .filter((d) => d.severity !== "warning")
+      .map(problemOf),
+  );
+  const blocked = defineDiagnostics(after.yaml, after.columns)
+    .filter((d) => d.severity !== "warning" && !had.has(problemOf(d)))
+    .map((d) => String(d.message ?? ""));
+  return { stops: after.stops, blocked };
 }

@@ -23,8 +23,10 @@ export interface TableColumn {
   readonly options?: readonly string[];
   /** "Only for us" (`internal: true`): left out of everything made for a customer. */
   readonly internal?: boolean;
-  /** A number column's line at the bottom (the column card shows and sets it). */
+  /** A number column's line at the bottom. */
   readonly total?: "sum" | "average";
+  /** A formula column's formula, stored with column keys (`{days} * {rate}`). */
+  readonly formula?: string;
 }
 
 export interface TableViewTab {
@@ -101,6 +103,7 @@ export function readTableDefinition(text: string): TableDefinition | null {
       ...(c?.total === "sum" || c?.total === "average"
         ? { total: c.total }
         : {}),
+      ...(typeof c?.formula === "string" ? { formula: c.formula } : {}),
     });
   }
   const views: TableViewTab[] = [];

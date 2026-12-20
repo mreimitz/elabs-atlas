@@ -9,14 +9,19 @@
  * (`server/managed/table-define.mjs`: `internal: true` is set, false removes the key). Only that
  * one key changes: the YAML is edited through its document model, so comments, the order of the
  * columns and every other line stay as they were. The change is not in the person's row history
- * (undo of one's own changes covers cells and rows only); its toast offers Undo, which saves the
- * mark back.
+ * (undo of one's own changes covers cells and rows only); its toast offers Undo, which restores
+ * the revision before it, the one Undo every definition change of the page shares (`undoBy`).
  */
 import { toast } from "@elabs-ai/components-ui";
 import { EyeOff } from "lucide-react";
 import { useCallback } from "react";
 import { isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
-import { managedErrorMessage, type ManagedClient } from "../client";
+import {
+  isManagedApiError,
+  managedErrorMessage,
+  type ManagedClient,
+} from "../client";
+import { DefineError } from "../../spec/table-define.mjs";
 import { managedEditing } from "../editing/use-managed-editing";
 import { managedClient } from "../store";
 import {
@@ -160,14 +165,61 @@ export async function restoreTableText(
     });
 }
 
+/** True for a save refused because it brings a removed column's key back (`key-removed`). */
+export const isKeyRemoved = (error: unknown): boolean =>
+  isManagedApiError(error) &&
+  error.problems.some((problem) => problem.code === "key-removed");
+
+/**
+ * The words for a definition change or its Undo that did not go through: the table changed since
+ * (the server's conflict, or a change the define cannot make on the new head) says so in the
+ * table's own words; a removed key says it plainly; anything else as the page says it.
+ */
+export function definitionErrorMessage(error: unknown): string {
+  if (
+    isManagedApiError(error) &&
+    (error.code === "conflict" ||
+      error.code === "precondition-failed" ||
+      error.code === "precondition-required")
+  )
+    return INTERNAL_LABELS.changedSince;
+  if (isKeyRemoved(error)) return INTERNAL_LABELS.keyRemoved;
+  if (error instanceof DefineError) return INTERNAL_LABELS.changedSince;
+  if (error instanceof Error && error.message === INTERNAL_LABELS.changedSince)
+    return INTERNAL_LABELS.changedSince;
+  return managedErrorMessage(error) || INTERNAL_LABELS.failed;
+}
+
+/**
+ * Says `message` with the one Undo of a definition change: it restores the revision `saved.from`
+ * on the head `saved.to` (a restore may bring a removed column's key back; a save may not), then
+ * `onBack`; an Undo that does not go through says why.
+ */
+export function undoBy(
+  tableId: string,
+  saved: TableSaved,
+  message: string,
+  summary: string,
+  deps: InternalSaveDeps,
+  notify: InternalNotify,
+  onBack: () => void = () => undefined,
+): void {
+  notify.done(message, TABLE_LABELS.undo, () => {
+    restoreTableText(tableId, saved.from, saved.to, summary, deps).then(
+      onBack,
+      (error: unknown) => notify.failed(definitionErrorMessage(error)),
+    );
+  });
+}
+
 /** Saves the "Only for us" mark of `column` as the table document's new head revision. */
 export async function saveColumnInternal(
   documentId: string,
   column: TableColumn,
   internal: boolean,
   deps: InternalSaveDeps,
-): Promise<void> {
-  await saveTableText(
+): Promise<TableSaved | null> {
+  return saveTableText(
     documentId,
     (yaml) => setColumnInternal(yaml, column.key, internal),
     internal
@@ -242,8 +294,8 @@ export const TOAST_NOTIFY: InternalNotify = Object.freeze({
 
 /**
  * Saves the mark on `column` of the table `tableId`, then reports it through `notify`: done, with
- * an Undo that saves the mark back (and reports that in turn); a refused save with its words.
- * Resolves once the report is made.
+ * the Undo every definition change shares (a restore of the revision before, `undoBy`); a refused
+ * save with its words. A mark already as asked saves and says nothing. Resolves once reported.
  */
 export function toggleColumnInternal(
   tableId: string,
@@ -253,24 +305,26 @@ export function toggleColumnInternal(
   notify: InternalNotify,
 ): Promise<void> {
   return saveColumnInternal(tableId, column, internal, deps).then(
-    () =>
-      notify.done(internalToast(column.label, internal), TABLE_LABELS.undo, () => {
-        void toggleColumnInternal(
-          tableId,
-          { ...column, internal },
-          !internal,
-          deps,
-          notify,
-        );
-      }),
-    (error: unknown) =>
-      notify.failed(managedErrorMessage(error) || INTERNAL_LABELS.failed),
+    (saved) => {
+      if (!saved) return;
+      undoBy(
+        tableId,
+        saved,
+        internalToast(column.label, internal),
+        internal
+          ? INTERNAL_LABELS.summaryOff(column.label)
+          : INTERNAL_LABELS.summary(column.label),
+        deps,
+        notify,
+      );
+    },
+    (error: unknown) => notify.failed(definitionErrorMessage(error)),
   );
 }
 
 /**
  * What the column menu's entry does on the table `tableId`: saves the mark, then says so in a toast
- * whose Undo saves it back; a refused save says why. Undefined for someone who may not change the
+ * whose Undo restores the revision before; a refused save says why. Undefined for someone who may not change the
  * table, so the grid draws no menu.
  */
 export function useInternalToggle(

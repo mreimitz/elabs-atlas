@@ -234,7 +234,7 @@ test("the header's sort sets the view's sort, as the tools bar's does, and clear
 
 /** A table document the stub's save moves forward, so an Undo saves on the head the mark made. */
 function liveDeps(yaml) {
-  const calls = { saves: [] };
+  const calls = { saves: [], restores: [] };
   let loaded = {
     document: { id: "t-1", kind: "table", headRevisionId: "rev-1" },
     etag: '"e1"',
@@ -255,6 +255,12 @@ function liveDeps(yaml) {
       calls.saves.push({ id, input, etag });
       const n = calls.saves.length + 1;
       return { value: { id: `rev-${n}`, yaml: input.yaml }, etag: `"e${n}"` };
+    },
+    restoreRevision: async (id, input, etag) => {
+      if (refuse) throw refuse;
+      calls.restores.push({ id, input, etag });
+      const n = calls.saves.length + calls.restores.length + 1;
+      return { value: { id: `rev-${n}`, yaml: BLOCK }, etag: `"e${n}"` };
     },
   };
   return {
@@ -278,7 +284,7 @@ function recordingNotify() {
   };
 }
 
-test("the toggle saves the mark and says so; the toast's Undo saves it back on the new head", async () => {
+test("the toggle saves the mark and says so; the toast's Undo restores the revision before on the new head (the one Undo of every definition change)", async () => {
   const live = liveDeps(BLOCK);
   const { said, notify } = recordingNotify();
   const cost = { key: "cost", label: "Cost", type: "number" };
@@ -292,15 +298,68 @@ test("the toggle saves the mark and says so; the toast's Undo saves it back on t
   said.done[0].undo();
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(live.calls.saves.length, 2);
-  const back = live.calls.saves[1];
+  // Undo is a restore of the revision the mark was made on, not a second save of the mark.
+  assert.equal(live.calls.saves.length, 1);
+  assert.equal(live.calls.restores.length, 1);
+  const back = live.calls.restores[0];
+  assert.equal(back.id, "t-1");
+  assert.equal(back.input.revisionId, "rev-1");
   assert.equal(back.input.expectedRevisionId, "rev-2");
+  assert.equal(back.input.summary, labels.INTERNAL_LABELS.summaryOff("Cost"));
   assert.equal(back.etag, '"e2"');
-  assert.doesNotMatch(back.input.yaml, /internal: true/);
-  assert.equal(back.input.yaml, BLOCK);
-  assert.equal(said.done.length, 2);
-  assert.equal(said.done[1].message, labels.internalToast("Cost", false));
+  assert.equal(said.done.length, 1);
   assert.deepEqual(said.failed, []);
+});
+
+test("an Undo after the table changed since says so in the table's words and restores nothing", async () => {
+  const live = liveDeps(BLOCK);
+  const { said, notify } = recordingNotify();
+  const cost = { key: "cost", label: "Cost", type: "number" };
+  await internal.toggleColumnInternal("t-1", cost, true, live.deps, notify);
+  // Someone saved the table after the mark: the held head moved on.
+  await internal.saveTableText(
+    "t-1",
+    (yaml) => yaml.replace("title: Orders", "title: Orders 2"),
+    "renamed",
+    live.deps,
+  );
+  said.done[0].undo();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(live.calls.restores.length, 0);
+  assert.deepEqual(said.failed, [labels.INTERNAL_LABELS.changedSince]);
+});
+
+test("a server conflict on a definition save or restore shows the table's changed-since words, not the page's generic conflict", async () => {
+  const { ManagedApiError } = await load("src/managed/client.ts");
+  for (const [status, code] of [
+    [409, "conflict"],
+    [412, "precondition-failed"],
+  ]) {
+    const live = liveDeps(BLOCK);
+    const { said, notify } = recordingNotify();
+    live.refuseWith(new ManagedApiError(status, code, "changed"));
+    await internal.toggleColumnInternal(
+      "t-1",
+      { key: "cost", label: "Cost", type: "number" },
+      true,
+      live.deps,
+      notify,
+    );
+    assert.deepEqual(said.failed, [labels.INTERNAL_LABELS.changedSince]);
+  }
+  const keyRemoved = new ManagedApiError(422, "invalid-content", "refused", null, [
+    { code: "key-removed", message: "columns[2].key: …", sceneId: null, line: null },
+  ]);
+  assert.equal(internal.isKeyRemoved(keyRemoved), true);
+  assert.equal(
+    internal.definitionErrorMessage(keyRemoved),
+    labels.INTERNAL_LABELS.keyRemoved,
+  );
+  assert.equal(
+    internal.isKeyRemoved(new ManagedApiError(422, "invalid-content", "x")),
+    false,
+  );
 });
 
 test("a refused toggle says why; a save cut off short gets the toggle's own words", async () => {

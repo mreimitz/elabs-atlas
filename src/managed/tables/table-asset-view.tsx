@@ -199,6 +199,8 @@ function TableReady({
   const columnCard = useColumnCard(tableId, canEdit, columns, {
     onHide: hideColumn,
     onRowsChanged: reload,
+    // A formula's result in the card is shown for the first row the page holds.
+    firstRow: rows[0] ?? null,
   });
   useEffect(() => {
     storeView(browserStorage(), tableId, view, held.state, saved);

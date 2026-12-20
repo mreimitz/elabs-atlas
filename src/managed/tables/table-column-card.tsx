@@ -1,19 +1,25 @@
 /**
  * DG-585 column card: someone who may change the table adds a column after another, edits a
- * column's name, type, choices and line at the bottom, and deletes a column, all from the column's
- * menu. A type change or a delete that stops something working asks first and lists what stops
- * ("This uses it and stops working"); a delete offers "Hide it instead", which hides the column in
- * the person's own look and changes nothing for anyone else. Each change is a new revision of the
- * table document, saved as the "Only for us" mark is saved (table-column-internal.tsx), and its
- * toast offers Undo, which restores the revision before it (a restore is the only save that may
- * bring a removed column's key back).
+ * column's name, type, choices or formula, and deletes a column, all from the column's menu. A
+ * formula column's card shows the formula with the first row's result. A type change or a delete
+ * that stops something working asks first and lists what stops ("This uses it and stops
+ * working"); when the change would leave something the server refuses (a formula reading a
+ * column that is gone), the question offers no "anyway", only Cancel and, for a delete, "Hide it
+ * instead", which hides the column in the person's own look and changes nothing for anyone else.
+ * Cancelling the question keeps the card open as the person left it.
  *
- * A worked-out column (a formula and the like) keeps its type here; the card changes only its name.
- * Its formula card, with the first row's result, is a later slice of the milestone "Column card".
+ * Each change is one call of the define path the MCP `table` tool runs (`defineTable`: addColumn
+ * with after, setColumn, removeColumn), saved as a new revision of the table document as the
+ * "Only for us" mark is saved (table-column-internal.tsx), and its toast offers the one Undo of
+ * every definition change: a restore of the revision before (`undoBy`), the only save that may
+ * bring a removed column's key back. A new column takes its name as its key; when the server
+ * refuses that key because an earlier column had it, the card tries once more with a random tail.
+ *
+ * "At the bottom" (a number column's sum or average) belongs to the grid's totals and is not here
+ * yet (DG-585 log: the grid-totals slice adds it to the card).
  */
 import {
   AlertDialog,
-  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -32,47 +38,56 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
 } from "@elabs-ai/components-ui";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import {
   useCallback,
   useId,
   useMemo,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
 } from "react";
-import { managedErrorMessage } from "../client";
-import type { ColumnUse } from "../../spec/table-source.mjs";
+import { FormulaEditor } from "../../editor/formula/formula-editor";
+import { formulaLanguage } from "../../editor/formula/formula-language";
+import type {
+  FormulaContext,
+  FormulaEvaluation,
+  FormulaName,
+} from "../../editor/formula/formula-service";
+import { keepsFormulaMenuOpen } from "../../editor/formula/formula-widget-host";
+import { showFormula, todaySerial } from "../../spec/formula/index.mjs";
+import {
+  sampleValues,
+  type DefineOperation,
+  type DefineStop,
+} from "../../spec/table-define.mjs";
+import { tableFormulaNames } from "../../spec/table-formula.mjs";
 import {
   COLUMN_LABELS,
   COLUMN_TYPE_LABELS,
-  INTERNAL_LABELS,
-  TABLE_LABELS,
-  TOTAL_LABELS,
   useLine,
 } from "./labels";
-import type { TableColumn } from "./table-client";
+import type { TableColumn, TableRow } from "./table-client";
 import {
   CARD_TYPES,
-  addColumnText,
+  addOperation,
+  applyOperations,
   cleanOptions,
-  columnStops,
+  dryRun,
   isCardType,
   newColumnKey,
-  removeColumnText,
-  setColumnText,
+  removeOperation,
+  setOperations,
   type ColumnDraft,
 } from "./table-column-define";
 import {
+  definitionErrorMessage,
   heldTableText,
-  restoreTableText,
+  isKeyRemoved,
   saveTableText,
+  undoBy,
   SAVE_DEPS,
   TOAST_NOTIFY,
   type InternalNotify,
@@ -82,6 +97,8 @@ import {
 
 /** Types whose value is worked out from other columns or rows. */
 const CALCULATED = new Set(["formula", "lookup", "rollup"]);
+/** The key a column the card is adding goes by in its formula's sample. */
+const NEW_KEY = "__new_column";
 
 /** What the card is open for: a new column after `afterKey`, or one column to edit. */
 export type CardTarget =
@@ -92,13 +109,15 @@ export type CardTarget =
 export interface ColumnAsk {
   readonly verb: "Change" | "Delete";
   readonly column: TableColumn;
-  readonly uses: readonly ColumnUse[];
+  readonly uses: readonly DefineStop[];
+  /** The change would leave something the server refuses: no "anyway". */
+  readonly blocked: boolean;
   readonly go: () => void;
   /** Delete only: hides the column in the person's own look instead. */
   readonly hide?: () => void;
 }
 
-/** Why the card cannot be saved yet, or null: a name is needed, and no other column may have it. */
+/** Why the card cannot be saved yet, or null: a name is needed, no other column may have it. */
 export function draftProblem(
   draft: ColumnDraft,
   columns: readonly TableColumn[],
@@ -109,20 +128,78 @@ export function draftProblem(
   const lower = name.toLowerCase();
   if (columns.some((c) => c.key !== editing && c.label.toLowerCase() === lower))
     return COLUMN_LABELS.nameTaken;
+  if (draft.type === "formula" && !draft.formula?.trim())
+    return COLUMN_LABELS.formulaMissing;
   return null;
 }
 
+const namesOf = (columns: readonly TableColumn[]) =>
+  columns.map((c) => ({ key: c.key, label: c.label }));
+
+/** A formula column's formula as the card shows it: column names in braces. */
+export const shownFormula = (
+  column: TableColumn,
+  columns: readonly TableColumn[],
+): string =>
+  column.formula ? showFormula(column.formula, namesOf(columns)) : "";
+
 /** The card's draft for `target`: the column as it is, or an empty text column. */
-export function startDraft(target: CardTarget): ColumnDraft {
+export function startDraft(
+  target: CardTarget,
+  columns: readonly TableColumn[] = [],
+): ColumnDraft {
   if (target.mode === "add") return { label: "", type: "text" };
   const c = target.column;
   return {
     label: c.label,
     type: c.type,
     ...(c.type === "choice" ? { options: [...(c.options ?? [])] } : {}),
-    ...(c.type === "number" ? { total: c.total ?? null } : {}),
+    ...(c.type === "formula" ? { formula: shownFormula(c, columns) } : {}),
   };
 }
+
+/**
+ * Adds the draft as a new column after `after`: under its name as its key, and when the server
+ * refuses that key (an earlier column had it, `key-removed`) once more with a random tail. A
+ * second refusal is the caller's (`definitionErrorMessage` says it in words).
+ */
+export async function addColumn(
+  tableId: string,
+  draft: ColumnDraft,
+  after: string | null,
+  taken: readonly string[],
+  deps: InternalSaveDeps,
+  random: () => number = Math.random,
+): Promise<TableSaved | null> {
+  const label = draft.label.trim();
+  const attempt = (key: string) =>
+    saveTableText(
+      tableId,
+      (yaml) => applyOperations(yaml, [addOperation(key, draft, after)]),
+      COLUMN_LABELS.summaryAdd(label),
+      deps,
+    );
+  try {
+    return await attempt(newColumnKey(label, taken));
+  } catch (error) {
+    if (!isKeyRemoved(error)) throw error;
+    return attempt(newColumnKey(label, taken, { tail: true, random }));
+  }
+}
+
+/** Saves `operations` as one change of the table's definition. */
+export const saveOperations = (
+  tableId: string,
+  operations: readonly DefineOperation[],
+  summary: string,
+  deps: InternalSaveDeps,
+): Promise<TableSaved | null> =>
+  saveTableText(
+    tableId,
+    (yaml) => applyOperations(yaml, operations),
+    summary,
+    deps,
+  );
 
 /** The menu entries the card brings to a column's menu (an editor's only). */
 export interface ColumnMenuItem {
@@ -145,6 +222,8 @@ interface Options {
   readonly onHide: (key: string) => void;
   /** The rows to read again after a change that changes what they hold (a type, a delete, an undo). */
   readonly onRowsChanged: () => void;
+  /** The table's first row: a formula's result is shown for it. */
+  readonly firstRow?: TableRow | null;
   readonly deps?: InternalSaveDeps;
   readonly notify?: InternalNotify;
 }
@@ -157,7 +236,13 @@ export function useColumnCard(
   tableId: string,
   canEdit: boolean,
   columns: readonly TableColumn[],
-  { onHide, onRowsChanged, deps = SAVE_DEPS, notify = TOAST_NOTIFY }: Options,
+  {
+    onHide,
+    onRowsChanged,
+    firstRow = null,
+    deps = SAVE_DEPS,
+    notify = TOAST_NOTIFY,
+  }: Options,
 ): ColumnCardControls | undefined {
   const [target, setTarget] = useState<CardTarget | null>(null);
   const [ask, setAsk] = useState<ColumnAsk | null>(null);
@@ -171,31 +256,28 @@ export function useColumnCard(
     ) => {
       if (rowsChanged) onRowsChanged();
       if (!saved) return;
-      notify.done(message, TABLE_LABELS.undo, () => {
-        restoreTableText(
-          tableId,
-          saved.from,
-          saved.to,
-          COLUMN_LABELS.summaryBack(label),
-          deps,
-        ).then(onRowsChanged, (error: unknown) =>
-          notify.failed(managedErrorMessage(error) || INTERNAL_LABELS.failed),
-        );
-      });
+      undoBy(
+        tableId,
+        saved,
+        message,
+        COLUMN_LABELS.summaryBack(label),
+        deps,
+        notify,
+        onRowsChanged,
+      );
     },
     [tableId, deps, notify, onRowsChanged],
   );
   const failed = useCallback(
-    (error: unknown) =>
-      notify.failed(managedErrorMessage(error) || INTERNAL_LABELS.failed),
+    (error: unknown) => notify.failed(definitionErrorMessage(error)),
     [notify],
   );
 
   const remove = useCallback(
     (column: TableColumn) =>
-      saveTableText(
+      saveOperations(
         tableId,
-        (yaml) => removeColumnText(yaml, column.key),
+        [removeOperation(column.key)],
         COLUMN_LABELS.summaryRemove(column.label),
         deps,
       ).then(
@@ -213,17 +295,21 @@ export function useColumnCard(
 
   const askOrRemove = useCallback(
     (column: TableColumn) => {
-      heldTableText(tableId, deps).then((yaml: string) => {
-        const uses = columnStops(yaml, column.key);
-        if (!uses.length) return void remove(column);
-        setAsk({
-          verb: "Delete",
-          column,
-          uses,
-          go: () => void remove(column),
-          hide: () => onHide(column.key),
-        });
-      }, failed);
+      heldTableText(tableId, deps)
+        .then((yaml: string) => {
+          const run = dryRun(yaml, [removeOperation(column.key)]);
+          if (!run.stops.length && !run.blocked.length)
+            return void remove(column);
+          setAsk({
+            verb: "Delete",
+            column,
+            uses: run.stops,
+            blocked: run.blocked.length > 0,
+            go: () => void remove(column),
+            hide: () => onHide(column.key),
+          });
+        })
+        .catch(failed);
     },
     [tableId, deps, remove, onHide, failed],
   );
@@ -231,45 +317,68 @@ export function useColumnCard(
   const submit = useCallback(
     (draft: ColumnDraft) => {
       if (!target) return;
+      const label = draft.label.trim();
       if (target.mode === "add") {
-        const key = newColumnKey(
-          draft.label,
-          columns.map((c) => c.key),
-        );
-        const label = draft.label.trim();
         setTarget(null);
-        void saveTableText(
+        void addColumn(
           tableId,
-          (yaml) => addColumnText(yaml, key, draft, target.afterKey),
-          COLUMN_LABELS.summaryAdd(label),
+          draft,
+          target.afterKey,
+          columns.map((c) => c.key),
           deps,
         ).then(
-          (saved) => report(saved, COLUMN_LABELS.added(label), label, false),
+          (saved) =>
+            report(
+              saved,
+              COLUMN_LABELS.added(label),
+              label,
+              draft.type === "formula",
+            ),
           failed,
         );
         return;
       }
       const column = target.column;
-      const label = draft.label.trim();
+      const operations = setOperations(
+        column,
+        draft,
+        shownFormula(column, columns),
+      );
+      if (!operations.length) return void setTarget(null);
       const typeChanged = draft.type !== column.type;
-      const save = () =>
-        void saveTableText(
+      const save = () => {
+        setTarget(null);
+        void saveOperations(
           tableId,
-          (yaml) => setColumnText(yaml, column.key, draft),
+          operations,
           COLUMN_LABELS.summarySet(label),
           deps,
         ).then(
           (saved) =>
-            report(saved, COLUMN_LABELS.changed(label), label, typeChanged),
+            report(
+              saved,
+              COLUMN_LABELS.changed(label),
+              label,
+              typeChanged || draft.type === "formula",
+            ),
           failed,
         );
-      setTarget(null);
+      };
       if (!typeChanged) return save();
-      heldTableText(tableId, deps).then((yaml: string) => {
-        const uses = columnStops(yaml, column.key);
-        if (!uses.length) return save();
-        setAsk({ verb: "Change", column, uses, go: save });
-      }, failed);
+      // The card stays open while the question is asked: Cancel goes back to it as it was.
+      heldTableText(tableId, deps)
+        .then((yaml: string) => {
+          const run = dryRun(yaml, operations);
+          if (!run.stops.length && !run.blocked.length) return save();
+          setAsk({
+            verb: "Change",
+            column,
+            uses: run.stops,
+            blocked: run.blocked.length > 0,
+            go: save,
+          });
+        })
+        .catch(failed);
     },
     [target, columns, tableId, deps, report, failed],
   );
@@ -306,6 +415,7 @@ export function useColumnCard(
           key={target.mode === "edit" ? target.column.key : "new"}
           target={target}
           columns={columns}
+          firstRow={firstRow}
           onSubmit={submit}
           onClose={() => setTarget(null)}
         />
@@ -316,20 +426,112 @@ export function useColumnCard(
   return canEdit ? { items, view } : undefined;
 }
 
-/** The card: name, type, a choice column's choices, a number column's line at the bottom. */
+/** A formula's value for the first row, as the editor's sample line shows it. */
+export function sampleEvaluation(value: unknown): FormulaEvaluation {
+  if (value === null || value === undefined)
+    return { value: null, display: "" };
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const v = value as { error?: unknown; message?: unknown; note?: unknown };
+    if (typeof v.error === "string")
+      return {
+        error: v.error.startsWith("#") ? v.error : "#VALUE!",
+        words: String(v.message ?? v.note ?? v.error),
+      };
+    if (typeof v.note === "string") return { value: null, display: v.note };
+  }
+  if (typeof value === "boolean")
+    return { value, display: value ? "Yes" : "No" };
+  if (Array.isArray(value)) return { value, display: value.join(", ") };
+  return { value, display: String(value) };
+}
+
+/** The formula field: the table's other columns as names, the first row's result as the sample. */
+function ColumnFormula({
+  id,
+  self,
+  label,
+  columns,
+  firstRow,
+  value,
+  onText,
+  onEnter,
+}: {
+  readonly id: string;
+  readonly self: string;
+  readonly label: string;
+  readonly columns: readonly TableColumn[];
+  readonly firstRow: TableRow | null;
+  readonly value: string;
+  readonly onText: (text: string) => void;
+  readonly onEnter: () => void;
+}) {
+  const context = useMemo<FormulaContext>(() => {
+    const names: FormulaName[] = tableFormulaNames(columns)
+      .filter((name) => name.key !== self)
+      .map((name) => {
+        const cell = firstRow?.cells[name.key];
+        return cell === undefined || cell === null || cell === ""
+          ? name
+          : { ...name, sample: String(cell) };
+      });
+    return { kind: "table", names, self };
+  }, [columns, self, firstRow]);
+  const evaluateSample = useCallback(
+    (stored: string): FormulaEvaluation => {
+      if (!firstRow) return { value: null, display: "" };
+      const others = columns.filter((c) => c.key !== self);
+      const trial = [
+        ...others,
+        { key: self, label: label || self, type: "formula", formula: stored },
+      ];
+      const values = sampleValues({
+        columns: trial as unknown as Record<string, unknown>[],
+        keys: [self],
+        row: firstRow,
+        today: todaySerial(new Date()),
+      });
+      return sampleEvaluation(values[self]);
+    },
+    [columns, self, label, firstRow],
+  );
+  return (
+    <div className="flex flex-col gap-1.5" data-slot="table-column-formula">
+      <Label htmlFor={id}>{COLUMN_LABELS.formula}</Label>
+      <FormulaEditor
+        id={id}
+        value={value}
+        context={context}
+        service={formulaLanguage}
+        evaluateSample={firstRow ? evaluateSample : undefined}
+        sampleLabel={firstRow ? COLUMN_LABELS.firstRow : undefined}
+        ariaLabel={COLUMN_LABELS.formula}
+        placeholder={COLUMN_LABELS.formulaPlaceholder}
+        onTextChange={onText}
+        onSave={onEnter}
+      />
+    </div>
+  );
+}
+
+/** The card: name, type, a choice column's choices, a formula column's formula. */
 export function ColumnCardDialog({
   target,
   columns,
+  firstRow = null,
   onSubmit,
   onClose,
 }: {
   readonly target: CardTarget;
   readonly columns: readonly TableColumn[];
+  readonly firstRow?: TableRow | null;
   readonly onSubmit: (draft: ColumnDraft) => void;
   readonly onClose: () => void;
 }) {
   const id = useId();
-  const [draft, setDraft] = useState<ColumnDraft>(() => startDraft(target));
+  const form = useRef<HTMLFormElement>(null);
+  const [draft, setDraft] = useState<ColumnDraft>(() =>
+    startDraft(target, columns),
+  );
   const editing = target.mode === "edit" ? target.column : null;
   const problem = draftProblem(draft, columns, editing?.key ?? null);
   const [tried, setTried] = useState(false);
@@ -359,13 +561,23 @@ export function ColumnCardDialog({
     : COLUMN_LABELS.addTitle;
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent data-slot="table-column-card" className="sm:max-w-md">
-        <form onSubmit={onForm} noValidate className="contents">
+      <DialogContent
+        data-slot="table-column-card"
+        className="sm:max-w-md"
+        onInteractOutside={(event) => {
+          // The formula editor's lists float outside the card.
+          if (keepsFormulaMenuOpen(event.target as Element | null))
+            event.preventDefault();
+        }}
+      >
+        <form ref={form} onSubmit={onForm} noValidate className="contents">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             {worked ? (
               <DialogDescription>
-                {calculated ? COLUMN_LABELS.calculated : COLUMN_LABELS.keepsType}
+                {calculated
+                  ? COLUMN_LABELS.calculated
+                  : COLUMN_LABELS.keepsType}
               </DialogDescription>
             ) : null}
           </DialogHeader>
@@ -462,7 +674,7 @@ export function ColumnCardDialog({
                 ))}
                 <Button
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="sm"
                   className="self-start"
                   onClick={() =>
@@ -477,41 +689,21 @@ export function ColumnCardDialog({
                 </Button>
               </fieldset>
             ) : null}
-            {draft.type === "number" ? (
-              <div className="flex items-center justify-between gap-3">
-                <Label htmlFor={`${id}-total`}>
-                  {COLUMN_LABELS.atTheBottom}
-                </Label>
-                <Select
-                  value={draft.total ?? "none"}
-                  onValueChange={(value) =>
-                    setDraft((d) => ({
-                      ...d,
-                      total:
-                        value === "sum" || value === "average" ? value : null,
-                    }))
-                  }
-                >
-                  <SelectTrigger
-                    id={`${id}-total`}
-                    aria-label={COLUMN_LABELS.atTheBottom}
-                    className="w-36"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(["none", "sum", "average"] as const).map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {TOTAL_LABELS[value]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+            {draft.type === "formula" ? (
+              <ColumnFormula
+                id={`${id}-formula`}
+                self={editing?.key ?? NEW_KEY}
+                label={draft.label.trim()}
+                columns={columns}
+                firstRow={firstRow}
+                value={editing?.formula ?? ""}
+                onText={(formula) => setDraft((d) => ({ ...d, formula }))}
+                onEnter={() => form.current?.requestSubmit()}
+              />
             ) : null}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               {COLUMN_LABELS.cancel}
             </Button>
             <Button type="submit">
@@ -524,7 +716,10 @@ export function ColumnCardDialog({
   );
 }
 
-/** "Change “Days”?" / "Delete “Days”?" with what stops working; a delete offers to hide instead. */
+/**
+ * "Change “Days”?" / "Delete “Days”?" with what stops working; a delete offers to hide instead.
+ * A change the server would refuse offers no "anyway".
+ */
 export function ColumnAskDialog({
   ask,
   onClose,
@@ -541,26 +736,36 @@ export function ColumnAskDialog({
             {COLUMN_LABELS.askTitle(ask.verb, ask.column.label)}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {COLUMN_LABELS.uses(ask.uses.length)}
+            {ask.blocked
+              ? COLUMN_LABELS.blocked(ask.verb)
+              : COLUMN_LABELS.uses(ask.uses.length)}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <ul className="flex flex-col gap-1 text-body">
-          {lines.map((line, index) => (
-            <li key={index}>{line}</li>
-          ))}
-        </ul>
+        {lines.length ? (
+          <ul className="flex flex-col gap-1 text-body">
+            {lines.map((line, index) => (
+              <li key={index}>{line}</li>
+            ))}
+          </ul>
+        ) : null}
         <AlertDialogFooter className="sm:justify-between">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              onClose();
-              ask.go();
-            }}
-          >
-            {COLUMN_LABELS.anyway(ask.verb)}
-          </Button>
+          {ask.blocked ? (
+            <span />
+          ) : (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                onClose();
+                ask.go();
+              }}
+            >
+              {COLUMN_LABELS.anyway(ask.verb)}
+            </Button>
+          )}
           <span className="flex gap-2">
-            <AlertDialogCancel>{COLUMN_LABELS.cancel}</AlertDialogCancel>
+            <Button variant="secondary" onClick={onClose}>
+              {COLUMN_LABELS.cancel}
+            </Button>
             {ask.hide ? (
               <Button
                 onClick={() => {

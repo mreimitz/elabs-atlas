@@ -828,7 +828,11 @@ export interface TableGridProps {
   /** A person just picked in a cell: the name is known at once, before any reload. */
   readonly onPersonPicked?: (person: TablePerson) => void;
   /** DG-585: adds a typed word to a choice column and sets the cell; given only to someone who may change the table. */
-  readonly addChoice?: (column: TableColumn, word: string, rowId: string) => void;
+  readonly addChoice?: (
+    column: TableColumn,
+    word: string,
+    rowId: string,
+  ) => void;
   /** Opens a row (Space on it, or the open icon in its first cell); readers too. */
   readonly onOpenRow?: (rowId: string) => void;
   /**
@@ -841,7 +845,10 @@ export interface TableGridProps {
    * "Delete"; `first` is the table's first column, which names the row). Given only to someone
    * who may change the table.
    */
-  readonly columnCard?: (column: TableColumn, first: boolean) => ColumnMenuItem[];
+  readonly columnCard?: (
+    column: TableColumn,
+    first: boolean,
+  ) => ColumnMenuItem[];
   /**
    * DG-585: the view's sort, which the server applies to the whole table. With `onSort` the
    * header (a click, or its menu) sets that sort, as the tools bar does, instead of sorting only
@@ -1329,7 +1336,11 @@ function PickerFor({
   addChoice,
 }: {
   readonly at: PickerAt;
-  readonly addChoice?: (column: TableColumn, word: string, rowId: string) => void;
+  readonly addChoice?: (
+    column: TableColumn,
+    word: string,
+    rowId: string,
+  ) => void;
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
   readonly editing: ReturnType<typeof useTableEditing>;
@@ -1348,7 +1359,8 @@ function PickerFor({
       search={column.type === "person" ? editing.searchPeople : undefined}
       onDone={(outcome) => onDone(at, outcome)}
       onAddChoice={
-        addChoice && column.type !== "person"
+        // Only a column with its own options list: a column naming a shared list is changed there.
+        addChoice && column.type !== "person" && column.options !== undefined
           ? (word) => addChoice(column, word, at.rowId)
           : undefined
       }

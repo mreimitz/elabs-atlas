@@ -119,7 +119,8 @@ export const INTERNAL_LABELS = Object.freeze({
   summaryOff: (column: string) => `${column}: shown to customers again`,
   failed: "The column could not be changed.",
   changedSince:
-    "The table changed since. Open its history to bring the column back.",
+    "The table changed since, so nothing was saved. Try again, or open its history.",
+  keyRemoved: "Atlas could not add this column. Try again with another name.",
 });
 /** The toast after "Only for us" or "Show to customers again". */
 export const internalToast = (column: string, internal: boolean) =>
@@ -145,7 +146,10 @@ export const COLUMN_LABELS = Object.freeze({
   choice: (n: number) => `Choice ${n}`,
   addChoice: "Choice",
   removeChoice: "Remove choice",
-  atTheBottom: "At the bottom",
+  formula: "Formula",
+  formulaPlaceholder: "For example: {Days} * {Day rate}",
+  firstRow: "First row",
+  formulaMissing: "Write the formula.",
   calculated: "Its value is worked out from other columns.",
   keepsType: "This column keeps its type; change its name here.",
   cancel: "Cancel",
@@ -158,6 +162,10 @@ export const COLUMN_LABELS = Object.freeze({
       ? "This uses it and stops working."
       : "These use it and stop working.",
   anyway: (verb: "Change" | "Delete") => `${verb} anyway`,
+  blocked: (verb: "Change" | "Delete") =>
+    verb === "Delete"
+      ? "These would break, so it cannot be deleted. Change them first, or hide the column."
+      : "These would break, so its type cannot change. Change them first.",
   hideInstead: "Hide it instead",
   added: (column: string) => `${column} added`,
   changed: (column: string) => `${column} changed`,
@@ -175,12 +183,7 @@ export const COLUMN_TYPE_LABELS = Object.freeze({
   person: "Person",
   date: "Date",
   check: "Yes or no",
-});
-/** At the bottom of a number column: nothing, the sum or the average. */
-export const TOTAL_LABELS = Object.freeze({
-  none: "Nothing",
-  sum: "Sum",
-  average: "Average",
+  formula: "Formula",
 });
 /** One line of what stops working: "Weight reads it", "View “Open” filters by it". */
 export function useLine(use: {

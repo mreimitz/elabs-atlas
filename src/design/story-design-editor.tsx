@@ -807,19 +807,24 @@ export function StoryDesignEditorSkeleton({
       {notice && !phone ? (
         <div className="flex flex-col gap-3 px-4 pt-3">{placeholder}</div>
       ) : null}
-      {/* The tab row every state of this editor has, so the panes start where they will stay:
-          its hairline runs the screen's width, as the landed row's does. */}
+      {/* The tab row every state of this editor has, so the panes start where they will stay.
+          The theme's tab style decides its shape as it does the landed row's (DG-619): segmented
+          tabs stand 36 px, centred, with no rule; underlined ones 49 px from the row's start, on
+          a hairline that runs the screen's width. Each label is padded as its tab is. */}
       <div
-        className="mt-2 h-[49px] shrink-0 border-b border-rule px-4"
+        className="mt-2 flex h-9 shrink-0 justify-center-safe px-4 tabs-underline:h-[49px] tabs-underline:justify-start tabs-underline:border-b tabs-underline:border-rule"
         data-skeleton-tab-row=""
       >
         <div
-          className="flex h-full w-60 items-center"
+          className="flex h-full min-w-0 items-center"
           data-skeleton-tabs=""
           data-skeleton-first={notice ? undefined : ""}
         >
           {STORY_TABS.map((label) => (
-            <span key={label} className="flex min-w-0 flex-1 justify-center">
+            <span
+              key={label}
+              className="flex min-w-0 justify-center px-3 tabs-underline:px-4"
+            >
               <TabLabelSkeleton>{label}</TabLabelSkeleton>
             </span>
           ))}

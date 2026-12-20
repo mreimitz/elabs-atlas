@@ -188,29 +188,29 @@ export function splitPasted(text: string): string[][] {
   const src = text.replace(/\r\n?/g, "\n");
   const lines: string[][] = [];
   let line: string[] = [];
-  let field = "";
+  let cell = "";
   let quoted = false;
   for (let i = 0; i < src.length; i += 1) {
     const ch = src[i]!;
     if (quoted) {
-      if (ch !== '"') field += ch;
+      if (ch !== '"') cell += ch;
       else if (src[i + 1] === '"') {
-        field += '"';
+        cell += '"';
         i += 1;
       } else quoted = false;
-    } else if (ch === '"' && field === "") quoted = true;
+    } else if (ch === '"' && cell === "") quoted = true;
     else if (ch === "\t") {
-      line.push(field);
-      field = "";
+      line.push(cell);
+      cell = "";
     } else if (ch === "\n") {
-      line.push(field);
+      line.push(cell);
       lines.push(line);
       line = [];
-      field = "";
-    } else field += ch;
+      cell = "";
+    } else cell += ch;
   }
-  if (field !== "" || line.length > 0 || lines.length === 0) {
-    line.push(field);
+  if (cell !== "" || line.length > 0 || lines.length === 0) {
+    line.push(cell);
     lines.push(line);
   }
   return lines;

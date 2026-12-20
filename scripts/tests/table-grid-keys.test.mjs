@@ -137,7 +137,9 @@ test("a reader gets the status bar with the range sum too; selecting is not edit
 
 test("the library status bar's own row count is hidden, so the footer shows the count once; selection count and stats stay", async () => {
   const { JSDOM } = await import("jsdom");
-  const wrapper = render(false).match(/data-slot="table-grid" class="([^"]*)"/);
+  const wrapper = render(false).match(
+    /data-slot="table-grid"[^>]*? class="([^"]*)"/,
+  );
   assert.ok(wrapper, "wrapper class found");
   const token = wrapper[1]
     .replaceAll("&gt;", ">")
@@ -177,7 +179,9 @@ test("the grid fills the room above the new-row line and its body shrinks to fit
 
 test("grouped, the tick cell keeps no indent, so the tick box stays in its column; the name cell's indent stays", async () => {
   const { JSDOM } = await import("jsdom");
-  const wrapper = render(true).match(/data-slot="table-grid" class="([^"]*)"/);
+  const wrapper = render(true).match(
+    /data-slot="table-grid"[^>]*? class="([^"]*)"/,
+  );
   assert.ok(wrapper, "wrapper class found");
   const token = wrapper[1]
     .replaceAll("&gt;", ">")

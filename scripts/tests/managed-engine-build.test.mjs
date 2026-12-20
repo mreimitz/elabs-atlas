@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
@@ -96,4 +96,30 @@ test("a failed rebuild removes the old engine and its private folder", async () 
       "no stale engine and no private folder stay",
     );
   });
+});
+
+// Review note 3: two slices rebuild at once; the second fails after the first renamed its new
+// engine in. The failed build must leave that engine alone, and remove only the one it found.
+test("a failed rebuild keeps an engine another build renamed in meanwhile", async () => {
+  for (const before of ["old engine", "no engine"]) {
+    await withEngineDir(async (dir) => {
+      const engine = join(dir, "content-engine.mjs");
+      if (before === "no engine") await rm(engine);
+      const viteBuild = async () => {
+        const other = join(dir, "other-build.mjs");
+        await writeFile(other, NEW);
+        await rename(other, engine);
+        throw new Error("planted build failure");
+      };
+      await assert.rejects(
+        buildManagedEngine({ outDir: dir, viteBuild }),
+        /planted build failure/,
+      );
+      assert.equal(
+        existsSync(engine) ? readFileSync(engine, "utf8") : "missing",
+        NEW,
+        `${before} at start: the other build's engine stays`,
+      );
+    });
+  }
 });

@@ -1,6 +1,6 @@
 import { build } from "vite";
 import { randomUUID } from "node:crypto";
-import { rename, rm } from "node:fs/promises";
+import { rename, rm, stat } from "node:fs/promises";
 import { resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -50,7 +50,8 @@ const neutralStylesheets = {
  * one, so a server that imports the engine while another process rebuilds it (two walk
  * slices starting from one checkout) reads either the old engine or the new one, never a
  * missing file. A failed rebuild still removes the old engine, so no stale engine stays
- * deployable. `viteBuild` is a test seam.
+ * deployable, but only the engine it found at its start: one that another build renamed in
+ * meanwhile is newer and stays. `viteBuild` is a test seam.
  */
 export async function buildManagedEngine({
   outDir = resolve(root, ".managed"),
@@ -62,16 +63,38 @@ export async function buildManagedEngine({
     output,
     `.content-engine-build-${process.pid}-${randomUUID()}`,
   );
+  const found = await fileIdentity(engine);
   try {
     const result = await viteBuild(engineBuildConfig(staging));
     await rename(resolve(staging, "content-engine.mjs"), engine);
     return result;
   } catch (error) {
-    await rm(engine, { force: true });
+    if (found && sameFile(found, await fileIdentity(engine)))
+      await rm(engine, { force: true });
     throw error;
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
+}
+
+/** Which file sits at `path` now: inode, size and mtime, or null when there is none. */
+async function fileIdentity(path) {
+  try {
+    const { ino, size, mtimeMs } = await stat(path);
+    return { ino, size, mtimeMs };
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function sameFile(a, b) {
+  return (
+    b !== null &&
+    a.ino === b.ino &&
+    a.size === b.size &&
+    a.mtimeMs === b.mtimeMs
+  );
 }
 
 function engineBuildConfig(output) {

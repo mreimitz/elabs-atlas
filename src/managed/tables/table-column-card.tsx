@@ -15,8 +15,10 @@
  * bring a removed column's key back. A new column takes its name as its key; when the server
  * refuses that key because an earlier column had it, the card tries once more with a random tail.
  *
- * "At the bottom" (a number column's sum or average) belongs to the grid's totals and is not here
- * yet (DG-585 log: the grid-totals slice adds it to the card).
+ * "At the bottom" sets what the grid's totals row shows under the column (Nothing, Sum or
+ * Average). The card offers it only for the types that take a total (`totalChoices`: number,
+ * formula, rollup); a type change to one without drops it by the define's rule. It saves and
+ * undoes as the card's other fields do.
  */
 import {
   AlertDialog,
@@ -38,6 +40,11 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@elabs-ai/components-ui";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import {
@@ -64,11 +71,8 @@ import {
   type DefineStop,
 } from "../../spec/table-define.mjs";
 import { tableFormulaNames } from "../../spec/table-formula.mjs";
-import {
-  COLUMN_LABELS,
-  COLUMN_TYPE_LABELS,
-  useLine,
-} from "./labels";
+import { totalChoices } from "../../spec/table-source.mjs";
+import { COLUMN_LABELS, COLUMN_TYPE_LABELS, useLine } from "./labels";
 import type { TableColumn, TableRow } from "./table-client";
 import {
   CARD_TYPES,
@@ -81,6 +85,7 @@ import {
   removeOperation,
   setOperations,
   type ColumnDraft,
+  type ColumnTotal,
 } from "./table-column-define";
 import {
   definitionErrorMessage,
@@ -155,6 +160,7 @@ export function startDraft(
     type: c.type,
     ...(c.type === "choice" ? { options: [...(c.options ?? [])] } : {}),
     ...(c.type === "formula" ? { formula: shownFormula(c, columns) } : {}),
+    ...(c.total ? { total: c.total } : {}),
   };
 }
 
@@ -329,18 +335,15 @@ export function useColumnCard(
           columns.map((c) => c.key),
           deps,
         )
-          .then(
-            (saved) => {
-              setTarget(null);
-              report(
-                saved,
-                COLUMN_LABELS.added(label),
-                label,
-                draft.type === "formula",
-              );
-            },
-            failed,
-          )
+          .then((saved) => {
+            setTarget(null);
+            report(
+              saved,
+              COLUMN_LABELS.added(label),
+              label,
+              draft.type === "formula",
+            );
+          }, failed)
           .finally(() => setBusy(false));
         return;
       }
@@ -520,7 +523,48 @@ function ColumnFormula({
   );
 }
 
-/** The card: name, type, a choice column's choices, a formula column's formula. */
+/** "At the bottom": what the grid's totals row shows under the column. */
+function ColumnTotalField({
+  id,
+  type,
+  value,
+  onValue,
+}: {
+  readonly id: string;
+  readonly type: string;
+  readonly value: ColumnTotal | null;
+  readonly onValue: (total: ColumnTotal | null) => void;
+}) {
+  const choices = totalChoices(type);
+  return (
+    <div
+      className="flex items-center justify-between gap-3"
+      data-slot="table-column-total"
+    >
+      <Label id={id}>{COLUMN_LABELS.atBottom}</Label>
+      <Select
+        value={value && choices.includes(value) ? value : "none"}
+        onValueChange={(next) =>
+          onValue(next === "none" ? null : (next as ColumnTotal))
+        }
+      >
+        <SelectTrigger aria-labelledby={id} className="w-36">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">{COLUMN_LABELS.totalNone}</SelectItem>
+          {choices.map((choice) => (
+            <SelectItem key={choice} value={choice}>
+              {COLUMN_LABELS.totals[choice]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/** The card: name, type, a choice column's choices, a formula column's formula, the total. */
 export function ColumnCardDialog({
   target,
   columns,
@@ -709,6 +753,14 @@ export function ColumnCardDialog({
                 value={editing?.formula ?? ""}
                 onText={(formula) => setDraft((d) => ({ ...d, formula }))}
                 onEnter={() => form.current?.requestSubmit()}
+              />
+            ) : null}
+            {totalChoices(draft.type).length ? (
+              <ColumnTotalField
+                id={`${id}-total`}
+                type={draft.type}
+                value={draft.total ?? null}
+                onValue={(total) => setDraft((d) => ({ ...d, total }))}
               />
             ) : null}
           </DialogBody>

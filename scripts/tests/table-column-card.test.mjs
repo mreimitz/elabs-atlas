@@ -5,7 +5,9 @@
  * changes are operations of the one define path (`defineTable`); a dry run on the held text
  * answers what stops working and whether the server would refuse the change, and then the
  * question offers no "anyway". Cancelling the question keeps the card open as the person left it.
- * The walk drives the card in the hosted page (W50 and up).
+ * "At the bottom" (the column's total) is offered for number, formula and rollup columns only,
+ * starts from the column's total, and is set or cleared through the same define.
+ * The walk drives the card in the hosted page (W50 and up; At the bottom W64 to W69).
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-column-card.test.mjs
  */
@@ -170,6 +172,71 @@ test("the card's operations: add after a column, set only what differs, a choice
     op: "removeColumn",
     key: "size",
   });
+});
+
+test("At the bottom: the draft starts from the column's total, adds and sets it only for types that take one, clears it with null", () => {
+  const days = { ...COLUMNS[1], total: "sum" };
+  const draft = card.startDraft({ mode: "edit", column: days });
+  assert.equal(draft.total, "sum");
+  assert.equal(
+    card.startDraft({ mode: "edit", column: COLUMNS[1] }).total,
+    undefined,
+  );
+
+  assert.deepEqual(
+    define.addOperation(
+      "cost",
+      { label: "Cost", type: "number", total: "average" },
+      null,
+    ).column,
+    { key: "cost", label: "Cost", type: "number", total: "average" },
+  );
+  assert.deepEqual(
+    define.addOperation(
+      "note",
+      { label: "Note", type: "text", total: "sum" },
+      null,
+    ).column,
+    { key: "note", label: "Note", type: "text" },
+    "a text column takes no total",
+  );
+
+  assert.deepEqual(define.setOperations(days, draft), []);
+  assert.deepEqual(define.setOperations(days, { ...draft, total: "average" }), [
+    { op: "setColumn", key: "days", set: { total: "average" } },
+  ]);
+  assert.deepEqual(define.setOperations(days, { ...draft, total: null }), [
+    { op: "setColumn", key: "days", set: { total: null } },
+  ]);
+  assert.deepEqual(
+    define.setOperations(COLUMNS[1], {
+      label: "Days",
+      type: "number",
+      total: "sum",
+    }),
+    [{ op: "setColumn", key: "days", set: { total: "sum" } }],
+  );
+  // A type that takes no total leaves it to the define, which drops it.
+  const toText = define.setOperations(days, { ...draft, type: "text" });
+  assert.deepEqual(toText, [
+    { op: "setColumn", key: "days", set: { type: "text" } },
+  ]);
+
+  const withTotal = define.applyOperations(TABLE, [
+    { op: "setColumn", key: "days", set: { total: "average" } },
+  ]);
+  assert.match(withTotal, /key: days.*total: average/);
+  assert.doesNotMatch(
+    define.applyOperations(withTotal, toText),
+    /total:/,
+    "a change to text drops the total",
+  );
+  assert.doesNotMatch(
+    define.applyOperations(withTotal, [
+      { op: "setColumn", key: "days", set: { total: null } },
+    ]),
+    /total:/,
+  );
 });
 
 test("the dry run: a column only a view filters by stops that view; a column a formula reads is blocked", () => {
@@ -359,6 +426,50 @@ test("cancelling the question about a type change keeps the card open with the p
       "the type the person chose is still chosen",
     );
     assert.equal(live.calls.saves.length, 0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test("the card shows At the bottom for a number or formula column, never for text", async () => {
+  const live = liveDeps(TABLE);
+  const page = mount(live.deps);
+  const open = (column) => {
+    const edit = page.got.controls
+      .items(column, false)
+      .find((i) => i.id === "edit-column");
+    React.act(() => edit.onSelect());
+    const dialog = slot("table-column-card");
+    assert.ok(dialog, "the card opens");
+    return dialog;
+  };
+  const close = (dialog) =>
+    React.act(() => buttonNamed(dialog, labels.COLUMN_LABELS.cancel).click());
+  try {
+    let dialog = open(COLUMNS[1]);
+    const field = dialog.querySelector('[data-slot="table-column-total"]');
+    assert.ok(field, "a number column has At the bottom");
+    assert.match(field.textContent, /At the bottom/);
+    assert.match(field.textContent, new RegExp(labels.COLUMN_LABELS.totalNone));
+    close(dialog);
+    dialog = open(COLUMNS[3]);
+    assert.ok(
+      dialog.querySelector('[data-slot="table-column-total"]'),
+      "a formula column has it",
+    );
+    close(dialog);
+    dialog = open(COLUMNS[4]);
+    assert.equal(
+      dialog.querySelector('[data-slot="table-column-total"]'),
+      null,
+      "a text column has none",
+    );
+    // Choosing Number in the card brings it.
+    React.act(() =>
+      dialog.querySelector('button[role="radio"][value="number"]').click(),
+    );
+    assert.ok(slot("table-column-total"));
+    close(dialog);
   } finally {
     page.unmount();
   }

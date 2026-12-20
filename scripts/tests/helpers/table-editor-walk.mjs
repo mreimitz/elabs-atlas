@@ -75,6 +75,12 @@
  *  W62 a drag from walk-10's Hours to walk-14's: the same sum once
  *  W63 a range from walk-10's Status to walk-12's Hours (text, a person, dates and numbers): the
  *      sum counts the Hours only
+ *  W64 Edit Hours: the card has At the bottom, showing Sum
+ *  W65 Average chosen and Done: the card closes and a toast says Hours changed
+ *  W66 the saved head has Hours with total: average
+ *  W67 the totals row shows the average of every row's Hours
+ *  W68 the toast's Undo brings Sum back: the saved head has total: sum, the totals row the sum
+ *  W69 a Text column's card (Name) has no At the bottom
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -160,6 +166,8 @@ const WORDS = {
   sortDescending: "Sort descending",
   clearSort: "Clear sort",
   undo: "Undo",
+  atBottom: "At the bottom",
+  totals: { sum: "Sum", average: "Average" },
   markedToast: (name) => `${name} is left out of everything made for customers`,
 };
 const TOOLS = [
@@ -2084,6 +2092,105 @@ export async function tableEditorWalk(
       showsOnce(threeSum),
     );
     await page.keyboard.press("Escape");
+
+    // ----- W64 to W69: At the bottom in the column card -----
+    const totalField = card.locator('[data-slot="table-column-total"]');
+    const totalsHours = async () =>
+      numberOf(await totalsRow.locator('td[data-column="hours"]').innerText());
+    const hoursValues = rowsNow
+      .map((r) => r.cells.hours)
+      .filter((v) => typeof v === "number" && Number.isFinite(v));
+    const hoursAverage = hoursValues.length ? hoursSum / hoursValues.length : 0;
+    await openColumnMenu("Hours");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await verify(
+      `W64 ${who}: the Hours card has At the bottom, showing Sum`,
+      async () => {
+        await expect(totalField).toBeVisible();
+        await expect(totalField).toContainText(WORDS.atBottom);
+        await expect(totalField.getByRole("combobox")).toHaveText(
+          WORDS.totals.sum,
+        );
+      },
+    );
+    await totalField.getByRole("combobox").click();
+    await page
+      .getByRole("option", { name: WORDS.totals.average, exact: true })
+      .click();
+    await expect(totalField.getByRole("combobox")).toHaveText(
+      WORDS.totals.average,
+    );
+    await cardButton(WORDS.done).click();
+    await verify(
+      `W65 ${who}: the card closes and a toast says Hours changed`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect(
+          columnToast(WORDS.changedToast("Hours")).first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    const averaged = (await headColumns()).find((c) => c.key === "hours");
+    check(
+      `W66 ${who}: the saved head has Hours with total: average`,
+      averaged?.total === "average",
+      JSON.stringify(averaged),
+    );
+    await verify(
+      `W67 ${who}: the totals row shows the average of all ${rowsNow.length} rows' Hours (${hoursAverage.toFixed(2)})`,
+      // Within the precision the cell shows: half a unit of its last digit.
+      () =>
+        expect
+          .poll(
+            async () => {
+              const text = await totalsRow
+                .locator('td[data-column="hours"]')
+                .innerText();
+              const digits = /[.](\d+)/.exec(text)?.[1]?.length ?? 0;
+              return (
+                Math.abs(numberOf(text) - hoursAverage) <=
+                0.5 * 10 ** -digits + 1e-9
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true),
+    );
+    await columnToast(WORDS.changedToast("Hours"))
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await expect
+      .poll(
+        async () =>
+          (await headColumns()).find((c) => c.key === "hours")?.total ?? null,
+        { timeout: 30000, intervals: [300] },
+      )
+      .toBe("sum")
+      .catch(() => undefined);
+    const backToSum = (await headColumns()).find((c) => c.key === "hours");
+    check(
+      `W68 ${who}: the toast's Undo brings total: sum back in the saved head`,
+      backToSum?.total === "sum",
+      JSON.stringify(backToSum),
+    );
+    await verify(
+      `W68 ${who}: the totals row shows the sum again (${hoursSum})`,
+      () =>
+        expect
+          .poll(totalsHours, { timeout: 30000, intervals: [300] })
+          .toBe(hoursSum),
+    );
+    await openColumnMenu("Name");
+    await menuItem(WORDS.editColumn).click();
+    await expect(card).toBeVisible();
+    await verify(
+      `W69 ${who}: the card of Name (Text) has no At the bottom`,
+      () => expect(totalField).toHaveCount(0),
+    );
+    await cardButton(WORDS.cancel).click();
+    await expect(card).toHaveCount(0);
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

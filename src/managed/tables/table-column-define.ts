@@ -5,7 +5,8 @@
  * operations; the define edits the YAML through its document model, so comments, the other
  * columns and every other line stay as they were, and a removed column leaves every view and
  * colour rule that names it. A dry run of the same operations on the held text answers what stops
- * working and what the server would refuse, before anything is saved.
+ * working and what the server would refuse, before anything is saved. "At the bottom" is the
+ * column's `total`, offered only for the types `totalChoices` names (number, formula, rollup).
  */
 import {
   defineDiagnostics,
@@ -13,6 +14,7 @@ import {
   type DefineOperation,
   type DefineStop,
 } from "../../spec/table-define.mjs";
+import { totalChoices } from "../../spec/table-source.mjs";
 import type { TableColumn } from "./table-client";
 
 /** The types the card offers; a worked-out column of another kind (lookup, rollup) keeps its own. */
@@ -38,7 +40,18 @@ export interface ColumnDraft {
   readonly options?: readonly string[];
   /** A formula column's formula as shown (column names in braces); the define stores keys. */
   readonly formula?: string;
+  /** "At the bottom": the total the grid shows under the column; null or absent for none. */
+  readonly total?: ColumnTotal | null;
 }
+
+/** What a column can show at the bottom of the grid. */
+export type ColumnTotal = "sum" | "average";
+
+/** The draft's total when its type takes one, else null. */
+export const draftTotal = (draft: ColumnDraft): ColumnTotal | null =>
+  draft.total && totalChoices(draft.type).includes(draft.total)
+    ? draft.total
+    : null;
 
 /** The choices as the card leaves them: trimmed, none empty, each once. */
 export function cleanOptions(options: readonly string[]): string[] {
@@ -120,6 +133,7 @@ export function addOperation(
         ? { options: cleanOptions(draft.options ?? []) }
         : {}),
       ...(draft.type === "formula" ? { formula: draft.formula ?? "" } : {}),
+      ...(draftTotal(draft) ? { total: draftTotal(draft) } : {}),
     },
     ...(after ? { after } : {}),
   };
@@ -127,7 +141,8 @@ export function addOperation(
 
 /**
  * The operations that make `column` what the draft says: only the fields that differ (a column
- * leaving choice drops its choices; one leaving formula drops its formula by the define's rule).
+ * leaving choice drops its choices; one leaving formula drops its formula, and one leaving the
+ * types that take a total drops its total, by the define's rules).
  * `shownFormula` is the column's formula as the card first showed it. None when nothing differs.
  */
 export function setOperations(
@@ -153,6 +168,10 @@ export function setOperations(
     (draft.type !== column.type || (draft.formula ?? "") !== shownFormula)
   )
     set.formula = draft.formula ?? "";
+  if (totalChoices(draft.type).length) {
+    const total = draftTotal(draft);
+    if (total !== (column.total ?? null)) set.total = total;
+  }
   return Object.keys(set).length
     ? [{ op: "setColumn", key: column.key, set }]
     : [];

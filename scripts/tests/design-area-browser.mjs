@@ -3861,16 +3861,8 @@ try {
       );
       await page.setViewportSize({ width: 1280, height: 2300 });
       await shot(page, "artwork-light-1280-every-piece");
-      await page.setViewportSize(DESKTOP);
-      await go(page, "#m/design");
-      assert.equal(
-        await page
-          .locator("[data-artwork-mosaic] img")
-          .first()
-          .evaluate((image) => parseFloat(getComputedStyle(image).paddingLeft)),
-        0,
-        "the overview's lead picture",
-      );
+      // DG-619: the overview's lead picture (its artwork mosaic) left with DG-603's home cards;
+      // no screen draws a lead picture now, so the Artwork page's tiles above are the check.
       assert.deepEqual(errors, []);
       await close();
     },

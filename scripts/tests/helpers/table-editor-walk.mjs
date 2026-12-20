@@ -878,15 +878,19 @@ export async function tableEditorWalk(
   const sortArrow = page.locator(
     '[data-slot="table-chip"] [data-direction="descending"]',
   );
+  // The footer says "1 row" for one (rowCountLabel), "N rows" otherwise.
   const countLabel = (total) =>
-    new RegExp(`^(?:[\\d,]+ of )?${total.toLocaleString("en")} rows$`);
+    new RegExp(
+      `^(?:[\\d,]+ of )?${total.toLocaleString("en")} ${total === 1 ? "row" : "rows"}$`,
+    );
   const open = async () => {
     await page.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
     });
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(view).toBeVisible({ timeout: 60000 });
-    await expect(footerCount).toHaveText(/rows/, { timeout: 60000 });
+    // "1 row" for one (rowCountLabel), "N rows" otherwise.
+    await expect(footerCount).toHaveText(/\brows?$/, { timeout: 60000 });
   };
   /** The grid's own scroll box, to its top or bottom (more pages load as the end shows). */
   const scrollGrid = (to) =>
@@ -2026,6 +2030,8 @@ export async function tableEditorWalk(
       before164,
     );
     // Above 20 rows one ask comes first: walk-1, then Shift+click walk-30 ticks the run between.
+    // The grid draws only the rows near its view, and the undo above left it at walk-14.
+    await scrollGrid("top");
     await nameCell("walk-1").getByRole("checkbox").click();
     for (let tries = 0; tries < 15; tries += 1) {
       if ((await nameCell("walk-30").count()) > 0) break;
@@ -5097,9 +5103,9 @@ export async function tableEditorWalk(
           )
           .toBe(true),
     );
-    const everyRow = await rawRows();
+    const laneRows = await rawRows();
     const countOf = (value) =>
-      everyRow.filter((r) => (r.cells.status ?? null) === value).length;
+      laneRows.filter((r) => (r.cells.status ?? null) === value).length;
     await verify(
       `W41 ${who}: lanes Open, Doing, Done and No status with the server's counts`,
       async () => {
@@ -5145,13 +5151,13 @@ export async function tableEditorWalk(
     });
 
     // ----- W42: a card moved by arrow, then undone -----
-    const firstOpen = laneOf("Open").locator("[data-card-id]").first();
-    const cardId = await firstOpen.getAttribute("data-card-id");
+    const openCard = laneOf("Open").locator("[data-card-id]").first();
+    const cardId = await openCard.getAttribute("data-card-id");
     const cardIn = (value) =>
       laneOf(value).locator(`[data-card-id="${cardId}"]`);
     const serverStatus = async () =>
       (await rawRow(cardId))?.cells.status ?? null;
-    await firstOpen.focus();
+    await openCard.focus();
     await page.keyboard.press("ArrowRight");
     await verify(
       `W42 ${who}: Right moves the card to Doing and the focus stays on it`,

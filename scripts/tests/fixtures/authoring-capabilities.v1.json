@@ -1384,7 +1384,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 5,
-      "inputSchemaHash": "8f31c285e070376e93f6f7ddd10f840f3f7ffd5a32c61d424cba11da506ecc41"
+      "inputSchemaHash": "5d4441b85e2f2f24fdd92a49eb18b6cf5444dd336f5b7f7dcc8f4952d30da64f"
     },
     {
       "name": "diagram_create",

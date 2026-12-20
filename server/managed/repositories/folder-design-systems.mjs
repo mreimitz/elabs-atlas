@@ -56,7 +56,7 @@ const LIVE_SETTING = (s) =>
 // setting, leaving that folder and everything under it out: its content follows that setting,
 // not the start folder's. A setting whose package is in the Trash or unpublished does not stop
 // it, because resolution passes over such a setting (NEAREST), so the content below it is drawn
-// by the start folder's choice. On a schema before migration 163 there is no setting to stop
+// by the start folder's choice. On a schema before migration 167 there is no setting to stop
 // at (`bounded` false).
 const subtreeContentSql = (bounded) => `WITH RECURSIVE tree AS (
     SELECT f.id, 0 AS depth FROM folders f WHERE f.id = $1 AND f.deleted_at IS NULL
@@ -280,7 +280,7 @@ export function folderDesignSystemRepositories(tx) {
     /**
      * DG-611-c (milestone 5): the designs the current publication of each design system in the
      * Trash holds, `[{ packageId, kind, name }]`, at most `limit` (+1). Empty before migration
-     * 163 (no folder can choose a system there, and the Design home asks for both together).
+     * 167 (no folder can choose a system there, and the Design home asks for both together).
      * One statement.
      */
     async trashedPackageMembers({ limit = 2000 } = {}) {

@@ -71,6 +71,7 @@ import {
   parseDesignArea,
   parseDesignSystem,
   parseDesignSystemList,
+  parseFolderDesignSystem,
   parseDesignDefaults,
   parsePublicArea,
   parseProposal,
@@ -109,6 +110,7 @@ import {
   type DesignAreaBody,
   type DesignSystem,
   type DesignSystemList,
+  type FolderDesignSystem,
   type DesignDefaults,
   type PublicAreaBody,
   type PrincipalDisplay,
@@ -1580,6 +1582,18 @@ export interface ManagedClient {
   getDesignSystems(signal?: AbortSignal): Promise<DesignSystemList>;
   /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
   getDesignSystem(system: string, signal?: AbortSignal): Promise<DesignSystem>;
+  /** DG-611: `GET /api/v1/folders/{folderId}/design-system`, the folder's own and nearest setting. */
+  getFolderDesignSystem(
+    folderId: string,
+    signal?: AbortSignal,
+  ): Promise<FolderDesignSystem>;
+  /** DG-611: `PUT` the design system (a design-package document ID) a folder names; owners only. */
+  setFolderDesignSystem(
+    folderId: string,
+    packageId: string,
+  ): Promise<FolderDesignSystem>;
+  /** DG-611: `DELETE` the folder's own setting; the folder then follows the one above it. */
+  clearFolderDesignSystem(folderId: string): Promise<FolderDesignSystem>;
   /**
    * DG-325: makes the published design of `kind` named `name` the tenant's default of its kind
    * (`PUT /api/v1/admin/design-defaults`, administrators only); the defaults after the change.
@@ -3582,6 +3596,24 @@ export function createManagedClient(
         `${V1}/design-systems/${encodeURIComponent(system)}`,
         parseDesignSystem,
         signal,
+      ),
+    getFolderDesignSystem: async (folderId, signal) =>
+      get(
+        `${V1}/folders/${id(folderId)}/design-system`,
+        parseFolderDesignSystem,
+        signal,
+      ),
+    setFolderDesignSystem: async (folderId, packageId) =>
+      json(
+        await command("PUT", `${V1}/folders/${id(folderId)}/design-system`, {
+          body: { packageId: id(packageId) },
+        }),
+        parseFolderDesignSystem,
+      ),
+    clearFolderDesignSystem: async (folderId) =>
+      json(
+        await command("DELETE", `${V1}/folders/${id(folderId)}/design-system`),
+        parseFolderDesignSystem,
       ),
     setDesignDefault: async ({ kind, name }) =>
       json(

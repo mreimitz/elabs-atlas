@@ -1349,3 +1349,24 @@ test("DG-574: a chart of a document is not published, moved, trashed or copied o
     });
   assert.equal(documentPermissions(session, library).copy, true);
 });
+
+test("DG-611: the folder design-system parser accepts the contract body and refuses a missing nearest", () => {
+  const body = {
+    folderId: uuid(),
+    own: { packageId: uuid(), setBy: uuid(), setAt: "2026-12-19T12:00:00Z" },
+    nearest: { packageId: uuid(), folderId: uuid(), inherited: true },
+  };
+  assert.equal(managedValidator("FolderDesignSystem")(body), true);
+  assert.deepEqual(guards.parseFolderDesignSystem(body), body);
+  const unset = { folderId: body.folderId, own: null, nearest: null };
+  assert.deepEqual(guards.parseFolderDesignSystem(unset), unset);
+  const { nearest: _gone, ...missing } = body;
+  assert.equal(managedValidator("FolderDesignSystem")(missing), false);
+  assert.throws(() => guards.parseFolderDesignSystem(missing));
+  assert.throws(() =>
+    guards.parseFolderDesignSystem({
+      ...body,
+      nearest: { packageId: null, folderId: null },
+    }),
+  );
+});

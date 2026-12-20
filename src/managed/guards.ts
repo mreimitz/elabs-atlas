@@ -3326,6 +3326,52 @@ export function parseDesignSystemList(
   };
 }
 
+/**
+ * DG-611: a folder's design-system state (`/api/v1/folders/{folderId}/design-system`).
+ * A `packageId` is null when the caller may not read that design system.
+ */
+export interface FolderDesignSystem {
+  folderId: string;
+  own: { packageId: string | null; setBy: string; setAt: string } | null;
+  nearest: {
+    packageId: string | null;
+    folderId: string | null;
+    inherited: boolean;
+  } | null;
+}
+
+export function parseFolderDesignSystem(
+  value: unknown,
+  where = "FolderDesignSystem",
+): FolderDesignSystem {
+  const v = shape(value, where, ["folderId", "own", "nearest"]);
+  return {
+    folderId: uuid(v.folderId, `${where}.folderId`, 36),
+    own: nullable(v.own, `${where}.own`, (x, w) => {
+      const o = shape(x, w, ["packageId", "setBy", "setAt"]);
+      return {
+        packageId: nullable(o.packageId, `${w}.packageId`, (p, pw) =>
+          uuid(p, pw, 36),
+        ),
+        setBy: uuid(o.setBy, `${w}.setBy`, 36),
+        setAt: dateTime(o.setAt, `${w}.setAt`),
+      };
+    }),
+    nearest: nullable(v.nearest, `${where}.nearest`, (x, w) => {
+      const n = shape(x, w, ["packageId", "folderId", "inherited"]);
+      return {
+        packageId: nullable(n.packageId, `${w}.packageId`, (p, pw) =>
+          uuid(p, pw, 36),
+        ),
+        folderId: nullable(n.folderId, `${w}.folderId`, (p, pw) =>
+          uuid(p, pw, 36),
+        ),
+        inherited: boolean(n.inherited, `${w}.inherited`),
+      };
+    }),
+  };
+}
+
 export function parseDesignSystem(
   value: unknown,
   where = "DesignSystem",

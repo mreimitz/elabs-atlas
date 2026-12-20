@@ -116946,7 +116946,10 @@ async function designAreaWalk(
       expect(saved.suggestedFilename()).toBe("DESIGN.md");
       const path = await saved.path();
       const text = path ? await readFile(path, "utf8") : "";
-      expect(text.slice(0, 400)).toContain(detail.label);
+      // The file opens with the system's title heading: its label (Markdown escapes removed).
+      const [title] = text.split("\n");
+      expect(title.startsWith("# ")).toBe(true);
+      expect(title.replace(/\\(.)/g, "$1")).toContain(detail.label);
       await view.locator('[data-export-copy="design-md"]').click();
       await expect
         .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {

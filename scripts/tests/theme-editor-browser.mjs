@@ -37,6 +37,7 @@ import {
   waitForHarnessEvent,
   stopDevManagedHarness,
 } from "./helpers/managed-dev-harness.mjs";
+import { releaseDesignText } from "./helpers/release-design.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
@@ -55,6 +56,17 @@ const check = (name, ok, detail = "") => {
   report.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 };
+/** A check the active pack cannot drive: named with its reason, never counted as a pass. */
+const skip = (name, reason) => {
+  (report.skipped ??= []).push({ name, reason });
+  console.log(`SKIP ${name} (${reason})`);
+};
+// DG-619: the theme editor offers a logo only when the catalog has one, and the neutral pack (the
+// only pack in a public checkout) ships none, so the logo checks run only where the pack has one.
+const PACK_LOGOS = Object.values(parse(releaseDesignText()) ?? {}).some(
+  (piece) => piece?.family === "logo",
+);
+const NO_LOGO = "the active pack's catalog has no logo piece";
 let browser;
 
 /** The comments the proof adds to the draft's text; every edit must keep each one. */
@@ -68,11 +80,17 @@ const COMMENTS = [
 ];
 
 function withComments(text) {
+  // DG-619: anchored on the text's own lines, not one pack's values: the brand group's ink line
+  // whatever its colour, and the fonts group, or the document group where the theme names no
+  // fonts (the neutral pack's does not).
   const next = text
     .replace(/^brand:$/m, `${COMMENTS[0]}\nbrand:`)
-    .replace(/^ {2}ink: "#545659"$/m, `  ink: "#545659" ${COMMENTS[1]}`)
+    .replace(/^(brand:\n(?: {2}.*\n)*? {2}ink: .*)$/m, `$1 ${COMMENTS[1]}`)
     .replace(/^slide:$/m, `${COMMENTS[2]}\nslide:`)
-    .replace(/^fonts:$/m, `${COMMENTS[3]}\nfonts:`)
+    .replace(
+      /^fonts:$/m.test(text) ? /^fonts:$/m : /^document:$/m,
+      (line) => `${COMMENTS[3]}\n${line}`,
+    )
     .replace(/^diagram:$/m, `${COMMENTS[4]}\ndiagram:`)
     .replace(/^illustration:$/m, `${COMMENTS[5]}\nillustration:`);
   return next;
@@ -383,6 +401,10 @@ function spanCheck(name, before, after, allowed) {
 
 /** DG-327 (critic round 5): the logo-on-dark correction reads as the page's warnings do, at AA. */
 async function logoCaptionCheck(page, tone) {
+  if (!PACK_LOGOS) {
+    skip(`${tone}: Logo on dark shows its correction`, NO_LOGO);
+    return;
+  }
   const caption = editor(page).locator(
     '[data-type-slot="inverse"] [data-logo-caption]',
   );
@@ -1405,6 +1427,12 @@ try {
 
   // ---- 2. Keyboard: Slide › Title, the dark scheme only ----
   before = (await saved(page, id)).yaml;
+  // DG-619: the light colour the split keeps is the one the draft's text holds, in any pack.
+  const titleBefore = parse(before)?.slide?.["ink-strong"];
+  const titleLightBefore =
+    titleBefore && typeof titleBefore === "object"
+      ? titleBefore.light
+      : titleBefore;
   const brandTab = editor(page).getByRole("tab", {
     name: "Brand",
     exact: true,
@@ -1429,7 +1457,11 @@ try {
   await page.keyboard.press("Tab");
   after = await savedWhen(page, id, (yaml) => {
     const value = parse(yaml)?.slide?.["ink-strong"];
-    return value?.light === "#19416C" && value?.dark === "#F4F1E8";
+    return (
+      (titleLightBefore === undefined
+        ? typeof value?.light === "string"
+        : value?.light === titleLightBefore) && value?.dark === "#F4F1E8"
+    );
   });
   spanCheck("Slide title, dark only (keyboard)", before, after, [
     /^ {2}ink-strong:/,
@@ -1443,6 +1475,7 @@ try {
   const titleLight = editor(page).locator(
     '[data-hex-input="slide.title:light"]',
   );
+  const titleLightShown = await titleLight.inputValue();
   await titleLight.focus();
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("#000000", { delay: 30 });
@@ -1455,7 +1488,7 @@ try {
   );
   check(
     "Escape: the field shows the colour again",
-    (await titleLight.inputValue()) === "#19416C",
+    (await titleLight.inputValue()) === titleLightShown,
     await titleLight.inputValue(),
   );
 
@@ -1472,36 +1505,54 @@ try {
       (await editor(page).locator("[data-type-section]").count()) === 1,
   );
   const display = editor(page).locator('[data-font-select="display"]');
+  // DG-619: a family other than the one shown; choosing the current one changes nothing, and
+  // Source Sans 3 is the neutral pack's own default.
+  const family =
+    (await display.innerText()).trim() === "Source Sans 3"
+      ? "Inter"
+      : "Source Sans 3";
   await display.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listbox")).toBeVisible();
-  await page.getByRole("option", { name: "Source Sans 3" }).focus();
+  await page.getByRole("option", { name: family, exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listbox")).toHaveCount(0);
   after = await savedWhen(page, id, (yaml) =>
-    /^ {2}display: Source Sans 3$/m.test(yaml),
+    new RegExp(`^ {2}display: ${family}$`, "m").test(yaml),
   );
-  spanCheck("Headings font (keyboard)", before, after, [/^ {2}display: /]);
+  // A theme that names no fonts yet (the neutral pack's) gains its `fonts:` line with the edit.
+  spanCheck("Headings font (keyboard)", before, after, [
+    /^fonts:$/,
+    /^ {2}display: /,
+  ]);
   check(
     "the preview's headings take the font",
     await editor(page)
       .locator("[data-theme-preview]")
-      .evaluate((el) =>
-        el.style
-          .getPropertyValue("--atlas-theme-font-display")
-          .includes("Source Sans 3"),
+      .evaluate(
+        (el, name) =>
+          el.style
+            .getPropertyValue("--atlas-theme-font-display")
+            .includes(name),
+        family,
       ),
   );
 
   // ---- 5. Mouse: the logo ----
   before = (await saved(page, id)).yaml;
   const logo = editor(page).locator('[data-logo-select="primary"]');
-  check("the logo slot offers the catalog's logos", (await logo.count()) === 1);
-  if ((await logo.count()) === 1) {
+  if (PACK_LOGOS)
+    check(
+      "the logo slot offers the catalog's logos",
+      (await logo.count()) === 1,
+    );
+  else skip("the logo slot offers the catalog's logos", NO_LOGO);
+  if (PACK_LOGOS && (await logo.count()) === 1) {
+    // DG-619: the catalog's first logo the slot does not hold, whatever the pack names it.
     await logo.click();
-    await page.getByRole("option", { name: "Slide logo", exact: true }).click();
+    await page.getByRole("option", { selected: false }).first().click();
     after = await savedWhen(page, id, (yaml) =>
-      /^logos:\n {2}primary: slide-logo$/m.test(yaml),
+      /^logos:\n {2}primary: [a-z][a-z0-9-]*$/m.test(yaml),
     );
     spanCheck("Logo (mouse)", before, after, [/^logos:$/, /^ {2}primary: /]);
     await expect(
@@ -1571,9 +1622,10 @@ try {
   // ---- 7. A Source edit, then the Form: the Source edit is kept ----
   await chooseEditor(page, "source");
   before = (await saved(page, id)).yaml;
+  // DG-619: the brand group's Contrast line, whatever colour the active pack gives it.
   const sourceEdit = before.replace(
-    /^ {2}contrast: "#93579C"$/m,
-    '  contrast: "#A0522D"',
+    /^(brand:\n(?: {2}.*\n)*?) {2}contrast: .*$/m,
+    '$1  contrast: "#A0522D"',
   );
   assert.notEqual(sourceEdit, before, "the Source fixture change applies");
   await pasteSource(page, sourceEdit);

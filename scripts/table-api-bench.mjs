@@ -16,7 +16,7 @@
  * unlimited.
  *
  * Data, as in the SQL-level run: a large table (`--rows-large`, 1,000,000) and a small one
- * (`--rows-small`, 100,000), each with 8 plain cells a row (`rowCells`) and one number cell
+ * (`--rows-small`, 100,000), each with 11 plain cells a row (`rowCells`) and one number cell
  * "about 12" in every 100,000 rows (kept and marked). Rows are added through the API in calls of
  * 500 (`loadedBy: "api"`). `--load-large sql` (or `auto`, the default, when the API rate measured
  * on the small table projects the large table past `--api-load-minutes`) adds the first 500 rows
@@ -31,6 +31,9 @@
  * the keyset cursor (`--deep-fraction`, 0.5: the walk there is not timed), a filter and sort
  * (`status` is Open and `amount` above 5000, by `amount` descending) and a sum of `amount` with
  * its `marked` count. A sample of the deep page is compared with the cells that were loaded.
+ * DG-583 adds three cells a row (`rate`, `days`, `due`) and two formula columns (`price`:
+ * `{rate} * {days}`; `when`: `IF({due} < TODAY() + 7, "Soon", "")`), and times a page sorted by
+ * `price` descending, a page filtered by `when` is "Soon", and the count of that filter.
  *
  * Edits: `--edit-rate` (1000) single-cell edits a second for `--edit-seconds` (60) on distinct
  * rows of the large table, paced from a schedule over `--edit-sessions` (16) signed-in sessions
@@ -52,6 +55,14 @@
  *   [--rows-small 100000] [--edit-seconds 60] [--edit-rate 1000] [--sharing-per-minute 20]
  *   [--edit-sessions 16] [--db-cpus 2] [--db-memory 4g] [--load-large auto|api|sql]
  *   [--api-load-minutes 20] [--deep-fraction 0.5] [--profile] [--json <file>]
+ *   [--explain <table-rows module> ...]
+ *
+ * `--explain <path>` (DG-583, repeatable): after the reads, before the edits, asks the large
+ * table's formula sort (`sort=-price`, the first page) through `readPage` of each named copy of
+ * server/managed/table-rows.mjs, sends that statement as EXPLAIN (ANALYZE, VERBOSE, BUFFERS) in a
+ * read-only transaction with the whole-table settings, and keeps each plan in the summary's
+ * `explain`. Naming the current module and a copy of an older one compares their plans on the
+ * same throwaway data. Nothing is written; the transaction is rolled back.
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -64,7 +75,7 @@ import { parseArgs } from "node:util";
 import { devLifecycle } from "./load-managed-checks.mjs";
 
 const USAGE =
-  "usage: node scripts/table-api-bench.mjs --ephemeral [--rows-large 1000000] [--rows-small 100000] [--edit-seconds 60] [--edit-rate 1000] [--sharing-per-minute 20] [--edit-sessions 16] [--db-cpus 2] [--db-memory 4g] [--load-large auto|api|sql] [--api-load-minutes 20] [--deep-fraction 0.5] [--profile] [--json <file>]";
+  "usage: node scripts/table-api-bench.mjs --ephemeral [--rows-large 1000000] [--rows-small 100000] [--edit-seconds 60] [--edit-rate 1000] [--sharing-per-minute 20] [--edit-sessions 16] [--db-cpus 2] [--db-memory 4g] [--load-large auto|api|sql] [--api-load-minutes 20] [--deep-fraction 0.5] [--profile] [--json <file>] [--explain <table-rows module> ...]";
 
 /** The targets of DG-584's acceptance list (ms; median of 5). */
 export const TARGETS = Object.freeze([
@@ -77,6 +88,23 @@ export const TARGETS = Object.freeze([
     limitMs: 1000,
   },
   { id: "large.sum", label: "large table: a sum", limitMs: 1000 },
+  // DG-583: by a formula column, worked out in the database (to-sql.mjs).
+  {
+    id: "large.formulaSort",
+    label: "large table: a page sorted by {rate} * {days}",
+    limitMs: 1500,
+  },
+  {
+    id: "large.formulaFilter",
+    label:
+      'large table: a page filtered by IF({due} < TODAY() + 7, "Soon", "") = "Soon"',
+    limitMs: 1500,
+  },
+  {
+    id: "large.formulaCount",
+    label: "large table: the count of that filter",
+    limitMs: 1500,
+  },
 ]);
 const BATCH = 500;
 const WARM = 2;
@@ -88,6 +116,11 @@ const FIRST_DATE = Date.UTC(2026, 0, 1);
 const FILTER = Object.freeze([
   { key: "status", op: "is", value: "Open" },
   { key: "amount", op: "gt", value: 5000 },
+]);
+/** DG-583: the formula columns of `tableYaml`, left out where loaded cells are compared. */
+const FORMULA_KEYS = Object.freeze(["price", "when"]);
+const FORMULA_FILTER = Object.freeze([
+  { key: "when", op: "is", value: "Soon" },
 ]);
 
 class SetupError extends Error {}
@@ -114,6 +147,10 @@ export function rowCells(g) {
     person: uuidOf(md5(`p${g % 40}`)),
     ok: g % 2 === 0,
     note: md5(`m${g}`).slice(0, 20),
+    // DG-583: what the formula targets read.
+    rate: (g % 97) + 1,
+    days: (g % 30) + 1,
+    due: new Date(FIRST_DATE + (g % 730) * DAY).toISOString().slice(0, 10),
   };
 }
 
@@ -149,7 +186,10 @@ const sqlCells = (g) => `jsonb_build_object(
   'date', to_char(date '2026-01-01' + (${g} % 365), 'YYYY-MM-DD'),
   'person', md5('p' || (${g} % 40))::uuid::text,
   'ok', ${g} % 2 = 0,
-  'note', left(md5('m' || ${g}), 20))`;
+  'note', left(md5('m' || ${g}), 20),
+  'rate', ${g} % 97 + 1,
+  'days', ${g} % 30 + 1,
+  'due', to_char(date '2026-01-01' + (${g} % 730), 'YYYY-MM-DD'))`;
 
 /** `{n, min, median, max}` of `values` (ms, rounded to 0.01); null when empty. */
 export function stats(values) {
@@ -231,6 +271,7 @@ function options(argv) {
       "deep-fraction": { type: "string", default: "0.5" },
       profile: { type: "boolean", default: false },
       json: { type: "string" },
+      explain: { type: "string", multiple: true },
     },
     strict: true,
   });
@@ -268,6 +309,7 @@ function options(argv) {
     deepFraction: deep,
     profile: values.profile,
     json: values.json,
+    explain: values.explain ?? [],
   };
 }
 
@@ -782,6 +824,14 @@ columns:
   - { key: person, label: Person, type: person }
   - { key: ok, label: Done, type: check }
   - { key: note, label: Note, type: text }
+  - { key: rate, label: Rate, type: number }
+  - { key: days, label: Days, type: number }
+  - { key: due, label: Due, type: date }
+  - { key: price, label: Price, type: formula, formula: "{rate} * {days}" }
+  - key: when
+    label: When
+    type: formula
+    formula: 'IF({due} < TODAY() + 7, "Soon", "")'
 views:
   - { id: all, name: All rows, kind: grid }
 `;
@@ -948,8 +998,13 @@ async function readTable(s, tableId, rows, deepFraction, collect) {
   out.deepPage.walkMs = Math.round(walkMs);
   // The deep page's rows hold the cells that were loaded at their position.
   const sample = out.deepPage.last?.json?.rows ?? [];
+  const plain = (cells) =>
+    Object.fromEntries(
+      Object.entries(cells).filter(([k]) => !FORMULA_KEYS.includes(k)),
+    );
   const mismatched = sample.filter(
-    (r) => canonical(r.cells) !== canonical(storedCells(Number(r.position))),
+    (r) =>
+      canonical(plain(r.cells)) !== canonical(storedCells(Number(r.position))),
   );
   out.dataCheck = {
     rowsCompared: sample.length,
@@ -984,6 +1039,31 @@ async function readTable(s, tableId, rows, deepFraction, collect) {
       }
     : null;
   out.sum.markedExpected = markedIn(rows);
+  // DG-583: by a formula column, in the database.
+  out.formulaSort = await measure(() =>
+    s.call("GET", rowsPath(tableId, "?limit=100&sort=-price")),
+  );
+  const top = out.formulaSort.last?.json?.rows ?? [];
+  out.formulaSort.answer = {
+    rows: top.length,
+    first: top[0]?.cells?.price ?? null,
+    ordered: top.every(
+      (r, i) => i === 0 || top[i - 1].cells.price >= r.cells.price,
+    ),
+  };
+  const soon = encodeURIComponent(JSON.stringify(FORMULA_FILTER));
+  out.formulaFilter = await measure(() =>
+    s.call("GET", rowsPath(tableId, `?limit=100&filter=${soon}`)),
+  );
+  const kept = out.formulaFilter.last?.json?.rows ?? [];
+  out.formulaFilter.answer = {
+    rows: kept.length,
+    allSoon: kept.every((r) => r.cells.when === "Soon"),
+  };
+  out.formulaCount = await measure(() =>
+    s.call("POST", rowsPath(tableId, "/query"), { filter: FORMULA_FILTER }),
+  );
+  out.formulaCount.answer = out.formulaCount.last?.json?.count ?? null;
   for (const m of Object.values(out)) if (m && "last" in m) delete m.last;
   // Keep more rows than the walk saw when the edits need them.
   while (pool.length < collect && after) {
@@ -1238,6 +1318,75 @@ function serverSide(log) {
   );
 }
 
+/**
+ * DG-583: the plan of the large table's formula sort (`sort=-price`, first page) as each named
+ * copy of server/managed/table-rows.mjs writes it. `readPage` runs against a stand-in connection
+ * that passes every statement through and sends the page statement as EXPLAIN (ANALYZE, VERBOSE,
+ * BUFFERS) instead, then stops the read; all of it inside one read-only transaction, rolled back.
+ * The formula is the one the table declares, `{rate} * {days}`; it names no other column.
+ */
+async function explainFormulaSort(db, documentId, modules) {
+  const { parse } = await import("../src/spec/formula/parse.mjs");
+  const store = (
+    await db.query("SELECT id FROM table_stores WHERE document_id = $1", [
+      documentId,
+    ])
+  ).rows[0]?.id;
+  if (!store) throw new SetupError("the large table has no row store");
+  const columns = [
+    { key: "rate", type: "number" },
+    { key: "days", type: "number" },
+  ];
+  const today = Math.floor(Date.now() / DAY) + 25569;
+  const plans = [];
+  for (const path of modules) {
+    const { readPage } = await import(pathToFileURL(path).href);
+    const stop = new Error("explained");
+    let plan = null;
+    const proxy = {
+      query: async (text, values) => {
+        if (!/\bp AS \(/.test(text)) return db.query(text, values);
+        const { rows } = await db.query(
+          `EXPLAIN (ANALYZE, VERBOSE, BUFFERS) ${text}`,
+          values,
+        );
+        plan = rows.map((row) => row["QUERY PLAN"]);
+        throw stop;
+      },
+    };
+    await db.query("BEGIN READ ONLY");
+    try {
+      await readPage(proxy, {
+        storeId: store,
+        columns,
+        sort: { key: "price", dir: "desc" },
+        limit: 100,
+        formulas: new Map([
+          [
+            "price",
+            {
+              key: "price",
+              kind: "number",
+              reads: ["rate", "days"],
+              ast: parse("{rate} * {days}").ast,
+              today,
+            },
+          ],
+        ]),
+      });
+    } catch (error) {
+      if (error !== stop) throw error;
+    } finally {
+      await db.query("ROLLBACK");
+    }
+    if (!plan) throw new SetupError(`${path} sent no page statement`);
+    const total = plan.find((line) => line.startsWith("Execution Time:"));
+    plans.push({ module: path, executionTime: total ?? null, plan });
+    console.error(`EXPLAIN ${path}: ${total ?? "no execution time"}`);
+  }
+  return plans;
+}
+
 async function run(o, server, summary) {
   const { origin, apiOrigin } = server.ready;
   const load = () => Math.round(os.loadavg()[0] * 100) / 100;
@@ -1364,6 +1513,8 @@ async function run(o, server, summary) {
       Math.min(editsNeeded, o.rowsLarge),
     );
     summary.reads = { small: smallReads.reads, large: largeReads.reads };
+    if (o.explain.length)
+      summary.explain = await explainFormulaSort(db, large, o.explain);
     if (largeReads.pool.length < Math.min(editsNeeded, o.rowsLarge))
       throw new SetupError(
         `only ${largeReads.pool.length} rows to edit, ${editsNeeded} needed`,
@@ -1418,6 +1569,9 @@ async function run(o, server, summary) {
     "large.page": summary.reads.large.page,
     "large.filterSort": summary.reads.large.filterSort,
     "large.sum": summary.reads.large.sum,
+    "large.formulaSort": summary.reads.large.formulaSort,
+    "large.formulaFilter": summary.reads.large.formulaFilter,
+    "large.formulaCount": summary.reads.large.formulaCount,
   };
   summary.targets = evaluate({
     timings,

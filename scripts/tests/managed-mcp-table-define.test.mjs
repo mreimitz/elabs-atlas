@@ -1,0 +1,703 @@
+/**
+ * DG-583 (unit): formula columns over the hosted MCP `table` facade, over
+ * fake adapters: the verb define (a column added or changed, a formula
+ * written with labels and stored with keys, saved through
+ * writes.saveRevision as diagram_write saves a table, its diagnostics and
+ * sample row), the verb query (count, sum and groups by a formula column),
+ * read's unsortableColumns and formula filters, describe's formulas without
+ * working out a cell, and the refusals hidden-source and too-large-to-sort.
+ * Every assertion reads the raw tools/call answer. No network, no DB; the
+ * PostgreSQL side runs in scripts/integration/managed-table-formula.test.mjs.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+import { TableRowsError } from "../../server/managed/table-rows.mjs";
+import {
+  classifyMessage,
+  createMcpProtocol,
+} from "../../server/managed/mcp/protocol.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { mcpAdapter } from "../../server/managed/routes/mcp.mjs";
+import { tableRowsAdapter } from "../../server/managed/routes/table-rows.mjs";
+import { loadTable } from "../../src/spec/table-source.mjs";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const actorFor = (id, now = Date.now()) => ({
+  id,
+  tenantId: TENANT,
+  objectId: ID(900),
+  sessionId: ID(901),
+  sessionVersion: "1",
+  identityVersion: "1",
+  verifiedAt: now - 1,
+  expiresAt: now + 3600000,
+  writableUntil: now + 3600000,
+  eligible: true,
+  complete: true,
+  groupIds: [],
+});
+
+const TABLE_YAML = `table: 1
+title: Suppliers
+one: supplier
+# The money columns are in EUR.
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: amount, label: Amount, type: number, unit: EUR } # net
+  - { key: due, label: Due, type: date }
+  - { key: rate, label: Rate, type: formula, formula: "{amount} / 100" }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+const TABLE = ID(600);
+const ROW1 = ID(801);
+const ROW2 = ID(802);
+
+// The folders: ID(1) a team folder, ID(2) the Public root (its slot).
+const FOLDERS = new Map([
+  [ID(1), { id: ID(1), parentId: null }],
+  [ID(2), { id: ID(2), parentId: null, slot: "public-root" }],
+]);
+// A document ID as the content services take it (lowercase), else invalid-input.
+const CANONICAL_ID =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+
+function world({ list, query, hidden, inPublic = false } = {}) {
+  const author = actorFor(ID(100));
+  // Reads the table, may not change it (the content services decide).
+  const reader = actorFor(ID(102));
+  const calls = [];
+  const saved = [];
+  let head = { id: ID(610), yaml: TABLE_YAML };
+  const readable = (actor) => actor.id === author.id || actor.id === reader.id;
+  const notFound = () => new StoreError("not-found");
+  // A shared table, in Public (inPublic) or in a team folder.
+  const doc = () => ({
+    id: TABLE,
+    kind: "table",
+    title: "Suppliers",
+    folderId: inPublic ? ID(2) : ID(1),
+    visibility: "shared",
+    headRevisionId: head.id,
+    deletedAt: null,
+  });
+  const reads = {
+    tenantId: TENANT,
+    pagination: {
+      begin: ({ limit }) => ({ position: null, limit: limit ?? 20 }),
+      page: ({ result }) => ({ items: result.items, nextCursor: null }),
+    },
+    async getDocument({ actor, documentId }) {
+      calls.push(["getDocument", { actor, documentId }]);
+      if (!CANONICAL_ID.test(documentId)) throw new StoreError("invalid-input");
+      if (!readable(actor) || documentId !== TABLE) throw notFound();
+      return {
+        value: { ...doc(), canEdit: actor.id === author.id },
+        etag: `"e-${head.id}"`,
+      };
+    },
+    async getFolder({ folderId }) {
+      const folder = FOLDERS.get(folderId);
+      if (!folder) throw notFound();
+      return { value: folder };
+    },
+    async getRevision({ actor, documentId, revisionId }) {
+      if (!readable(actor) || documentId !== TABLE) throw notFound();
+      if (revisionId !== head.id) throw notFound();
+      return { id: head.id, yaml: head.yaml };
+    },
+    async listDocuments() {
+      return { items: [], policyVersion: "1" };
+    },
+  };
+  const proposals = {
+    tenantId: TENANT,
+    pagination: reads.pagination,
+    async searchDocuments({ actor, filters }) {
+      if (!readable(actor)) return { items: [] };
+      return String(filters.query).toLowerCase() === "suppliers"
+        ? { items: [doc()] }
+        : { items: [] };
+    },
+  };
+  // The content services' save, deciding as they do: the right first (a
+  // reader may not save, a dry run included; a denied document.write is
+  // not-found, as diagram_write answers it), then the revision and etag,
+  // then the table text: an invalid table definition is refused
+  // (invalid-content, prepareSave) before a dry run's rollback.
+  const writes = {
+    async saveRevision(input) {
+      calls.push(["saveRevision", input]);
+      if (input.actor.id !== author.id) throw new StoreError("not-found");
+      if (input.input.expectedRevisionId !== head.id)
+        throw new StoreError("conflict");
+      if (input.ifMatch !== `"e-${head.id}"`)
+        throw new StoreError("precondition-failed");
+      if (loadTable(input.input.yaml).diagnostics.length)
+        throw new StoreError("invalid-content");
+      if (input.dryRun) return { dryRun: true, valid: true, diagnostics: [] };
+      head = { id: ID(611 + saved.length), yaml: input.input.yaml };
+      saved.push(input.input.yaml);
+      return {
+        value: { id: head.id, yaml: head.yaml, documentId: TABLE },
+        etag: `"e-${head.id}"`,
+      };
+    },
+  };
+  const tableRows = {
+    hiddenColumns: async (input) => {
+      calls.push(["hiddenColumns", input]);
+      return {
+        documentId: input.documentId,
+        hiddenColumns: hidden?.(input) ?? [],
+      };
+    },
+    list: async (input) => {
+      calls.push(["list", input]);
+      return (
+        list?.(input) ?? {
+          rows: [{ id: ROW1, version: 1, cells: { name: "Ada", amount: 200 } }],
+          nextCursor: null,
+          changeSeq: 1,
+          marked: 0,
+          hiddenColumns: [],
+          unsortableColumns: [],
+        }
+      );
+    },
+    query: async (input) => {
+      calls.push(["query", input]);
+      return query?.(input) ?? { count: 0, marked: 0 };
+    },
+    add: async () => ({ changeSeq: 1, rows: [] }),
+    change: async () => ({ changeSeq: 1, rows: [] }),
+    remove: async () => ({ changeSeq: 1, rows: [] }),
+  };
+  const stub = {};
+  const tools = createManagedTools({
+    reads,
+    writes,
+    history: stub,
+    deletions: stub,
+    personal: stub,
+    moves: stub,
+    proposals,
+    references: stub,
+    tableRows,
+    appOrigin: "https://atlas.example.test",
+  });
+  const protocol = createMcpProtocol({ tools });
+  let n = 0;
+  const call = async (args, actor = author) => {
+    n += 1;
+    const body = {
+      jsonrpc: "2.0",
+      id: n,
+      method: "tools/call",
+      params: { name: "table", arguments: args },
+    };
+    const response = await protocol.request(classifyMessage(body), {
+      actor,
+      requestId: `req-define-${n}`,
+      logger: () => {},
+      bodyBytes: Buffer.byteLength(JSON.stringify(body)),
+      era: "legacy",
+    });
+    assert.ok(response.result, JSON.stringify(response));
+    return {
+      ok: response.result.isError !== true,
+      value: JSON.parse(response.result.content[0].text),
+    };
+  };
+  const of = (name) =>
+    calls.filter(([each]) => each === name).map(([, input]) => input);
+  return { call, of, saved, author, reader, head: () => head };
+}
+
+const GROSS = {
+  op: "addColumn",
+  column: {
+    key: "gross",
+    label: "Gross",
+    type: "formula",
+    formula: "{Amount} * 1.2",
+  },
+};
+
+test("define dryRun: a formula written with labels is checked, stored with keys, sampled, and nothing is saved", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: "Suppliers",
+    changes: [GROSS],
+    dryRun: true,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.valid, true);
+  assert.equal(answer.value.dryRun, true);
+  assert.deepEqual(answer.value.changed, ["gross"]);
+  assert.deepEqual(answer.value.diagnostics, []);
+  assert.deepEqual(answer.value.formulas.gross, {
+    formula: "{Amount} * 1.2",
+    kind: "number",
+  });
+  assert.deepEqual(answer.value.sample, {
+    rowId: ROW1,
+    values: { gross: 240 },
+  });
+  const [save] = w.of("saveRevision");
+  assert.equal(save.dryRun, true);
+  assert.equal(save.documentId, TABLE, "a title is resolved to the ID");
+  assert.match(save.input.yaml, /formula: "\{amount\} \* 1\.2"/);
+  assert.equal(w.saved.length, 0);
+});
+
+test("define saves through saveRevision with the head and etag; comments and untouched columns stay", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [GROSS, { op: "setColumn", key: "name", set: { label: "Who" } }],
+    summary: "gross",
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.valid, true);
+  assert.equal(answer.value.etag, `"e-${ID(611)}"`);
+  assert.equal(answer.value.revision.yaml, undefined);
+  const [save] = w.of("saveRevision");
+  assert.equal(save.input.expectedRevisionId, ID(610));
+  assert.equal(save.ifMatch, `"e-${ID(610)}"`);
+  assert.equal(save.dryRun, undefined);
+  const before = TABLE_YAML.split("\n");
+  const after = w.saved[0].split("\n");
+  for (const line of before.filter((l) => !l.includes("key: name")))
+    assert.ok(after.includes(line), `kept: ${line}`);
+  assert.ok(after.includes("  - { key: name, label: Who, type: text }"));
+  assert.equal(
+    after.indexOf(
+      '  - { key: gross, label: Gross, type: formula, formula: "{amount} * 1.2" }',
+    ),
+    after.indexOf(
+      '  - { key: rate, label: Rate, type: formula, formula: "{amount} / 100" }',
+    ) + 1,
+  );
+});
+
+test("a read-only person is refused define, its dryRun too, and nothing is saved", async () => {
+  const w = world();
+  for (const dryRun of [true, false]) {
+    const answer = await w.call(
+      { verb: "define", table: TABLE, changes: [GROSS], dryRun },
+      w.reader,
+    );
+    assert.equal(answer.ok, false, `dryRun ${dryRun}`);
+    assert.equal(answer.value.code, "not-found", `dryRun ${dryRun}`);
+  }
+  assert.equal(w.saved.length, 0);
+  assert.equal(w.head().id, ID(610));
+  assert.equal(w.of("saveRevision").length, 2, "the save path decided both");
+});
+
+test("a circle and an order function are refused with their codes; nothing is saved", async () => {
+  const w = world();
+  const cases = [
+    ["{Gross} + 1", "circle"],
+    ["RUNNING({Amount})", "order-function"],
+    ["PREVIOUS({Amount})", "order-function"],
+    ["FIRSTVALUE({Amount})", "order-function"],
+  ];
+  for (const [formula, code] of cases) {
+    const change = { ...GROSS, column: { ...GROSS.column, formula } };
+    const saved = await w.call({
+      verb: "define",
+      table: TABLE,
+      changes: [change],
+    });
+    assert.equal(saved.ok, false, formula);
+    assert.equal(saved.value.code, "validation-failed", formula);
+    assert.equal(saved.value.valid, false);
+    assert.equal(saved.value.diagnostics[0].code, code, formula);
+    assert.equal(saved.value.diagnostics[0].column, "gross");
+    assert.equal(typeof saved.value.diagnostics[0].from, "number");
+    const dry = await w.call({
+      verb: "define",
+      table: TABLE,
+      changes: [change],
+      dryRun: true,
+    });
+    assert.equal(dry.ok, true, `${formula}: ${JSON.stringify(dry.value)}`);
+    assert.equal(dry.value.dryRun, true, formula);
+    assert.equal(dry.value.valid, false);
+    assert.equal(dry.value.diagnostics[0].code, code, formula);
+    assert.equal(dry.value.diagnostics[0].column, "gross", formula);
+  }
+  assert.equal(w.saved.length, 0);
+  assert.equal(
+    w.of("saveRevision").filter((input) => !input.dryRun).length,
+    0,
+    "a refused formula never reaches a real save",
+  );
+  assert.equal(
+    w.of("saveRevision").filter((input) => input.dryRun).length,
+    cases.length,
+    "each dry run went through the save path, which refused the definition",
+  );
+});
+
+test("a read-only person's dry run of a formula with a problem is not-found, with no diagnostics", async () => {
+  const w = world();
+  const change = {
+    ...GROSS,
+    column: { ...GROSS.column, formula: "{Gross} + 1" },
+  };
+  const answer = await w.call(
+    { verb: "define", table: TABLE, changes: [change], dryRun: true },
+    w.reader,
+  );
+  assert.equal(answer.ok, false);
+  assert.equal(answer.value.code, "not-found");
+  assert.equal(answer.value.diagnostics, undefined);
+  assert.equal(answer.value.valid, undefined);
+  assert.equal(w.of("saveRevision").length, 1, "the save path decided");
+  assert.equal(w.saved.length, 0);
+});
+
+test("a misspelled function answers its fix", async () => {
+  const w = world();
+  const change = {
+    ...GROSS,
+    column: { ...GROSS.column, formula: "ROUDN({Amount}, 1)" },
+  };
+  const dry = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [change],
+    dryRun: true,
+  });
+  assert.equal(dry.ok, true, JSON.stringify(dry.value));
+  assert.equal(dry.value.valid, false);
+  const [diagnostic] = dry.value.diagnostics;
+  assert.equal(diagnostic.code, "unknown-function");
+  assert.equal(diagnostic.fix.insert, "ROUND");
+  assert.equal(diagnostic.shown, "ROUDN({Amount}, 1)");
+  assert.equal(diagnostic.formula, "ROUDN({amount}, 1)");
+});
+
+test("the sample: a named row, and hidden-source for a formula reading a column the person may not open", async () => {
+  const page = {
+    rows: [
+      { id: ROW1, version: 1, cells: { amount: 200 } },
+      { id: ROW2, version: 1, cells: { amount: 50 } },
+    ],
+    nextCursor: null,
+    changeSeq: 1,
+    marked: 0,
+    hiddenColumns: ["rate"],
+    unsortableColumns: [],
+  };
+  const w = world({ list: () => page });
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      GROSS,
+      {
+        op: "addColumn",
+        column: {
+          key: "fee",
+          label: "Fee",
+          type: "formula",
+          formula: "{Rate} * 2",
+        },
+      },
+    ],
+    dryRun: true,
+    sample: ROW2,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.sample.rowId, ROW2);
+  assert.equal(answer.value.sample.values.gross, 60);
+  assert.equal(answer.value.sample.values.fee.error, "hidden-source");
+  assert.equal(
+    answer.value.sample.values.fee.message,
+    "This comes from a table you cannot open.",
+  );
+  const sampleRead = w.of("list").at(-1);
+  assert.equal(sampleRead.actor.id, w.author.id, "read as the person");
+});
+
+test("define refuses a stale revision as conflict and names the current one", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [GROSS],
+    expectedRevisionId: ID(609),
+  });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.value.code, "conflict");
+  assert.equal(answer.value.currentRevisionId, ID(610));
+  assert.equal(w.of("saveRevision").length, 0);
+});
+
+test("query: count, sum and groups by a formula column reach the service as the route sends them", async () => {
+  const w = world({
+    query: (input) => ({
+      count: 2,
+      marked: 0,
+      sum: { column: input.sum, groups: [{ value: 2, total: 4, n: 2 }] },
+    }),
+  });
+  const answer = await w.call({
+    verb: "query",
+    table: TABLE,
+    sum: "rate",
+    groupBy: "rate",
+    filter: [{ key: "rate", op: "above", value: "1,5" }],
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.count, 2);
+  assert.deepEqual(answer.value.sum.groups, [{ value: 2, total: 4, n: 2 }]);
+  const [sent] = w.of("query");
+  assert.equal(sent.sum, "rate");
+  assert.equal(sent.groupBy, "rate");
+  // A filter value on a number formula is read as a number.
+  assert.deepEqual(sent.filter, [{ key: "rate", op: "gt", value: 1.5 }]);
+});
+
+test("hidden-source and too-large-to-sort come through with their codes, the rows API's words and the key", async () => {
+  const refusals = [
+    ["hidden-source", "This comes from a table you cannot open."],
+    ["too-large-to-sort", "Atlas can't sort a table this large by this column"],
+  ];
+  for (const [code, words] of refusals) {
+    const refuse = () => {
+      throw new TableRowsError(code, { key: "rate" });
+    };
+    const w = world({ list: refuse, query: refuse });
+    const read = await w.call({
+      verb: "read",
+      table: TABLE,
+      sort: { key: "rate" },
+    });
+    const query = await w.call({
+      verb: "query",
+      table: TABLE,
+      groupBy: "rate",
+    });
+    for (const answer of [read, query]) {
+      assert.equal(answer.ok, false, code);
+      assert.equal(answer.value.code, code);
+      assert.match(answer.value.error, new RegExp(`^${words}`));
+      assert.equal(answer.value.key, "rate");
+    }
+  }
+});
+
+test("read answers unsortableColumns and leaves no formula column out", async () => {
+  const w = world({
+    list: () => ({
+      rows: [{ id: ROW1, version: 1, cells: { amount: 200, rate: 2 } }],
+      nextCursor: null,
+      changeSeq: 1,
+      marked: 0,
+      hiddenColumns: [],
+      unsortableColumns: ["rate"],
+    }),
+  });
+  const answer = await w.call({
+    verb: "read",
+    table: TABLE,
+    sort: { key: "rate", desc: true },
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(answer.value.unsortableColumns, ["rate"]);
+  assert.equal(answer.value.rows[0].cells.rate, 2);
+  assert.deepEqual(answer.value.leftOut, []);
+  assert.deepEqual(w.of("list")[0].sort, { key: "rate", dir: "desc" });
+});
+
+test("describe shows each formula with labels and works out no formula cell", async () => {
+  const w = world({
+    hidden: () => ["rate"],
+    query: () => ({ count: 3, marked: 0, ranges: {} }),
+  });
+  const answer = await w.call({ verb: "describe", table: TABLE });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  // The hidden formula column is left out; the visible one shows labels.
+  assert.deepEqual(answer.value.hiddenColumns, ["rate"]);
+  assert.equal(
+    answer.value.columns.find((column) => column.key === "rate"),
+    undefined,
+  );
+  assert.equal("unsortableColumns" in answer.value, false);
+  assert.equal(answer.value.revisionId, ID(610));
+  assert.equal(answer.value.etag, `"e-${ID(610)}"`);
+  // Hidden columns come from the service that reads no row; no page is read.
+  const [asked] = w.of("hiddenColumns");
+  assert.ok(asked.documentId);
+  assert.equal(asked.documentId, w.of("query")[0].documentId);
+  assert.deepEqual(w.of("list"), []);
+});
+
+test("describe shows a formula with labels and its kind", async () => {
+  const w = world({ query: () => ({ count: 3, marked: 0, ranges: {} }) });
+  const answer = await w.call({ verb: "describe", table: TABLE });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  const rate = answer.value.columns.find((column) => column.key === "rate");
+  assert.equal(rate.formula, "{Amount} / 100");
+  assert.equal(rate.kind, "number");
+  assert.deepEqual(w.of("list"), []);
+});
+
+test("read leaves unsortableColumns out on a later page", async () => {
+  const w = world({
+    list: () => ({
+      rows: [{ id: ROW1, version: 1, cells: { amount: 200, rate: 2 } }],
+      nextCursor: null,
+      changeSeq: 1,
+      marked: 0,
+      hiddenColumns: [],
+    }),
+  });
+  const answer = await w.call({ verb: "read", table: TABLE, cursor: "c2" });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal("unsortableColumns" in answer.value, false);
+  assert.equal(w.of("list")[0].after, "c2");
+});
+
+test("define on a Public table needs editLive: without it the answer is required and nothing is saved", async () => {
+  const w = world({ inPublic: true });
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [GROSS],
+  });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.value.code, "conflict");
+  assert.equal(answer.value.reason, "public-live-edit-required");
+  assert.equal(w.of("saveRevision").length, 0, "refused before the save");
+  assert.equal(w.saved.length, 0);
+  // With editLive the author's change is saved live.
+  const live = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [GROSS],
+    editLive: true,
+  });
+  assert.equal(live.ok, true, JSON.stringify(live.value));
+  assert.equal(live.value.live, true);
+  assert.equal(w.saved.length, 1);
+});
+
+test("define on a Public table by a person who is not its author is refused with editLive", async () => {
+  const w = world({ inPublic: true });
+  const answer = await w.call(
+    { verb: "define", table: TABLE, changes: [GROSS], editLive: true },
+    w.reader,
+  );
+  assert.equal(answer.ok, false);
+  assert.equal(answer.value.code, "forbidden");
+  assert.equal(answer.value.reason, "public-live-edit-refused");
+  assert.equal(w.of("saveRevision").length, 0, "refused before the save");
+  assert.equal(w.saved.length, 0);
+});
+
+test("define on a Public table named by its title: the title is resolved before the Public guard decides", async () => {
+  const w = world({ inPublic: true });
+  const answer = await w.call({
+    verb: "define",
+    table: "Suppliers",
+    changes: [GROSS],
+  });
+  assert.equal(answer.ok, false, JSON.stringify(answer.value));
+  assert.equal(answer.value.code, "conflict");
+  assert.equal(answer.value.reason, "public-live-edit-required");
+  assert.equal(w.of("saveRevision").length, 0);
+  assert.ok(
+    w.of("getDocument").every((input) => input.documentId === TABLE),
+    "the guard read the table by its ID",
+  );
+});
+
+test("define takes a table ID in capitals or with spaces around it", async () => {
+  const w = world();
+  const answer = await w.call({
+    verb: "define",
+    table: `  ${TABLE.toUpperCase()} `,
+    changes: [GROSS],
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(w.saved.length, 1);
+  assert.equal(w.of("saveRevision")[0].documentId, TABLE);
+  assert.ok(
+    w.of("getDocument").every((input) => input.documentId === TABLE),
+    "every read used the ID as the services take it",
+  );
+});
+
+test("the row services without hiddenColumns fail closed: no table tool, and the MCP and rows adapters refuse them", () => {
+  const fn = async () => ({});
+  const five = { list: fn, query: fn, add: fn, change: fn, remove: fn };
+  const stub = {};
+  const offered = (tableRows) =>
+    createManagedTools({
+      reads: { tenantId: TENANT },
+      writes: stub,
+      history: stub,
+      deletions: stub,
+      personal: stub,
+      moves: stub,
+      proposals: { tenantId: TENANT },
+      references: stub,
+      tableRows,
+    }).some((tool) => tool.name === "table");
+  assert.equal(offered(five), false, "describe would name no column hidden");
+  assert.equal(offered({ ...five, hiddenColumns: fn }), true);
+  // The MCP route's configuration check.
+  const pagination = { begin() {}, page() {} };
+  const anyAdapter = () =>
+    new Proxy(
+      { pagination, tenantId: TENANT },
+      {
+        get: (target, key) =>
+          key in target
+            ? target[key]
+            : typeof key === "string" && key !== "then"
+              ? fn
+              : undefined,
+      },
+    );
+  const base = {
+    authenticateBearer: fn,
+    reads: anyAdapter(),
+    writes: anyAdapter(),
+    history: anyAdapter(),
+    deletions: anyAdapter(),
+    personal: anyAdapter(),
+    proposals: anyAdapter(),
+    moves: anyAdapter(),
+  };
+  assert.throws(
+    () => mcpAdapter({ ...base, tableRows: five }),
+    /Invalid managed MCP adapter configuration/,
+  );
+  assert.doesNotThrow(() =>
+    mcpAdapter({ ...base, tableRows: { ...five, hiddenColumns: fn } }),
+  );
+  // The rows adapter the composition puts between the services and /mcp.
+  assert.throws(() =>
+    tableRowsAdapter({ tableRows: { ...five, findRows: fn, people: fn } }),
+  );
+  const adapter = tableRowsAdapter({
+    tableRows: {
+      ...five,
+      findRows: fn,
+      people: fn,
+      hiddenColumns: async (x) => x,
+    },
+  });
+  assert.equal(typeof adapter.hiddenColumns, "function");
+});

@@ -272,3 +272,88 @@ test("a whole-table read whose settings did not hold (a bare connection outside 
   );
   assert.match(seen[0], /set_config\('enable_nestloop','off',true\)/);
 });
+
+// DG-583: a formula is worked out once a row. Before, PostgreSQL pasted the
+// formula's expression into every sort key and filter that named its value
+// or its error, so a sort by {rate} * {days} read each cell about 28 times a
+// row (1.76 s on a million rows, over the 1.5 s bound). The SQL keeps the
+// read cells and the formula in laterals that end in OFFSET 0, and the keys
+// name only their columns.
+test("a formula sort or count works the formula out once a row: the keys read the lateral, never the cells", async () => {
+  const { parse } = await import("../../src/spec/formula/parse.mjs");
+  const columns = [
+    { key: "rate", type: "number" },
+    { key: "days", type: "number" },
+  ];
+  const formulas = () =>
+    new Map([
+      [
+        "price",
+        {
+          key: "price",
+          kind: "number",
+          reads: ["rate", "days"],
+          ast: parse("{rate} * {days}").ast,
+          today: 46000,
+        },
+      ],
+    ]);
+  const sent = [];
+  const db = {
+    query: async (text) => {
+      sent.push(text);
+      if (/set_config/.test(text)) return { rows: [{}] };
+      return {
+        rows: [{ change_seq: 1, marked: 0, settings_on: true, id: null, n: 0 }],
+      };
+    },
+  };
+  const count = (text, part) => text.split(part).length - 1;
+  await tableRows.readPage(db, {
+    storeId: "00000000-0000-4000-8000-000000000001",
+    columns,
+    sort: { key: "price", dir: "desc" },
+    formulas: formulas(),
+  });
+  const page = sent.find((text) => /\bp AS \(/.test(text));
+  assert.ok(page, "the page statement was sent");
+  const p = page.slice(page.indexOf("p AS ("), page.indexOf("\nSELECT"));
+  // Each read cell leaves r.cells once, in the lateral fxr.
+  assert.match(
+    p,
+    /CROSS JOIN LATERAL \(SELECT r\.cells->'rate' AS c0, r\.cells->'days' AS c1 OFFSET 0\) fxr/,
+  );
+  assert.equal(count(p, "r.cells->'rate'"), 1);
+  assert.equal(count(p, "r.cells->'days'"), 1);
+  // The formula is one lateral, worked out once a row.
+  assert.match(
+    p,
+    /CROSS JOIN LATERAL \(SELECT .+ AS v, .+ AS e OFFSET 0\) fx0/,
+  );
+  assert.equal(count(p, " * "), 1, "the product appears once");
+  // The sort keys name the lateral's columns only.
+  const order = p.slice(p.indexOf("ORDER BY "), p.lastIndexOf(" LIMIT "));
+  assert.ok(order.includes("fx0.e") && order.includes("fx0.v"), order);
+  assert.doesNotMatch(order, /cells|fxr/);
+  // The marked count scans without these joins: it reads r.cells itself.
+  const outside = page.replace(p, "");
+  assert.doesNotMatch(outside, /fxr|fx0/);
+  assert.match(outside, /jsonb_typeof\(r\.cells->'rate'\)='number'/);
+
+  sent.length = 0;
+  await tableRows.countRows(db, {
+    storeId: "00000000-0000-4000-8000-000000000001",
+    columns,
+    filter: [{ key: "price", op: "gt", value: 10 }],
+    formulas: formulas(),
+  });
+  const counted = sent.find((text) => /AS n,/.test(text));
+  assert.ok(counted, "the count statement was sent");
+  const match = counted.slice(
+    counted.indexOf("count(*) FILTER (WHERE "),
+    counted.indexOf(")::int AS n"),
+  );
+  assert.ok(match.includes("fx0.v"), match);
+  assert.doesNotMatch(match, /cells|fxr/);
+  assert.equal(count(counted, " * "), 1, "the product appears once");
+});

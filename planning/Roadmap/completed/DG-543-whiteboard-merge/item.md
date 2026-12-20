@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard merge and consolidation"
 description: "An authorized author merges one board into another in Atlas: a preview of transferred content and affected references, transfer with remapped IDs, updates of every active reference, and retirement of the source only when a transaction-time check finds no blocker; the process is resumable after partial completion."
 tags: ["roadmap", "DG-543"]
-timestamp: "2026-12-19T14:23:08Z"
+timestamp: "2026-12-20T09:52:04Z"
 status: "done"
 depends_on: ["DG-541", "DG-542"]
 mcp: "excluded: board consolidation runs only in Atlas, from preview through source retirement (owner 2026-12-04)"
@@ -31,7 +31,7 @@ Teams duplicate boards; consolidating them must not break documents, Stories, co
 ## Scope
 
 - Merge preview, transfer, reference updates, transaction-time retirement and resumable recovery, in the Atlas UI only; the contract exclusion and MCP read behavior after a merge.
-- Outside the first release: [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) does not wait for this item.
+- Outside the first release: [DG-544](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md) does not wait for this item.
 - **What does not exist today:** Atlas has no record that one asset replaced another and no link forwarding between assets (searched `server/managed/content-services.mjs` on 2026-12-05). The merge record, the ID map it keeps (source object and scope IDs to target IDs) and forwarding of old scoped links are new and belong to this item.
 - **Stages, each a resumable server step with its own idempotency key:** 1 preview (reads only), 2 transfer (one board save on the target), 3 reference updates (one save per consumer the merging author can edit; the others are blockers), 4 retirement check and retirement (one transaction: no live consumer left, no held approval, permissions unchanged since preview), after which the source goes to trash with the merge record pointing at the target.
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-20T08:50:55Z"
+timestamp: "2026-12-20T09:52:04Z"
 status: "current"
 ---
 
@@ -215,6 +215,21 @@ Completed 2026-12-19. Roadmap item: [DG-543](/Roadmap/completed/DG-543-whiteboar
 - `src/managed/whiteboard-merge/`
 - `server/managed/whiteboard-merge-services.mjs`
 - `server/managed/whiteboard-merge-plan.mjs`
+
+### DG-544 — Whiteboard launch acceptance
+
+Completed 2026-12-20. Roadmap item: [DG-544](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md).
+
+**Shipped:** The whiteboard first release passed its integrated launch acceptance on the local hosted server: timing on the named desktop (G1: representative night run 15/15, stress day rerun 15/15 after the harness fix 3ea42efc9), recovery with injected failures (G4: whiteboardRecoveryWalk, whiteboardDurableRecoveryWalk, whiteboardMediaWalk and DB suite managed-content-idempotency), the mixed-asset journey in browser and over MCP (whiteboardJourneyWalk with --render, DB suite managed-mcp-whiteboard-journey), keyboard, phone, reduced motion and both themes (G9 to G11), the MCP guide budget (G13), and Present: presenter and audience windows show a board scene in step (G12: presentWalk at c9b8cc546 with DG-620, exit 0, 103 checks, 0 failed, the four G12 checks included). Finding: docs/findings/2026-12-20-whiteboard-launch-timing.md.
+
+**Planned vs delivered:** Milestones 1, 3, 4, 5, 7 and 8 were reworded to their local scope; the steps only the owner or a live system can do moved to DG-456 (owner rule 2026-10-11).; The G1 stress board was rerun alone by day in a bench slot, since only its marquee check lacked samples; the representative board is cited from the night run (supervisor decision 2026-12-20).; Milestone 6 was proved by DG-620's presentWalk run, which carries the G12 helper and the audience window without zoom controls (whiteboard product decision 2026-12-19).
+
+**Known gaps:** DG-456 holds the owner and live-system steps: the G2 tablet session on the reference Android tablet (its thresholds and the stylus check).; DG-456 holds the deployed-release run (G5 to G8): the whiteboard journey and its hosted MCP twin, live and approved routes, render-backed thumbnails, Story PDF and board export with three real accounts.; DG-456 holds the paired first-use study with six people (G14) and the owner's read of the whiteboard launch release notes (G15).
+
+**Where the code lives:**
+
+- `scripts/tests/helpers/whiteboard-present-walk.mjs`
+- `scripts/tests/whiteboard-timing.mjs`
 
 ### DG-545 — Whiteboard precision, line styles and arrange commands
 

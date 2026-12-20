@@ -97,11 +97,15 @@ us": left out of everything made for a customer), `width` (a whole number from 4
 only.
 
 **Formulas.** In this schema `formula` is a string of at most 500 characters, and a table has at
-most 50 formula columns. A formula names a column as `{key}`. The validator refuses a formula
-that names a column that does not exist, one that needs its own result through other formulas,
-one that depends on row order (`running`, `previous`, `first`), a function outside the draft
-contract's list and unbalanced brackets. The formula language itself is specified apart; when
-it lands it replaces these draft checks, and the schema keeps the string.
+most 50 formula columns. A formula names a column as `{key}` (an editor and the MCP
+`table` verb `define` take `{label}` and store the key). It is written in the Atlas formula
+language (DG-596, `src/spec/formula/`; the served skill's `references/formulas.md`), and every
+save checks it there: a formula that does not read (`bad-formula`), an unknown or unavailable
+function (`unknown-function`, `not-available`), a column that does not exist (`unknown-column`),
+one that needs its own result through other formulas (`circle`), one that depends on row order
+(`RUNNING`, `PREVIOUS`, `FIRSTVALUE`: `order-function`) or a function given the wrong arguments
+(`wrong-arguments`) is refused, one diagnostic a code and column. A formula column's kind
+(number, text, date, yes or no, or list) follows from its formula and the columns it reads.
 
 ## What a cell does when its value does not fit
 

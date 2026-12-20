@@ -437,3 +437,66 @@ test("the ticked-row bar and the footer retry are secondary buttons, never ghost
     assert.doesNotMatch(source, /variant="ghost"/, file);
   }
 });
+
+test("a paste that changes cells and makes rows is one undo entry: one undo deletes the rows and restores the cells, one redo does both again", async () => {
+  const server = fakeServer();
+  const view = await mountEditing([ORDERS()[0]], server);
+  try {
+    await act(async () =>
+      view.api().onCellSelectionChange([
+        {
+          anchorRowId: "r-1",
+          anchorColumnId: "no",
+          focusRowId: "r-1",
+          focusColumnId: "no",
+        },
+      ]),
+    );
+    view.api().gesture.current = "paste";
+    view.api().notePaste("A\nB\nC");
+    await act(async () => view.api().onCellEdit(typed("r-1", "A")));
+    await settle();
+    assert.equal(view.rows().length, 3);
+    assert.equal(view.cell("r-1", "no"), "A");
+    const withUndo = view.toasts.find((t) => t.undo);
+    assert.ok(withUndo, "the paste message offers Undo");
+
+    server.calls.length = 0;
+    await act(async () => withUndo.undo());
+    await settle();
+    const del = server.calls.find((c) => c.method === "DELETE");
+    assert.ok(del, "the made rows are deleted");
+    assert.deepEqual(
+      del.body.rows.map((r) => r.rowId),
+      ["n-1", "n-2"],
+    );
+    assert.equal(view.rows().length, 1);
+    assert.equal(view.cell("r-1", "no"), "Old");
+    assert.deepEqual(view.counts, [2, -2]);
+
+    // Nothing is left to undo: the paste was one entry.
+    await act(async () => view.api().undo());
+    await settle();
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.nothingToUndo),
+    );
+
+    server.calls.length = 0;
+    await act(async () => view.api().redo());
+    await settle();
+    assert.deepEqual(server.calls.map((c) => c.method).sort(), [
+      "PATCH",
+      "POST",
+    ]);
+    assert.equal(view.rows().length, 3);
+    assert.equal(view.cell("r-1", "no"), "A");
+
+    // And the redone paste undoes as one again.
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(view.rows().length, 1);
+    assert.equal(view.cell("r-1", "no"), "Old");
+  } finally {
+    await view.unmount();
+  }
+});

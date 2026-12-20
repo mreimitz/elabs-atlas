@@ -1,17 +1,19 @@
-// DG-557: the browser page of `chart-look-probe.mjs`: each case drawn as an older chart block
-// (`before`), as a chart of its own (`after`), or both next to each other.
-import "../../../src/index.css";
+// DG-557: the browser page of `chart-look-draw.mjs` (used by `tests/chart-look-probe.mjs` and
+// `chart-conversion-compare.mjs`): each case drawn as an older chart block (`before`), as a chart
+// of its own (`after`), or both next to each other.
+import "../src/index.css";
+import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
-import { appThemes, themeName } from "../../../src/themes/app-theme";
-import { ChartSheet } from "../../../src/chart/chart-sheet";
-import { SHEET_WIDTHS } from "../../../src/chart/chart-sheet-model.mjs";
+import { appThemes, themeName } from "../src/themes/app-theme";
+import { ChartSheet } from "../src/chart/chart-sheet";
+import { SHEET_WIDTHS } from "../src/chart/chart-sheet-model.mjs";
 import {
   brandBlockModel,
   type ChartModel,
-} from "../../../src/document-editor/blocks/brand-blocks";
-import { ChartBlock } from "../../../src/document-editor/blocks/brand-block-views";
-import { loadChart } from "../../../src/spec/chart-source.mjs";
+} from "../src/document-editor/blocks/brand-blocks";
+import { ChartBlock } from "../src/document-editor/blocks/brand-block-views";
+import { loadChart } from "../src/spec/chart-source.mjs";
 
 interface LookCase {
   name: string;
@@ -24,6 +26,39 @@ declare global {
   interface Window {
     __chartLook: (cases: LookCase[], scheme: "light" | "dark") => void;
   }
+}
+
+/** A side that throws while drawing says so in its place; the other cases still draw. */
+class Side extends Component<
+  { children: ReactNode },
+  { failed: string | null }
+> {
+  override state = { failed: null as string | null };
+  static getDerivedStateFromError(error: unknown) {
+    return { failed: error instanceof Error ? error.message : String(error) };
+  }
+  override render() {
+    return this.state.failed === null ? (
+      this.props.children
+    ) : (
+      <pre data-look-failed="">{this.state.failed}</pre>
+    );
+  }
+}
+
+// The model is read inside the side, so a chart that cannot be read fails only there.
+function Before({
+  attributes,
+  body,
+}: {
+  attributes: Record<string, string>;
+  body: string;
+}) {
+  return (
+    <ChartBlock
+      model={brandBlockModel("chart", attributes, body) as ChartModel}
+    />
+  );
 }
 
 function After({
@@ -62,15 +97,9 @@ window.__chartLook = (cases, scheme) => {
                   data-look-side="before"
                   style={{ width: SHEET_WIDTHS[width] }}
                 >
-                  <ChartBlock
-                    model={
-                      brandBlockModel(
-                        "chart",
-                        before.attributes,
-                        before.body,
-                      ) as ChartModel
-                    }
-                  />
+                  <Side>
+                    <Before {...before} />
+                  </Side>
                 </div>
               ) : null}
               {after ? (
@@ -78,7 +107,9 @@ window.__chartLook = (cases, scheme) => {
                   data-look-side="after"
                   style={{ width: SHEET_WIDTHS[width] }}
                 >
-                  <After source={after} width={width} />
+                  <Side>
+                    <After source={after} width={width} />
+                  </Side>
                 </div>
               ) : null}
             </div>

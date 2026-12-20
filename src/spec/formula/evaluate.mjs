@@ -236,6 +236,11 @@ function result(value) {
     : Number(value.toPrecision(15)) + 0;
 }
 
+/** A whole formula's answer where a list is one too: its items as they are, errors kept. */
+function resultOrList(value) {
+  return Array.isArray(value) ? value.map(cell) : result(value);
+}
+
 // ── Logic functions, with the arguments read one at a time ──────────────────
 
 /**
@@ -670,7 +675,8 @@ const constant = (v) => ({ t: CONSTANT, v });
  * @param {any} ast  a tree from `parse`
  * @param {Record<string, FormulaValue[]>} columns  each name's values, one per row
  * @param {number} rowCount
- * @param {{ today?: number, kind?: string }} [options]  `kind` defaults to `chart`; the
+ * @param {{ today?: number, kind?: string, lists?: boolean }} [options]  `lists` keeps a list as
+ *   a formula's answer (a table's list column); `kind` defaults to `chart`; the
  *   row-order functions (RUNNING, PREVIOUS, FIRSTVALUE) work in charts only, ALLROWS in charts
  *   and tables; elsewhere they are an error value.
  * @returns {FormulaValue[]}
@@ -695,7 +701,8 @@ export function evaluateColumn(ast, columns, rowCount, options = {}) {
       read: new Map(),
     };
     const vec = vector(ast, context);
-    return rowsOf(vec, n).map(result);
+    // A table's list column (`lists`) answers its list; everywhere else a list is #VALUE!.
+    return rowsOf(vec, n).map(options?.lists === true ? resultOrList : result);
   } catch {
     return new Array(n).fill(FAILED);
   }

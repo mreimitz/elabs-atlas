@@ -717,7 +717,14 @@ export function mcpAdapter({
     (charts !== undefined && !hasMethods(charts, ["render"])) ||
     (diagrams !== undefined && !hasMethods(diagrams, ["render"])) ||
     (tableRows !== undefined &&
-      !hasMethods(tableRows, ["list", "query", "add", "change", "remove"])) ||
+      !hasMethods(tableRows, [
+        "list",
+        "query",
+        "add",
+        "change",
+        "remove",
+        "hiddenColumns",
+      ])) ||
     (tableHistory !== undefined &&
       !hasMethods(tableHistory, ["changes", "restore"])) ||
     (fileImports !== undefined &&

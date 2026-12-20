@@ -26,7 +26,9 @@ export type UndoEntry =
         readonly rowId: string;
         readonly cells: Readonly<Record<string, unknown>>;
       }[];
-    };
+    }
+  /** One gesture that did both: parts in the order they happened (cells, then the rows made). */
+  | { readonly kind: "group"; readonly parts: readonly UndoEntry[] };
 
 export const UNDO_LIMIT = 200;
 
@@ -42,6 +44,16 @@ export function entryOf(applied: readonly CellEdit[]): UndoEntry | null {
       after: e.value,
     })),
   };
+}
+
+/** One entry for the parts that landed: none, the one part itself, or a group of several. */
+export function groupOf(
+  parts: readonly (UndoEntry | null)[],
+): UndoEntry | null {
+  const kept = parts.filter((p): p is UndoEntry => p !== null);
+  if (kept.length === 0) return null;
+  if (kept.length === 1) return kept[0] as UndoEntry;
+  return { kind: "group", parts: kept };
 }
 
 /** The writes that reverse a cells entry: the old value, expecting the value the entry wrote. */

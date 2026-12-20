@@ -29,7 +29,7 @@ const BASE = `  - { key: no, label: Order, type: text }
   - { key: price, label: Price, type: formula, formula: "sum({rate}) × {days}", total: sum }
   - { key: status, label: Status, type: choice, options: [Open, Delivered, Paid] }
   - { key: due, label: Due, type: date }
-  - { key: soon, label: Soon, type: formula, formula: 'if(and({due} < add_days(today(), 7), {status} <> "Paid"), "Soon", "")' }
+  - { key: soon, label: Soon, type: formula, formula: 'IF(AND({due} < TODAY() + 7, {status} <> "Paid"), "Soon", "")' }
   - { key: notes, label: Notes, type: text, internal: true }`;
 
 // [name, text, expected]: expected is [] (valid), ["shape"], or the rule codes with subject.

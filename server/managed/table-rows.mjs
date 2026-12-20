@@ -1,5 +1,7 @@
 import { prepared } from "./statement-names.mjs";
 import { randomUUID } from "node:crypto";
+import { serialToDateSql, toSql } from "../../src/spec/formula/to-sql.mjs";
+import { dateToSerial } from "../../src/spec/formula/values.mjs";
 
 /**
  * DG-584: the row store of user tables (migration 149; draft contract of
@@ -409,12 +411,18 @@ const COMPARE = { lt: "<", lte: "<=", gt: ">", gte: ">=" };
  * that does not fit matches no comparison: it is skipped, and counted
  * through `notFit`.
  */
-function filterSql(filter, columns, bind) {
+function filterSql(filter, columns, bind, fx = null) {
   if (filter == null) return { where: [], notFit: null };
   if (!Array.isArray(filter) || filter.length > 20) throw invalid("filter");
   const where = [];
   const notFits = [];
   for (const item of filter) {
+    if (fx?.has(item?.key)) {
+      const f = formulaFilter(item, fx.cell(item.key), bind);
+      where.push(f.where);
+      if (f.notFit) notFits.push(f.notFit);
+      continue;
+    }
     const column = columns.get(item?.key);
     if (!column) throw new TableRowsError("unknown-column", { key: item?.key });
     if (!FILTER_OPS[column.type].includes(item.op)) throw invalid("filter op");
@@ -444,6 +452,312 @@ function filterSql(filter, columns, bind) {
     where,
     notFit: notFits.length ? `(${notFits.join(" OR ")})` : null,
   };
+}
+
+// --- DG-583: formula columns in a read -------------------------------------------
+
+/**
+ * DG-583: the rows a formula without a SQL form is sorted, filtered or grouped
+ * by, worked out in JavaScript (item: "offered only up to 100,000 rows").
+ */
+export const FORMULA_SORT_ROWS_MAX = 100_000;
+/**
+ * The words of a sort, filter or group by such a formula on a table past
+ * FORMULA_SORT_ROWS_MAX rows (the column menu's words, item DG-583), answered
+ * with `too-large-to-sort`.
+ */
+export const TOO_LARGE_TO_SORT_WORDS =
+  "Atlas can't sort a table this large by this column";
+const FORMULA_KIND_TYPE = Object.freeze({
+  number: "float8",
+  date: "float8",
+  text: "text",
+  boolean: "boolean",
+});
+/** The SQL type `toSql` answers for each kind's value. */
+const FORMULA_SQL_TYPE = Object.freeze({
+  number: "number",
+  date: "number",
+  text: "text",
+  boolean: "boolean",
+});
+const FORMULA_FILTER_OPS = Object.freeze({
+  number: FILTER_OPS.number,
+  date: FILTER_OPS.date,
+  text: FILTER_OPS.text,
+  boolean: FILTER_OPS.check,
+});
+const ERROR_CODE = /^#[A-Z0-9/!?]{1,8}$/;
+
+/**
+ * DG-583: the PostgreSQL form of the formula `ast` over the plain `columns`
+ * (`toSql`, src/spec/formula/to-sql.mjs): a reference reads the typed cell
+ * (a value that does not fit is NULL there; the read marks the row, see
+ * `formulaReads`). `today` (a serial) is bound as a parameter, so TODAY is the
+ * day the JavaScript evaluation of the same request uses. ALLROWS sums in
+ * position order. Answers toSql's answer: `{ sql, error, params, type,
+ * windowed }` or `{ reason, message }`. `cell(key)` gives the SQL of a
+ * column's raw cell (default `r.cells->'key'`); `formulaSqlOf` passes the
+ * cells it read once per row.
+ */
+export function formulaSql(
+  ast,
+  columns,
+  { today, firstParam = 1, cell = null } = {},
+) {
+  const map = columnMap(columns);
+  return toSql(ast, {
+    column(k) {
+      const column = map.get(k);
+      if (!column) return undefined;
+      return {
+        sql: typedCell(
+          cell?.(column.key) ?? `r.cells->${lit(column.key)}`,
+          column.type,
+        ).value,
+        type: column.type,
+      };
+    },
+    today,
+    firstParam,
+    order: "r.position, r.id",
+  });
+}
+
+/**
+ * The formula columns a read sorts, filters, sums or groups by, as SQL.
+ * `formulas`: Map of key to a source the caller decided (the caller checks
+ * rights first; a hidden formula never gets here):
+ *   `{ key, kind, reads, ast, today }` worked out by the database (`ast` has a
+ *   SQL form over `columns`), or
+ *   `{ key, kind, reads, values: { ids, v, e } }` worked out in JavaScript, one
+ *   entry a row (`v` the value, a date kind's as its serial; `e` the error
+ *   code or null).
+ * `kind` is the column's derived kind (number, date, text, boolean); `reads`
+ * the plain columns it reads, whose cell that does not fit marks the row: its
+ * formula sorts with the errors, matches no comparison and is counted in
+ * `marked`, as a stored cell that does not fit is.
+ *
+ * Answers `{ ctes, joins, has(key), cell(key) }`; `cell(key)` is `{ v, e,
+ * notFit, kind, cast }`, `v` NULL for an empty value (an empty text too: the
+ * rows API leaves it out as empty) and for an error, `e` the error code or
+ * NULL. Text values carry the database's default collation, as a stored text
+ * column's do, so a sort by a formula orders as a sort by stored text.
+ *
+ * Each row's formula is worked out once: the cells the formulas read are
+ * taken out of `r.cells` once a row (the lateral `fxr`), and a formula worked
+ * out by the database is a lateral of its own (`fx0`, …) answering the value
+ * and the error code, the read cells that do not fit already folded in. Both
+ * end in `OFFSET 0`, so PostgreSQL keeps them as one evaluation a row instead
+ * of pasting the expression into every sort key, filter and select that
+ * names `v` or `e` (DG-583 bench: a sort by `{rate} * {days}` read each cell
+ * about 28 times a row). `notFit` stays over `r.cells`: the count of marked
+ * rows reads it in a scan without these joins.
+ */
+function formulaSqlOf(formulas, columns, { values, bind, scope }) {
+  const ctes = [];
+  const joins = [];
+  const cells = new Map();
+  if (!formulas || !formulas.size) return { ctes, joins, has: () => false };
+  const map = columnMap(columns);
+  // The cells the formulas read, taken out of r.cells once a row.
+  const readKeys = [];
+  for (const source of formulas.values())
+    for (const read of source?.reads ?? [])
+      if (map.has(read) && !readKeys.includes(read)) readKeys.push(read);
+  const readRef = new Map(readKeys.map((read, n) => [read, `fxr.c${n}`]));
+  if (readKeys.length)
+    joins.push(
+      `CROSS JOIN LATERAL (SELECT ${readKeys.map((read, n) => `r.cells->${lit(read)} AS c${n}`).join(", ")} OFFSET 0) fxr`,
+    );
+  const cellOf = (read) => readRef.get(read);
+  let i = 0;
+  for (const [k, source] of formulas) {
+    key(k);
+    const cast = FORMULA_KIND_TYPE[source?.kind];
+    if (!cast) throw invalid("formula kind");
+    if (map.has(k)) throw invalid("duplicate column");
+    const alias = `fx${i++}`;
+    const reads = (source.reads ?? []).filter((read) => map.has(read));
+    // Over r.cells for the caller (a scan without these joins reads it);
+    // over the cells read once for this query's own error code.
+    const notFit = reads.length
+      ? `(${reads.map((read) => typedCell(`r.cells->${lit(read)}`, map.get(read).type).notFit).join(" OR ")})`
+      : null;
+    const notFitRead = reads.length
+      ? `(${reads.map((read) => typedCell(cellOf(read), map.get(read).type).notFit).join(" OR ")})`
+      : null;
+    let once = false;
+    if (source.values) {
+      const { ids, v, e } = source.values;
+      if (
+        !Array.isArray(ids) ||
+        !Array.isArray(v) ||
+        !Array.isArray(e) ||
+        ids.length !== v.length ||
+        ids.length !== e.length
+      )
+        throw invalid("formula values");
+      ids.forEach((id) => uuid(id, "row"));
+      e.forEach((code) => {
+        if (code !== null && !ERROR_CODE.test(code))
+          throw invalid("formula error");
+      });
+      ctes.push(
+        `${alias} AS (SELECT * FROM unnest(${bind(ids)}::uuid[], ${bind(v)}::${cast}[], ${bind(e)}::text[]) AS t(id, v, e))`,
+      );
+      joins.push(`LEFT JOIN ${alias} ON ${alias}.id=r.id`);
+    } else {
+      let r = formulaSql(source.ast, columns, {
+        today: source.today,
+        firstParam: values.length + 1,
+        cell: cellOf,
+      });
+      // ALLROWS reads every row in a scan of its own, without fxr.
+      if (r.windowed)
+        r = formulaSql(source.ast, columns, {
+          today: source.today,
+          firstParam: values.length + 1,
+        });
+      if (r.reason) throw invalid("formula without a SQL form");
+      if (r.type !== FORMULA_SQL_TYPE[source.kind])
+        throw invalid("formula type");
+      for (const p of r.params) bind(p);
+      const v =
+        cast === "text"
+          ? `(NULLIF(${r.sql}, '') COLLATE "default")`
+          : `(${r.sql})`;
+      if (r.windowed) {
+        // ALLROWS: worked out once for the whole table (or its groups)
+        // before any filter, as the JavaScript evaluation reads every row.
+        ctes.push(
+          `${alias} AS MATERIALIZED (SELECT r.id, ${v} AS v, ${r.error} AS e FROM table_rows r WHERE ${scope})`,
+        );
+        joins.push(`LEFT JOIN ${alias} ON ${alias}.id=r.id`);
+      } else {
+        // Worked out once a row: OFFSET 0 keeps PostgreSQL from pasting
+        // the expression into every place that names v or e.
+        const error = notFitRead
+          ? `(CASE WHEN ${notFitRead} THEN '#VALUE!'::text ELSE ${r.error} END)`
+          : r.error;
+        joins.push(
+          `CROSS JOIN LATERAL (SELECT ${v} AS v, ${error} AS e OFFSET 0) ${alias}`,
+        );
+        once = true;
+      }
+    }
+    const e =
+      notFitRead && !once
+        ? `(CASE WHEN ${notFitRead} THEN '#VALUE!'::text ELSE ${alias}.e END)`
+        : `${alias}.e`;
+    cells.set(k, {
+      v: `(CASE WHEN ${e} IS NULL THEN ${alias}.v END)`,
+      e,
+      notFit,
+      kind: source.kind,
+      cast,
+    });
+  }
+  return {
+    ctes,
+    joins,
+    has: (k) => cells.has(k),
+    cell: (k) => cells.get(k),
+  };
+}
+
+/**
+ * A filter on a formula column: the condition, and the condition "the row is
+ * marked" (a read cell that does not fit) for a comparison. An error matches
+ * no comparison; `empty` is no value and no error.
+ */
+function formulaFilter(item, f, bind) {
+  if (!FORMULA_FILTER_OPS[f.kind].includes(item.op)) throw invalid("filter op");
+  if (item.op === "empty")
+    return { where: `(${f.e} IS NULL AND ${f.v} IS NULL)` };
+  if (item.op === "not-empty")
+    return { where: `(${f.e} IS NOT NULL OR ${f.v} IS NOT NULL)` };
+  const type = {
+    number: "number",
+    date: "date",
+    text: "text",
+    boolean: "check",
+  }[f.kind];
+  const stored = fitCell({ key: item.key, type }, item.value);
+  if (stored === undefined || typeof stored === "object")
+    throw invalid("filter value");
+  const given =
+    f.kind === "date"
+      ? dateToSerial(stored)
+      : f.kind === "text"
+        ? String(stored)
+        : stored;
+  if (f.kind === "date" && !Number.isFinite(given))
+    throw invalid("filter value");
+  const v = `${bind(f.kind === "boolean" ? String(given) : given)}::${f.cast}`;
+  let where;
+  if (item.op === "is") where = `${f.v} = ${v}`;
+  else if (item.op === "is-not")
+    where = `(${f.e} IS NULL AND ${f.v} IS DISTINCT FROM ${v})`;
+  else if (item.op === "contains")
+    where = `strpos(lower(${f.v}), lower(${v})) > 0`;
+  else where = `${f.v} ${COMPARE[item.op]} ${v}`;
+  return { where, notFit: f.notFit };
+}
+
+/**
+ * DG-583: whether the table holds more than `max` rows (private form answers
+ * left out, as every formula read leaves them out). Reads at most `max + 1`
+ * row ids.
+ */
+export async function rowsOver(db, { storeId, max }) {
+  const store = uuid(storeId, "store");
+  if (!Number.isSafeInteger(max) || max < 0) throw invalid("max");
+  const { rows } = await runStatement(
+    db,
+    "SELECT count(*)::int AS n FROM (SELECT 1 FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer LIMIT $2) x",
+    [store, max + 1],
+  );
+  return rows[0].n > max;
+}
+
+/**
+ * DG-583: the formulas `formulas` (sources as `formulaSqlOf` takes them, each
+ * with a SQL form) for the rows `rowIds`, worked out by the database over the
+ * whole table (ALLROWS over every row of a table past what JavaScript works
+ * out on a read). Answers `Map<rowId, { [key]: { v, e } }>`, a date kind's
+ * value as its serial.
+ */
+export async function formulaRows(db, { storeId, columns, formulas, rowIds }) {
+  const store = uuid(storeId, "store");
+  if (!Array.isArray(rowIds)) throw invalid("rowIds");
+  const ids = rowIds.map((id) => uuid(id, "row"));
+  const out = new Map();
+  if (!ids.length || !formulas?.size) return out;
+  const { values, bind } = binder();
+  const s = `${bind(store)}::uuid`;
+  const scope = `r.store_id=${s} AND NOT r.private_answer`;
+  const fx = formulaSqlOf(formulas, columns, { values, bind, scope });
+  const keys = [...formulas.keys()];
+  const selects = keys.map((k, i) => {
+    const c = fx.cell(k);
+    return `${c.v} AS v${i}, ${c.e} AS e${i}`;
+  });
+  const sql = `WITH ${[
+    ...fx.ctes,
+    `w AS (SELECT r.id, ${selects.join(", ")} FROM table_rows r ${fx.joins.join(" ")} WHERE ${scope})`,
+  ].join(
+    ", ",
+  )} SELECT w.*, ${SETTINGS_IN_FORCE} AS settings_on FROM w WHERE w.id = ANY(${bind(ids)}::uuid[])`;
+  const { rows } = await wholeTableRead(db, sql, values);
+  for (const row of rows)
+    out.set(
+      row.id,
+      Object.fromEntries(
+        keys.map((k, i) => [k, { v: row[`v${i}`], e: row[`e${i}`] }]),
+      ),
+    );
+  return out;
 }
 
 const WHOLE_TABLE_SETTINGS =
@@ -492,7 +806,7 @@ export async function wholeTableRead(db, text, values) {
 
 // --- reads --------------------------------------------------------------------------
 
-function cursorOf(after, sorted) {
+function cursorOf(after, sorted, ranked = false) {
   if (after == null) return null;
   if (typeof after !== "object") throw invalid("cursor");
   const position = parseDecimal(after.p) && after.p;
@@ -501,7 +815,9 @@ function cursorOf(after, sorted) {
   if (
     !Array.isArray(after.s) ||
     after.s.length !== 2 ||
-    typeof after.s[0] !== "boolean" ||
+    (ranked
+      ? ![0, 1, 2].includes(after.s[0])
+      : typeof after.s[0] !== "boolean") ||
     typeof after.s[1] !== "string" ||
     after.s[1].length > SORT_VALUE_CHARS
   )
@@ -527,6 +843,12 @@ function cursorOf(after, sorted) {
  * table's unfit values are that table's. Each returned cell that does not
  * fit carries its own `bad: true`.
  *
+ * DG-583: `formulas` (a Map, see `formulaSqlOf`) are formula columns the
+ * filter and the sort may name. A sort by a formula puts values first (in
+ * the direction asked), then errors, then empty values, in either direction,
+ * as Excel does; equal values keep their order by position. Its cursor holds
+ * that rank (0, 1, 2) in place of "is empty".
+ *
  * Authorization is the caller's: it decides document.read on this table
  * and, for a link sort, on the document of `sort.via.storeId` too, before
  * calling; this function reads whatever store ids it is given.
@@ -542,6 +864,7 @@ export async function readPage(
     limit = PAGE_DEFAULT,
     omitKeys = [],
     includePrivate = false,
+    formulas = null,
   },
 ) {
   const store = uuid(storeId, "store");
@@ -554,10 +877,16 @@ export async function readPage(
   const s = `${bind(store)}::uuid`;
   const scope = [`r.store_id=${s}`];
   if (!includePrivate) scope.push("NOT r.private_answer");
-  const f = filterSql(filter, map, bind);
+  const fx = formulaSqlOf(formulas, columns, {
+    values,
+    bind,
+    scope: scope.join(" AND "),
+  });
+  const f = filterSql(filter, map, bind, fx);
   const where = [...scope, ...f.where];
-  const ctes = [];
-  let join = "";
+  const ctes = [...fx.ctes];
+  let join = fx.joins.join(" ");
+  let ranked = false;
   let order;
   let keys;
   let sortNotFit = null;
@@ -579,8 +908,30 @@ export async function readPage(
         `lt AS MATERIALIZED (SELECT x.id, ${t.value} AS v FROM table_rows x WHERE x.store_id=${target})`,
         `lv AS (SELECT l.row_id, min(lt.v) AS v FROM table_links l JOIN lt ON lt.id=l.target_row_id WHERE l.store_id=${s} AND l.column_key=${lit(sort.key)} AND l.target_store_id=${target} GROUP BY l.row_id)`,
       );
-      join = "LEFT JOIN lv ON lv.row_id=r.id";
+      join += " LEFT JOIN lv ON lv.row_id=r.id";
       sv = "lv.v";
+    } else if (fx.has(sort.key)) {
+      // DG-583: values, then errors, then empty values (Excel's order).
+      const c = fx.cell(sort.key);
+      ranked = true;
+      sortNotFit = c.notFit;
+      const floor = {
+        float8: "'-Infinity'::float8",
+        text: "''::text",
+        boolean: "false",
+      }[c.cast];
+      const value =
+        c.cast === "text" ? `left(${c.v}, ${SORT_TEXT_CHARS})` : c.v;
+      keys = [
+        {
+          expr: `(CASE WHEN ${c.e} IS NOT NULL THEN 1 WHEN ${c.v} IS NULL THEN 2 ELSE 0 END)`,
+          dir: "ASC",
+          cast: "int",
+        },
+        { expr: `COALESCE(${value}, ${floor})`, dir, cast: c.cast },
+        { expr: "r.position", dir: "ASC", cast: "numeric" },
+        { expr: "r.id", dir: "ASC", cast: "uuid" },
+      ];
     } else {
       const column = map.get(sort.key);
       if (!column)
@@ -593,18 +944,20 @@ export async function readPage(
     // keep their order by position): the keyset cursor carries the sort
     // value, and a cut value keeps every cursor inside its size bound while
     // the order stays exact for the value the cursor holds.
-    if (t.cast === "text") sv = `left(${sv}, ${SORT_TEXT_CHARS})`;
-    keys = [
-      { expr: `(${sv} IS NULL)`, dir: "ASC", cast: "boolean" },
-      { expr: `COALESCE(${sv}, ${t.floor})`, dir, cast: t.cast },
-      { expr: "r.position", dir: "ASC", cast: "numeric" },
-      { expr: "r.id", dir: "ASC", cast: "uuid" },
-    ];
+    if (!ranked) {
+      if (t.cast === "text") sv = `left(${sv}, ${SORT_TEXT_CHARS})`;
+      keys = [
+        { expr: `(${sv} IS NULL)`, dir: "ASC", cast: "boolean" },
+        { expr: `COALESCE(${sv}, ${t.floor})`, dir, cast: t.cast },
+        { expr: "r.position", dir: "ASC", cast: "numeric" },
+        { expr: "r.id", dir: "ASC", cast: "uuid" },
+      ];
+    }
     order = ["k0 ASC", `k1 ${dir}`, "position ASC", "id ASC"];
   } else {
     order = ["position ASC", "id ASC"];
   }
-  const cursor = cursorOf(after, Boolean(sort));
+  const cursor = cursorOf(after, Boolean(sort), ranked);
   if (cursor && !sort)
     where.push(
       `(r.position, r.id) > (${bind(cursor.position)}::numeric, ${bind(cursor.id)}::uuid)`,
@@ -673,12 +1026,90 @@ SELECT x.change_seq, x.marked, ${SETTINGS_IN_FORCE} AS settings_on, p.* FROM (SE
 }
 
 /**
+ * DG-583: the rows the link column `linkKey` of `storeId` points to in
+ * `targetStoreId`, for the rows `rowIds` (all rows of the store when null),
+ * read through `table_links`: `Map<rowId, [{ id, cell }]>`, each row's linked
+ * rows in the linked table's order, `cell` the stored cell `targetKey` of the
+ * linked row (undefined without `targetKey`). A linked private form answer is
+ * left out, as every read leaves it out. One statement.
+ *
+ * Authorization is the caller's: it decides document.read on the linked
+ * table's document before calling; this function reads whatever store it is
+ * given.
+ */
+export async function linkedValues(
+  db,
+  { storeId, linkKey, targetStoreId, targetKey = null, rowIds = null },
+) {
+  const store = uuid(storeId, "store");
+  const target = uuid(targetStoreId, "target store");
+  key(linkKey);
+  if (targetKey !== null) key(targetKey);
+  if (rowIds !== null && !Array.isArray(rowIds)) throw invalid("rowIds");
+  const ids = rowIds === null ? null : rowIds.map((id) => uuid(id, "row"));
+  const out = new Map();
+  if (ids && !ids.length) return out;
+  const { rows } = await runStatement(
+    db,
+    `SELECT l.row_id, t.id, t.cells->$5::text AS cell
+       FROM table_links l
+       JOIN table_rows t ON t.store_id=l.target_store_id AND t.id=l.target_row_id
+      WHERE l.store_id=$1::uuid AND l.column_key=$2 AND l.target_store_id=$3::uuid
+        AND ($4::uuid[] IS NULL OR l.row_id = ANY($4::uuid[]))
+        AND NOT t.private_answer
+      ORDER BY l.row_id, t.position, t.id`,
+    [store, linkKey, target, ids, targetKey],
+  );
+  for (const row of rows) {
+    const list = out.get(row.row_id) ?? [];
+    list.push({ id: row.id, cell: row.cell ?? undefined });
+    out.set(row.row_id, list);
+  }
+  return out;
+}
+
+/**
+ * DG-583: every row of the table with only the cells `keys`, in position
+ * order (a formula with ALLROWS is worked out over the whole table once per
+ * read), private form answers left out. At most `max` rows: `{ rows, more }`,
+ * `more` true when the table holds more than `max` (no rows are answered
+ * then, the caller answers the formula as too large to work out here).
+ */
+export async function columnRows(db, { storeId, keys, max }) {
+  const store = uuid(storeId, "store");
+  if (!Array.isArray(keys)) throw invalid("keys");
+  keys.forEach(key);
+  if (!Number.isSafeInteger(max) || max < 1) throw invalid("max");
+  const { rows } = await runStatement(
+    db,
+    `SELECT r.id,
+            (SELECT jsonb_object_agg(k, r.cells->k) FROM unnest($2::text[]) AS k
+              WHERE r.cells ? k) AS cells
+       FROM table_rows r
+      WHERE r.store_id=$1::uuid AND NOT r.private_answer
+      ORDER BY r.position, r.id
+      LIMIT $3`,
+    [store, keys, max + 1],
+  );
+  if (rows.length > max) return { rows: [], more: true };
+  return {
+    rows: rows.map((row) => ({ id: row.id, cells: row.cells ?? {} })),
+    more: false,
+  };
+}
+
+/**
  * The sum of a number column over the rows `filter` keeps, type-checked: a
  * cell that does not fit is skipped and counted in `marked` (as is a row a
  * filtered cell that does not fit kept out); it never fails the query.
  * `groupBy` (a column key) answers one entry a value. Answers `{ total, n,
  * marked }` (`n`: the values added), or `{ groups: [{ value, total, n,
  * marked }] }`.
+ *
+ * DG-583: `formulas` (a Map, see `formulaSqlOf`) are formula columns the
+ * filter, the sum (a number kind) and the group may name. A formula's error
+ * is skipped and counted in `marked`, as a cell that does not fit; a group
+ * of errors is named by the error code, a date kind's group `YYYY-MM-DD`.
  */
 export async function sumColumn(
   db,
@@ -689,30 +1120,56 @@ export async function sumColumn(
     filter = null,
     groupBy = null,
     includePrivate = false,
+    formulas = null,
   },
 ) {
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
-  const target = map.get(column);
-  if (!target) throw new TableRowsError("unknown-column", { key: column });
-  if (target.type !== "number")
-    throw invalid("sum of a column that is no number");
   const { values, bind } = binder();
   const where = [`r.store_id=${bind(store)}::uuid`];
   if (!includePrivate) where.push("NOT r.private_answer");
-  const f = filterSql(filter, map, bind);
+  const fx = formulaSqlOf(formulas, columns, {
+    values,
+    bind,
+    scope: where.join(" AND "),
+  });
+  let t;
+  if (fx.has(column)) {
+    const c = fx.cell(column);
+    if (c.kind !== "number") throw invalid("sum of a column that is no number");
+    t = {
+      value: c.v,
+      fit: `(${c.e} IS NULL AND ${c.v} IS NOT NULL)`,
+      notFit: `(${c.e} IS NOT NULL)`,
+    };
+  } else {
+    const target = map.get(column);
+    if (!target) throw new TableRowsError("unknown-column", { key: column });
+    if (target.type !== "number")
+      throw invalid("sum of a column that is no number");
+    t = typedCell(`r.cells->${lit(target.key)}`, "number");
+  }
+  const f = filterSql(filter, map, bind, fx);
   const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
-  const t = typedCell(`r.cells->${lit(target.key)}`, "number");
   const skipped = `((${match} AND ${t.notFit})${f.notFit ? ` OR ${f.notFit}` : ""})`;
   let group = "";
   let groupSelect = "";
   if (groupBy != null) {
-    const g = map.get(groupBy);
-    if (!g) throw new TableRowsError("unknown-column", { key: groupBy });
-    groupSelect = `${typedCell(`r.cells->${lit(g.key)}`, g.type).value}::text AS value, `;
+    if (fx.has(groupBy)) {
+      const c = fx.cell(groupBy);
+      const shown =
+        c.kind === "date"
+          ? `to_char(${serialToDateSql(c.v)}, 'YYYY-MM-DD')`
+          : `${c.v}::text`;
+      groupSelect = `COALESCE(${c.e}, ${shown}) AS value, `;
+    } else {
+      const g = map.get(groupBy);
+      if (!g) throw new TableRowsError("unknown-column", { key: groupBy });
+      groupSelect = `${typedCell(`r.cells->${lit(g.key)}`, g.type).value}::text AS value, `;
+    }
     group = " GROUP BY 1 ORDER BY 1 NULLS LAST";
   }
-  const sql = `SELECT ${groupSelect}sum(${t.value}) FILTER (WHERE ${match}) AS total, count(*) FILTER (WHERE ${match} AND ${t.fit})::int AS n, count(*) FILTER (WHERE ${skipped})::int AS marked, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r WHERE ${where.join(" AND ")}${group}`;
+  const sql = `${fx.ctes.length ? `WITH ${fx.ctes.join(", ")} ` : ""}SELECT ${groupSelect}sum(${t.value}) FILTER (WHERE ${match}) AS total, count(*) FILTER (WHERE ${match} AND ${t.fit})::int AS n, count(*) FILTER (WHERE ${skipped})::int AS marked, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r ${fx.joins.join(" ")} WHERE ${where.join(" AND ")}${group}`;
   const { rows } = await wholeTableRead(db, sql, values);
   const shape = (row) => ({
     total: row.total == null ? 0 : Number(row.total),
@@ -738,7 +1195,7 @@ export async function sumColumn(
  */
 export async function columnRanges(
   db,
-  { storeId, columns, filter = null, includePrivate = false },
+  { storeId, columns, filter = null, includePrivate = false, formulas = null },
 ) {
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
@@ -749,7 +1206,12 @@ export async function columnRanges(
   const { values, bind } = binder();
   const where = [`r.store_id=${bind(store)}::uuid`];
   if (!includePrivate) where.push("NOT r.private_answer");
-  const f = filterSql(filter, map, bind);
+  const fx = formulaSqlOf(formulas, columns, {
+    values,
+    bind,
+    scope: where.join(" AND "),
+  });
+  const f = filterSql(filter, map, bind, fx);
   const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
   const text = (column, fn) => {
     const t = typedCell(`r.cells->${lit(column.key)}`, column.type);
@@ -761,7 +1223,7 @@ export async function columnRanges(
     `${text(column, "min")} AS min_${i}`,
     `${text(column, "max")} AS max_${i}`,
   ]);
-  const sql = `SELECT ${selects.join(", ")}, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r WHERE ${where.join(" AND ")}`;
+  const sql = `${fx.ctes.length ? `WITH ${fx.ctes.join(", ")} ` : ""}SELECT ${selects.join(", ")}, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r ${fx.joins.join(" ")} WHERE ${where.join(" AND ")}`;
   const { rows } = await wholeTableRead(db, sql, values);
   const out = {};
   ranged.forEach((column, i) => {
@@ -824,16 +1286,21 @@ export async function findInRows(db, { storeId, keys, text, limit }) {
  */
 export async function countRows(
   db,
-  { storeId, columns, filter = null, includePrivate = false },
+  { storeId, columns, filter = null, includePrivate = false, formulas = null },
 ) {
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
   const { values, bind } = binder();
   const where = [`r.store_id=${bind(store)}::uuid`];
   if (!includePrivate) where.push("NOT r.private_answer");
-  const f = filterSql(filter, map, bind);
+  const fx = formulaSqlOf(formulas, columns, {
+    values,
+    bind,
+    scope: where.join(" AND "),
+  });
+  const f = filterSql(filter, map, bind, fx);
   const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
-  const sql = `SELECT count(*) FILTER (WHERE ${match})::int AS n, count(*) FILTER (WHERE ${f.notFit ?? "false"})::int AS marked, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r WHERE ${where.join(" AND ")}`;
+  const sql = `${fx.ctes.length ? `WITH ${fx.ctes.join(", ")} ` : ""}SELECT count(*) FILTER (WHERE ${match})::int AS n, count(*) FILTER (WHERE ${f.notFit ?? "false"})::int AS marked, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r ${fx.joins.join(" ")} WHERE ${where.join(" AND ")}`;
   const { rows } = await wholeTableRead(db, sql, values);
   return { n: rows[0].n, marked: rows[0].marked };
 }

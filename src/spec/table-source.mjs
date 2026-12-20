@@ -14,9 +14,11 @@
  * Schema also refuses) or `rule` (what only this validator knows). `subject` is the column key,
  * view id or colour key it concerns, or `""`. `message` is a plain sentence for a person.
  *
- * Formulas: a formula is a string here. The checks below (column references, parentheses, the
- * function names of the draft contract, circles) are the draft's own; the formula language
- * proper is another module's and replaces them when it lands.
+ * Formulas (DG-583): a formula column's formula is checked by the Atlas formula language (DG-596)
+ * in the table's context (table-formula.mjs): its names are the table's column keys, `RUNNING`,
+ * `PREVIOUS` and `FIRSTVALUE` are `order-function`, and a formula that needs itself, directly or
+ * through other formula columns, is a `circle`. A reference to no column is `unknown-column`
+ * (the contract's code, section 10); every other problem keeps DG-596's code.
  */
 import { parse } from "yaml";
 import {
@@ -37,13 +39,7 @@ import {
   TOTALS,
   VIEW_KINDS,
 } from "./table-schema.mjs";
-
-const ORDER = /\b(running|previous|first)\s*\(/i;
-const FUNCTIONS = new Set(
-  "if and or not round abs min max sum count average today days add_days year month join upper lower left contains blank".split(
-    " ",
-  ),
-);
+import { tableFormulaChecks } from "./table-formula.mjs";
 
 const isMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -523,50 +519,7 @@ function tableRules(src, out) {
           ),
         );
     }
-    if (c.type === "formula") {
-      formulas += 1;
-      if (ORDER.test(c.formula))
-        out.push(
-          rule(
-            "order-function",
-            "columns",
-            c.key,
-            `The formula of ${c.key} depends on row order, which a table does not have.`,
-          ),
-        );
-      for (const m of c.formula.matchAll(/\{([^}]+)\}/g))
-        if (!cols.has(m[1]))
-          out.push(
-            rule(
-              "unknown-column",
-              "columns",
-              c.key,
-              `The formula of ${c.key} names a column, ${m[1]}, that does not exist.`,
-            ),
-          );
-      for (const m of c.formula.matchAll(/([a-z_]+)\s*\(/gi))
-        if (!FUNCTIONS.has(m[1].toLowerCase()) && !ORDER.test(m[0]))
-          out.push(
-            rule(
-              "unknown-function",
-              "columns",
-              c.key,
-              `The formula of ${c.key} uses ${m[1]}, which is not a known function.`,
-            ),
-          );
-      if (
-        (c.formula.match(/\(/g) || []).length !==
-        (c.formula.match(/\)/g) || []).length
-      )
-        out.push(
-          rule(
-            "bad-formula",
-            "columns",
-            c.key,
-            `The brackets in the formula of ${c.key} do not match.`,
-          ),
-        );
-    }
+    if (c.type === "formula") formulas += 1;
     if (c.many && c.type !== "link")
       out.push(
         rule(
@@ -595,24 +548,26 @@ function tableRules(src, out) {
         `A table has at most ${L.formulas} formula columns.`,
       ),
     );
-  const circle = (k, seen = []) => {
-    const c = cols.get(k);
-    if (!c || c.type !== "formula") return false;
-    if (seen.includes(k)) return true;
-    return [...c.formula.matchAll(/\{([^}]+)\}/g)].some((m) =>
-      circle(m[1], [...seen, k]),
-    );
-  };
-  for (const c of src.columns)
-    if (c.type === "formula" && circle(c.key))
+  const checks = tableFormulaChecks(src.columns);
+  for (const c of src.columns) {
+    if (c.type !== "formula" || !Object.hasOwn(checks, c.key)) continue;
+    // One diagnostic a code and column: the formula editor shows every place, the save names
+    // what is wrong.
+    const seen = new Set();
+    for (const d of checks[c.key]) {
+      const code = d.code === "unknown-reference" ? "unknown-column" : d.code;
+      if (seen.has(code)) continue;
+      seen.add(code);
       out.push(
         rule(
-          "circle",
+          code,
           "columns",
           c.key,
-          `The formula of ${c.key} needs its own result.`,
+          `The formula of ${c.key}: ${d.message.replace(/\.?$/, ".")}`,
         ),
       );
+    }
+  }
   for (const v of src.views) {
     for (const f of v.filters ?? [])
       if (!cols.has(f.key))

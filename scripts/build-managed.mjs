@@ -271,6 +271,7 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/formula/excel-rules.mjs",
   "src/spec/formula/engine-adapter.mjs",
   "src/spec/formula/evaluate.mjs",
+  "src/spec/formula/to-sql.mjs",
   "src/spec/formula/index.mjs",
   "src/spec/document-formulas.mjs",
   // DG-596 (M7): the whiteboard calculations the MCP formula warnings check.
@@ -407,6 +408,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // and its JSON Schema, which imports the constants only (SHARED_SPEC_RUNTIME).
   "src/spec/table-source.mjs",
   "src/spec/table-schema.mjs",
+  // DG-583: the formula columns of a table, which the source checks every save with and the
+  // rows API works out every read with (imports the formula language above only).
+  "src/spec/table-formula.mjs",
   "src/spec/table-json-schema.mjs",
   // DG-562: the chart editor's pure edits server/managed/chart-operations.mjs applies for the MCP
   // chart facade's verb write (SHARED_SPEC_RUNTIME; they import each other, the chart modules
@@ -1244,6 +1248,7 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/formula/excel-rules.mjs",
   "src/spec/formula/engine-adapter.mjs",
   "src/spec/formula/evaluate.mjs",
+  "src/spec/formula/to-sql.mjs",
   "src/spec/formula/index.mjs",
   "src/spec/document-formulas.mjs",
   // DG-596 (M7): the whiteboard calculations the MCP formula warnings check.
@@ -1377,6 +1382,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // only).
   "src/spec/table-source.mjs",
   "src/spec/table-schema.mjs",
+  // DG-583: the formula columns of a table, which the source checks every save with and the
+  // rows API works out every read with (imports the formula language above only).
+  "src/spec/table-formula.mjs",
   "src/spec/table-json-schema.mjs",
   // DG-562: the chart editor's pure edits the MCP chart facade's operations apply, and the
   // resolved values they read (each other, the chart modules above and yaml only).
@@ -1782,6 +1790,7 @@ export function opsImportAllowed(file) {
       "src/spec/formula/excel-rules.mjs",
       "src/spec/formula/engine-adapter.mjs",
       "src/spec/formula/evaluate.mjs",
+      "src/spec/formula/to-sql.mjs",
       "src/spec/formula/index.mjs",
       "src/spec/document-formulas.mjs",
       // DG-596 (M7): the whiteboard calculations the MCP formula warnings check.
@@ -1829,6 +1838,9 @@ export function opsImportAllowed(file) {
       // save with, and the constants it imports (and the runtime dependency yaml only).
       "src/spec/table-source.mjs",
       "src/spec/table-schema.mjs",
+      // DG-583: the formula columns of a table, which the source checks every save with and the
+      // rows API works out every read with (imports the formula language above only).
+      "src/spec/table-formula.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every
       // chart save with, and the constants it imports (and the runtime dependency yaml only),
       // with the key-figure card reader and constants it reaches in turn (DG-562).

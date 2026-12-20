@@ -263,6 +263,12 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-trash.test.mjs",
   // DG-594: its own database; the daily prune of a table's changes.
   "scripts/integration/managed-table-changes-prune.test.mjs",
+  // DG-583: its own database; formula columns worked out on read, and their rights.
+  "scripts/integration/managed-table-formula.test.mjs",
+  // DG-583: a temporary table only; the SQL form of formulas against evaluate.mjs.
+  "scripts/integration/formula-to-sql-conformance.test.mjs",
+  // DG-583: its own database; sorting, filtering and adding up by formula columns.
+  "scripts/integration/managed-table-formula-query.test.mjs",
 ];
 
 /**

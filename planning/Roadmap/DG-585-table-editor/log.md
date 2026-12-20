@@ -1,6 +1,29 @@
 # Table editor Update Log
 
+## 2026-12-20
+
+* **Tools bar landed** (main `7412a3709`): Find, Filter, Sort, Group, Show columns and Row height above the grid, kept as the person's own look with "Only you see this" and "Back to the saved view". Reviewer PASS (read-only) on the slice and on the repaired tests; lead red proofs for the person filter, the half-typed date and the reload on hidden columns or row height.
+* **Lead calls on the tools bar (approved by the orchestrator)**:
+  * LC-T1 Find works on the rows already loaded (the API has no "any column" search); when more pages wait it says so.
+  * LC-T2 Group: the server sorts by the group column; the person's own sort orders rows inside each group, over the loaded rows.
+  * LC-T3 Colour: the button and its rule editor ship in DG-586; this slice leaves a named slot.
+  * LC-T4 Density is the prototype's "Row height" (Short 30, Medium 36, Tall 52); UI only, MCP exclusion family `ui-only`.
+  * LC-T5 Filter, sort, group, hidden columns and row height are the person's own, kept in the browser per table and view. "Save for everyone" comes with the Views slice.
+  * LC-T6 Personal filters are held in the view words (is, is not, contains, above, below, before, after, empty) and translated to the API's words when sent.
+  * Group counts: one count request per group, for at most 20 groups on the first page, once, after a 300 ms pause; above 20 groups the page says "Counts are shown for up to 20 groups." The heading of rows with no value is not muted.
+  * Group headings use the stored value as the group key; two people with the same display name are told apart by their id.
+  * The rows request names the saved view (`view=`) only while the look equals the saved view; hiding columns or changing the row height never asks for rows again.
+  * A person column is filtered only as empty or not empty until the person picker lands; a half-typed date or a value the server cannot read is never sent.
+  * Lead call 2026-12-20: any 400 on a look that differs from the saved view resets it once, with the notice "These view settings no longer fit this table and were reset to the saved view."; the route's answer stays unchanged.
+* **Gaps, recorded**: the sort list's disabled columns (`unsortableColumns`) and the refusals 422 `too-large-to-sort`, 403 `hidden-source` and 422 `unknown-column` have unit and page tests but no walk sub-step: provoking them needs a table past 100,000 rows or a formula over a hidden source. 100,000 rows at 60 frames a second becomes a later measuring step, not part of the walk.
+* **Follow-ups, to allocate once this stack has landed**: a server group count in one request; the person picker for person filters.
+* **Walk step** `tableEditorWalk` (W1 to W16) lands with this entry; the item's test line now names it.
+* **Walk test correction (W3)**: the check "a click selects, the second click opens" came from the research prototype's wording, not from this item. The item's interaction table says a click selects and Enter opens the editor, and the elabs grid opens on Enter or a double-click. W3 now presses Enter after the selecting click. This is a test correction, not a product change (accepted by the orchestrator).
+* **Walk reviewer carry-overs (lead record at landing)**: three non-blocking points from the walk fixes' review, open for a later slice: (1) clearing Find when every loaded row matched leaves the grid's end-of-list loader idle until the person scrolls ("Load more" still works); (2) group heading rows take the fixed row height too; (3) no test covers a group undo where part of the writes fail.
+
 ## 2026-12-19
+
+* **From DG-583**: MCP `table` `define` ships with `addColumn` and `setColumn` (formula columns among them). This item extends `define` with views, colours and `removeColumn`, on the same refusals: Public tables need `editLive`, a reader is refused `not-found`.
 
 * **Work in progress, none of it landed yet (status 2026-12-19 late evening)**: the page shell and the editing slice will land together as one commit; the people search is a separate slice. Both wait for their focused checks and a final review.
 * **Page shell and cell editing: review history**:

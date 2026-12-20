@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard launch acceptance"
 description: "Prove the first Whiteboard release on the integrated hosted build: user and MCP journeys, the 100-object and 500-object fixtures against the thresholds the study fixed, failed-save and retry recovery, keyboard, stylus, phone reading, both themes, scoped thumbnails, live versus approved behavior, and the paired first-use task study."
 tags: ["roadmap", "DG-544"]
-timestamp: "2026-12-19T14:23:08Z"
-status: "active"
+timestamp: "2026-12-20T09:52:04Z"
+status: "done"
 depends_on: ["DG-535", "DG-536", "DG-540", "DG-541", "DG-542", "DG-545", "DG-382", "DG-291"]
 mcp: "n/a: acceptance proof on the integrated build, no hosted capability"
 ---
@@ -26,7 +26,7 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 - [x] Mixed-asset journey across editor, Document embed, Story route, review link and export, by two readers with different source permissions, in browser and over MCP, on the local hosted server; the deployed-build and hosted-MCP runs moved to DG-456 (G5 to G7)
 - [x] Keyboard-only, phone reader, reduced motion, Light and Dark checks pass (G9 to G11); the stylus check moved to DG-456 with the tablet session (G2)
 - [x] Hosted run: render-backed thumbnails, Story PDF and board export on the deployed build moved to DG-456 with the deployed-build run sheet (G5 to G8)
-- [ ] Presenter and audience windows show a board scene in step (needs Present mode retired)
+- [x] Presenter and audience windows show a board scene in step (G12, presentWalk with DG-620, after Present mode was retired)
 - [x] Paired first-use task study with at least six people moved to DG-456 with the study kit (G14); its result and the owner's call on any missed target go into a finding there
 - [x] Release notes draft names the shipped scope and the deferred items; the owner's read moved to DG-456 (G15)
 

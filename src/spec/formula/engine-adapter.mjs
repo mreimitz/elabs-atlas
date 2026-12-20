@@ -132,19 +132,104 @@ function libraryError(name, code) {
 
 const DAY_MS = 86_400_000;
 const UNIX_EPOCH_SERIAL = 25_569;
-/** A date the library built (local time) as a serial of the same calendar day and time. */
+/**
+ * A date the library built (local time) as a serial of the same calendar day and time. The year
+ * is set on its own: `Date.UTC` would read years 0..99 as 1900..1999.
+ */
 function serialOf(date) {
-  const time = Date.UTC(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
+  const utc = new Date(0);
+  utc.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  utc.setUTCHours(
     date.getHours(),
     date.getMinutes(),
     date.getSeconds(),
     date.getMilliseconds(),
   );
-  return time / DAY_MS + UNIX_EPOCH_SERIAL;
+  return utc.getTime() / DAY_MS + UNIX_EPOCH_SERIAL;
 }
+
+/** A value as the library reads a number argument it has already accepted. */
+const plainNumber = (value) =>
+  value === null || value === undefined ? 0 : Number(value);
+
+/**
+ * `x` rounded to `digits` decimal places on its shortest decimal form, as Excel rounds: ROUND half
+ * away from zero, ROUNDDOWN toward zero, ROUNDUP away from zero. The library shifts the decimal
+ * point in the number's text, which breaks from 1e21 up and below 1e-6 (E-notation).
+ */
+function roundDecimal(name, x, digits) {
+  const [mantissa, exponent] = Math.abs(x).toExponential().split("e");
+  const figures = mantissa.replace(".", "");
+  const keep = Number(exponent) + 1 + digits;
+  if (keep >= figures.length) return x;
+  const kept = keep > 0 ? BigInt(figures.slice(0, keep)) : 0n;
+  const up =
+    name === "ROUNDUP" ||
+    (name === "ROUND" && keep >= 0 && figures[keep] >= "5");
+  const size = Number(`${kept + (up ? 1n : 0n)}e${-digits}`);
+  return x < 0 ? -size : size;
+}
+
+/** ROUND, ROUNDUP, ROUNDDOWN: the library checks the arguments, the decimal form rounds. */
+function exactRound(name) {
+  return (args, library) => {
+    const answer = library(name, args);
+    if (typeof answer !== "number") return answer;
+    const x = plainNumber(args[0]);
+    const digits = plainNumber(args[1]);
+    if (!Number.isFinite(x) || !Number.isInteger(digits)) return answer;
+    // Digits beyond ±300 are #NUM!, as in the SQL form (the library answered 1.5e301).
+    if (Math.abs(digits) > 300) return libraryError(name, "#NUM!");
+    return roundDecimal(name, x, digits);
+  };
+}
+
+/**
+ * The library's fixes, in front of Excel rules and the library:
+ *   - ROUND, ROUNDUP, ROUNDDOWN round the decimal form exactly (above).
+ *   - SUBSTITUTE: an empty new text is '' (the library wrote "null"), and the instance counts every
+ *     match, the first at position 0 too (the library skipped it); matches do not overlap.
+ *   - MID counts characters (code points), as LEFT and RIGHT do, so it never cuts an emoji in two.
+ *     Excel counts UTF-16 units there (LEN("😀") is 2 in Excel and in Atlas).
+ */
+const ADAPTER_RULES = {
+  ROUND: exactRound("ROUND"),
+  ROUNDUP: exactRound("ROUNDUP"),
+  ROUNDDOWN: exactRound("ROUNDDOWN"),
+  SUBSTITUTE(args, library) {
+    const list =
+      args.length >= 3 && args[2] === null
+        ? [args[0], args[1], "", ...args.slice(3)]
+        : args;
+    const answer = library("SUBSTITUTE", list);
+    const [text, old, replacement, instance] = list;
+    if (
+      list.length < 4 ||
+      typeof answer !== "string" ||
+      typeof text !== "string" ||
+      typeof old !== "string" ||
+      old === "" ||
+      typeof replacement !== "string"
+    )
+      return answer;
+    const nth = Math.floor(plainNumber(instance));
+    let at = -1;
+    for (let found = 0, from = 0; found < nth; found += 1) {
+      at = text.indexOf(old, from);
+      if (at < 0) return text;
+      from = at + old.length;
+    }
+    return text.slice(0, at) + replacement + text.slice(at + old.length);
+  },
+  MID(args, library) {
+    const answer = library("MID", args);
+    if (typeof answer !== "string") return answer;
+    const [text, start, count] = args;
+    const whole = text === null || text === undefined ? "" : String(text);
+    const begin = plainNumber(start) - 1;
+    return [...whole].slice(begin, begin + plainNumber(count)).join("");
+  },
+};
 
 const isError = (value) =>
   value !== null &&
@@ -197,7 +282,11 @@ function callLibrary(name, args) {
  */
 export function callFunction(name, args) {
   const list = Array.isArray(args) ? args : [];
-  const own = Object.hasOwn(EXCEL_RULES, name) ? EXCEL_RULES[name] : undefined;
+  const own = Object.hasOwn(ADAPTER_RULES, name)
+    ? ADAPTER_RULES[name]
+    : Object.hasOwn(EXCEL_RULES, name)
+      ? EXCEL_RULES[name]
+      : undefined;
   if (own === undefined) return callLibrary(name, list);
   try {
     return fromLibrary(name, own(list, callLibrary));

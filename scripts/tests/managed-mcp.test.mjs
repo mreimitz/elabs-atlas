@@ -714,6 +714,8 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       change: method("changeTableRows", { changeSeq: 2, rows: [] }),
       remove: method("deleteTableRows", { changeSeq: 2, deleted: [] }),
       findRows: method("findTableRows", { rows: [], truncated: false }),
+      // DG-583: describe's hidden columns, from the service that reads no row.
+      hiddenColumns: method("hiddenTableColumns", { hiddenColumns: [] }),
     },
     // DG-334: the tool groups stored on the API key (a key created after
     // the release starts with core).
@@ -1557,9 +1559,9 @@ const VALID = {
   document_block_get: { documentId: ID(2), blockId: ID(80) },
   document_block_put: {
     documentId: ID(2),
-    kind: "chart",
+    kind: "datatable",
     title: "Sales",
-    definition: "type: bar\ndata: |\n  a,b\n  1,2\n",
+    definition: "data: |\n  a,b\n  1,2\n",
   },
   document_block_delete: { documentId: ID(2), blockId: ID(80), etag: ETAG },
   diagram_read: { documentId: ID(2) },

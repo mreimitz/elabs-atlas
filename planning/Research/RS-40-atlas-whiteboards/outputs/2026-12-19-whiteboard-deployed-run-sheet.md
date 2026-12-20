@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Whiteboard deployed-build run sheet"
 description: "The rerun of the Whiteboard journey, its MCP twin, live and approved routes and the render-backed outputs on the deployed release, with real accounts, for launch rows G5 to G8."
 tags: ["research", "output", "RS-40"]
-timestamp: "2026-12-19T20:45:00Z"
+timestamp: "2026-12-20T09:52:04Z"
 status: "review"
 ---
 
@@ -111,7 +111,7 @@ fix. The row is then run again. When done, remove the test folder's content.
 
 # Citations
 
-- [Whiteboard launch acceptance item, rows G5 to G8](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md).
+- [Whiteboard launch acceptance item, rows G5 to G8](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md).
 - [Render service in the deployment](/Roadmap/completed/DG-382-render-service-in-deployment/item.md).
 - [Atlas Whiteboard MCP concept](2026-12-05-whiteboard-mcp.md).
 - [Atlas testing workflow, running walk steps against a running server](../../../../docs/testing.md).

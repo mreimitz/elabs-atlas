@@ -63,7 +63,14 @@ const full = () =>
       ].map((key) => [
         key,
         key === "tableRows"
-          ? { list() {}, query() {}, add() {}, change() {}, remove() {} }
+          ? {
+              list() {},
+              query() {},
+              add() {},
+              change() {},
+              remove() {},
+              hiddenColumns() {},
+            }
           : key === "flow"
             ? {
                 placeholders() {},

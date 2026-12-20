@@ -335,6 +335,11 @@ export const ERROR_HINTS = Object.freeze({
     "A row changed since your read; nothing was saved. The answer's rows hold each row's current version, values and authors: merge, then send set again with that version.",
   "unknown-column":
     "The table has no column of that key (key). Read describe for the column keys.",
+  // DG-583: formula columns (routes/table-rows.mjs tableRowsError).
+  "hidden-source":
+    "This formula column reads a table this person cannot open. Leave it out of the sort, filter, sum or group.",
+  "too-large-to-sort":
+    "Atlas can't sort this table by this formula column at its size. Use another column; waiting does not help.",
   "rows-not-at-publication":
     "That publication's columns are no longer the table's: copy with rows empty, or copy the current publication.",
   // DG-615 (slice S5): table erase while switched off.

@@ -168,8 +168,9 @@ chart page draws it. Optional: `caption="…"`, `title="…"`, `width=<n>px|<n>%
 the directive it returns. A save pins the chart's revision (its publication when it has one). Once
 the chart changes, `document_read` lists the pin in `stalePins` until `document_write` with
 `repin: true` (the editor's "Update pins") moves it. A reader who cannot open the chart sees a
-neutral placeholder. This is not
-`:::chart{type=…}`, which is a small chart of inline CSV written in the document itself.
+neutral placeholder. It is the only chart form to write: make the chart first (the chart tool,
+`parentDocumentId` for a chart of this document only). Charts written in an older form are converted
+into chart assets; leave them as they are.
 
 Limits: includes nest at most 3 levels, a document never includes itself (directly or through
 another), and one document shows at most 60 parts and 2,000,000 bytes; past that the reader sees a
@@ -216,7 +217,7 @@ what to re-read; link a section as `#<id>`. `previous: null` and `changed: []` m
 show: no earlier view, the same version, the owner's own draft views, or no section changed. It
 reads only that person's own views and records no view.
 
-## Document blocks (charts, tables, comparisons, pricing, diagram views, heroes)
+## Document blocks (tables, comparisons, pricing, diagram views, heroes)
 
 A Markdown document's Blocks are YAML assets of their own, each shown in the text by one line,
 `::block{ref="blk/<id>"}`. Four tools in the `documents` group (tool contract 3.11.0) act on them
@@ -225,9 +226,11 @@ as the person, with their permissions:
 - `document_block_list {documentId}` lists the blocks (no definitions) and `document_block_get
 {documentId, blockId, revisionId?}` reads one with its definition. An editor sees every live
   block with its `etag`; a reader only the blocks the current publication shows.
-- `document_block_put {documentId, kind, title, definition}` creates a block (`kind`: `chart`,
+- `document_block_put {documentId, kind, title, definition}` creates a block (`kind`:
   `datatable`, `comparison`, `pricing`, `diagram-view` or `hero`) and returns its `directive`;
   put that line in the text with `document_write`, or the document does not show the block.
+  `kind: "chart"` is refused with `invalid-request`: a new chart is a chart asset, placed with
+  `::chart-asset{ref=ws/<chart id>}`.
 - `document_block_put {documentId, blockId, etag, definition?, title?}` saves a whole new
   definition, renames the block, or both. The kind never changes. A stale `etag` is
   `precondition-failed`: read the block again.

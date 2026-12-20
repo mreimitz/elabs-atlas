@@ -102,7 +102,7 @@ Plus:
 
 ## Test / gate
 
-`pnpm gate`; the browser walk steps for tables (`--walk -- --only tables-editor`, new).
+`pnpm gate`; the browser walk steps for tables (`--walk -- --only tableEditorWalk`, new).
 
 ## For the coding agent
 

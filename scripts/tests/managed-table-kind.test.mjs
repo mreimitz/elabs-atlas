@@ -87,7 +87,7 @@ test("a stored table holds no examples: a new table starts empty", async () => {
 });
 
 test("the column types of later items are refused by name", async () => {
-  for (const type of ["formula", "link", "lookup", "rollup"]) {
+  for (const type of ["link", "lookup", "rollup"]) {
     const text = TABLE.replace(
       "  - { key: days, label: Days, type: number }\n",
       `  - { key: days, label: Days, type: number }\n  - { key: later, label: Later, type: ${type} }\n`,
@@ -101,6 +101,53 @@ test("the column types of later items are refused by name", async () => {
     );
     assert.equal(result.status, "invalid", type);
   }
+});
+
+test("DG-583: a formula column is stored; its formula is checked by the formula language", async () => {
+  const withFormula = (formulas) =>
+    TABLE.replace(
+      "  - { key: days, label: Days, type: number }\n",
+      `  - { key: days, label: Days, type: number }\n${formulas
+        .map(
+          ([key, formula]) =>
+            `  - { key: ${key}, label: ${key.toUpperCase()}, type: formula, formula: '${formula}' }\n`,
+        )
+        .join("")}`,
+    );
+  const sound = await inspect(withFormula([["twice", "{days} * 2"]]));
+  assert.equal(sound.status, "valid", JSON.stringify(sound.issues));
+  const refusedWith = async (formulas, expected) => {
+    const result = await inspect(withFormula(formulas));
+    assert.equal(result.status, "invalid", JSON.stringify(result.issues));
+    assert.deepEqual(
+      result.issues.map((i) => i.code).sort(),
+      expected,
+      JSON.stringify(result.issues),
+    );
+    for (const issue of result.issues) {
+      assert.equal(issue.stage, "dialect");
+      assert.equal(issue.severity, "error");
+    }
+  };
+  // A circle through other formula columns, and a formula that reads itself.
+  await refusedWith(
+    [
+      ["a", "{b} + 1"],
+      ["b", "{c} + 1"],
+      ["c", "{a} + {days}"],
+    ],
+    ["circle", "circle", "circle"],
+  );
+  await refusedWith([["a", "{a} + 1"]], ["circle"]);
+  // RUNNING, PREVIOUS and FIRSTVALUE depend on row order (decision 35); ALLROWS is allowed.
+  await refusedWith([["r", "RUNNING({days})"]], ["order-function"]);
+  await refusedWith([["p", "PREVIOUS({days})"]], ["order-function"]);
+  await refusedWith([["f", "FIRSTVALUE({days})"]], ["order-function"]);
+  const share = await inspect(
+    withFormula([["s", "{days} / SUM(ALLROWS({days}))"]]),
+  );
+  assert.equal(share.status, "valid", JSON.stringify(share.issues));
+  await refusedWith([["u", "{dayz} + 1"]], ["unknown-column"]);
 });
 
 test("a save never changes a column's key; a label change is a rename", async () => {

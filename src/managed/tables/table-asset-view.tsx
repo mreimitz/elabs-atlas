@@ -323,10 +323,13 @@ function TableReady({
       });
   }, [cursor, status, tableId, sendView, filterText, sortText]);
   // The grid asks for more as the end comes into view; after a failure only the footer's retry
-  // asks again, so a broken page is not requested in a loop.
+  // asks again, so a broken page is not requested in a loop. While Find has text the short list
+  // always shows its end, so the grid would read every page by itself: then only the note's
+  // "Load more" reads a page.
+  const finding = find.trim() !== "";
   const loadMore = useCallback(() => {
-    if (!moreFailed) fetchMore();
-  }, [fetchMore, moreFailed]);
+    if (!moreFailed && !finding) fetchMore();
+  }, [fetchMore, moreFailed, finding]);
 
   const onSaving = useCallback((phase: SavingState) => {
     if (savedTimer.current) clearTimeout(savedTimer.current);

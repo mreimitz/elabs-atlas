@@ -51,6 +51,19 @@ export const COLUMN_TYPES = Object.freeze([
   "rollup",
   "formula",
 ]);
+/**
+ * DG-583: a formula column holds `formula` (the Atlas formula language of DG-596, stored with
+ * column keys: `{days} * {rate}`) and no cells of its own. Its kind is derived from the formula
+ * and the kinds of the columns it reads (table-formula.mjs), never from its results and never
+ * written: one of these (`boolean` is "yes or no").
+ */
+export const FORMULA_KINDS = Object.freeze([
+  "number",
+  "text",
+  "date",
+  "boolean",
+  "list",
+]);
 export const TOTALS = Object.freeze(["sum", "average"]);
 export const ROLLUP_AGGREGATES = Object.freeze([
   "sum",

@@ -499,8 +499,16 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
     blocks: stub,
     // DG-388 milestone 5: file_import and file_import_status need the import jobs.
     fileImports: { start() {}, status() {} },
-    // DG-584: the table tool needs the row services' five methods.
-    tableRows: { list() {}, query() {}, add() {}, change() {}, remove() {} },
+    // DG-584: the table tool needs the row services' five methods; DG-583
+    // adds hiddenColumns (describe's hidden columns).
+    tableRows: {
+      list() {},
+      query() {},
+      add() {},
+      change() {},
+      remove() {},
+      hiddenColumns() {},
+    },
     flow: {
       fromDirection() {},
       placeholders() {},

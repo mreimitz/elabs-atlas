@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-20T09:39:40Z"
+timestamp: "2026-12-20T09:53:37Z"
 status: "current"
 ---
 
@@ -1208,6 +1208,25 @@ Completed 2026-12-20. Roadmap item: [DG-606](/Roadmap/completed/DG-606-design-sy
 - `src/design/system-overview-documents-diagrams.tsx`
 - `server/managed/design-system-slides.mjs`
 - `server/managed/design-system-documents-diagrams.mjs`
+
+### DG-623 — Measure layout and document usage on design system pages
+
+Completed 2026-12-20. Roadmap item: [DG-623](/Roadmap/completed/DG-623-design-system-layout-document-usage/item.md).
+
+**Shipped:** The design system Slides and Documents pages count real usage instead of null: each slide layout shows Used on with the number of readable slides drawn with it and a List uses control naming up to five readable stories, most slides first; each document design shows its readable documents the same way; each story design carries a muted Version · theme caption; the design tool's read parts slides and documents return the same counts and each story design's theme (tool contract 5.34.0, API contract 1.128.0). Landed as 9e1000b43; unit files, DB suite hosted-design-systems 9 of 9 and walk step designAreaWalk green on 84e11d605, with fail-without-fix proofs (log).
+
+**Planned vs delivered:** A slide counts under the layout set on it, else its story kind's default layout, else title-content; a story or document without a design of its own counts under the tenant default design (lead criteria C1). A read that stops at its bound, or a story over 1,000 slides, makes every layout's usage null rather than undercount it (C4).; The walk check reloads the design system page after creating its story and document, because a move to another view of the open page reads nothing (test-only fix in the slot 8c proof).
+
+**Known gaps:** Usage is keyed by design name, not version: a story pinned to an older version of a design counts under the version the page shows.; A layout= value longer than 128 characters counts as no layout and goes to the default layout, while the compiler reports L-002; left as is because it is rare.; No unit test covers the contentSubjects wiring line in read-services; only the hosted-design-systems DB suite does (lead note at landing).
+
+**Where the code lives:**
+
+- `server/managed/design-systems.mjs`
+- `server/managed/design-system-slides.mjs`
+- `server/managed/design-system-documents-diagrams.mjs`
+- `src/design/uses-list.tsx`
+- `src/design/system-slides-page.tsx`
+- `src/design/system-documents-page.tsx`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

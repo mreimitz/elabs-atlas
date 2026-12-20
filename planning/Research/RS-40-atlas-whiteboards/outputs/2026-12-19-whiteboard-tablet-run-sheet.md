@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Whiteboard tablet run sheet"
 description: "The owner's session on the reference Android tablet for the Whiteboard launch gate: the measured open run, the finger and pen gestures by hand, the 240 fps pen-latency count, and the sheet the numbers go on."
 tags: ["research", "output", "RS-40"]
-timestamp: "2026-12-19T20:40:00Z"
+timestamp: "2026-12-20T09:52:04Z"
 status: "review"
 ---
 
@@ -102,6 +102,6 @@ item's log as a product call.
 # Citations
 
 - [Whiteboard editor launch acceptance](2026-12-05-whiteboard-editor-acceptance.md).
-- [Whiteboard launch acceptance item, rows G1 and G2](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md).
+- [Whiteboard launch acceptance item, rows G1 and G2](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md).
 - [Editor study, tablet rows S2 and S8](/Roadmap/DG-532-whiteboard-editor-study/item.md).
 - [Atlas testing workflow](../../../../docs/testing.md).

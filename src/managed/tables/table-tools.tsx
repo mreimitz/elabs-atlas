@@ -39,6 +39,7 @@ import {
 } from "./labels";
 import type { TableColumn } from "./table-client";
 import { TableFilterMenu } from "./table-filter-menu";
+import type { FilterPeople } from "./table-filter-person";
 import {
   filterChipText,
   groupableColumns,
@@ -67,6 +68,8 @@ export interface TableToolsProps {
   readonly colourSlot?: ReactNode;
   /** Row height is offered in a grid view on a screen that is not narrow (as the prototype). */
   readonly showRowHeight?: boolean;
+  /** The people a person condition picks from, and the names its chip shows. */
+  readonly people?: FilterPeople;
 }
 
 function Chip({
@@ -155,12 +158,17 @@ export function TableTools({
   onLoadMore,
   colourSlot,
   showRowHeight = true,
+  people,
 }: TableToolsProps) {
   const [open, setOpen] = useState<ToolName | null>(null);
   const [finding, setFinding] = useState(find !== "");
   const groupable = groupableColumns(columns);
   const labelOf = (key: string) => columns.find((c) => c.key === key)?.label;
-  const words = { yes: TABLE_LABELS.yes, no: TABLE_LABELS.no };
+  const words = {
+    yes: TABLE_LABELS.yes,
+    no: TABLE_LABELS.no,
+    unknownPerson: TABLE_LABELS.unknownPerson,
+  };
   const tool = (
     name: ToolName,
     label: string,
@@ -194,7 +202,7 @@ export function TableTools({
   const close = () => setOpen(null);
 
   const filterChips = state.filters.map((filter, index) => {
-    const text = filterChipText(filter, columns, words);
+    const text = filterChipText(filter, columns, words, people?.nameOf);
     return text === null ? null : (
       <Chip
         key={`${filter.key}-${index}`}
@@ -276,7 +284,12 @@ export function TableTools({
         "filter",
         TABLE_LABELS.filter,
         <ListFilter />,
-        <TableFilterMenu columns={columns} state={state} dispatch={dispatch} />,
+        <TableFilterMenu
+          columns={columns}
+          state={state}
+          dispatch={dispatch}
+          people={people}
+        />,
         filterChips,
         true,
       )}

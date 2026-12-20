@@ -165,6 +165,13 @@ function TableReady({
           : null,
     [people, me],
   );
+  // Everyone the page knows by name: what a person condition of the Filter picks from.
+  const knownPeople = useMemo(() => {
+    const known = new Map<string, string>(Object.entries(people));
+    if (me !== null && me.displayName !== "" && !known.has(me.id))
+      known.set(me.id, me.displayName);
+    return [...known].map(([id, name]) => ({ id, name }));
+  }, [people, me]);
   const onPersonPicked = useCallback(
     (person: TablePerson) => learnPeople({ [person.id]: person.displayName }),
     [learnPeople],
@@ -572,6 +579,13 @@ function TableReady({
               hasMore={cursor !== null}
               onLoadMore={fetchMore}
               showRowHeight={gridView && !narrow}
+              people={{
+                known: knownPeople,
+                nameOf: personName,
+                // A reader has no person search (the server refuses it): the people the table
+                // shows are theirs to pick from.
+                ...(canEdit ? { search: editing.searchPeople } : {}),
+              }}
             />
           </TableToolbar>
         </div>

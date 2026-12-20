@@ -56,7 +56,7 @@ async function mount(extra = {}, initial = SAVED) {
   const box = { state: initial, find: "", finds: [] };
   function Harness() {
     const [state, dispatch] = useReducer(
-      (s, a) => vs.reduceView(s, a, COLUMNS),
+      (s, a) => vs.reduceView(s, a, extra.columns ?? COLUMNS),
       initial,
     );
     const [find, setFind] = useState("");
@@ -871,8 +871,10 @@ test("a half-typed date or a hidden column never changes what is asked of the se
   assert.equal(vs.queryDirty({ ...SAVED, group: "status" }, SAVED, cols), true);
 });
 
-test("a person is filtered only as empty or not empty, in the API's words", () => {
+test("a person is filtered as is, is not, empty or not empty, in the API's words", () => {
   assert.deepEqual(vs.opsFor({ key: "o", label: "Owner", type: "person" }), [
+    "is",
+    "isNot",
     "empty",
     "notEmpty",
   ]);
@@ -1131,8 +1133,11 @@ async function routeAnswer(path) {
   };
 }
 
-/** The page on the route above; `stored` is a look kept in this browser for the view "all". */
-async function mountOnRoute(stored) {
+/**
+ * The page on the route above; `stored` is a look kept in this browser for the view "all". `page`
+ * (rows, people) replaces what an accepted rows answer holds.
+ */
+async function mountOnRoute(stored, page = null) {
   window.localStorage?.clear();
   if (stored)
     window.localStorage.setItem(
@@ -1152,6 +1157,8 @@ async function mountOnRoute(stored) {
     gets.push(decodeURIComponent(path));
     const answer = await routeAnswer(path);
     statuses.push(answer.status);
+    if (page && answer.status === 200 && String(path).includes("/rows?"))
+      return json({ ...answer.body, ...page });
     return json(answer.body, answer.status);
   };
   const toasterHost = document.createElement("div");
@@ -1422,4 +1429,224 @@ test("while Find has text, the end of the short list reads no page by itself; on
     globalThis.IntersectionObserver = originalObserver;
     await act(async () => reactRoot.unmount());
   }
+});
+
+// DG-585 follow-up: the person picker for person filters (the item's log). A person condition picks
+// from the people list a person cell's picker uses, never free text; the chip names the person.
+const fp = await load("src/managed/tables/table-filter-person.tsx");
+const ADA = "0000000a-0000-4000-8000-00000000000a";
+const BOB = "0000000b-0000-4000-8000-00000000000b";
+const CAROL = "0000000c-0000-4000-8000-00000000000c";
+const PERSON_COLUMNS = [
+  { key: "name", label: "Order", type: "text" },
+  { key: "owner", label: "Owner", type: "person" },
+];
+const typeInto = (input, text) =>
+  act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    setter.call(input, text);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+const personField = () =>
+  document.querySelector("input[data-slot='table-filter-person']");
+// An option reads as its name, then its detail line, if any (the avatar's initials are left out).
+const optionText = (li) =>
+  [...li.querySelectorAll("span[title]")].map((s) => s.textContent).join(" | ");
+const personOptions = () =>
+  [...document.querySelectorAll("[data-slot='table-filter-person-option']")]
+    .filter((li) => !li.closest("[hidden]"))
+    .map(optionText);
+const personOption = (name) =>
+  [...document.querySelectorAll("[data-slot='table-filter-person-option']")]
+    .filter((li) => !li.closest("[hidden]"))
+    .find((li) => optionText(li).split(" | ")[0] === name);
+const personStatus = () =>
+  document.querySelector("[data-slot='table-filter-person-status']")
+    ?.textContent;
+const chipTexts = () =>
+  [...document.querySelectorAll("[data-slot='table-chip'] button")]
+    .map((b) => b.textContent?.trim())
+    .filter(Boolean);
+
+/** The tools bar over a person column; `search` given: someone who may change the rows. */
+async function mountPeople(search) {
+  const names = { [ADA]: "Ada Lovelace", [BOB]: "Bob Byron" };
+  const asked = [];
+  const people = {
+    known: [
+      { id: BOB, name: "Bob Byron" },
+      { id: ADA, name: "Ada Lovelace" },
+    ],
+    nameOf: (id) => names[id] ?? null,
+    ...(search
+      ? {
+          search: async (q) => {
+            asked.push(q);
+            const found = search(q);
+            // The page learns every name a search finds (table-asset-view.tsx).
+            for (const p of found) names[p.id] = p.displayName;
+            return found;
+          },
+        }
+      : {}),
+  };
+  const v = await mount(
+    { columns: PERSON_COLUMNS, people },
+    { ...SAVED, filters: [{ key: "owner", op: "is", value: "" }] },
+  );
+  await click(named("Filter"));
+  const field = personField();
+  assert.ok(field, "a person field, not a text box");
+  assert.equal(
+    document.querySelector("input[aria-label='Value']:not([role='combobox'])"),
+    null,
+    "no free-text value box",
+  );
+  await act(async () => field.focus());
+  return { ...v, asked, field };
+}
+
+test("W140: a person condition lists the people the page knows, by name, and searches from 2 letters for a row writer", async () => {
+  const v = await mountPeople(() => [
+    { id: CAROL, displayName: "Carol Cole", email: "carol@example.test" },
+  ]);
+  assert.deepEqual(personOptions(), ["Ada Lovelace", "Bob Byron"]);
+  assert.equal(personStatus(), "2 people");
+  assert.deepEqual(v.asked, [], "nothing typed: no search");
+  await typeInto(v.field, "c");
+  assert.deepEqual(v.asked, []);
+  await typeInto(v.field, "ca");
+  await act(async () => new Promise((r) => setTimeout(r, 400)));
+  assert.deepEqual(v.asked, ["ca"]);
+  // The found person carries the sign-in address under the name, as in a person cell.
+  assert.deepEqual(personOptions(), ["Carol Cole | carol@example.test"]);
+  await v.unmount();
+});
+
+test("W141: picking a person sets the condition to the person id; the chip and the field show the name, never an email", async () => {
+  const v = await mountPeople(() => [
+    { id: CAROL, displayName: "Carol Cole", email: "carol@example.test" },
+  ]);
+  await typeInto(v.field, "ca");
+  await act(async () => new Promise((r) => setTimeout(r, 400)));
+  await click(personOption("Carol Cole"));
+  assert.deepEqual(v.box.state.filters, [
+    { key: "owner", op: "is", value: CAROL },
+  ]);
+  assert.equal(personField().value, "Carol Cole");
+  assert.deepEqual(chipTexts(), ["Owner is Carol Cole"]);
+  assert.doesNotMatch(chipTexts().join(" "), /@|0000/);
+  await v.unmount();
+});
+
+test("W142: a reader picks from the people the table shows; there is no search and no address", async () => {
+  const v = await mountPeople(null);
+  await typeInto(v.field, "bo");
+  await act(async () => new Promise((r) => setTimeout(r, 400)));
+  assert.deepEqual(personOptions(), ["Bob Byron"]);
+  assert.equal(personStatus(), "1 person");
+  await typeInto(v.field, "zz");
+  assert.deepEqual(personOptions(), []);
+  assert.equal(personStatus(), "No one found");
+  await typeInto(v.field, "ad");
+  await click(personOption("Ada Lovelace"));
+  assert.deepEqual(v.box.state.filters, [
+    { key: "owner", op: "is", value: ADA },
+  ]);
+  assert.deepEqual(chipTexts(), ["Owner is Ada Lovelace"]);
+  await v.unmount();
+});
+
+test("the list: known names matching the text, the held person first while nothing is typed, then found people, at most 20", () => {
+  const known = [
+    { id: BOB, name: "Bob Byron" },
+    { id: ADA, name: "Ada Lovelace" },
+    { id: CAROL, name: "" },
+  ];
+  const names = (entries) => entries.map((e) => e.name);
+  assert.deepEqual(names(fp.filterPeopleEntries(known, "", [], "")), [
+    "Ada Lovelace",
+    "Bob Byron",
+  ]);
+  assert.deepEqual(
+    names(fp.filterPeopleEntries(known, "", [], BOB.toUpperCase())),
+    ["Bob Byron", "Ada Lovelace"],
+  );
+  assert.deepEqual(names(fp.filterPeopleEntries(known, "LOVE", [], BOB)), [
+    "Ada Lovelace",
+  ]);
+  const found = [
+    { id: ADA.toUpperCase(), displayName: "Ada L.", email: "a@example.test" },
+    { id: CAROL, displayName: "Carol Cole", email: null },
+  ];
+  assert.deepEqual(fp.filterPeopleEntries(known, "a", found, ""), [
+    { id: ADA, name: "Ada Lovelace", email: null },
+    { id: CAROL, name: "Carol Cole", email: null },
+  ]);
+  const many = Array.from({ length: 30 }, (_, i) => ({
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+    name: `Person ${String(i).padStart(2, "0")}`,
+  }));
+  assert.equal(fp.filterPeopleEntries(many, "", [], "").length, 20);
+});
+
+test("the status line: a count, 'Type 2 letters to search', 'Searching', 'No one found', a refused search", () => {
+  const s = fp.filterPersonStatus;
+  assert.equal(s("", 2, "short", true), "2 people");
+  assert.equal(s("", 0, "short", true), "Type 2 letters to search");
+  assert.equal(s("", 0, "short", false), "No one found");
+  assert.equal(s("c", 0, "short", true), "Type 2 letters to search");
+  assert.equal(s("ca", 1, "searching", true), "Searching");
+  assert.equal(s("ca", 0, "found", true), "No one found");
+  assert.equal(s("ca", 0, "failed", true), "Search is not available right now");
+  assert.equal(s("ca", 1, "failed", true), "1 person");
+  assert.equal(
+    s("ca", 0, "limited", true),
+    "Too many searches. Try again in a moment.",
+  );
+  assert.equal(s("ca", 3, "searching", false), "3 people");
+});
+
+test("W143: on the page a reader's picked person reaches the rows request as the id, is kept as the id, and the chip names them", async () => {
+  const page = await mountOnRoute(
+    { ...SAVED, filters: [{ key: "owner", op: "is", value: "" }] },
+    {
+      rows: [
+        { id: "r1", version: 1, cells: { name: "Alpha", owner: ADA } },
+        { id: "r2", version: 1, cells: { name: "Beta", owner: BOB } },
+      ],
+      people: { [ADA]: "Ada Lovelace", [BOB]: "Bob Byron" },
+    },
+  );
+  // Half a condition is not sent.
+  assert.doesNotMatch(page.gets[0], /owner/);
+  await click(named("Filter"));
+  const field = personField();
+  assert.ok(field, "a person field");
+  await act(async () => field.focus());
+  assert.deepEqual(personOptions(), ["Ada Lovelace", "Bob Byron"]);
+  await click(personOption("Bob Byron"));
+  await settle();
+  assert.match(
+    page.gets.at(-1),
+    new RegExp(`"key":"owner","op":"is","value":"${BOB}"`),
+  );
+  assert.ok(
+    page.statuses.every((s) => s === 200),
+    page.statuses.join(","),
+  );
+  assert.equal(
+    page.gets.filter((g) => g.includes("/people?")).length,
+    0,
+    "a reader never searches",
+  );
+  assert.ok(chipTexts().includes("Owner is Bob Byron"), chipTexts().join("|"));
+  assert.match(
+    window.localStorage.getItem(vs.storageKey("t-1", "all")) ?? "",
+    new RegExp(BOB),
+  );
+  await page.unmount();
 });

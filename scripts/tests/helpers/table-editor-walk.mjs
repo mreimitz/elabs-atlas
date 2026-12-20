@@ -21,6 +21,13 @@
  *      the row keeps the id and the cell shows the name; Enter, Enter keeps the id
  *  W8  Find on the loaded rows, and the note while more rows wait on the server
  *  W9  a Filter condition: chip, count equal to the raw count, removed again
+ *  W140 an Owner condition asks for a person, not text: the field opens on the people the page
+ *      knows and typing "Ch" lists the second person by name
+ *  W141 the pick shows the name in the field; the chip reads "Owner is <name>" with no address
+ *      or id, and the footer equals the raw count of the condition on the person's id
+ *  W142 a reload keeps the condition and the name
+ *  W143 "is not" keeps the person; chip "Owner is not <name>", footer equal to the raw count
+ *  W144 Remove filter brings every row back
  *  W10 Sort by Due descending: the arrow, and the order of the raw page
  *  W11 Group by Status: headings in option order, "No status" last, counts; screenshots
  *  W12 in the grouped view a copied Status pastes as its stored value, never the heading's text;
@@ -35,6 +42,9 @@
  *      changes first (the server unchanged), and Restore writes it back
  *  W19 the opened row's foot restores the table to a moment (to the second): the list on screen
  *      matches the server's own dry run for that moment, and Cancel writes nothing
+ *  W145 the reader adds an Owner condition: the field lists the reader by name with no
+ *      address, the page never asks the people search, the chip names the reader and the footer
+ *      equals the raw count; Remove filter brings every row back
  *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
  *      restore 403
  *  W21 redo from the keyboard: Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y bring the undone value back; with
@@ -137,6 +147,9 @@ const WORDS = {
   saved: "Saved",
   valueLabel: "Value",
   columnLabel: "Column",
+  conditionLabel: "Condition",
+  isNot: "is not",
+  findPerson: "Find a person",
   openRow: "Open row (Space)",
   previousRow: "Previous row",
   nextRow: "Next row",
@@ -972,6 +985,120 @@ export async function tableEditorWalk(
       .getByRole("button", { name: WORDS.removeFilter })
       .click();
     await verify(`W9 ${who}: Remove filter brings every row back`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+
+    // ----- W140–W144: a person condition, picked from people, never typed -----
+    const filterMenu = page.locator('[data-slot="table-filter-menu"]');
+    const personField = filterMenu.locator(
+      'input[data-slot="table-filter-person"]',
+    );
+    const personOptions = page
+      .locator('[data-slot="table-filter-person-option"]')
+      .filter({ visible: true });
+    /** Closes the Filter popover: an Escape may first close the person list. */
+    const closeFilterMenu = (p, menu) =>
+      expect(async () => {
+        if (await menu.isVisible()) await p.keyboard.press("Escape");
+        await expect(menu).toBeHidden({ timeout: 1000 });
+      }).toPass({ timeout: 10000 });
+    const ownerIs = filterQuery([
+      { key: "owner", op: "is", value: person?.id },
+    ]);
+    const ownerIsNot = filterQuery([
+      { key: "owner", op: "is-not", value: person?.id },
+    ]);
+    const ownerIsCount = (await readAll(admin, ownerIs)).length;
+    const ownerIsNotCount = (await readAll(admin, ownerIsNot)).length;
+    check(
+      `W141 ${who}: the raw rows owned by ${readerWho} include walk-12`,
+      ownerIsCount >= 1,
+      `${ownerIsCount}`,
+    );
+    await tool(WORDS.filter).click();
+    await filterMenu.getByRole("button", { name: WORDS.addCondition }).click();
+    await filterMenu.getByRole("combobox", { name: WORDS.columnLabel }).click();
+    await page.getByRole("option", { name: "Owner", exact: true }).click();
+    await verify(
+      `W140 ${who}: an Owner condition asks for a person, with no free-text box`,
+      async () => {
+        await expect(personField).toBeVisible();
+        await expect(personField).toHaveAttribute(
+          "placeholder",
+          WORDS.findPerson,
+        );
+        await expect(
+          filterMenu.locator('input:not([data-slot="table-filter-person"])'),
+        ).toHaveCount(0);
+      },
+    );
+    await personField.click();
+    await verify(
+      `W140 ${who}: the person field opens on the people the page knows`,
+      () => expect(personOptions.first()).toBeVisible({ timeout: 15000 }),
+    );
+    await personField.fill("Ch");
+    const readerOption = personOptions.filter({ hasText: readerName });
+    await verify(`W140 ${who}: typing "Ch" lists ${readerWho} by name`, () =>
+      expect(readerOption.first()).toBeVisible({ timeout: 15000 }),
+    );
+    await readerOption.first().click();
+    await verify(
+      `W141 ${who}: the field shows ${readerWho}'s name after the pick`,
+      () => expect(personField).toHaveValue(readerName),
+    );
+    await closeFilterMenu(page, filterMenu);
+    await verify(
+      `W141 ${who}: chip "Owner is ${readerName}" (no address, no id), footer ${ownerIsCount} rows`,
+      async () => {
+        await expect(chip(`Owner is ${readerName}`)).toBeVisible();
+        const chips = await page
+          .locator('[data-slot="table-chip"]')
+          .allInnerTexts();
+        expect(chips.join(" ")).not.toMatch(/@/);
+        if (person?.id) expect(chips.join(" ")).not.toContain(person.id);
+        await expect(footerCount).toHaveText(countLabel(ownerIsCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await open();
+    await verify(
+      `W142 ${who}: after a reload the condition and the name are still there`,
+      async () => {
+        await expect(chip(`Owner is ${readerName}`)).toBeVisible({
+          timeout: 30000,
+        });
+        await expect(footerCount).toHaveText(countLabel(ownerIsCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await tool(WORDS.filter).click();
+    await filterMenu
+      .getByRole("combobox", { name: WORDS.conditionLabel })
+      .click();
+    await page.getByRole("option", { name: WORDS.isNot, exact: true }).click();
+    await verify(`W143 ${who}: "is not" keeps the person in the field`, () =>
+      expect(personField).toHaveValue(readerName),
+    );
+    await closeFilterMenu(page, filterMenu);
+    await verify(
+      `W143 ${who}: chip "Owner is not ${readerName}", footer ${ownerIsNotCount} rows`,
+      async () => {
+        await expect(chip(`Owner is not ${readerName}`)).toBeVisible();
+        await expect(footerCount).toHaveText(countLabel(ownerIsNotCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W144 ${who}: Remove filter brings every row back`, () =>
       expect(footerCount).toHaveText(countLabel(total0 + 3), {
         timeout: 30000,
       }),
@@ -2403,6 +2530,71 @@ export async function tableEditorWalk(
           ),
         ).toHaveCount(0);
       },
+    );
+
+    // ----- W145: the reader filters by a person the table shows, with no search -----
+    const readerAsks = [];
+    const onReaderAsk = (request) => {
+      if (request.url().includes("/people?")) readerAsks.push(request.url());
+    };
+    reader.on("request", onReaderAsk);
+    const readerMenu = reader.locator('[data-slot="table-filter-menu"]');
+    const readerField = readerMenu.locator(
+      'input[data-slot="table-filter-person"]',
+    );
+    const readerFooter = reader.locator('[data-slot="table-row-count"]');
+    const readerOwnedCount = (await readAll(reader, ownerIs)).length;
+    const readerTotal = (await readAll(reader)).length;
+    await reader
+      .locator('[data-slot="table-toolbar"]')
+      .getByRole("button", { name: WORDS.filter, exact: true })
+      .click();
+    await readerMenu.getByRole("button", { name: WORDS.addCondition }).click();
+    await readerMenu.getByRole("combobox", { name: WORDS.columnLabel }).click();
+    await reader.getByRole("option", { name: "Owner", exact: true }).click();
+    await readerField.click();
+    await readerField.fill(readerWho.slice(0, 2));
+    const readerSelf = reader
+      .locator('[data-slot="table-filter-person-option"]')
+      .filter({ visible: true })
+      .filter({ hasText: readerName });
+    await verify(
+      `W145 ${readerWho}: the person field lists ${readerWho} by name, with no address`,
+      async () => {
+        await expect(readerSelf.first()).toBeVisible({ timeout: 15000 });
+        await expect(readerSelf.first()).not.toContainText("@");
+      },
+    );
+    await readerSelf.first().click();
+    await closeFilterMenu(reader, readerMenu);
+    await verify(
+      `W145 ${readerWho}: chip "Owner is ${readerName}", footer ${readerOwnedCount} rows`,
+      async () => {
+        await expect(
+          reader.locator('[data-slot="table-chip"]').getByRole("button", {
+            name: `Owner is ${readerName}`,
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(readerFooter).toHaveText(countLabel(readerOwnedCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    check(
+      `W145 ${readerWho}: the reader's page never asked the people search`,
+      readerAsks.length === 0,
+      readerAsks.join(" "),
+    );
+    reader.off("request", onReaderAsk);
+    await reader
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W145 ${readerWho}: Remove filter brings every row back`, () =>
+      expect(readerFooter).toHaveText(countLabel(readerTotal), {
+        timeout: 30000,
+      }),
     );
 
     // ----- W20: the reader opens a row and its changes, with no restore offer -----

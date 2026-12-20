@@ -107030,7 +107030,8 @@ async function ssoSignInSettingsWalk(browser) {
  * (`--identity better-auth --sso oidc`, where SCIM is mounted). The administrator opens
  * `#settings&tab=provisioning`, copies the SCIM base address, creates a token, copies its
  * secret (read back from the clipboard), and closes the dialog: the secret is gone from the
- * page. The token answers a SCIM request; after Revoke the row is gone and the same token is
+ * page. The token answers a SCIM request, and its creator is still signed in (a token and a
+ * read are not a SCIM write, DG-617); after Revoke the row is gone and the same token is
  * refused. The member has no Provisioning tab and the token route answers them 404. The
  * five-token cap and its sentence are scripts/tests/provisioning-ui.test.mjs's part.
  */
@@ -107091,8 +107092,8 @@ async function ssoProvisioningWalk(browser) {
       return { status: answer.status, detail: `${answer.status} ${body}` };
     };
 
-    // The member, before any token exists (afterwards the provider's groups would refuse
-    // them): no Provisioning tab, and the token route is not there for them.
+    // The member, before any token exists (once the provider writes through SCIM, its groups
+    // would refuse them): no Provisioning tab, and the token route is not there for them.
     const member = await signIn("member", "employee");
     await member.goto(`${origin}/#settings&tab=provisioning`);
     const memberDialog = member.getByRole("dialog", { name: "Settings" });
@@ -107166,15 +107167,15 @@ async function ssoProvisioningWalk(browser) {
       },
     );
 
-    // Create and copy: the administrator signed in through single sign-on. From the first
-    // token on, the identity provider's groups decide admission
-    // (docs/managed-platform-contract.md, "Groups decide admission"), so this token may sign
-    // its own creator out (lead decision 2026-12-19); the form says so, and the secret stays
-    // on screen until Done whatever the background requests answer.
+    // Create and copy: the administrator signed in through single sign-on. From the identity
+    // provider's first successful SCIM write on, its groups decide admission
+    // (docs/managed-platform-contract.md, "Groups decide admission"; DG-617), so the provider's
+    // first write with this token may sign its own creator out; the form says so, and the
+    // secret stays on screen until Done whatever the background requests answer.
     await section.locator('[data-action="create-provisioning-token"]').click();
     const create = admin.locator('[data-slot="provisioning-token-create"]');
     await verify(
-      `${label}: the create form says the identity provider's groups decide sign-in from the first token on`,
+      `${label}: the create form says the identity provider's groups decide sign-in from its first SCIM write on`,
       () =>
         expect(
           create.locator('[data-slot="provisioning-token-admission-warning"]'),
@@ -107267,6 +107268,18 @@ async function ssoProvisioningWalk(browser) {
       `${label}: the identity provider's request with the new token is answered`,
       before.status === 200,
       before.detail,
+    );
+    // DG-617: a token and a read are not a SCIM write, so the administrator who signed in
+    // through single sign-on and created the token is still signed in.
+    const creatorSession = await sessionStatus(admin).catch(() => null);
+    check(
+      `${label}: a new token and a SCIM read leave its creator, signed in through single sign-on, signed in`,
+      creatorSession?.status === 200 &&
+        creatorSession.body?.deploymentRole === "platform-administrator",
+      JSON.stringify({
+        status: creatorSession?.status,
+        role: creatorSession?.body?.deploymentRole,
+      }),
     );
     await shot(owner, "sso-provisioning-listed");
 

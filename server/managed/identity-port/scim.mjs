@@ -78,6 +78,8 @@ const SCIM_MEDIA_TYPE = "application/scim+json";
 const WRITE_MEDIA_TYPES = Object.freeze([SCIM_MEDIA_TYPE, "application/json"]);
 const WWW_AUTHENTICATE = 'Bearer realm="SCIM"';
 const WRITE_METHODS = Object.freeze(["POST", "PUT", "PATCH"]);
+// DG-617: the methods whose success is a SCIM write (DELETE carries no body).
+const RECORDED_WRITE_METHODS = Object.freeze([...WRITE_METHODS, "DELETE"]);
 
 /**
  * The allowlist (contract "Base path and routes"): exactly these 17
@@ -538,6 +540,11 @@ function logSafely(log, entry) {
  * verifyProvisioningSecret); `engineHandle(Request) -> Response` the engine's
  * handler; `origin` the configured public origin (never the Host header);
  * `log(entry)` the server log; `now()` the clock in milliseconds.
+ * `recordWrite({tokenId})` (DG-617) is called after the engine answered a
+ * user or group write with success, before the admission audit: it records
+ * the first successful SCIM write, from which SCIM groups decide admission.
+ * A failure is logged as `scim-write-record-failed`, never answered: the
+ * engine's change stands and the next successful write records it.
  *
  * Answers `{ mounted, reason, plugin, handle }`. Without native transactions
  * `mounted` is false, `plugin` null (the engine must not get it) and every
@@ -556,6 +563,7 @@ export function createScimMount({
   now = Date.now,
   identity,
   projection,
+  recordWrite,
   rateLimiter = createScimRateLimiter({ now }),
   failedAuthLimiter = createScimFailedAuthLimiter({ now }),
   peerKey = scimPeerKey,
@@ -703,6 +711,22 @@ export function createScimMount({
         const engineAnswer = await scimRequestContext.run(context, () =>
           engineHandle(request),
         );
+        // DG-617: SCIM is in use from the first successful write on.
+        if (
+          engineAnswer?.ok === true &&
+          RECORDED_WRITE_METHODS.includes(req.method) &&
+          typeof recordWrite === "function"
+        ) {
+          try {
+            await recordWrite({ tokenId: verified.id });
+          } catch (error) {
+            logSafely(log, {
+              event: "scim-write-record-failed",
+              tokenId: verified.id,
+              errorClass: errorClass(error),
+            });
+          }
+        }
         // DG-400 S3: the admission audit, only after the engine committed
         // (a success answer). A retried engine transaction records each
         // person once, with the last attempt's decision. The engine's change

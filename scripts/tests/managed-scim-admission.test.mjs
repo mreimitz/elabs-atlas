@@ -2,7 +2,8 @@
 // fakes. The projection (identity-port/scim-admission.mjs), the SCIM
 // create's linking hook (identity-port/scim-deactivation.mjs), the single
 // sign-on resolver while SCIM is in use (identity-port/better-auth.mjs) and
-// the "SCIM in use" switch (provisioning-tokens.mjs). PostgreSQL and HTTP
+// the "SCIM in use" switch (provisioning-tokens.mjs; DG-617: from the first
+// successful SCIM write, not the first token). PostgreSQL and HTTP
 // evidence lives in scripts/integration/managed-scim.test.mjs.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -20,7 +21,10 @@ import {
   SSO_PROVIDER_ID,
   resolveSsoUser,
 } from "../../server/managed/identity-port/better-auth.mjs";
-import { createScimInUse } from "../../server/managed/provisioning-tokens.mjs";
+import {
+  SCIM_IN_USE_AUDIT_ACTION,
+  createScimUse,
+} from "../../server/managed/provisioning-tokens.mjs";
 import {
   setRequestId,
   withRequestIdScope,
@@ -633,32 +637,214 @@ test("with SCIM in use a new single sign-on account links only to the directory'
   }
 });
 
-// --- SCIM in use ------------------------------------------------------------
+// --- SCIM in use (DG-617) ----------------------------------------------------
 
-test("SCIM is in use from the first token on, and stays so for the process", async () => {
-  let created = false;
-  let reads = 0;
-  const store = {
+/**
+ * An Atlas store over token rows `{id, tenantId, createdBy, revokedAt,
+ * firstWriteAt}` with the repository's contract (anyWritten counts revoked
+ * tokens too). A transaction's writes apply only when it resolves, so a
+ * thrown transaction writes nothing; `failNext` makes the next read or
+ * transaction throw.
+ */
+function tokenStore(rows) {
+  const state = {
+    rows,
+    audit: [],
+    reads: 0,
+    transactions: 0,
+    locks: 0,
+    failNext: null,
+  };
+  const anyWritten = (rowsNow, tenantId) =>
+    rowsNow.some((r) => r.tenantId === tenantId && r.firstWriteAt);
+  const fail = () => {
+    const error = state.failNext;
+    state.failNext = null;
+    if (error) throw error;
+  };
+  return {
+    state,
     async read(fn) {
-      reads++;
+      state.reads++;
+      fail();
       return fn({
         provisioningTokens: {
-          anyCreated: async ({ tenantId }) => {
-            assert.equal(tenantId, TENANT);
-            return created;
-          },
+          anyWritten: async ({ tenantId }) => anyWritten(state.rows, tenantId),
         },
       });
     },
+    async transaction(fn) {
+      state.transactions++;
+      fail();
+      const rowsNow = state.rows.map((r) => ({ ...r }));
+      const audit = [];
+      const result = await fn({
+        provisioningTokens: {
+          lockTenant: async ({ tenantId }) => {
+            assert.equal(tenantId, TENANT);
+            state.locks++;
+          },
+          anyWritten: async ({ tenantId }) => anyWritten(rowsNow, tenantId),
+          recordFirstWrite: async ({ tenantId, id, at }) => {
+            assert.ok(at instanceof Date);
+            const row = rowsNow.find(
+              (r) => r.tenantId === tenantId && r.id === id,
+            );
+            if (!row || row.firstWriteAt) return false;
+            row.firstWriteAt = at;
+            return true;
+          },
+          creator: async ({ tenantId, id }) =>
+            rowsNow.find((r) => r.tenantId === tenantId && r.id === id)
+              ?.createdBy ?? null,
+        },
+        audit: { append: async (row) => audit.push(row) },
+      });
+      state.rows = rowsNow;
+      state.audit.push(...audit);
+      return result;
+    },
   };
-  const inUse = createScimInUse({ store, tenantId: TENANT });
-  assert.equal(await inUse(), false);
-  assert.equal(await inUse(), false);
-  assert.equal(reads, 2);
-  created = true;
-  assert.equal(await inUse(), true);
-  // Revoking every token later does not return the sign-on claim's say.
-  created = false;
-  assert.equal(await inUse(), true);
-  assert.equal(reads, 3);
+}
+
+const tokenRow = (over = {}) => ({
+  id: randomUUID(),
+  tenantId: TENANT,
+  createdBy: randomUUID(),
+  revokedAt: null,
+  firstWriteAt: null,
+  ...over,
+});
+
+test("a created token alone does not put SCIM in use; the first successful write does, audited once", async () => {
+  const first = tokenRow();
+  const store = tokenStore([first, tokenRow()]);
+  const use = createScimUse({
+    store,
+    tenantId: TENANT,
+    clock: () => new Date(NOW),
+  });
+  // Two tokens exist and neither has written: the claim still decides.
+  assert.equal(await use.inUse(), false);
+  assert.equal(await use.inUse(), false);
+  assert.equal(store.state.reads, 2);
+  await withRequestIdScope(async () => {
+    setRequestId("req-first-write");
+    await use.recordWrite({ tokenId: first.id });
+  });
+  assert.equal(store.state.locks, 1);
+  assert.deepEqual(
+    store.state.rows.map((r) => r.firstWriteAt),
+    [new Date(NOW), null],
+  );
+  assert.deepEqual(store.state.audit, [
+    {
+      actorId: first.createdBy,
+      action: SCIM_IN_USE_AUDIT_ACTION,
+      resourceId: TENANT,
+      requestId: "req-first-write",
+      details: { tokenId: first.id },
+    },
+  ]);
+  // In use at once in this process, without another read.
+  assert.equal(await use.inUse(), true);
+  assert.equal(store.state.reads, 2);
+  // The token's later writes in this process write nothing more.
+  await use.recordWrite({ tokenId: first.id });
+  assert.equal(store.state.transactions, 1);
+});
+
+test("another token's first write records its own time but is not audited again", async () => {
+  const earlier = tokenRow({ firstWriteAt: new Date(NOW - 60_000) });
+  const later = tokenRow();
+  const store = tokenStore([earlier, later]);
+  const use = createScimUse({
+    store,
+    tenantId: TENANT,
+    clock: () => new Date(NOW),
+  });
+  await use.recordWrite({ tokenId: later.id });
+  assert.deepEqual(store.state.rows[1].firstWriteAt, new Date(NOW));
+  assert.deepEqual(store.state.rows[0].firstWriteAt, new Date(NOW - 60_000));
+  assert.deepEqual(store.state.audit, []);
+  // A token another process already recorded keeps its time, no audit.
+  const again = createScimUse({
+    store,
+    tenantId: TENANT,
+    clock: () => new Date(NOW + 1000),
+  });
+  await again.recordWrite({ tokenId: earlier.id });
+  assert.deepEqual(store.state.rows[0].firstWriteAt, new Date(NOW - 60_000));
+  assert.deepEqual(store.state.audit, []);
+});
+
+test("revoking every token does not switch SCIM back once a write was recorded", async () => {
+  const store = tokenStore([
+    tokenRow({ revokedAt: new Date(NOW), firstWriteAt: new Date(NOW - 1) }),
+  ]);
+  const use = createScimUse({ store, tenantId: TENANT });
+  assert.equal(await use.inUse(), true);
+  assert.equal(await use.inUse(), true);
+  assert.equal(store.state.reads, 1);
+});
+
+test("a failed record writes nothing, is thrown, and the next write retries it", async () => {
+  const token = tokenRow();
+  const store = tokenStore([token]);
+  const use = createScimUse({
+    store,
+    tenantId: TENANT,
+    clock: () => new Date(NOW),
+  });
+  store.state.failNext = new Error("store down");
+  await assert.rejects(use.recordWrite({ tokenId: token.id }), /store down/);
+  assert.equal(store.state.rows[0].firstWriteAt, null);
+  assert.equal(await use.inUse(), false);
+  await use.recordWrite({ tokenId: token.id });
+  assert.deepEqual(store.state.rows[0].firstWriteAt, new Date(NOW));
+  assert.equal(store.state.audit.length, 1);
+  assert.equal(await use.inUse(), true);
+});
+
+test("a failed read of SCIM use is thrown, never answered as not in use", async () => {
+  const store = tokenStore([tokenRow({ firstWriteAt: new Date(NOW) })]);
+  const use = createScimUse({ store, tenantId: TENANT });
+  store.state.failNext = new Error("store down");
+  await assert.rejects(use.inUse(), /store down/);
+  assert.equal(await use.inUse(), true);
+});
+
+test("a write record for a token that is not this tenant's is thrown and leaves SCIM not in use", async () => {
+  const foreign = tokenRow({ tenantId: randomUUID() });
+  const store = tokenStore([tokenRow(), foreign]);
+  const use = createScimUse({
+    store,
+    tenantId: TENANT,
+    clock: () => new Date(NOW),
+  });
+  await assert.rejects(
+    use.recordWrite({ tokenId: foreign.id }),
+    /not this tenant's/,
+  );
+  assert.deepEqual(
+    store.state.rows.map((r) => r.firstWriteAt),
+    [null, null],
+  );
+  assert.deepEqual(store.state.audit, []);
+  // Neither this process nor the store counts SCIM as in use.
+  assert.equal(await use.inUse(), false);
+  assert.equal(store.state.reads, 1);
+  // Not remembered as recorded: the next call tries again, and refuses again.
+  await assert.rejects(
+    use.recordWrite({ tokenId: foreign.id }),
+    /not this tenant's/,
+  );
+  assert.equal(store.state.transactions, 2);
+});
+
+test("a write record needs a token ID", async () => {
+  const store = tokenStore([]);
+  const use = createScimUse({ store, tenantId: TENANT });
+  await assert.rejects(use.recordWrite({ tokenId: "x" }), TypeError);
+  assert.equal(store.state.transactions, 0);
 });

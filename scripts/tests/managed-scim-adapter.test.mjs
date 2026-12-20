@@ -942,6 +942,119 @@ test("DG-400 S3: the admission audit runs after a success answer only, with the 
   assert.equal(JSON.stringify(logs).includes("audit down"), false);
 });
 
+test("DG-617: a successful user or group write records the SCIM write, before the admission audit; reads, refusals and failed writes do not", async () => {
+  const order = [];
+  const logs = [];
+  let fail = false;
+  const mountWith = (status) =>
+    createScimMount({
+      adapter: NATIVE,
+      lookupToken: async ({ secretHash }) =>
+        secretHash.equals(HASH) ? activeRow() : null,
+      engineHandle: async () => {
+        scimRequestContext.getStore().admissionChanges.set("user-1", {});
+        return status === 204
+          ? new Response(null, { status })
+          : okAnswer(status);
+      },
+      origin: ORIGIN,
+      log: (entry) => logs.push(entry),
+      now: () => 1_800_000_000_000,
+      projection: { afterCommit: async () => order.push("audit") },
+      recordWrite: async (input) => {
+        order.push(["record", input]);
+        if (fail) throw new RangeError("record down");
+      },
+    });
+  const send = async (status, { method, path, headers, body }) => {
+    const res = fakeRes();
+    await mountWith(status).handle({
+      req: fakeReq({ method, path, headers, body }),
+      res,
+    });
+    return res.status;
+  };
+  const write = (method, path) => ({
+    method,
+    path: `${SCIM_BASE_PATH}${path}`,
+    headers: writeHeaders(),
+    body: "{}",
+  });
+  const id = "/0b6f3f0e-8a52-4f4c-9b7e-1d2c3e4f5a6b";
+  const recorded = { tokenId: TOKEN_ID };
+  // Every successful user or group write: recorded, then audited.
+  for (const [method, path, status] of [
+    ["POST", "/Users", 201],
+    ["PUT", `/Users${id}`, 200],
+    ["PATCH", `/Users${id}`, 200],
+    ["POST", "/Groups", 201],
+    ["PATCH", `/Groups${id}`, 200],
+    ["PUT", `/Groups${id}`, 200],
+  ]) {
+    order.length = 0;
+    assert.equal(await send(status, write(method, path)), status);
+    assert.deepEqual(
+      order,
+      [["record", recorded], "audit"],
+      `${method} ${path}`,
+    );
+  }
+  for (const path of [`/Users${id}`, `/Groups${id}`]) {
+    order.length = 0;
+    assert.equal(
+      await send(204, {
+        method: "DELETE",
+        path: `${SCIM_BASE_PATH}${path}`,
+        headers: auth(),
+      }),
+      204,
+    );
+    assert.deepEqual(order, [["record", recorded], "audit"], `DELETE ${path}`);
+  }
+  // A read, even a successful one, is no write.
+  order.length = 0;
+  assert.equal(
+    await send(200, {
+      method: "GET",
+      path: `${SCIM_BASE_PATH}/Users`,
+      headers: auth(),
+    }),
+    200,
+  );
+  assert.deepEqual(order, ["audit"]);
+  // A failed write (the engine rolled it back) records nothing.
+  order.length = 0;
+  assert.equal(await send(409, write("POST", "/Users")), 409);
+  assert.deepEqual(order, []);
+  // A refused token never reaches the engine or the record.
+  order.length = 0;
+  assert.equal(
+    await send(201, {
+      ...write("POST", "/Users"),
+      headers: writeHeaders(auth(secretOf())),
+    }),
+    401,
+  );
+  assert.deepEqual(order, []);
+  // The record fails: the engine's success stands, the audit still runs,
+  // the failure is logged by class only.
+  fail = true;
+  order.length = 0;
+  assert.equal(await send(201, write("POST", "/Users")), 201);
+  assert.deepEqual(order, [["record", recorded], "audit"]);
+  assert.deepEqual(
+    logs.filter((entry) => entry.event === "scim-write-record-failed"),
+    [
+      {
+        event: "scim-write-record-failed",
+        tokenId: TOKEN_ID,
+        errorClass: "RangeError",
+      },
+    ],
+  );
+  assert.equal(JSON.stringify(logs).includes("record down"), false);
+});
+
 test("the verifier (second layer) answers the one connection with all four scopes, only for the adapter's token", async () => {
   let row = activeRow({ expiresAt: new Date(Date.now() + 3_600_000) });
   const lookups = [];

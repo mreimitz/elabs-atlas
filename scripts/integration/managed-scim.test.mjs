@@ -204,11 +204,18 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
   const tokenRow = async (id) =>
     (
       await db.query(
-        "SELECT last_used_at, revoked_at FROM provisioning_tokens WHERE id = $1",
+        "SELECT last_used_at, revoked_at, first_write_at FROM provisioning_tokens WHERE id = $1",
         [id],
       )
     ).rows[0];
 
+  // DG-617: the `scim.in-use` audit rows, the switch to SCIM groups.
+  const inUseAudits = async () =>
+    (
+      await db.query(
+        "SELECT actor_id,resource_id,details FROM audit WHERE action='scim.in-use' ORDER BY created_at, id",
+      )
+    ).rows;
   const token = await createToken();
   let userId;
   // The engine user the SCIM resource maps to (the hook's userId and the
@@ -228,6 +235,9 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
       assert.equal(res.status, 200, res.body);
       assert.equal(JSON.parse(res.body).bulk.supported, false);
       assert.ok((await tokenRow(token.id)).last_used_at instanceof Date);
+      // DG-617: a token and a read do not put SCIM in use.
+      assert.equal((await tokenRow(token.id)).first_write_at, null);
+      assert.deepEqual(await inUseAudits(), []);
     },
   );
 
@@ -254,6 +264,17 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
         { email: "pat@example.test", name: "Pat Provisioned" },
       ]);
       assert.equal(await count('"auth"."scimUser"'), 1);
+      // DG-617: the first successful write puts SCIM in use, audited once
+      // on the tenant with the token's creator as actor.
+      const firstWrite = (await tokenRow(token.id)).first_write_at;
+      assert.ok(firstWrite instanceof Date);
+      assert.deepEqual(await inUseAudits(), [
+        {
+          actor_id: adminId,
+          resource_id: tenantId,
+          details: { tokenId: token.id },
+        },
+      ]);
       // The same userName again: 409 uniqueness, nothing more written.
       const again = await call(identity, "POST", `${SCIM_BASE}/Users`, {
         secret: token.secret,
@@ -277,6 +298,9 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
       assert.equal(read.status, 200, read.body);
       // Atlas's subject is made at the first sign-in, never by SCIM.
       assert.equal(await count("subjects"), subjects);
+      // DG-617: later answers keep the first write's time and audit nothing.
+      assert.deepEqual((await tokenRow(token.id)).first_write_at, firstWrite);
+      assert.equal((await inUseAudits()).length, 1);
     },
   );
 

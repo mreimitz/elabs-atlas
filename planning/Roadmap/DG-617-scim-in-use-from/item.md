@@ -4,7 +4,7 @@ title: "SCIM in use from the first successful SCIM write, not the first token"
 description: "Groups decide admission only once the identity provider has written to Atlas over SCIM, so creating the first provisioning token no longer signs out every single sign-on person the provider has not provisioned yet, the creating administrator included."
 tags: ["roadmap", "DG-617"]
 timestamp: "2026-12-19T19:57:02Z"
-status: "planned"
+status: "active"
 priority: "P1"
 mcp: "n/a: SCIM and the provisioning tokens are excluded from MCP (owner 2026-11-08, admin family)"
 ---
@@ -21,9 +21,9 @@ Today the first provisioning token switches admission to SCIM groups at once (DG
 
 ## Milestones
 
-- [ ] Contract: rewrite the 'Groups decide admission' line in docs/managed-platform-contract.md so SCIM is in use from the first successful SCIM user or group write, and say whether revoking every token switches back.
-- [ ] Server: change createScimInUse (server/managed/provisioning-tokens.mjs) to record and read the first successful SCIM write, with an add-only migration if a marker is needed; unit tests with fail-without-fix proof.
-- [ ] Checks: the DB suites managed-scim, managed-better-auth and managed-identity; the S4 create dialog's warning reworded to the new rule; the walk step ssoProvisioningWalk.
+- [x] Contract: rewrite the 'Groups decide admission' line in docs/managed-platform-contract.md so SCIM is in use from the first successful SCIM user or group write, and say whether revoking every token switches back.
+- [x] Server: change createScimInUse (server/managed/provisioning-tokens.mjs) to record and read the first successful SCIM write, with an add-only migration if a marker is needed; unit tests with fail-without-fix proof.
+- [x] Checks: the DB suites managed-scim, managed-better-auth and managed-identity; the S4 create dialog's warning reworded to the new rule; the walk step ssoProvisioningWalk.
 
 ## Linked research
 

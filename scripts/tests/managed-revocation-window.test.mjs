@@ -1091,6 +1091,23 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("provisioning token authentication without a session");
         continue;
       }
+      // DG-617: the record of a SCIM request's first successful write, after
+      // the engine committed it. The identity provider's server sends no
+      // session; the request was authenticated by the provisioning token,
+      // whose creator is the audit actor. It writes only that token's
+      // first-write time and, once per tenant, the `scim.in-use` audit row;
+      // from then on single sign-on admits only by the SCIM groups' decision,
+      // which takes access away from anyone the directory did not admit and
+      // grants none. Matched by its exact opening.
+      if (
+        file === "provisioning-tokens.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*await tx\.provisioningTokens\.lockTenant\(\{\s*tenantId\s*\}\);\s*const before = await tx\.provisioningTokens\.anyWritten\(/.test(
+          args,
+        )
+      ) {
+        exempted.push("SCIM first write record without a session");
+        continue;
+      }
       // DG-400 S2: the SCIM client's deactivation and reactivation of a
       // person (the plugin's identity hook). The identity provider's server
       // sends no session; the request was authenticated by the provisioning
@@ -1399,8 +1416,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "sign-in-settings.mjs": 5,
     // DG-400 S1 provisioning tokens: create and revoke (each gates through
     // c.authenticate(tx, actor) in the administrator check); the token
-    // lookup's last-use record (reviewed exemption above).
-    "provisioning-tokens.mjs": 3,
+    // lookup's last-use record (reviewed exemption above). DG-617 one more:
+    // the record of the first successful SCIM write (reviewed exemption
+    // above).
+    "provisioning-tokens.mjs": 4,
     // DG-308 user feedback: submit, resend and settings save (each gates
     // with c.authenticate(tx) first); the list read's status refresh and the
     // filing worker's claim, release, screenshot, issue-requested, issue and
@@ -1575,7 +1594,7 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // daily pruning of a table's changes. DG-400 S1 one more: the SCIM
   // provisioning token's lookup and last-use record, which no session reaches.
   // DG-400 S2 one more: the SCIM client's deactivation and reactivation.
-  assert.equal(exempted.length, 64);
+  assert.equal(exempted.length, 65);
 });
 
 test("evidence time is taken before the first directory request", async () => {

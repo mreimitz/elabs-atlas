@@ -9,6 +9,7 @@ import {
   PROVISIONING_SECRET_PREFIX,
 } from "./identity-port/scim.mjs";
 import { evaluateAdministration } from "./policy.mjs";
+import { currentRequestId } from "./request-id.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
 import { StoreError } from "./store-errors.mjs";
 
@@ -46,6 +47,11 @@ export const PROVISIONING_TOKEN_AUDIT_ACTIONS = Object.freeze({
   create: "admin.provisioning-token.create",
   revoke: "admin.provisioning-token.revoke",
 });
+/**
+ * DG-617: the audit of the deployment's first successful SCIM write, the
+ * moment SCIM groups start deciding admission (`{tokenId}`, on the tenant).
+ */
+export const SCIM_IN_USE_AUDIT_ACTION = "scim.in-use";
 /** Active tokens at once (lead recommendation, pending owner). */
 export const PROVISIONING_TOKEN_LIMIT = 5;
 /** Validity in days: default and bounds (lead recommendation, pending owner). */
@@ -279,22 +285,80 @@ export function createProvisioningTokenServices(config) {
 }
 
 /**
- * DG-400 S3: whether SCIM is in use, that is whether the tenant ever created
- * a provisioning token (contract "Groups decide admission": from the first
- * token on; revoking every token does not switch back). `() => boolean`,
- * read through the Atlas store; once true it stays true in this process
- * without another read, since tokens are never deleted. A failed read is
- * thrown, never answered as false.
+ * DG-617: whether SCIM is in use, and the record that makes it so (contract
+ * "Groups decide admission"). SCIM is in use from the identity provider's
+ * first successful SCIM user or group write on, made with any of the
+ * tenant's tokens; creating a token alone changes nothing, and revoking
+ * every token does not switch back (the record stays on the revoked token).
+ *
+ * - `inUse()`: `() => Promise<boolean>`, read through the Atlas store; once
+ *   true it stays true in this process without another read, since tokens
+ *   and their first-write record are never deleted. A failed read is
+ *   thrown, never answered as false.
+ * - `recordWrite({tokenId})`: the SCIM mount calls it after the engine
+ *   committed a write and answered with success. In one Atlas transaction
+ *   under the tenant's token lock it records the token's first write
+ *   (`first_write_at`, migration 163) and, when it is the tenant's first,
+ *   audits `scim.in-use` `{tokenId}` with the token's creator as actor. It
+ *   runs at most once per token in this process once it succeeded; a
+ *   failure is thrown (the mount logs it, keeps the success answer, and the
+ *   next successful write retries).
  */
-export function createScimInUse({ store, tenantId }) {
+export function createScimUse({ store, tenantId, clock = () => new Date() }) {
   let inUse = false;
-  return async () => {
-    if (inUse) return true;
-    inUse = await store.read((tx) =>
-      tx.provisioningTokens.anyCreated({ tenantId }),
-    );
-    return inUse;
-  };
+  // Tokens whose first write this process recorded or found recorded.
+  const recorded = new Set();
+  return Object.freeze({
+    async inUse() {
+      if (inUse) return true;
+      inUse = await store.read((tx) =>
+        tx.provisioningTokens.anyWritten({ tenantId }),
+      );
+      return inUse;
+    },
+    async recordWrite({ tokenId }) {
+      if (typeof tokenId !== "string" || !UUID.test(tokenId))
+        throw new TypeError("A SCIM write record needs the token ID.");
+      if (recorded.has(tokenId)) return;
+      const at = new Date(clock());
+      const requestId = currentRequestId() ?? randomUUID();
+      // Identity layer, no actor session: the SCIM request was
+      // authenticated by this token (the lookup below). It writes only the
+      // token's first-write time and, once per tenant, an audit row; the
+      // admission decisions themselves are the engine's. A reviewed
+      // identity exemption in scripts/tests/managed-revocation-window.test.mjs.
+      await store.transaction(async (tx) => {
+        await tx.provisioningTokens.lockTenant({ tenantId });
+        const before = await tx.provisioningTokens.anyWritten({ tenantId });
+        const first = await tx.provisioningTokens.recordFirstWrite({
+          tenantId,
+          id: tokenId,
+          at,
+        });
+        // Nothing recorded and no token of the tenant has written: the token
+        // is not this tenant's, so neither this process nor the database
+        // may count SCIM as in use.
+        if (!first && !before)
+          throw new Error("The SCIM request's token is not this tenant's.");
+        if (!first || before) return;
+        const actorId = await tx.provisioningTokens.creator({
+          tenantId,
+          id: tokenId,
+        });
+        if (!actorId)
+          throw new Error("The SCIM request's token is not this tenant's.");
+        await tx.audit.append({
+          actorId,
+          action: SCIM_IN_USE_AUDIT_ACTION,
+          resourceId: tenantId,
+          requestId,
+          details: { tokenId },
+        });
+      });
+      recorded.add(tokenId);
+      inUse = true;
+    },
+  });
 }
 
 /**

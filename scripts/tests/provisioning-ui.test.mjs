@@ -558,12 +558,13 @@ test("the secret shows once, is never stored, and is gone from the page once the
   }
 });
 
-test("the first token may sign its creator out: the form says so, and sign-in waits until the secret's dialog closes", async () => {
+test("a session may end while the create dialog is open (DG-617: from the first SCIM write on, groups decide): the form says so, and sign-in waits until the secret's dialog closes", async () => {
   pv.resetSessionEndForTests();
   let signIn = 0;
   pv.onSessionEnded(() => signIn++);
   pv.armSessionEnd();
-  // The creator's own session ends while the create is out (groups now decide admission).
+  // The creator's own session ends while the create is out (the provider wrote with another
+  // token, so groups now decide admission).
   const { client } = fakeClient();
   const create = client.create;
   client.create = async (input) => {

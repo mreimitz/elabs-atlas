@@ -87,20 +87,39 @@ export function provisioningTokenRepositories(tx) {
         ).rows[0].n;
       },
       /**
-       * Whether the tenant ever created a token, revoked and expired ones
-       * included: SCIM is in use from the first token on (DG-400 S3,
-       * contract "Groups decide admission"). Reads only.
+       * Whether any of the tenant's tokens, revoked and expired ones
+       * included, ever made a successful SCIM write: SCIM is in use from the
+       * identity provider's first successful SCIM write on (DG-617, contract
+       * "Groups decide admission"). Reads only.
        */
-      async anyCreated({ tenantId }) {
+      async anyWritten({ tenantId }) {
         uuid(tenantId);
         return (
           (
             await tx.query(
-              "SELECT EXISTS(SELECT 1 FROM provisioning_tokens WHERE tenant_id=$1) AS found",
+              "SELECT EXISTS(SELECT 1 FROM provisioning_tokens WHERE tenant_id=$1 AND first_write_at IS NOT NULL) AS found",
               [tenantId],
             )
           ).rows[0].found === true
         );
+      },
+      /**
+       * Records the first successful SCIM write made with the tenant's token
+       * at `at` (migration 163, DG-617); a token whose first write is
+       * already recorded keeps it, revoked or not. True when this call
+       * recorded it; false when it was recorded before or the tenant has no
+       * such token.
+       */
+      async recordFirstWrite({ tenantId, id, at }) {
+        tx.write();
+        uuid(tenantId);
+        uuid(id);
+        instant(at);
+        const { rowCount } = await tx.query(
+          "UPDATE provisioning_tokens SET first_write_at=$3 WHERE tenant_id=$1 AND id=$2 AND first_write_at IS NULL",
+          [tenantId, id, at],
+        );
+        return rowCount === 1;
       },
       /**
        * Inserts a new token; `secretHash` is the 32-byte SHA-256 of the

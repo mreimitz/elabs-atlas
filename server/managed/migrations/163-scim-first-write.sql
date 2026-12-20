@@ -1,0 +1,17 @@
+-- rollback: add-only
+-- DG-617: SCIM is in use from the identity provider's first successful SCIM
+-- user or group write, no longer from the first provisioning token created
+-- (contract "Groups decide admission"). first_write_at is when the token
+-- made its first successful SCIM write; the runtime sets it once, after the
+-- engine committed the write, and never clears or rewrites it. SCIM is in
+-- use while any of the tenant's tokens has it, revoked and expired tokens
+-- included, so revoking every token does not switch back.
+--
+-- No backfill: no release carried the earlier rule (DG-400 is unreleased),
+-- and a token that has written nothing yet is exactly what the new rule
+-- leaves out.
+--
+-- Rollback: additive. Older code never reads the column and keeps its own
+-- rule (in use from the first token). Deploy the previous release and
+-- nothing else.
+ALTER TABLE public.provisioning_tokens ADD COLUMN first_write_at timestamptz;

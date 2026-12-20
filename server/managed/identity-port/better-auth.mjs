@@ -28,7 +28,7 @@ import { normaliseInvitationEmail } from "../repositories/administration.mjs";
 import { StoreError } from "../store-errors.mjs";
 import {
   createProvisioningTokenLookup,
-  createScimInUse,
+  createScimUse,
 } from "../provisioning-tokens.mjs";
 // The engine's password bounds and hasher, shared with setup (DG-401).
 import {
@@ -1865,6 +1865,9 @@ export function createBetterAuthEngine({
           ...(scimSeam.now ? { now: scimSeam.now } : {}),
           ...(scimSeam.identity ? { identity: scimSeam.identity } : {}),
           ...(scimSeam.projection ? { projection: scimSeam.projection } : {}),
+          ...(scimSeam.recordWrite
+            ? { recordWrite: scimSeam.recordWrite }
+            : {}),
         });
       }
       auth = betterAuth(
@@ -2321,7 +2324,8 @@ function signedSsoEmail(input, samlMode) {
  *
  * DG-400 S3: an admitted sign-in records the asserted-email marker when the
  * signed address (signedSsoEmail) equals the engine user's address. While
- * SCIM is in use (`scimInUse()`, from the first provisioning token on) the
+ * SCIM is in use (`scimInUse()`, from the identity provider's first
+ * successful SCIM write on, DG-617) the
  * claim no longer decides and the sign-in writes no decision: only a person
  * with a SCIM decision and an active SCIM user is admitted (scimAdmitted),
  * and a new account whose signed address equals the address of a
@@ -3334,7 +3338,8 @@ export function betterAuthOptions(
  * null without single sign-on. S1: the token lookup over the Atlas store
  * (schema public) and the SCIM log; S2: the deactivation hook with the
  * composition's credential revocation registry; S3: whether SCIM is in use
- * and the groups' admission projection. The adapter and the development
+ * and the groups' admission projection; DG-617: the record of the first
+ * successful SCIM write, from which SCIM is in use. The adapter and the development
  * engine (`scripts/dev-managed.mjs`) both build it here, so the two cannot
  * drift apart.
  */
@@ -3346,6 +3351,11 @@ export function createBetterAuthScimSeam({
   credentialRevocations,
 }) {
   if (!config?.sso) return null;
+  const use = createScimUse({
+    store,
+    tenantId: config.tenantId,
+    clock: () => new Date(clock()),
+  });
   return {
     lookupToken: createProvisioningTokenLookup({
       store,
@@ -3362,8 +3372,10 @@ export function createBetterAuthScimSeam({
       ssoProviderId:
         config.sso.protocol === "saml" ? SAML_PROVIDER_ID : SSO_PROVIDER_ID,
     }),
-    // S3: the groups decide admission while SCIM is in use.
-    inUse: createScimInUse({ store, tenantId: config.tenantId }),
+    // S3: the groups decide admission while SCIM is in use; DG-617: in use
+    // from the first successful SCIM write, which the mount records.
+    inUse: use.inUse,
+    recordWrite: use.recordWrite,
     projection: createScimAdmissionProjection({
       sso: config.sso,
       store,

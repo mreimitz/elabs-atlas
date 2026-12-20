@@ -103,9 +103,10 @@ export const PROVISIONING_LABELS = {
   nameTooLong: `Use at most ${TOKEN_NAME_MAX} characters.`,
   days: "Valid for (days)",
   daysHint: `From ${DAYS.min} to ${DAYS.max} days.`,
-  // The S3 contract, "Groups decide admission" (lead decision 2026-12-19: say it plainly).
+  // The contract, "Groups decide admission": from the identity provider's first successful
+  // SCIM write on (DG-617; lead decision 2026-12-19: say it plainly).
   admissionWarning:
-    "From the first token on, your identity provider’s groups decide who can sign in through single sign-on. Anyone signed in that way, you included, may be signed out at once and needs to be in a mapped group. The owner’s email and password sign-in still works. The new token stays on screen until you close this dialog.",
+    "From the first time your identity provider sends people or groups with a token, its groups decide who can sign in through single sign-on. Anyone signed in that way, you included, may then be signed out and needs to be in a mapped group. The owner’s email and password sign-in still works. The new token stays on screen until you close this dialog.",
   daysInvalid: `Enter a whole number of days from ${DAYS.min} to ${DAYS.max}.`,
   submit: "Create token",
   creating: "Creating…",
@@ -454,9 +455,11 @@ function CreateTokenDialog({
   const [nameError, setNameError] = useState<string | null>(null);
   const [daysError, setDaysError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // From the submit until the dialog closes, a session end waits: the first token can sign
-  // out its own creator (groups decide admission from then on), and the sign-in screen must
-  // not take the secret away before it is copied.
+  // From the submit until the dialog closes, a session end waits. Creating a token no longer
+  // signs anyone out (DG-617), but a session can still end while the dialog is open: the
+  // provider's first SCIM write with any token makes groups decide admission, and a
+  // suspension or the next re-check ends a session too. The secret shows only once, so the
+  // sign-in screen must not take it away before it is copied.
   const [hold] = useState(() => {
     let release: (() => void) | null = null;
     return {

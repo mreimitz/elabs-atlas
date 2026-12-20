@@ -24,6 +24,7 @@ import {
   useMoreBelow,
 } from "../home/more-below";
 import { focusFileMenu } from "../io/document-controls";
+import { DesignChoicePanel } from "./design-choice-panel";
 import { PropertiesPanelLoading } from "./design-block-loading";
 import { DocumentFieldsPanel } from "./document-fields-panel";
 import { findPlaceholders } from "./document-placeholders";
@@ -93,7 +94,11 @@ function useBodyMoreBelow() {
 const BODY_CLEARS_FADE = "scroll-pb-4";
 
 /** The hosted document on show, or null. */
-function useShownDocument(): { id: string; kind: string } | null {
+function useShownDocument(): {
+  id: string;
+  kind: string;
+  folderId: string;
+} | null {
   const read = () => managedDocumentStore.get().shown?.document ?? null;
   return useSyncExternalStore(managedDocumentStore.subscribe, read, read);
 }
@@ -233,6 +238,15 @@ export function DocumentPropertiesDialog({
           focusFileMenu();
         }}
       >
+        {storyId || isDocument ? (
+          <DesignChoicePanel
+            text={text}
+            designKey={storyId ? "template" : "design"}
+            folderId={shown?.folderId ?? ""}
+            canWrite={editing && !readOnly}
+            onChange={onChange}
+          />
+        ) : null}
         <Suspense
           fallback={
             panelKind ? (

@@ -4,6 +4,8 @@
  * in a second header row). The File menu's entries, the save state and the Shared / Private
  * draft badges.
  */
+import { chosenBadge } from "./design-choice-panel";
+import { useHeldText } from "./editing/use-managed-editing";
 import {
   Check,
   CloudUpload,
@@ -634,6 +636,7 @@ export function ManagedDocumentBadges({
 }) {
   const shown = useShownManagedDocument(path);
   const folders = useKnownFolders();
+  const heldText = useHeldText();
   const [updatingPins, setUpdatingPins] = useState(false);
   const folderId = shown?.document.folderId ?? null;
   const inPersonal = useManagedNav((s) =>
@@ -650,6 +653,12 @@ export function ManagedDocumentBadges({
   // Owner walk-through 2026-10-19: a document under Public/Templates says it is a template.
   // DG-164 S1: its "Use this template" is in More (`managedFileMenuEntries`), not in the bar.
   const template = hostedCollectionKind(document, folders) === "template";
+  const chosen =
+    document.kind === "doc"
+      ? chosenBadge(heldText, "design")
+      : document.kind === "story"
+        ? chosenBadge(heldText, "template")
+        : null;
   return (
     <span
       data-slot="managed-document-badges"
@@ -676,6 +685,12 @@ export function ManagedDocumentBadges({
         </Badge>
       ) : isNewDesignDraft(document, inPersonal) ? (
         <NewDesignDraftBadge kind={document.kind} />
+      ) : null}
+      {/* DG-611: shown only when the asset has its own design choice; following shows nothing. */}
+      {chosen ? (
+        <Badge variant="secondary" data-slot="design-chosen-badge">
+          {chosen}
+        </Badge>
       ) : null}
       {head.valid || !problems ? null : (
         <Badge variant="warning">{MANAGED_FILE_LABELS.invalid}</Badge>

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table editor"
 description: "The page where people work in a table: edit in place like a spreadsheet, views, filter, sort, group, board, the opened row, undo of one's own changes, phone layout, all in the Atlas theme on the elabs grid."
 tags: ["roadmap", "DG-585"]
-timestamp: "2026-12-20T13:30:00Z"
+timestamp: "2026-12-20T13:57:00Z"
 status: "active"
 depends_on: ["DG-584", "DG-583"]
 mcp: "in-item"
@@ -64,7 +64,7 @@ What a person does in this item: Views (add, rename, delete, save for everyone),
 | In the UI | Over MCP |
 | --- | --- |
 | Add, rename, delete a view; board view | `table define` operations `addView`, `setView`, `removeView` (`kind: grid | board`) |
-| Filter, sort, group, hide for oneself | `table read` and `query` take `filter`, `sort`, `group`, `hidden` for the call; the person's own look stays kept in their browser (owner answer "just them, until shared"), so no personal view is stored over MCP |
+| Filter, sort, group, hide for oneself | `table read` takes `filter`, `sort`, `group` and `hidden` for the call, and `query` takes `filter` and `groupBy`; the person's own look stays kept in their browser (owner answer "just them, until shared"), so no personal view is stored over MCP |
 | Save a view for everyone | `table define setView {forEveryone: true}` |
 | Add, edit, delete, hide a column | `table define` `addColumn`, `setColumn`, `removeColumn`, `hideColumn`; a type change with `dryRun` answers what stops working, as the card lists it |
 | "Only for us" | `table define setColumn {internal: true}` |

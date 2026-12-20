@@ -450,6 +450,43 @@ test("unknown-column names the key, from the definition or the service", async (
   assert.equal(read.value.key, "gone");
 });
 
+test("write add takes position as the decimal string read answers, and a plain number", async () => {
+  // DG-585 parity (7): the schema said number while the row store takes a
+  // decimal string, so a read's position was refused and a number reached
+  // the store as a number, which it refused as invalid-request.
+  const add = async (position) => {
+    const w = tableWorld();
+    const answer = await w.call("table", {
+      verb: "write",
+      table: TABLE,
+      operations: [{ op: "add", cells: { name: "Bea" }, position }],
+    });
+    return { answer, sent: w.rowCalls("add") };
+  };
+  for (const [given, stored] of [
+    ["1.5", "1.5"],
+    ["-2", "-2"],
+    ["12345678901234567890.25", "12345678901234567890.25"],
+    [3, "3"],
+    [2.75, "2.75"],
+    [-1, "-1"],
+  ]) {
+    const { answer, sent } = await add(given);
+    assert.equal(answer.ok, true, `${given}: ${JSON.stringify(answer.value)}`);
+    assert.equal(sent.length, 1, String(given));
+    assert.deepEqual(sent[0].rows, [
+      { cells: { name: "Bea" }, position: stored },
+    ]);
+  }
+  for (const given of ["1e3", "abc", "1.", ".5", "1".repeat(65), 1e21, 1e-7]) {
+    const { answer, sent } = await add(given);
+    assert.equal(answer.ok, false, String(given));
+    assert.equal(answer.value.code, "invalid-request", String(given));
+    assert.match(JSON.stringify(answer.value), /position/, String(given));
+    assert.deepEqual(sent, [], String(given));
+  }
+});
+
 test("mixed ops in one write are refused before any service call", async () => {
   const w = tableWorld();
   const answer = await w.call("table", {

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T20:27:10Z"
+timestamp: "2026-12-20T05:20:53Z"
 status: "current"
 ---
 
@@ -1404,6 +1404,20 @@ Completed 2026-12-19. Roadmap item: [DG-613](/Roadmap/completed/DG-613-live-scen
 - `src/story-studio/`
 - `src/managed/`
 - `server/managed/`
+
+### DG-618 — Base theme roles pass Health
+
+Completed 2026-12-20. Roadmap item: [DG-618](/Roadmap/completed/DG-618-base-theme-roles-pass-health/item.md).
+
+**Shipped:** The built-in Base design system's Health block reports no failing contrast pair in light or dark (0 of 68; was 28 failing). Its dark surface, strong ink and second accent are the sidebar, the foreground and the info text (owner decision 2026-12-19, option A), and its text accent, contrast and diagram other and muted follow Corporate's mapping (owner decision "Base colours: Match Corporate"): the primary's text rung, the info colour, the chart blue and the chart grey. Landed as main cc643d047; lead units on cc643d047: managed-design-systems 14/0, theme-resolution 38/0, theme-css 7/0, revert proof 13/1; walk steps themeEditorWalk and themedDiagramWalk green (2 steps, 88 checks).
+
+**Planned vs delivered:** Option A alone left 10 of 68 pairs failing (the lime primary as text on white, the grey contrast, diagram other equal to its ground, and diagram muted on the newly dark ground, a regression option A added), so the item also took Corporate's mapping for those roles under the owner's decision "Base colours: Match Corporate" (lead call 2026-12-20); diagram other on ground was not structural, it only followed the same role as the ground. The fix re-points role aliases at existing tokens in pack/neutral/theme/extension-defaults.json instead of adding colour values. The lime primary stays a fill: the vendor-cloud and customer-managed zones are pinned to their former colours. Four diagram roles (other, muted, zone-vendor-cloud, zone-customer-managed) enter follows with their former source, so a theme built on Base that writes the source keeps its colours; the theme-root snapshot changed only in accent-2 and diagram.infra (option A's info text). Content drawn with Base looks different: dark surfaces turn dark navy instead of pale blue, accent text turns dark lime, contrast turns info blue and diagram other turns chart blue. A theme that writes only the --primary token, not brand.accent, now takes Base's --primary-text as its accent text.
+
+**Known gaps:** In light, Base's ink-strong and surface-dark share one value (oklch(0.3 0.021 257)). Health has no ink-strong-on-surface-dark pair (src/spec/colour-contrast.mjs pairs surface-dark only with ink-inverse and highlight), so strong ink on a dark surface is not measured; no pair was added.; Twelve of Base's 68 Health pairs stay unmeasured, as on main before this item: accent-strong, link and link-visited on brand and slide surfaces, and diagram hero on ground, whose defaults are var() aliases Health cannot read. Unmeasured is not failing; Health's contrast item is ok.; Base's Health block was not looked at on a hosted server; the unit test runs the server's own contrastRows and healthItems over the shipped roles, and the walk steps themeEditorWalk and themedDiagramWalk (green on cc643d047) render Corporate and the walk's own themes, not Base.
+
+**Where the code lives:**
+
+- `pack/neutral/theme/extension-defaults.json`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

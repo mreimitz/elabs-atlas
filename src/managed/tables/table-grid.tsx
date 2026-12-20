@@ -319,6 +319,13 @@ export function useTableEditing(options: TableEditingOptions) {
   const anchor = useRef<{ rowId: string; columnId: string } | null>(null);
   const pasteExtra = useRef<PasteOverflow | null>(null);
   const queue = useRef(createWriteQueue(options.onSaving));
+  /** DG-585 (row move): per row with a move on its way, the place the server last agreed to. */
+  const moving = useRef(
+    new Map<
+      string,
+      { settled: string | null; inFlight: number; refused: boolean }
+    >(),
+  );
   const optionsRef = useRef(options);
   optionsRef.current = options;
   // `columnList` is for finding a column by key; `drawnKeys` is the column keys in the order the
@@ -459,10 +466,11 @@ export function useTableEditing(options: TableEditingOptions) {
    *
    * Review F1: the version is read, and the answer settled, inside the queued job, as `writeEdits`'
    * `rowOf` does: a move or a cell edit of the same row queued before this one has written its
-   * version by then, so two quick moves both land. `back`, the row the moved one followed, is the
-   * shown order before this move's own placement, so it is taken at the call; inside the job a
-   * refusal puts the row back only while this move's placement still stands, and a move whose
-   * row an earlier refused move already put back is not sent (it was a step from that place).
+   * version by then, so two quick moves both land; every queued move is sent (`after` names a
+   * place, not a step). Round 2: each row with a move on its way keeps the place the server last
+   * agreed to (`settled`: where the row stood before its first move in flight, then each landed
+   * move's `after`). A refusal puts the row back there, and the row's moves still queued behind it
+   * go unsent (they were made under the version that was refused) and leave it there.
    */
   async function sendMove(
     rowId: string,
@@ -477,42 +485,65 @@ export function useTableEditing(options: TableEditingOptions) {
       notify(ROW_MOVE_LABELS.offline);
       return false;
     }
-    const back = aboveOf(rowsRef.current, rowId);
+    let track = moving.current.get(rowId);
+    if (!track) {
+      track = {
+        settled: aboveOf(rowsRef.current, rowId) ?? null,
+        inFlight: 0,
+        refused: false,
+      };
+      moving.current.set(rowId, track);
+    }
+    const mine = track;
+    mine.inFlight += 1;
     update(placeAfter(rowsRef.current, rowId, after));
-    const placed = () => aboveOf(rowsRef.current, rowId) === after;
+    const putBack = () => {
+      if (rowsRef.current.some((r) => r.id === rowId))
+        update(placeAfter(rowsRef.current, rowId, mine.settled));
+    };
     // The job answers `error` when the move did not land, so the footer is left idle, not Saved.
-    const result = await queue.current.run(async () => {
-      if (!placed()) return { landed: false, error: "put-back" };
-      const row = rowsRef.current.find((r) => r.id === rowId);
-      const version =
-        (undoing ? written.current.get(rowId) : undefined) ?? row?.version;
-      if (version === undefined) {
-        notify(TABLE_LABELS.rowGone);
-        return { landed: false, error: "gone" };
-      }
-      try {
-        const versions = await patchRows(
-          tableId,
-          [{ rowId, version, after }],
-          transport,
-        );
-        const next = versions.get(rowId);
-        if (next !== undefined) {
-          written.current.set(rowId, next);
-          update(
-            rowsRef.current.map((r) =>
-              r.id === rowId ? { ...r, version: next } : r,
-            ),
-          );
+    const result = await queue.current
+      .run(async () => {
+        if (mine.refused) {
+          putBack();
+          return { landed: false, error: "refused-before" };
         }
-        return { landed: true, error: null };
-      } catch (error) {
-        if (back !== undefined && placed())
-          update(placeAfter(rowsRef.current, rowId, back));
-        notify(moveRefusalMessage(error, nameOf, me));
-        return { landed: false, error };
-      }
-    });
+        const row = rowsRef.current.find((r) => r.id === rowId);
+        const version =
+          (undoing ? written.current.get(rowId) : undefined) ?? row?.version;
+        if (version === undefined) {
+          notify(TABLE_LABELS.rowGone);
+          return { landed: false, error: "gone" };
+        }
+        try {
+          const versions = await patchRows(
+            tableId,
+            [{ rowId, version, after }],
+            transport,
+          );
+          mine.settled = after;
+          const next = versions.get(rowId);
+          if (next !== undefined) {
+            written.current.set(rowId, next);
+            update(
+              rowsRef.current.map((r) =>
+                r.id === rowId ? { ...r, version: next } : r,
+              ),
+            );
+          }
+          return { landed: true, error: null };
+        } catch (error) {
+          mine.refused = true;
+          putBack();
+          notify(moveRefusalMessage(error, nameOf, me));
+          return { landed: false, error };
+        }
+      })
+      .finally(() => {
+        mine.inFlight -= 1;
+        if (mine.inFlight === 0 && moving.current.get(rowId) === mine)
+          moving.current.delete(rowId);
+      });
     return result.landed;
   }
 

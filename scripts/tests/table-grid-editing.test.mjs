@@ -1131,6 +1131,8 @@ test("a moved row changes place at once and is sent as one change with `after` a
 // Review F1. Revert note: read the row's version at the call again (before `queue.current.run` in
 // `sendMove`, table-grid.tsx) and the second request carries version 1, the version the first
 // move had already used (a real server refuses it as changed since): the request assertion fails.
+// Review round 2: with a guard that sends a move only while the row still stands where that move
+// put it (be6aaffff's `placed()`), the first move is never sent and the same assertion fails.
 test("two quick moves of one row, the second sent before the first answered: the second goes under the version the first wrote, and both land", async () => {
   const server = fakeServer();
   const view = await mountEditing(THREE(), server);
@@ -1161,6 +1163,62 @@ test("two quick moves of one row, the second sent before the first answered: the
     assert.deepEqual(server.calls[2].body, {
       rows: [{ rowId: "r-1", version: 3, after: "r-2" }],
     });
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Review round 2. Revert note: put a refused row back after the row it followed at its own call
+// (no settled place per row, be6aaffff) and the first refusal leaves it after r-3 unsent, the
+// second move is sent and refused and puts it after r-2: the order ends [r-2, r-1, r-3] while
+// the server keeps r-1 first, and the order and request-count assertions fail.
+test("two quick moves of one row, the first refused: the row goes back where the server has it, the second is not sent, one refusal is said and no undo step is kept", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(THREE(), server);
+  let patches = 0;
+  server.state.answer = (method) => {
+    if (method !== "PATCH") return null;
+    patches += 1;
+    return patches === 1
+      ? changedSince([
+          {
+            id: "r-1",
+            found: true,
+            version: 5,
+            cells: { no: "A2", days: 1 },
+            updatedBy: null,
+          },
+        ])
+      : null;
+  };
+  try {
+    let first;
+    let second;
+    await act(async () => {
+      const one = view.api().moveRow("r-1", "r-2");
+      const two = view.api().moveRow("r-1", "r-3");
+      [first, second] = await Promise.all([one, two]);
+    });
+    await settle();
+    assert.equal(first, false);
+    assert.equal(second, false);
+    assert.deepEqual(ids(view), ["r-1", "r-2", "r-3"]);
+    assert.deepEqual(
+      server.calls.filter((c) => c.method === "PATCH").map((c) => c.body),
+      [{ rows: [{ rowId: "r-1", version: 1, after: "r-2" }] }],
+    );
+    assert.equal(
+      view.toasts.filter(
+        (t) => t.message === labels.rowConflictMessage(1, null),
+      ).length,
+      1,
+    );
+    await act(async () => view.api().undo());
+    await settle();
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.nothingToUndo),
+    );
+    assert.equal(server.calls.filter((c) => c.method === "PATCH").length, 1);
   } finally {
     await view.unmount();
   }

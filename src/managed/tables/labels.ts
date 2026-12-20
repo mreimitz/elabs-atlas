@@ -306,6 +306,32 @@ export const rowsDuplicated = (count: number) =>
 export const noColumnMessage = (count: number) =>
   `${plural(count, "value", "values")} had no column to go to`;
 
+/**
+ * DG-585 (row move): the row grip and what a move says. The grid library's own words for its grip
+ * ("Reorder …") are replaced by these through its locale seam (`table-row-move.ts`).
+ */
+export const ROW_MOVE_LABELS = Object.freeze({
+  /** The grip column's hidden header. */
+  column: "Move rows",
+  /** The grip's accessible name. */
+  grip: (name: string) => `Move row ${name}`,
+  /** Said once a row moved (the grip, Alt+Shift+Up/Down, undo and redo). */
+  moved: (name: string, place: number, total: number) =>
+    `Moved “${name}” to place ${place} of ${total}`,
+  pickedUp: (name: string) => `Picked up “${name}”.`,
+  /** While a picked-up row is carried. */
+  over: (name: string, place: number, total: number) =>
+    `“${name}” is at place ${place} of ${total}.`,
+  cancelled: (name: string, place: number, total: number) =>
+    `Not moved. “${name}” stays at place ${place} of ${total}.`,
+  instructions:
+    "To move a row, press Space on its grip, then the arrow keys. Press Space again to put it down, or Escape to leave it where it was.",
+  roleDescription: "row you can move",
+  /** A move refused because someone may change only the rows they added. */
+  forbidden: "This row is one you did not add, so it was not moved.",
+  offline: "You are offline. The row was not moved.",
+});
+
 /** The bar over ticked rows. */
 export function tickedLabel(count: number): string {
   return `${plural(count, "row", "rows")} ticked`;

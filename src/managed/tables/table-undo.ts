@@ -33,6 +33,18 @@ export type UndoEntry =
         readonly after?: string;
       }[];
     }
+  /**
+   * DG-585 (row move): a row moved in the table's order. `from` is the row it was right after
+   * before the move and `to` the row it was put after (null: first). Undo puts it back after `from`
+   * and redo after `to`, each under the version this page last wrote for the row, so a row someone
+   * changed since is refused (409) and stays where they left it.
+   */
+  | {
+      readonly kind: "move";
+      readonly rowId: string;
+      readonly from: string | null;
+      readonly to: string | null;
+    }
   /** One gesture that did both: parts in the order they happened (cells, then the rows made). */
   | { readonly kind: "group"; readonly parts: readonly UndoEntry[] };
 

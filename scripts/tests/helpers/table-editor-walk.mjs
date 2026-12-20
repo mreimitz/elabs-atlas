@@ -119,7 +119,6 @@
  *  W75 the second person sees Paid at its start width in the authored order, sizes it for
  *      themselves only ("Only you see this", no Save for everyone), and the first person's width
  *      and the table text are unchanged
- *      (No row-grip step: rows have no position the page can write yet; see the item's log.)
  *  W80 the opened row edits in place: walk-2's Hours typed as 4545 in the opened row and left
  *      with Tab is written (raw 4545) and shown in the grid; Ctrl/Cmd+Z in the grid takes it back
  *      (raw as before); the reader's opened row (W20) shows the values with no field
@@ -152,6 +151,16 @@
  *      (this table has no computed column, so only the past-the-last-column case is walked);
  *      with Name moved right by the keyboard, the open icon sits in the first drawn column, and
  *      Name moved back holds it again
+ *  W130 a table of four rows of its own (a plain list): every row has a grip "Move row <name>"
+ *  W131 Alt+Shift+Down on a cell moves its row one place; the server's raw order reads it back
+ *  W132 the move is said in the live region, the grid draws the new order, the focus stays
+ *  W133 a drag of the last row's grip to the top puts it first, on the server too
+ *  W134 Ctrl/Cmd+Z puts the dragged row back, a second the row moved by the keys (raw order)
+ *  W135 Alt+Shift+Up moves a row; a reload draws the order the server holds
+ *  W136 sorted by Name, no row has a grip (Back to the saved view after)
+ *  W137 grouped by Status, no row has a grip (Back to the saved view after)
+ *  W138 the reader sees the moved order and no grip; Alt+Shift+Down moves nothing
+ *  W139 the moved row's changes read "Moved the row", never the raw position
  *  W140 (after W9) an Owner condition asks for a person, not text: the field opens on the
  *      people the page knows and typing "Ch" lists the second person by name
  *  W141 the pick shows the name in the field; the chip reads "Owner is <name>" with no address
@@ -602,6 +611,10 @@ const WORDS = {
     `${count} ${count === 1 ? "row" : "rows"} duplicated`,
   noColumn: (count) =>
     `${count} ${count === 1 ? "value" : "values"} had no column to go to`,
+  moveRow: (name) => `Move row ${name}`,
+  rowMoved: (name, place, total) =>
+    `Moved \u201c${name}\u201d to place ${place} of ${total}`,
+  rowMovedChange: "Moved the row",
 };
 const TOOLS = [
   WORDS.find,
@@ -627,6 +640,17 @@ columns:
   - { key: paid, label: Paid, type: check }
 views:
   - { id: all, name: All tasks, kind: grid }
+`;
+
+/** W130 to W139: a table small enough for the row grip (at most 80 rows), in its own order. */
+const ORDER_NAMES = ["order-1", "order-2", "order-3", "order-4"];
+const ORDER_TEXT = (title) => `table: 1
+title: ${title}
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: status, label: Status, type: choice, options: [${OPTIONS.join(", ")}] }
+views:
+  - { id: all, name: All, kind: grid }
 `;
 
 /** Row n (1 to 260): Status cycles Open, Doing, Done, empty. */
@@ -4837,6 +4861,282 @@ export async function tableEditorWalk(
     await restoreWindow
       .getByRole("button", { name: WORDS.cancel, exact: true })
       .click();
+
+    // ----- W130 to W139: rows moved in a small, plain list (DG-585, row move) -----
+    // The grip shows only on a list of at most 80 rows, every one loaded, never sorted or grouped
+    // (owner rule), so these steps use a table of their own with four rows, made here and moved to
+    // Trash at the end. Nothing before or after depends on it.
+    const orderTitle = `Walk order ${stamp}`;
+    const orderMade = await api(admin, "POST", "/api/v1/documents", {
+      folderId: folder.body?.id,
+      title: orderTitle,
+      kind: "table",
+      yaml: ORDER_TEXT(orderTitle),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    const orderId = orderMade.body?.id;
+    try {
+      const orderPath = `/api/v1/tables/${orderId}/rows`;
+      const orderAdded = await api(admin, "POST", orderPath, {
+        rows: ORDER_NAMES.map((name, i) => ({
+          cells: { name, status: OPTIONS[i % OPTIONS.length] },
+        })),
+      });
+      const orderAccess = await api(
+        admin,
+        "GET",
+        `/api/v1/documents/${orderId}/access`,
+      );
+      const orderShared = await api(
+        admin,
+        "PUT",
+        `/api/v1/documents/${orderId}/access`,
+        {
+          grants: [
+            ...(orderAccess.body?.items ?? []).map((row) => ({
+              principal: {
+                type: row.principal.type,
+                tenantId: row.principal.tenantId,
+                objectId: row.principal.objectId,
+              },
+              role: row.role,
+            })),
+            { principal: second, role: "reader" },
+          ],
+        },
+        { "If-Match": orderAccess.etag },
+      );
+      check(
+        `Setup: ${who} saves "${orderTitle}" with ${ORDER_NAMES.length} rows and gives ${readerWho} read access`,
+        orderMade.status === 201 &&
+          orderAdded.status === 201 &&
+          orderShared.status === 200,
+        `${orderMade.status} ${orderAdded.status} ${orderShared.status}`,
+      );
+      /** The names in the table's own order, as the server holds it (no sort asked). */
+      const rawOrder = async () => {
+        const answer = await api(admin, "GET", `${orderPath}?limit=200`);
+        return (answer.body?.rows ?? []).map((r) => r.cells.name);
+      };
+      /** The names in the order the grid draws them. */
+      const shownOrder = (at) =>
+        at.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              '[data-slot="table-grid"] tbody td[data-column="name"]',
+            ),
+          ].map((td) => td.textContent.trim()),
+        );
+      const expectOrder = (name, expected) =>
+        verify(name, () =>
+          expect
+            .poll(rawOrder, { timeout: 30000, intervals: [300] })
+            .toEqual(expected),
+        );
+      const openOrder = async (at) => {
+        await at.goto(`${origin}/#m/doc/${orderId}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await at.reload({ waitUntil: "domcontentloaded" });
+        await expect(
+          at.locator('[data-slot="table-asset-view"][data-state="ready"]'),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(
+          at.locator('[data-slot="table-grid"] tbody td[data-column="name"]'),
+        ).toHaveCount(ORDER_NAMES.length, { timeout: 30000 });
+      };
+      const grips = (at) =>
+        at.locator('[data-slot="data-table-row-drag-handle"]');
+      const gripOf = (name) =>
+        page.getByRole("button", { name: WORDS.moveRow(name), exact: true });
+      const orderCell = (name) =>
+        page.locator('[data-slot="table-grid"] tbody td[data-column="name"]', {
+          hasText: new RegExp(`^${name}$`),
+        });
+      const orderOnlyYou = page.locator('[data-slot="table-only-you"]');
+      const backToSavedView = async () => {
+        await orderOnlyYou
+          .getByRole("button", { name: WORDS.backToSaved })
+          .click();
+        await expect(orderOnlyYou).toHaveCount(0, { timeout: 30000 });
+      };
+      const [n1, n2, n3, n4] = ORDER_NAMES;
+
+      await openOrder(page);
+      // W130: the grip on every row of a plain list of four, named by the row.
+      await verify(
+        `W130 ${who}: each of the ${ORDER_NAMES.length} rows has a grip named "${WORDS.moveRow(n1)}" and so on`,
+        async () => {
+          await expect(grips(page)).toHaveCount(ORDER_NAMES.length);
+          for (const name of ORDER_NAMES)
+            await expect(gripOf(name)).toBeVisible();
+        },
+      );
+
+      // W131, W132: Alt+Shift+Down on a cell moves its row one place, for everyone (raw order).
+      await orderCell(n1).click();
+      await page.keyboard.press("Alt+Shift+ArrowDown");
+      await expectOrder(
+        `W131 ${who}: Alt+Shift+Down on ${n1} moves it below ${n2}; the server's order reads it back`,
+        [n2, n1, n3, n4],
+      );
+      await verify(
+        `W132 ${who}: the move is said ("${WORDS.rowMoved(n1, 2, 4)}"), the grid draws the new order and the focus stays on ${n1}'s cell`,
+        async () => {
+          await expect(
+            page.locator('[data-slot="table-row-moved"]'),
+          ).toHaveText(WORDS.rowMoved(n1, 2, 4));
+          await expect.poll(() => shownOrder(page)).toEqual([n2, n1, n3, n4]);
+          expect(
+            await page.evaluate(() =>
+              document.activeElement?.closest("td")?.textContent.trim(),
+            ),
+          ).toBe(n1);
+        },
+      );
+
+      // W133: a drag of n4's grip to the top.
+      const fromBox = await gripOf(n4).boundingBox();
+      const toBox = await gripOf(n2).boundingBox();
+      await page.mouse.move(
+        fromBox.x + fromBox.width / 2,
+        fromBox.y + fromBox.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        toBox.x + toBox.width / 2,
+        toBox.y + toBox.height / 2 - 4,
+        { steps: 16 },
+      );
+      await page.mouse.up();
+      await expectOrder(
+        `W133 ${who}: a drag of ${n4}'s grip to the top puts it first; the server's order reads it back`,
+        [n4, n2, n1, n3],
+      );
+
+      // W134: one undo puts the dragged row back; a second, the row moved by the keys.
+      await page.keyboard.press("ControlOrMeta+z");
+      await expectOrder(
+        `W134 ${who}: Ctrl/Cmd+Z puts ${n4} back after ${n3}, on the server too`,
+        [n2, n1, n3, n4],
+      );
+      await page.keyboard.press("ControlOrMeta+z");
+      await expectOrder(
+        `W134 ${who}: a second Ctrl/Cmd+Z puts ${n1} back first`,
+        [n1, n2, n3, n4],
+      );
+      // Moved again, for the reload and the row's history.
+      await orderCell(n3).click();
+      await page.keyboard.press("Alt+Shift+ArrowUp");
+      await expectOrder(`W135 ${who}: Alt+Shift+Up moves ${n3} above ${n2}`, [
+        n1,
+        n3,
+        n2,
+        n4,
+      ]);
+
+      // W135: a reload draws the order the server holds.
+      await openOrder(page);
+      await verify(
+        `W135 ${who}: after a reload the grid draws ${n3} above ${n2}, as the server holds it`,
+        () => expect.poll(() => shownOrder(page)).toEqual([n1, n3, n2, n4]),
+      );
+
+      // W136: sorted, no grip; the person's look goes back to the saved view after.
+      await tool(WORDS.sort).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /^Name/ })
+        .click();
+      await page.keyboard.press("Escape");
+      await verify(
+        `W136 ${who}: sorted by Name, no row has a grip`,
+        async () => {
+          await expect(
+            page
+              .locator('[data-slot="table-grid"] thead th')
+              .filter({ hasText: /^Name/ }),
+          ).toHaveAttribute("aria-sort", "ascending", { timeout: 30000 });
+          await expect(grips(page)).toHaveCount(0);
+        },
+      );
+      await backToSavedView();
+      await expect(grips(page)).toHaveCount(ORDER_NAMES.length);
+
+      // W137: grouped, no grip.
+      await tool(WORDS.group).click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Status" })
+        .click();
+      await page.keyboard.press("Escape");
+      await verify(
+        `W137 ${who}: grouped by Status, no row has a grip`,
+        async () => {
+          await expect(chip("By Status")).toBeVisible({ timeout: 30000 });
+          await expect(grips(page)).toHaveCount(0);
+        },
+      );
+      await backToSavedView();
+      await expect(grips(page)).toHaveCount(ORDER_NAMES.length);
+
+      // W138: the reader sees the same order and no grip.
+      await openOrder(reader);
+      await verify(
+        `W138 ${readerWho}: the reader sees the moved order and no grip, and Alt+Shift+Down moves nothing`,
+        async () => {
+          await expect(
+            reader.locator(
+              '[data-slot="table-asset-view"][data-state="ready"]',
+            ),
+          ).toHaveAttribute("data-can-edit", "false");
+          await expect.poll(() => shownOrder(reader)).toEqual([n1, n3, n2, n4]);
+          await expect(grips(reader)).toHaveCount(0);
+          await reader
+            .locator('[data-slot="table-grid"] tbody td[data-column="name"]', {
+              hasText: new RegExp(`^${n1}$`),
+            })
+            .click();
+          await reader.keyboard.press("Alt+Shift+ArrowDown");
+          await reader.waitForTimeout(500);
+          expect(await rawOrder()).toEqual([n1, n3, n2, n4]);
+        },
+      );
+
+      // W139: the moved row's own changes say it moved, never the raw position.
+      await orderCell(n3).click();
+      await page.keyboard.press(" ");
+      await verify(
+        `W139 ${who}: ${n3}'s changes read "${WORDS.rowMovedChange}"`,
+        async () => {
+          const entries = page.locator("[data-slot='table-row-change']");
+          await expect(entries.first()).toContainText(WORDS.rowMovedChange, {
+            timeout: 30000,
+          });
+          await expect(
+            page.locator("[data-slot='table-row-panel']"),
+          ).not.toContainText("@position");
+        },
+      );
+      await page.keyboard.press("Escape");
+    } finally {
+      if (orderId) {
+        const current = await api(admin, "GET", `/api/v1/documents/${orderId}`);
+        const removed = await api(
+          admin,
+          "DELETE",
+          `/api/v1/documents/${orderId}`,
+          undefined,
+          { "If-Match": current.etag },
+        );
+        record(
+          `Cleanup: ${who} moves "${orderTitle}" to Trash (204)`,
+          removed.status === 204,
+          `${removed.status}`,
+        );
+      }
+    }
   } finally {
     await page.evaluate(
       ([keys, values]) =>

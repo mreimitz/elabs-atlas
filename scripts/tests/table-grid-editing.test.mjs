@@ -889,10 +889,7 @@ test("a group undo whose later step is refused keeps what landed: the rows go, t
     // Nothing is left to undo: the refused cell is not kept for another try.
     await act(async () => view.api().undo());
     await settle();
-    assert.equal(
-      view.toasts.at(-1).message,
-      labels.TABLE_LABELS.nothingToUndo,
-    );
+    assert.equal(view.toasts.at(-1).message, labels.TABLE_LABELS.nothingToUndo);
 
     // Redo brings back what was undone, the rows, and writes no cell.
     server.state.refuse = {};
@@ -1065,6 +1062,257 @@ test("a paste onto a computed column, or onto a column the view hides, says the 
       view.toasts.map((t) => t.message),
       ["1 value had no column to go to"],
     );
+  } finally {
+    await view.unmount();
+  }
+});
+
+// --- DG-585 (row move) ------------------------------------------------------------------------------
+
+const THREE = () => [
+  { id: "r-1", version: 1, cells: { no: "A", days: 1 } },
+  { id: "r-2", version: 1, cells: { no: "B", days: 2 } },
+  { id: "r-3", version: 1, cells: { no: "C", days: 3 } },
+];
+const ids = (view) => view.rows().map((r) => r.id);
+
+// Revert note: make `moveRow` send `cells` too, or drop `after` from the patch (table-grid.tsx,
+// `sendMove`), and the first assertion on the request fails; drop the `stack.current.record` of the
+// move and the undo half fails (nothing to undo).
+test("a moved row changes place at once and is sent as one change with `after` and no cells; undo puts it after its old neighbour, redo moves it again, each under the version this page wrote", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(THREE(), server);
+  try {
+    let landed;
+    await act(async () => {
+      landed = await view.api().moveRow("r-1", "r-2");
+    });
+    await settle();
+    assert.equal(landed, true);
+    assert.deepEqual(ids(view), ["r-2", "r-1", "r-3"]);
+    assert.equal(server.calls.length, 1);
+    assert.equal(server.calls[0].method, "PATCH");
+    assert.deepEqual(server.calls[0].body, {
+      rows: [{ rowId: "r-1", version: 1, after: "r-2" }],
+    });
+    assert.equal(view.rows().find((r) => r.id === "r-1").version, 2);
+    assert.equal(view.phases.at(-1), "saved");
+
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(ids(view), ["r-1", "r-2", "r-3"]);
+    assert.deepEqual(server.calls[1].body, {
+      rows: [{ rowId: "r-1", version: 2, after: null }],
+    });
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.undone),
+    );
+
+    await act(async () => view.api().redo());
+    await settle();
+    assert.deepEqual(ids(view), ["r-2", "r-1", "r-3"]);
+    assert.deepEqual(server.calls[2].body, {
+      rows: [{ rowId: "r-1", version: 3, after: "r-2" }],
+    });
+    // One move is one step: one undo, then nothing more.
+    await act(async () => view.api().undo());
+    await settle();
+    await act(async () => view.api().undo());
+    await settle();
+    assert.equal(server.calls.length, 4);
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.nothingToUndo),
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Review F1. Revert note: read the row's version at the call again (before `queue.current.run` in
+// `sendMove`, table-grid.tsx) and the second request carries version 1, the version the first
+// move had already used (a real server refuses it as changed since): the request assertion fails.
+// Review round 2: with a guard that sends a move only while the row still stands where that move
+// put it (be6aaffff's `placed()`), the first move is never sent and the same assertion fails.
+test("two quick moves of one row, the second sent before the first answered: the second goes under the version the first wrote, and both land", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(THREE(), server);
+  try {
+    let first;
+    let second;
+    await act(async () => {
+      const one = view.api().moveRow("r-1", "r-2");
+      const two = view.api().moveRow("r-1", "r-3");
+      [first, second] = await Promise.all([one, two]);
+    });
+    await settle();
+    assert.equal(first, true);
+    assert.equal(second, true);
+    assert.deepEqual(
+      server.calls.map((c) => c.body),
+      [
+        { rows: [{ rowId: "r-1", version: 1, after: "r-2" }] },
+        { rows: [{ rowId: "r-1", version: 2, after: "r-3" }] },
+      ],
+    );
+    assert.deepEqual(ids(view), ["r-2", "r-3", "r-1"]);
+    assert.equal(view.rows().find((r) => r.id === "r-1").version, 3);
+    // Each move is its own step: undo puts the row after the row it followed before the second.
+    await act(async () => view.api().undo());
+    await settle();
+    assert.deepEqual(ids(view), ["r-2", "r-1", "r-3"]);
+    assert.deepEqual(server.calls[2].body, {
+      rows: [{ rowId: "r-1", version: 3, after: "r-2" }],
+    });
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Review round 2. Revert note: put a refused row back after the row it followed at its own call
+// (no settled place per row, be6aaffff) and the first refusal leaves it after r-3 unsent, the
+// second move is sent and refused and puts it after r-2: the order ends [r-2, r-1, r-3] while
+// the server keeps r-1 first, and the order and request-count assertions fail.
+test("two quick moves of one row, the first refused: the row goes back where the server has it, the second is not sent, one refusal is said and no undo step is kept", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(THREE(), server);
+  let patches = 0;
+  server.state.answer = (method) => {
+    if (method !== "PATCH") return null;
+    patches += 1;
+    return patches === 1
+      ? changedSince([
+          {
+            id: "r-1",
+            found: true,
+            version: 5,
+            cells: { no: "A2", days: 1 },
+            updatedBy: null,
+          },
+        ])
+      : null;
+  };
+  try {
+    let first;
+    let second;
+    await act(async () => {
+      const one = view.api().moveRow("r-1", "r-2");
+      const two = view.api().moveRow("r-1", "r-3");
+      [first, second] = await Promise.all([one, two]);
+    });
+    await settle();
+    assert.equal(first, false);
+    assert.equal(second, false);
+    assert.deepEqual(ids(view), ["r-1", "r-2", "r-3"]);
+    assert.deepEqual(
+      server.calls.filter((c) => c.method === "PATCH").map((c) => c.body),
+      [{ rows: [{ rowId: "r-1", version: 1, after: "r-2" }] }],
+    );
+    assert.equal(
+      view.toasts.filter(
+        (t) => t.message === labels.rowConflictMessage(1, null),
+      ).length,
+      1,
+    );
+    await act(async () => view.api().undo());
+    await settle();
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.nothingToUndo),
+    );
+    assert.equal(server.calls.filter((c) => c.method === "PATCH").length, 1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Revert note: drop the put-back in `sendMove`'s catch (table-grid.tsx) and the order assertions
+// fail (the row stays where it was dropped though nothing was saved).
+test("a refused move puts the row back where it was and says why; it is not an undo step", async () => {
+  const server = fakeServer();
+  const view = await mountEditing(THREE(), server);
+  server.state.answer = (method) =>
+    method === "PATCH"
+      ? reply(403, { code: "forbidden", error: "Not yours." })
+      : null;
+  try {
+    let landed;
+    await act(async () => {
+      landed = await view.api().moveRow("r-3", null);
+    });
+    await settle();
+    assert.equal(landed, false);
+    assert.deepEqual(ids(view), ["r-1", "r-2", "r-3"]);
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.ROW_MOVE_LABELS.forbidden),
+    );
+
+    // Someone changed the row since: put back, and named as a change made since.
+    server.state.answer = (method) =>
+      method === "PATCH"
+        ? changedSince([
+            {
+              id: "r-2",
+              found: true,
+              version: 5,
+              cells: { no: "B2", days: 2 },
+              updatedBy: null,
+            },
+          ])
+        : null;
+    await act(async () => {
+      landed = await view.api().moveRow("r-2", null);
+    });
+    await settle();
+    assert.equal(landed, false);
+    assert.deepEqual(ids(view), ["r-1", "r-2", "r-3"]);
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.rowConflictMessage(1, null)),
+    );
+
+    await act(async () => view.api().undo());
+    await settle();
+    assert.ok(
+      view.toasts.some((t) => t.message === labels.TABLE_LABELS.nothingToUndo),
+    );
+    assert.equal(server.calls.length, 2, "nothing more was sent");
+  } finally {
+    await view.unmount();
+  }
+});
+
+// Revert note: sort the anchor by `columnList` again instead of `drawnKeys` (table-grid.tsx,
+// `useTableEditing`, onCellSelectionChange) and the new row reads { no: "5" }: the paste starts
+// at Order, the authored first column, not at Days, the drawn first one.
+test("a paste past the last row and its anchor follow the person's own column order", async () => {
+  const server = fakeServer();
+  // The person moved Days before Order: the grid draws Days first.
+  const view = await mountEditing([THREE()[0]], server, {
+    order: ["days", "no"],
+  });
+  try {
+    // The range runs from Order to Days; its left edge as drawn is Days.
+    await act(async () =>
+      view.api().onCellSelectionChange([
+        {
+          anchorRowId: "r-1",
+          anchorColumnId: "no",
+          focusRowId: "r-1",
+          focusColumnId: "days",
+        },
+      ]),
+    );
+    view.api().gesture.current = "paste";
+    // The grid hands over its drawn columns (`shownInOrder`): Days, then Order.
+    view.api().notePaste("4\tX\n5\tb", [COLUMNS[1], COLUMNS[0]]);
+    await act(async () =>
+      view.api().onCellEdit([
+        { rowId: "r-1", columnId: "days", value: 4 },
+        { rowId: "r-1", columnId: "no", value: "X" },
+      ]),
+    );
+    await settle();
+    const post = server.calls.find((c) => c.method === "POST");
+    assert.ok(post, "the line past the last row makes a row");
+    assert.deepEqual(post.body.rows, [{ cells: { days: 5, no: "b" } }]);
   } finally {
     await view.unmount();
   }

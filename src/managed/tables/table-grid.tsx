@@ -8,7 +8,9 @@
  * selected range, Delete, Ctrl+D, and the sum of a selected range in its status bar. Everything
  * it changes arrives here as one batch (`onCellEdit`), which this module writes through the rows
  * API under each row's version. Left out because 6.0.0 lacks it (the library adds it later): a
- * draggable fill handle and a row grip under virtualization.
+ * draggable fill handle. The row grip (6.1.0, `enableRowReorder`) cannot run under the library's
+ * virtualization, so a list whose rows can be moved (at most 80, `table-row-move.ts`) is drawn in
+ * full and every other list stays virtualized.
  *
  * A choice or person cell opens the grid's own picker (`table-cell-picker.tsx`): typing a
  * character, Enter, F2 and a double-click on such a cell are caught here in the capture phase,
@@ -27,7 +29,12 @@ import {
   type DataTableCellChange,
   type RowSelectionState,
 } from "@elabs-ai/components-data";
-import { Button, toast } from "@elabs-ai/components-ui";
+import {
+  Button,
+  LocaleProvider,
+  toast,
+  useLocale,
+} from "@elabs-ai/components-ui";
 import {
   useCallback,
   useEffect,
@@ -49,6 +56,7 @@ import {
   noGroupLabel,
   ownChangeMessage,
   rowConflictMessage,
+  ROW_MOVE_LABELS,
   rowsAddedBeforeRefusal,
   rowsDuplicated,
   showOnlyFull as showOnlyFullWords,
@@ -63,7 +71,7 @@ import {
   type PersonName,
 } from "./table-cell-editors";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
-import { withOpenButton } from "./table-row-panel";
+import { rowTitle, withOpenButton } from "./table-row-panel";
 import type { ColumnMenuItem } from "./table-column-card";
 import { internalMenuItem, withInternalMark } from "./table-column-internal";
 import {
@@ -131,6 +139,16 @@ import {
   type WriteOutcome,
 } from "./table-writes";
 import {
+  aboveOf,
+  moveKeyStep,
+  moveOf,
+  moveRefusalMessage,
+  placeAfter,
+  rowMoveWords,
+  stepOf,
+} from "./table-row-move";
+import {
+  arrangedKeys,
   arrangeProps,
   columnSizeFor,
   NO_ORDER,
@@ -155,6 +173,11 @@ export interface TableEditingOptions {
   /** The signed-in person's subject id: their own change made elsewhere is said as theirs. */
   readonly me?: string | null;
   readonly notify?: (message: string, undo?: () => void) => void;
+  /**
+   * The person's own column order (`table-grid-arrange.ts`): a paste's rows past the last one and
+   * the paste's anchor follow the columns as the grid draws them, not as they were authored.
+   */
+  readonly order?: readonly string[];
 }
 
 /** Where a row made below another goes: its position, and the loaded row it is shown after. */
@@ -180,6 +203,30 @@ const defaultNotify = (message: string, undo?: () => void) =>
     message,
     undo ? { action: { label: TABLE_LABELS.undo, onClick: undo } } : undefined,
   );
+
+/** Runs `fn` once the next frame is drawn (soon after, where there are no frames). */
+const afterPaint = (fn: () => void) => {
+  if (typeof requestAnimationFrame === "function")
+    requestAnimationFrame(() => fn());
+  else setTimeout(fn, 0);
+};
+
+/** Puts the focus on the grid's cell of this row and column, when it is drawn. */
+function focusCell(
+  root: HTMLElement | null,
+  rowId: string,
+  columnId: string,
+): void {
+  const cell = [
+    ...(root?.querySelectorAll<HTMLElement>("[data-grid-row][data-grid-col]") ??
+      []),
+  ].find(
+    (el) =>
+      el.getAttribute("data-grid-row") === rowId &&
+      el.getAttribute("data-grid-col") === columnId,
+  );
+  if (cell && document.activeElement !== cell) cell.focus();
+}
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -275,9 +322,24 @@ export function useTableEditing(options: TableEditingOptions) {
   const anchor = useRef<{ rowId: string; columnId: string } | null>(null);
   const pasteExtra = useRef<PasteOverflow | null>(null);
   const queue = useRef(createWriteQueue(options.onSaving));
+  /** DG-585 (row move): per row with a move on its way, the place the server last agreed to. */
+  const moving = useRef(
+    new Map<
+      string,
+      { settled: string | null; inFlight: number; refused: boolean }
+    >(),
+  );
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  // `columnList` is for finding a column by key; `drawnKeys` is the column keys in the order the
+  // grid draws them (the person's own order), which a paste's anchor follows. The paste itself
+  // runs over the grid's `shownList` (`shownInOrder`), handed to `notePaste`.
   const columnList = columns;
+  const columnOrder = options.order ?? NO_ORDER;
+  const drawnKeys = useMemo(
+    () => arrangedKeys(columns, columnOrder),
+    [columns, columnOrder],
+  );
 
   const update = useCallback((next: readonly TableRow[]) => {
     rowsRef.current = next;
@@ -399,6 +461,95 @@ export function useTableEditing(options: TableEditingOptions) {
     }
   };
 
+  /**
+   * DG-585 (row move): puts `rowId` right after the row `after` (null: first) in the table's own
+   * order at once, and writes it as one change (`after`, under the row's version; `undoing` uses
+   * the version this page last wrote, as an undo of cells does). Refused, the row goes back right
+   * after the row it followed and the refusal is said. Resolves to whether the move landed.
+   *
+   * Review F1: the version is read, and the answer settled, inside the queued job, as `writeEdits`'
+   * `rowOf` does: a move or a cell edit of the same row queued before this one has written its
+   * version by then, so two quick moves both land; every queued move is sent (`after` names a
+   * place, not a step). Round 2: each row with a move on its way keeps the place the server last
+   * agreed to (`settled`: where the row stood before its first move in flight, then each landed
+   * move's `after`). A refusal puts the row back there, and the row's moves still queued behind it
+   * go unsent (they were made under the version that was refused) and leave it there.
+   */
+  async function sendMove(
+    rowId: string,
+    after: string | null,
+    undoing: boolean,
+  ): Promise<boolean> {
+    if (!rowsRef.current.some((r) => r.id === rowId)) {
+      notify(TABLE_LABELS.rowGone);
+      return false;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      notify(ROW_MOVE_LABELS.offline);
+      return false;
+    }
+    let track = moving.current.get(rowId);
+    if (!track) {
+      track = {
+        settled: aboveOf(rowsRef.current, rowId) ?? null,
+        inFlight: 0,
+        refused: false,
+      };
+      moving.current.set(rowId, track);
+    }
+    const mine = track;
+    mine.inFlight += 1;
+    update(placeAfter(rowsRef.current, rowId, after));
+    const putBack = () => {
+      if (rowsRef.current.some((r) => r.id === rowId))
+        update(placeAfter(rowsRef.current, rowId, mine.settled));
+    };
+    // The job answers `error` when the move did not land, so the footer is left idle, not Saved.
+    const result = await queue.current
+      .run(async () => {
+        if (mine.refused) {
+          putBack();
+          return { landed: false, error: "refused-before" };
+        }
+        const row = rowsRef.current.find((r) => r.id === rowId);
+        const version =
+          (undoing ? written.current.get(rowId) : undefined) ?? row?.version;
+        if (version === undefined) {
+          notify(TABLE_LABELS.rowGone);
+          return { landed: false, error: "gone" };
+        }
+        try {
+          const versions = await patchRows(
+            tableId,
+            [{ rowId, version, after }],
+            transport,
+          );
+          mine.settled = after;
+          const next = versions.get(rowId);
+          if (next !== undefined) {
+            written.current.set(rowId, next);
+            update(
+              rowsRef.current.map((r) =>
+                r.id === rowId ? { ...r, version: next } : r,
+              ),
+            );
+          }
+          return { landed: true, error: null };
+        } catch (error) {
+          mine.refused = true;
+          putBack();
+          notify(moveRefusalMessage(error, nameOf, me));
+          return { landed: false, error };
+        }
+      })
+      .finally(() => {
+        mine.inFlight -= 1;
+        if (mine.inFlight === 0 && moving.current.get(rowId) === mine)
+          moving.current.delete(rowId);
+      });
+    return result.landed;
+  }
+
   const reverseRef = useRef(reverse);
   reverseRef.current = reverse;
   const undo = useCallback(async () => {
@@ -431,6 +582,17 @@ export function useTableEditing(options: TableEditingOptions) {
     said: string[];
     failed?: boolean;
   }> {
+    if (entry.kind === "move") {
+      // Undo puts the row back after the row it followed; redo after the row it was moved after.
+      const landed = await sendMove(
+        entry.rowId,
+        direction === "undo" ? entry.from : entry.to,
+        true,
+      );
+      return landed
+        ? { kept: entry, held: false, said: [] }
+        : { kept: null, held: true, said: [], failed: true };
+    }
     if (entry.kind === "rows") {
       if (direction === "undo") {
         // Each row goes under the version this page last wrote: a row someone changed since
@@ -715,13 +877,13 @@ export function useTableEditing(options: TableEditingOptions) {
       const [first] = [last.anchorRowId, last.focusRowId].sort(
         (a, b) => order.indexOf(a) - order.indexOf(b),
       );
-      const keys = columnList.map((c) => c.key);
+      const keys = drawnKeys;
       const [left] = [last.anchorColumnId, last.focusColumnId].sort(
         (a, b) => keys.indexOf(a) - keys.indexOf(b),
       );
       anchor.current = first && left ? { rowId: first, columnId: left } : null;
     },
-    [columnList],
+    [drawnKeys],
   );
 
   // Back online: what was typed offline is sent.
@@ -956,6 +1118,19 @@ export function useTableEditing(options: TableEditingOptions) {
     },
     clearTicks: () => setRowSelection({}),
     /**
+     * DG-585 (row move): moves a row right after the row `after` (null: first), as one write and
+     * one step of the person's history. Resolves to whether it landed.
+     */
+    moveRow: async (rowId: string, after: string | null): Promise<boolean> => {
+      if (!canEdit) return false;
+      const from = aboveOf(rowsRef.current, rowId);
+      if (from === undefined || from === after || after === rowId) return false;
+      const landed = await sendMove(rowId, after, false);
+      if (landed)
+        stack.current.record({ kind: "move", rowId, from, to: after });
+      return landed;
+    },
+    /**
      * A value taken in a cell's picker: the same batch a typed value makes (one write, one entry
      * in the person's own history, spread to the ticked rows). Null clears.
      */
@@ -1054,6 +1229,13 @@ export interface TableGridProps {
   readonly onShowOnly?: (filter: ViewFilter) => void;
   /** The person holds the most conditions (10): Show only is offered off, with the reason. */
   readonly showOnlyFull?: boolean;
+  /**
+   * DG-585 (row move): the rows can be moved in the table's own order (`rowMoveAllowed`: an
+   * editor, wider than a phone, no sort or group, every row loaded and at most 80). The grid then
+   * draws the library's row grip (drag, or Space and the arrows on it) and Alt+Shift+Up/Down on a
+   * cell moves its row one place; the rows are drawn in full, not virtualized.
+   */
+  readonly rowMove?: boolean;
 }
 
 /**
@@ -1285,8 +1467,20 @@ export function TableGrid({
   onWidths,
   onShowOnly,
   showOnlyFull = false,
+  rowMove = false,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
+  // DG-585 (row move): never for a reader, nor while the rows are sorted or grouped.
+  const movable = rowMove && canEdit && group === null && sort === null;
+  // What a move by the keys said (the library says its own grip's moves in its own live region).
+  const [moveSaid, setMoveSaid] = useState("");
+  const locale = useLocale();
+  // The library's words for its grip are Atlas's (`rowMoveWords`); every other key stays its own.
+  const translate = useCallback(
+    (key: string, vars?: Record<string, string | number>) =>
+      rowMoveWords(key, vars) ?? locale.t(key, vars),
+    [locale],
+  );
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
   // stored value, and the group of rows with no value is one group.
   const headings = useMemo(
@@ -1536,6 +1730,29 @@ export function TableGrid({
       setClosed({ group, values: collapsedFrom(group, headings, next) });
   };
 
+  // DG-585 (row move): one place up or down in the shown list. The move is said at once in the
+  // live region; the focus goes back to the same cell once the row is drawn in its new place.
+  const moveByKey = (rowId: string, step: -1 | 1, columnId: string | null) => {
+    const move = stepOf(rows, rowId, step);
+    if (!move) return;
+    const row = rows.find((r) => r.id === rowId) ?? null;
+    setMoveSaid(
+      ROW_MOVE_LABELS.moved(
+        rowTitle(row, columns, personName),
+        move.place,
+        move.total,
+      ),
+    );
+    void editing.moveRow(move.rowId, move.after);
+    if (columnId !== null)
+      afterPaint(() => focusCell(wrapper.current, rowId, columnId));
+  };
+  // The library's grip dropped a row: `from` and `to` are places in the rows it was given.
+  const onRowReorder = (from: number, to: number) => {
+    const move = moveOf(rows, from, to);
+    if (move) void editing.moveRow(move.rowId, move.after);
+  };
+
   // Ctrl+Z and Ctrl+Y are the person's own history; the grid's own is never reached.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     if (isTyping(event.target)) return;
@@ -1562,6 +1779,22 @@ export function TableGrid({
           if (cell) activateCell(cell, true);
         }, 0);
       });
+      return;
+    }
+    // DG-585 (row move): Alt+Shift+Up/Down on a cell moves its row one place; the cell stays
+    // selected and focused. Nothing in the grid or the page uses these keys.
+    const step = movable ? moveKeyStep(event) : null;
+    if (step !== null) {
+      const cell =
+        event.target instanceof Element
+          ? event.target.closest("[data-grid-row][data-grid-col]")
+          : null;
+      const rowId = cell?.getAttribute("data-grid-row") ?? null;
+      if (rowId !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        moveByKey(rowId, step, cell?.getAttribute("data-grid-col") ?? null);
+      }
       return;
     }
     // Typing, Enter or F2 on a choice or person cell opens its picker, not the text editor.
@@ -1616,64 +1849,94 @@ export function TableGrid({
       {canEdit && editing.ticked.size > 0 ? (
         <TickedBar editing={editing} columns={columns} />
       ) : null}
-      <DataGrid<TableRow, unknown>
-        columns={defs}
-        data={rows as TableRow[]}
-        getRowId={(row) => row.id}
-        loading={loading}
-        hasMore={hasMore}
-        loadingMore={loadingMore}
-        onLoadMore={onLoadMore}
-        enableRowVirtualization
-        {...rowHeightProps(rowHeight)}
-        {...(group !== null
-          ? { grouping: [group], expanded, onExpandedChange }
-          : {})}
-        maxBodyHeight="calc(100dvh - 14rem)"
-        // The grid takes the room left above the new-row line and the footer, and its body
-        // scrolls within it: a body as tall as the cap would push the new-row line over the
-        // footer on a short window.
-        className="flex min-h-0 flex-1 flex-col"
-        enablePagination={false}
-        enableFilterUI={false}
-        showFilterChips={false}
-        {...sortProps}
-        enableColumnMenu={columnMenuItems !== undefined}
-        {...(columnMenuItems ? { columnMenuItems } : {})}
-        {...arrangeProps(columns, order, widths, canEdit, onOrder, onWidths)}
-        // A cell's context menu: "Show only" its value, readers too; off, with the reason, while
-        // the person holds the most conditions. The library adds its own Copy and Export entries;
-        // it has no option to leave them out (asked of the library; see the item's log).
-        enableContextMenu={onShowOnly !== undefined}
-        {...(onShowOnly
-          ? {
-              contextMenuItems: ({ row, column }) => {
-                if (row.getIsGrouped()) return [];
-                const col = columns.find((c) => c.key === column.id);
-                const filter = col
-                  ? filterToValue(col, row.original.cells[col.key])
-                  : null;
-                return filter
-                  ? [showOnlyItem(filter, showOnlyFull, onShowOnly)]
-                  : [];
-              },
-            }
-          : {})}
-        enableFind={false}
-        // Selecting cells and reading their sum is not editing: a reader gets it too.
-        showStatusBar
-        showTotals={showTotals}
-        onCellSelectionChange={editing.onCellSelectionChange}
-        emptyMessage={TABLE_LABELS.empty}
-        {...(canEdit
-          ? {
-              onCellEdit: editing.onCellEdit,
-              enableRowSelection: true,
-              rowSelection: editing.rowSelection,
-              onRowSelectionChange: editing.setRowSelection,
-            }
-          : {})}
-      />
+      {/* The library's words, through a locale of their own; no box drawn. */}
+      <div className="contents [&>div]:contents">
+        <LocaleProvider
+          locale={locale.locale}
+          dir={locale.dir}
+          translate={translate}
+        >
+          <DataGrid<TableRow, unknown>
+            columns={defs}
+            data={rows as TableRow[]}
+            getRowId={(row) => row.id}
+            loading={loading}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            onLoadMore={onLoadMore}
+            // A movable list (at most 80 rows) is drawn in full: the library's row grip cannot run
+            // while the rows are virtualized.
+            {...(movable
+              ? {
+                  enableRowReorder: true,
+                  onRowReorder,
+                  rowActionLabel: (row: { original: TableRow }) =>
+                    rowTitle(row.original, columns, personName),
+                }
+              : { enableRowVirtualization: true })}
+            {...rowHeightProps(rowHeight)}
+            {...(group !== null
+              ? { grouping: [group], expanded, onExpandedChange }
+              : {})}
+            maxBodyHeight="calc(100dvh - 14rem)"
+            // The grid takes the room left above the new-row line and the footer, and its body
+            // scrolls within it: a body as tall as the cap would push the new-row line over the
+            // footer on a short window.
+            className="flex min-h-0 flex-1 flex-col"
+            enablePagination={false}
+            enableFilterUI={false}
+            showFilterChips={false}
+            {...sortProps}
+            enableColumnMenu={columnMenuItems !== undefined}
+            {...(columnMenuItems ? { columnMenuItems } : {})}
+            {...arrangeProps(
+              columns,
+              order,
+              widths,
+              canEdit,
+              onOrder,
+              onWidths,
+            )}
+            // A cell's context menu: "Show only" its value, readers too; off, with the reason, while
+            // the person holds the most conditions. The library adds its own Copy and Export entries;
+            // it has no option to leave them out (asked of the library; see the item's log).
+            enableContextMenu={onShowOnly !== undefined}
+            {...(onShowOnly
+              ? {
+                  contextMenuItems: ({ row, column }) => {
+                    if (row.getIsGrouped()) return [];
+                    const col = columns.find((c) => c.key === column.id);
+                    const filter = col
+                      ? filterToValue(col, row.original.cells[col.key])
+                      : null;
+                    return filter
+                      ? [showOnlyItem(filter, showOnlyFull, onShowOnly)]
+                      : [];
+                  },
+                }
+              : {})}
+            enableFind={false}
+            // Selecting cells and reading their sum is not editing: a reader gets it too.
+            showStatusBar
+            showTotals={showTotals}
+            onCellSelectionChange={editing.onCellSelectionChange}
+            emptyMessage={TABLE_LABELS.empty}
+            {...(canEdit
+              ? {
+                  onCellEdit: editing.onCellEdit,
+                  enableRowSelection: true,
+                  rowSelection: editing.rowSelection,
+                  onRowSelectionChange: editing.setRowSelection,
+                }
+              : {})}
+          />
+        </LocaleProvider>
+      </div>
+      {movable ? (
+        <p data-slot="table-row-moved" role="status" className="sr-only">
+          {moveSaid}
+        </p>
+      ) : null}
       {canEdit ? <NewRowLine editing={editing} /> : null}
       {canEdit && picker && !pickerGone ? (
         <PickerFor

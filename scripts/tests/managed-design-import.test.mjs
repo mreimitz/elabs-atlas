@@ -209,7 +209,7 @@ test("an import file: the right field for its format, canonical base64, 413 past
     (e) =>
       e.code === "invalid-upload" &&
       e.upload.status === 413 &&
-      e.upload.code === "payload-too-large",
+      e.upload.code === "request-too-large",
   );
 });
 

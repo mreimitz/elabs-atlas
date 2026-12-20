@@ -360,7 +360,12 @@ export function createContentServices(config) {
         : async () => {},
     // DG-609: the import format table (design-import.mjs `IMPORT_EXTRACTORS`); the composition
     // may hand its own (deliverable D2's PowerPoint and PDF extractors), tests a stub.
-    importExtractors = config.importExtractors ?? IMPORT_EXTRACTORS;
+    importExtractors = config.importExtractors ?? IMPORT_EXTRACTORS,
+    // DG-609: the picture store for an import's pictures (D2's seam; a test passes a spy).
+    storeImportedPictures =
+      typeof config.storeImportedPictures === "function"
+        ? config.storeImportedPictures
+        : storeNoPictures;
   // DG-258: whether the release draws icon `name` (a catalog entry without
   // a file key); without the engine (unit wiring) only the files count.
   let icons;
@@ -3068,9 +3073,10 @@ export function createContentServices(config) {
    * pictures, answered as `[{ slug, label, image, format, kind? }]` with each stored picture's
    * `sha256:` key, so `importedPackageTexts` places them as artwork and logos. Until D2 it
    * stores nothing and answers none, and every logo and artwork slug the file names is reported
-   * as not imported. DESIGN.md names pictures by slug only and brings none.
+   * as not imported. DESIGN.md names pictures by slug only and brings none. A test (and D2)
+   * passes its own as `config.storeImportedPictures`.
    */
-  async function storeImportedPictures() {
+  async function storeNoPictures() {
     return [];
   }
   /**

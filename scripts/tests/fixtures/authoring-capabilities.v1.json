@@ -3,1034 +3,1738 @@
     {
       "category": "kind",
       "id": "architecture",
-      "versions": ["1", "2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "1",
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "kind",
       "id": "catalog-entry",
-      "versions": ["1"],
-      "operations": ["catalog_update"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "catalog_update"
+      ]
     },
     {
       "category": "kind",
       "id": "component",
-      "versions": ["1"],
-      "operations": ["component_create"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "component_create"
+      ]
     },
     {
       "category": "kind",
       "id": "doc",
-      "versions": ["1"],
-      "operations": ["document_create", "document_validate", "document_write"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "document_create",
+        "document_validate",
+        "document_write"
+      ]
     },
     {
       "category": "kind",
       "id": "erd",
-      "versions": ["2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "kind",
       "id": "illustration",
-      "versions": ["2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "kind",
       "id": "marketecture",
-      "versions": ["2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "kind",
       "id": "process",
-      "versions": ["2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "kind",
       "id": "product",
-      "versions": ["1"],
-      "operations": ["product_create"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "product_create"
+      ]
     },
     {
       "category": "kind",
       "id": "project",
-      "versions": ["1"],
-      "operations": ["project_create", "project_set"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "project_create",
+        "project_set"
+      ]
     },
     {
       "category": "kind",
       "id": "sequence",
-      "versions": ["2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "kind",
       "id": "tree",
-      "versions": ["2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "schema",
       "id": "catalog-entry",
-      "versions": ["1"],
-      "operations": ["catalog_update"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "catalog_update"
+      ]
     },
     {
       "category": "schema",
       "id": "component",
-      "versions": ["1"],
-      "operations": ["component_create"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "component_create"
+      ]
     },
     {
       "category": "schema",
       "id": "diagram",
-      "versions": ["1", "2"],
-      "operations": ["spec_schema", "spec_validate"]
+      "versions": [
+        "1",
+        "2"
+      ],
+      "operations": [
+        "spec_schema",
+        "spec_validate"
+      ]
     },
     {
       "category": "schema",
       "id": "doc",
-      "versions": ["1"],
-      "operations": ["document_create", "document_validate", "document_write"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "document_create",
+        "document_validate",
+        "document_write"
+      ]
     },
     {
       "category": "schema",
       "id": "product",
-      "versions": ["1"],
-      "operations": ["product_create"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "product_create"
+      ]
     },
     {
       "category": "schema",
       "id": "project",
-      "versions": ["1"],
-      "operations": ["project_create", "project_set"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "project_create",
+        "project_set"
+      ]
     },
     {
       "category": "schema",
       "id": "story-template",
-      "versions": ["1"],
-      "operations": ["story_template_schema"]
+      "versions": [
+        "1"
+      ],
+      "operations": [
+        "story_template_schema"
+      ]
     },
     {
       "category": "tool",
       "id": "access",
-      "versions": ["5.999.0"],
-      "operations": ["access"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "access"
+      ]
     },
     {
       "category": "tool",
       "id": "activity",
-      "versions": ["5.999.0"],
-      "operations": ["activity"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "activity"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_audit_list",
-      "versions": ["5.999.0"],
-      "operations": ["admin_audit_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_audit_list"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_orphaned_folders",
-      "versions": ["5.999.0"],
-      "operations": ["admin_orphaned_folders"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_orphaned_folders"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_recover_owner",
-      "versions": ["5.999.0"],
-      "operations": ["admin_recover_owner"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_recover_owner"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_set_administrator",
-      "versions": ["5.999.0"],
-      "operations": ["admin_set_administrator"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_set_administrator"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_user_get",
-      "versions": ["5.999.0"],
-      "operations": ["admin_user_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_user_get"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_user_sign_out",
-      "versions": ["5.999.0"],
-      "operations": ["admin_user_sign_out"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_user_sign_out"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_user_suspend",
-      "versions": ["5.999.0"],
-      "operations": ["admin_user_suspend"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_user_suspend"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_user_unsuspend",
-      "versions": ["5.999.0"],
-      "operations": ["admin_user_unsuspend"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_user_unsuspend"
+      ]
     },
     {
       "category": "tool",
       "id": "admin_users_list",
-      "versions": ["5.999.0"],
-      "operations": ["admin_users_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "admin_users_list"
+      ]
     },
     {
       "category": "tool",
       "id": "asset_access_get",
-      "versions": ["5.999.0"],
-      "operations": ["asset_access_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "asset_access_get"
+      ]
     },
     {
       "category": "tool",
       "id": "asset_access_set",
-      "versions": ["5.999.0"],
-      "operations": ["asset_access_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "asset_access_set"
+      ]
     },
     {
       "category": "tool",
       "id": "asset_parts_unreadable",
-      "versions": ["5.999.0"],
-      "operations": ["asset_parts_unreadable"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "asset_parts_unreadable"
+      ]
     },
     {
       "category": "tool",
       "id": "asset_stats",
-      "versions": ["5.999.0"],
-      "operations": ["asset_stats"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "asset_stats"
+      ]
     },
     {
       "category": "tool",
       "id": "authoring_capabilities",
-      "versions": ["5.999.0"],
-      "operations": ["authoring_capabilities"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "authoring_capabilities"
+      ]
     },
     {
       "category": "tool",
       "id": "catalog_get",
-      "versions": ["5.999.0"],
-      "operations": ["catalog_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "catalog_get"
+      ]
     },
     {
       "category": "tool",
       "id": "catalog_missing",
-      "versions": ["5.999.0"],
-      "operations": ["catalog_missing"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "catalog_missing"
+      ]
     },
     {
       "category": "tool",
       "id": "catalog_read",
-      "versions": ["5.999.0"],
-      "operations": ["catalog_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "catalog_read"
+      ]
     },
     {
       "category": "tool",
       "id": "catalog_update",
-      "versions": ["5.999.0"],
-      "operations": ["catalog_update"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "catalog_update"
+      ]
     },
     {
       "category": "tool",
       "id": "chart",
-      "versions": ["5.999.0"],
-      "operations": ["chart"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "chart"
+      ]
     },
     {
       "category": "tool",
       "id": "comment",
-      "versions": ["5.999.0"],
-      "operations": ["comment"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment"
+      ]
     },
     {
       "category": "tool",
       "id": "comment_create",
-      "versions": ["5.999.0"],
-      "operations": ["comment_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment_create"
+      ]
     },
     {
       "category": "tool",
       "id": "comment_list",
-      "versions": ["5.999.0"],
-      "operations": ["comment_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment_list"
+      ]
     },
     {
       "category": "tool",
       "id": "comment_read",
-      "versions": ["5.999.0"],
-      "operations": ["comment_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment_read"
+      ]
     },
     {
       "category": "tool",
       "id": "comment_reattach",
-      "versions": ["5.999.0"],
-      "operations": ["comment_reattach"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment_reattach"
+      ]
     },
     {
       "category": "tool",
       "id": "comment_reopen",
-      "versions": ["5.999.0"],
-      "operations": ["comment_reopen"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment_reopen"
+      ]
     },
     {
       "category": "tool",
       "id": "comment_reply",
-      "versions": ["5.999.0"],
-      "operations": ["comment_reply"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment_reply"
+      ]
     },
     {
       "category": "tool",
       "id": "comment_resolve",
-      "versions": ["5.999.0"],
-      "operations": ["comment_resolve"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "comment_resolve"
+      ]
     },
     {
       "category": "tool",
       "id": "component_create",
-      "versions": ["5.999.0"],
-      "operations": ["component_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_create"
+      ]
     },
     {
       "category": "tool",
       "id": "component_link",
-      "versions": ["5.999.0"],
-      "operations": ["component_link"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_link"
+      ]
     },
     {
       "category": "tool",
       "id": "component_list",
-      "versions": ["5.999.0"],
-      "operations": ["component_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_list"
+      ]
     },
     {
       "category": "tool",
       "id": "component_matches",
-      "versions": ["5.999.0"],
-      "operations": ["component_matches"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_matches"
+      ]
     },
     {
       "category": "tool",
       "id": "component_publish",
-      "versions": ["5.999.0"],
-      "operations": ["component_publish"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_publish"
+      ]
     },
     {
       "category": "tool",
       "id": "component_replace",
-      "versions": ["5.999.0"],
-      "operations": ["component_replace"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_replace"
+      ]
     },
     {
       "category": "tool",
       "id": "component_replacements",
-      "versions": ["5.999.0"],
-      "operations": ["component_replacements"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_replacements"
+      ]
     },
     {
       "category": "tool",
       "id": "component_status",
-      "versions": ["5.999.0"],
-      "operations": ["component_status"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "component_status"
+      ]
     },
     {
       "category": "tool",
       "id": "compose_add_flows",
-      "versions": ["5.999.0"],
-      "operations": ["compose_add_flows"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "compose_add_flows"
+      ]
     },
     {
       "category": "tool",
       "id": "compose_add_nodes",
-      "versions": ["5.999.0"],
-      "operations": ["compose_add_nodes"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "compose_add_nodes"
+      ]
     },
     {
       "category": "tool",
       "id": "compose_set",
-      "versions": ["5.999.0"],
-      "operations": ["compose_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "compose_set"
+      ]
     },
     {
       "category": "tool",
       "id": "deleted_get",
-      "versions": ["5.999.0"],
-      "operations": ["deleted_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "deleted_get"
+      ]
     },
     {
       "category": "tool",
       "id": "deleted_list",
-      "versions": ["5.999.0"],
-      "operations": ["deleted_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "deleted_list"
+      ]
     },
     {
       "category": "tool",
       "id": "deleted_restore",
-      "versions": ["5.999.0"],
-      "operations": ["deleted_restore"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "deleted_restore"
+      ]
     },
     {
       "category": "tool",
       "id": "design",
-      "versions": ["5.999.0"],
-      "operations": ["design"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "design"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_create",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_create"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_kinds",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_kinds"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_kinds"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_move",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_move"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_move"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_read",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_read"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_rename",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_rename"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_rename"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_render",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_render"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_render"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_trash",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_trash"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_trash"
+      ]
     },
     {
       "category": "tool",
       "id": "diagram_write",
-      "versions": ["5.999.0"],
-      "operations": ["diagram_write"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "diagram_write"
+      ]
     },
     {
       "category": "tool",
       "id": "document_block_delete",
-      "versions": ["5.999.0"],
-      "operations": ["document_block_delete"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_block_delete"
+      ]
     },
     {
       "category": "tool",
       "id": "document_block_get",
-      "versions": ["5.999.0"],
-      "operations": ["document_block_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_block_get"
+      ]
     },
     {
       "category": "tool",
       "id": "document_block_list",
-      "versions": ["5.999.0"],
-      "operations": ["document_block_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_block_list"
+      ]
     },
     {
       "category": "tool",
       "id": "document_block_put",
-      "versions": ["5.999.0"],
-      "operations": ["document_block_put"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_block_put"
+      ]
     },
     {
       "category": "tool",
       "id": "document_changed_since_visit",
-      "versions": ["5.999.0"],
-      "operations": ["document_changed_since_visit"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_changed_since_visit"
+      ]
     },
     {
       "category": "tool",
       "id": "document_copy",
-      "versions": ["5.999.0"],
-      "operations": ["document_copy"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_copy"
+      ]
     },
     {
       "category": "tool",
       "id": "document_create",
-      "versions": ["5.999.0"],
-      "operations": ["document_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_create"
+      ]
     },
     {
       "category": "tool",
       "id": "document_list",
-      "versions": ["5.999.0"],
-      "operations": ["document_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_list"
+      ]
     },
     {
       "category": "tool",
       "id": "document_read",
-      "versions": ["5.999.0"],
-      "operations": ["document_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_read"
+      ]
     },
     {
       "category": "tool",
       "id": "document_read_flattened",
-      "versions": ["5.999.0"],
-      "operations": ["document_read_flattened"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_read_flattened"
+      ]
     },
     {
       "category": "tool",
       "id": "document_validate",
-      "versions": ["5.999.0"],
-      "operations": ["document_validate"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_validate"
+      ]
     },
     {
       "category": "tool",
       "id": "document_write",
-      "versions": ["5.999.0"],
-      "operations": ["document_write"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "document_write"
+      ]
     },
     {
       "category": "tool",
       "id": "find",
-      "versions": ["5.999.0"],
-      "operations": ["find"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "find"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_access_get",
-      "versions": ["5.999.0"],
-      "operations": ["folder_access_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_access_get"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_access_set",
-      "versions": ["5.999.0"],
-      "operations": ["folder_access_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_access_set"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_create",
-      "versions": ["5.999.0"],
-      "operations": ["folder_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_create"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_delete",
-      "versions": ["5.999.0"],
-      "operations": ["folder_delete"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_delete"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_get",
-      "versions": ["5.999.0"],
-      "operations": ["folder_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_get"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_list",
-      "versions": ["5.999.0"],
-      "operations": ["folder_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_list"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publication_approve",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publication_approve"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publication_approve"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publication_continue",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publication_continue"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publication_continue"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publication_decide",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publication_decide"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publication_decide"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publication_get",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publication_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publication_get"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publication_item",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publication_item"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publication_item"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publication_list",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publication_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publication_list"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publish",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publish"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publish"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_publish_preview",
-      "versions": ["5.999.0"],
-      "operations": ["folder_publish_preview"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_publish_preview"
+      ]
     },
     {
       "category": "tool",
       "id": "folder_rename",
-      "versions": ["5.999.0"],
-      "operations": ["folder_rename"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "folder_rename"
+      ]
     },
     {
       "category": "tool",
       "id": "guide",
-      "versions": ["5.999.0"],
-      "operations": ["guide"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "guide"
+      ]
     },
     {
       "category": "tool",
       "id": "history",
-      "versions": ["5.999.0"],
-      "operations": ["history"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "history"
+      ]
     },
     {
       "category": "tool",
       "id": "history_compare",
-      "versions": ["5.999.0"],
-      "operations": ["history_compare"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "history_compare"
+      ]
     },
     {
       "category": "tool",
       "id": "history_list",
-      "versions": ["5.999.0"],
-      "operations": ["history_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "history_list"
+      ]
     },
     {
       "category": "tool",
       "id": "history_restore",
-      "versions": ["5.999.0"],
-      "operations": ["history_restore"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "history_restore"
+      ]
     },
     {
       "category": "tool",
       "id": "history_snapshot",
-      "versions": ["5.999.0"],
-      "operations": ["history_snapshot"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "history_snapshot"
+      ]
     },
     {
       "category": "tool",
       "id": "image_create",
-      "versions": ["5.999.0"],
-      "operations": ["image_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "image_create"
+      ]
     },
     {
       "category": "tool",
       "id": "inbox",
-      "versions": ["5.999.0"],
-      "operations": ["inbox"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "inbox"
+      ]
     },
     {
       "category": "tool",
       "id": "layout_report",
-      "versions": ["5.999.0"],
-      "operations": ["layout_report"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "layout_report"
+      ]
     },
     {
       "category": "tool",
       "id": "library_list",
-      "versions": ["5.999.0"],
-      "operations": ["library_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "library_list"
+      ]
     },
     {
       "category": "tool",
       "id": "lock",
-      "versions": ["5.999.0"],
-      "operations": ["lock"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "lock"
+      ]
     },
     {
       "category": "tool",
       "id": "media",
-      "versions": ["5.999.0"],
-      "operations": ["media"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "media"
+      ]
     },
     {
       "category": "tool",
       "id": "people",
-      "versions": ["5.999.0"],
-      "operations": ["people"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "people"
+      ]
     },
     {
       "category": "tool",
       "id": "personal_get",
-      "versions": ["5.999.0"],
-      "operations": ["personal_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "personal_get"
+      ]
     },
     {
       "category": "tool",
       "id": "product",
-      "versions": ["5.999.0"],
-      "operations": ["product"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product"
+      ]
     },
     {
       "category": "tool",
       "id": "product_attributes_set",
-      "versions": ["5.999.0"],
-      "operations": ["product_attributes_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_attributes_set"
+      ]
     },
     {
       "category": "tool",
       "id": "product_catalog_set",
-      "versions": ["5.999.0"],
-      "operations": ["product_catalog_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_catalog_set"
+      ]
     },
     {
       "category": "tool",
       "id": "product_children_set",
-      "versions": ["5.999.0"],
-      "operations": ["product_children_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_children_set"
+      ]
     },
     {
       "category": "tool",
       "id": "product_create",
-      "versions": ["5.999.0"],
-      "operations": ["product_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_create"
+      ]
     },
     {
       "category": "tool",
       "id": "product_gallery_set",
-      "versions": ["5.999.0"],
-      "operations": ["product_gallery_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_gallery_set"
+      ]
     },
     {
       "category": "tool",
       "id": "product_get",
-      "versions": ["5.999.0"],
-      "operations": ["product_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_get"
+      ]
     },
     {
       "category": "tool",
       "id": "product_list",
-      "versions": ["5.999.0"],
-      "operations": ["product_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_list"
+      ]
     },
     {
       "category": "tool",
       "id": "product_people_set",
-      "versions": ["5.999.0"],
-      "operations": ["product_people_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_people_set"
+      ]
     },
     {
       "category": "tool",
       "id": "product_set_default",
-      "versions": ["5.999.0"],
-      "operations": ["product_set_default"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_set_default"
+      ]
     },
     {
       "category": "tool",
       "id": "product_uses",
-      "versions": ["5.999.0"],
-      "operations": ["product_uses"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "product_uses"
+      ]
     },
     {
       "category": "tool",
       "id": "project",
-      "versions": ["5.999.0"],
-      "operations": ["project"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project"
+      ]
     },
     {
       "category": "tool",
       "id": "project_application_decide",
-      "versions": ["5.999.0"],
-      "operations": ["project_application_decide"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_application_decide"
+      ]
     },
     {
       "category": "tool",
       "id": "project_apply",
-      "versions": ["5.999.0"],
-      "operations": ["project_apply"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_apply"
+      ]
     },
     {
       "category": "tool",
       "id": "project_create",
-      "versions": ["5.999.0"],
-      "operations": ["project_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_create"
+      ]
     },
     {
       "category": "tool",
       "id": "project_follow",
-      "versions": ["5.999.0"],
-      "operations": ["project_follow"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_follow"
+      ]
     },
     {
       "category": "tool",
       "id": "project_get",
-      "versions": ["5.999.0"],
-      "operations": ["project_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_get"
+      ]
     },
     {
       "category": "tool",
       "id": "project_list",
-      "versions": ["5.999.0"],
-      "operations": ["project_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_list"
+      ]
     },
     {
       "category": "tool",
       "id": "project_release_add",
-      "versions": ["5.999.0"],
-      "operations": ["project_release_add"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_release_add"
+      ]
     },
     {
       "category": "tool",
       "id": "project_set",
-      "versions": ["5.999.0"],
-      "operations": ["project_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_set"
+      ]
     },
     {
       "category": "tool",
       "id": "project_stage_set",
-      "versions": ["5.999.0"],
-      "operations": ["project_stage_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "project_stage_set"
+      ]
     },
     {
       "category": "tool",
       "id": "proposal",
-      "versions": ["5.999.0"],
-      "operations": ["proposal"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "proposal"
+      ]
     },
     {
       "category": "tool",
       "id": "proposal_approve",
-      "versions": ["5.999.0"],
-      "operations": ["proposal_approve"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "proposal_approve"
+      ]
     },
     {
       "category": "tool",
       "id": "proposal_decide",
-      "versions": ["5.999.0"],
-      "operations": ["proposal_decide"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "proposal_decide"
+      ]
     },
     {
       "category": "tool",
       "id": "proposal_get",
-      "versions": ["5.999.0"],
-      "operations": ["proposal_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "proposal_get"
+      ]
     },
     {
       "category": "tool",
       "id": "proposal_list",
-      "versions": ["5.999.0"],
-      "operations": ["proposal_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "proposal_list"
+      ]
     },
     {
       "category": "tool",
       "id": "proposal_review",
-      "versions": ["5.999.0"],
-      "operations": ["proposal_review"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "proposal_review"
+      ]
     },
     {
       "category": "tool",
       "id": "proposal_submit",
-      "versions": ["5.999.0"],
-      "operations": ["proposal_submit"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "proposal_submit"
+      ]
     },
     {
       "category": "tool",
       "id": "public_get",
-      "versions": ["5.999.0"],
-      "operations": ["public_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "public_get"
+      ]
     },
     {
       "category": "tool",
       "id": "publication_read",
-      "versions": ["5.999.0"],
-      "operations": ["publication_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "publication_read"
+      ]
     },
     {
       "category": "tool",
       "id": "publications_list",
-      "versions": ["5.999.0"],
-      "operations": ["publications_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "publications_list"
+      ]
     },
     {
       "category": "tool",
       "id": "published_read",
-      "versions": ["5.999.0"],
-      "operations": ["published_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "published_read"
+      ]
     },
     {
       "category": "tool",
       "id": "session_get",
-      "versions": ["5.999.0"],
-      "operations": ["session_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "session_get"
+      ]
     },
     {
       "category": "tool",
       "id": "shared_documents",
-      "versions": ["5.999.0"],
-      "operations": ["shared_documents"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "shared_documents"
+      ]
     },
     {
       "category": "tool",
       "id": "shared_folder_create",
-      "versions": ["5.999.0"],
-      "operations": ["shared_folder_create"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "shared_folder_create"
+      ]
     },
     {
       "category": "tool",
       "id": "shared_folder_delete",
-      "versions": ["5.999.0"],
-      "operations": ["shared_folder_delete"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "shared_folder_delete"
+      ]
     },
     {
       "category": "tool",
       "id": "shared_folder_update",
-      "versions": ["5.999.0"],
-      "operations": ["shared_folder_update"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "shared_folder_update"
+      ]
     },
     {
       "category": "tool",
       "id": "shared_folders",
-      "versions": ["5.999.0"],
-      "operations": ["shared_folders"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "shared_folders"
+      ]
     },
     {
       "category": "tool",
       "id": "shared_item_move",
-      "versions": ["5.999.0"],
-      "operations": ["shared_item_move"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "shared_item_move"
+      ]
     },
     {
       "category": "tool",
       "id": "shared_list",
-      "versions": ["5.999.0"],
-      "operations": ["shared_list"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "shared_list"
+      ]
     },
     {
       "category": "tool",
       "id": "spec_compile",
-      "versions": ["5.999.0"],
-      "operations": ["spec_compile"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "spec_compile"
+      ]
     },
     {
       "category": "tool",
       "id": "spec_schema",
-      "versions": ["5.999.0"],
-      "operations": ["spec_schema"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "spec_schema"
+      ]
     },
     {
       "category": "tool",
       "id": "spec_validate",
-      "versions": ["5.999.0"],
-      "operations": ["spec_validate"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "spec_validate"
+      ]
     },
     {
       "category": "tool",
       "id": "story",
-      "versions": ["5.999.0"],
-      "operations": ["story"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "story"
+      ]
     },
     {
       "category": "tool",
       "id": "story_template_read",
-      "versions": ["5.999.0"],
-      "operations": ["story_template_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "story_template_read"
+      ]
     },
     {
       "category": "tool",
       "id": "story_template_schema",
-      "versions": ["5.999.0"],
-      "operations": ["story_template_schema"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "story_template_schema"
+      ]
     },
     {
       "category": "tool",
       "id": "story_template_write",
-      "versions": ["5.999.0"],
-      "operations": ["story_template_write"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "story_template_write"
+      ]
     },
     {
       "category": "tool",
       "id": "table",
-      "versions": ["5.999.0"],
-      "operations": ["table"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "table"
+      ]
     },
     {
       "category": "tool",
       "id": "tags_get",
-      "versions": ["5.999.0"],
-      "operations": ["tags_get"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "tags_get"
+      ]
     },
     {
       "category": "tool",
       "id": "tags_set",
-      "versions": ["5.999.0"],
-      "operations": ["tags_set"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "tags_set"
+      ]
     },
     {
       "category": "tool",
       "id": "tags_suggest",
-      "versions": ["5.999.0"],
-      "operations": ["tags_suggest"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "tags_suggest"
+      ]
     },
     {
       "category": "tool",
       "id": "template_fields",
-      "versions": ["5.999.0"],
-      "operations": ["template_fields"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "template_fields"
+      ]
     },
     {
       "category": "tool",
       "id": "theme_read",
-      "versions": ["5.999.0"],
-      "operations": ["theme_read"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "theme_read"
+      ]
     },
     {
       "category": "tool",
       "id": "theme_write",
-      "versions": ["5.999.0"],
-      "operations": ["theme_write"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "theme_write"
+      ]
     },
     {
       "category": "tool",
       "id": "thread",
-      "versions": ["5.999.0"],
-      "operations": ["thread"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "thread"
+      ]
     },
     {
       "category": "tool",
       "id": "tools_enable",
-      "versions": ["5.999.0"],
-      "operations": ["tools_enable"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "tools_enable"
+      ]
     },
     {
       "category": "tool",
       "id": "trash",
-      "versions": ["5.999.0"],
-      "operations": ["trash"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "trash"
+      ]
     },
     {
       "category": "tool",
       "id": "whiteboard",
-      "versions": ["5.999.0"],
-      "operations": ["whiteboard"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "whiteboard"
+      ]
     },
     {
       "category": "tool",
       "id": "workspace_tree",
-      "versions": ["5.999.0"],
-      "operations": ["workspace_tree"]
+      "versions": [
+        "5.999.0"
+      ],
+      "operations": [
+        "workspace_tree"
+      ]
     }
   ],
   "operations": [
@@ -1384,7 +2088,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 5,
-      "inputSchemaHash": "b94f53dfd081c077a1c660e4a05ad0f0a3a3502afeefcede580fbe612903dd2f"
+      "inputSchemaHash": "174e27cbe8649aefa9755eb6f43e8922d53dbe48c3c5dd82fd156b8ac39cd5bc"
     },
     {
       "name": "diagram_create",

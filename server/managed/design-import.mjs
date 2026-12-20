@@ -509,7 +509,7 @@ function uploadRefusal(status, code, message) {
 const tooLarge = () =>
   uploadRefusal(
     413,
-    "payload-too-large",
+    "request-too-large",
     `The file is larger than ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)} MiB. Make it smaller (fewer or smaller pictures) and import it again.`,
   );
 

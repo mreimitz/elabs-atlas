@@ -120,7 +120,7 @@ export function copyError(error) {
 }
 
 /**
- * DG-609: an import's file refusal (design-import.mjs: past its bound 413 payload-too-large, a
+ * DG-609: an import's file refusal (design-import.mjs: past its bound 413 request-too-large, a
  * file its reader cannot read 422 validation-failed) answers with its own status; every other
  * failure maps as `copyError`.
  */

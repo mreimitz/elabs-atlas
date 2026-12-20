@@ -42,7 +42,7 @@ export const RULE_HINTS = Object.freeze({
   "folder-design-system-in-place":
     "Refused by rule folder-design-system-in-place: this design system lives in a folder and has no private draft. Its owner and editors change the package and its designs where they lie (their documentIds) and publish it with design verb publish and the packageId.",
   "import-unconfirmed":
-    "Refused by rule import-unconfirmed: this design system still has imported values marked check this (design read part overview lists them as checks). A person confirms them in Atlas on the design system's page; an assistant cannot. Then propose or publish it.",
+    "Refused by rule import-unconfirmed: this design system still has imported values marked check this (design read without part lists them as checks). A person confirms them in Atlas on the design system's page; an assistant cannot. Then propose or publish it.",
   "import-checks-confirm-only":
     "Refused by rule import-checks-confirm-only: the checks list of a theme package changes only when a person confirms a mark in Atlas. Write the package text with its checks list as it was; every other change is taken.",
   "import-format-unavailable":

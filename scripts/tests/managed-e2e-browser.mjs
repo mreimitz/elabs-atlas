@@ -116119,6 +116119,23 @@ async function designAreaWalk(
         read.colours.base ? 1 : 0,
       );
 
+      // At a 1280-pixel laptop width every column of the colour table shows, its "Used by"
+      // column included: the table never runs past its frame (it did, beside the pairs panel).
+      for (const width of [1280, VIEWPORT.width]) {
+        await admin.setViewportSize({ width, height: VIEWPORT.height });
+        const fits = await colours
+          .locator("[data-colour-table]")
+          .first()
+          .evaluate((table) => ({
+            table: table.scrollWidth,
+            frame: table.parentElement.clientWidth,
+          }));
+        expect(
+          fits.table,
+          `the colour table fits its frame at ${width} px: ${JSON.stringify(fits)}`,
+        ).toBeLessThanOrEqual(fits.frame + 1);
+      }
+
       await admin.goto(`${origin}/#m/design/${id}/type`);
       const type = admin.locator('[data-surface="system-type"]');
       await expect(type).toBeVisible({ timeout: 30000 });
@@ -116128,6 +116145,16 @@ async function designAreaWalk(
           await type.locator("[data-type-scale] [data-type-step]").count(),
           `${surface} type steps`,
         ).toBeGreaterThan(0);
+        // Each step's sample is readable text, not one clipped letter: its column takes the
+        // table's spare width.
+        const narrowest = Math.min(
+          ...(await type
+            .locator("[data-type-scale] [data-type-sample]")
+            .evaluateAll((all) => all.map((sample) => sample.clientWidth))),
+        );
+        expect(narrowest, `${surface} sample width`).toBeGreaterThanOrEqual(
+          200,
+        );
       }
 
       await admin.goto(`${origin}/#m/design/${id}`);

@@ -416,7 +416,7 @@ export function SystemColoursPage({
   const grounds = new Set(colours.pairs.grounds.map((ground) => ground.role));
   return (
     <div
-      className="grid grid-cols-1 gap-4 p-4 md:p-6 xl:grid-cols-[minmax(0,1fr)_20rem]"
+      className="grid grid-cols-1 gap-4 p-4 md:p-6 min-[90rem]:grid-cols-[minmax(0,1fr)_20rem]"
       data-surface="system-colours"
       style={roleVariables(colours)}
     >
@@ -429,7 +429,7 @@ export function SystemColoursPage({
               if (next) setFamilyId(next);
             }}
             aria-label="Colour family"
-            variant="outline"
+            variant="segmented"
             size="sm"
             data-colour-families=""
           >
@@ -451,7 +451,7 @@ export function SystemColoursPage({
                 if (next === "hex" || next === "oklch") setFormat(next);
               }}
               aria-label="Colour format"
-              variant="outline"
+              variant="segmented"
               size="sm"
               data-colour-format={format}
             >

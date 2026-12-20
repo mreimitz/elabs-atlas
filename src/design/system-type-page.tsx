@@ -75,7 +75,7 @@ function Specimen({
       </div>
       <p
         aria-hidden="true"
-        className="text-display leading-none text-foreground"
+        className="text-display-lg leading-none text-foreground"
         style={{ fontFamily: stack, fontWeight: heavy }}
       >
         Aa Gg
@@ -133,7 +133,7 @@ function TypeScale({ type }: { type: TypePart }) {
               setSurface(next as TypeSurface | "all");
           }}
           aria-label="Surface"
-          variant="outline"
+          variant="segmented"
           size="sm"
           data-type-surfaces={surface}
         >
@@ -166,9 +166,10 @@ function TypeScale({ type }: { type: TypePart }) {
                 >
                   {step.label}
                 </th>
-                <td className="max-w-0 py-3 pe-3">
+                <td className="w-full max-w-0 py-3 pe-3">
                   <span
                     className="block truncate text-foreground"
+                    data-type-sample=""
                     style={{
                       fontFamily: familyStack(step.family),
                       fontWeight: step.weight,

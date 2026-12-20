@@ -2,6 +2,7 @@
 // rerun command for the steps a walk's log names as failed.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import test from "node:test";
 import {
   rerunArgs,
@@ -17,6 +18,8 @@ import {
   shardSteps,
   sliceLoad,
   waitForShardRoom,
+  WALK_LOAD_CEILING,
+  walkLoadCeiling,
   walkProofRun,
 } from "./helpers/walk-steps.mjs";
 
@@ -178,6 +181,29 @@ test("DG-597: a parallel walk starts no more slices than fit below the load ceil
   assert.equal(shardsForLoad(3, 9, 12), 1);
   assert.equal(shardsForLoad(8, 20, 12), 1);
   assert.equal(shardsForLoad(1, 0, 12), 1);
+});
+
+test("DG-597: the slice ceiling is the machine's core count, so other sessions' idle load leaves room for 3 slices", () => {
+  // The two nights a fixed ceiling of 12 cut short: 2026-12-18 started 1 of 3 at load 6.7,
+  // 2026-12-20 started 2 of 3 at a load from 3 to 6. With 16 cores both start all 3.
+  const ceiling = walkLoadCeiling({ env: {}, cores: 16 });
+  assert.equal(ceiling, 16);
+  assert.equal(shardsForLoad(3, 6.7, ceiling), 3);
+  assert.equal(shardsForLoad(3, 5.9, ceiling), 3);
+  assert.equal(shardsForLoad(3, 3, ceiling), 3);
+  // The machine still bounds it: a busy machine gets fewer, a small one (a 4-core CI runner) one.
+  assert.equal(shardsForLoad(3, 9, ceiling), 2);
+  assert.equal(shardsForLoad(3, 12, ceiling), 1);
+  const small = walkLoadCeiling({ env: {}, cores: 4 });
+  assert.equal(shardsForLoad(3, 0, small), 1);
+  // The setting still overrides it.
+  assert.equal(
+    walkLoadCeiling({ env: { ATLAS_WALK_LOAD_CEILING: "12" }, cores: 16 }),
+    12,
+  );
+  // The walk's own ceiling is this machine's core count unless the setting names one.
+  if (!Number(process.env.ATLAS_WALK_LOAD_CEILING))
+    assert.equal(WALK_LOAD_CEILING, availableParallelism());
 });
 
 test("the gate reads the last failed-steps line of a walk's log", () => {

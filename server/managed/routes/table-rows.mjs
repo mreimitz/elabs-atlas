@@ -183,7 +183,10 @@ export function tableRowsError(error) {
         });
       case "policy-changed":
       case "transaction-retry-required":
-        return writeError(new StoreError("transaction-retry-required"));
+        // The cause stays, so a statement timeout is told apart from a clash.
+        return writeError(
+          new StoreError("transaction-retry-required", { cause: error }),
+        );
       default:
         return invalid();
     }

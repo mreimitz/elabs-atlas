@@ -28,6 +28,8 @@ import {
   withBudget,
 } from "../../server/managed/store-errors.mjs";
 import { domainError } from "../../server/managed/routes/domain.mjs";
+import { tableRowsError } from "../../server/managed/routes/table-rows.mjs";
+import { runStatement } from "../../server/managed/table-rows.mjs";
 import {
   OUTAGE_MESSAGES,
   outageKind,
@@ -512,6 +514,60 @@ test("owner 2026-10-21: a 503 names the part that failed, never its content", ()
   assert.equal(
     publicError(domainError(new StoreError("capacity-exceeded"))).code,
     "capacity-exceeded",
+  );
+});
+
+test("a statement timeout is told as too slow, never as a clash with another save", async () => {
+  // M3 on main fb501e216: a table-rows-list read ran past its statement
+  // timeout (57014); the store retries it as transaction-retry-required, and
+  // the person was told another change was being saved at the same moment.
+  const timeout = storeError(pgError("57014"), "callback");
+  assert.equal(timeout.code, "transaction-retry-required");
+  // A rows write: runStatement's TableRowsError, then the rows route mapper.
+  let rowsTimeout;
+  try {
+    await runStatement(
+      {
+        query: async () => {
+          throw pgError("57014");
+        },
+      },
+      "SELECT 1",
+      [],
+    );
+  } catch (error) {
+    rowsTimeout = error;
+  }
+  assert.equal(rowsTimeout?.code, "transaction-retry-required");
+  for (const error of [domainError(timeout), tableRowsError(rowsTimeout)]) {
+    assert.equal(outageKind(error), "timeout");
+    const mapped = publicError(error);
+    // The public code and status stay those of a retryable outage.
+    assert.equal(mapped.status, 503);
+    assert.equal(mapped.code, "service-unavailable");
+    assert.equal(
+      mapped.message,
+      "This took too long to answer. Try again, or narrow the request.",
+    );
+    assert.ok(!mapped.message.includes("secret"));
+  }
+  // A lock timeout, a deadlock and a serialization failure stay a clash.
+  for (const sqlstate of ["55P03", "40P01", "40001"])
+    assert.equal(
+      outageKind(domainError(storeError(pgError(sqlstate), "callback"))),
+      "busy",
+      sqlstate,
+    );
+  // The timeout is looked for only within the chain's five links.
+  let deep = pgError("57014");
+  for (let n = 0; n < 4; n++) deep = new Error("wrap", { cause: deep });
+  assert.equal(
+    outageKind(
+      domainError(
+        new StoreError("transaction-retry-required", { cause: deep }),
+      ),
+    ),
+    "busy",
   );
 });
 

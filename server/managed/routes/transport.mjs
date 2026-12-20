@@ -202,6 +202,9 @@ const unavailable = [503, "Managed services are unavailable."];
  */
 export const OUTAGE_MESSAGES = Object.freeze({
   busy: "Another change to the same items was being saved at the same moment. Try again.",
+  // A statement ran past its time limit (PostgreSQL 57014): a long read or a
+  // slow database, not a clash with another save.
+  timeout: "This took too long to answer. Try again, or narrow the request.",
   database: "Atlas could not reach its database. Try again in a moment.",
   directory:
     "Atlas could not reach the Microsoft directory. Try again in a moment.",
@@ -225,7 +228,8 @@ export function outageKind(error) {
       return null;
     }
     if (name === "StoreError" || name === "ManagedReadError") {
-      if (code === "transaction-retry-required") return "busy";
+      if (code === "transaction-retry-required")
+        return timedOut(link.cause, depth + 1) ? "timeout" : "busy";
       if (code === "store-unavailable") return "database";
       if (code === "catalog-icon-missing") return "icon";
     }
@@ -238,6 +242,23 @@ export function outageKind(error) {
     }
   }
   return identity ? "directory" : null;
+}
+
+/**
+ * Whether the rest of the chain, within the same five links, holds a
+ * statement timeout (PostgreSQL 57014). The store maps it to
+ * `transaction-retry-required` so callers retry it; only the sentence differs.
+ */
+function timedOut(link, depth) {
+  for (; depth < 5 && link && typeof link === "object"; depth++) {
+    try {
+      if (link.code === "57014") return true;
+      link = link.cause;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 /** The public sentence of a 503: the known part that failed, else generic. */

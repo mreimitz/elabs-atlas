@@ -709,8 +709,13 @@ test("the import and confirm routes are mounted POST-only with their body limits
   );
   const confirm = managedRoute(confirmPath(randomUUID()), "POST");
   assert.equal(confirm.name, "design-drafts-checks-confirm");
+  // DG-603: a GET of this path is the read of one design system, whose
+  // `{system}` "imports" is neither "base" nor an id (400 invalid-request);
+  // it never reaches the import.
+  assert.equal(managedRoute(IMPORTS, "GET")?.name, "design-system-get");
   for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
-    assert.equal(managedRoute(IMPORTS, method), undefined, method);
+    if (method !== "GET")
+      assert.equal(managedRoute(IMPORTS, method), undefined, method);
     assert.equal(
       managedRoute(confirmPath(randomUUID()), method),
       undefined,

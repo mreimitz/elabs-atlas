@@ -53,6 +53,10 @@
  *  W29 the reader sees the eye icon on Hours and no column menu
  *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
  *      header's mark, rows in descending order); Clear sort takes it off again
+ *  W31 a row deleted by API is listed first under the Restore table window's Deleted rows, with
+ *      who deleted it; light and dark, each with a screenshot
+ *  W32 its Restore lists the row coming back (the server's own dry run) and writes nothing
+ *  W33 Restore brings it back: the server holds it, the grid draws it, the list no longer has it
  *  W40 Filter Status is Open, then Save for everyone: the toast, "Only you see this" gone, the
  *      saved head's view holds the condition; the reader, reloaded, sees the chip and the Open
  *      count; the filter taken off and saved again leaves the view without conditions

@@ -914,4 +914,185 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal(shown.description, words);
     },
   );
+
+  // DG-611-c (f): a design system in a folder needs the folder's create right (document.create),
+  // not folder ownership and not the Design themes right; setting the folder's design system
+  // keeps 611-a's owner-only rule.
+  await t.test(
+    "DG-611-c: a reader of the folder may not start a design system there; nothing is written",
+    async () => {
+      const ruth = await w.employee("Ruth");
+      await w.grant(w.brand, ruth, "reader");
+      const before = await inFolder(w.brand.id);
+      const tried = await w.post(ruth, "/api/v1/design-drafts", {
+        newPackage: { name: "readersys", label: "Reader system" },
+        folderId: w.brand.id,
+      });
+      assert.ok([403, 404].includes(tried.status), tried.body);
+      assert.deepEqual(await inFolder(w.brand.id), before);
+      // The contributor (an editor of Brand, no design owner) is allowed: the earlier
+      // "a contributor starts a design system in a team folder" case. And a non-owner may not
+      // set the folder's design system: "only a current owner sets it".
+      await refused(set(ruth, w.brand.id, { packageId }), "not-found");
+    },
+  );
+
+  // DG-611-c (e): Start from an official design system, and copy one into a folder.
+  const headText = async (documentId) =>
+    d.revisionText((await w.record(documentId)).headRevisionId);
+  const themeIn = async (folderId, name) =>
+    (
+      await w.db.query(
+        "SELECT d.id FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.folder_id=$1 AND d.kind='theme' AND d.deleted_at IS NULL AND convert_from(r.source_bytes,'UTF8') LIKE $2",
+        [folderId, `theme: ${name}\n%`],
+      )
+    ).rows.map((r) => r.id);
+
+  await t.test(
+    "DG-611-c: Start from: a new folder design system's theme extends the official system's theme",
+    async () => {
+      const official = YAML.parse(
+        await d.revisionText(
+          (
+            await w.db.query(
+              "SELECT p.revision_id FROM documents d JOIN publications p ON p.id=d.publication_id WHERE d.id=$1",
+              [packageId],
+            )
+          ).rows[0].revision_id,
+        ),
+      );
+      const draft = await d.draftOf(w.author, {
+        newPackage: { name: "anchor", label: "Anchor" },
+        folderId: w.brand.id,
+        basedOn: packageId,
+      });
+      assert.equal((await w.record(draft.documentId)).folderId, w.brand.id);
+      const [theme] = await themeIn(w.brand.id, "anchor");
+      assert.ok(theme, "the new theme is in the folder");
+      const extended = YAML.parse(await headText(theme)).extends;
+      assert.notEqual(extended, "base");
+      assert.ok(
+        JSON.stringify(official).includes(`"${extended}"`),
+        `the official package names theme ${extended}`,
+      );
+      // Without basedOn the theme still starts from base (611-a behaviour).
+      await d.draftOf(w.author, {
+        newPackage: { name: "plainsys", label: "Plain" },
+        folderId: w.brand.id,
+      });
+      const [plain] = await themeIn(w.brand.id, "plainsys");
+      assert.equal(YAML.parse(await headText(plain)).extends, "base");
+    },
+  );
+
+  await t.test(
+    "DG-611-c: Start from refuses an unknown, unreadable or unpublished package and a missing folder; nothing is written",
+    async () => {
+      const before = await inFolder(w.brand.id);
+      const unpublished = await d.draftOf(w.author, {
+        newPackage: { name: "unpub", label: "Unpublished" },
+        folderId: w.brand.id,
+      });
+      const afterUnpublished = await inFolder(w.brand.id);
+      for (const [basedOn, status] of [
+        [randomUUID(), 404],
+        [unpublished.documentId, 404],
+      ]) {
+        const tried = await w.post(w.author, "/api/v1/design-drafts", {
+          newPackage: { name: "refusedsys", label: "Refused" },
+          folderId: w.brand.id,
+          basedOn,
+        });
+        assert.equal(tried.status, status, tried.body);
+      }
+      const noFolder = await w.post(w.author, "/api/v1/design-drafts", {
+        newPackage: { name: "nofolder", label: "No folder" },
+        basedOn: packageId,
+      });
+      assert.equal(noFolder.status, 400, noFolder.body);
+      assert.equal(before.length + 4, afterUnpublished.length);
+      assert.deepEqual(await inFolder(w.brand.id), afterUnpublished);
+    },
+  );
+
+  await t.test(
+    "DG-611-c: a contributor copies a theme package into a folder as a design system there, without a Design section",
+    async () => {
+      const copy = await d.draftOf(w.author, {
+        packageId,
+        asNew: { name: "copia", label: "Copia" },
+        folderId: w.brand.id,
+      });
+      assert.equal(copy.kind, "design-package");
+      assert.equal((await w.record(copy.documentId)).folderId, w.brand.id);
+      assert.equal((await themeIn(w.brand.id, "copia")).length, 1);
+      // Without folderId the same contributor needs a Design section: refused.
+      const personal = await w.post(w.author, "/api/v1/design-drafts", {
+        packageId,
+        asNew: { name: "copiab", label: "Copia B" },
+      });
+      assert.equal(personal.status, 404, personal.body);
+      // A reader of the folder may not copy into it.
+      const reba = await w.employee("Reba");
+      await w.grant(w.brand, reba, "reader");
+      const before = await inFolder(w.brand.id);
+      const tried = await w.post(reba, "/api/v1/design-drafts", {
+        packageId,
+        asNew: { name: "copiac", label: "Copia C" },
+        folderId: w.brand.id,
+      });
+      assert.ok([403, 404].includes(tried.status), tried.body);
+      assert.deepEqual(await inFolder(w.brand.id), before);
+    },
+  );
+
+  // DG-611-c (a): the folder's counts, only what the caller may read.
+  await t.test(
+    "DG-611-c: folder counts split following and choosing content and leave out what the caller may not read",
+    async () => {
+      const counted = await w.store.transaction(
+        (tx) =>
+          tx.folders.create({
+            audit: {
+              actorId: w.owner.actor.id,
+              action: "folder-design-systems.fixture",
+              requestId: randomUUID(),
+            },
+            parentId: w.brand.id,
+            name: "Counted",
+            ownerIds: [w.owner.actor.id],
+          }),
+        { policyMutation: true },
+      );
+      const doc = (title, front) =>
+        w.content.create({
+          actor: w.owner.actor,
+          input: {
+            folderId: counted.id,
+            title,
+            kind: "doc",
+            yaml: `---\ntitle: ${title}\n${front}---\n\n# ${title}\n`,
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId: randomUUID(),
+        });
+      await doc("Follows", "");
+      await doc("Follows too", "design: follow\n");
+      await doc("Chooses", "design: whitepaper\n");
+      const shown = await get(w.owner, counted.id);
+      assert.deepEqual(shown.counts, { follow: 2, own: 1, complete: true });
+      // Brand's counts reach the folder below it too.
+      const brand = await get(w.owner, w.brand.id);
+      assert.ok(brand.counts.follow >= 2 && brand.counts.own >= 1);
+      // A reader of the folder reads none of these unpublished drafts: none counted.
+      const rhea = await w.employee("Rhea");
+      await w.grant(w.brand, rhea, "reader");
+      assert.deepEqual((await get(rhea, counted.id)).counts, {
+        follow: 0,
+        own: 0,
+        complete: true,
+      });
+    },
+  );
 });

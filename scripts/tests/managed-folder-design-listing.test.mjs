@@ -1,0 +1,266 @@
+// DG-611-c: folder counts (a), a design system's chosen usage (b) and the design each folder (c)
+// and document (d) list item shows, over recording test doubles: what is counted and named, and
+// that a list page costs the same batched reads whatever its size.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { folderCounts } from "../../server/managed/folder-design-system-services.mjs";
+import {
+  documentDesigns,
+  folderDesigns,
+} from "../../server/managed/listing-designs.mjs";
+import {
+  MAX_USAGE_CHECKS,
+  countUses,
+  usageSummary,
+} from "../../server/managed/design-systems.mjs";
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const FOLLOWS = "---\ntitle: Follows\n---\n\n# Follows\n";
+const CHOOSES = "---\ntitle: Chooses\ndesign: whitepaper\n---\n\n# Chooses\n";
+
+/** A store double that records every call by name. */
+function recording(parts) {
+  const calls = [];
+  const tx = {};
+  for (const [area, methods] of Object.entries(parts)) {
+    tx[area] = {};
+    for (const [name, fn] of Object.entries(methods))
+      tx[area][name] = async (...args) => {
+        calls.push(`${area}.${name}`);
+        return fn(...args);
+      };
+  }
+  const count = (name) => calls.filter((c) => c === name).length;
+  return { tx, calls, count };
+}
+
+function countWorld(rows) {
+  const texts = new Map(rows.map((r) => [r.revisionId, r.text]));
+  return recording({
+    folderDesignSystems: {
+      subtreeContent: (_folderId, { limit }) => rows.slice(0, limit + 1),
+    },
+    designRecords: {
+      revisionTexts: (ids) => new Map(ids.map((i) => [i, texts.get(i)])),
+    },
+  });
+}
+
+test("DG-611-c (a): folder counts split following and choosing content and leave out what the caller may not read", async () => {
+  const rows = [
+    { documentId: id(1), kind: "doc", revisionId: id(11), text: FOLLOWS },
+    { documentId: id(2), kind: "doc", revisionId: id(12), text: CHOOSES },
+    { documentId: id(3), kind: "doc", revisionId: id(13), text: CHOOSES },
+    { documentId: id(4), kind: "diagram", revisionId: id(14), text: "theme: brand\n" },
+    { documentId: id(5), kind: "diagram", revisionId: id(15), text: "title: x\n" },
+  ];
+  const hidden = new Set([id(3)]);
+  const { tx, count } = countWorld(rows);
+  const decided = [];
+  const counts = await folderCounts(tx, id(99), async (row) => {
+    decided.push(row.documentId);
+    return !hidden.has(row.documentId);
+  });
+  // id(3) chooses its design but is unreadable: left out, as usage.total leaves it out.
+  assert.deepEqual(counts, { follow: 2, own: 2, complete: true });
+  assert.equal(decided.length, rows.length);
+  assert.equal(count("folderDesignSystems.subtreeContent"), 1);
+  assert.equal(count("designRecords.revisionTexts"), 1);
+});
+
+test("DG-611-c (a): folder counts stop at MAX_USAGE_CHECKS and say they are partial", async () => {
+  const rows = Array.from({ length: MAX_USAGE_CHECKS + 1 }, (_, n) => ({
+    documentId: id(n + 1),
+    kind: "doc",
+    revisionId: id(10_000 + n),
+    text: FOLLOWS,
+  }));
+  const { tx, count } = countWorld(rows);
+  let decided = 0;
+  const counts = await folderCounts(tx, id(99), async () => {
+    decided += 1;
+    return true;
+  });
+  assert.equal(MAX_USAGE_CHECKS, 500);
+  assert.deepEqual(counts, { follow: 500, own: 0, complete: false });
+  assert.equal(decided, MAX_USAGE_CHECKS);
+  assert.equal(count("folderDesignSystems.subtreeContent"), 1);
+  // Exactly 500 is complete.
+  const exact = countWorld(rows.slice(0, MAX_USAGE_CHECKS));
+  assert.equal(
+    (await folderCounts(exact.tx, id(99), async () => true)).complete,
+    true,
+  );
+  // Past the read budget the counts are partial too, never an error.
+  const budget = recording({
+    folderDesignSystems: {
+      subtreeContent: () => {
+        throw Object.assign(new Error("budget"), {
+          code: "read-budget-exceeded",
+        });
+      },
+    },
+    designRecords: { revisionTexts: () => new Map() },
+  });
+  assert.deepEqual(await folderCounts(budget.tx, id(99), async () => true), {
+    follow: 0,
+    own: 0,
+    complete: false,
+  });
+});
+
+test("DG-611-c (b): a design system's usage counts the readable assets that chose it", async () => {
+  const summary = usageSummary(
+    [
+      { version: "1.0.0", kind: "story", chosen: true },
+      { version: "1.0.0", kind: "doc", chosen: false },
+      { version: "1.0.0", kind: "diagram", chosen: true },
+    ],
+    "1.0.0",
+  );
+  assert.equal(summary.total, 3);
+  assert.equal(summary.chosen, 2);
+  const entry = {
+    publicationId: id(50),
+    documentId: id(51),
+    version: "1.0.0",
+    members: [],
+  };
+  const subjects = [
+    { documentId: id(1), kind: "doc", group: "doc", step: "own" },
+    { documentId: id(2), kind: "doc", group: "doc", step: "folder" },
+    { documentId: id(3), kind: "doc", group: "doc", step: "own", hidden: true },
+    { documentId: id(4), kind: "doc", group: "doc", step: "default" },
+  ];
+  const uses = await countUses({
+    designs: { packages: [entry] },
+    loaded: {},
+    content: { subjects, truncated: new Set() },
+    wanted: new Set([id(51)]),
+    readsContent: async (subject) => !subject.hidden,
+    resolve: async (subject) => ({
+      package: { publicationId: id(50) },
+      source: { step: subject.step },
+    }),
+  });
+  const found = uses.of(id(51));
+  assert.equal(found.length, 3);
+  assert.deepEqual(
+    found.map((u) => u.chosen),
+    [true, false, false],
+  );
+  assert.equal(usageSummary(found, "1.0.0").chosen, 1);
+});
+
+function folderWorld(settings) {
+  return recording({
+    folderDesignSystems: {
+      nearest: (ids) =>
+        new Map(ids.filter((i) => settings.has(i)).map((i) => [i, settings.get(i)])),
+    },
+  });
+}
+
+test("DG-611-c (c): folder list items carry their nearest design system in one read a page", async () => {
+  const readable = id(70);
+  const hidden = id(71);
+  const page = (n) =>
+    Array.from({ length: n }, (_, i) => ({ id: id(100 + i), name: `F${i}` }));
+  for (const size of [3, 40]) {
+    const items = page(size);
+    const settings = new Map();
+    items.forEach((f, i) => {
+      if (i % 3 === 0) settings.set(f.id, { folderId: f.id, packageId: readable });
+      else if (i % 3 === 1)
+        settings.set(f.id, { folderId: id(999), packageId: hidden });
+    });
+    const { tx, count } = folderWorld(settings);
+    const asked = [];
+    await folderDesigns(tx, items, {
+      readsPackage: async (packageId) => {
+        asked.push(packageId);
+        return packageId === readable;
+      },
+    });
+    assert.equal(count("folderDesignSystems.nearest"), 1, `page of ${size}`);
+    // One decision per distinct package, not per folder.
+    assert.deepEqual(asked.sort(), [readable, hidden].sort());
+    assert.deepEqual(items[0].design, { packageId: readable, inherited: false });
+    assert.deepEqual(items[1].design, { packageId: null, inherited: true });
+    assert.equal(items[2].design, null);
+  }
+  // DTOs wrapped as { value } are decorated the same way.
+  const wrapped = [{ value: { id: id(1) } }];
+  await folderDesigns(
+    folderWorld(new Map([[id(1), { folderId: id(1), packageId: readable }]])).tx,
+    wrapped,
+    { readsPackage: async () => true },
+  );
+  assert.deepEqual(wrapped[0].value.design, {
+    packageId: readable,
+    inherited: false,
+  });
+});
+
+test("DG-611-c (d): document list items carry their design system's name and choice in batched reads", async () => {
+  const shown = {
+    publicationId: id(80),
+    documentId: id(81),
+    version: "1.0.0",
+    members: [],
+    name: "alpha",
+    manifest: { label: "Alpha" },
+  };
+  const secret = { ...shown, publicationId: id(82), documentId: id(83) };
+  for (const size of [3, 30]) {
+    const items = Array.from({ length: size }, (_, i) => ({
+      id: id(200 + i),
+      folderId: id(300 + (i % 2)),
+      kind: i === 2 ? "image" : "doc",
+      headRevisionId: id(400 + i),
+    }));
+    const texts = new Map(
+      items.map((d, i) => [d.headRevisionId, i % 4 === 1 ? CHOOSES : FOLLOWS]),
+    );
+    const { tx, count } = recording({
+      folderDesignSystems: {
+        nearest: (ids) =>
+          new Map(ids.map((i) => [i, { folderId: i, packageId: id(81) }])),
+      },
+      designRecords: {
+        revisionTexts: (ids) => new Map(ids.map((i) => [i, texts.get(i)])),
+      },
+    });
+    let loads = 0;
+    const asked = [];
+    await documentDesigns(tx, items, {
+      readable: async () => true,
+      mayRead: async (publicationId) => {
+        asked.push(publicationId);
+        return publicationId === shown.publicationId;
+      },
+      tenantId: id(1),
+      load: async (_tx, { subjects }) => {
+        loads += 1;
+        assert.equal(subjects.length, size - 1);
+        return { packages: [shown, secret] };
+      },
+      resolve: async (subject) => ({
+        package: {
+          publicationId:
+            subject.documentId === id(203) ? secret.publicationId : shown.publicationId,
+        },
+        theme: {},
+      }),
+    });
+    assert.equal(count("designRecords.revisionTexts"), 1, `page of ${size}`);
+    assert.equal(count("folderDesignSystems.nearest"), 1, `page of ${size}`);
+    assert.equal(loads, 1, `page of ${size}`);
+    // One decision per distinct design system, not per document.
+    assert.deepEqual(asked.sort(), [shown.publicationId, secret.publicationId].sort());
+    assert.deepEqual(items[0].design, { name: "Alpha", chosen: false });
+    assert.deepEqual(items[1].design, { name: "Alpha", chosen: true });
+    assert.equal(items[2].design, null, "an image takes no design");
+    assert.deepEqual(items[3].design, { name: null, chosen: false });
+  }
+});

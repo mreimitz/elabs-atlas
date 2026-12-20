@@ -122,6 +122,11 @@ export interface ManagedFolder {
   tags?: string[];
   /** Optional (DG-508): the sharing summary, for whoever may change this folder's sharing. */
   sharing?: SharingSummary;
+  /**
+   * Optional (DG-611-c, folder list responses): the nearest folder design system, `packageId`
+   * null when the caller may not read it; null when no folder up the chain names one.
+   */
+  design?: { packageId: string | null; inherited: boolean } | null;
 }
 
 /** DG-300 `components.schemas.SharedPlacement`: the caller's own place for a Shared item. */
@@ -279,6 +284,12 @@ export interface ManagedDocument {
   tags?: string[];
   /** Optional (DG-508): the sharing summary, for whoever may change this document's sharing. */
   sharing?: SharingSummary;
+  /**
+   * Optional (DG-611-c, document list responses): the label of the design system a story,
+   * document or diagram draws with (null when the caller may not read it) and whether it names
+   * its own design; null for other kinds.
+   */
+  design?: { name: string | null; chosen: boolean } | null;
 }
 
 export interface Diagnostic {
@@ -800,6 +811,8 @@ export const PLANNED_OPTIONAL = {
     // DG-319: the folder's tags.
     "tags", // DG-508: the sharing summary, for whoever may change its sharing.
     "sharing",
+    // DG-611-c: the item's design (folder and document list responses).
+    "design",
   ],
   Document: [
     "publishedAs",
@@ -814,6 +827,8 @@ export const PLANNED_OPTIONAL = {
     // DG-319: the document's tags.
     "tags", // DG-508: the sharing summary, for whoever may change its sharing.
     "sharing",
+    // DG-611-c: the item's design (folder and document list responses).
+    "design",
   ],
   Revision: ["author", "highestRetiredIds"],
   DeletedDocumentItem: ["updatedAt"],
@@ -950,6 +965,16 @@ export function parseFolder(value: unknown, where = "Folder"): ManagedFolder {
   if ("tags" in v) folder.tags = tagList(v.tags, `${where}.tags`);
   if ("sharing" in v)
     folder.sharing = parseSharingSummary(v.sharing, `${where}.sharing`);
+  if ("design" in v)
+    folder.design = nullable(v.design, `${where}.design`, (x, w) => {
+      const d = shape(x, w, ["packageId", "inherited"]);
+      return {
+        packageId: nullable(d.packageId, `${w}.packageId`, (p, pw) =>
+          uuid(p, pw, 36),
+        ),
+        inherited: boolean(d.inherited, `${w}.inherited`),
+      };
+    });
   return { ...folder, ...itemFields(v, where) };
 }
 
@@ -1272,6 +1297,16 @@ export function parseDocument(
   if ("tags" in v) document.tags = tagList(v.tags, `${where}.tags`);
   if ("sharing" in v)
     document.sharing = parseSharingSummary(v.sharing, `${where}.sharing`);
+  if ("design" in v)
+    document.design = nullable(v.design, `${where}.design`, (x, w) => {
+      const d = shape(x, w, ["name", "chosen"]);
+      return {
+        name: nullable(d.name, `${w}.name`, (n, nw) =>
+          string(n, nw, { min: 1, max: 512 }),
+        ),
+        chosen: boolean(d.chosen, `${w}.chosen`),
+      };
+    });
   return { ...document, ...itemFields(v, where) };
 }
 
@@ -2297,7 +2332,8 @@ export interface DesignSystemSummary {
   isDefault: boolean;
   owners: SubjectDisplay[];
   lastPublished: { by: SubjectDisplay; at: string } | null;
-  usage: { total: number };
+  /** DG-611-c: `chosen` (optional) the readable assets naming this system's design themselves. */
+  usage: { total: number; chosen?: number };
   board: {
     swatches: { role: string; light: string; dark: string }[];
     font: string | null;
@@ -2364,6 +2400,8 @@ export interface DesignSystem extends DesignSystemSummary {
   }[];
   usage: {
     total: number;
+    /** DG-611-c (optional): the readable assets naming this system's design themselves. */
+    chosen?: number;
     byVersion: { version: string; count: number; current: boolean }[];
     byKind: { kind: string; count: number }[];
   };
@@ -3295,8 +3333,19 @@ function summaryUsage(
   value: unknown,
   where: string,
 ): DesignSystemSummary["usage"] {
-  const usage = shape(value, where, ["total"], ["byVersion", "byKind"]);
-  return { total: count(usage.total, `${where}.total`) };
+  const usage = shape(
+    value,
+    where,
+    ["total"],
+    ["byVersion", "byKind", "chosen"],
+  );
+  return {
+    total: count(usage.total, `${where}.total`),
+    // DG-611-c: the readable assets that name this system's design themselves.
+    ...("chosen" in usage
+      ? { chosen: count(usage.chosen, `${where}.chosen`) }
+      : {}),
+  };
 }
 
 export function parseDesignSystemSummary(
@@ -3338,14 +3387,36 @@ export interface FolderDesignSystem {
     folderId: string | null;
     inherited: boolean;
   } | null;
+  /**
+   * DG-611-c (optional): of the readable stories, documents and diagrams in the folder and
+   * below, those following the folder and those naming their own design.
+   */
+  counts?: { follow: number; own: number; complete: boolean };
 }
 
 export function parseFolderDesignSystem(
   value: unknown,
   where = "FolderDesignSystem",
 ): FolderDesignSystem {
-  const v = shape(value, where, ["folderId", "own", "nearest"]);
+  const v = shape(value, where, ["folderId", "own", "nearest"], ["counts"]);
   return {
+    // DG-611-c: what in the folder follows it and what names its own design.
+    ...("counts" in v
+      ? {
+          counts: (() => {
+            const c = shape(v.counts, `${where}.counts`, [
+              "follow",
+              "own",
+              "complete",
+            ]);
+            return {
+              follow: count(c.follow, `${where}.counts.follow`),
+              own: count(c.own, `${where}.counts.own`),
+              complete: boolean(c.complete, `${where}.counts.complete`),
+            };
+          })(),
+        }
+      : {}),
     folderId: uuid(v.folderId, `${where}.folderId`, 36),
     own: nullable(v.own, `${where}.own`, (x, w) => {
       const o = shape(x, w, ["packageId", "setBy", "setAt"]);
@@ -3390,11 +3461,13 @@ export function parseDesignSystem(
     "health",
     "counts",
   ]);
-  const usage = shape(v.usage, `${where}.usage`, [
-    "total",
-    "byVersion",
-    "byKind",
-  ]);
+  const usage = shape(
+    v.usage,
+    `${where}.usage`,
+    ["total", "byVersion", "byKind"],
+    // DG-611-c: the readable assets that name this system's design themselves.
+    ["chosen"],
+  );
   const counts = shape(v.counts, `${where}.counts`, [
     "slideLayouts",
     "documentDesigns",
@@ -3478,6 +3551,9 @@ export function parseDesignSystem(
     }),
     usage: {
       total: count(usage.total, `${where}.usage.total`),
+      ...("chosen" in usage
+        ? { chosen: count(usage.chosen, `${where}.usage.chosen`) }
+        : {}),
       byVersion: array(
         usage.byVersion,
         `${where}.usage.byVersion`,

@@ -50,6 +50,52 @@ const requireUuid = (value) => {
 };
 
 /** The SetFolderDesignSystem body: exactly `{ packageId }`. */
+/**
+ * DG-611-c: `counts` of FolderDesignSystem. Of the content (FOLDER_COUNT_KINDS) in folder
+ * `folderId` and every folder below it, the documents `reads` admits, the rule a design
+ * system's `usage.total` counts by (design-impact.mjs `followerReader`: the current
+ * publication's `publication.read`, else the head's `document.read`): `follow`, those that
+ * name no design of their own (they resolve through the nearest folder), and `own`, those that
+ * do. The text read is the publication's when there is one, else the head's, as for usage. At
+ * most `MAX_USAGE_CHECKS` documents are read and decided; past that, or past the read budget,
+ * the counts are partial and `complete` is false. One subtree statement, then one text read
+ * per `COUNT_TEXT_SLICE` documents.
+ */
+export async function folderCounts(tx, folderId, reads) {
+  const out = { follow: 0, own: 0, complete: true };
+  if (
+    typeof tx.folderDesignSystems?.subtreeContent !== "function" ||
+    typeof tx.designRecords?.revisionTexts !== "function"
+  )
+    return out;
+  try {
+    const rows = await tx.folderDesignSystems.subtreeContent(folderId, {
+      kinds: [...FOLDER_COUNT_KINDS],
+      limit: MAX_USAGE_CHECKS,
+    });
+    if (rows.length > MAX_USAGE_CHECKS) {
+      out.complete = false;
+      rows.length = MAX_USAGE_CHECKS;
+    }
+    for (let at = 0; at < rows.length; at += COUNT_TEXT_SLICE) {
+      const slice = rows.slice(at, at + COUNT_TEXT_SLICE);
+      const texts = await tx.designRecords.revisionTexts(
+        slice.map((row) => row.revisionId),
+      );
+      for (const row of slice) {
+        if (!(await reads(row))) continue;
+        const data = subjectData(row.kind, texts.get(row.revisionId));
+        if (followsFolder(RESOLVER_KIND[row.kind], data)) out.follow += 1;
+        else out.own += 1;
+      }
+    }
+  } catch (error) {
+    if (!overBudget(error)) throw error;
+    out.complete = false;
+  }
+  return out;
+}
+
 export function setRequest(input) {
   if (
     !input ||
@@ -133,23 +179,8 @@ export function createFolderDesignSystemServices(config) {
     );
   }
 
-  /**
-   * DG-611-c: `counts` of FolderDesignSystem. Of the content (FOLDER_COUNT_KINDS) in folder
-   * `folderId` and every folder below it, the documents the caller may read under the rule a
-   * design system's `usage.total` counts by (design-impact.mjs `followerReader`: the current
-   * publication's `publication.read`, else the head's `document.read`): `follow`, those that
-   * name no design of their own (they resolve through the nearest folder), and `own`, those
-   * that do. The text read is the publication's when there is one, else the head's, as for
-   * usage. At most `MAX_USAGE_CHECKS` documents are read and authorized; past that, or past the
-   * read budget, the counts are partial and `complete` is false.
-   */
+  /** DG-611-c: `counts` of FolderDesignSystem for `actor` (`folderCounts`). */
   async function counts(tx, actor, state, folderId) {
-    const out = { follow: 0, own: 0, complete: true };
-    if (
-      typeof tx.folderDesignSystems?.subtreeContent !== "function" ||
-      typeof tx.designRecords?.revisionTexts !== "function"
-    )
-      return out;
     const authorized = async (action, resource) => {
       const facts = await c.load(tx, actor, state, action, resource);
       requireDecision(
@@ -157,33 +188,7 @@ export function createFolderDesignSystemServices(config) {
         { tombstone: true },
       );
     };
-    const reads = followerReader(authorized);
-    try {
-      const rows = await tx.folderDesignSystems.subtreeContent(folderId, {
-        kinds: [...FOLDER_COUNT_KINDS],
-        limit: MAX_USAGE_CHECKS,
-      });
-      if (rows.length > MAX_USAGE_CHECKS) {
-        out.complete = false;
-        rows.length = MAX_USAGE_CHECKS;
-      }
-      for (let at = 0; at < rows.length; at += COUNT_TEXT_SLICE) {
-        const slice = rows.slice(at, at + COUNT_TEXT_SLICE);
-        const texts = await tx.designRecords.revisionTexts(
-          slice.map((row) => row.revisionId),
-        );
-        for (const row of slice) {
-          if (!(await reads(row))) continue;
-          const data = subjectData(row.kind, texts.get(row.revisionId));
-          if (followsFolder(RESOLVER_KIND[row.kind], data)) out.follow += 1;
-          else out.own += 1;
-        }
-      }
-    } catch (error) {
-      if (!overBudget(error)) throw error;
-      out.complete = false;
-    }
-    return out;
+    return folderCounts(tx, folderId, followerReader(authorized));
   }
 
   /**

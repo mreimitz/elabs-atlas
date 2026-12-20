@@ -2992,7 +2992,9 @@ export function createContentServices(config) {
           kind: "publication",
           id: d.publicationId,
         })
-      ).publications[d.publicationId];
+      ).publications?.[d.publicationId];
+      // The policy load answers the publication it authorized; a missing one is unknown here.
+      if (!p?.revisionId) throw new StoreError("not-found");
       if (!(await areaSlotsOf(tx, c, state, d.folderId)).includes("design-root"))
         throw new StoreError("invalid-input");
       const text =

@@ -70,7 +70,14 @@ export async function folderDesigns(tx, items, { readsPackage }) {
 export async function documentDesigns(
   tx,
   items,
-  { readable, mayRead, tenantId },
+  {
+    readable,
+    mayRead,
+    tenantId,
+    // The design index and the resolver; a unit test passes stubs.
+    load = loadVisitedIndex,
+    resolve = resolveSubject,
+  },
 ) {
   const documents = (items ?? []).map(valueOf).filter((d) => d?.id);
   if (
@@ -105,12 +112,12 @@ export async function documentDesigns(
         : null,
     };
   });
-  const loaded = await loadVisitedIndex(tx, { readable, tenantId, subjects });
+  const loaded = await load(tx, { readable, tenantId, subjects });
   const systemOf = resolvedSystem({ packages: loaded.packages ?? [] });
   const reads = once(mayRead);
   for (let at = 0; at < content.length; at += 1) {
     const subject = subjects[at];
-    const resolution = await resolveSubject(subject, loaded, { view: "live" });
+    const resolution = await resolve(subject, loaded, { view: "live" });
     const system = resolution ? systemOf(resolution) : null;
     content[at].design = {
       name:

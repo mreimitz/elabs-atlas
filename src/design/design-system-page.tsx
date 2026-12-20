@@ -981,7 +981,9 @@ export function DesignSystemPage({
           editTheme || create.newSystem ? (
             <>
               {create.newSystem ? (
-                <DropdownMenu>
+                // Keyed by page: a menu left open closes when the address moves to another page
+                // of the system, whose bar would otherwise keep it open with that page's actions.
+                <DropdownMenu key={page}>
                   <WithTooltip label="More">
                     <DropdownMenuTrigger asChild>
                       <Button
@@ -1020,7 +1022,7 @@ export function DesignSystemPage({
           ) : pageActions.length || editStory ? (
             <>
               {pageActions.length ? (
-                <DropdownMenu>
+                <DropdownMenu key={page}>
                   <WithTooltip label="More">
                     <DropdownMenuTrigger asChild>
                       <Button

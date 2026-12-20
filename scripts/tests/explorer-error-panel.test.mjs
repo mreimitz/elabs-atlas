@@ -84,6 +84,13 @@ function fakeClient(pages) {
     async listLibrary() {
       return { items: [], nextCursor: null };
     },
+    // DG-611: the folder's design system banner reads these; none here, so no banner.
+    async getFolderDesignSystem() {
+      throw new ui.ManagedApiError(404, "not-found", "no design system");
+    },
+    async getDesignSystems() {
+      return { systems: [] };
+    },
   };
   return { client, state };
 }

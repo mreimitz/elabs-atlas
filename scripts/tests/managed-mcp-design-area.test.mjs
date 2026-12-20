@@ -204,6 +204,18 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
           sizes: [],
           minWidth: 80,
         },
+        // DG-606: the Slides, Documents and Diagrams parts.
+        slides: { layoutCount: 0, designs: [] },
+        documents: { designs: [], total: 0 },
+        diagrams: {
+          lens: "technical",
+          authored: false,
+          nodes: [],
+          flows: [],
+          zones: { fill: null, radius: 8, accentHeight: 2, accents: [] },
+          infrastructure: { fill: null, text: null },
+          counts: { nodes: 0, flows: 0, zones: 0, infrastructure: 0 },
+        },
         health: [],
       })),
     },
@@ -1790,6 +1802,7 @@ test("read part colours and part type give that part of the design system, throu
 test("read part artwork and part logos give that part of the design system, and every system read matches the output schema", async () => {
   const { tool, calls } = await facadeOf();
   const output = compileInput(tool.outputSchema).validate;
+  const { DESIGN_SYSTEM_PARTS } = await facadeModule();
   const artwork = await run(tool, {
     verb: "read",
     documentId: PUBLISHED,
@@ -1816,7 +1829,7 @@ test("read part artwork and part logos give that part of the design system, and 
   assert.equal(logos.artwork, undefined);
   assert.ok(!names(calls).includes("getDocument"));
   for (const documentId of [PUBLISHED, "base"])
-    for (const part of ["overview", "colours", "type", "artwork", "logos"]) {
+    for (const part of DESIGN_SYSTEM_PARTS) {
       const result = await run(tool, { verb: "read", documentId, part });
       assert.ok(
         output({ ...result, verb: "read" }),
@@ -1910,4 +1923,54 @@ test("read part overview maps an unreadable design system to not-found", async (
     run(tool, { verb: "read", documentId: PUBLISHED, part: "overview" }),
     { code: "not-found" },
   );
+});
+
+// DG-606: read part slides, documents or diagrams answers that one part of the same design
+// system read, with base allowed, and nothing else of the overview.
+test("read part slides, documents and diagrams give that part of the design system", async () => {
+  const { tool, calls } = await facadeOf();
+  const output = compileInput(tool.outputSchema).validate;
+  const { DESIGN_SYSTEM_PARTS } = await facadeModule();
+  assert.deepEqual(
+    ["slides", "documents", "diagrams"].filter((part) =>
+      DESIGN_SYSTEM_PARTS.includes(part),
+    ),
+    ["slides", "documents", "diagrams"],
+  );
+  const slides = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "slides",
+  });
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: PUBLISHED },
+  ]);
+  assert.deepEqual(slides.slides, { layoutCount: 0, designs: [] });
+  assert.equal(slides.label, "Harbour");
+  assert.equal(slides.documents, undefined, "only the part asked for");
+  assert.equal(slides.logos, undefined);
+  const documents = await run(tool, {
+    verb: "read",
+    documentId: "base",
+    part: "documents",
+  });
+  assert.equal(documents.id, "base");
+  assert.deepEqual(documents.documents, { designs: [], total: 0 });
+  assert.equal(documents.slides, undefined);
+  const diagrams = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "diagrams",
+  });
+  assert.equal(diagrams.diagrams.lens, "technical");
+  assert.equal(diagrams.diagrams.counts.zones, 0);
+  assert.equal(diagrams.diagrams.zones.accentHeight, 2);
+  assert.equal(diagrams.colours, undefined);
+  for (const result of [slides, documents, diagrams])
+    assert.ok(output({ ...result, verb: "read" }));
+  // A part read without a design system says so instead of listing the systems.
+  await assert.rejects(run(tool, { verb: "read", part: "diagrams" }), {
+    name: "ToolArgumentError",
+  });
 });

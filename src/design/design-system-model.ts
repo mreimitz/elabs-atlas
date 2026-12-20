@@ -74,6 +74,19 @@ export function designRedirect(
     return context.defaultSystem
       ? { ...DESIGN_HOME, system: context.defaultSystem, page: "artwork" }
       : DESIGN_HOME;
+  // DG-606: the Slides and Documents pages replace the story-design and document-design lists,
+  // so their former addresses open the default system's page, as the artwork one does.
+  if (
+    route.id === undefined &&
+    (route.section === "stories" || route.section === "documents")
+  )
+    return context.defaultSystem
+      ? {
+          ...DESIGN_HOME,
+          system: context.defaultSystem,
+          page: ENTRY_PAGES[route.section],
+        }
+      : DESIGN_HOME;
   if (route.id === undefined) return DESIGN_HOME;
   const holder = context.packages.find((candidate) =>
     candidate.members.some((member) => member.documentId === route.id),

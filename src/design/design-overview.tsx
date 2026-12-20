@@ -269,9 +269,15 @@ export function ArtworkPicture({
   className,
   inset = "p-3",
   ground: groundOverride,
+  theme = "corporate",
 }: {
   piece: ArtworkPiece;
   className?: string;
+  /**
+   * The theme whose surface roles draw the ground. The Design overview's tiles keep "corporate"
+   * (DG-325); a system's Artwork page passes its own theme.
+   */
+  theme?: string;
   /** The ground to show it on, when not the one it is drawn for (a cover on the dark surface). */
   ground?: "light" | "dark";
   /** Room around the piece; small tiles use less so the art stays legible. */
@@ -279,10 +285,12 @@ export function ArtworkPicture({
 }) {
   const { themes: THEMES } = useDesignData();
   const tone = groundOverride ?? piece.ground ?? "light";
+  // A theme this data does not hold would resolve every role to black; draw corporate instead.
+  const layer = THEMES.some((t) => t.name === theme) ? theme : "corporate";
   const ground = resolveRole(
     ROLES,
     THEMES,
-    "corporate",
+    layer,
     tone === "dark" ? "brand.surface-dark" : "brand.surface",
     "light",
   ).value;

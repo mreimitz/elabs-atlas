@@ -19,6 +19,11 @@ import type {
   LogoVariant,
   LogosPart,
 } from "./system-artwork-logos-model";
+import type { SlideLayout, SystemSlides } from "./system-slides-model";
+import type {
+  DiagramsPart,
+  DocumentsPart,
+} from "./system-documents-diagrams-model";
 
 export const FIXTURE_CORPORATE_ID = "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a";
 const ANNA = {
@@ -448,6 +453,211 @@ const LOGOS: LogosPart = {
   ...LOGO_RULES,
 };
 
+// ── DG-606: the Slides, Documents and Diagrams parts ────────────────────────────────────
+
+const STORY_ID = "9c405f67-8ea1-4dc3-9f45-60718293a4b5";
+const WHITEPAPER_ID = "ad516078-9fb2-4ed4-8056-718293a4b5c6";
+const PLAIN_ID = "be627189-a0c3-4fe5-9167-8293a4b5c6d7";
+
+/** Thirteen layouts, as the prototype counts: dark ones first, then light ones. */
+const LAYOUT_IDS: [string, "dark" | "light"][] = [
+  ["cover", "dark"],
+  ["section", "dark"],
+  ["statement", "dark"],
+  ["quote", "dark"],
+  ["closing", "dark"],
+  ["agenda", "light"],
+  ["content", "light"],
+  ["two-columns", "light"],
+  ["picture", "light"],
+  ["diagram", "light"],
+  ["numbers", "light"],
+  ["timeline", "light"],
+  ["team", "light"],
+];
+
+const layout = ([id, surface]: [string, "dark" | "light"]): SlideLayout => ({
+  id,
+  title: id.replace(/-/g, " "),
+  description: `The ${id.replace(/-/g, " ")} slide.`,
+  surface,
+  surfaces: [surface],
+  density: ["normal"],
+  artwork: surface === "dark" ? ["wave"] : [],
+  main: "title",
+  slots: [
+    {
+      id: "title",
+      type: "inline",
+      required: true,
+      max: 60,
+      min: null,
+      lines: 2,
+      positionable: false,
+      rect: { x: 120, y: 120, w: 1200, h: 240 },
+      size: 72,
+      leading: 1.1,
+    },
+    {
+      id: "body",
+      type: "block",
+      required: false,
+      max: null,
+      min: null,
+      lines: null,
+      positionable: false,
+      rect: { x: 120, y: 420, w: 1200, h: 480 },
+      size: 28,
+      leading: 1.4,
+    },
+  ],
+  type: [
+    { slot: "title", size: 72, leading: 1.1 },
+    { slot: "body", size: 28, leading: 1.4 },
+  ],
+  usage: null,
+});
+
+const SLIDES: SystemSlides = {
+  layoutCount: LAYOUT_IDS.length,
+  designs: [
+    {
+      documentId: STORY_ID,
+      name: "corporate-story",
+      label: "Corporate story",
+      version: "1.4.0",
+      layoutCount: LAYOUT_IDS.length,
+      layouts: LAYOUT_IDS.map(layout),
+      master: [
+        { id: "logo", rect: { x: 1640, y: 60, w: 200, h: 60 } },
+        { id: "page-number", rect: { x: 1760, y: 1000, w: 80, h: 40 } },
+      ],
+      presenting: {
+        background: { kind: "colour", colour: "surface-dark" },
+        transition: "fade",
+        transitions: ["fade", "slide"],
+        meaning: { fade: "Next thought", slide: "Next chapter" },
+      },
+      waitingScreen: { present: true },
+    },
+  ],
+};
+
+const DOCUMENTS: DocumentsPart = {
+  total: 2,
+  designs: [
+    {
+      documentId: WHITEPAPER_ID,
+      name: "whitepaper",
+      label: "Whitepaper",
+      version: "1.4.0",
+      family: "whitepaper",
+      contents: true,
+      pages: [
+        { kind: "cover", label: "Cover" },
+        { kind: "contents", label: "Contents" },
+        { kind: "chapter", label: "Chapter" },
+        { kind: "closing", label: "Closing" },
+      ],
+      parts: [
+        {
+          id: "cover-logo",
+          label: "Logo",
+          content: "logo",
+          piece: "logo",
+          on: "cover",
+          anchor: "top-left",
+          size: 40,
+          bleed: false,
+          rect: null,
+        },
+        {
+          id: "cover-art",
+          label: "Cover art",
+          content: "art",
+          piece: "wave",
+          on: "cover",
+          anchor: null,
+          size: null,
+          bleed: true,
+          rect: null,
+        },
+      ],
+      usage: { documents: null },
+    },
+    {
+      documentId: PLAIN_ID,
+      name: "plain",
+      label: "Plain",
+      version: "1.4.0",
+      family: "plain",
+      contents: false,
+      pages: [
+        { kind: "cover", label: "Cover" },
+        { kind: "chapter", label: "Chapter" },
+      ],
+      parts: [],
+      usage: { documents: null },
+    },
+  ],
+};
+
+const pair = (light: string, dark: string) => ({ light, dark });
+
+const DIAGRAMS: DiagramsPart = {
+  lens: "technical",
+  authored: true,
+  nodes: [
+    {
+      id: "hero",
+      label: "Key part",
+      fill: pair("#272e38", "#c9d85a"),
+      text: pair("#ffffff", "#272e38"),
+    },
+    {
+      id: "other",
+      label: "Other part",
+      fill: pair("#f2f3f5", "#2f3742"),
+      text: pair("#3d434b", "#e8eaed"),
+    },
+  ],
+  flows: [
+    {
+      id: "data",
+      label: "Data flow",
+      stroke: pair("#3d434b", "#e8eaed"),
+      width: 2,
+      dash: "none",
+      marker: "arrow",
+    },
+    {
+      id: "control",
+      label: "Control flow",
+      stroke: pair("#1e6fa8", "#5aa9e0"),
+      width: 1.5,
+      dash: "6 4",
+      marker: "arrow",
+    },
+  ],
+  zones: {
+    fill: pair("#f2f3f5", "#2f3742"),
+    radius: 8,
+    accentHeight: 4,
+    accents: [
+      { id: "accent", label: "Accent", colour: pair("#4f5a00", "#c9d85a") },
+      { id: "accent-2", label: "Accent 2", colour: pair("#1e6fa8", "#5aa9e0") },
+    ],
+  },
+  infrastructure: {
+    fill: pair("#e6e8eb", "#2f3742"),
+    text: pair("#3d434b", "#aab0b8"),
+  },
+  counts: { nodes: 2, flows: 2, zones: 2, infrastructure: 1 },
+};
+
+/** The base system: no story or document design, the built-in diagram look. */
+const BASE_DIAGRAMS: DiagramsPart = { ...DIAGRAMS, authored: false };
+
 export const FIXTURE_CORPORATE: DesignSystem = {
   id: FIXTURE_CORPORATE_ID,
   name: "corporate",
@@ -498,11 +708,22 @@ export const FIXTURE_CORPORATE: DesignSystem = {
       version: "1.4.0",
       publicationId: "7a2e3d45-6c8f-4ba1-9d23-4e5f60718293",
     },
+    {
+      kind: "document-design",
+      documentId: PLAIN_ID,
+      name: "plain",
+      label: "Plain",
+      version: "1.4.0",
+      publicationId: "7a2e3d45-6c8f-4ba1-9d23-4e5f60718293",
+    },
   ],
   colours: COLOURS,
   type: TYPE,
   artwork: ARTWORK,
   logos: LOGOS,
+  slides: SLIDES,
+  documents: DOCUMENTS,
+  diagrams: DIAGRAMS,
   contrast: [
     {
       role: "diagram.hero",
@@ -600,6 +821,9 @@ export const FIXTURE_BASE: DesignSystem = {
   },
   artwork: { total: 0, kinds: [] },
   logos: { light: null, dark: null, others: [], ...LOGO_RULES },
+  slides: { layoutCount: 0, designs: [] },
+  documents: { designs: [], total: 0 },
+  diagrams: BASE_DIAGRAMS,
   contrast: [],
   health: [],
   usage: { total: 4, byVersion: [], byKind: [{ kind: "diagram", count: 4 }] },
@@ -612,6 +836,9 @@ const summary = ({
   type: _type,
   artwork: _artwork,
   logos: _logos,
+  slides: _slides,
+  documents: _documents,
+  diagrams: _diagrams,
   contrast: _contrast,
   health: _health,
   counts: _counts,

@@ -20,6 +20,10 @@ export interface ArtworkPiece {
   usage: { count: number; assets: UsageAsset[] } | null;
   author: { id: string; name: string } | null;
   download: { url: string; filename: string };
+  /** A panel's share of slide width, from the catalog; absent when it fills its tile. */
+  panelShare?: number;
+  /** Every slide draws it mirrored (the catalog's tag rule). */
+  mirrored?: boolean;
 }
 
 export interface UsageAsset {
@@ -161,6 +165,8 @@ export interface CatalogArtworkPiece {
   kind: string;
   ground?: "light" | "dark";
   anchor?: string;
+  panelShare?: number;
+  mirrored?: boolean;
 }
 
 /** The file name a catalog picture downloads as: its id and the extension its address ends in. */
@@ -210,6 +216,8 @@ export function catalogArtworkGroup(
       usage: null,
       author: null,
       download: { url: piece.src, filename: catalogFilename(piece) },
+      ...(piece.panelShare ? { panelShare: piece.panelShare } : {}),
+      ...(piece.mirrored ? { mirrored: true } : {}),
     })),
   };
 }

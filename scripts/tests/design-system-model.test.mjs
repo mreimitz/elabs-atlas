@@ -44,8 +44,9 @@ test("every former address redirects to its design system", () => {
   const redirect = (route) => model.designRedirect(route, context);
   const rows = [
     [{ ...HOME, section: "themes" }, HOME],
-    [{ ...HOME, section: "stories" }, HOME],
-    [{ ...HOME, section: "documents" }, HOME],
+    // DG-606: the former story-design and document-design lists open the default system's page
+    [{ ...HOME, section: "stories" }, at(FIXTURE_CORPORATE.id, "slides")],
+    [{ ...HOME, section: "documents" }, at(FIXTURE_CORPORATE.id, "documents")],
     [{ ...HOME, section: "artwork" }, at(FIXTURE_CORPORATE.id, "artwork")],
     [
       { ...HOME, section: "themes", id: THEME },
@@ -78,14 +79,15 @@ test("every former address redirects to its design system", () => {
     [{ ...HOME, section: "documents", id: STRANGER }, HOME],
   ];
   for (const [from, to] of rows) assert.deepEqual(redirect(from), to);
-  // no default system: artwork has nowhere to go but home
-  assert.deepEqual(
-    model.designRedirect(
-      { ...HOME, section: "artwork" },
-      { ...context, defaultSystem: null },
-    ),
-    HOME,
-  );
+  // no default system: artwork, slides and documents have nowhere to go but home
+  for (const section of ["artwork", "stories", "documents"])
+    assert.deepEqual(
+      model.designRedirect(
+        { ...HOME, section },
+        { ...context, defaultSystem: null },
+      ),
+      HOME,
+    );
   // current addresses need no redirect
   assert.equal(redirect(HOME), null);
   assert.equal(redirect(at(FIXTURE_CORPORATE.id)), null);
@@ -253,4 +255,26 @@ test("the client guards accept the contract's shapes and refuse the rest", () =>
   assert.throws(() =>
     guards.parseDesignSystem({ ...FIXTURE_CORPORATE, health: [{ id: "x" }] }),
   );
+  // DG-606: a colour pair holds two `#rrggbb` values (the contract's), never "".
+  const infrastructure = (fill) => ({
+    ...FIXTURE_CORPORATE,
+    diagrams: {
+      ...FIXTURE_CORPORATE.diagrams,
+      infrastructure: { ...FIXTURE_CORPORATE.diagrams.infrastructure, fill },
+    },
+  });
+  assert.throws(
+    () => guards.parseDesignSystem(infrastructure({ light: "", dark: "" })),
+    /infrastructure\.fill\.light/,
+  );
+  assert.throws(() =>
+    guards.parseDesignSystem(infrastructure({ light: "#E6E8EB", dark: "" })),
+  );
+  const upper = guards.parseDesignSystem(
+    infrastructure({ light: "#E6E8EB", dark: "#2F3742" }),
+  );
+  assert.deepEqual(upper.diagrams.infrastructure.fill, {
+    light: "#E6E8EB",
+    dark: "#2F3742",
+  });
 });

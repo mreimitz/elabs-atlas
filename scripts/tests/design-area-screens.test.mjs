@@ -1278,3 +1278,325 @@ test("the built-in design's list pages draw a bar: Design, Base, then the page",
     );
   }
 });
+
+test("DG-606: the Slides and Documents pages' More menu offers the former lists' actions, by role", () => {
+  const log = [];
+  const summaries = (defaultName) => [
+    { name: "one", isDefault: defaultName === "one" },
+    { name: "two", isDefault: defaultName === "two" },
+  ];
+  const area = (kinds, extra = {}) => ({
+    themes: [],
+    themeSummaries: [],
+    storyDesigns: summaries("one"),
+    documentDesigns: summaries("one"),
+    packages: [],
+    changes: { themes: false, stories: false, documents: false, ...kinds },
+    createStoryDesign: () => log.push("story"),
+    createDocumentDesign: () => log.push("document"),
+    createDraft: (section) => log.push(`draft:${section}`),
+    setDefault: async (section, name) => {
+      log.push(`default:${section}:${name}`);
+    },
+    ...extra,
+  });
+  const designs = [
+    { name: "one", label: "One" },
+    { name: "two", label: "Two" },
+  ];
+  const actions = systemPage.designPageActions;
+  const wide = { canEdit: true, phone: false, state: "filled" };
+  const ids = (list) => list.map((action) => action.id);
+
+  // An administrator who may change stories: New story design, New draft, Set Two as default.
+  const admin = actions(
+    area({ stories: true }, { administrator: true }),
+    "package",
+    wide,
+    "stories",
+    designs,
+  );
+  assert.deepEqual(ids(admin), ["new-design", "new-draft", "default-two"]);
+  assert.equal(admin[0].label, "New story design");
+  assert.deepEqual(admin[0].mark, { "data-create-story-design": "" });
+  assert.deepEqual(admin[1].mark, { "data-create-draft": "stories" });
+  assert.deepEqual(admin[2].mark, { "data-set-default": "stories-two" });
+  assert.equal(admin[2].label, "Set Two as default");
+  admin[0].run();
+  admin[1].run();
+  assert.deepEqual(log, ["story", "draft:stories"]);
+
+  // Documents: its own labels and marks.
+  const docs = actions(
+    area({ documents: true }, { administrator: true }),
+    "package",
+    wide,
+    "documents",
+    designs,
+  );
+  assert.deepEqual(ids(docs), ["new-design", "new-draft", "default-two"]);
+  assert.equal(docs[0].label, "New document design");
+  assert.deepEqual(docs[0].mark, { "data-create-document-design": "" });
+  assert.deepEqual(docs[2].mark, { "data-set-default": "documents-two" });
+
+  // An editor who is no administrator: create actions, never Set as default.
+  assert.deepEqual(
+    ids(actions(area({ stories: true }), "package", wide, "stories", designs)),
+    ["new-design", "new-draft"],
+  );
+  // The other kind's owner has none of this kind's create actions.
+  assert.deepEqual(
+    ids(
+      actions(area({ documents: true }), "package", wide, "stories", designs),
+    ),
+    [],
+  );
+  // An administrator who only reads still sets a default; a reader has nothing.
+  assert.deepEqual(
+    ids(
+      actions(
+        area({}, { administrator: true }),
+        "package",
+        wide,
+        "stories",
+        designs,
+      ),
+    ),
+    ["default-two"],
+  );
+  assert.deepEqual(
+    ids(
+      actions(
+        area({}),
+        "package",
+        { ...wide, canEdit: false },
+        "stories",
+        designs,
+      ),
+    ),
+    [],
+    "a reader",
+  );
+  // Restricted and read-only states drop the create actions, never the administrator's default.
+  for (const state of ["restricted", "readonly"]) {
+    assert.deepEqual(
+      ids(
+        actions(
+          area({ stories: true }, { administrator: true }),
+          "package",
+          { ...wide, state },
+          "stories",
+          designs,
+        ),
+      ),
+      ["default-two"],
+      state,
+    );
+  }
+  // A phone: nothing at all.
+  assert.deepEqual(
+    ids(
+      actions(
+        area({ stories: true }, { administrator: true }),
+        "package",
+        { ...wide, phone: true },
+        "stories",
+        designs,
+      ),
+    ),
+    [],
+    "never on a phone",
+  );
+  // Built-in base and unfiled designs: nothing, even for an administrator.
+  for (const system of ["base", "unfiled"]) {
+    assert.deepEqual(
+      ids(
+        actions(
+          area({ stories: true }, { administrator: true }),
+          system,
+          wide,
+          "stories",
+          designs,
+        ),
+      ),
+      [],
+      system,
+    );
+  }
+  // A draft only where one can start; New design only with its handler.
+  assert.deepEqual(
+    ids(
+      actions(
+        area(
+          { stories: true },
+          { draftable: () => false, createStoryDesign: undefined },
+        ),
+        "package",
+        wide,
+        "stories",
+        designs,
+      ),
+    ),
+    [],
+  );
+  // The default design is not offered again.
+  const noneLeft = actions(
+    area({}, { administrator: true, storyDesigns: summaries("two") }),
+    "package",
+    wide,
+    "stories",
+    designs,
+  );
+  assert.deepEqual(ids(noneLeft), ["default-one"]);
+  // Running Set as default calls the area's setDefault.
+  log.length = 0;
+  admin[2].run();
+  assert.deepEqual(log, ["default:stories:two"]);
+});
+
+test("DG-606: the More menu's Set as default is disabled while its request is in flight and sends once", async () => {
+  const sent = [];
+  let answer;
+  const data = {
+    themes: [],
+    themeSummaries: [],
+    storyDesigns: [
+      { name: "one", isDefault: true },
+      { name: "two", isDefault: false },
+    ],
+    documentDesigns: [],
+    packages: [],
+    changes: { themes: false, stories: false, documents: false },
+    administrator: true,
+    setDefault: (section, name) => {
+      sent.push(`${section}:${name}`);
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    },
+  };
+  const designs = [
+    { name: "one", label: "One" },
+    { name: "two", label: "Two" },
+  ];
+  const wide = { canEdit: true, phone: false, state: "filled" };
+  // The page's state for the request in flight, as its `useState` keeps it.
+  let inFlight = null;
+  const states = [];
+  const pending = () => ({
+    name: inFlight,
+    set: (next) => {
+      inFlight = next;
+      states.push(next);
+    },
+  });
+  const menu = () =>
+    systemPage.designPageActions(
+      data,
+      "package",
+      wide,
+      "stories",
+      designs,
+      pending(),
+    );
+  const [idle] = menu();
+  assert.equal(idle.id, "default-two");
+  assert.equal(idle.disabled, false);
+  const request = idle.run();
+  assert.deepEqual(sent, ["stories:two"]);
+  // Drawn again while the server has not answered: the item is disabled and sends nothing.
+  const [busy] = menu();
+  assert.equal(busy.disabled, true);
+  busy.run();
+  assert.deepEqual(sent, ["stories:two"], "a second select sends nothing");
+  answer();
+  await request;
+  assert.deepEqual(states, ["two", null]);
+  assert.equal(menu()[0].disabled, false);
+});
+
+test("DG-606: the Documents page reads Edit for the More menu's document people, else Open", () => {
+  const area = (documents) => ({
+    themes: [],
+    themeSummaries: [],
+    storyDesigns: [],
+    documentDesigns: [],
+    packages: [],
+    changes: { themes: true, stories: true, documents },
+  });
+  const editable = systemPage.documentsEditable;
+  const wide = { canEdit: true, phone: false, state: "filled" };
+  assert.equal(editable(area(true), "package", wide), true);
+  // The view's own edit right is not enough: the documents right decides.
+  assert.equal(editable(area(false), "package", wide), false, "no right");
+  for (const state of ["restricted", "readonly"])
+    assert.equal(editable(area(true), "package", { ...wide, state }), false);
+  assert.equal(
+    editable(area(true), "package", { ...wide, phone: true }),
+    false,
+  );
+  assert.equal(editable(area(true), "base", wide), false, "base");
+  assert.equal(editable(area(true), "unfiled", wide), false, "unfiled");
+  // Exactly the people the More menu offers a document action.
+  const menu = (data, view) =>
+    systemPage.designPageActions(data, "package", view, "documents", []);
+  for (const view of [wide, { ...wide, state: "readonly" }])
+    for (const documents of [true, false]) {
+      const data = { ...area(documents), createDraft: () => {} };
+      assert.equal(
+        editable(data, "package", view),
+        menu(data, view).length > 0,
+        `${view.state} ${documents}`,
+      );
+    }
+});
+
+test("DG-606: a layout's View shows only where the bar has no Edit, so one action has one entry", () => {
+  const routes = [];
+  const navigate = (route) => routes.push(route);
+  assert.equal(
+    systemPage.slidesLayoutView("corporate", navigate),
+    undefined,
+    "an editor opens the story design through the bar's Edit only",
+  );
+  const view = systemPage.slidesLayoutView(null, navigate);
+  assert.equal(typeof view, "function", "a reader keeps the layout's View");
+  view("corporate");
+  assert.deepEqual(routes, [{ surface: "story", name: "corporate" }]);
+});
+
+test("DG-606: the Slides page's Edit opens the design it shows, for those who may change stories", () => {
+  const area = (stories) => ({
+    themes: [],
+    themeSummaries: [],
+    storyDesigns: [],
+    documentDesigns: [],
+    packages: [],
+    changes: { themes: false, stories, documents: false },
+  });
+  const edit = systemPage.slidesEditDesign;
+  const wide = { canEdit: true, phone: false, state: "filled" };
+  assert.equal(edit(area(true), "package", wide, "corporate"), "corporate");
+  assert.equal(edit(area(false), "package", wide, "corporate"), null, "reader");
+  assert.equal(edit(area(true), "package", wide, undefined), null, "no design");
+  assert.equal(edit(area(true), "base", wide, "corporate"), null, "base");
+  assert.equal(edit(area(true), "unfiled", wide, "corporate"), null, "unfiled");
+  assert.equal(
+    edit(area(true), "package", { ...wide, phone: true }, "corporate"),
+    null,
+    "phone",
+  );
+  for (const state of ["restricted", "readonly"])
+    assert.equal(
+      edit(area(true), "package", { ...wide, state }, "corporate"),
+      null,
+      state,
+    );
+  // Without a changes map, the viewer's own edit right decides.
+  const { changes: _changes, ...plain } = area(true);
+  assert.equal(edit(plain, "package", wide, "corporate"), "corporate");
+  assert.equal(
+    edit(plain, "package", { ...wide, canEdit: false }, "corporate"),
+    null,
+  );
+});

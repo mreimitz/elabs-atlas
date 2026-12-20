@@ -110053,12 +110053,17 @@ function walkSteps(origin) {
 }
 
 /**
- * DG-604: a package's Colours page keeps "New theme" and "New draft" in its bar's More menu.
- * Opens that menu where the page has one (a reader's page has none).
+ * DG-604: a package's Colours page keeps "New theme" and "New draft" in its bar's More menu
+ * (`data-colours-more`). DG-606: its Slides and Documents pages keep "New story design" or "New
+ * document design", "New draft" and an administrator's "Set <design> as default" in theirs
+ * (`data-page-more`). Opens the page's More menu where it has one, and waits for the menu; a
+ * page offering none of these (a reader's) has no More trigger, and nothing opens.
  */
-async function openColoursMore(page) {
-  const more = page.locator("[data-colours-more]");
-  if ((await more.count()) > 0) await more.click();
+async function openPageMore(page) {
+  const more = page.locator("[data-colours-more], [data-page-more]");
+  if ((await more.count()) === 0) return;
+  await more.first().click();
+  await page.getByRole("menu").waitFor({ timeout: 15_000 });
 }
 
 /**
@@ -110248,7 +110253,7 @@ async function designReviewWalk(
     design = title,
   ) => {
     await openSection(page, section, design, expectation);
-    await openColoursMore(page);
+    await openPageMore(page);
     await newDrafts(page).first().click();
     const dialog = page.locator('[data-dialog="new-draft"]');
     const picker = dialog.locator('[data-slot="new-draft-design"]');
@@ -111014,19 +111019,19 @@ async function designReviewWalk(
     // New draft: where each person may draft, and nowhere else.
     for (const section of ["themes", "stories", "documents"]) {
       await openSection(admin, section, DESIGN_SUBJECT[section], "package");
-      await openColoursMore(admin);
+      await openPageMore(admin);
       check(
         `${who}: the administrator sees New draft in ${section}`,
         (await newDrafts(admin).count()) > 0,
       );
       await openSection(reader, section, DESIGN_SUBJECT[section], "package");
-      await openColoursMore(reader);
+      await openPageMore(reader);
       check(
         `${who}: ${readerName} sees no New draft in ${section}`,
         (await newDrafts(reader).count()) === 0,
       );
       await openSection(owner, section, DESIGN_SUBJECT[section], "package");
-      await openColoursMore(owner);
+      await openPageMore(owner);
       const seen = await newDrafts(owner).count();
       check(
         `${who}: ${ownerName} sees New draft in ${section} only if it is Document designs`,
@@ -112502,6 +112507,32 @@ async function systemShows(
       );
       await expect(page.locator("[data-colours-edit]")).toHaveCount(0);
     }
+    // DG-606: the Slides page draws one story design (a tab set, not a card per design); the
+    // system's read names them all, and the page must show one of them and, with more than one,
+    // offer the design switcher. Its other pages keep their cards.
+    const slidesNames =
+      listPage === "slides"
+        ? await page.evaluate(async (id) => {
+            const response = await fetch(`/api/v1/design-systems/${id}`, {
+              cache: "no-store",
+            });
+            const read = response.ok ? await response.json() : null;
+            return (read?.slides?.designs ?? []).map((entry) => entry.name);
+          }, pack.documentId)
+        : null;
+    if (slidesNames && slidesNames.length > 0) {
+      const shownDesign = await page
+        .locator("[data-slides-design]")
+        .first()
+        .getAttribute("data-slides-design");
+      expect(
+        slidesNames,
+        "the Slides page shows one of the system's story designs",
+      ).toContain(shownDesign);
+      await expect(page.locator("[data-slides-design-switch]")).toHaveCount(
+        slidesNames.length > 1 ? 1 : 0,
+      );
+    }
     const cards =
       listPage === "colours"
         ? await page
@@ -112509,13 +112540,15 @@ async function systemShows(
             .evaluateAll((all) =>
               all.map((edit) => `theme-${edit.dataset.coloursEdit}`),
             )
-        : [
-            ...new Set(
-              await page
-                .locator("[data-open]")
-                .evaluateAll((all) => all.map((card) => card.dataset.open)),
-            ),
-          ].sort();
+        : slidesNames
+          ? slidesNames.map((name) => `story-${name}`).sort()
+          : [
+              ...new Set(
+                await page
+                  .locator("[data-open]")
+                  .evaluateAll((all) => all.map((card) => card.dataset.open)),
+              ),
+            ].sort();
     if (members)
       expect(cards).toEqual(
         pack.members
@@ -113631,7 +113664,7 @@ async function themeEditorWalk(
     await designSection(admin, origin, "themes", "corporate", "package");
     // DG-604: the package's theme opens from the Colours page's Edit, not a card.
     await admin.locator("[data-colours-edit]").waitFor({ timeout: 30000 });
-    await openColoursMore(admin);
+    await openPageMore(admin);
     const newTheme = admin.getByRole("menuitem", {
       name: "New theme",
       exact: true,
@@ -113873,7 +113906,7 @@ async function themeEditorWalk(
     await shot(admin, "theme-editor-approved-in-themes");
 
     // 6. New draft of a packaged theme opens its package draft; Edit there the theme's editor.
-    await openColoursMore(admin);
+    await openPageMore(admin);
     await admin
       .getByRole("menuitem", { name: "New draft", exact: true })
       .click();
@@ -114148,7 +114181,7 @@ async function designStartsWalk(
 
     // S1. An empty theme package.
     await designSection(admin, origin, "themes", "corporate", "package");
-    await openColoursMore(admin);
+    await openPageMore(admin);
     await admin
       .getByRole("menuitem", { name: "New theme", exact: true })
       .click();
@@ -114336,8 +114369,10 @@ async function designStartsWalk(
 
     // S2. An empty story design.
     await designSection(admin, origin, "stories", "corporate", "package");
+    // DG-606: New story design is in the Slides page's More menu.
+    await admin.locator('[data-page-more="slides"]').click();
     await admin
-      .getByRole("button", { name: "New story design", exact: true })
+      .getByRole("menuitem", { name: "New story design", exact: true })
       .click();
     const newStory = dialogNamed("New story design");
     await expect(newStory).toBeVisible({ timeout: 15000 });
@@ -114400,7 +114435,7 @@ async function designStartsWalk(
     };
     const before = await publications();
     await designSection(admin, origin, "themes", "corporate", "package");
-    await openColoursMore(admin);
+    await openPageMore(admin);
     await admin
       .getByRole("menuitem", { name: "New draft", exact: true })
       .click();
@@ -114515,14 +114550,19 @@ async function designStartsWalk(
     // A reader who may start no design sees no New story design.
     await designSection(reader, origin, "stories", "corporate", "package");
     await reader
-      .locator('[data-open^="story-"]')
+      .locator("[data-slides-design]")
       .first()
       .waitFor({ timeout: 30000 });
+    // DG-606: New story design lives in the Slides page's More menu, which a reader is not given.
     check(
       `${who}: ${readerName}, who may change no Design section, sees no New story design`,
-      (await reader
-        .getByRole("button", { name: "New story design", exact: true })
-        .count()) === 0,
+      (await reader.locator("[data-page-more]").count()) === 0 &&
+        (await reader
+          .getByRole("menuitem", { name: "New story design", exact: true })
+          .count()) === 0 &&
+        (await reader
+          .getByRole("button", { name: "New story design", exact: true })
+          .count()) === 0,
     );
   } finally {
     await admin.emulateMedia({ colorScheme: "light" });
@@ -114631,7 +114671,11 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
 
     // 1. New draft of Corporate: its package draft, then the story design editor on its own draft.
     await designSection(admin, origin, "stories", "corporate", "package");
-    await admin.getByRole("button", { name: "New draft", exact: true }).click();
+    // DG-606: New draft is in the Slides page's More menu.
+    await admin.locator('[data-page-more="slides"]').click();
+    await admin
+      .getByRole("menuitem", { name: "New draft", exact: true })
+      .click();
     const dialog = admin.getByRole("dialog", {
       name: "New story design draft",
       exact: true,
@@ -115124,7 +115168,11 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
 
     // 1. New draft of Whitepaper: its package draft, then the document design editor on its own.
     await designSection(admin, origin, "documents", "whitepaper", "package");
-    await admin.getByRole("button", { name: "New draft", exact: true }).click();
+    // DG-606: New draft is in the Documents page's More menu.
+    await admin.locator('[data-page-more="documents"]').click();
+    await admin
+      .getByRole("menuitem", { name: "New draft", exact: true })
+      .click();
     const dialog = admin.getByRole("dialog", {
       name: "New document design draft",
       exact: true,
@@ -115995,7 +116043,9 @@ async function designAreaWalk(
       .count()) +
     (await page.getByRole("menuitem", { name: CREATE }).count()) +
     // A visible More trigger of the Colours page is a create action: its items exist only open.
-    (await page.locator("[data-colours-more]").count());
+    (await page.locator("[data-colours-more]").count()) +
+    // DG-606: so is the Slides or Documents page's More (New design, New draft, Set as default).
+    (await page.locator("[data-page-more]").count());
   const hosted = (page) =>
     page.locator("[data-design-hosted]").getAttribute("data-design-changes");
 
@@ -116040,7 +116090,7 @@ async function designAreaWalk(
   );
   await ready(admin);
   // DG-326: creating a draft has landed, so the administrator sees New draft here.
-  await openColoursMore(admin);
+  await openPageMore(admin);
   check(
     "designAreaWalk: the administrator sees New draft",
     (await admin.getByRole("menuitem", { name: CREATE }).count()) > 0,
@@ -116393,9 +116443,14 @@ async function designAreaWalk(
         await expect(ground).toHaveAttribute("aria-pressed", "false");
         await ground.click();
         await expect(ground).toHaveAttribute("aria-pressed", "true");
-        await expect(card.locator('[data-ground="dark"]')).toHaveCount(1);
+        // DG-606: a card is drawn as a Design tile, which names its ground data-artwork-ground.
+        await expect(card.locator('[data-artwork-ground="dark"]')).toHaveCount(
+          1,
+        );
         await ground.click();
-        await expect(card.locator('[data-ground="light"]')).toHaveCount(1);
+        await expect(card.locator('[data-artwork-ground="light"]')).toHaveCount(
+          1,
+        );
         await card.click();
         const detail = admin.locator(`[data-artwork-detail="${piece.id}"]`);
         await expect(detail).toBeVisible({ timeout: 15000 });
@@ -116442,6 +116497,247 @@ async function designAreaWalk(
             );
           }
         }
+      }
+    },
+  );
+
+  // DG-606: the corporate system's Slides, Documents and Diagrams pages and their overview blocks
+  // draw exactly the system's slides, documents and diagrams parts, as
+  // GET /api/v1/design-systems/{id} gives them.
+  const designSystemRead = (page, id) =>
+    page.evaluate(async (system) => {
+      const response = await fetch(`/api/v1/design-systems/${system}`, {
+        cache: "no-store",
+      });
+      return response.ok ? await response.json() : null;
+    }, id);
+  const systemPageOf = async (page, id, name) => {
+    await page.goto(`${origin}/#m/design/${id}/${name}`);
+    await ready(page);
+    const view = page.locator(
+      `[data-system="${id}"][data-system-view="${name}"][data-system-ready]`,
+    );
+    await expect(view).toBeVisible({ timeout: 30000 });
+    return view;
+  };
+  await verify(
+    "designAreaWalk: the Slides page's gallery has one card per layout of the system's slides part, a selected layout shows its slots, and the Master, Presenting and Waiting tabs each render",
+    async () => {
+      expect(corporatePack).toBeTruthy();
+      const read = await designSystemRead(admin, corporatePack.documentId);
+      expect(read?.slides?.designs?.length).toBeGreaterThan(0);
+      expect(read.slides.layoutCount).toBe(
+        read.slides.designs.reduce((sum, entry) => sum + entry.layoutCount, 0),
+      );
+      expect(read.counts.slideLayouts).toBe(read.slides.layoutCount);
+      const view = await systemPageOf(
+        admin,
+        corporatePack.documentId,
+        "slides",
+      );
+      const shown = await view
+        .locator("[data-slides-design]")
+        .first()
+        .getAttribute("data-slides-design");
+      const design = read.slides.designs.find((entry) => entry.name === shown);
+      expect(design, `the shown design ${shown} is in the read`).toBeTruthy();
+      expect(design.layouts.length).toBe(design.layoutCount);
+      // The gallery: one card per layout (the filter is All); with one story design its count is
+      // the part's own layoutCount.
+      await expect(
+        view.locator("ul[aria-label=Layouts] [data-layout]"),
+      ).toHaveCount(design.layoutCount, { timeout: 15000 });
+      if (read.slides.designs.length === 1)
+        expect(design.layoutCount).toBe(read.slides.layoutCount);
+      await expect(view.locator('[data-slides-tab="layouts"]')).toContainText(
+        String(design.layoutCount),
+      );
+      // Selecting a layout shows its slots over the picture (those the read gives a place).
+      const layout = design.layouts.find((entry) => entry.slots.length > 0);
+      expect(layout, "a layout with slots").toBeTruthy();
+      await view.locator(`[data-layout="${layout.id}"]`).click();
+      const selected = view.locator(`[data-selected-layout="${layout.id}"]`);
+      await expect(selected).toBeVisible({ timeout: 15000 });
+      await expect(selected).toContainText("Slots");
+      for (const slot of layout.slots.filter((entry) => entry.rect))
+        await expect(
+          selected.locator(`[data-slot-id="${slot.id}"]`),
+        ).toHaveCount(1);
+      // The three other tabs: each draws its own content; Waiting says which screen it is.
+      await view.locator('[data-slides-tab="master"]').click();
+      await expect(view.locator("[data-slides-master]")).toBeVisible({
+        timeout: 15000,
+      });
+      await view.locator('[data-slides-tab="presenting"]').click();
+      await expect(view.locator("[data-slides-presenting]")).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(view.locator("[data-presenting-background]")).toHaveCount(1);
+      await view.locator('[data-slides-tab="waiting"]').click();
+      await expect(
+        view.locator(
+          `[data-slides-waiting="${design.waitingScreen.present ? "own" : "built-in"}"]`,
+        ),
+      ).toBeVisible({ timeout: 15000 });
+    },
+  );
+  await shot(admin, "design-system-slides");
+  await verify(
+    "designAreaWalk: the Documents page shows each document design with its family, and no theme colour value",
+    async () => {
+      const read = await designSystemRead(admin, corporatePack.documentId);
+      expect(read?.documents?.designs?.length).toBeGreaterThan(0);
+      expect(read.documents.total).toBe(read.documents.designs.length);
+      const view = await systemPageOf(
+        admin,
+        corporatePack.documentId,
+        "documents",
+      );
+      await expect(view.locator("[data-document-design]")).toHaveCount(
+        read.documents.designs.length,
+        { timeout: 15000 },
+      );
+      for (const design of read.documents.designs) {
+        const card = view.locator(`[data-document-design="${design.name}"]`);
+        await expect(card).toContainText(design.label);
+        await expect(card).toContainText(
+          `${design.family.charAt(0).toUpperCase()}${design.family.slice(1)} family`,
+        );
+      }
+      // No hex of the system's colours part appears in the page's text (colours live on Colours).
+      const hexes = [
+        ...new Set(
+          (JSON.stringify(read.colours).match(/#[0-9a-fA-F]{6}\b/g) ?? []).map(
+            (hex) => hex.toLowerCase(),
+          ),
+        ),
+      ];
+      expect(hexes.length, "the colours part holds hex values").toBeGreaterThan(
+        0,
+      );
+      const text = (await view.innerText()).toLowerCase();
+      for (const hex of hexes)
+        expect(text, `the Documents page names no ${hex}`).not.toContain(hex);
+      expect(text).not.toMatch(/#[0-9a-f]{6}\b/);
+    },
+  );
+  await shot(admin, "design-system-documents");
+  await verify(
+    "designAreaWalk: the Diagrams page shows the node, flow, zone and infrastructure groups, and its dark switch toggles aria-pressed and the scheme",
+    async () => {
+      const view = await systemPageOf(
+        admin,
+        corporatePack.documentId,
+        "diagrams",
+      );
+      for (const group of ["nodes", "flows", "zones", "infrastructure"])
+        await expect(
+          view.locator(`[data-diagram-group="${group}"]`),
+        ).toBeVisible({ timeout: 15000 });
+      const surface = admin.locator('[data-surface="system-diagrams"]');
+      const toggle = surface.locator("[data-diagrams-scheme-switch]");
+      const first = await surface.getAttribute("data-diagram-scheme");
+      expect(["light", "dark"]).toContain(first);
+      const other = first === "dark" ? "light" : "dark";
+      await expect(toggle).toHaveAttribute(
+        "aria-pressed",
+        String(first === "dark"),
+      );
+      await toggle.click();
+      await expect(surface).toHaveAttribute("data-diagram-scheme", other);
+      await expect(toggle).toHaveAttribute(
+        "aria-pressed",
+        String(other === "dark"),
+      );
+      await shot(admin, "design-system-diagrams-switched");
+      await toggle.click();
+      await expect(surface).toHaveAttribute("data-diagram-scheme", first);
+      await expect(toggle).toHaveAttribute(
+        "aria-pressed",
+        String(first === "dark"),
+      );
+    },
+  );
+  await shot(admin, "design-system-diagrams");
+  // DG-606: for those who may edit, the bar's Edit is the one entry to a page's editor: on Slides
+  // it opens the shown story design and no layout offers View; on Diagrams it opens the theme.
+  await verify(
+    "designAreaWalk: the Slides page's Edit opens the story design it shows and no layout offers View, and the Diagrams page's Edit opens the theme editor",
+    async () => {
+      const id = corporatePack.documentId;
+      const slides = await systemPageOf(admin, id, "slides");
+      const shown = await slides
+        .locator("[data-slides-design]")
+        .first()
+        .getAttribute("data-slides-design");
+      const slidesEdit = admin.locator(`[data-page-edit="${shown}"]`);
+      await expect(slidesEdit).toBeVisible({ timeout: 15000 });
+      await slides
+        .locator("ul[aria-label=Layouts] [data-layout]")
+        .first()
+        .click();
+      await expect(slides.locator("[data-selected-layout]")).toBeVisible({
+        timeout: 15000,
+      });
+      await expect(
+        admin.getByRole("button", { name: "View in story design" }),
+      ).toHaveCount(0);
+      await slidesEdit.click();
+      await expect(
+        admin.locator('[data-surface="story-design-editor"]'),
+      ).toBeVisible({ timeout: 15000 });
+      await systemPageOf(admin, id, "diagrams");
+      const diagramsEdit = admin.locator("[data-page-edit]");
+      await expect(diagramsEdit).toHaveCount(1, { timeout: 15000 });
+      await diagramsEdit.click();
+      await expect(admin.locator('[data-surface="theme-editor"]')).toBeVisible({
+        timeout: 15000,
+      });
+    },
+  );
+  await verify(
+    "designAreaWalk: the overview's Slides, Documents and Diagrams blocks show the read's counts, and each block's link opens its page",
+    async () => {
+      const read = await designSystemRead(admin, corporatePack.documentId);
+      expect(read?.slides?.layoutCount).toBeGreaterThan(0);
+      expect(read?.documents?.total).toBeGreaterThan(0);
+      const id = corporatePack.documentId;
+      const open = async () => {
+        await admin.goto(`${origin}/#m/design/${id}`);
+        await ready(admin);
+        await expect(admin.locator("[data-system-hero]")).toBeVisible({
+          timeout: 30000,
+        });
+      };
+      const plural = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
+      const { nodes, flows, zones, infrastructure } = read.diagrams.counts;
+      const blocks = [
+        ["Slides", plural(read.slides.layoutCount, "layout"), "slides"],
+        ["Documents", plural(read.documents.total, "design"), "documents"],
+        ["Diagrams", "Diagram look", "diagrams"],
+      ];
+      for (const [title, label, page] of blocks) {
+        await open();
+        const block = admin.locator(`[data-block="${title}"]`);
+        await expect(block).toBeVisible({ timeout: 15000 });
+        const link = block.getByRole("link", { name: label, exact: true });
+        await expect(link).toBeVisible();
+        if (title === "Diagrams")
+          await expect(block).toContainText(
+            [
+              plural(nodes, "node style"),
+              plural(flows, "flow style"),
+              plural(zones, "zone style"),
+              plural(infrastructure, "infrastructure style"),
+            ].join(" · "),
+          );
+        await link.click();
+        await expect(admin).toHaveURL(new RegExp(`#m/design/${id}/${page}$`));
+        await expect(
+          admin.locator(
+            `[data-system="${id}"][data-system-view="${page}"][data-system-ready]`,
+          ),
+        ).toBeVisible({ timeout: 30000 });
       }
     },
   );
@@ -116641,10 +116937,16 @@ async function designAreaWalk(
     `${origin}/${await designAddress(reader, origin, "documents", "whitepaper", "package")}`,
   );
   await ready(reader);
+  // DG-606: Set as default moved into the Documents page's More menu; open it when it is there.
+  if ((await reader.locator('[data-page-more="documents"]').count()) > 0) {
+    await reader.locator('[data-page-more="documents"]').click();
+    await reader.getByRole("menu").waitFor({ timeout: 15_000 });
+  }
   check(
     "designAreaWalk: Chris sees no Set as default",
     (await reader.locator("[data-set-default]").count()) === 0,
   );
+  await reader.keyboard.press("Escape");
   await reader.locator('[data-open="document-whitepaper"]').click();
   const editor = reader.locator('[data-surface="document-design-editor"]');
   await editor.waitFor({ timeout: 15_000 });
@@ -116671,9 +116973,12 @@ async function designAreaWalk(
     `${origin}/${await designAddress(admin, origin, "documents", "whitepaper", "package")}`,
   );
   await ready(admin);
+  // DG-606: Set as default is in the Documents page's More menu, for administrators.
+  await admin.locator('[data-page-more="documents"]').click();
   const setWhitepaper = admin.locator(
     '[data-set-default="documents-whitepaper"]',
   );
+  await setWhitepaper.waitFor({ timeout: 15_000 });
   check(
     "designAreaWalk: the administrator sees Set as default on Whitepaper only",
     (await setWhitepaper.count()) === 1 &&
@@ -116688,17 +116993,23 @@ async function designAreaWalk(
   await setWhitepaper.click();
   const saved = await answered;
   await admin
+    .locator('[data-default-badge="whitepaper"]')
+    .waitFor({ timeout: 15_000 });
+  await admin.locator('[data-page-more="documents"]').click();
+  await admin
     .locator('[data-set-default="documents-plain"]')
     .waitFor({ timeout: 15_000 });
   check(
     "designAreaWalk: Set as default saves (200) and moves the Default badge",
     saved.status() === 200 &&
       (await admin
-        .locator('li:has([data-open="document-whitepaper"]) [data-card-action]')
+        .locator('[data-default-badge="whitepaper"]')
         .getByText("Default", { exact: true })
-        .count()) === 1,
+        .count()) === 1 &&
+      (await admin.locator("[data-default-badge]").count()) === 1,
     `${saved.status()}`,
   );
+  await admin.keyboard.press("Escape");
   const back = await api(admin, "PUT", "/api/v1/admin/design-defaults", {
     kind: "document-design",
     name: "plain",
@@ -116811,6 +117122,8 @@ async function designAreaWalk(
     ).body?.defaults;
     let createdId;
     try {
+      // DG-606: New document design is in the Documents page's More menu.
+      await owner.locator('[data-page-more="documents"]').click();
       await owner.locator("[data-create-document-design]").first().focus();
       await owner.keyboard.press("Enter");
       const dialog = owner.getByRole("dialog", {
@@ -117041,7 +117354,11 @@ async function designAreaWalk(
     `${origin}/${await designAddress(reader, origin, "stories", "corporate", "package")}`,
   );
   await ready(reader);
-  await reader.locator('[data-open^="story-"]').first().click();
+  // DG-606: the Slides page has no card per design; a layout's View opens the design read only.
+  await reader
+    .getByRole("button", { name: "View in story design" })
+    .first()
+    .click();
   const story = reader.locator('[data-surface="story-design-editor"]');
   await story.waitFor({ timeout: 15_000 });
   check(

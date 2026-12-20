@@ -33,6 +33,11 @@ import {
   svgColours,
   zoneArtSlugs,
 } from "./design-system-artwork-logos.mjs";
+import { slidesPart } from "./design-system-slides.mjs";
+import {
+  diagramsPart,
+  documentsPart,
+} from "./design-system-documents-diagrams.mjs";
 import {
   capital,
   firstFamily,
@@ -344,9 +349,20 @@ export function systemSummary(system, effective, usage) {
  * story design's `{ scale, fonts }`. DG-605: `artwork` and `logos` are the Artwork and Logos parts
  * (`design-system-artwork-logos.mjs`); `pieces` is what `loadDesignSystems` measured of the
  * pieces on a one-system read (`{ usage, authors, colours }`, `artworkPart`'s maps); without it
- * every piece answers null usage, author and colours.
+ * every piece answers null usage, author and colours. DG-606: `slides`, `documents` and `diagrams`
+ * are the Slides, Documents and Diagrams parts (`design-system-slides.mjs`,
+ * `design-system-documents-diagrams.mjs`); `manifests` maps a member's document ID to its stored
+ * manifest on a one-system read (`loadDesignSystems`). A member without one is left out of the
+ * Slides part and lists no pages' parts on the Documents part. Per-layout and per-design usage are
+ * not measured yet: every layout answers `usage: null` and every design `usage.documents: null`.
  */
-export function systemDetail(system, effective, usage, pieces = {}) {
+export function systemDetail(
+  system,
+  effective,
+  usage,
+  pieces = {},
+  manifests = new Map(),
+) {
   const builtIn = system.id === BASE_SYSTEM;
   const colours = coloursPart({
     effective,
@@ -357,6 +373,14 @@ export function systemDetail(system, effective, usage, pieces = {}) {
   const type = typeRows(effective);
   const logos = logosPart(effective);
   const members = system.members ?? [];
+  const slides = slidesPart(
+    members
+      .filter((m) => m.kind === "story-template")
+      .map((member) => ({
+        member,
+        manifest: manifests.get(member.documentId) ?? null,
+      })),
+  );
   return {
     ...systemSummary(system, effective, usage),
     members,
@@ -364,6 +388,12 @@ export function systemDetail(system, effective, usage, pieces = {}) {
     type: typePart({ effective, slides: system.slides ?? null }),
     artwork: artworkPart(effective, pieces),
     logos,
+    slides,
+    documents: documentsPart({
+      members,
+      manifestOf: (member) => manifests.get(member.documentId),
+    }),
+    diagrams: diagramsPart(effective),
     contrast,
     health: healthItems({ contrast, type, logos, usage, builtIn }),
     usage: {
@@ -372,7 +402,8 @@ export function systemDetail(system, effective, usage, pieces = {}) {
       byKind: usage.byKind,
     },
     counts: {
-      slideLayouts: system.slideLayouts ?? 0,
+      // One source: the Slides part's own count (DG-606), never the summary's second tally.
+      slideLayouts: slides.layoutCount,
       documentDesigns: members.filter((m) => m.kind === "document-design")
         .length,
       storyDesigns: members.filter((m) => m.kind === "story-template").length,
@@ -566,6 +597,8 @@ export async function loadDesignSystems(
               complete: uses.complete,
               designs: documentDesignsOf(entry, designs),
             }),
+            // DG-606: the members' stored manifests, for the Slides and Documents parts.
+            manifests: memberManifests(entry, designs),
           }),
     });
   }
@@ -712,6 +745,20 @@ export async function countUses({
     piecesOf: (id) => placed.get(id) ?? new Map(),
     complete,
   };
+}
+
+/** DG-606: a package `entry`'s story and document designs' stored manifests, by document ID. */
+function memberManifests(entry, designs) {
+  const out = new Map();
+  for (const m of entry.members) {
+    if (m.kind !== "story-template" && m.kind !== "document-design") continue;
+    const manifest = designs.entries.find(
+      (e) => e.publicationId === m.publicationId,
+    )?.manifest;
+    if (manifest && typeof manifest === "object" && !Array.isArray(manifest))
+      out.set(m.documentId, manifest);
+  }
+  return out;
 }
 
 /** The document designs of a package `entry`, as `{ documentId, label, manifest }`. */

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system: Slides, Documents and Diagrams pages"
 description: "Story designs as a Slides page (layout gallery, selected layout large with slots, usage and type; master, presenting and waiting screen as tabs), document designs as a Documents page and the diagram look as a Diagrams page, all inside the design system."
 tags: ["roadmap", "DG-606"]
-timestamp: "2026-12-19T20:07:30Z"
-status: "planned"
+timestamp: "2026-12-19T23:40:00Z"
+status: "active"
 depends_on: ["DG-603"]
 mcp: "in-item"
 ---

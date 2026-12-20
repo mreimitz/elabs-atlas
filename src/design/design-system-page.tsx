@@ -4,8 +4,11 @@
  * (`SystemColoursPage`, `SystemTypePage`), and the overview's hero and Type block come from
  * `system-overview-brand.tsx`. DG-605: Artwork and Logos are pages of their own too
  * (`SystemArtworkPage`, `SystemLogosPage`), and the overview's Logos block is
- * `SystemOverviewLogos`, all drawn from the system's read. Until the other pages are built
- * (DG-606, DG-607) each draws the existing screen that holds its content (`pageScreen`), never a
+ * `SystemOverviewLogos`, all drawn from the system's read. DG-606: Slides, Documents and Diagrams
+ * are pages of their own (`SystemSlidesPage`, `SystemDocumentsPage`, `SystemDiagramsPage`), the
+ * Slides and Documents pages replacing the story-design and document-design lists; the overview's
+ * Slides, Documents and Diagrams blocks draw from the same read parts. Until the other pages are
+ * built (DG-607) each draws the existing screen that holds its content (`pageScreen`), never a
  * "coming soon".
  * Read-only: nothing here changes a design; Edit opens the existing draft start.
  */
@@ -82,6 +85,16 @@ import {
   SystemTypeBlock,
 } from "./system-overview-brand";
 import { SystemTypePage } from "./system-type-page";
+import { ROLES } from "./design-fixtures";
+import { themeVariables } from "./design-model";
+import { SystemDiagramsPage } from "./system-diagrams-page";
+import { SystemDocumentsPage } from "./system-documents-page";
+import {
+  OverviewDiagramsBlock,
+  OverviewDocumentsBlock,
+} from "./system-overview-documents-diagrams";
+import { SystemOverviewSlides } from "./system-overview-slides";
+import { SystemSlidesPage } from "./system-slides-page";
 
 type Read =
   | { status: "none" }
@@ -244,9 +257,12 @@ function Block({
 function OverviewBody({
   overview,
   system,
+  variables,
 }: {
   overview: SystemOverview;
   system: DesignSystem;
+  /** The system's theme as CSS variables, so the document thumbnails draw under it. */
+  variables: Record<string, string>;
 }) {
   const base = `#m/design/${overview.id}`;
   return (
@@ -342,44 +358,18 @@ function OverviewBody({
           href={`${base}/logos`}
           linkLabel={overview.links.logos}
         />
-        <Block
-          title="Documents"
-          link={
-            overview.hasDocuments
-              ? { label: overview.links.documents, href: `${base}/documents` }
-              : null
-          }
-        >
-          <p className="text-caption text-muted-foreground">
-            {overview.hasDocuments
-              ? `${overview.links.documents} for covers, chapters and logo placement.`
-              : "No document designs in this system."}
-          </p>
-        </Block>
+        <OverviewDocumentsBlock
+          systemId={overview.id}
+          documents={system.documents}
+          variables={variables}
+        />
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Block
-          title="Slides"
-          link={
-            overview.hasSlides
-              ? { label: overview.links.slides, href: `${base}/slides` }
-              : null
-          }
-        >
-          <p className="text-caption text-muted-foreground">
-            {overview.hasSlides
-              ? `${overview.links.slides} for story slides.`
-              : "No slide layouts in this system."}
-          </p>
-        </Block>
-        <Block
-          title="Diagrams"
-          link={{ label: overview.links.diagrams, href: `${base}/diagrams` }}
-        >
-          <p className="text-caption text-muted-foreground">
-            Diagrams draw with the colours and type of this system.
-          </p>
-        </Block>
+        <SystemOverviewSlides slides={system.slides} href={`${base}/slides`} />
+        <OverviewDiagramsBlock
+          systemId={overview.id}
+          diagrams={system.diagrams}
+        />
       </div>
     </div>
   );
@@ -504,19 +494,186 @@ export function BuiltInDesignPage({
 
 const UNFILED_PAGES: readonly DesignPage[] = ["colours", "slides", "documents"];
 
-/** DG-604 / DG-605: the pages a system draws itself from its read (never for unfiled designs). */
+/**
+ * DG-604 / DG-605 / DG-606: the pages a system draws itself from its read (never for unfiled
+ * designs, whose Slides and Documents stay the lists of designs in no package).
+ */
 const OWN_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "colours",
   "type",
   "logos",
   "artwork",
+  "slides",
+  "documents",
+  "diagrams",
 ]);
-/** The own pages whose bar offers Edit (the theme holds their colours, logos and artwork). */
+/**
+ * The own pages whose bar offers Edit of the theme (it holds their colours, logos, artwork and
+ * diagram look). The Slides page's Edit opens its story design instead; the Documents page edits
+ * each design from its block.
+ */
 const EDIT_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "colours",
   "logos",
   "artwork",
+  "diagrams",
 ]);
+
+/** Whether someone may change one kind of design here (the area's rules for its lists). */
+function maySection(
+  data: DesignData,
+  system: string,
+  view: { canEdit: boolean; phone?: boolean; state?: string },
+  section: "themes" | "stories" | "documents",
+): boolean {
+  if (system === "base" || system === UNFILED_DESIGN_SYSTEM || view.phone)
+    return false;
+  if (view.state === "restricted" || view.state === "readonly") return false;
+  return data.changes ? data.changes[section] : view.canEdit;
+}
+
+/**
+ * DG-606: the Slides page's per-layout View, or undefined. It is offered only where the bar shows
+ * no Edit (`editStory` null): both open the same story design, and one action has one entry on a
+ * screen (ui-controls). Readers keep View; those who may edit use the bar's Edit.
+ */
+export function slidesLayoutView(
+  editStory: string | null,
+  navigate: (route: DesignRoute) => void,
+): ((name: string) => void) | undefined {
+  return editStory ? undefined : (name) => navigate({ surface: "story", name });
+}
+
+/**
+ * DG-606: the story design the Slides page's Edit opens (the after-slides bar's one accent), by
+ * name, or null where Edit does not show (the same people as the former list's editors).
+ */
+export function slidesEditDesign(
+  data: DesignData,
+  system: string,
+  view: { canEdit: boolean; phone?: boolean; state?: string },
+  shown: string | undefined,
+): string | null {
+  return shown && maySection(data, system, view, "stories") ? shown : null;
+}
+
+/**
+ * DG-606: whether the Documents page's per-design button reads Edit (with the pencil) or Open
+ * (read only): the same people as the More menu's document actions (`maySection`: never for base
+ * or unfiled designs, on a phone, or while restricted or read only; else `changes.documents`).
+ */
+export function documentsEditable(
+  data: DesignData,
+  system: string,
+  view: { canEdit: boolean; phone?: boolean; state?: string },
+): boolean {
+  return maySection(data, system, view, "documents");
+}
+
+export interface PageMenuAction {
+  id: string;
+  label: string;
+  /** The data mark the former list's control carried, so its walk checks follow it here. */
+  mark: Record<string, string>;
+  /** Set while this action's own request is in flight (Set as default), as the old button did. */
+  disabled?: boolean;
+  run: () => void | Promise<void>;
+}
+
+/**
+ * The Set as default request in flight: the design's name, or null. The page keeps it in state so
+ * the menu item stays disabled until the server answers, and a second select sends nothing.
+ */
+export interface PendingDefault {
+  name: string | null;
+  set: (name: string | null) => void;
+}
+
+const NO_PENDING: PendingDefault = { name: null, set: () => {} };
+
+/**
+ * DG-606: the former story-design and document-design lists' bar actions, now in the Slides and
+ * Documents pages' More menu: "New story design" / "New document design" and "New draft" (who may
+ * change that kind, not on a phone, not restricted or read only, a draft only where one can
+ * start), and an administrator's "Set <design> as default" for each design that is not the
+ * default (not on a phone), disabled while its own request is in flight (`pending`). Never for
+ * base or unfiled designs.
+ */
+export function designPageActions(
+  data: DesignData,
+  system: string,
+  view: { canEdit: boolean; phone?: boolean; state?: string },
+  section: "stories" | "documents",
+  designs: readonly { name: string; label: string }[],
+  pending: PendingDefault = NO_PENDING,
+): PageMenuAction[] {
+  const actions: PageMenuAction[] = [];
+  if (maySection(data, system, view, section)) {
+    const create =
+      section === "stories"
+        ? data.createStoryDesign
+        : data.createDocumentDesign;
+    if (create)
+      actions.push({
+        id: "new-design",
+        label:
+          section === "stories" ? "New story design" : "New document design",
+        mark:
+          section === "stories"
+            ? { "data-create-story-design": "" }
+            : { "data-create-document-design": "" },
+        run: create,
+      });
+    const { createDraft, draftable } = data;
+    if (createDraft && (draftable?.(section) ?? true))
+      actions.push({
+        id: "new-draft",
+        label: "New draft",
+        mark: { "data-create-draft": section },
+        run: () => createDraft(section),
+      });
+  }
+  const { setDefault, administrator } = data;
+  if (
+    administrator &&
+    setDefault &&
+    !view.phone &&
+    system !== "base" &&
+    system !== UNFILED_DESIGN_SYSTEM
+  ) {
+    const summaries =
+      section === "stories" ? data.storyDesigns : data.documentDesigns;
+    for (const design of designs) {
+      const summary = summaries.find((entry) => entry.name === design.name);
+      if (!summary || summary.isDefault) continue;
+      const busy = pending.name === design.name;
+      actions.push({
+        id: `default-${design.name}`,
+        label: `Set ${design.label} as default`,
+        mark: { "data-set-default": `${section}-${design.name}` },
+        disabled: busy,
+        run: () => {
+          if (busy) return;
+          pending.set(design.name);
+          return setDefault(section, design.name).then(
+            () => {
+              pending.set(null);
+              toast.success(`${design.label} is now the default`);
+            },
+            () => {
+              pending.set(null);
+              toast.error(`${design.label} was not made the default`, {
+                description:
+                  "Atlas could not save the change. Nothing changed; try again.",
+              });
+            },
+          );
+        },
+      });
+    }
+  }
+  return actions;
+}
 
 /**
  * DG-604: the theme the Colours page's Edit opens (the RS-50 after-colours bar), by name, or null
@@ -639,8 +796,42 @@ export function DesignSystemPage({
     : undefined;
   // DG-604 / DG-605: Colours, Type, Logos and Artwork are the system's own pages (base's too),
   // drawn from its read.
+  // DG-606: base has no story or document design of its own; its Slides and Documents pages keep
+  // the built-in page with its one way forward.
   const ownPage =
-    !unfiled && !member && page !== undefined && OWN_PAGES.has(page);
+    !unfiled &&
+    !member &&
+    page !== undefined &&
+    OWN_PAGES.has(page) &&
+    !(id === "base" && (page === "slides" || page === "documents"));
+  const themeName = system?.members.find((m) => m.kind === "theme")?.name;
+  const variables = useMemo(
+    () =>
+      themeName
+        ? themeVariables(ROLES, data.themes, themeName, "light")
+        : ({} as Record<string, string>),
+    [data.themes, themeName],
+  );
+  // DG-606: the story design the Slides page shows when the system holds several.
+  const [slidesDesign, setSlidesDesign] = useState<string | undefined>();
+  // DG-606: the More menu's Set as default request in flight (its item disabled until answered).
+  const [pendingDefault, setPendingDefault] = useState<string | null>(null);
+  const shownStory =
+    system?.slides.designs.find((d) => d.name === slidesDesign)?.name ??
+    system?.slides.designs[0]?.name;
+  // The Slides page's one accent, Edit (the bar), and whether its layouts offer View instead.
+  const editStory =
+    ownPage && page === "slides"
+      ? slidesEditDesign(data, id, view, shownStory)
+      : null;
+  const defaults = {
+    stories: new Set(
+      data.storyDesigns.filter((d) => d.isDefault).map((d) => d.name),
+    ),
+    documents: new Set(
+      data.documentDesigns.filter((d) => d.isDefault).map((d) => d.name),
+    ),
+  };
 
   useEffect(() => {
     if (page === "usage" && overview)
@@ -706,7 +897,9 @@ export function DesignSystemPage({
       />
     );
   else if (showOverview && overview && system)
-    body = <OverviewBody overview={overview} system={system} />;
+    body = (
+      <OverviewBody overview={overview} system={system} variables={variables} />
+    );
   else if (ownPage && system)
     body =
       page === "colours" ? (
@@ -719,8 +912,29 @@ export function DesignSystemPage({
         <SystemArtworkPage
           part={system.artwork}
           catalog={catalogArtworkGroup(data.artwork, system.artwork.kinds)}
+          theme={themeName}
           onAdd={addToDraft ? (file) => addToDraft(file, null) : undefined}
         />
+      ) : page === "slides" ? (
+        <SystemSlidesPage
+          slides={system.slides}
+          designName={shownStory}
+          onPickDesign={setSlidesDesign}
+          defaultDesigns={defaults.stories}
+          onEdit={slidesLayoutView(editStory, view.navigate)}
+        />
+      ) : page === "documents" ? (
+        <SystemDocumentsPage
+          documents={system.documents}
+          variables={variables}
+          defaultDesigns={defaults.documents}
+          editable={documentsEditable(data, id, view)}
+          onEdit={(design) =>
+            view.navigate({ surface: "document", name: design.name })
+          }
+        />
+      ) : page === "diagrams" ? (
+        <SystemDiagramsPage diagrams={system.diagrams} />
       ) : page === "logos" ? (
         <SystemLogosPage
           part={system.logos}
@@ -791,6 +1005,20 @@ export function DesignSystemPage({
       ? colourCreateActions(data, id, view)
       : { newTheme: null, newDraft: null };
 
+  // DG-606: the Slides and Documents pages' More menu (the former lists' actions) and the Slides
+  // page's one accent, Edit, which opens the story design it shows.
+  const pageActions =
+    ownPage && system && (page === "slides" || page === "documents")
+      ? designPageActions(
+          data,
+          id,
+          view,
+          page === "slides" ? "stories" : "documents",
+          page === "slides" ? system.slides.designs : system.documents.designs,
+          { name: pendingDefault, set: setPendingDefault },
+        )
+      : [];
+
   // The overview draws its own bar; a page's existing screen draws the bar it has.
   const bar =
     (builtIn || ownPage) && page ? (
@@ -843,6 +1071,52 @@ export function DesignSystemPage({
                     : { "data-page-edit": editTheme })}
                   onClick={() =>
                     view.navigate({ surface: "theme", name: editTheme })
+                  }
+                >
+                  <Pencil aria-hidden="true" />
+                  Edit
+                </Button>
+              ) : null}
+            </>
+          ) : pageActions.length || editStory ? (
+            <>
+              {pageActions.length ? (
+                <DropdownMenu>
+                  <WithTooltip label="More">
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        data-page-more={page}
+                      >
+                        <MoreHorizontal aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                  </WithTooltip>
+                  <DropdownMenuContent align="end">
+                    {pageActions.map((action) => (
+                      <DropdownMenuItem
+                        key={action.id}
+                        {...action.mark}
+                        disabled={action.disabled}
+                        aria-busy={action.disabled || undefined}
+                        onSelect={() => void action.run()}
+                      >
+                        {action.id.startsWith("default-") ? null : (
+                          <Plus aria-hidden="true" />
+                        )}
+                        {action.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+              {editStory ? (
+                <Button
+                  size="sm"
+                  data-page-edit={editStory}
+                  onClick={() =>
+                    view.navigate({ surface: "story", name: editStory })
                   }
                 >
                   <Pencil aria-hidden="true" />

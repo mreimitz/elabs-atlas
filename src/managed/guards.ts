@@ -13,6 +13,21 @@ import type {
   LogoVariant,
   LogosPart,
 } from "../design/system-artwork-logos-model";
+import type {
+  SlideLayout,
+  SlideRect,
+  SlideSlot,
+  SlidesDesign,
+  SystemSlides,
+} from "../design/system-slides-model";
+import type {
+  ColourPair,
+  DiagramsPart,
+  DocumentDesignPart,
+  DocumentPart,
+  DocumentsPart,
+} from "../design/system-documents-diagrams-model";
+import type { StageBackground, StageRole } from "../spec/story-stage.mjs";
 /**
  * Strict response guards for the managed API (schema/managed-api.v1.json).
  *
@@ -2326,6 +2341,12 @@ export interface DesignSystem extends DesignSystemSummary {
   artwork: ArtworkPart;
   /** DG-605: the Logos part. */
   logos: LogosPart;
+  /** DG-606: the Slides part (`design-system-slides.mjs`). */
+  slides: SystemSlides;
+  /** DG-606: the Documents part (`design-system-documents-diagrams.mjs`). */
+  documents: DocumentsPart;
+  /** DG-606: the Diagrams part. */
+  diagrams: DiagramsPart;
   contrast: {
     role: string;
     on: string;
@@ -2788,6 +2809,390 @@ export function parseLogosPart(value: unknown, where: string): LogosPart {
   };
 }
 
+// ── DG-606: the Slides, Documents and Diagrams parts ────────────────────────────────────
+
+const partKey = (value: unknown, where: string): string =>
+  string(value, where, { min: 1, max: 128 });
+const partLabel = (value: unknown, where: string): string =>
+  string(value, where, { min: 1, max: 80 });
+const partWord = (value: unknown, where: string): string =>
+  string(value, where, { max: 80 });
+const partCount = (value: unknown, where: string): number =>
+  integer(value, where, 0, Number.MAX_SAFE_INTEGER);
+
+function finite(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) fail(where);
+  return value;
+}
+
+const nullableNumber = (value: unknown, where: string): number | null =>
+  nullable(value, where, finite);
+
+function parseRect(value: unknown, where: string): SlideRect {
+  const r = shape(value, where, ["x", "y", "w", "h"]);
+  return {
+    x: finite(r.x, `${where}.x`),
+    y: finite(r.y, `${where}.y`),
+    w: finite(r.w, `${where}.w`),
+    h: finite(r.h, `${where}.h`),
+  };
+}
+
+/** DG-606: a colour pair holds `#rrggbb`, as `DesignSystemColourPair` says. */
+const PAIR_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+function parseColourPair(value: unknown, where: string): ColourPair {
+  const c = shape(value, where, ["light", "dark"]);
+  return {
+    light: string(c.light, `${where}.light`, { max: 7, pattern: PAIR_COLOUR }),
+    dark: string(c.dark, `${where}.dark`, { max: 7, pattern: PAIR_COLOUR }),
+  };
+}
+
+const nullablePair = (value: unknown, where: string): ColourPair | null =>
+  nullable(value, where, parseColourPair);
+
+function parseSlideSlot(value: unknown, where: string): SlideSlot {
+  const s = shape(value, where, [
+    "id",
+    "type",
+    "required",
+    "max",
+    "min",
+    "lines",
+    "positionable",
+    "rect",
+    "size",
+    "leading",
+  ]);
+  return {
+    id: partKey(s.id, `${where}.id`),
+    type: partLabel(s.type, `${where}.type`),
+    required: boolean(s.required, `${where}.required`),
+    max: nullableNumber(s.max, `${where}.max`),
+    min: nullableNumber(s.min, `${where}.min`),
+    lines: nullableNumber(s.lines, `${where}.lines`),
+    positionable: boolean(s.positionable, `${where}.positionable`),
+    rect: nullable(s.rect, `${where}.rect`, parseRect),
+    size: nullableNumber(s.size, `${where}.size`),
+    leading: nullableNumber(s.leading, `${where}.leading`),
+  };
+}
+
+function parseSlideLayout(value: unknown, where: string): SlideLayout {
+  const l = shape(value, where, [
+    "id",
+    "title",
+    "description",
+    "surface",
+    "surfaces",
+    "density",
+    "artwork",
+    "main",
+    "slots",
+    "type",
+    "usage",
+  ]);
+  return {
+    id: partKey(l.id, `${where}.id`),
+    title: partWord(l.title, `${where}.title`),
+    description: string(l.description, `${where}.description`, { max: 280 }),
+    surface: oneOf(l.surface, `${where}.surface`, ["dark", "light"] as const),
+    surfaces: array(l.surfaces, `${where}.surfaces`, 20, partWord),
+    density: array(l.density, `${where}.density`, 20, partWord),
+    artwork: array(l.artwork, `${where}.artwork`, 20, partWord),
+    main: nullable(l.main, `${where}.main`, partWord),
+    slots: array(l.slots, `${where}.slots`, 40, parseSlideSlot),
+    type: array(l.type, `${where}.type`, 40, (x, w) => {
+      const ty = shape(x, w, ["slot", "size", "leading"]);
+      return {
+        slot: partKey(ty.slot, `${w}.slot`),
+        size: finite(ty.size, `${w}.size`),
+        leading: nullableNumber(ty.leading, `${w}.leading`),
+      };
+    }),
+    usage: nullable(l.usage, `${where}.usage`, partCount),
+  };
+}
+
+const stageRole = (value: unknown, where: string): StageRole =>
+  string(value, where, { min: 1, max: 32 }) as StageRole;
+
+function parseStageBackground(value: unknown, where: string): StageBackground {
+  const kind = (value as { kind?: unknown } | null)?.kind;
+  if (kind === "colour") {
+    const b = shape(value, where, ["kind", "colour"]);
+    return { kind, colour: stageRole(b.colour, `${where}.colour`) };
+  }
+  if (kind === "gradient") {
+    const b = shape(value, where, ["kind", "from", "to", "angle"]);
+    const angle = finite(b.angle, `${where}.angle`);
+    if (angle < 0 || angle > 360) fail(`${where}.angle`);
+    return {
+      kind,
+      from: stageRole(b.from, `${where}.from`),
+      to: stageRole(b.to, `${where}.to`),
+      angle,
+    };
+  }
+  if (kind === "image") {
+    const b = shape(value, where, ["kind", "artwork", "colour"]);
+    return {
+      kind,
+      artwork: partKey(b.artwork, `${where}.artwork`),
+      colour: stageRole(b.colour, `${where}.colour`),
+    };
+  }
+  return fail(where);
+}
+
+function parseSlidesDesign(value: unknown, where: string): SlidesDesign {
+  const d = shape(value, where, [
+    "documentId",
+    "name",
+    "label",
+    "version",
+    "layoutCount",
+    "layouts",
+    "master",
+    "presenting",
+    "waitingScreen",
+  ]);
+  const p = shape(d.presenting, `${where}.presenting`, [
+    "background",
+    "transition",
+    "transitions",
+    "meaning",
+  ]);
+  const meaning = p.meaning;
+  if (meaning === null || typeof meaning !== "object" || Array.isArray(meaning))
+    fail(`${where}.presenting.meaning`);
+  const entries = Object.entries(meaning);
+  if (entries.length > 20) fail(`${where}.presenting.meaning`);
+  const waiting = shape(d.waitingScreen, `${where}.waitingScreen`, ["present"]);
+  return {
+    documentId: uuid(d.documentId, `${where}.documentId`, 36),
+    name: systemText(d.name, `${where}.name`),
+    label: partLabel(d.label, `${where}.label`),
+    version: systemText(d.version, `${where}.version`),
+    layoutCount: partCount(d.layoutCount, `${where}.layoutCount`),
+    layouts: array(d.layouts, `${where}.layouts`, 100, parseSlideLayout),
+    master: array(d.master, `${where}.master`, 40, (x, w) => {
+      const m = shape(x, w, ["id", "rect"]);
+      return {
+        id: partKey(m.id, `${w}.id`),
+        rect: parseRect(m.rect, `${w}.rect`),
+      };
+    }),
+    presenting: {
+      background: parseStageBackground(
+        p.background,
+        `${where}.presenting.background`,
+      ),
+      transition: oneOf(p.transition, `${where}.presenting.transition`, [
+        "none",
+        "fade",
+        "slide",
+        "zoom",
+      ] as const),
+      transitions: array(
+        p.transitions,
+        `${where}.presenting.transitions`,
+        20,
+        partWord,
+      ),
+      meaning: Object.fromEntries(
+        entries.map(([key, text]) => [
+          partWord(key, `${where}.presenting.meaning`),
+          partWord(text, `${where}.presenting.meaning.${key}`),
+        ]),
+      ),
+    },
+    waitingScreen: {
+      present: boolean(waiting.present, `${where}.waitingScreen.present`),
+    },
+  };
+}
+
+export function parseSlidesPart(value: unknown, where: string): SystemSlides {
+  const v = shape(value, where, ["layoutCount", "designs"]);
+  return {
+    layoutCount: partCount(v.layoutCount, `${where}.layoutCount`),
+    designs: array(v.designs, `${where}.designs`, 20, parseSlidesDesign),
+  };
+}
+
+function parseDocumentPart(value: unknown, where: string): DocumentPart {
+  const p = shape(value, where, [
+    "id",
+    "label",
+    "content",
+    "piece",
+    "on",
+    "anchor",
+    "size",
+    "bleed",
+    "rect",
+  ]);
+  return {
+    id: partKey(p.id, `${where}.id`),
+    label: partLabel(p.label, `${where}.label`),
+    content: oneOf(p.content, `${where}.content`, [
+      "logo",
+      "art",
+      "text",
+    ] as const),
+    piece: nullable(p.piece, `${where}.piece`, partWord),
+    on: partLabel(p.on, `${where}.on`),
+    anchor: nullable(p.anchor, `${where}.anchor`, partWord),
+    size: nullableNumber(p.size, `${where}.size`),
+    bleed: boolean(p.bleed, `${where}.bleed`),
+    rect: nullable(p.rect, `${where}.rect`, parseRect),
+  };
+}
+
+function parseDocumentDesign(
+  value: unknown,
+  where: string,
+): DocumentDesignPart {
+  const d = shape(value, where, [
+    "documentId",
+    "name",
+    "label",
+    "version",
+    "family",
+    "contents",
+    "pages",
+    "parts",
+    "usage",
+  ]);
+  const usage = shape(d.usage, `${where}.usage`, ["documents"]);
+  return {
+    documentId: uuid(d.documentId, `${where}.documentId`, 36),
+    name: systemText(d.name, `${where}.name`),
+    label: partLabel(d.label, `${where}.label`),
+    version: systemText(d.version, `${where}.version`),
+    family: partLabel(d.family, `${where}.family`),
+    contents: boolean(d.contents, `${where}.contents`),
+    pages: array(d.pages, `${where}.pages`, 4, (x, w) => {
+      const page = shape(x, w, ["kind", "label"]);
+      return {
+        kind: oneOf(page.kind, `${w}.kind`, [
+          "cover",
+          "contents",
+          "chapter",
+          "closing",
+        ] as const),
+        label: partLabel(page.label, `${w}.label`),
+      };
+    }),
+    parts: array(d.parts, `${where}.parts`, 40, parseDocumentPart),
+    usage: {
+      documents: nullable(
+        usage.documents,
+        `${where}.usage.documents`,
+        partCount,
+      ),
+    },
+  };
+}
+
+export function parseDocumentsPart(
+  value: unknown,
+  where: string,
+): DocumentsPart {
+  const v = shape(value, where, ["designs", "total"]);
+  return {
+    designs: array(v.designs, `${where}.designs`, 50, parseDocumentDesign),
+    total: partCount(v.total, `${where}.total`),
+  };
+}
+
+export function parseDiagramsPart(value: unknown, where: string): DiagramsPart {
+  const v = shape(value, where, [
+    "lens",
+    "authored",
+    "nodes",
+    "flows",
+    "zones",
+    "infrastructure",
+    "counts",
+  ]);
+  const zones = shape(v.zones, `${where}.zones`, [
+    "fill",
+    "radius",
+    "accentHeight",
+    "accents",
+  ]);
+  const infra = shape(v.infrastructure, `${where}.infrastructure`, [
+    "fill",
+    "text",
+  ]);
+  const counts = shape(v.counts, `${where}.counts`, [
+    "nodes",
+    "flows",
+    "zones",
+    "infrastructure",
+  ]);
+  return {
+    lens: oneOf(v.lens, `${where}.lens`, ["technical"] as const),
+    authored: boolean(v.authored, `${where}.authored`),
+    nodes: array(v.nodes, `${where}.nodes`, 2, (x, w) => {
+      const n = shape(x, w, ["id", "label", "fill", "text"]);
+      return {
+        id: oneOf(n.id, `${w}.id`, ["hero", "other"] as const),
+        label: partLabel(n.label, `${w}.label`),
+        fill: nullablePair(n.fill, `${w}.fill`),
+        text: nullablePair(n.text, `${w}.text`),
+      };
+    }),
+    flows: array(v.flows, `${where}.flows`, 2, (x, w) => {
+      const f = shape(x, w, [
+        "id",
+        "label",
+        "stroke",
+        "width",
+        "dash",
+        "marker",
+      ]);
+      return {
+        id: oneOf(f.id, `${w}.id`, ["data", "control"] as const),
+        label: partLabel(f.label, `${w}.label`),
+        stroke: nullablePair(f.stroke, `${w}.stroke`),
+        width: finite(f.width, `${w}.width`),
+        dash: partLabel(f.dash, `${w}.dash`),
+        marker: partLabel(f.marker, `${w}.marker`),
+      };
+    }),
+    zones: {
+      fill: nullablePair(zones.fill, `${where}.zones.fill`),
+      radius: finite(zones.radius, `${where}.zones.radius`),
+      accentHeight: finite(zones.accentHeight, `${where}.zones.accentHeight`),
+      accents: array(zones.accents, `${where}.zones.accents`, 5, (x, w) => {
+        const a = shape(x, w, ["id", "label", "colour"]);
+        return {
+          id: partKey(a.id, `${w}.id`),
+          label: partLabel(a.label, `${w}.label`),
+          colour: nullablePair(a.colour, `${w}.colour`),
+        };
+      }),
+    },
+    infrastructure: {
+      fill: nullablePair(infra.fill, `${where}.infrastructure.fill`),
+      text: nullablePair(infra.text, `${where}.infrastructure.text`),
+    },
+    counts: {
+      nodes: partCount(counts.nodes, `${where}.counts.nodes`),
+      flows: partCount(counts.flows, `${where}.counts.flows`),
+      zones: partCount(counts.zones, `${where}.counts.zones`),
+      infrastructure: partCount(
+        counts.infrastructure,
+        `${where}.counts.infrastructure`,
+      ),
+    },
+  };
+}
+
 function parseSystemSummaryFields(
   v: Obj,
   where: string,
@@ -2904,6 +3309,9 @@ export function parseDesignSystem(
     "type",
     "artwork",
     "logos",
+    "slides",
+    "documents",
+    "diagrams",
     "contrast",
     "health",
     "counts",
@@ -2948,6 +3356,9 @@ export function parseDesignSystem(
     type: parseTypePart(v.type, `${where}.type`),
     artwork: parseArtworkPart(v.artwork, `${where}.artwork`),
     logos: parseLogosPart(v.logos, `${where}.logos`),
+    slides: parseSlidesPart(v.slides, `${where}.slides`),
+    documents: parseDocumentsPart(v.documents, `${where}.documents`),
+    diagrams: parseDiagramsPart(v.diagrams, `${where}.diagrams`),
     contrast: array(v.contrast, `${where}.contrast`, 500, (x, w) => {
       const c = shape(x, w, [
         "role",

@@ -28,6 +28,8 @@ import {
 } from "../../server/managed/design-system-artwork-logos.mjs";
 import { CONTRAST_PAIRS } from "../../src/spec/colour-contrast.mjs";
 import { mergeThemeLayers } from "../../src/spec/theme-resolution.mjs";
+import { parse as parseYaml } from "yaml";
+import { CORPORATE_1_1_2 } from "../../tests/fixtures/presentation-contract/corporate-sample-1.1.2.mjs";
 
 const IMAGE = `sha256:${"a".repeat(64)}`;
 
@@ -856,4 +858,174 @@ test("DG-604: the detail with its Colours and Type parts matches the API contrac
       house.type.scale.some((row) => row.surface === surface),
       `the ${surface} type scale of the house system`,
     );
+});
+
+test("DG-606: the detail with its Slides, Documents and Diagrams parts matches the API contract's DesignSystem", async () => {
+  const contract = JSON.parse(
+    await readFile(
+      new URL("../../schema/managed-api.v1.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const validate = ajv.compile({
+    $ref: "#/components/schemas/DesignSystem",
+    components: contract.components,
+  });
+  const usage = { ...usageSummary([], "1.0.0"), complete: true };
+  const PUBLICATION = "22222222-2222-4222-8222-222222222222";
+  const story = {
+    kind: "story-template",
+    documentId: "33333333-3333-4333-8333-333333333333",
+    name: "house-story",
+    label: "House story",
+    version: "1.1.2",
+    publicationId: PUBLICATION,
+  };
+  const paper = {
+    kind: "document-design",
+    documentId: "44444444-4444-4444-8444-444444444444",
+    name: "paper",
+    label: "Paper",
+    version: "1.0.0",
+    publicationId: PUBLICATION,
+  };
+  // A story design whose stored text is unreadable is left out, never half drawn.
+  const broken = {
+    ...story,
+    documentId: "55555555-5555-4555-8555-555555555555",
+    name: "broken-story",
+    label: "Broken story",
+  };
+  const manifests = new Map([
+    [story.documentId, parseYaml(CORPORATE_1_1_2)],
+    [
+      paper.documentId,
+      {
+        family: "whitepaper",
+        contents: false,
+        zones: {
+          "cover-logo": {
+            on: "cover",
+            anchor: "top-left",
+            size: 40,
+            content: { logo: "mark" },
+          },
+          "closing-band": {
+            on: "closing",
+            bleed: true,
+            rect: { x: 0, y: 700, w: 595, h: 142 },
+            content: { art: "wave" },
+          },
+        },
+      },
+    ],
+  ]);
+  const effective = mergeThemeLayers([
+    {
+      origin: "theme",
+      layer: { brand: { accent: { light: "#cc3300", dark: "#ff6633" } } },
+    },
+  ]);
+  const detail = systemDetail(
+    packageSystem({ members: [story, paper, broken] }),
+    effective,
+    usage,
+    {},
+    manifests,
+  );
+  const emptyPackage = systemDetail(
+    packageSystem({ members: [] }),
+    mergeThemeLayers([]),
+    usage,
+  );
+  for (const one of [detail, emptyPackage])
+    assert.ok(validate(one), JSON.stringify(validate.errors?.slice(0, 3)));
+
+  // The new shape itself: a contract without the parts, or a read without them, fails here.
+  const parts = contract.components.schemas.DesignSystem.properties;
+  assert.equal(parts.slides?.type, "object");
+  assert.deepEqual(parts.slides.required, ["layoutCount", "designs"]);
+  assert.equal(parts.documents?.type, "object");
+  assert.deepEqual(parts.documents.required, ["designs", "total"]);
+  assert.equal(parts.diagrams?.type, "object");
+  assert.deepEqual(parts.diagrams.required, [
+    "lens",
+    "authored",
+    "nodes",
+    "flows",
+    "zones",
+    "infrastructure",
+    "counts",
+  ]);
+  for (const key of ["slides", "documents", "diagrams"])
+    assert.ok(
+      contract.components.schemas.DesignSystem.required.includes(key),
+      `${key} is required`,
+    );
+
+  // Slides: the readable story design alone, its layouts counted from the read part.
+  assert.deepEqual(
+    detail.slides.designs.map((d) => d.documentId),
+    [story.documentId],
+  );
+  const [design] = detail.slides.designs;
+  assert.ok(design.layouts.length > 0, "the story design has layouts");
+  assert.equal(design.layoutCount, design.layouts.length);
+  assert.equal(detail.slides.layoutCount, design.layoutCount);
+  assert.equal(
+    detail.counts.slideLayouts,
+    detail.slides.layoutCount,
+    "the overview's count has one source: the Slides part",
+  );
+  assert.ok(
+    design.layouts.every((layout) => layout.usage === null),
+    "layout usage is not measured: null, never 0",
+  );
+  assert.equal(typeof design.waitingScreen.present, "boolean");
+  assert.deepEqual(emptyPackage.slides, { layoutCount: 0, designs: [] });
+
+  // Documents: one design, its two placed parts and the pages it draws; no theme colours.
+  assert.equal(detail.documents.total, 1);
+  const [doc] = detail.documents.designs;
+  assert.equal(doc.label, "Paper");
+  assert.equal(doc.family, "whitepaper");
+  assert.equal(doc.contents, false);
+  assert.deepEqual(
+    doc.pages.map((page) => page.kind),
+    ["cover", "chapter", "closing"],
+  );
+  assert.deepEqual(
+    doc.parts.map((part) => [part.id, part.content]),
+    [
+      ["cover-logo", "logo"],
+      ["closing-band", "art"],
+    ],
+  );
+  assert.equal(doc.usage.documents, null);
+  assert.doesNotMatch(JSON.stringify(detail.documents), /#[0-9a-f]{6}/i);
+  assert.deepEqual(emptyPackage.documents, { designs: [], total: 0 });
+
+  // Diagrams: node, flow, zone and infrastructure styles in the technical lens.
+  assert.equal(detail.diagrams.lens, "technical");
+  assert.deepEqual(
+    detail.diagrams.nodes.map((node) => node.id),
+    ["hero", "other"],
+  );
+  assert.deepEqual(
+    detail.diagrams.flows.map((flow) => flow.id),
+    ["data", "control"],
+  );
+  assert.equal(detail.diagrams.counts.nodes, 2);
+  assert.equal(detail.diagrams.counts.flows, 2);
+  assert.ok(detail.diagrams.zones.accentHeight >= 0);
+  for (const pair of [
+    ...detail.diagrams.nodes.flatMap((node) => [node.fill, node.text]),
+    ...detail.diagrams.flows.map((flow) => flow.stroke),
+    detail.diagrams.zones.fill,
+    detail.diagrams.infrastructure.fill,
+  ].filter(Boolean)) {
+    assert.match(pair.light, /^#[0-9a-f]{6}$/);
+    assert.match(pair.dark, /^#[0-9a-f]{6}$/);
+  }
 });

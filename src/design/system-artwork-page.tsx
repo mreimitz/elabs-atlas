@@ -22,6 +22,8 @@ import {
 } from "@elabs-ai/components-ui";
 import { Copy, Download, Moon, Plus, Search, Sun } from "lucide-react";
 import { useLayer } from "../shell/layer-stack";
+import { ArtworkPicture } from "./design-overview";
+import type { ArtworkPiece as DesignArtworkPiece } from "./design-fixtures";
 import { WithTooltip } from "../shell/with-tooltip";
 import { PersonAvatar } from "../managed/person-avatar";
 import {
@@ -59,37 +61,52 @@ export function DownloadLink({
   );
 }
 
-/** The surface a picture sits on: the page's light ground, or the dark one (theme tokens). */
-const GROUND_CLASS: Record<Ground, string> = {
-  light: "bg-background",
-  dark: "bg-foreground",
-};
+/**
+ * A piece as the Design area's tiles draw it (`ArtworkPicture`, DG-325): the piece's anchor is its
+ * slug ("top-right"), its panel share and mirror come from the catalog. Only a logo's kind matters
+ * to the drawing (clear space), so every other kind is drawn as line art.
+ */
+function pictureOf(piece: ArtworkPiece, ground: Ground): DesignArtworkPiece {
+  const position = piece.anchor.position
+    ?.trim()
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+  return {
+    id: piece.id,
+    label: piece.label,
+    src: piece.grounds[ground].url,
+    kind: piece.kind.toLowerCase() === "logo" ? "Logo" : "Line art",
+    ground,
+    ...(position ? { anchor: position } : {}),
+    ...(piece.panelShare ? { panelShare: piece.panelShare } : {}),
+    ...(piece.mirrored ? { mirrored: true } : {}),
+  };
+}
 
-function Plate({
+/**
+ * One picture on a ground, drawn like a Design tile; the caller sets the border around it. The
+ * ground is the viewed system's own surface role (`theme`), so a system never shows another
+ * system's colours.
+ */
+function Picture({
   piece,
   ground,
+  theme,
   className,
 }: {
   piece: ArtworkPiece;
   ground: Ground;
+  theme?: string;
   className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        "flex items-center justify-center overflow-hidden rounded-md border border-border",
-        GROUND_CLASS[ground],
-        className,
-      )}
-      data-ground={ground}
-    >
-      <img
-        src={piece.grounds[ground].url}
-        alt=""
-        loading="lazy"
-        className="max-h-full max-w-full object-contain"
-      />
-    </div>
+    <ArtworkPicture
+      piece={pictureOf(piece, ground)}
+      ground={ground}
+      theme={theme}
+      inset={piece.kind.toLowerCase() === "logo" ? "p-3" : "p-0"}
+      className={className}
+    />
   );
 }
 
@@ -109,13 +126,26 @@ function Row({
 }
 
 /** The detail drawer's content for one piece. */
-export function ArtworkDetail({ piece }: { piece: ArtworkPiece }) {
+export function ArtworkDetail({
+  piece,
+  theme,
+}: {
+  piece: ArtworkPiece;
+  /** The viewed system's theme, whose surface roles draw the grounds. */
+  theme?: string;
+}) {
   const note = groundNote(piece);
   return (
     <div className="flex flex-col gap-4" data-artwork-detail={piece.id}>
       <div className="grid grid-cols-2 gap-2">
         {(["dark", "light"] as const).map((ground) => (
-          <Plate key={ground} piece={piece} ground={ground} className="h-24" />
+          <Picture
+            key={ground}
+            piece={piece}
+            ground={ground}
+            theme={theme}
+            className="rounded-md border border-border"
+          />
         ))}
       </div>
       <dl className="flex flex-col gap-2">
@@ -243,11 +273,14 @@ function AddArtwork({ onAdd }: { onAdd: (file: File) => Promise<void> }) {
 export function SystemArtworkPage({
   part,
   catalog = null,
+  theme,
   onAdd,
   initialSelected = null,
   initialGround = "light",
 }: {
   part: ArtworkPart;
+  /** The viewed system's theme name; its surface roles draw the grounds (default: corporate). */
+  theme?: string;
   /** The catalog's design pieces as one more group (`catalogArtworkGroup`), or null. */
   catalog?: ArtworkKindGroup | null;
   /** Adds a picture to the person's theme draft; absent where they may not (no "+"). */
@@ -361,12 +394,17 @@ export function SystemArtworkPage({
                         setSelected(selected === item.id ? null : item.id)
                       }
                       className={cn(
-                        "focus-ring flex w-full flex-col gap-2 rounded-lg border border-border bg-card p-2 text-start",
+                        "focus-ring flex w-full flex-col overflow-hidden rounded-lg border border-border bg-card text-start",
                         selected === item.id && "border-primary",
                       )}
                     >
-                      <Plate piece={item} ground={ground} className="h-24" />
-                      <span className="flex flex-col px-1">
+                      <Picture
+                        piece={item}
+                        ground={ground}
+                        theme={theme}
+                        className="border-b border-border"
+                      />
+                      <span className="flex flex-col p-2">
                         <span className="text-label">{item.label}</span>
                         {usageLabel(item.usage) ? (
                           <span className="text-caption text-muted-foreground">
@@ -398,7 +436,7 @@ export function SystemArtworkPage({
           ) : null
         }
       >
-        {piece ? <ArtworkDetail piece={piece} /> : null}
+        {piece ? <ArtworkDetail piece={piece} theme={theme} /> : null}
       </SideDock>
     </div>
   );

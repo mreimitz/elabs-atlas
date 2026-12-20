@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.126.0",
+    "version": "1.127.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -53635,7 +53635,7 @@
       },
       "DesignSystem": {
         "type": "object",
-        "description": "DG-603: one design system's overview: the summary plus members, colours, type, logos, contrast per mode, health and usage. DG-604: colours and type are the Colours and Type parts; contrast holds the same measures as colours (one source). DG-605: artwork and logos are the Artwork and Logos parts; the two logo Health items count the Logos part's light and dark slots.",
+        "description": "DG-603: one design system's overview: the summary plus members, colours, type, logos, contrast per mode, health and usage. DG-604: colours and type are the Colours and Type parts; contrast holds the same measures as colours (one source). DG-605: artwork and logos are the Artwork and Logos parts; the two logo Health items count the Logos part's light and dark slots. DG-606: slides, documents and diagrams are the Slides, Documents and Diagrams parts.",
         "properties": {
           "id": {
             "anyOf": [
@@ -54981,6 +54981,800 @@
             ],
             "additionalProperties": false
           },
+          "slides": {
+            "type": "object",
+            "description": "DG-606: the Slides part: the system's story designs (at most 20, in the package's order; a design whose stored text is unreadable is left out) with their layouts (at most 100 each), each layout's slots, type and usage (null: not counted, never 0), and each design's master zones, presenting surround and whether it carries its own waiting screen (present false: Atlas's built-in one). layoutCount sums the listed designs' layouts.",
+            "properties": {
+              "layoutCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "designs": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "maxLength": 36
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "version": {
+                      "type": "string",
+                      "minLength": 5,
+                      "maxLength": 64,
+                      "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                    },
+                    "layoutCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "layouts": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 80
+                          },
+                          "description": {
+                            "type": "string",
+                            "maxLength": 280
+                          },
+                          "surface": {
+                            "enum": ["dark", "light"]
+                          },
+                          "surfaces": {
+                            "type": "array",
+                            "maxItems": 20,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 80
+                            }
+                          },
+                          "density": {
+                            "type": "array",
+                            "maxItems": 20,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 80
+                            }
+                          },
+                          "artwork": {
+                            "type": "array",
+                            "maxItems": 20,
+                            "items": {
+                              "type": "string",
+                              "maxLength": 80
+                            }
+                          },
+                          "main": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "slots": {
+                            "type": "array",
+                            "maxItems": 40,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "type": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 80
+                                },
+                                "required": {
+                                  "type": "boolean"
+                                },
+                                "max": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "min": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "lines": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "positionable": {
+                                  "type": "boolean"
+                                },
+                                "rect": {
+                                  "anyOf": [
+                                    {
+                                      "$ref": "#/components/schemas/DesignSystemRect"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "size": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "leading": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "type",
+                                "required",
+                                "max",
+                                "min",
+                                "lines",
+                                "positionable",
+                                "rect",
+                                "size",
+                                "leading"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "type": {
+                            "type": "array",
+                            "maxItems": 40,
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "slot": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "size": {
+                                  "type": "number"
+                                },
+                                "leading": {
+                                  "anyOf": [
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": ["slot", "size", "leading"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "usage": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "title",
+                          "description",
+                          "surface",
+                          "surfaces",
+                          "density",
+                          "artwork",
+                          "main",
+                          "slots",
+                          "type",
+                          "usage"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "master": {
+                      "type": "array",
+                      "maxItems": 40,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          },
+                          "rect": {
+                            "$ref": "#/components/schemas/DesignSystemRect"
+                          }
+                        },
+                        "required": ["id", "rect"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "presenting": {
+                      "type": "object",
+                      "properties": {
+                        "background": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "const": "colour"
+                                },
+                                "colour": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 32
+                                }
+                              },
+                              "required": ["kind", "colour"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "const": "gradient"
+                                },
+                                "from": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 32
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 32
+                                },
+                                "angle": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 360
+                                }
+                              },
+                              "required": ["kind", "from", "to", "angle"],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "const": "image"
+                                },
+                                "artwork": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 128
+                                },
+                                "colour": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 32
+                                }
+                              },
+                              "required": ["kind", "artwork", "colour"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "transition": {
+                          "enum": ["none", "fade", "slide", "zoom"]
+                        },
+                        "transitions": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "items": {
+                            "type": "string",
+                            "maxLength": 80
+                          }
+                        },
+                        "meaning": {
+                          "type": "object",
+                          "maxProperties": 20,
+                          "propertyNames": {
+                            "maxLength": 80
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "maxLength": 80
+                          }
+                        }
+                      },
+                      "required": [
+                        "background",
+                        "transition",
+                        "transitions",
+                        "meaning"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "waitingScreen": {
+                      "type": "object",
+                      "properties": {
+                        "present": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["present"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "documentId",
+                    "name",
+                    "label",
+                    "version",
+                    "layoutCount",
+                    "layouts",
+                    "master",
+                    "presenting",
+                    "waitingScreen"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["layoutCount", "designs"],
+            "additionalProperties": false
+          },
+          "documents": {
+            "type": "object",
+            "description": "DG-606: the Documents part: the system's document designs (at most 50; total counts them all) with the pages each draws and the parts it places. It never repeats the theme's colours. usage.documents is null where it was not measured.",
+            "properties": {
+              "designs": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "maxLength": 36
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "version": {
+                      "type": "string",
+                      "minLength": 5,
+                      "maxLength": 64,
+                      "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                    },
+                    "family": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "contents": {
+                      "type": "boolean"
+                    },
+                    "pages": {
+                      "type": "array",
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "enum": ["cover", "contents", "chapter", "closing"]
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          }
+                        },
+                        "required": ["kind", "label"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "parts": {
+                      "type": "array",
+                      "maxItems": 40,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "content": {
+                            "enum": ["logo", "art", "text"]
+                          },
+                          "piece": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "on": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          },
+                          "anchor": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "size": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "bleed": {
+                            "type": "boolean"
+                          },
+                          "rect": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/DesignSystemRect"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "content",
+                          "piece",
+                          "on",
+                          "anchor",
+                          "size",
+                          "bleed",
+                          "rect"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "documents": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["documents"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "documentId",
+                    "name",
+                    "label",
+                    "version",
+                    "family",
+                    "contents",
+                    "pages",
+                    "parts",
+                    "usage"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["designs", "total"],
+            "additionalProperties": false
+          },
+          "diagrams": {
+            "type": "object",
+            "description": "DG-606: the Diagrams part: the theme's diagram look in the technical lens as node, flow, zone and infrastructure styles, each colour resolved for light and dark mode; authored says whether the theme sets a diagram look of its own.",
+            "properties": {
+              "lens": {
+                "const": "technical"
+              },
+              "authored": {
+                "type": "boolean"
+              },
+              "nodes": {
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "enum": ["hero", "other"]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "fill": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/DesignSystemColourPair"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/DesignSystemColourPair"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["id", "label", "fill", "text"],
+                  "additionalProperties": false
+                }
+              },
+              "flows": {
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "enum": ["data", "control"]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "stroke": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/DesignSystemColourPair"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "width": {
+                      "type": "number"
+                    },
+                    "dash": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "marker": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "stroke",
+                    "width",
+                    "dash",
+                    "marker"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "zones": {
+                "type": "object",
+                "properties": {
+                  "fill": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DesignSystemColourPair"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "radius": {
+                    "type": "number"
+                  },
+                  "accentHeight": {
+                    "type": "number"
+                  },
+                  "accents": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "colour": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/DesignSystemColourPair"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["id", "label", "colour"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["fill", "radius", "accentHeight", "accents"],
+                "additionalProperties": false
+              },
+              "infrastructure": {
+                "type": "object",
+                "properties": {
+                  "fill": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DesignSystemColourPair"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "text": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DesignSystemColourPair"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["fill", "text"],
+                "additionalProperties": false
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "nodes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "flows": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "zones": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "infrastructure": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["nodes", "flows", "zones", "infrastructure"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "lens",
+              "authored",
+              "nodes",
+              "flows",
+              "zones",
+              "infrastructure",
+              "counts"
+            ],
+            "additionalProperties": false
+          },
           "contrast": {
             "type": "array",
             "maxItems": 500,
@@ -55135,10 +55929,51 @@
           "type",
           "artwork",
           "logos",
+          "slides",
+          "documents",
+          "diagrams",
           "contrast",
           "health",
           "counts"
         ],
+        "additionalProperties": false
+      },
+      "DesignSystemRect": {
+        "type": "object",
+        "description": "DG-606: a rectangle in a design's canvas pixels (a slide is 1920 by 1080).",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        },
+        "required": ["x", "y", "w", "h"],
+        "additionalProperties": false
+      },
+      "DesignSystemColourPair": {
+        "type": "object",
+        "description": "DG-606: one colour in light and dark mode as #rrggbb (a token read through; a scheme without a plain colour takes the other's; neither: the pair is null).",
+        "properties": {
+          "light": {
+            "type": "string",
+            "maxLength": 7,
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
+          "dark": {
+            "type": "string",
+            "maxLength": 7,
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          }
+        },
+        "required": ["light", "dark"],
         "additionalProperties": false
       },
       "DesignSystemLogoVariant": {
@@ -63586,7 +64421,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.32.0"
+      "version": "5.33.0"
     },
     "limits": {
       "bodyBytes": 4259840,

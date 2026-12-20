@@ -91,7 +91,7 @@ test("Artwork: the dark ground draws every card on the dark plate", () => {
     /aria-label="Dark ground"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*aria-label="Dark ground"/,
   );
   assert.doesNotMatch(markup, /Show on light ground/);
-  assert.equal((markup.match(/data-ground="dark"/g) ?? []).length, 4);
+  assert.equal((markup.match(/data-artwork-ground="dark"/g) ?? []).length, 4);
 });
 
 test("Artwork: the detail drawer shows both grounds, anchoring, colours, usage and the author", () => {
@@ -102,8 +102,8 @@ test("Artwork: the detail drawer shows both grounds, anchoring, colours, usage a
     }),
   );
   assert.match(markup, /data-artwork-detail="arcs"/);
-  assert.match(markup, /data-ground="dark"/);
-  assert.match(markup, /data-ground="light"/);
+  assert.match(markup, /data-artwork-ground="dark"/);
+  assert.match(markup, /data-artwork-ground="light"/);
   assert.match(markup, /Top right · bleeds off/);
   assert.match(markup, /aria-label="#1a6baa"/);
   // Phase A review: the swatch colour travels as a CSS variable, never an inline background.
@@ -407,4 +407,71 @@ test("Logos: a logo serving any ground that fills only the dark slot says so und
   const [light, dark] = page.split('data-logo-variant="dark"');
   assert.doesNotMatch(light, /serves both grounds/);
   assert.match(dark, /serves both grounds/);
+});
+
+test("Artwork: a panel draws at its share flush to its side, a mirrored piece is mirrored, as the Design tiles do", () => {
+  const catalog = model.catalogArtworkGroup([
+    {
+      id: "slide-contrail-top",
+      label: "Contrail",
+      src: "/art/contrail.svg",
+      kind: "Line art",
+      anchor: "top-right",
+      panelShare: 0.4,
+      mirrored: true,
+    },
+    {
+      id: "slide-wash-left",
+      label: "Wash",
+      src: "/art/wash.svg",
+      kind: "Wash",
+      anchor: "top-left",
+      panelShare: 0.3,
+    },
+    { id: "plain", label: "Plain", src: "/art/plain.svg", kind: "Divider" },
+  ]);
+  const page = render(
+    createElement(artworkPage.SystemArtworkPage, {
+      part: artworkPart({}),
+      catalog,
+    }),
+  );
+  const card = (id) =>
+    page.split(`data-artwork-card="catalog:${id}"`)[1].split("</button>")[0];
+  const contrail = card("slide-contrail-top");
+  assert.match(contrail, /width:40%/);
+  assert.match(contrail, /right-0/);
+  assert.match(contrail, /-scale-x-100/);
+  const wash = card("slide-wash-left");
+  assert.match(wash, /width:30%/);
+  assert.match(wash, /left-0/);
+  assert.match(wash, /object-left-top/);
+  assert.doesNotMatch(wash, /-scale-x-100/);
+  assert.doesNotMatch(card("plain"), /width:\d+%|-scale-x-100/);
+});
+
+test("Artwork: a non-corporate system draws its grounds from its own theme's surface roles", () => {
+  const catalog = model.catalogArtworkGroup([
+    { id: "plain", label: "Plain", src: "/art/plain.svg", kind: "Divider" },
+  ]);
+  const page = (theme) =>
+    render(
+      createElement(artworkPage.SystemArtworkPage, {
+        part: artworkPart({}),
+        catalog,
+        theme,
+        initialGround: "dark",
+      }),
+    );
+  // The fixture's base theme: surface-dark #262626; corporate overrides it with #19416C.
+  const own = page("base");
+  assert.match(own, /data-artwork-ground="dark"/);
+  assert.match(own, /background:#262626/);
+  assert.doesNotMatch(own, /#19416C/i);
+  // No theme named: the corporate default, as the Design overview's tiles draw.
+  assert.match(page(undefined), /background:#19416C/);
+  // A theme the data does not hold draws corporate, never every role's black fallback.
+  const unknown = page("no-such-theme");
+  assert.match(unknown, /background:#19416C/);
+  assert.doesNotMatch(unknown, /background:#000000/);
 });

@@ -533,6 +533,17 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
         "INSERT INTO publications(id,document_id,number,revision_document_id,revision_id,proposal_id,author_id,approver_id,renderer_version) VALUES($1,$2,1,$2,$3,$4,$5,$5,'fixture')",
         [publication, original.id, originalHead, proposal, owner.id],
       );
+      // Every proposal and publication carries its display metadata (migration 004's deferred
+      // `*_display_required` triggers, which `fixture` does not run): trashing the original
+      // reads its publication as a shared document's revision authority, which needs both.
+      await fixture(
+        "INSERT INTO proposal_display_metadata(proposal_id,tenant_id,status,submitted_title,submitted_kind,submission_summary) VALUES($1,$2,'recorded','Original','diagram','fixture')",
+        [proposal, tenantId],
+      );
+      await fixture(
+        "INSERT INTO publication_display_metadata(publication_id,tenant_id,source_reviewed_proposal_id,status,title,kind) VALUES($1,$2,$3,'recorded','Original','diagram')",
+        [publication, tenantId, proposal],
+      );
       await fixture("UPDATE documents SET publication_id=$2 WHERE id=$1", [
         original.id,
         publication,

@@ -5,7 +5,7 @@
  * available on this server", and a 404 means the source is no longer readable.
  */
 import { toast } from "@elabs-ai/components-ui";
-import { navigate } from "../routes/use-hash";
+import { navigate, parseRoute } from "../routes/use-hash";
 import { openDoc } from "../shell/mode-store";
 import { managedPath } from "../state/managed-path";
 import { isManagedApiError, managedErrorMessage } from "./client";
@@ -176,6 +176,15 @@ export async function makeCopy(
             forgetRecent(id);
             managedNavActions.refreshFolder(folderId);
           }
+          // Only a person still on the copy's page is taken back: one who has moved on stays.
+          const route = parseRoute(
+            typeof window === "undefined" ? "" : window.location.hash,
+          );
+          if (
+            route.kind !== "doc" ||
+            route.path !== managedPath(copy.documentId)
+          )
+            return;
           if (typeof document.id === "string")
             navigate({ kind: "managed", view: "document", id: document.id });
           else navigate({ kind: "home" });

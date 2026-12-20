@@ -117695,11 +117695,24 @@ async function folderDesignWalk(origin, { admin }) {
     (await offered("copy")) === (copyable ? 1 : 0),
     `${await offered("copy")} | copyable ${copyable}`,
   );
+  // The explorer's last folder (step 6 opened the walk folder, and it is kept per account)
+  // presets Where; choose the workspace for the no-folder checks, then the walk folder again.
+  const whereTrigger = startDialog.locator('[data-slot="new-system-where"]');
+  const presetWhere = (await whereTrigger.textContent())?.trim() ?? "";
+  check(
+    `${who}: Where starts at the explorer's last folder, the walk folder`,
+    new RegExp(`Folder design ${stamp}$`).test(presetWhere),
+    presetWhere,
+  );
+  await whereTrigger.click();
+  await admin
+    .getByRole("option", { name: "Workspace (your own area)", exact: true })
+    .click();
   check(
     `${who}: with no folder chosen, Start from offers no official system`,
     (await offered("official")) === 0,
   );
-  await startDialog.locator('[data-slot="new-system-where"]').click();
+  await whereTrigger.click();
   await admin
     .getByRole("option", {
       name: new RegExp(`Folder design ${stamp}$`),

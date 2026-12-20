@@ -2935,7 +2935,7 @@
       "get": {
         "operationId": "getBrandSettings",
         "summary": "read the workspace's brand settings",
-        "description": "DG-610 (1.980.0): administrators only; everyone else 404 not-found, decided before any header, query or body is examined. The two workspace settings that let off-brand assets, and assets drawn with a folder design system, go to Public; both false until an administrator saves them. A read: no audit.",
+        "description": "DG-610 (1.980.0): administrators only; everyone else 404 not-found (not 403: the existing administration convention, so a route never reveals itself to a non-administrator), decided before any header, query or body is examined. The two workspace settings that let off-brand assets, and assets drawn with a folder design system, go to Public; both false until an administrator saves them. A read: no audit.",
         "security": [{ "managedSession": [] }],
         "x-status": "implemented",
         "x-authorization-action": "admin.brand-settings.manage",
@@ -2977,7 +2977,7 @@
       "put": {
         "operationId": "updateBrandSettings",
         "summary": "change the workspace's brand settings",
-        "description": "DG-610 (1.980.0): administrators only; everyone else 404 not-found, decided before any header, query or body is examined. If-Match of the settings (before the first save, the ETag GET returned): 428 precondition-required without, 412 precondition-failed when stale. Both settings are required. One transaction saves them and appends one audit row, admin.brand-settings.update on the tenant with both values before and after; saving the same values again still writes a version and an audit row. No Idempotency-Key (400). Not offered over MCP (x-managed-mcp exclusions); the design facade's brand-settings verb reads them.",
+        "description": "DG-610 (1.980.0): administrators only; everyone else 404 not-found (not 403: the existing administration convention, so a route never reveals itself to a non-administrator), decided before any header, query or body is examined. If-Match of the settings (before the first save, the ETag GET returned): 428 precondition-required without, 412 precondition-failed when stale. Both settings are required. One transaction saves them and appends one audit row, admin.brand-settings.update on the tenant with both values before and after; saving the same values again still writes a version and an audit row. No Idempotency-Key (400). Not offered over MCP (x-managed-mcp exclusions); the design facade's brand-settings verb reads them.",
         "security": [{ "managedSession": [] }],
         "x-status": "implemented",
         "x-authorization-action": "admin.brand-settings.manage",

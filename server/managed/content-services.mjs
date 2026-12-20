@@ -3,7 +3,7 @@ import {
   SHIPPED_DESIGN_HEADERS,
 } from "./design-draft-text.mjs";
 import { brandSettingsIn } from "./brand-settings-services.mjs";
-import { brandSwitch } from "./brand-mode.mjs";
+import { FOLDER_SYSTEM_PUBLIC_RULE, brandSwitch } from "./brand-mode.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
@@ -321,7 +321,8 @@ const DESIGN_SECTIONS = Object.freeze({
  * DG-611 (lead answer Q5, 2026-12-19): the rule a design system started in a Public folder meets
  * until DG-610 decides whether administrators allow design systems in Public (400).
  */
-export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
+// DG-610: the constant lives once, in brand-mode.mjs; re-exported for existing importers.
+export { FOLDER_SYSTEM_PUBLIC_RULE };
 /**
  * DG-611: the rule a private draft of a design system in a folder meets (400). Such a system is
  * changed where it lies and published in place by its owner and editors (review-services.mjs

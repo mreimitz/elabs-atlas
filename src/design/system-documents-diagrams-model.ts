@@ -33,7 +33,8 @@ export interface DocumentDesignPart {
   contents: boolean;
   pages: { kind: DocumentPageName; label: string }[];
   parts: DocumentPart[];
-  usage: { documents: number | null };
+  /** The readable documents drawn with it; up to five named by title (DG-623). */
+  usage: { documents: number | null; assets: { id: string; title: string }[] };
 }
 
 export interface DocumentsPart {

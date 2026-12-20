@@ -19,7 +19,7 @@
  *     parts: [{ id, label, content: "logo"|"art"|"text", piece: string|null,
  *               on: string, anchor: string|null, size: number|null, bleed: boolean,
  *               rect: {x,y,w,h}|null }],
- *     usage: { documents: number|null } }
+ *     usage: { documents: number|null, assets: [{ id, title }] } } (DG-623: five named)
  *   diagrams = { lens: "technical", authored: boolean,
  *     nodes: [{ id: "hero"|"other", label, fill: Pair|null, text: Pair|null }],
  *     flows: [{ id: "data"|"control", label, stroke: Pair|null, width, dash, marker }],
@@ -59,6 +59,38 @@ const PART_LABELS = Object.freeze({
 const isObject = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 const number = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** DG-623: the documents a design's usage names, and the longest title it carries. */
+export const MAX_USAGE_DOCUMENTS = 5;
+export const MAX_USAGE_TITLE = 120;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * DG-623: a design's `usage` from `uses`: a count alone (a number) names no document; a list
+ * `[{ id, title }]` counts each distinct document once and names `MAX_USAGE_DOCUMENTS` by
+ * title; null is unknown (`documents: null`, never a made-up zero).
+ */
+function designUsage(uses) {
+  if (!Array.isArray(uses)) return { documents: number(uses), assets: [] };
+  const seen = new Map();
+  for (const use of uses)
+    if (typeof use?.id === "string" && UUID.test(use.id) && !seen.has(use.id))
+      seen.set(use.id, {
+        id: use.id,
+        title: clip(
+          typeof use.title === "string" && use.title.trim()
+            ? use.title.trim()
+            : "Untitled",
+          MAX_USAGE_TITLE,
+        ),
+      });
+  const assets = [...seen.values()].sort(
+    (a, b) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1),
+  );
+  return {
+    documents: assets.length,
+    assets: assets.slice(0, MAX_USAGE_DOCUMENTS),
+  };
+}
 const humanize = (id) =>
   String(id)
     .replace(/[-_]+/g, " ")
@@ -104,7 +136,8 @@ export function pagesOf(manifest) {
 /**
  * The `documents` part. `members` is the system's `members` (design-systems.mjs);
  * `manifestOf(member)` returns the member's stored document design (or undefined);
- * `usageOf(member)` the count of documents drawn with it (or null when not measured).
+ * `usageOf(member)` the documents drawn with it: a list `[{ id, title }]` (DG-623, the readable
+ * ones), a count, or null when not measured.
  */
 export function documentsPart({
   members = [],
@@ -130,7 +163,7 @@ export function documentsPart({
       contents: stored.contents !== false,
       pages: pagesOf(stored),
       parts,
-      usage: { documents: number(usageOf(member)) },
+      usage: designUsage(usageOf(member)),
     };
   });
   return { designs, total: all.length };

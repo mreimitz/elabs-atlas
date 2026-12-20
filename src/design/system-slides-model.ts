@@ -1,4 +1,7 @@
-/** DG-606: the Slides page of a design system, its read-model types and pure helpers. */
+/**
+ * DG-606: the Slides page of a design system, its read-model types and pure helpers. DG-623 adds
+ * each layout's uses (the slides counted and up to five stories named) and each design's theme.
+ */
 import type { StageBackground, StageTransition } from "../spec/story-stage.mjs";
 import { CANVAS } from "./design-model";
 
@@ -53,6 +56,15 @@ export interface SlideLayout {
   type: { slot: string; size: number; leading: number | null }[];
   /** Slides drawn with it; null when the read does not count them (never shown as 0). */
   usage: number | null;
+  /** The readable stories with such slides, at most five named (most slides first); null as usage. */
+  stories: { count: number; assets: UsageStory[] } | null;
+}
+
+/** A story that draws slides with a layout (DG-623). */
+export interface UsageStory {
+  id: string;
+  title: string;
+  slides: number;
 }
 
 export interface SlidesDesign {
@@ -60,6 +72,8 @@ export interface SlidesDesign {
   name: string;
   label: string;
   version: string;
+  /** The theme the design names, or null when it names none (DG-623). */
+  theme: string | null;
   layoutCount: number;
   layouts: SlideLayout[];
   master: { id: string; rect: SlideRect }[];
@@ -128,9 +142,54 @@ export function artworkLine(layout: SlideLayout): string {
     : "none";
 }
 
+const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** "214 slides in 12 stories"; "Not counted" when the read did not count, "Not used yet" at 0. */
 export function usageLine(layout: SlideLayout): string {
   if (layout.usage === null) return "Not counted";
-  return `${layout.usage} ${layout.usage === 1 ? "slide" : "slides"}`;
+  if (layout.usage === 0) return "Not used yet";
+  const slides = plural(layout.usage, "slide");
+  return layout.stories
+    ? `${slides} in ${plural(layout.stories.count, "story", "stories")}`
+    : slides;
+}
+
+/** Whether the layout's "List uses" control shows: only when stories were counted and named. */
+export function listsUses(layout: SlideLayout): boolean {
+  return (
+    layout.usage !== null &&
+    layout.usage > 0 &&
+    (layout.stories?.assets.length ?? 0) > 0
+  );
+}
+
+/** "and 7 more" below a list of named uses, or null when every use is named. */
+export function moreLine(count: number, named: number): string | null {
+  return count > named ? `and ${count - named} more` : null;
+}
+
+/** A story's slide count in the List uses popover: "12 slides". */
+export function storySlidesLine(story: UsageStory): string {
+  return plural(story.slides, "slide");
+}
+
+/** Where a used-by story or document opens: its document page. */
+export function usageHref(id: string): string {
+  return `#m/doc/${encodeURIComponent(id)}`;
+}
+
+/** "Version 2.1.0 · Corporate theme": the caption beside the design switcher. */
+export function versionLine(
+  design: Pick<SlidesDesign, "version">,
+  themeLabel: string | null,
+): string {
+  return [
+    design.version ? `Version ${design.version}` : null,
+    themeLabel ? `${themeLabel} theme` : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" · ");
 }
 
 /** A rectangle as percentages of the slide, for an overlay over its drawing. */

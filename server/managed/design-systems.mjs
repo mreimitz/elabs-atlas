@@ -33,7 +33,7 @@ import {
   svgColours,
   zoneArtSlugs,
 } from "./design-system-artwork-logos.mjs";
-import { slidesPart } from "./design-system-slides.mjs";
+import { slidesByLayout, slidesPart } from "./design-system-slides.mjs";
 import {
   diagramsPart,
   documentsPart,
@@ -353,8 +353,11 @@ export function systemSummary(system, effective, usage) {
  * are the Slides, Documents and Diagrams parts (`design-system-slides.mjs`,
  * `design-system-documents-diagrams.mjs`); `manifests` maps a member's document ID to its stored
  * manifest on a one-system read (`loadDesignSystems`). A member without one is left out of the
- * Slides part and lists no pages' parts on the Documents part. Per-layout and per-design usage are
- * not measured yet: every layout answers `usage: null` and every design `usage.documents: null`.
+ * Slides part and lists no pages' parts on the Documents part. DG-623: `designUses` is what a
+ * one-system read counted per member (`countUses` `designsOf`): `layouts` (member document ID ->
+ * layout id -> `{ slides, stories }`) and `documents` (member document ID -> `[{ id, title }]`),
+ * each null when the read was partial. Without it every layout answers `usage: null` and every
+ * design `usage.documents: null`, never a made-up zero.
  */
 export function systemDetail(
   system,
@@ -362,6 +365,7 @@ export function systemDetail(
   usage,
   pieces = {},
   manifests = new Map(),
+  designUses = null,
 ) {
   const builtIn = system.id === BASE_SYSTEM;
   const colours = coloursPart({
@@ -379,6 +383,9 @@ export function systemDetail(
       .map((member) => ({
         member,
         manifest: manifests.get(member.documentId) ?? null,
+        layoutUses: designUses?.layouts
+          ? (designUses.layouts.get(member.documentId) ?? {})
+          : null,
       })),
   );
   return {
@@ -392,6 +399,10 @@ export function systemDetail(
     documents: documentsPart({
       members,
       manifestOf: (member) => manifests.get(member.documentId),
+      usageOf: (member) =>
+        designUses?.documents
+          ? (designUses.documents.get(member.documentId) ?? [])
+          : null,
     }),
     diagrams: diagramsPart(effective),
     contrast,
@@ -599,6 +610,8 @@ export async function loadDesignSystems(
             }),
             // DG-606: the members' stored manifests, for the Slides and Documents parts.
             manifests: memberManifests(entry, designs),
+            // DG-623: the uses of each story design's layouts and each document design.
+            designUses: uses.designsOf(entry),
           }),
     });
   }
@@ -660,6 +673,13 @@ export async function visibleSystems(candidates, { mayRead, prepare }) {
  * authorize go to `prepare(subjects)` once, before the first `readsContent`, so the caller can
  * read their records in one set; one past the read budget leaves each `readsContent` to read
  * its own, as before, and any other failure is thrown. `resolve` is `resolveSubject`; a unit test passes a stub.
+ *
+ * DG-623: a readable subject whose design (its own, or the tenant default's, as the resolver
+ * applies it) is a member of the system it counts for is also counted for that member: a
+ * story's slides by the layout each draws (`slidesByLayout`), a document by its document design.
+ * `designsOf(entry)` answers `{ layouts, documents }` (`systemDetail`'s `designUses`), both null
+ * when the read was partial, and `layouts` null when a story had more slides than
+ * `MAX_COUNTED_SLIDES` (never an undercount).
  */
 export async function countUses({
   designs,
@@ -681,6 +701,10 @@ export async function countUses({
   const found = new Map();
   // DG-605: per system, slug -> the readable documents placing it (`artRefs`).
   const placed = new Map();
+  // DG-623: per system, `${kind}\u0000${name}` of a design -> its uses (see `designsOf`).
+  const byDesign = new Map();
+  // Systems with a story past `MAX_COUNTED_SLIDES`: their layouts are not counted.
+  const overSlides = new Set();
   let complete = content.truncated.size === 0;
   // What each subject counts for is decided in memory first; only then are the subjects to
   // authorize read in one set (`prepare`), so each decision after it answers from memory.
@@ -705,7 +729,8 @@ export async function countUses({
         complete = false;
         break;
       }
-      checks.push({ subject, use });
+      // DG-623: the design it resolved to decides the layout or document design it counts for.
+      checks.push({ subject, use, design: resolution.design });
     }
     // A set read past the budget leaves each decision to read its own, as before.
     if (checks.length)
@@ -714,7 +739,7 @@ export async function countUses({
       } catch (error) {
         if (!overBudget(error)) throw error;
       }
-    for (const { subject, use } of checks) {
+    for (const { subject, use, design } of checks) {
       if (!(await readsContent(subject))) continue;
       const list = found.get(use.id) ?? [];
       list.push({
@@ -735,14 +760,64 @@ export async function countUses({
         }
         placed.set(use.id, bySlug);
       }
+      if (design && typeof design.name === "string") {
+        const systemUses = byDesign.get(use.id) ?? new Map();
+        const key = `${design.kind}\u0000${design.name}`;
+        if (subject.kind === "story" && design.kind === "story-template") {
+          if (subject.slideLayouts?.over) overSlides.add(use.id);
+          const layouts = systemUses.get(key) ?? new Map();
+          for (const [layout, slides] of slidesByLayout(
+            subject.slideLayouts,
+            design.manifest,
+            subject.data?.kind,
+          )) {
+            const tally = layouts.get(layout) ?? { slides: 0, stories: [] };
+            tally.slides += slides;
+            tally.stories.push({
+              id: subject.documentId,
+              title: subject.title ?? null,
+              slides,
+            });
+            layouts.set(layout, tally);
+          }
+          systemUses.set(key, layouts);
+        } else if (
+          subject.kind === "doc" &&
+          design.kind === "document-design"
+        ) {
+          const docs = systemUses.get(key) ?? [];
+          docs.push({ id: subject.documentId, title: subject.title ?? null });
+          systemUses.set(key, docs);
+        }
+        byDesign.set(use.id, systemUses);
+      }
     }
   } catch (error) {
     if (!overBudget(error)) throw error;
     complete = false;
   }
+  const designsOf = (entry) => {
+    if (!complete) return { layouts: null, documents: null };
+    const systemUses = byDesign.get(entry.documentId) ?? new Map();
+    const layouts = new Map();
+    const documents = new Map();
+    for (const m of entry.members ?? []) {
+      const uses = systemUses.get(`${m.kind}\u0000${m.name}`);
+      if (m.kind === "story-template")
+        layouts.set(m.documentId, Object.fromEntries(uses ?? []));
+      else if (m.kind === "document-design")
+        documents.set(m.documentId, uses ?? []);
+    }
+    // A story past the slide bound leaves every layout uncounted; documents stay counted.
+    return {
+      layouts: overSlides.has(entry.documentId) ? null : layouts,
+      documents,
+    };
+  };
   return {
     of: (id) => found.get(id) ?? [],
     piecesOf: (id) => placed.get(id) ?? new Map(),
+    designsOf,
     complete,
   };
 }

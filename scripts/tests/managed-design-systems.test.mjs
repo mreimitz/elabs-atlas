@@ -571,6 +571,243 @@ test("artwork usage leaves out a document refused by readsContent, in count and 
   assert.deepEqual(pieces.get("mark").usage.assets, []);
 });
 
+// DG-623: per design, the slides of each layout and the documents of each document design.
+const STORY_DESIGN = {
+  kind: "story-template",
+  documentId: "11111111-0000-4000-8000-000000000001",
+  name: "house-story",
+};
+const DOC_DESIGN = {
+  kind: "document-design",
+  documentId: "11111111-0000-4000-8000-000000000002",
+  name: "house-paper",
+};
+const designPkg = {
+  documentId: "pkg",
+  publicationId: "pkg-1",
+  version: "1.0.0",
+  members: [STORY_DESIGN, DOC_DESIGN],
+};
+const storyManifest = { kinds: { pitch: { defaultLayout: "agenda" } } };
+const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/**
+ * A resolution as `resolveSubject` answers it: content naming no design of its own resolves
+ * through the tenant default (`defaults`), which `resolveSubject` applies (its own tests and the
+ * database suite `hosted-design-systems` prove that rule end to end).
+ */
+const designResolve = (defaults) => async (subject) => {
+  const own =
+    subject.kind === "story" ? subject.data?.template : subject.data?.design;
+  const name =
+    own ??
+    (subject.kind === "story" ? defaults.storyDesign : defaults.documentDesign);
+  if (!name) return null;
+  return {
+    package: { publicationId: "pkg-1" },
+    design: {
+      kind: subject.kind === "story" ? "story-template" : "document-design",
+      name,
+      version: "1.0.0",
+      manifest: subject.kind === "story" ? storyManifest : {},
+    },
+  };
+};
+const slideLayouts = (named, unset = 0, over = false) => ({
+  named: new Map(Object.entries(named)),
+  unset,
+  over,
+});
+const designUses = (
+  subjects,
+  { readsContent = async () => true, truncated = [] } = {},
+) =>
+  countUses({
+    designs: { packages: [designPkg] },
+    loaded: null,
+    content: { truncated: new Set(truncated), subjects },
+    wanted: new Set(["pkg"]),
+    readsContent,
+    resolve: designResolve({
+      storyDesign: "house-story",
+      documentDesign: "house-paper",
+    }),
+  });
+
+test("DG-623: layouts count readable slides per story; a story without its own design counts under the tenant default", async () => {
+  const uses = await designUses(
+    [
+      {
+        documentId: uid(1),
+        kind: "story",
+        group: "stories",
+        title: "Own design",
+        data: { template: "house-story", kind: "pitch" },
+        slideLayouts: slideLayouts({ cover: 1 }, 2),
+      },
+      {
+        documentId: uid(2),
+        kind: "story",
+        group: "stories",
+        title: "Tenant default",
+        data: {},
+        slideLayouts: slideLayouts({ cover: 3 }, 1),
+      },
+      {
+        documentId: uid(3),
+        kind: "story",
+        group: "stories",
+        title: "Unreadable",
+        data: {},
+        slideLayouts: slideLayouts({ cover: 50 }),
+      },
+      {
+        documentId: uid(4),
+        kind: "story",
+        group: "stories",
+        title: "Other design",
+        data: { template: "elsewhere" },
+        slideLayouts: slideLayouts({ cover: 9 }),
+      },
+    ],
+    { readsContent: async (subject) => subject.documentId !== uid(3) },
+  );
+  const { layouts } = uses.designsOf(designPkg);
+  const story = layouts.get(STORY_DESIGN.documentId);
+  assert.equal(
+    story.cover.slides,
+    4,
+    "own design 1 + tenant default 3; unreadable and others left out",
+  );
+  assert.deepEqual(
+    story.cover.stories.map((s) => [s.title, s.slides]),
+    [
+      ["Own design", 1],
+      ["Tenant default", 3],
+    ],
+  );
+  assert.equal(
+    story.agenda.slides,
+    2,
+    "a pitch's unset slides draw its kind's default layout",
+  );
+  assert.equal(story["title-content"].slides, 1, "else the fallback layout");
+});
+
+test("DG-623: document designs list their readable documents, the tenant default's included", async () => {
+  const uses = await designUses(
+    [
+      {
+        documentId: uid(5),
+        kind: "doc",
+        group: "documents",
+        title: "Own",
+        data: { design: "house-paper" },
+      },
+      {
+        documentId: uid(6),
+        kind: "doc",
+        group: "documents",
+        title: "Default",
+        data: {},
+      },
+      {
+        documentId: uid(7),
+        kind: "doc",
+        group: "documents",
+        title: "Hidden",
+        data: {},
+      },
+    ],
+    { readsContent: async (subject) => subject.documentId !== uid(7) },
+  );
+  const { documents } = uses.designsOf(designPkg);
+  assert.deepEqual(
+    documents.get(DOC_DESIGN.documentId).map((d) => d.title),
+    ["Own", "Default"],
+  );
+});
+
+test("DG-623: a story past the slide bound nulls every layout's count, never undercounts; documents stay counted", async () => {
+  const uses = await designUses([
+    {
+      documentId: uid(1),
+      kind: "story",
+      group: "stories",
+      title: "Normal",
+      data: {},
+      slideLayouts: slideLayouts({ cover: 2 }),
+    },
+    {
+      documentId: uid(2),
+      kind: "story",
+      group: "stories",
+      title: "Huge",
+      data: {},
+      slideLayouts: slideLayouts({}, 0, true),
+    },
+    {
+      documentId: uid(3),
+      kind: "doc",
+      group: "documents",
+      title: "Paper",
+      data: {},
+    },
+  ]);
+  const both = uses.designsOf(designPkg);
+  assert.equal(both.layouts, null);
+  assert.equal(both.documents.get(DOC_DESIGN.documentId).length, 1);
+  const detail = systemDetail(
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "house",
+      label: "House",
+      official: true,
+      lives: { area: "design", folderId: null, path: [] },
+      isDefault: false,
+      members: [STORY_DESIGN, DOC_DESIGN].map((m) => ({
+        ...m,
+        label: m.name,
+        version: "1.0.0",
+        publicationId: `pub-${m.name}`,
+      })),
+    },
+    mergeThemeLayers([]),
+    { ...usageSummary([], "1.0.0"), complete: true },
+    {},
+    new Map([
+      [STORY_DESIGN.documentId, parseYaml(CORPORATE_1_1_2)],
+      [DOC_DESIGN.documentId, { family: "plain" }],
+    ]),
+    both,
+  );
+  for (const layout of detail.slides.designs[0].layouts) {
+    assert.equal(layout.usage, null);
+    assert.equal(layout.stories, null);
+  }
+  assert.equal(detail.documents.designs[0].usage.documents, 1);
+});
+
+test("DG-623: a partial read counts no design at all", async () => {
+  const uses = await designUses(
+    [
+      {
+        documentId: uid(1),
+        kind: "story",
+        group: "stories",
+        title: "Counted",
+        data: {},
+        slideLayouts: slideLayouts({ cover: 2 }),
+      },
+    ],
+    { truncated: ["stories"] },
+  );
+  assert.equal(uses.complete, false);
+  assert.deepEqual(uses.designsOf(designPkg), {
+    layouts: null,
+    documents: null,
+  });
+});
+
 test("board: every swatch is #rrggbb; Base's variable alias is left out, not passed through", () => {
   const base = mergeThemeLayers([]);
   const swatches = boardOf(base).swatches;
@@ -939,7 +1176,45 @@ test("DG-606: the detail with its Slides, Documents and Diagrams parts matches t
     mergeThemeLayers([]),
     usage,
   );
-  for (const one of [detail, emptyPackage])
+  // DG-623: a counted read (stories and documents named) meets the contract too.
+  const named = (n) => `66666666-6666-4666-8666-${String(n).padStart(12, "0")}`;
+  const counted = systemDetail(
+    packageSystem({ members: [story, paper] }),
+    effective,
+    usage,
+    {},
+    manifests,
+    {
+      layouts: new Map([
+        [
+          story.documentId,
+          {
+            cover: {
+              slides: 9,
+              stories: Array.from({ length: 7 }, (_, i) => ({
+                id: named(i + 1),
+                title: `Story ${i + 1}`,
+                slides: i,
+              })),
+            },
+          },
+        ],
+      ]),
+      documents: new Map([
+        [paper.documentId, [{ id: named(9), title: "A paper" }]],
+      ]),
+    },
+  );
+  const cover = counted.slides.designs[0].layouts.find((l) => l.id === "cover");
+  assert.equal(cover.usage, 9);
+  assert.equal(cover.stories.count, 7);
+  assert.equal(cover.stories.assets.length, 5);
+  assert.equal(counted.slides.designs[0].theme, "corporate");
+  assert.deepEqual(counted.documents.designs[0].usage, {
+    documents: 1,
+    assets: [{ id: named(9), title: "A paper" }],
+  });
+  for (const one of [detail, emptyPackage, counted])
     assert.ok(validate(one), JSON.stringify(validate.errors?.slice(0, 3)));
 
   // The new shape itself: a contract without the parts, or a read without them, fails here.

@@ -8,6 +8,8 @@ import {
   documentsPart,
   MAX_DESIGN_PARTS,
   MAX_LABEL,
+  MAX_USAGE_DOCUMENTS,
+  MAX_USAGE_TITLE,
   pagesOf,
 } from "../../server/managed/design-system-documents-diagrams.mjs";
 import {
@@ -55,6 +57,38 @@ const members = [
   member("document-design", "whitepaper", "Whitepaper"),
 ];
 
+test("documents: a design's uses name five readable documents by title (DG-623)", () => {
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const uses = [
+    { id: id(1), title: "Zeta" },
+    { id: id(2), title: "Alpha" },
+    { id: id(3), title: "" },
+    { id: id(4), title: "y".repeat(MAX_USAGE_TITLE + 3) },
+    { id: id(5), title: "Mu" },
+    { id: id(6), title: "Beta" },
+    { id: id(2), title: "Alpha twice" },
+    { id: "not-an-id", title: "Hostile" },
+  ];
+  const part = documentsPart({
+    members: [member("document-design", "plain", "Plain")],
+    manifestOf: () => ({ family: "plain" }),
+    usageOf: () => uses,
+  });
+  const { usage } = part.designs[0];
+  assert.equal(usage.documents, 6, "each document once, a hostile id left out");
+  assert.equal(usage.assets.length, MAX_USAGE_DOCUMENTS);
+  assert.deepEqual(
+    usage.assets.map((a) => a.title),
+    ["Alpha", "Beta", "Mu", "Untitled", "y".repeat(MAX_USAGE_TITLE)],
+  );
+  const none = documentsPart({
+    members: [member("document-design", "plain", "Plain")],
+    manifestOf: () => ({ family: "plain" }),
+    usageOf: () => [],
+  });
+  assert.deepEqual(none.designs[0].usage, { documents: 0, assets: [] });
+});
+
 test("documents: only document designs, with pages, parts and usage", () => {
   const part = documentsPart({
     members,
@@ -68,8 +102,8 @@ test("documents: only document designs, with pages, parts and usage", () => {
     ["plain", "whitepaper"],
   );
   const [plain, paper] = part.designs;
-  assert.deepEqual(plain.usage, { documents: 18 });
-  assert.deepEqual(paper.usage, { documents: null });
+  assert.deepEqual(plain.usage, { documents: 18, assets: [] });
+  assert.deepEqual(paper.usage, { documents: null, assets: [] });
   assert.equal(plain.contents, true);
   assert.deepEqual(
     plain.pages.map((p) => p.kind),

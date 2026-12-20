@@ -516,6 +516,7 @@ const layout = ([id, surface]: [string, "dark" | "light"]): SlideLayout => ({
     { slot: "body", size: 28, leading: 1.4 },
   ],
   usage: null,
+  stories: null,
 });
 
 const SLIDES: SystemSlides = {
@@ -526,6 +527,7 @@ const SLIDES: SystemSlides = {
       name: "corporate-story",
       label: "Corporate story",
       version: "1.4.0",
+      theme: "corporate",
       layoutCount: LAYOUT_IDS.length,
       layouts: LAYOUT_IDS.map(layout),
       master: [
@@ -583,7 +585,7 @@ const DOCUMENTS: DocumentsPart = {
           rect: null,
         },
       ],
-      usage: { documents: null },
+      usage: { documents: null, assets: [] },
     },
     {
       documentId: PLAIN_ID,
@@ -597,7 +599,7 @@ const DOCUMENTS: DocumentsPart = {
         { kind: "chapter", label: "Chapter" },
       ],
       parts: [],
-      usage: { documents: null },
+      usage: { documents: null, assets: [] },
     },
   ],
 };

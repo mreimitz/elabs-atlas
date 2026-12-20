@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
+import { clearDesignResolutionCache } from "../../server/managed/design-resolution.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
 import { hidingStore } from "./per-item-store.mjs";
@@ -18,6 +20,11 @@ import { assertError } from "./template-versions-fixture.mjs";
  * unknown ID. `base` is readable by everyone signed in. Usage counts only content the caller
  * may read, and under a small read budget the set reads count as the per-document reads do.
  * The MCP `design` read with part overview answers the route's body for the same person.
+ *
+ * DG-623: the Slides part names, per layout, the slides and stories the caller may read that use
+ * it (a story naming no design counts under the tenant's default story design), and the Documents
+ * part the documents drawn with each document design; MCP parts slides and documents answer the
+ * route's parts.
  *
  * Run: node scripts/test-managed-db.mjs --suite hosted-design-systems
  */
@@ -51,8 +58,8 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
 
   // One readable piece of content following the package: a story the Owner published in
   // Brand. One the Owner may not read: the Stranger's story in Hidden, never proposed.
-  await d.story("Readable story");
-  await w.presentation(
+  const readable = await d.story("Readable story");
+  const hidden = await w.presentation(
     w.stranger,
     w.hidden.id,
     "Hidden story",
@@ -398,6 +405,169 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
     assert.equal(unknown.ok, false);
     assert.equal(unknown.value.code, "not-found");
   });
+
+  await t.test(
+    "DG-623: layout and document usage name only what the caller may read",
+    async () => {
+      const slidesOf = async (who) => (await detail(who, packageId)).slides;
+      const house = (slides) =>
+        slides.designs.find((s) => s.name === "house-brand");
+      const section = (slides) =>
+        house(slides).layouts.find((layout) => layout.id === "section");
+      const uses = (layout) => [
+        layout.usage,
+        layout.stories?.count,
+        layout.stories?.assets.map((a) => [a.id, a.title, a.slides]),
+      ];
+      // Each story design carries its theme link.
+      for (const each of (await slidesOf(w.owner)).designs)
+        assert.equal(each.theme, "corporate", each.name);
+      // Every story here is the one-slide deck on layout section, so each names its one slide.
+      // The small-budget test above adds Budget stories for the Owner and Hidden budget
+      // stories for the Stranger; each reader sees only their own.
+      const named = (layout) => [
+        layout.usage,
+        layout.stories?.count,
+        layout.stories?.assets.map((a) => [a.title, a.slides]).sort(),
+      ];
+      const ownerStories = [
+        "Budget story 1",
+        "Budget story 2",
+        "Budget story 3",
+        "Readable story",
+      ];
+      const strangerStories = [
+        "Hidden budget story 1",
+        "Hidden budget story 2",
+        "Hidden story",
+      ];
+      const ownerSection = section(await slidesOf(w.owner));
+      assert.deepEqual(named(ownerSection), [
+        ownerStories.length,
+        ownerStories.length,
+        ownerStories.map((title) => [title, 1]),
+      ]);
+      assert.ok(
+        ownerSection.stories.assets.some((a) => a.id === readable),
+        JSON.stringify(ownerSection),
+      );
+      const strangerSection = section(await slidesOf(w.stranger));
+      assert.deepEqual(named(strangerSection), [
+        strangerStories.length,
+        strangerStories.length,
+        strangerStories.map((title) => [title, 1]),
+      ]);
+      assert.ok(
+        strangerSection.stories.assets.some((a) => a.id === hidden.id),
+        JSON.stringify(strangerSection),
+      );
+      const nobody = await slidesOf(nick);
+      assert.deepEqual(uses(section(nobody)), [0, 0, []]);
+      // Every other layout is used by nothing anyone reads.
+      for (const layout of house(await slidesOf(w.owner)).layouts)
+        if (layout.id !== "section")
+          assert.deepEqual(uses(layout), [0, 0, []], layout.id);
+
+      // A published document on whitepaper: the Owner sees it named, Nick and the Stranger do not.
+      const paperId = await d.paper("Readable paper");
+      const papers = async (who) =>
+        (await detail(who, packageId)).documents.designs.find(
+          (each) => each.name === "whitepaper",
+        ).usage;
+      assert.deepEqual(await papers(w.owner), {
+        documents: 1,
+        assets: [{ id: paperId, title: "Readable paper" }],
+      });
+      for (const who of [nick, w.stranger])
+        assert.deepEqual(await papers(who), { documents: 0, assets: [] });
+
+      // C1: a story naming no design counts under the tenant's default story design.
+      const defaults = createDesignDefaultServices({
+        store: w.store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence: w.administratorEvidence,
+      });
+      await defaults.setDefault({
+        actor: d.erin.actor,
+        input: { kind: "story-template", name: "house-brand" },
+        requestId: randomUUID(),
+      });
+      clearDesignResolutionCache();
+      const plain = d
+        .storyText("Default story")
+        .replace("template: house-brand\n", "");
+      assert.doesNotMatch(plain, /^template:/m);
+      const defaulted = await w.presentation(
+        w.author,
+        w.brand.id,
+        "Default story",
+        plain,
+      );
+      d.published(
+        await w.approve(w.owner, await w.propose(w.author, defaulted.id)),
+      );
+      // Five stories now, still within the five the list names.
+      const after = section(await slidesOf(w.owner));
+      assert.equal(after.usage, ownerStories.length + 1, JSON.stringify(after));
+      assert.deepEqual(
+        after.stories.assets.map((a) => a.title).sort(),
+        [...ownerStories, "Default story"].sort(),
+      );
+      assert.deepEqual(uses(section(await slidesOf(nick))), [0, 0, []]);
+
+      // C1, documents half: a document naming no design counts under the default document design.
+      await defaults.setDefault({
+        actor: d.erin.actor,
+        input: { kind: "document-design", name: "whitepaper" },
+        requestId: randomUUID(),
+      });
+      clearDesignResolutionCache();
+      const plainPaper = (
+        await w.content.create({
+          actor: w.author.actor,
+          input: {
+            folderId: w.brand.id,
+            title: "Default paper",
+            kind: "doc",
+            yaml: "---\ntitle: Default paper\n---\n\n# Default paper\n",
+            schemaVersion: "1",
+            dependencySelections: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value;
+      d.published(
+        await w.approve(w.owner, await w.propose(w.author, plainPaper.id)),
+      );
+      const defaultPapers = await papers(w.owner);
+      assert.equal(defaultPapers.documents, 2, JSON.stringify(defaultPapers));
+      assert.deepEqual(defaultPapers.assets.map((a) => a.title).sort(), [
+        "Default paper",
+        "Readable paper",
+      ]);
+      assert.deepEqual(await papers(nick), { documents: 0, assets: [] });
+
+      // MCP parts slides and documents answer the route's parts for the same person.
+      for (const who of [w.owner, nick])
+        for (const part of ["slides", "documents"]) {
+          const body = await detail(who, packageId);
+          const read = await design(who, {
+            verb: "read",
+            part,
+            documentId: packageId,
+          });
+          assert.equal(read.ok, true, JSON.stringify(read.value));
+          assert.deepEqual(read.value, {
+            verb: "read",
+            id: body.id,
+            label: body.label,
+            version: body.version ?? null,
+            [part]: body[part],
+          });
+        }
+    },
+  );
 
   await t.test(
     "a package the caller may not read is absent and 404, like an unknown one",

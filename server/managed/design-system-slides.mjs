@@ -8,11 +8,15 @@
  *   { layoutCount, designs: [{ documentId, name, label, version, layoutCount, layouts, master,
  *     presenting, waitingScreen }] }
  * A layout: { id, title, description, surface: "dark"|"light", surfaces, density, artwork,
- *   main, slots: [{ id, type, required, max, rect, type: ... }], type: [...], usage }.
+ *   main, slots: [{ id, type, required, max, rect, type: ... }], type: [...], usage, stories }.
+ * DG-623: `usage` counts the slides drawn with the layout and `stories` the stories they are in
+ * (five named), both over the stories the reader may read; a design carries its `theme` link.
  */
 import { regionLook, TITLE_LEADING } from "./story-look.mjs";
 import { waitingScreenSource } from "./story-waiting.mjs";
+import { parsePresentation } from "./story-source.mjs";
 import { storyStage } from "../../src/spec/story-stage.mjs";
+import { contentLinks } from "../../src/spec/theme-resolution.mjs";
 
 /** Bounds so one hostile manifest cannot make an unbounded answer. */
 export const MAX_DESIGNS = 20;
@@ -28,6 +32,14 @@ export const MAX_MASTER_ZONES = 40;
 /** The longest layout, slot or zone key a part carries; a longer one is left out, never cut. */
 export const MAX_ID = 128;
 const shortKey = ([id]) => id.length >= 1 && id.length <= MAX_ID;
+/** DG-623: the stories a layout's usage names, and the longest title it carries. */
+export const MAX_USAGE_STORIES = 5;
+export const MAX_USAGE_TITLE = 120;
+/** DG-623: the most slides of one story counted; a longer story makes the read partial. */
+export const MAX_COUNTED_SLIDES = 1000;
+/** The layout a slide without `layout=` and without a kind default draws (story-compile.mjs). */
+export const FALLBACK_LAYOUT = "title-content";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const record = (value) =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -91,7 +103,98 @@ export function typeOf(slots) {
     .map((s) => ({ slot: s.id, size: s.size, leading: s.leading }));
 }
 
-/** One layout of a manifest. `uses` is its use count, or null when the read does not know. */
+/**
+ * DG-623: what a story's text says about its slides' layouts: `{ named, unset, over }`, `named`
+ * a Map of layout id -> slides naming it with `layout=`, `unset` the slides naming none (they
+ * draw the story kind's default layout, which only the resolved design knows). A story of more
+ * than `MAX_COUNTED_SLIDES` slides is `over` and counts none: the caller reports the read as
+ * partial rather than undercount. An unreadable text has no slides.
+ */
+export function slideLayoutsOf(text) {
+  const named = new Map();
+  let unset = 0;
+  let slides = [];
+  try {
+    slides = typeof text === "string" ? parsePresentation(text).slides : [];
+  } catch {
+    slides = [];
+  }
+  if (slides.length > MAX_COUNTED_SLIDES)
+    return { named, unset: 0, over: true };
+  for (const slide of slides) {
+    const found = slide.attributes?.attributes?.find((a) => a.key === "layout");
+    const id = typeof found?.value === "string" ? found.value : "";
+    if (id && id.length <= MAX_ID) named.set(id, (named.get(id) ?? 0) + 1);
+    else unset += 1;
+  }
+  return { named, unset, over: false };
+}
+
+/**
+ * DG-623: a story's slides by the layout each draws under the story design `manifest`: a
+ * slide naming none draws its kind's `defaultLayout` (the story's front matter `kind`), else
+ * `FALLBACK_LAYOUT`, as the compiler does. Returns a Map layout id -> slides.
+ */
+export function slidesByLayout(layouts, manifest, kind) {
+  const out = new Map(layouts?.named ?? []);
+  const unset = Number.isInteger(layouts?.unset) ? layouts.unset : 0;
+  if (unset > 0) {
+    const kinds = record(record(manifest).kinds);
+    const own =
+      typeof kind === "string" && Object.hasOwn(kinds, kind)
+        ? record(kinds[kind]).defaultLayout
+        : null;
+    const id = typeof own === "string" && own ? own : FALLBACK_LAYOUT;
+    out.set(id, (out.get(id) ?? 0) + unset);
+  }
+  return out;
+}
+
+/**
+ * DG-623: `uses` of a layout as the part's `usage` and `stories`. A count alone (a number) is
+ * the slides with no story list; `{ slides, stories: [{ id, title, slides }] }` counts each
+ * distinct story once and names `MAX_USAGE_STORIES`, most slides first; null is unknown.
+ */
+function usageOf(uses) {
+  if (uses === null || uses === undefined)
+    return { usage: null, stories: null };
+  if (typeof uses === "number") return { usage: count(uses), stories: null };
+  const seen = new Map();
+  for (const story of Array.isArray(uses.stories) ? uses.stories : [])
+    if (
+      typeof story?.id === "string" &&
+      UUID.test(story.id) &&
+      !seen.has(story.id)
+    )
+      seen.set(story.id, {
+        id: story.id,
+        title: clip(
+          typeof story.title === "string" && story.title.trim()
+            ? story.title.trim()
+            : "Untitled",
+          MAX_USAGE_TITLE,
+        ),
+        slides: count(story.slides) ?? 0,
+      });
+  const named = [...seen.values()].sort(
+    (a, b) =>
+      b.slides - a.slides ||
+      a.title.localeCompare(b.title) ||
+      (a.id < b.id ? -1 : 1),
+  );
+  return {
+    usage: count(uses.slides),
+    stories: {
+      count: named.length,
+      assets: named.slice(0, MAX_USAGE_STORIES),
+    },
+  };
+}
+
+/**
+ * One layout of a manifest. `uses` is its use count, its `{ slides, stories }` (DG-623), or
+ * null when the read does not know.
+ */
 export function layoutOf(manifest, id, layout, uses) {
   const def = record(layout);
   const slots = Object.entries(record(def.regions))
@@ -120,7 +223,7 @@ export function layoutOf(manifest, id, layout, uses) {
     main: typeof def.main === "string" ? clip(def.main, MAX_LABEL) : null,
     slots,
     type: typeOf(slots),
-    usage: count(uses),
+    ...usageOf(uses),
   };
 }
 
@@ -152,8 +255,9 @@ export function presentingOf(manifest) {
 
 /**
  * One design: `member` is the package member (`documentId`, `name`, `label`, `version`),
- * `manifest` its stored story-template text parsed, `layoutUses` its use counts by layout id
- * (absent: usage is unknown, never zero).
+ * `manifest` its stored story-template text parsed, `layoutUses` its uses by layout id, each a
+ * count or `{ slides, stories }` (absent: usage is unknown, never zero; a layout no story uses
+ * counts 0). `theme` is the design's own theme link (null: the tenant default).
  */
 export function designOf(member, manifest, layoutUses = null) {
   const m = record(manifest);
@@ -162,13 +266,24 @@ export function designOf(member, manifest, layoutUses = null) {
     .filter(shortKey)
     .slice(0, MAX_LAYOUTS)
     .map(([id, layout]) =>
-      layoutOf(m, id, layout, uses ? (uses[id] ?? 0) : null),
+      layoutOf(
+        m,
+        id,
+        layout,
+        uses
+          ? Object.hasOwn(uses, id)
+            ? uses[id]
+            : { slides: 0, stories: [] }
+          : null,
+      ),
     );
+  const theme = contentLinks("story-template", m).theme?.name;
   return {
     documentId: member.documentId,
     name: member.name,
     label: clip(member.label ?? member.name, MAX_LABEL),
     version: member.version,
+    theme: typeof theme === "string" && theme ? clip(theme, 64) : null,
     layoutCount: layouts.length,
     layouts,
     master: masterOf(m),

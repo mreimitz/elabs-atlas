@@ -2892,6 +2892,7 @@ function parseSlideLayout(value: unknown, where: string): SlideLayout {
     "slots",
     "type",
     "usage",
+    "stories",
   ]);
   return {
     id: partKey(l.id, `${where}.id`),
@@ -2912,6 +2913,21 @@ function parseSlideLayout(value: unknown, where: string): SlideLayout {
       };
     }),
     usage: nullable(l.usage, `${where}.usage`, partCount),
+    // DG-623: the readable stories drawn with the layout, up to five named.
+    stories: nullable(l.stories, `${where}.stories`, (x, w) => {
+      const stories = shape(x, w, ["count", "assets"]);
+      return {
+        count: count(stories.count, `${w}.count`),
+        assets: array(stories.assets, `${w}.assets`, 5, (a, aw) => {
+          const story = shape(a, aw, ["id", "title", "slides"]);
+          return {
+            id: uuid(story.id, `${aw}.id`),
+            title: artworkText(story.title, `${aw}.title`, 120),
+            slides: partCount(story.slides, `${aw}.slides`),
+          };
+        }),
+      };
+    }),
   };
 }
 
@@ -2952,6 +2968,7 @@ function parseSlidesDesign(value: unknown, where: string): SlidesDesign {
     "name",
     "label",
     "version",
+    "theme",
     "layoutCount",
     "layouts",
     "master",
@@ -2975,6 +2992,9 @@ function parseSlidesDesign(value: unknown, where: string): SlidesDesign {
     name: systemText(d.name, `${where}.name`),
     label: partLabel(d.label, `${where}.label`),
     version: systemText(d.version, `${where}.version`),
+    theme: nullable(d.theme, `${where}.theme`, (t, tw) =>
+      artworkText(t, tw, 64),
+    ),
     layoutCount: partCount(d.layoutCount, `${where}.layoutCount`),
     layouts: array(d.layouts, `${where}.layouts`, 100, parseSlideLayout),
     master: array(d.master, `${where}.master`, 40, (x, w) => {
@@ -3066,7 +3086,7 @@ function parseDocumentDesign(
     "parts",
     "usage",
   ]);
-  const usage = shape(d.usage, `${where}.usage`, ["documents"]);
+  const usage = shape(d.usage, `${where}.usage`, ["documents", "assets"]);
   return {
     documentId: uuid(d.documentId, `${where}.documentId`, 36),
     name: systemText(d.name, `${where}.name`),
@@ -3093,6 +3113,14 @@ function parseDocumentDesign(
         `${where}.usage.documents`,
         partCount,
       ),
+      // DG-623: up to five readable documents drawn with the design.
+      assets: array(usage.assets, `${where}.usage.assets`, 5, (a, aw) => {
+        const asset = shape(a, aw, ["id", "title"]);
+        return {
+          id: uuid(asset.id, `${aw}.id`),
+          title: artworkText(asset.title, `${aw}.title`, 120),
+        };
+      }),
     },
   };
 }

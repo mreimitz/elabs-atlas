@@ -116511,8 +116511,12 @@ async function designAreaWalk(
       });
       return response.ok ? await response.json() : null;
     }, id);
-  const systemPageOf = async (page, id, name) => {
-    await page.goto(`${origin}/#m/design/${id}/${name}`);
+  // `fresh`: a move to another view of the open page, or to the one it shows, reads nothing
+  // (`goto` answers null), so the page is loaded again for a read after content changed, as a
+  // person coming back from the editor gets one.
+  const systemPageOf = async (page, id, name, { fresh = false } = {}) => {
+    const moved = await page.goto(`${origin}/#m/design/${id}/${name}`);
+    if (fresh && !moved) await page.reload();
     await ready(page);
     const view = page.locator(
       `[data-system="${id}"][data-system-view="${name}"][data-system-ready]`,
@@ -116622,6 +116626,182 @@ async function designAreaWalk(
     },
   );
   await shot(admin, "design-system-documents");
+  // DG-623: a layout's Used on row counts the slides and stories the person may read on it and
+  // lists up to five; the tabs row names the design's version and theme; a document design lists
+  // the documents drawn with it. A story and a document of the administrator's own give both
+  // something to list. Every expectation comes from the same person's read.
+  await verify(
+    "designAreaWalk: a layout's Used on row counts and lists the person's stories, the tabs row names version and theme, and a document design lists its documents",
+    async () => {
+      const id = corporatePack.documentId;
+      let view = await systemPageOf(admin, id, "slides");
+      const shown = await view
+        .locator("[data-slides-design]")
+        .first()
+        .getAttribute("data-slides-design");
+      const before = await designSystemRead(admin, id);
+      const storyDesign = before?.slides?.designs?.find(
+        (entry) => entry.name === shown,
+      );
+      expect(
+        storyDesign?.layouts?.length,
+        "the shown design's layouts",
+      ).toBeGreaterThan(0);
+      const layoutId = storyDesign.layouts[0].id;
+      const paperDesign = before?.documents?.designs?.[0];
+      expect(paperDesign, "a document design").toBeTruthy();
+      const stamp = randomUUID().slice(0, 8);
+      const home = await personalRootId(admin);
+      const storyTitle = `E2E layout uses ${stamp}`;
+      let story;
+      let paper;
+      try {
+        story = await api(admin, "POST", "/api/v1/stories", {
+          folderId: home,
+          title: storyTitle,
+          yaml: [
+            "---",
+            "kind: customer-pitch",
+            `template: ${storyDesign.name}`,
+            `title: "${storyTitle}"`,
+            'customer: ""',
+            "---",
+            "",
+            `--- {#s-one layout=${layoutId}}`,
+            `# ${storyTitle}`,
+            "",
+            `--- {#s-two layout=${layoutId}}`,
+            "# Second",
+            "",
+          ].join("\n"),
+        });
+        expect(story.status, JSON.stringify(story.body)).toBe(201);
+        const paperTitle = `E2E design uses ${stamp}`;
+        paper = await api(admin, "POST", "/api/v1/documents", {
+          folderId: home,
+          title: paperTitle,
+          kind: "doc",
+          yaml: `---\ntitle: ${paperTitle}\ndesign: ${paperDesign.name}\n---\n\n# ${paperTitle}\n`,
+          schemaVersion: "1",
+          dependencySelections: [],
+        });
+        expect(paper.status, JSON.stringify(paper.body)).toBe(201);
+
+        const read = await designSystemRead(admin, id);
+        const design = read.slides.designs.find(
+          (entry) => entry.name === shown,
+        );
+        const layout = design.layouts.find((entry) => entry.id === layoutId);
+        const plural = (count, one, many = `${one}s`) =>
+          `${count} ${count === 1 ? one : many}`;
+        const usageLine = (entry) =>
+          entry.usage === null
+            ? "Not counted"
+            : entry.usage === 0
+              ? "Not used yet"
+              : entry.stories
+                ? `${plural(entry.usage, "slide")} in ${plural(entry.stories.count, "story", "stories")}`
+                : plural(entry.usage, "slide");
+        // The walk tenant is far below every read bound, so both are counted: the new story's two
+        // slides and the story itself on the layout, the new document on its design. A null here
+        // means the usage was never counted, which fails the step.
+        expect(layout.usage, JSON.stringify(layout)).toBeGreaterThanOrEqual(2);
+        expect(
+          layout.stories?.count,
+          JSON.stringify(layout),
+        ).toBeGreaterThanOrEqual(1);
+        expect(
+          layout.stories.assets.length,
+          JSON.stringify(layout),
+        ).toBeGreaterThanOrEqual(1);
+        // A list opens in a popover: its links open each story or document; "and N more" when
+        // `count` (stories or documents, never slides) names more than it lists.
+        const expectList = async (page, mark, count, assets) => {
+          const button = page.locator(`[data-uses-list="${mark}"]`);
+          await expect(button).toHaveCount(1);
+          await expect(button).toHaveAttribute("aria-label", "List uses");
+          await button.click();
+          const popover = page.locator(`[data-uses-popover="${mark}"]`);
+          await expect(popover).toBeVisible({ timeout: 15000 });
+          const links = popover.locator("[data-usage-asset]");
+          await expect(links).toHaveCount(assets.length);
+          for (const [index, asset] of assets.entries()) {
+            await expect(links.nth(index)).toHaveAttribute(
+              "data-usage-asset",
+              asset.id,
+            );
+            await expect(links.nth(index)).toHaveAttribute(
+              "href",
+              `#m/doc/${encodeURIComponent(asset.id)}`,
+            );
+            await expect(links.nth(index)).toContainText(asset.title);
+          }
+          const more = popover.locator("[data-uses-more]");
+          if (count > assets.length)
+            await expect(more).toHaveText(`and ${count - assets.length} more`);
+          else await expect(more).toHaveCount(0);
+          await page.keyboard.press("Escape");
+          await expect(popover).toHaveCount(0, { timeout: 15000 });
+        };
+
+        view = await systemPageOf(admin, id, "slides", { fresh: true });
+        // The tabs row: "Version X", then the theme's label when the design names one.
+        const caption = view.locator(`[data-slides-version="${design.name}"]`);
+        if (design.version)
+          await expect(caption).toContainText(`Version ${design.version}`);
+        if (design.theme) await expect(caption).toContainText(" theme");
+        await view.locator(`[data-layout="${layoutId}"]`).click();
+        const selected = view.locator(`[data-selected-layout="${layoutId}"]`);
+        await expect(selected).toBeVisible({ timeout: 15000 });
+        await expect(
+          selected.locator(`[data-layout-usage="${layoutId}"]`),
+        ).toContainText(usageLine(layout));
+        await expectList(
+          admin,
+          layoutId,
+          layout.stories.count,
+          layout.stories.assets,
+        );
+        await shot(admin, "design-system-slides-uses");
+
+        // The Documents page: the design's documents, beside its Edit or Open control.
+        const usage = read.documents.designs.find(
+          (entry) => entry.name === paperDesign.name,
+        ).usage;
+        expect(usage.documents, JSON.stringify(usage)).toBeGreaterThanOrEqual(
+          1,
+        );
+        expect(
+          usage.assets.length,
+          JSON.stringify(usage),
+        ).toBeGreaterThanOrEqual(1);
+        await systemPageOf(admin, id, "documents", { fresh: true });
+        await expectList(
+          admin,
+          paperDesign.name,
+          usage.documents,
+          usage.assets,
+        );
+      } finally {
+        // The walk's own story and document go again; a failed cleanup never hides the result.
+        for (const made of [story?.body?.id, paper?.body?.id]) {
+          if (!made) continue;
+          try {
+            const current = await api(
+              admin,
+              "GET",
+              `/api/v1/documents/${made}`,
+            );
+            await api(admin, "DELETE", `/api/v1/documents/${made}`, undefined, {
+              "If-Match": current.etag,
+            });
+          } catch {
+            // Cleanup only.
+          }
+        }
+      }
+    },
+  );
   await verify(
     "designAreaWalk: the Diagrams page shows the node, flow, zone and infrastructure groups, and its dark switch toggles aria-pressed and the scheme",
     async () => {

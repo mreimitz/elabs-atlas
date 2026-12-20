@@ -98,6 +98,84 @@ test("an unknown usage reads Not counted, never 0 slides", () => {
   assert.doesNotMatch(markup, /\b0 slides/);
 });
 
+// DG-623: the counted uses of a layout, the List uses control and the version caption.
+const storyId = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const usedStories = Array.from({ length: 12 }, (_, i) => ({
+  id: storyId(i + 1),
+  title: `Story ${i + 1}`,
+  slides: i + 1,
+}));
+const counted = designOf(member, manifest, {
+  cover: { slides: 214, stories: usedStories },
+});
+const countedSlides = { layoutCount: counted.layoutCount, designs: [counted] };
+
+test("a counted layout reads its slides in stories and offers List uses", () => {
+  const markup = render(
+    createElement(page.SystemSlidesPage, { slides: countedSlides }),
+  );
+  assert.match(markup, /214 slides in 12 stories/);
+  assert.match(markup, /data-uses-list="cover"/);
+  assert.match(markup, /aria-label="List uses"/);
+});
+
+test("List uses is hidden when the layout is not used or not counted", () => {
+  const none = designOf(member, manifest, {});
+  const unused = render(
+    createElement(page.SystemSlidesPage, {
+      slides: { layoutCount: none.layoutCount, designs: [none] },
+    }),
+  );
+  assert.match(unused, /data-selected-layout="cover"/);
+  assert.match(unused, /Not used yet/);
+  assert.doesNotMatch(unused, /data-uses-list=/);
+  const unknown = designOf(member, manifest);
+  const notCounted = render(
+    createElement(page.SystemSlidesPage, {
+      slides: { layoutCount: unknown.layoutCount, designs: [unknown] },
+    }),
+  );
+  assert.match(notCounted, /Not counted/);
+  assert.doesNotMatch(notCounted, /data-uses-list=/);
+});
+
+test("the tabs row carries the design's version and theme as a caption", () => {
+  const markup = render(createElement(page.SystemSlidesPage, { slides }));
+  assert.match(
+    markup,
+    /data-slides-version="corporate"[^>]*>Version 1\.1\.2 · Corporate theme</,
+  );
+  const themeless = designOf(member, { ...manifest, theme: undefined });
+  const bare = render(
+    createElement(page.SystemSlidesPage, {
+      slides: { layoutCount: themeless.layoutCount, designs: [themeless] },
+    }),
+  );
+  assert.match(bare, />Version 1\.1\.2</);
+  assert.doesNotMatch(bare, / theme</);
+});
+
+test("the uses helpers are pure", () => {
+  const cover = counted.layouts.find((l) => l.id === "cover");
+  assert.equal(model.listsUses(cover), true);
+  assert.equal(cover.stories.assets.length, 5);
+  assert.equal(cover.stories.assets[0].title, "Story 12");
+  assert.equal(model.moreLine(12, 5), "and 7 more");
+  assert.equal(model.moreLine(5, 5), null);
+  assert.equal(model.storySlidesLine({ slides: 1 }), "1 slide");
+  assert.equal(
+    model.usageLine({ usage: 3, stories: { count: 1, assets: [] } }),
+    "3 slides in 1 story",
+  );
+  assert.equal(model.usageLine({ usage: 0, stories: null }), "Not used yet");
+  assert.equal(model.usageHref(storyId(1)), `#m/doc/${storyId(1)}`);
+  assert.equal(
+    model.versionLine({ version: "2.1.0" }, "Corporate"),
+    "Version 2.1.0 · Corporate theme",
+  );
+  assert.equal(model.versionLine({ version: "" }, null), "");
+});
+
 test("the view control exists only with its handler; usage carries no text link", () => {
   const bare = render(createElement(page.SystemSlidesPage, { slides }));
   assert.doesNotMatch(bare, />list</);
@@ -111,7 +189,8 @@ test("the view control exists only with its handler; usage carries no text link"
     }),
     { canEdit: true },
   );
-  // No underlined text link (ui-controls): listing a layout's slides is a recorded gap.
+  // No underlined text link (ui-controls): a layout's uses are listed by the bare List uses
+  // icon (DG-623), never by a link in the facts.
   assert.doesNotMatch(wired, />list</);
   // The class "underline" itself: the tabs' own "tabs-underline:" variants are not a link.
   assert.doesNotMatch(wired, /class="(?:[^"]*\s)?underline[\s"]/);

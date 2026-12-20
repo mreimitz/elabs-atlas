@@ -7,6 +7,8 @@ import { parse } from "yaml";
 import { CORPORATE_1_1_2 } from "../../tests/fixtures/presentation-contract/corporate-sample-1.1.2.mjs";
 import {
   designOf,
+  FALLBACK_LAYOUT,
+  MAX_COUNTED_SLIDES,
   MAX_DESCRIPTION,
   MAX_ID,
   MAX_LABEL,
@@ -14,6 +16,10 @@ import {
   MAX_LIST,
   MAX_MASTER_ZONES,
   MAX_SLOTS,
+  MAX_USAGE_STORIES,
+  MAX_USAGE_TITLE,
+  slideLayoutsOf,
+  slidesByLayout,
   slidesPart,
 } from "../../server/managed/design-system-slides.mjs";
 import {
@@ -57,10 +63,126 @@ test("type lists sized text slots only, never an image", () => {
 });
 
 test("usage is unknown (null) without counts and a count when given", () => {
-  assert.equal(designOf(member, manifest).layouts[0].usage, null);
+  const unknown = designOf(member, manifest).layouts[0];
+  assert.equal(unknown.usage, null);
+  assert.equal(unknown.stories, null);
   const counted = designOf(member, manifest, { cover: 7 });
-  assert.equal(counted.layouts.find((l) => l.id === "cover").usage, 7);
-  assert.equal(counted.layouts.find((l) => l.id === "section").usage, 0);
+  const cover = counted.layouts.find((l) => l.id === "cover");
+  assert.equal(cover.usage, 7);
+  assert.equal(cover.stories, null, "a bare count names no stories");
+  const section = counted.layouts.find((l) => l.id === "section");
+  assert.equal(section.usage, 0);
+  assert.deepEqual(section.stories, { count: 0, assets: [] });
+});
+
+// DG-623: the slides a story draws with each layout.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const story = (...headers) =>
+  [
+    "---",
+    "title: A story",
+    "---",
+    ...headers.flatMap((h) => [h, "# Slide", ""]),
+  ].join("\n");
+
+test("a story's slides count by their layout=, the rest as unset", () => {
+  const layouts = slideLayoutsOf(
+    story(
+      "--- {#a layout=cover}",
+      "--- {#b layout=agenda}",
+      "--- {#c layout=agenda}",
+      "--- {#d}",
+    ),
+  );
+  assert.equal(layouts.over, false);
+  assert.deepEqual(Object.fromEntries(layouts.named), { cover: 1, agenda: 2 });
+  assert.equal(layouts.unset, 1);
+  assert.deepEqual(slideLayoutsOf(42), {
+    named: new Map(),
+    unset: 0,
+    over: false,
+  });
+});
+
+test("a story over the counted bound is marked over, never undercounted", () => {
+  const headers = Array.from(
+    { length: MAX_COUNTED_SLIDES + 1 },
+    (_, i) => `--- {#s${i} layout=cover}`,
+  );
+  const over = slideLayoutsOf(story(...headers));
+  assert.equal(over.over, true);
+  assert.equal(over.named.size, 0);
+  const at = slideLayoutsOf(story(...headers.slice(1)));
+  assert.equal(at.over, false);
+  assert.equal(at.named.get("cover"), MAX_COUNTED_SLIDES);
+});
+
+test("unset slides draw the story kind's default layout, else the fallback", () => {
+  const layouts = { named: new Map([["cover", 1]]), unset: 3, over: false };
+  const kinds = { kinds: { pitch: { defaultLayout: "agenda" } } };
+  assert.deepEqual(
+    Object.fromEntries(slidesByLayout(layouts, kinds, "pitch")),
+    {
+      cover: 1,
+      agenda: 3,
+    },
+  );
+  assert.deepEqual(
+    Object.fromEntries(slidesByLayout(layouts, kinds, "other")),
+    {
+      cover: 1,
+      [FALLBACK_LAYOUT]: 3,
+    },
+  );
+  assert.deepEqual(
+    Object.fromEntries(slidesByLayout(layouts, kinds, "toString")),
+    { cover: 1, [FALLBACK_LAYOUT]: 3 },
+    "an inherited key is no kind",
+  );
+  assert.deepEqual(
+    Object.fromEntries(slidesByLayout(layouts, null, undefined)),
+    {
+      cover: 1,
+      [FALLBACK_LAYOUT]: 3,
+    },
+  );
+});
+
+test("a layout names five stories, most slides first, then by title", () => {
+  const stories = [
+    { id: id(1), title: "Beta", slides: 2 },
+    { id: id(2), title: "Alpha", slides: 2 },
+    { id: id(3), title: "Gamma", slides: 9 },
+    { id: id(4), title: "", slides: 1 },
+    { id: id(5), title: "x".repeat(MAX_USAGE_TITLE + 5), slides: 3 },
+    { id: id(6), title: "Delta", slides: 1 },
+    { id: id(1), title: "Beta again", slides: 4 },
+    { id: "not-an-id", title: "Hostile", slides: 50 },
+  ];
+  const design = designOf(member, manifest, {
+    cover: { slides: 18, stories },
+  });
+  const cover = design.layouts.find((l) => l.id === "cover");
+  assert.equal(cover.usage, 18);
+  assert.equal(
+    cover.stories.count,
+    6,
+    "each story once, a hostile id left out",
+  );
+  assert.equal(cover.stories.assets.length, MAX_USAGE_STORIES);
+  assert.deepEqual(
+    cover.stories.assets.map((s) => s.title),
+    ["Gamma", "x".repeat(MAX_USAGE_TITLE), "Alpha", "Beta", "Delta"],
+  );
+  assert.equal(cover.stories.assets[0].slides, 9);
+});
+
+test("a design carries its theme link, or null when it names none", () => {
+  assert.equal(
+    designOf(member, { ...manifest, theme: "house" }).theme,
+    "house",
+  );
+  assert.equal(designOf(member, { ...manifest, theme: undefined }).theme, null);
 });
 
 test("master, presenting and waiting screen settings are read", () => {

@@ -13,6 +13,7 @@ import { packageMembers } from "./design-packages.mjs";
 import { versionStep } from "./story-templates.mjs";
 import { StoreError, isRefusal } from "./store-errors.mjs";
 import { decorationSlugs } from "./design-system-artwork-logos.mjs";
+import { slideLayoutsOf } from "./design-system-slides.mjs";
 
 /**
  * DG-326 (RS-27 concept §4.2, §6): who follows a design, and what a new version does to them.
@@ -92,6 +93,8 @@ export function followOutcome(chain, { kind, name, version }) {
  * proposal reads no text. A diagram keeps only the fields the resolver and the group read.
  * DG-605: each entry is `{ data, artRefs }`, `artRefs` the artwork slugs a document's text
  * places (`decorationSlugs`; empty for other kinds), so the Artwork page counts usage from it.
+ * DG-623: a story's entry also has `slideLayouts` (`slideLayoutsOf`: its slides by the layout
+ * they name), so the Slides page counts layout usage from it; null for other kinds.
  */
 const DATA_CACHE_ENTRIES = 5000;
 const dataCache = new Map();
@@ -141,6 +144,10 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
         data: lean(row.kind, subjectData(row.kind, texts.get(row.revisionId))),
         artRefs:
           row.kind === "doc" ? decorationSlugs(texts.get(row.revisionId)) : [],
+        slideLayouts:
+          row.kind === "story"
+            ? slideLayoutsOf(texts.get(row.revisionId))
+            : null,
       });
   }
   const published = rows.flatMap((row) =>
@@ -156,6 +163,7 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
         ...row,
         data,
         artRefs: entry?.artRefs ?? [],
+        slideLayouts: entry?.slideLayouts ?? null,
         group: groupOf(row.kind, data),
         records: records.get(row.publicationId) ?? null,
       };

@@ -3,7 +3,8 @@
  * Each document design of the system shows its pages as the design draws them and the parts it
  * places (logo, art, text) with the page they sit on. The theme's colours are not repeated here:
  * they live on the Colours page, and the pages are drawn under the system's theme through
- * `variables`. Editing opens the existing document-design editor through `onEdit`.
+ * `variables`. Editing opens the existing document-design editor through `onEdit`. DG-623: "List
+ * uses" beside it names up to five readable documents drawn with the design (`UsesList`).
  */
 import type { CSSProperties } from "react";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { Eye, Pencil } from "lucide-react";
 import { DocumentPage } from "./document-look";
+import { UsesList } from "./uses-list";
 import {
   documentUsage,
   familyLine,
@@ -87,6 +89,8 @@ function DocumentDesignBlock({
 }) {
   const look = lookOfDesign(design);
   const usage = documentUsage(design);
+  const listed =
+    (design.usage.documents ?? 0) > 0 && design.usage.assets.length > 0;
   return (
     <Card className="gap-4 p-4" data-document-design={design.name}>
       <div className="flex items-start justify-between gap-2">
@@ -109,18 +113,29 @@ function DocumentDesignBlock({
               .join(" · ")}
           </Text>
         </div>
-        {onEdit ? (
-          // A reader opens the editor read only, as the former list's cards did.
-          <IconButton
-            label={`${editable ? "Edit" : "Open"} ${design.label}`}
-            icon={editable ? <Pencil /> : <Eye />}
-            variant="ghost"
-            size="icon-sm"
-            data-document-design-edit={design.name}
-            data-open={`document-${design.name}`}
-            onClick={() => onEdit(design)}
-          />
-        ) : null}
+        <div className="flex shrink-0 gap-1">
+          {listed ? (
+            <UsesList
+              heading={`Documents using ${design.label}`}
+              count={design.usage.documents ?? 0}
+              uses={design.usage.assets}
+              mark={design.name}
+              align="end"
+            />
+          ) : null}
+          {onEdit ? (
+            // A reader opens the editor read only, as the former list's cards did.
+            <IconButton
+              label={`${editable ? "Edit" : "Open"} ${design.label}`}
+              icon={editable ? <Pencil /> : <Eye />}
+              variant="ghost"
+              size="icon-sm"
+              data-document-design-edit={design.name}
+              data-open={`document-${design.name}`}
+              onClick={() => onEdit(design)}
+            />
+          ) : null}
+        </div>
       </div>
       <ul
         className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"

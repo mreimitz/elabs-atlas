@@ -4,7 +4,7 @@ title: "Measure layout and document usage on design system pages"
 description: "The Slides and Documents pages of a design system show how many stories use each slide layout and how many documents use each document design, with a control that lists them, and the Slides page carries the story designs' version and theme."
 tags: ["roadmap", "DG-623"]
 timestamp: "2026-12-19T23:27:17Z"
-status: "planned"
+status: "active"
 mcp: "in-item"
 ---
 

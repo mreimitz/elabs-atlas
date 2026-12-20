@@ -4,7 +4,9 @@
  * the master, presenting and waiting screen as tabs. Every fact on the page comes from the
  * system's `slides` read part; the stored design, when loaded, only draws the pictures (else each
  * layout is sketched from the read part). Editing opens the existing story-design editor: the
- * bar's Edit (`design-system-page.tsx`), or the card's View for one layout.
+ * bar's Edit (`design-system-page.tsx`), or the card's View for one layout. DG-623: the selected
+ * layout's Used on row counts its slides and stories and lists them (`UsesList`), and the tabs row
+ * carries the design's version and theme as a muted caption.
  */
 import {
   Badge,
@@ -25,24 +27,28 @@ import {
 } from "@elabs-ai/components-ui";
 import { Eye } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { useDesignData } from "./design-data";
+import { themeLabelIn, useDesignData } from "./design-data";
 import { ROLES } from "./design-fixtures";
 import { themeVariables, type StoryDesignModel } from "./design-model";
 import { useDesignView } from "./design-shared";
 import { DesignWaitingScreen } from "./story-waiting-screen";
 import { PreviewSlide, StoryCover } from "./story-design-editor";
+import { UsesList } from "./uses-list";
 import {
   SCHEME_FILTERS,
   SLIDES_TABS,
   artworkLine,
   backgroundLine,
   filterLayouts,
+  listsUses,
   overlayStyle,
   selectedLayout,
   slotLine,
+  storySlidesLine,
   transitionLine,
   typeLine,
   usageLine,
+  versionLine,
   waitingLine,
   type SchemeFilter,
   type SlideLayout,
@@ -125,6 +131,10 @@ function DesignSlides({
   const model = stored && variables ? stored.model : null;
   const current = selectedLayout(design.layouts, filter, picked);
   const shown = filterLayouts(design.layouts, filter);
+  const caption = versionLine(
+    design,
+    design.theme ? themeLabelIn(themes, design.theme) : null,
+  );
   const picture = (layout: SlideLayout) => {
     const drawn = model && drawnLayout(model, layout.id);
     return model && drawn && variables ? (
@@ -178,6 +188,14 @@ function DesignSlides({
             <Badge variant="secondary" data-default-badge={design.name}>
               Default
             </Badge>
+          ) : null}
+          {caption ? (
+            <span
+              className="text-caption text-muted-foreground"
+              data-slides-version={design.name}
+            >
+              {caption}
+            </span>
           ) : null}
         </div>
         {tab === "layouts" ? (
@@ -496,8 +514,28 @@ function SelectedLayout({
     ["Slots", slotLine(layout) || "none"],
     ["Artwork", artworkLine(layout)],
     ["Type", typeLine(layout) || "none"],
-    // The slides that use a layout are not listed yet (the usage gap in the item's log).
-    ["Used on", usageLine(layout)],
+    [
+      "Used on",
+      <span
+        key="used-on"
+        className="inline-flex items-center gap-1"
+        data-layout-usage={layout.id}
+      >
+        {usageLine(layout)}
+        {listsUses(layout) && layout.stories ? (
+          <UsesList
+            heading={`Stories using ${layout.title}`}
+            count={layout.stories.count}
+            uses={layout.stories.assets.map((story) => ({
+              id: story.id,
+              title: story.title,
+              detail: storySlidesLine(story),
+            }))}
+            mark={layout.id}
+          />
+        ) : null}
+      </span>,
+    ],
   ];
   return (
     <section

@@ -95,6 +95,48 @@ test("Documents page: one block per design with pages, parts and usage", () => {
   assert.match(parts, /Cover art · streak/);
 });
 
+test("Documents page: List uses shows beside the edit icon only for named uses (DG-623)", () => {
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const listed = documentsPart({
+    members: [member("plain", "Plain"), member("whitepaper", "Whitepaper")],
+    manifestOf: (m) => manifests[m.name],
+    usageOf: (m) =>
+      m.name === "plain"
+        ? Array.from({ length: 7 }, (_, i) => ({
+            id: id(i + 1),
+            title: `Report ${i + 1}`,
+          }))
+        : [],
+  });
+  const doc = render(
+    createElement(documentsPage.SystemDocumentsPage, {
+      documents: listed,
+      editable: true,
+      onEdit: () => {},
+    }),
+  );
+  const [plain, paper] = doc.querySelectorAll("[data-document-design]");
+  assert.match(plain.textContent, /Used on 7 documents/);
+  const list = plain.querySelector('[data-uses-list="plain"]');
+  assert.ok(list, "a design with named uses offers List uses");
+  assert.equal(list.getAttribute("aria-label"), "List uses");
+  // It sits beside the Edit icon, in the same row. Each icon button stands in its own
+  // `[data-slot="icon-button"]` wrapper, so the row is the wrappers' common parent.
+  const rowOf = (button) =>
+    button.closest('[data-slot="icon-button"]').parentElement;
+  assert.equal(
+    rowOf(list),
+    rowOf(plain.querySelector("[data-document-design-edit]")),
+  );
+  assert.match(paper.textContent, /Used on 0 documents/);
+  assert.equal(paper.querySelector("[data-uses-list]"), null);
+  // Not measured (the existing fixture's whitepaper) offers none either.
+  const unmeasured = render(
+    createElement(documentsPage.SystemDocumentsPage, { documents }),
+  );
+  assert.equal(unmeasured.querySelectorAll("[data-uses-list]").length, 0);
+});
+
 test("Documents page: no colour values drawn, edit only when a handler is given", () => {
   const read = render(
     createElement(documentsPage.SystemDocumentsPage, { documents }),

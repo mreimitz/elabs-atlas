@@ -2126,6 +2126,8 @@ export function createManagedReadServices(config) {
           found.usage,
           found.pieces,
           found.manifests,
+          // DG-623: the uses of each story design's layouts and each document design.
+          found.designUses,
         );
       });
     },

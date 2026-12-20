@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.127.0",
+    "version": "1.128.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -54983,7 +54983,7 @@
           },
           "slides": {
             "type": "object",
-            "description": "DG-606: the Slides part: the system's story designs (at most 20, in the package's order; a design whose stored text is unreadable is left out) with their layouts (at most 100 each), each layout's slots, type and usage (null: not counted, never 0), and each design's master zones, presenting surround and whether it carries its own waiting screen (present false: Atlas's built-in one). layoutCount sums the listed designs' layouts.",
+            "description": "DG-606: the Slides part: the system's story designs (at most 20, in the package's order; a design whose stored text is unreadable is left out) with their layouts (at most 100 each), each layout's slots, type, usage and stories (DG-623: usage counts the slides drawn with the layout and stories the distinct stories they are in, five named by most slides, both over the stories the caller may read whose story design, their own or the tenant default, is this one; a slide without layout= draws its story kind's default layout, else title-content; both null when not counted, never 0: the read was partial, or a story of the system has more than 1000 slides), each design's theme link (null: the tenant default), and each design's master zones, presenting surround and whether it carries its own waiting screen (present false: Atlas's built-in one). layoutCount sums the listed designs' layouts.",
             "properties": {
               "layoutCount": {
                 "type": "integer",
@@ -55015,6 +55015,18 @@
                       "minLength": 5,
                       "maxLength": 64,
                       "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                    },
+                    "theme": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "layoutCount": {
                       "type": "integer",
@@ -55214,6 +55226,49 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "stories": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 1000000000
+                                  },
+                                  "assets": {
+                                    "type": "array",
+                                    "maxItems": 5,
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "format": "uuid"
+                                        },
+                                        "title": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 120
+                                        },
+                                        "slides": {
+                                          "type": "integer",
+                                          "minimum": 0
+                                        }
+                                      },
+                                      "required": ["id", "title", "slides"],
+                                      "additionalProperties": false
+                                    }
+                                  }
+                                },
+                                "required": ["count", "assets"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -55227,7 +55282,8 @@
                           "main",
                           "slots",
                           "type",
-                          "usage"
+                          "usage",
+                          "stories"
                         ],
                         "additionalProperties": false
                       }
@@ -55365,6 +55421,7 @@
                     "name",
                     "label",
                     "version",
+                    "theme",
                     "layoutCount",
                     "layouts",
                     "master",
@@ -55380,7 +55437,7 @@
           },
           "documents": {
             "type": "object",
-            "description": "DG-606: the Documents part: the system's document designs (at most 50; total counts them all) with the pages each draws and the parts it places. It never repeats the theme's colours. usage.documents is null where it was not measured.",
+            "description": "DG-606: the Documents part: the system's document designs (at most 50; total counts them all) with the pages each draws and the parts it places. It never repeats the theme's colours. usage.documents is null where it was not measured. DG-623: usage.documents counts the documents the caller may read whose document design, their own or the tenant default, is this one, and usage.assets names five of them by title (empty when not measured).",
             "properties": {
               "designs": {
                 "type": "array",
@@ -55533,9 +55590,29 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "assets": {
+                          "type": "array",
+                          "maxItems": 5,
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "title": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 120
+                              }
+                            },
+                            "required": ["id", "title"],
+                            "additionalProperties": false
+                          }
                         }
                       },
-                      "required": ["documents"],
+                      "required": ["documents", "assets"],
                       "additionalProperties": false
                     }
                   },
@@ -64421,7 +64498,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.33.0"
+      "version": "5.34.0"
     },
     "limits": {
       "bodyBytes": 4259840,

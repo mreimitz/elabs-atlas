@@ -108,7 +108,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.31.0: DG-605 (design read parts artwork and logos; artwork carries usage, author and colours).
 // 5.32.0: DG-615 S5 (table verb erase: rows for good with their changes, link entries and comments, dryRun answering counts, erasure-off while switched off).
 // 5.33.0: DG-606 (design read parts slides, documents and diagrams).
-export const MCP_CONTRACT_VERSION = "5.33.0";
+// 5.34.0: DG-623 (design read parts slides and documents count usage: slides per layout, stories and documents per design, theme per story design).
+export const MCP_CONTRACT_VERSION = "5.34.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -34365,9 +34365,21 @@
               "required": ["rowId", "version"],
               "anyOf": [
                 {
+                  "type": "object",
+                  "properties": {
+                    "cells": {
+                      "type": "object"
+                    }
+                  },
                   "required": ["cells"]
                 },
                 {
+                  "type": "object",
+                  "properties": {
+                    "after": {
+                      "type": ["string", "null"]
+                    }
+                  },
                   "required": ["after"]
                 }
               ],

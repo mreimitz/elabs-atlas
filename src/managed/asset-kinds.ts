@@ -239,7 +239,8 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     ownedMedia: false,
   }),
   // DG-584: a table, one YAML definition of its columns and views, its rows in the row store
-  // (RS-45). The server stores and checks it; its editor is DG-585, so nothing creates one here.
+  // (RS-45). The server stores and checks it; its page is `src/managed/tables/` (DG-585, mounted by
+  // `document-view.tsx` as the chart's is), so nothing creates one here yet.
   table: Object.freeze({
     id: "table",
     label: "Table",

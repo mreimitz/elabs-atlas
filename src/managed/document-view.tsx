@@ -229,6 +229,8 @@ import { ManagedWhiteboard } from "../whiteboard/editor/managed-whiteboard"; // 
 import { TileProvider } from "../whiteboard/tiles/tile-provider"; // DG-537
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
+import { TableAssetView } from "./tables/table-asset-view"; // DG-585
+import { tableCanEdit } from "./tables/table-client"; // DG-585
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
  * picture; DG-208: and a Markdown document, in its visual editor; DG-541: and a whiteboard;
  * DG-229: and a story, on its slides and its map (never in its reader or presentation). */
@@ -1595,6 +1597,35 @@ export function ManagedDocumentPage({
               overlay
             ) : (
               <ChartAssetView state={{ status: "loading" }} />
+            )}
+          </div>
+        ) : (document?.kind ?? listedKind) === "table" ? (
+          // DG-585: the table page's body; a reader without access gets the ordinary page.
+          <div
+            data-slot="table-page"
+            className="relative flex min-h-0 min-w-0 flex-1"
+          >
+            {shownHere && head && document ? (
+              <TableAssetView
+                state={{ status: "ready", text: head.yaml }}
+                tableId={document.id}
+                canEdit={tableCanEdit({
+                  permissions,
+                  readOnlyReason,
+                  published: Boolean(published),
+                  phone: Boolean(phone),
+                })}
+                onRetry={() => setAttempt((n) => n + 1)}
+              />
+            ) : state.kind === "error" && state.failure === "failed" ? (
+              <TableAssetView
+                state={{ status: "failed" }}
+                onRetry={() => setAttempt((n) => n + 1)}
+              />
+            ) : state.kind === "error" || state.kind === "blocked" ? (
+              overlay
+            ) : (
+              <TableAssetView state={{ status: "loading" }} />
             )}
           </div>
         ) : document && head && workspaceFor(document.kind) === "markdown" ? (

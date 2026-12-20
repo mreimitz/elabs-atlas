@@ -1,0 +1,823 @@
+/**
+ * DG-585: the editable grid and everything around it: the keyboard gestures the library does not
+ * name (Ctrl+Z and Ctrl+Y are the person's own history, not the library's), the writes, the ticked
+ * rows and their bar, and the new-row line.
+ *
+ * What the library (`@elabs-ai/components-data` 6.0.0) does: selecting and ranges, typing,
+ * Enter, F2, Tab, arrows, Escape, the editors, paste of a grid of cells, one value filling a
+ * selected range, Delete, Ctrl+D, and the sum of a selected range in its status bar. Everything
+ * it changes arrives here as one batch (`onCellEdit`), which this module writes through the rows
+ * API under each row's version. Left out because 6.0.0 lacks it (the library adds it later): a
+ * draggable fill handle and a row grip under virtualization.
+ */
+import {
+  DataGrid,
+  parseTsv,
+  type DataTableCellChange,
+  type RowSelectionState,
+} from "@elabs-ai/components-data";
+import { Button, toast } from "@elabs-ai/components-ui";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
+import { managedErrorMessage } from "../client";
+import {
+  TABLE_LABELS,
+  conflictMessage,
+  forbiddenMessage,
+  rowsAddedBeforeRefusal,
+  tickedLabel,
+} from "./labels";
+import { gridColumns, isEditableColumn } from "./table-cell-editors";
+import {
+  createRows,
+  deleteRows,
+  isTableApiError,
+  patchRows,
+  refuseOffline,
+  tableTransport,
+  type TableColumn,
+  type TableRow,
+  type TableTransport,
+} from "./table-client";
+import {
+  batchMessage,
+  MAX_ROWS_PER_REQUEST,
+  cellFits,
+  parseCellText,
+  pasteOverflow,
+  type PasteOverflow,
+  storedCell,
+  type BatchKind,
+} from "./table-paste";
+import {
+  createUndoStack,
+  entryOf,
+  reverseEdits,
+  type UndoEntry,
+} from "./table-undo";
+import {
+  createInChunks,
+  createWriteQueue,
+  sameCell,
+  settleOutcome,
+  showEdits,
+  spreadToTicked,
+  writeEdits,
+  type CellEdit,
+  type SavingPhase,
+  type WriteOutcome,
+} from "./table-writes";
+
+export interface TableEditingOptions {
+  readonly tableId: string;
+  readonly columns: readonly TableColumn[];
+  readonly rows: readonly TableRow[];
+  readonly setRows: (rows: readonly TableRow[]) => void;
+  readonly canEdit: boolean;
+  readonly onSaving: (phase: SavingPhase) => void;
+  /** The server's row count moved by this much (a row made or taken back). */
+  readonly onRowCount?: (delta: number) => void;
+  readonly transport?: TableTransport;
+  /** Says a subject id as a name; absent or null reads "someone else". */
+  readonly nameOf?: (actor: string) => string | null;
+  readonly notify?: (message: string, undo?: () => void) => void;
+}
+
+const defaultNotify = (message: string, undo?: () => void) =>
+  toast(
+    message,
+    undo ? { action: { label: TABLE_LABELS.undo, onClick: undo } } : undefined,
+  );
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
+
+/** The words a finished write says: the gesture's own, then what stayed or was refused. */
+export function outcomeMessages(
+  outcome: WriteOutcome,
+  columns: readonly TableColumn[],
+  gesture: BatchKind,
+  nameOf: (actor: string) => string | null = () => null,
+  extra: { readonly cells: number; readonly marked: number } | null = null,
+): string[] {
+  const said: string[] = [];
+  const type = new Map(columns.map((c) => [c.key, c]));
+  const marked = outcome.applied.filter((e) => {
+    const c = type.get(e.key);
+    return c !== undefined && !cellFits(c, e.value);
+  }).length;
+  const gestureMessage = batchMessage(
+    gesture,
+    outcome.applied.length + (extra?.cells ?? 0),
+    marked + (extra?.marked ?? 0),
+  );
+  if (gestureMessage) said.push(gestureMessage);
+  const byAuthor = new Map<string | null, number>();
+  for (const c of outcome.conflicts)
+    byAuthor.set(c.author, (byAuthor.get(c.author) ?? 0) + 1);
+  for (const [author, count] of byAuthor)
+    said.push(conflictMessage(count, author === null ? null : nameOf(author)));
+  if (outcome.forbidden.length > 0)
+    said.push(forbiddenMessage(outcome.forbidden.length));
+  if (outcome.gone.length > 0) said.push(TABLE_LABELS.rowGone);
+  if (outcome.error) said.push(managedErrorMessage(outcome.error));
+  return said;
+}
+
+/**
+ * What a key does to the person's history or to the next batch the grid hands over: Ctrl/Cmd+Z
+ * undoes, Ctrl/Cmd+Y or Shift+Z redoes, Ctrl+D is a fill, Delete, Backspace and Ctrl+X clear; null
+ * for any other key (the grid's own typing, arrows, Tab, Enter and Escape are the library's). With
+ * Alt, Delete and Backspace are not a clear: the grid clears only without Alt.
+ */
+export function gestureOfKey(event: {
+  readonly key: string;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey?: boolean;
+}): "undo" | "redo" | "fill" | "clear" | null {
+  const mod = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  if (mod && key === "z") return event.shiftKey ? "redo" : "undo";
+  if (mod && key === "y") return "redo";
+  if (mod && key === "d") return "fill";
+  if (mod && key === "x") return "clear";
+  if (
+    !mod &&
+    !event.altKey &&
+    (event.key === "Delete" || event.key === "Backspace")
+  )
+    return "clear";
+  return null;
+}
+
+export function useTableEditing(options: TableEditingOptions) {
+  const { tableId, columns, canEdit } = options;
+  const transport = options.transport ?? tableTransport();
+  const notify = options.notify ?? defaultNotify;
+  const nameOf = options.nameOf ?? (() => null);
+  const rowsRef = useRef(options.rows);
+  rowsRef.current = options.rows;
+  const stack = useRef(createUndoStack());
+  const gesture = useRef<BatchKind>("edit");
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  // Edits typed offline: shown, marked as not saved, sent when the browser is back or with the
+  // next edit. Keyed by row and column; the first `previous` is kept so undo goes back to it.
+  const pending = useRef(new Map<string, CellEdit>());
+  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
+  const anchor = useRef<{ rowId: string; columnId: string } | null>(null);
+  const pasteExtra = useRef<PasteOverflow | null>(null);
+  const queue = useRef(createWriteQueue(options.onSaving));
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const columnList = columns;
+
+  const update = useCallback((next: readonly TableRow[]) => {
+    rowsRef.current = next;
+    optionsRef.current.setRows(next);
+  }, []);
+
+  const ticked = useMemo(
+    () =>
+      new Set(
+        Object.entries(rowSelection)
+          .filter(([, on]) => on)
+          .map(([id]) => id),
+      ),
+    [rowSelection],
+  );
+
+  /** Keeps edits that could not be sent as not saved; the first `previous` stays for undo. */
+  const hold = useCallback((edits: readonly CellEdit[]) => {
+    for (const edit of edits) {
+      const id = `${edit.rowId}:${edit.key}`;
+      const held = pending.current.get(id);
+      pending.current.set(
+        id,
+        held ? { ...edit, previous: held.previous } : edit,
+      );
+    }
+    setUnsaved(new Set(pending.current.keys()));
+  }, []);
+  const sending = useRef(false);
+  const sendHeldRef = useRef<() => Promise<void>>(async () => {});
+
+  /** Writes edits, shows them at once, settles on the answer, and returns what landed. */
+  const perform = useCallback(
+    async (edits: readonly CellEdit[], kind: BatchKind) => {
+      if (edits.length === 0) return null;
+      update(showEdits(rowsRef.current, edits, columnList));
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        // What was typed stays in the cell, marked as not saved; nothing is sent until the
+        // browser is back online or the person edits again.
+        hold(edits);
+        refuseOffline(null, (message) => notify(message));
+        return null;
+      }
+      // Edits held from offline go first, as their own write and their own undo step.
+      if (!sending.current && pending.current.size > 0)
+        await sendHeldRef.current();
+      const outcome = await queue.current.run(() => {
+        const index = new Map(rowsRef.current.map((r) => [r.id, r]));
+        return writeEdits({
+          edits,
+          rowOf: (id) => index.get(id),
+          send: (rows) => patchRows(tableId, rows, transport),
+        });
+      });
+      if (
+        isTableApiError(outcome.error) &&
+        outcome.error.code === "network" &&
+        outcome.failed.length > 0
+      ) {
+        // The connection dropped while the browser still said it was online: same as offline.
+        // What was typed stays in the cell, marked as not saved, and is sent when the browser
+        // is back online or the person edits again.
+        const lost = outcome.failed;
+        const settled = { ...outcome, failed: [] };
+        update(
+          showEdits(settleOutcome(rowsRef.current, settled), lost, columnList),
+        );
+        hold(lost);
+        refuseOffline(null, (message) => notify(message));
+        return { outcome: settled, kind };
+      }
+      update(settleOutcome(rowsRef.current, outcome));
+      return { outcome, kind };
+    },
+    [columnList, hold, notify, tableId, transport, update],
+  );
+
+  // The held edits go as one write of their own with their own undo entry. `writeEdits` does not
+  // throw (a refused or failed send comes back in the outcome); a throw from anywhere else, and
+  // edits the send could not deliver, are held again with their not-saved mark.
+  sendHeldRef.current = async () => {
+    const held = [...pending.current.values()];
+    if (held.length === 0 || sending.current) return;
+    pending.current = new Map();
+    setUnsaved(new Set());
+    sending.current = true;
+    try {
+      const result = await perform(held, "edit");
+      if (!result) return;
+      const entry = entryOf(result.outcome.applied);
+      if (entry) stack.current.record(entry);
+      if (result.outcome.failed.length > 0) {
+        update(showEdits(rowsRef.current, result.outcome.failed, columnList));
+        hold(result.outcome.failed);
+      }
+      for (const m of outcomeMessages(
+        result.outcome,
+        columnList,
+        "edit",
+        nameOf,
+      ))
+        notify(m);
+    } catch (error) {
+      update(showEdits(rowsRef.current, held, columnList));
+      hold(held);
+      notify(managedErrorMessage(error));
+    } finally {
+      sending.current = false;
+    }
+  };
+
+  const reverseRef = useRef(reverse);
+  reverseRef.current = reverse;
+  const undo = useCallback(async () => {
+    const entry = stack.current.takeUndo();
+    if (!entry) {
+      (optionsRef.current.notify ?? defaultNotify)(TABLE_LABELS.nothingToUndo);
+      return;
+    }
+    await reverseRef.current(entry, "undo");
+  }, []);
+  const redo = useCallback(async () => {
+    const entry = stack.current.takeRedo();
+    if (!entry) return;
+    await reverseRef.current(entry, "redo");
+  }, []);
+
+  async function reverse(entry: UndoEntry, direction: "undo" | "redo") {
+    if (entry.kind === "rows") {
+      if (direction === "undo") {
+        try {
+          await queue.current.run(() =>
+            deleteRows(
+              tableId,
+              entry.rows.map((r) => ({ rowId: r.rowId })),
+              transport,
+            ),
+          );
+        } catch (error) {
+          stack.current.keepForUndo(entry);
+          notify(managedErrorMessage(error));
+          return;
+        }
+        const gone = new Set(entry.rows.map((r) => r.rowId));
+        update(rowsRef.current.filter((r) => !gone.has(r.id)));
+        optionsRef.current.onRowCount?.(-entry.rows.length);
+        stack.current.keepForRedo(entry);
+        notify(TABLE_LABELS.undone);
+      } else {
+        const made = await makeRows(entry.rows.map((r) => r.cells));
+        if (made)
+          stack.current.keepForUndo({
+            kind: "rows",
+            rows: made.map((row) => ({ rowId: row.id, cells: row.cells })),
+          });
+      }
+      return;
+    }
+    const edits = reverseEdits(entry);
+    const result = await perform(edits, "edit");
+    if (!result) {
+      // Offline: the typed value stays; keep the entry where it was.
+      if (direction === "undo") stack.current.keepForUndo(entry);
+      else stack.current.keepForRedo(entry);
+      return;
+    }
+    const kept = entryOf(result.outcome.applied);
+    if (kept) {
+      if (direction === "undo") stack.current.keepForRedo(kept);
+      else stack.current.keepForUndo(kept);
+    }
+    const said = outcomeMessages(result.outcome, columnList, "edit", nameOf);
+    notify(
+      [
+        direction === "undo" ? TABLE_LABELS.undone : TABLE_LABELS.redone,
+        ...said,
+      ].join(" "),
+    );
+  }
+
+  /** What the library hands over: one batch from a typed value, a paste, a fill or a clear. */
+  const onCellEdit = useCallback(
+    (changes: DataTableCellChange[]) => {
+      if (!canEdit) return;
+      const kind = gesture.current;
+      gesture.current = "edit";
+      const index = new Map(rowsRef.current.map((r) => [r.id, r]));
+      const edits: CellEdit[] = [];
+      for (const change of changes) {
+        const row = index.get(change.rowId);
+        if (!row) continue;
+        const previous = row.cells[change.columnId] ?? null;
+        const value =
+          change.value === "" || change.value === undefined
+            ? null
+            : change.value;
+        if (sameCell(previous, value)) continue;
+        edits.push({
+          rowId: change.rowId,
+          key: change.columnId,
+          value,
+          previous,
+        });
+      }
+      const all = spreadToTicked(edits, ticked, rowsRef.current);
+      const overflow = kind === "paste" ? pasteExtra.current : null;
+      pasteExtra.current = null;
+      void (async () => {
+        const result = await perform(all, kind);
+        // The lines of a paste below the last row become rows; the one message counts them too.
+        const made = overflow ? await makeRows(overflow.cellsList) : null;
+        if (made && made.length > 0)
+          stack.current.record({
+            kind: "rows",
+            rows: made.map((r) => ({ rowId: r.id, cells: r.cells })),
+          });
+        // Only a complete set of rows is counted in the paste message; a refusal said its own.
+        const extra =
+          made && overflow && made.length === overflow.cellsList.length
+            ? overflow
+            : null;
+        if (!result) {
+          // A paste that only made rows still says what it pasted.
+          const only = extra
+            ? batchMessage("paste", extra.cells, extra.marked)
+            : null;
+          if (only) notify(only, () => void undo());
+          return;
+        }
+        const entry = entryOf(result.outcome.applied);
+        if (entry) stack.current.record(entry);
+        const said = outcomeMessages(
+          result.outcome,
+          columnList,
+          kind,
+          nameOf,
+          extra,
+        );
+        said.forEach((message, i) =>
+          notify(
+            message,
+            i === 0 && kind !== "edit" && entry ? () => void undo() : undefined,
+          ),
+        );
+      })();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [canEdit, columnList, perform, ticked],
+  );
+
+  /**
+   * Called with the text of a paste before the grid takes it: lines that fall below the last
+   * loaded row are kept to become rows. When the paste changes no loaded cell the grid hands over
+   * no batch, so the rows are made on the next tick.
+   */
+  const notePaste = useCallback(
+    (text: string) => {
+      const found = pasteOverflow(
+        text,
+        rowsRef.current,
+        columnList,
+        anchor.current,
+        isEditableColumn,
+      );
+      pasteExtra.current = found;
+      if (!found) return;
+      setTimeout(() => {
+        if (pasteExtra.current !== found) return;
+        pasteExtra.current = null;
+        void makeRows(found.cellsList).then((made) => {
+          if (!made) return;
+          stack.current.record({
+            kind: "rows",
+            rows: made.map((r) => ({ rowId: r.id, cells: r.cells })),
+          });
+          const message = batchMessage("paste", found.cells, found.marked);
+          if (message) notify(message, () => void undo());
+        });
+      }, 0);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [columnList],
+  );
+
+  /** The selected cell the next paste starts from: the top-left corner of the last range. */
+  const onCellSelectionChange = useCallback(
+    (
+      ranges: readonly {
+        anchorRowId: string;
+        anchorColumnId: string;
+        focusRowId: string;
+        focusColumnId: string;
+      }[],
+    ) => {
+      const last = ranges[ranges.length - 1];
+      if (!last) {
+        anchor.current = null;
+        return;
+      }
+      const order = rowsRef.current.map((r) => r.id);
+      const [first] = [last.anchorRowId, last.focusRowId].sort(
+        (a, b) => order.indexOf(a) - order.indexOf(b),
+      );
+      const keys = columnList.map((c) => c.key);
+      const [left] = [last.anchorColumnId, last.focusColumnId].sort(
+        (a, b) => keys.indexOf(a) - keys.indexOf(b),
+      );
+      anchor.current = first && left ? { rowId: first, columnId: left } : null;
+    },
+    [columnList],
+  );
+
+  // Back online: what was typed offline is sent.
+  useEffect(() => {
+    if (!canEdit || typeof window === "undefined") return;
+    const send = () => void sendHeldRef.current();
+    window.addEventListener("online", send);
+    return () => window.removeEventListener("online", send);
+  }, [canEdit]);
+
+  /** Creates rows from cells typed or pasted into the new-row line. */
+  async function makeRows(
+    cellsList: readonly Record<string, unknown>[],
+  ): Promise<readonly TableRow[] | null> {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      refuseOffline(null, (message) => notify(message));
+      return null;
+    }
+    try {
+      // One request takes at most 500 rows; a longer paste goes in several, one after the other.
+      const { made, error } = await queue.current.run(() =>
+        createInChunks(
+          cellsList,
+          (chunk) =>
+            createRows(
+              tableId,
+              chunk.map((cells) => ({ cells })),
+              transport,
+            ),
+          MAX_ROWS_PER_REQUEST,
+        ),
+      );
+      const type = new Map(columnList.map((c) => [c.key, c]));
+      const rows: TableRow[] = made.map((row, i) => ({
+        id: row.id,
+        version: row.version,
+        cells: Object.fromEntries(
+          Object.entries(cellsList[i] ?? {})
+            .map(([key, value]) => {
+              const c = type.get(key);
+              return [key, c ? storedCell(c, value) : value] as const;
+            })
+            .filter(([, value]) => value !== null),
+        ),
+      }));
+      if (rows.length > 0) {
+        update([...rowsRef.current, ...rows]);
+        optionsRef.current.onRowCount?.(rows.length);
+      }
+      // A later chunk was refused: the rows made before it stay, are shown and can be undone.
+      if (error !== null)
+        notify(
+          rows.length > 0
+            ? `${rowsAddedBeforeRefusal(rows.length)} ${managedErrorMessage(error)}`
+            : managedErrorMessage(error),
+        );
+      return error !== null && rows.length === 0 ? null : rows;
+    } catch (error) {
+      notify(managedErrorMessage(error));
+      return null;
+    }
+  }
+
+  /** The new-row line: text for the first text column, or a pasted grid across the columns. */
+  const addRowFromText = useCallback(
+    async (text: string): Promise<boolean> => {
+      const editable = columnList.filter(isEditableColumn);
+      const first = columnList.find((c) => c.type === "text") ?? editable[0];
+      if (!first || text.trim() === "") return false;
+      const grid = parseTsv(text);
+      const spread =
+        grid.length > 1 || (grid[0]?.length ?? 0) > 1
+          ? grid.map((line) =>
+              Object.fromEntries(
+                editable.flatMap((c, i) =>
+                  line[i] !== undefined && line[i].trim() !== ""
+                    ? [[c.key, parseCellText(c, line[i], "pasted")]]
+                    : [],
+                ),
+              ),
+            )
+          : [{ [first.key]: parseCellText(first, text, "typed") }];
+      const rows = await makeRows(spread);
+      if (!rows) return false;
+      stack.current.record({
+        kind: "rows",
+        rows: rows.map((r) => ({ rowId: r.id, cells: r.cells })),
+      });
+      return true;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [columnList],
+  );
+
+  return {
+    onCellEdit,
+    onCellSelectionChange,
+    notePaste,
+    unsaved,
+    undo,
+    redo,
+    gesture,
+    rowSelection,
+    setRowSelection,
+    ticked,
+    addRowFromText,
+    /** Sets one column in every ticked row (the bar's offer). */
+    setForTicked: (key: string, text: string) => {
+      const column = columnList.find((c) => c.key === key);
+      if (!column) return;
+      const value = parseCellText(column, text, "typed");
+      const edits = [...ticked].flatMap((rowId) => {
+        const row = rowsRef.current.find((r) => r.id === rowId);
+        return row
+          ? [{ rowId, key, value, previous: row.cells[key] ?? null }]
+          : [];
+      });
+      void perform(edits, "edit").then((result) => {
+        if (!result) return;
+        const entry = entryOf(result.outcome.applied);
+        if (entry) stack.current.record(entry);
+        for (const m of outcomeMessages(
+          result.outcome,
+          columnList,
+          "edit",
+          nameOf,
+        ))
+          notify(m);
+      });
+    },
+    clearTicks: () => setRowSelection({}),
+  };
+}
+
+export interface TableGridProps {
+  readonly columns: readonly TableColumn[];
+  readonly rows: readonly TableRow[];
+  readonly canEdit: boolean;
+  readonly editing: ReturnType<typeof useTableEditing>;
+  readonly loading: boolean;
+  readonly hasMore: boolean;
+  readonly loadingMore: boolean;
+  readonly onLoadMore: () => void;
+}
+
+export function TableGrid({
+  columns,
+  rows,
+  canEdit,
+  editing,
+  loading,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+}: TableGridProps) {
+  const { gesture, undo, redo, unsaved } = editing;
+  const defs = useMemo(
+    () =>
+      gridColumns(columns, canEdit, unsaved, () =>
+        gesture.current === "paste" ? "pasted" : "typed",
+      ),
+    [columns, canEdit, unsaved, gesture],
+  );
+
+  // Ctrl+Z and Ctrl+Y are the person's own history; the grid's own is never reached.
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!canEdit || isTyping(event.target)) return;
+    const action = gestureOfKey(event);
+    gesture.current = "edit";
+    if (action === "undo" || action === "redo") {
+      event.preventDefault();
+      event.stopPropagation();
+      void (action === "undo" ? undo() : redo());
+    } else if (action !== null) gesture.current = action;
+  };
+  const onPasteCapture = (event: ClipboardEvent<HTMLDivElement>) => {
+    if (canEdit && !event.defaultPrevented && !isTyping(event.target)) {
+      gesture.current = "paste";
+      editing.notePaste(event.clipboardData.getData("text/plain"));
+    }
+  };
+
+  return (
+    <div
+      data-slot="table-grid"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      onKeyDownCapture={onKeyDownCapture}
+      onPasteCapture={onPasteCapture}
+    >
+      {canEdit && editing.ticked.size > 0 ? (
+        <TickedBar editing={editing} columns={columns} />
+      ) : null}
+      <DataGrid<TableRow, unknown>
+        columns={defs}
+        data={rows as TableRow[]}
+        getRowId={(row) => row.id}
+        loading={loading}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        onLoadMore={onLoadMore}
+        enableRowVirtualization
+        rowHeight={36}
+        maxBodyHeight="calc(100dvh - 14rem)"
+        enablePagination={false}
+        enableFilterUI={false}
+        showFilterChips={false}
+        enableColumnMenu={false}
+        enableColumnReorder={false}
+        enableContextMenu={false}
+        enableFind={false}
+        // Selecting cells and reading their sum is not editing: a reader gets it too.
+        showStatusBar
+        onCellSelectionChange={editing.onCellSelectionChange}
+        emptyMessage={TABLE_LABELS.empty}
+        {...(canEdit
+          ? {
+              onCellEdit: editing.onCellEdit,
+              enableRowSelection: true,
+              rowSelection: editing.rowSelection,
+              onRowSelectionChange: editing.setRowSelection,
+            }
+          : {})}
+      />
+      {canEdit ? <NewRowLine editing={editing} /> : null}
+    </div>
+  );
+}
+
+/** The bar over ticked rows: how many, one change for all of them, and clearing the ticks. */
+export function TickedBar({
+  editing,
+  columns,
+}: {
+  readonly editing: ReturnType<typeof useTableEditing>;
+  readonly columns: readonly TableColumn[];
+}) {
+  const editable = columns.filter(isEditableColumn);
+  const [key, setKey] = useState(editable[0]?.key ?? "");
+  const [text, setText] = useState("");
+  return (
+    <div
+      data-slot="table-ticked-bar"
+      role="toolbar"
+      aria-label={tickedLabel(editing.ticked.size)}
+      className="flex flex-wrap items-center gap-2 border-b border-border px-1 py-1.5 text-caption"
+    >
+      <span data-slot="table-ticked-count">
+        {tickedLabel(editing.ticked.size)}
+      </span>
+      <select
+        aria-label={TABLE_LABELS.columnLabel}
+        value={key}
+        onChange={(event) => setKey(event.target.value)}
+        className="h-8 rounded-md border border-border bg-surface px-2 text-caption"
+      >
+        {editable.map((c) => (
+          <option key={c.key} value={c.key}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+      <input
+        aria-label={TABLE_LABELS.valueLabel}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        className="h-8 min-w-0 rounded-md border border-border bg-surface px-2 text-caption"
+      />
+      <Button
+        size="sm"
+        variant="secondary"
+        onClick={() => editing.setForTicked(key, text)}
+        disabled={key === ""}
+      >
+        {TABLE_LABELS.setForTicked}
+      </Button>
+      <Button size="sm" variant="secondary" onClick={editing.clearTicks}>
+        {TABLE_LABELS.clearTicks}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The new-row line under the grid. Typing then Enter makes the row; clicking away keeps what was
+ * typed by making the row too (it never vanishes); a pasted grid makes one row per line.
+ */
+export function NewRowLine({
+  editing,
+}: {
+  readonly editing: ReturnType<typeof useTableEditing>;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  // The text of the last commit that was refused (offline, a 503): clicking away does not send
+  // it again and repeat the toast; Enter or a changed text does.
+  const refused = useRef<string | null>(null);
+  const commit = async (value: string, fromBlur = false) => {
+    if (busy || value.trim() === "") return;
+    if (fromBlur && refused.current === value) return;
+    setBusy(true);
+    const ok = await editing.addRowFromText(value);
+    setBusy(false);
+    refused.current = ok ? null : value;
+    if (ok) setText("");
+  };
+  return (
+    <div data-slot="table-new-row" className="border-t border-border px-1 py-1">
+      <input
+        aria-label={TABLE_LABELS.newRowLabel}
+        placeholder={TABLE_LABELS.newRowPlaceholder}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void commit(text);
+          }
+        }}
+        onBlur={() => void commit(text, true)}
+        onPaste={(event) => {
+          const pasted = event.clipboardData.getData("text/plain");
+          if (pasted.includes("\t") || pasted.includes("\n")) {
+            event.preventDefault();
+            void commit(pasted);
+          }
+        }}
+        className="h-8 w-full rounded-md border border-transparent bg-transparent px-2 text-body placeholder:text-muted-foreground focus:border-border"
+      />
+    </div>
+  );
+}

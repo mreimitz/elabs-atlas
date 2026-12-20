@@ -1,0 +1,434 @@
+/**
+ * DG-585: what the table page reads. The table's definition comes from the document head's YAML
+ * (columns and views); its rows come from the rows API of DG-584, one page at a time, never all at
+ * once (`GET /api/v1/tables/{id}/rows`, at most 200 a page). The writes (`PATCH`, `POST`, `DELETE` on
+ * the same address) go through the same transport: the session's CSRF token, one retry on a stale
+ * token, and the error mapping of the managed client (`ManagedApiError`), plus what a 409
+ * `cell-changed` says about each row. (`createManagedClient`'s own `send` is private to that
+ * module, so this transport repeats its few lines; see the slice report.)
+ */
+import { parse } from "yaml";
+import { ManagedApiError, isAbort, managedCodeMessage } from "../client";
+import { parseCsrfToken } from "../guards";
+import { noteAuthRefusal } from "../session-end";
+import { TABLE_LABELS } from "./labels";
+
+export const ROWS_PAGE_SIZE = 100;
+
+export interface TableColumn {
+  readonly key: string;
+  readonly label: string;
+  readonly type: string;
+  /** The choices of a choice column. */
+  readonly options?: readonly string[];
+}
+
+export interface TableViewTab {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+}
+
+export interface TableDefinition {
+  readonly title: string;
+  readonly columns: readonly TableColumn[];
+  readonly views: readonly TableViewTab[];
+}
+
+export interface TableRow {
+  readonly id: string;
+  readonly version: number;
+  readonly cells: Readonly<Record<string, unknown>>;
+}
+
+export interface TableRowsPage {
+  readonly rows: readonly TableRow[];
+  readonly nextCursor: string | null;
+  readonly marked: number;
+}
+
+const asText = (value: unknown): string =>
+  typeof value === "string" ? value : "";
+const record = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+/** The columns and views of a stored table, read leniently: the server has already checked it. */
+export function readTableDefinition(text: string): TableDefinition | null {
+  let root: unknown;
+  try {
+    root = parse(text);
+  } catch {
+    return null;
+  }
+  const head = record(root);
+  if (!head || !Array.isArray(head.columns)) return null;
+  const columns: TableColumn[] = [];
+  for (const entry of head.columns) {
+    const c = record(entry);
+    const key = asText(c?.key);
+    if (key === "") continue;
+    const options = Array.isArray(c?.options)
+      ? c.options.filter((o): o is string => typeof o === "string")
+      : null;
+    columns.push({
+      key,
+      label: asText(c?.label) || key,
+      type: asText(c?.type) || "text",
+      ...(options ? { options } : {}),
+    });
+  }
+  const views: TableViewTab[] = [];
+  if (Array.isArray(head.views))
+    for (const entry of head.views) {
+      const v = record(entry);
+      const id = asText(v?.id);
+      if (id === "") continue;
+      views.push({
+        id,
+        name: asText(v?.name) || id,
+        kind: asText(v?.kind) || "grid",
+      });
+    }
+  return {
+    title: asText(head.title) || TABLE_LABELS.untitled,
+    columns,
+    views,
+  };
+}
+
+/** The view to show: the picked one while the definition still has it, else the first. */
+export function resolveView(
+  views: readonly TableViewTab[],
+  picked: string | null,
+): string | null {
+  return views.some((v) => v.id === picked) ? picked : (views[0]?.id ?? null);
+}
+
+/** The address of one page of rows. */
+export function rowsPageAddress(
+  tableId: string,
+  view: string | null,
+  after: string | null,
+  limit = ROWS_PAGE_SIZE,
+): string {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (view !== null) query.set("view", view);
+  if (after !== null) query.set("after", after);
+  return `/api/v1/tables/${encodeURIComponent(tableId)}/rows?${query}`;
+}
+
+function readPage(body: unknown): TableRowsPage {
+  const page = record(body);
+  if (!page || !Array.isArray(page.rows)) throw new Error("invalid-page");
+  const rows: TableRow[] = [];
+  for (const entry of page.rows) {
+    const r = record(entry);
+    const cells = record(r?.cells);
+    if (!r || typeof r.id !== "string" || !cells)
+      throw new Error("invalid-page");
+    rows.push({
+      id: r.id,
+      version: typeof r.version === "number" ? r.version : 1,
+      cells,
+    });
+  }
+  return {
+    rows,
+    nextCursor: typeof page.nextCursor === "string" ? page.nextCursor : null,
+    marked: typeof page.marked === "number" ? page.marked : 0,
+  };
+}
+
+/** One row the server answers a stale write with (409 `cell-changed`). */
+export interface ConflictRow {
+  readonly id: string;
+  /** False when the row is gone. */
+  readonly found: boolean;
+  readonly version: number;
+  /** The current value of each cell the caller sent (null: empty). */
+  readonly cells: Readonly<Record<string, unknown>>;
+  /** Who wrote each of those cells last (a subject id), when the server named one. */
+  readonly authors: Readonly<Record<string, string | null>>;
+}
+
+/** A refused table request: the managed client's error plus what a 409 says about each row. */
+export class TableApiError extends ManagedApiError {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    requestId: string | null,
+    readonly rows: readonly ConflictRow[] = [],
+  ) {
+    super(status, code, message, requestId);
+    this.name = "TableApiError";
+  }
+}
+
+/** A refusal of a table request, by its name (the same class may be loaded twice by a bundler). */
+export function isTableApiError(error: unknown): error is TableApiError {
+  return error instanceof Error && error.name === "TableApiError";
+}
+
+function readConflicts(body: unknown): ConflictRow[] {
+  const list = record(body)?.rows;
+  if (!Array.isArray(list)) return [];
+  const rows: ConflictRow[] = [];
+  for (const entry of list) {
+    const r = record(entry);
+    if (!r || typeof r.id !== "string") continue;
+    const authors: Record<string, string | null> = {};
+    for (const [key, author] of Object.entries(record(r.authors) ?? {}) as [
+      string,
+      unknown,
+    ][]) {
+      const actor = record(author)?.actor;
+      authors[key] = typeof actor === "string" ? actor : null;
+    }
+    rows.push({
+      id: r.id,
+      found: r.found !== false,
+      version: typeof r.version === "number" ? r.version : 0,
+      cells: record(r.cells) ?? {},
+      authors,
+    });
+  }
+  return rows;
+}
+
+export interface TableTransport {
+  /** A read: the parsed JSON body, or a `TableApiError`. */
+  read(path: string, signal?: AbortSignal): Promise<unknown>;
+  /** A write with the CSRF token: the parsed JSON body, or a `TableApiError`. */
+  command(
+    method: "POST" | "PATCH" | "DELETE",
+    path: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+}
+
+export function createTableTransport(
+  fetcher: typeof fetch = (...a) => globalThis.fetch(...a),
+): TableTransport {
+  let csrf: Promise<string> | null = null;
+
+  async function send(path: string, init: RequestInit): Promise<unknown> {
+    let response: Response;
+    try {
+      response = await fetcher(path, {
+        ...init,
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { Accept: "application/json", ...(init.headers ?? {}) },
+      });
+    } catch (error) {
+      if (isAbort(error)) throw error;
+      throw new TableApiError(
+        0,
+        "network",
+        managedCodeMessage("network"),
+        null,
+      );
+    }
+    const body: unknown = await response.json().catch(() => null);
+    if (response.ok) return body;
+    const head = record(body);
+    const code =
+      typeof head?.code === "string"
+        ? head.code
+        : response.status === 401
+          ? "authentication-required"
+          : "service-unavailable";
+    const error = new TableApiError(
+      response.status,
+      code,
+      typeof head?.error === "string" ? head.error : response.statusText,
+      typeof head?.requestId === "string" ? head.requestId : null,
+      code === "cell-changed" ? readConflicts(body) : [],
+    );
+    // A session that ended goes to the sign-in screen, once per page.
+    noteAuthRefusal(error.status, error.code);
+    throw error;
+  }
+
+  const token = (): Promise<string> => {
+    csrf ??= send("/api/auth/csrf", {})
+      .then(parseCsrfToken)
+      .catch((error: unknown) => {
+        csrf = null;
+        throw error;
+      });
+    return csrf;
+  };
+
+  return {
+    read: (path, signal) => send(path, { signal }),
+    async command(method, path, body, signal) {
+      const attempt = async () =>
+        send(path, {
+          method,
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": await token(),
+          },
+          body: JSON.stringify(body),
+          signal,
+        });
+      try {
+        return await attempt();
+      } catch (error) {
+        if (error instanceof ManagedApiError && error.code === "csrf-invalid") {
+          csrf = null;
+          return attempt();
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+let shared: TableTransport | null = null;
+/** The page's one transport (one CSRF token for all its writes). */
+export function tableTransport(): TableTransport {
+  shared ??= createTableTransport();
+  return shared;
+}
+
+/** Reads one page. A refusal or a broken answer throws a `ManagedApiError`. */
+export async function fetchRowsPage(
+  tableId: string,
+  options: {
+    readonly view: string | null;
+    readonly after: string | null;
+    readonly limit?: number;
+    readonly signal?: AbortSignal;
+    readonly fetcher?: typeof fetch;
+    readonly transport?: TableTransport;
+  },
+): Promise<TableRowsPage> {
+  const transport =
+    options.transport ??
+    (options.fetcher
+      ? createTableTransport(options.fetcher)
+      : tableTransport());
+  return readPage(
+    await transport.read(
+      rowsPageAddress(tableId, options.view, options.after, options.limit),
+      options.signal,
+    ),
+  );
+}
+
+const rowsAddress = (tableId: string) =>
+  `/api/v1/tables/${encodeURIComponent(tableId)}/rows`;
+
+/** The number of rows the view holds, counted by the server (`POST …/rows/query`). */
+export async function fetchRowCount(
+  tableId: string,
+  options: {
+    readonly view: string | null;
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  },
+): Promise<number> {
+  const transport = options.transport ?? tableTransport();
+  const answer = record(
+    await transport.command(
+      "POST",
+      `${rowsAddress(tableId)}/query`,
+      options.view === null ? {} : { view: options.view },
+      options.signal,
+    ),
+  );
+  if (!answer || typeof answer.count !== "number")
+    throw new Error("invalid-count");
+  return answer.count;
+}
+
+/** One row to change: its id, the version the writer read, and the cells that change (null clears). */
+export interface RowPatch {
+  readonly rowId: string;
+  readonly version: number;
+  readonly cells: Readonly<Record<string, unknown>>;
+}
+
+/** `PATCH`: the new version of each row written. A stale row is a `TableApiError` with `rows`. */
+export async function patchRows(
+  tableId: string,
+  rows: readonly RowPatch[],
+  transport: TableTransport = tableTransport(),
+): Promise<ReadonlyMap<string, number>> {
+  const answer = record(
+    await transport.command("PATCH", rowsAddress(tableId), { rows }),
+  );
+  const versions = new Map<string, number>();
+  for (const entry of Array.isArray(answer?.rows) ? answer.rows : []) {
+    const r = record(entry);
+    if (r && typeof r.id === "string" && typeof r.version === "number")
+      versions.set(r.id, r.version);
+  }
+  return versions;
+}
+
+/** `POST`: the rows made, each with its id and first version. */
+export async function createRows(
+  tableId: string,
+  rows: readonly { readonly cells: Readonly<Record<string, unknown>> }[],
+  transport: TableTransport = tableTransport(),
+): Promise<readonly { readonly id: string; readonly version: number }[]> {
+  const answer = record(
+    await transport.command("POST", rowsAddress(tableId), { rows }),
+  );
+  const made: { id: string; version: number }[] = [];
+  for (const entry of Array.isArray(answer?.rows) ? answer.rows : []) {
+    const r = record(entry);
+    if (r && typeof r.id === "string")
+      made.push({
+        id: r.id,
+        version: typeof r.version === "number" ? r.version : 1,
+      });
+  }
+  return made;
+}
+
+/** `DELETE`: removes rows (the undo of a row made by typing). */
+export async function deleteRows(
+  tableId: string,
+  rows: readonly { readonly rowId: string; readonly version?: number }[],
+  transport: TableTransport = tableTransport(),
+): Promise<void> {
+  await transport.command("DELETE", rowsAddress(tableId), { rows });
+}
+
+/**
+ * Whether the table page offers editing: the server's access answer (`permissions.edit`), a head
+ * that is not published, and a screen that is not a phone. A reader gets `false`.
+ */
+export function tableCanEdit(input: {
+  readonly permissions: { readonly edit?: boolean } | null;
+  readonly readOnlyReason: string | null;
+  readonly published: boolean;
+  readonly phone: boolean;
+}): boolean {
+  return (
+    Boolean(input.permissions?.edit) &&
+    input.readOnlyReason === null &&
+    !input.published &&
+    !input.phone
+  );
+}
+
+/**
+ * An offline refusal: shows the toast and hands the typed value back, so the caller keeps it in
+ * the cell instead of losing it. The grid calls it when a write is attempted offline.
+ */
+export function refuseOffline<T>(
+  typed: T,
+  notify: (message: string) => void,
+): T {
+  notify(TABLE_LABELS.offline);
+  return typed;
+}

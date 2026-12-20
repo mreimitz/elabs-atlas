@@ -1,0 +1,97 @@
+/**
+ * DG-585: undo and redo of the person's own changes in this table, in this page.
+ *
+ * An entry is one gesture (a typed value, a paste, a fill, a clear, a change across ticked rows),
+ * so one Ctrl+Z reverses all of it. Undoing writes the old values back under the rows' current
+ * versions like any other write, so a cell someone else changed since is refused by the server
+ * (409 `cell-changed`), stays theirs, and drops out of the entry: the stack never reaches into
+ * what other people wrote. Only the cells that really landed are kept for redo.
+ */
+import type { CellEdit } from "./table-writes";
+
+/** One cell of an entry: what it held before the gesture and what the gesture wrote. */
+export interface UndoCell {
+  readonly rowId: string;
+  readonly key: string;
+  readonly before: unknown;
+  readonly after: unknown;
+}
+
+export type UndoEntry =
+  | { readonly kind: "cells"; readonly cells: readonly UndoCell[] }
+  /** Rows made by typing in the new-row line; undoing deletes them. */
+  | {
+      readonly kind: "rows";
+      readonly rows: readonly {
+        readonly rowId: string;
+        readonly cells: Readonly<Record<string, unknown>>;
+      }[];
+    };
+
+export const UNDO_LIMIT = 200;
+
+/** The entry of a gesture whose writes landed: only `applied` edits, never a refused one. */
+export function entryOf(applied: readonly CellEdit[]): UndoEntry | null {
+  if (applied.length === 0) return null;
+  return {
+    kind: "cells",
+    cells: applied.map((e) => ({
+      rowId: e.rowId,
+      key: e.key,
+      before: e.previous,
+      after: e.value,
+    })),
+  };
+}
+
+/** The writes that reverse a cells entry: the old value, expecting the value the entry wrote. */
+export function reverseEdits(entry: UndoEntry): CellEdit[] {
+  if (entry.kind !== "cells") return [];
+  return entry.cells.map((c) => ({
+    rowId: c.rowId,
+    key: c.key,
+    value: c.before ?? null,
+    previous: c.after ?? null,
+  }));
+}
+
+export interface UndoStack {
+  record(entry: UndoEntry): void;
+  /** Takes the newest entry to undo, or null. */
+  takeUndo(): UndoEntry | null;
+  /** Takes the newest undone entry to redo, or null. */
+  takeRedo(): UndoEntry | null;
+  /** Keeps what an undo reversed, for redo. */
+  keepForRedo(entry: UndoEntry): void;
+  /** Keeps what a redo wrote, for undo, without clearing redo. */
+  keepForUndo(entry: UndoEntry): void;
+  readonly size: { readonly undo: number; readonly redo: number };
+}
+
+export function createUndoStack(): UndoStack {
+  const past: UndoEntry[] = [];
+  const future: UndoEntry[] = [];
+  const cap = (list: UndoEntry[]) => {
+    while (list.length > UNDO_LIMIT) list.shift();
+  };
+  return {
+    record(entry) {
+      past.push(entry);
+      cap(past);
+      future.length = 0;
+    },
+    takeUndo: () => past.pop() ?? null,
+    takeRedo: () => future.pop() ?? null,
+    keepForRedo(entry) {
+      future.push(entry);
+      cap(future);
+    },
+    keepForUndo(entry) {
+      past.push(entry);
+      cap(past);
+    },
+    get size() {
+      return { undo: past.length, redo: future.length };
+    },
+  };
+}

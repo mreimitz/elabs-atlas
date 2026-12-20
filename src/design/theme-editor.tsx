@@ -210,9 +210,11 @@ export function ThemeEditorSkeleton({
   const rows = ROLES.filter((role) => role.group === GROUPS[0]?.id);
   const roleList = (
     <div className="flex min-h-0 max-w-xl flex-col">
-      {/* The landed row: a quiet label per group on its hairline, sized as the tabs are. */}
+      {/* The landed row: a quiet label per group, sized as the tabs are. The theme's tab style
+          decides both (DG-619): segmented tabs stand 36 px with no rule, underlined ones 49 px
+          on their hairline. */}
       <div
-        className="flex h-[49px] w-full items-center overflow-hidden border-b border-rule"
+        className="flex h-9 w-full items-center overflow-hidden tabs-underline:h-[49px] tabs-underline:border-b tabs-underline:border-rule"
         data-skeleton-tabs=""
         data-skeleton-first={notice ? undefined : ""}
       >

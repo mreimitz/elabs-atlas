@@ -1051,7 +1051,11 @@ export function designFacade({
             ["document", "kind", "text", "revisionId", "draft"],
             ["systems"],
             ["id", "colours", "health"],
-            ...SYSTEM_PART_FIELDS.map((part) => ["id", "label", ...partKeys(part)]),
+            ...SYSTEM_PART_FIELDS.map((part) => [
+              "id",
+              "label",
+              ...partKeys(part),
+            ]),
           ].map((keys) => ({
             type: "object",
             properties: Object.fromEntries(keys.map((key) => [key, true])),

@@ -459,7 +459,11 @@ function sectionOf(words) {
   const key = words.toLowerCase().replace(/[^a-z]/g, "");
   if (["brand", "brandidentity", "identity", "overview"].includes(key))
     return "brand";
-  if (/^(colours|colors|colour|color|palette|colourpalette|colorpalette)$/.test(key))
+  if (
+    /^(colours|colors|colour|color|palette|colourpalette|colorpalette)$/.test(
+      key,
+    )
+  )
     return "colours";
   if (["typography", "type", "fonts", "typefaces"].includes(key))
     return "typography";
@@ -556,7 +560,9 @@ function titleOf(title) {
 /** A measure such as `40 px` or `12pt`, or null. */
 function measureOf(value) {
   const match = /^(\d+(?:\.\d+)?)\s*(px|pt)$/i.exec(value);
-  return match ? { value: Number(match[1]), unit: match[2].toLowerCase() } : null;
+  return match
+    ? { value: Number(match[1]), unit: match[2].toLowerCase() }
+    : null;
 }
 
 /**
@@ -612,7 +618,10 @@ export function parseDesignMd(source) {
         : data[key].length;
     if (size < MAX_DESIGN_MD_ROWS) return true;
     full.add(key);
-    problem(line, `More than ${MAX_DESIGN_MD_ROWS} ${key}; the rest were not read.`);
+    problem(
+      line,
+      `More than ${MAX_DESIGN_MD_ROWS} ${key}; the rest were not read.`,
+    );
     return false;
   };
 
@@ -666,7 +675,10 @@ export function parseDesignMd(source) {
         if (data.rules.length >= MAX_DESIGN_MD_ROWS) {
           if (!full.has("rules")) {
             full.add("rules");
-            problem(number, `More than ${MAX_DESIGN_MD_ROWS} rules; the rest were not read.`);
+            problem(
+              number,
+              `More than ${MAX_DESIGN_MD_ROWS} rules; the rest were not read.`,
+            );
           }
           continue;
         }
@@ -695,8 +707,7 @@ export function parseDesignMd(source) {
     MAX_SLUG,
   );
   data.version =
-    text(brand.version, MAX_VERSION) ??
-    text(titleMatch?.[1], MAX_VERSION);
+    text(brand.version, MAX_VERSION) ?? text(titleMatch?.[1], MAX_VERSION);
   data.description = text(brand.description, MAX_DESCRIPTION);
   if (data.name === null)
     problem(null, "No name: give the file a title or a Name line under Brand.");
@@ -705,17 +716,26 @@ export function parseDesignMd(source) {
   /** One table: a header row, a delimiter row, then rows, read by the section it sits in. */
   function readTable(block, start) {
     if (block.length < 2 || !isDelimiterRow(block[1].cells)) {
-      problem(start, "A table needs a header row and a --- row under it; it was not read.");
+      problem(
+        start,
+        "A table needs a header row and a --- row under it; it was not read.",
+      );
       return;
     }
     const headers = block[0].cells.map(headerKey);
     const column = (...names) =>
-      headers.findIndex((h) => names.some((name) => h === name || h.startsWith(name)));
+      headers.findIndex((h) =>
+        names.some((name) => h === name || h.startsWith(name)),
+      );
     const rows = block.slice(2);
     const at = (row, index) => (index < 0 ? "" : (row.cells[index] ?? ""));
     if (section === "colours") return readColours(rows, column, at, start);
     if (section === "typography") {
-      if (column("size") >= 0 || subsection === "typescale" || subsection === "scale")
+      if (
+        column("size") >= 0 ||
+        subsection === "typescale" ||
+        subsection === "scale"
+      )
         return readScale(rows, column, at, start);
       return readType(rows, column, at, start);
     }
@@ -728,7 +748,8 @@ export function parseDesignMd(source) {
     const label = column("name", "label");
     let light = column("light");
     let dark = column("dark");
-    if (light < 0 && dark < 0) light = dark = column("hex", "value", "colour", "color");
+    if (light < 0 && dark < 0)
+      light = dark = column("hex", "value", "colour", "color");
     if (role < 0) {
       problem(start, "The colours table has no Role column; it was not read.");
       return;
@@ -741,7 +762,10 @@ export function parseDesignMd(source) {
         continue;
       }
       if (seen.has(name)) {
-        problem(row.line, `Colour ${name} is listed twice; the first was kept.`);
+        problem(
+          row.line,
+          `Colour ${name} is listed twice; the first was kept.`,
+        );
         continue;
       }
       if (!room("colours", row.line)) return;
@@ -751,7 +775,10 @@ export function parseDesignMd(source) {
         if (value === "") return null;
         const read = hexOf(value);
         if (read === null)
-          problem(row.line, `Colour ${name} has no HEX value for ${mode} mode (${clip(value, 40)}).`);
+          problem(
+            row.line,
+            `Colour ${name} has no HEX value for ${mode} mode (${clip(value, 40)}).`,
+          );
         return read;
       };
       data.colours.push({
@@ -770,7 +797,10 @@ export function parseDesignMd(source) {
     const embedding = column("embedding", "embedded", "source");
     const licence = column("licence", "license");
     if (family < 0) {
-      problem(start, "The typography table has no Family column; it was not read.");
+      problem(
+        start,
+        "The typography table has no Family column; it was not read.",
+      );
       return;
     }
     for (const row of rows) {
@@ -787,10 +817,14 @@ export function parseDesignMd(source) {
         const match = /^(\d{1,4})(?:\s+(italic|normal))?$/i.exec(value);
         const weight = match ? Number(match[1]) : NaN;
         if (!match || weight < 1 || weight > 1000) {
-          problem(row.line, `${name}: weight ${clip(value, 40)} is not a number from 1 to 1000.`);
+          problem(
+            row.line,
+            `${name}: weight ${clip(value, 40)} is not a number from 1 to 1000.`,
+          );
           continue;
         }
-        const style = match[2]?.toLowerCase() === "italic" ? "italic" : "normal";
+        const style =
+          match[2]?.toLowerCase() === "italic" ? "italic" : "normal";
         if (!read.some((w) => w.weight === weight && w.style === style))
           read.push({ weight, style });
       }
@@ -817,25 +851,42 @@ export function parseDesignMd(source) {
     const weight = column("weight");
     const family = column("family", "font");
     if (label < 0 || size < 0) {
-      problem(start, "The type scale table needs Step and Size columns; it was not read.");
+      problem(
+        start,
+        "The type scale table needs Step and Size columns; it was not read.",
+      );
       return;
     }
     for (const row of rows) {
       const name = text(at(row, label), MAX_NAME);
       const measured = measureOf(at(row, size).trim());
       if (!name || !measured || measured.value > 10000) {
-        problem(row.line, "A type scale row needs a step and a size such as 16 px; it was not read.");
+        problem(
+          row.line,
+          "A type scale row needs a step and a size such as 16 px; it was not read.",
+        );
         continue;
       }
       if (!room("scale", row.line)) return;
       const lead = at(row, leading).trim();
       const leadMeasure = lead === "" ? null : measureOf(lead);
       if (lead !== "" && !leadMeasure)
-        problem(row.line, `${name}: leading ${clip(lead, 40)} is not a size such as 20 px.`);
+        problem(
+          row.line,
+          `${name}: leading ${clip(lead, 40)} is not a size such as 20 px.`,
+        );
       const weightText = at(row, weight).trim();
-      const weightValue = /^\d{1,4}$/.test(weightText) ? Number(weightText) : null;
-      if (weightText !== "" && (weightValue === null || weightValue < 1 || weightValue > 1000))
-        problem(row.line, `${name}: weight ${clip(weightText, 40)} is not a number from 1 to 1000.`);
+      const weightValue = /^\d{1,4}$/.test(weightText)
+        ? Number(weightText)
+        : null;
+      if (
+        weightText !== "" &&
+        (weightValue === null || weightValue < 1 || weightValue > 1000)
+      )
+        problem(
+          row.line,
+          `${name}: weight ${clip(weightText, 40)} is not a number from 1 to 1000.`,
+        );
       data.scale.push({
         label: name,
         surface: text(at(row, surface), MAX_WORD),
@@ -860,8 +911,15 @@ export function parseDesignMd(source) {
     }
     const format = at(row, columns.format).trim();
     if (format !== "" && formatOf(format) === null)
-      problem(row.line, `${slug}: format ${clip(format, 40)} is not svg, png, jpeg or webp.`);
-    return { slug, label: text(at(row, columns.label)) ?? slug, format: formatOf(format) };
+      problem(
+        row.line,
+        `${slug}: format ${clip(format, 40)} is not svg, png, jpeg or webp.`,
+      );
+    return {
+      slug,
+      label: text(at(row, columns.label)) ?? slug,
+      format: formatOf(format),
+    };
   }
 
   function readLogos(rows, column, at, start) {
@@ -886,7 +944,10 @@ export function parseDesignMd(source) {
           ? "dark"
           : null;
       if (slot && data.logos[slot]) {
-        problem(row.line, `More than one logo for ${slot} grounds; ${logo.slug} was listed as another logo.`);
+        problem(
+          row.line,
+          `More than one logo for ${slot} grounds; ${logo.slug} was listed as another logo.`,
+        );
         data.logos.others.push(logo);
       } else if (slot) data.logos[slot] = logo;
       else data.logos.others.push(logo);

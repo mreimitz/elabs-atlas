@@ -168,10 +168,7 @@ export function SystemUsagePage({ system }: { system: DesignSystem }) {
       <Card className="gap-3 p-4" data-usage-card="who">
         <h2 className="text-subtitle">{USAGE_LABELS.who}</h2>
         {system.usage.total === 0 ? (
-          <p
-            className="text-caption text-muted-foreground"
-            data-usage-empty=""
-          >
+          <p className="text-caption text-muted-foreground" data-usage-empty="">
             {USAGE_LABELS.notUsed}
           </p>
         ) : (

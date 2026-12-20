@@ -411,62 +411,81 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
   const exportOf = (who, id, query = "?format=design-md") =>
     w.get(who, `/api/v1/design-systems/${id}/export${query}`);
 
-  await t.test("DG-607 the DESIGN.md export: the read's file, a download, one format", async () => {
-    for (const who of [w.owner, nick]) {
-      const response = await exportOf(who, packageId);
-      assert.equal(response.status, 200, response.body);
-      assert.equal(response.headers["content-type"], "text/markdown; charset=utf-8");
-      assert.equal(response.headers["cache-control"], "no-store");
-      assert.equal(response.headers["x-content-type-options"], "nosniff");
-      assert.equal(
-        response.headers["content-disposition"],
-        "attachment; filename=\"DESIGN.md\"; filename*=UTF-8''DESIGN.md",
+  await t.test(
+    "DG-607 the DESIGN.md export: the read's file, a download, one format",
+    async () => {
+      for (const who of [w.owner, nick]) {
+        const response = await exportOf(who, packageId);
+        assert.equal(response.status, 200, response.body);
+        assert.equal(
+          response.headers["content-type"],
+          "text/markdown; charset=utf-8",
+        );
+        assert.equal(response.headers["cache-control"], "no-store");
+        assert.equal(response.headers["x-content-type-options"], "nosniff");
+        assert.equal(
+          response.headers["content-disposition"],
+          "attachment; filename=\"DESIGN.md\"; filename*=UTF-8''DESIGN.md",
+        );
+        assert.equal(
+          response.headers["content-security-policy"],
+          "default-src 'none'; sandbox",
+        );
+        assert.equal(
+          Number(response.headers["content-length"]),
+          response.bytes.length,
+        );
+        assert.ok(response.headers["x-request-id"]);
+        const body = await detail(who, packageId);
+        const parsed = parseDesignMd(response.body);
+        assert.deepEqual(parsed.problems, []);
+        assert.equal(parsed.name, body.label);
+        assert.equal(parsed.packageName, "corporate");
+        assert.equal(parsed.version, "1.0.0");
+        assert.ok(parsed.colours.length > 0);
+        assert.ok(
+          parsed.colours.every((c) => c.light === null || HEX.test(c.light)),
+        );
+        // MCP read part design-md answers the same text.
+        const mcp = await design(who, {
+          verb: "read",
+          part: "design-md",
+          documentId: packageId,
+        });
+        assert.equal(mcp.ok, true, JSON.stringify(mcp.value));
+        assert.equal(mcp.value.text, response.body);
+        const usage = await design(who, {
+          verb: "read",
+          part: "usage",
+          documentId: packageId,
+        });
+        assert.equal(usage.ok, true, JSON.stringify(usage.value));
+        assert.deepEqual(usage.value.usage, body.usage);
+        assert.deepEqual(usage.value.health, body.health);
+      }
+      const base = await exportOf(nick, "base");
+      assert.equal(base.status, 200, base.body);
+      assert.equal(parseDesignMd(base.body).packageName, "base");
+      assertError(await exportOf(nick, randomUUID()), 404, "not-found");
+      assertError(await exportOf(nick, ids.theme), 404, "not-found");
+      assertError(await exportOf(nick, "themes"), 400, "invalid-request");
+      for (const query of [
+        "",
+        "?format=json",
+        "?format=design-md&format=design-md",
+      ])
+        assertError(
+          await exportOf(nick, packageId, query),
+          400,
+          "invalid-request",
+        );
+      assertError(
+        await exportOf(nick, packageId, "?format=design-md&extra=1"),
+        400,
+        "invalid-request",
       );
-      assert.equal(
-        response.headers["content-security-policy"],
-        "default-src 'none'; sandbox",
-      );
-      assert.equal(Number(response.headers["content-length"]), response.bytes.length);
-      assert.ok(response.headers["x-request-id"]);
-      const body = await detail(who, packageId);
-      const parsed = parseDesignMd(response.body);
-      assert.deepEqual(parsed.problems, []);
-      assert.equal(parsed.name, body.label);
-      assert.equal(parsed.packageName, "corporate");
-      assert.equal(parsed.version, "1.0.0");
-      assert.ok(parsed.colours.length > 0);
-      assert.ok(parsed.colours.every((c) => c.light === null || HEX.test(c.light)));
-      // MCP read part design-md answers the same text.
-      const mcp = await design(who, {
-        verb: "read",
-        part: "design-md",
-        documentId: packageId,
-      });
-      assert.equal(mcp.ok, true, JSON.stringify(mcp.value));
-      assert.equal(mcp.value.text, response.body);
-      const usage = await design(who, {
-        verb: "read",
-        part: "usage",
-        documentId: packageId,
-      });
-      assert.equal(usage.ok, true, JSON.stringify(usage.value));
-      assert.deepEqual(usage.value.usage, body.usage);
-      assert.deepEqual(usage.value.health, body.health);
-    }
-    const base = await exportOf(nick, "base");
-    assert.equal(base.status, 200, base.body);
-    assert.equal(parseDesignMd(base.body).packageName, "base");
-    assertError(await exportOf(nick, randomUUID()), 404, "not-found");
-    assertError(await exportOf(nick, ids.theme), 404, "not-found");
-    assertError(await exportOf(nick, "themes"), 400, "invalid-request");
-    for (const query of ["", "?format=json", "?format=design-md&format=design-md"])
-      assertError(await exportOf(nick, packageId, query), 400, "invalid-request");
-    assertError(
-      await exportOf(nick, packageId, "?format=design-md&extra=1"),
-      400,
-      "invalid-request",
-    );
-  });
+    },
+  );
 
   await t.test(
     "DG-623: layout and document usage name only what the caller may read",

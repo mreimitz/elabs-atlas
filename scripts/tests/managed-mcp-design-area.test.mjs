@@ -2071,7 +2071,9 @@ test("read part design-md writes exactly what the export module writes for the s
     part: "design-md",
   });
   assert.equal(result.text, designMdOf(system));
-  assert.ok(result.text.includes("| accent | Accent | \\#1a6fb0 | \\#5aa9e6 |"));
+  assert.ok(
+    result.text.includes("| accent | Accent | \\#1a6fb0 | \\#5aa9e6 |"),
+  );
   assert.ok(result.text.startsWith("# Harbour \\| Blue (version 2.0.0)\n"));
 });
 

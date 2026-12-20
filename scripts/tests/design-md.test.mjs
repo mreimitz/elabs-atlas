@@ -46,7 +46,12 @@ const harbour = () => ({
               },
               // A repeated role is written once.
               { role: "accent", label: "Again", light: { hex: "#000000" } },
-              { role: "ink", label: "Ink", light: { hex: "#102030" }, dark: null },
+              {
+                role: "ink",
+                label: "Ink",
+                light: { hex: "#102030" },
+                dark: null,
+              },
             ],
           },
         ],
@@ -108,14 +113,24 @@ const harbour = () => ({
         family: null,
       },
       // A size the parser could not read back exactly is left out.
-      { id: "tiny", label: "Tiny", surface: "diagrams", size: 1e-7, unit: "px" },
+      {
+        id: "tiny",
+        label: "Tiny",
+        surface: "diagrams",
+        size: 1e-7,
+        unit: "px",
+      },
     ],
   },
   logos: {
     light: { id: "logo-main", label: "Main logo", format: "svg" },
     dark: { id: "logo-white", label: "White logo", format: "png" },
     others: [{ id: "logo-mark", label: "Mark", format: "jpg" }],
-    clearSpace: { ratio: 0.5, of: "height", text: "Half the logo's height on every side." },
+    clearSpace: {
+      ratio: 0.5,
+      of: "height",
+      text: "Half the logo's height on every side.",
+    },
     sizes: [
       { id: "small", label: "Small", width: 96 },
       { id: "large", label: "Large", width: 240 },
@@ -135,7 +150,8 @@ const harbour = () => ({
             label: "Waves",
             kind: "pattern",
             format: "svg",
-            description: "Behind title slides. <b>Never</b> behind text & tables.",
+            description:
+              "Behind title slides. <b>Never</b> behind text & tables.",
           },
           {
             id: "grid",
@@ -149,9 +165,33 @@ const harbour = () => ({
     ],
   },
   contrast: [
-    { role: "ink", on: "surface", kind: "text", scheme: "light", ratio: 15.2, threshold: 4.5, passes: true },
-    { role: "accent", on: "surface", kind: "graphic", scheme: "dark", ratio: 2.44, threshold: 3, passes: false },
-    { role: "accent", on: "surface", kind: "large", scheme: "light", ratio: 5.1, threshold: 3, passes: true },
+    {
+      role: "ink",
+      on: "surface",
+      kind: "text",
+      scheme: "light",
+      ratio: 15.2,
+      threshold: 4.5,
+      passes: true,
+    },
+    {
+      role: "accent",
+      on: "surface",
+      kind: "graphic",
+      scheme: "dark",
+      ratio: 2.44,
+      threshold: 3,
+      passes: false,
+    },
+    {
+      role: "accent",
+      on: "surface",
+      kind: "large",
+      scheme: "light",
+      ratio: 5.1,
+      threshold: 3,
+      passes: true,
+    },
   ],
 });
 
@@ -183,7 +223,12 @@ test("the data carries brand, colours in both modes, type, logos, artwork and ru
   );
   assert.deepEqual(data.colours, [
     { role: "surface", label: "Surface", light: "#ffffff", dark: "#0b1d2a" },
-    { role: "accent", label: "Accent *bold* _x_", light: "#1a6fb0", dark: "#5aa9e6" },
+    {
+      role: "accent",
+      label: "Accent *bold* _x_",
+      light: "#1a6fb0",
+      dark: "#5aa9e6",
+    },
     { role: "ink", label: "Ink", light: "#102030", dark: null },
   ]);
   assert.deepEqual(
@@ -198,9 +243,19 @@ test("the data carries brand, colours in both modes, type, logos, artwork and ru
     data.scale.map((s) => s.label),
     ["Title", "Body"],
   );
-  assert.deepEqual(data.logos.light, { slug: "logo-main", label: "Main logo", format: "svg" });
-  assert.deepEqual(data.logos.dark, { slug: "logo-white", label: "White logo", format: "png" });
-  assert.deepEqual(data.logos.others, [{ slug: "logo-mark", label: "Mark", format: "jpeg" }]);
+  assert.deepEqual(data.logos.light, {
+    slug: "logo-main",
+    label: "Main logo",
+    format: "svg",
+  });
+  assert.deepEqual(data.logos.dark, {
+    slug: "logo-white",
+    label: "White logo",
+    format: "png",
+  });
+  assert.deepEqual(data.logos.others, [
+    { slug: "logo-mark", label: "Mark", format: "jpeg" },
+  ]);
   assert.deepEqual(
     data.artwork.map((a) => a.slug),
     ["waves", "grid"],
@@ -232,10 +287,13 @@ test("authored text is escaped: it adds no table cell, heading, list item or mar
   const body = harbour();
   body.label = "# Evil | name";
   body.colours.families[0].groups[0].rows[0].label = "a | b | c";
-  body.artwork.kinds[0].pieces[0].description = "[link](javascript:x) <script>x</script> `code`";
+  body.artwork.kinds[0].pieces[0].description =
+    "[link](javascript:x) <script>x</script> `code`";
   const text = designMdOf(body);
   assert.match(text, /^# \\# Evil \\\| name \(version 1\.2\.0\)\n/);
-  assert.ok(text.includes("| surface | a \\| b \\| c | \\#ffffff | \\#0b1d2a |"));
+  assert.ok(
+    text.includes("| surface | a \\| b \\| c | \\#ffffff | \\#0b1d2a |"),
+  );
   assert.ok(!text.includes("<script>"));
   assert.ok(text.includes("\\[link\\](javascript:x)"));
   const parsed = parseDesignMd(text);
@@ -273,8 +331,18 @@ test("the writer is deterministic, uses LF and ends in exactly one newline", () 
 test("an empty body writes every section with None. and reads back without throwing", () => {
   const text = designMdOf({});
   assert.match(text, /^# Design system\n/);
-  for (const heading of ["## Brand", "## Colours", "## Typography", "## Logos", "## Artwork", "## Rules"])
-    assert.ok(text.includes(`${heading}\n\nNone.`) || heading === "## Brand", heading);
+  for (const heading of [
+    "## Brand",
+    "## Colours",
+    "## Typography",
+    "## Logos",
+    "## Artwork",
+    "## Rules",
+  ])
+    assert.ok(
+      text.includes(`${heading}\n\nNone.`) || heading === "## Brand",
+      heading,
+    );
   assert.ok(!text.includes("### Type scale"));
   const parsed = parseDesignMd(text);
   assert.deepEqual(parsed.problems, []);
@@ -283,7 +351,15 @@ test("an empty body writes every section with None. and reads back without throw
   assert.deepEqual(parsed.rules, []);
   // A missing or malformed body is never an error for the writer.
   assert.equal(typeof designMdOf(null), "string");
-  assert.equal(typeof designMdOf({ colours: "x", type: 3, logos: [], artwork: { kinds: "y" } }), "string");
+  assert.equal(
+    typeof designMdOf({
+      colours: "x",
+      type: 3,
+      logos: [],
+      artwork: { kinds: "y" },
+    }),
+    "string",
+  );
 });
 
 test("CRLF, a byte order mark, trailing spaces and extra blank lines read the same", async () => {
@@ -302,7 +378,10 @@ test("CRLF, a byte order mark, trailing spaces and extra blank lines read the sa
 
 test("a missing section is empty, and the rest is still read", async () => {
   const lf = await readFile(FIXTURE, "utf8");
-  const withoutColours = lf.replace(/## Colours\n[\s\S]*?(?=## Typography)/, "");
+  const withoutColours = lf.replace(
+    /## Colours\n[\s\S]*?(?=## Typography)/,
+    "",
+  );
   const parsed = parseDesignMd(withoutColours);
   assert.deepEqual(parsed.problems, []);
   assert.deepEqual(parsed.colours, []);
@@ -404,10 +483,20 @@ test("values it cannot read become problems, never a throw", () => {
   ]);
   assert.deepEqual(parsed.type[0].weights, [{ weight: 400, style: "normal" }]);
   assert.deepEqual(parsed.scale, [
-    { label: "Body", surface: null, size: 16, leading: null, unit: "px", weight: null, family: null },
+    {
+      label: "Body",
+      surface: null,
+      size: 16,
+      leading: null,
+      unit: "px",
+      weight: null,
+      family: null,
+    },
   ]);
   assert.deepEqual(parsed.logos.light, { slug: "a", label: "a", format: null });
-  assert.deepEqual(parsed.logos.others, [{ slug: "b", label: "b", format: "svg" }]);
+  assert.deepEqual(parsed.logos.others, [
+    { slug: "b", label: "b", format: "svg" },
+  ]);
   assert.deepEqual(parsed.artwork, []);
   const messages = parsed.problems.map((p) => p.message).join("\n");
   for (const words of [
@@ -426,14 +515,18 @@ test("values it cannot read become problems, never a throw", () => {
     "No name",
   ])
     assert.ok(messages.includes(words), words);
-  assert.ok(parsed.problems.every((p) => p.line === null || Number.isInteger(p.line)));
+  assert.ok(
+    parsed.problems.every((p) => p.line === null || Number.isInteger(p.line)),
+  );
 });
 
 test("input that is not text, or is huge, is a problem and never a throw", () => {
   for (const input of [undefined, null, 42, {}, ["# x"]]) {
     const parsed = parseDesignMd(input);
     assert.equal(parsed.name, null);
-    assert.deepEqual(parsed.problems, [{ line: null, message: "DESIGN.md must be text." }]);
+    assert.deepEqual(parsed.problems, [
+      { line: null, message: "DESIGN.md must be text." },
+    ]);
   }
   const huge = parseDesignMd(`# Big\n${"x".repeat(1_000_001)}`);
   assert.equal(huge.name, "Big");
@@ -441,15 +534,25 @@ test("input that is not text, or is huge, is a problem and never a throw", () =>
 });
 
 test("the parser caps rows and problems", () => {
-  const rows = Array.from({ length: MAX_DESIGN_MD_ROWS + 5 }, (_, i) => `| r${i} | #000000 |`);
+  const rows = Array.from(
+    { length: MAX_DESIGN_MD_ROWS + 5 },
+    (_, i) => `| r${i} | #000000 |`,
+  );
   const parsed = parseDesignMd(
-    ["# Many", "## Colours", "| Role | Light |", "| --- | --- |", ...rows].join("\n"),
+    ["# Many", "## Colours", "| Role | Light |", "| --- | --- |", ...rows].join(
+      "\n",
+    ),
   );
   assert.equal(parsed.colours.length, MAX_DESIGN_MD_ROWS);
   assert.equal(parsed.problems.length, 1);
-  const bad = Array.from({ length: MAX_DESIGN_MD_PROBLEMS + 20 }, (_, i) => `| r${i} | not a colour |`);
+  const bad = Array.from(
+    { length: MAX_DESIGN_MD_PROBLEMS + 20 },
+    (_, i) => `| r${i} | not a colour |`,
+  );
   const noisy = parseDesignMd(
-    ["# Noisy", "## Colours", "| Role | Light |", "| --- | --- |", ...bad].join("\n"),
+    ["# Noisy", "## Colours", "| Role | Light |", "| --- | --- |", ...bad].join(
+      "\n",
+    ),
   );
   assert.equal(noisy.problems.length, MAX_DESIGN_MD_PROBLEMS);
 });

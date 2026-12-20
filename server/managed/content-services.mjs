@@ -3,6 +3,7 @@ import {
   SHIPPED_DESIGN_HEADERS,
 } from "./design-draft-text.mjs";
 import { brandSettingsIn } from "./brand-settings-services.mjs";
+import { brandSwitch } from "./brand-mode.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
@@ -1956,6 +1957,22 @@ export function createContentServices(config) {
           : {}),
       },
     });
+    // DG-610: a revision that switches the brand mode (front matter `brand: off` added or
+    // removed) is audited as such, by the actor, in this transaction (brand-mode.mjs).
+    const brandSwitched = brandSwitch(
+      h.d.kind,
+      h.r?.yaml ?? null,
+      p.input.yaml,
+    );
+    if (brandSwitched)
+      await tx.audit.append({
+        actorId: actor.id,
+        action: brandSwitched,
+        resourceId: p.documentId,
+        resourceVersion: d?.version == null ? null : String(d.version),
+        requestId: p.requestId,
+        details: { revisionId: d?.headRevisionId ?? null },
+      });
     if (p.initial.profile)
       d = await applyProfileSave(tx, {
         actor,

@@ -1,4 +1,5 @@
 import { isRefusal, StoreError } from "./store-errors.mjs";
+import { brandOf } from "./brand-mode.mjs";
 import {
   normalizeTag,
   SEARCH_TAG_TERMS,
@@ -1493,6 +1494,13 @@ export function createManagedReadServices(config) {
           const from = (await tx.designRecords.copySources([id])).get(id);
           if (from) model.copiedFromPublicationId = from;
         }
+        // DG-610: a story's, document's or diagram's brand mode, read from its head text
+        // (front matter `brand: off`), beside the design it resolves to.
+        const brand = brandOf(
+          model.kind,
+          facts.revisions?.[facts.documents[id].headRevisionId]?.yaml,
+        );
+        if (brand !== null) model.brand = brand;
         return project.projectAuthoringDocument(model);
       });
     },

@@ -42167,6 +42167,10 @@
             "maxLength": 36,
             "description": "DG-TBD: on the single-document read of a design or package draft that was never published and was copied as a new design, the publication it was copied from (the first source when that was itself a copy). Absent everywhere else. Only the id: reading that publication still needs publication.read."
           },
+          "brand": {
+            "enum": ["on", "off"],
+            "description": "DG-610: on the single-document read of a story, document or diagram, its brand mode: off when its front matter (a diagram: its top-level mapping) holds brand: off, else on. Absent for every other kind and on listings."
+          },
           "deletedAt": {
             "type": "null"
           },

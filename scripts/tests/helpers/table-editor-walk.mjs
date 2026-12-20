@@ -143,7 +143,9 @@
  *  W122 two ticked rows and Duplicate: the toast "2 rows duplicated", a copy of each right below
  *      its source on the server, the ticks clear; the toast's Undo removes the copies
  *  W123 a paste with a value past the last drawn column says "1 value had no column to go to"
- *      (this table has no computed column, so only the past-the-last-column case is walked)
+ *      (this table has no computed column, so only the past-the-last-column case is walked);
+ *      with Name moved right by the keyboard, the open icon sits in the first drawn column, and
+ *      Name moved back holds it again
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -572,7 +574,8 @@ const WORDS = {
   deletedView: (view) => `Deleted the view \u201c${view}\u201d`,
   showOnly: (value) => `Show only \u201c${value}\u201d`,
   duplicate: "Duplicate",
-  rowsDuplicated: (count) => `${count} ${count === 1 ? "row" : "rows"} duplicated`,
+  rowsDuplicated: (count) =>
+    `${count} ${count === 1 ? "row" : "rows"} duplicated`,
   noColumn: (count) =>
     `${count} ${count === 1 ? "value" : "values"} had no column to go to`,
 };
@@ -940,7 +943,8 @@ export async function tableEditorWalk(
   // its body and its buttons must not cross.
   const CARD_LAYOUT = (...body) => ({
     scope: '[data-slot="table-column-card"]',
-    headers: '[data-slot="dialog-title"], [data-slot="table-column-card"] label',
+    headers:
+      '[data-slot="dialog-title"], [data-slot="table-column-card"] label',
     apart: [
       '[data-slot="dialog-header"]',
       ...body,
@@ -1549,20 +1553,18 @@ export async function tableEditorWalk(
       },
     );
     const madeBelow = (await rawRows())[sourceAt + 1].id;
-    await verify(
-      `W121 ${who}: the focus is on the new row's Name cell`,
-      () =>
-        expect(
-          page.locator(
-            `[data-grid-row="${madeBelow}"][data-grid-col="name"]`,
-          ),
-        ).toBeFocused({ timeout: 10000 }),
-    );
-    // Focus alone left the grid's active cell on walk-5, where a paste then landed.
-    await verify(`W121 ${who}: the new row's Name cell is the active cell`, () =>
+    await verify(`W121 ${who}: the focus is on the new row's Name cell`, () =>
       expect(
         page.locator(`[data-grid-row="${madeBelow}"][data-grid-col="name"]`),
-      ).toHaveAttribute("data-active", "true", { timeout: 10000 }),
+      ).toBeFocused({ timeout: 10000 }),
+    );
+    // Focus alone left the grid's active cell on walk-5, where a paste then landed.
+    await verify(
+      `W121 ${who}: the new row's Name cell is the active cell`,
+      () =>
+        expect(
+          page.locator(`[data-grid-row="${madeBelow}"][data-grid-col="name"]`),
+        ).toHaveAttribute("data-active", "true", { timeout: 10000 }),
     );
     await clipboard(belowName);
     await page.keyboard.press("ControlOrMeta+v");
@@ -1611,8 +1613,9 @@ export async function tableEditorWalk(
     const dupToast = page
       .locator("[data-sonner-toast]")
       .filter({ hasText: WORDS.rowsDuplicated(2) });
-    await verify(`W122 ${who}: the toast says "${WORDS.rowsDuplicated(2)}"`, () =>
-      expect(dupToast.first()).toBeVisible({ timeout: 30000 }),
+    await verify(
+      `W122 ${who}: the toast says "${WORDS.rowsDuplicated(2)}"`,
+      () => expect(dupToast.first()).toBeVisible({ timeout: 30000 }),
     );
     await expectRaw(
       `W122 ${who}: a copy of each ticked row sits right below its source on the server`,
@@ -1638,8 +1641,7 @@ export async function tableEditorWalk(
     await expectRaw(
       `W122 ${who}: raw, one row of each name is left`,
       async () =>
-        (await rawRows()).filter((r) => dupNames.includes(r.cells.name))
-          .length,
+        (await rawRows()).filter((r) => dupNames.includes(r.cells.name)).length,
       2,
     );
 
@@ -1651,15 +1653,13 @@ export async function tableEditorWalk(
     await cell("walk-13", "paid").click();
     await clipboard("x\textra");
     await page.keyboard.press("ControlOrMeta+v");
-    await verify(
-      `W123 ${who}: the toast says "${WORDS.noColumn(1)}"`,
-      () =>
-        expect(
-          page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: WORDS.noColumn(1) })
-            .first(),
-        ).toBeVisible({ timeout: 30000 }),
+    await verify(`W123 ${who}: the toast says "${WORDS.noColumn(1)}"`, () =>
+      expect(
+        page
+          .locator("[data-sonner-toast]")
+          .filter({ hasText: WORDS.noColumn(1) })
+          .first(),
+      ).toBeVisible({ timeout: 30000 }),
     );
     await expectRaw(
       `W123 ${who}: the value that had a column is stored (Paid true)`,
@@ -1671,6 +1671,51 @@ export async function tableEditorWalk(
       `W123 ${who}: Undo puts Paid back to false`,
       async () => (await rawRow(paidRow)).cells.paid,
       false,
+    );
+    // The open icon follows the first drawn column (orchestrator's call, 2026-12-20): Name moved
+    // right by the keyboard (Shift+Right on its header, as W71 moves Paid), the icon sits in the
+    // column now drawn first, not in Name. Shift+Left puts Name back, the authored order again.
+    const firstDrawn = () =>
+      page.evaluate(
+        () =>
+          [
+            ...document.querySelectorAll(
+              '[data-slot="table-grid"] thead th[data-column]',
+            ),
+          ]
+            .map((th) => th.getAttribute("data-column"))
+            .find((key) => key !== "select") ?? null,
+      );
+    const nameHeader = page.locator(
+      '[data-slot="table-grid"] thead th[data-column="name"]',
+    );
+    const openIn = (column) =>
+      cell("walk-13", column).getByRole("button", {
+        name: WORDS.openRow,
+        exact: true,
+      });
+    await nameHeader.focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await verify(
+      `W123 ${who}: with Name moved right, the open icon sits in the first drawn column, not in Name`,
+      async () => {
+        await expect
+          .poll(firstDrawn, { timeout: 30000, intervals: [300] })
+          .not.toBe("name");
+        await expect(openIn(await firstDrawn())).toHaveCount(1);
+        await expect(openIn("name")).toHaveCount(0);
+      },
+    );
+    await nameHeader.focus();
+    await page.keyboard.press("Shift+ArrowLeft");
+    await verify(
+      `W123 ${who}: Name moved back is drawn first again and holds the open icon`,
+      async () => {
+        await expect
+          .poll(firstDrawn, { timeout: 30000, intervals: [300] })
+          .toBe("name");
+        await expect(openIn("name")).toHaveCount(1);
+      },
     );
 
     // ----- W10: Sort by Due, descending -----
@@ -2990,8 +3035,9 @@ export async function tableEditorWalk(
       }),
     );
     await page.keyboard.press("ArrowDown");
-    await verify(`W57a ${who}: ArrowDown goes to Due date in the second row`, () =>
-      expect(dueCells.nth(1)).toBeFocused({ timeout: 10000 }),
+    await verify(
+      `W57a ${who}: ArrowDown goes to Due date in the second row`,
+      () => expect(dueCells.nth(1)).toBeFocused({ timeout: 10000 }),
     );
     const dueDate = (await headColumns()).find((c) => c.key === "due_date");
     check(

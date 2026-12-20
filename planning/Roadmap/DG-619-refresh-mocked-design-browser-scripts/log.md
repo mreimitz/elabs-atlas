@@ -15,6 +15,8 @@
 * **Harness check**: the mocked design-area script counts full list reads apart from names reads: on a system route the area sends no full list read and the sidebar reads names only; Design home sends one.
 * **Stale Home cards**: arriving at Design home after a change made on a system page (Set as default, a review closed) showed the old cards until the new read landed. Home now shows its loading state in that case; a refresh while Home is open keeps its cards. No browser check drives it yet.
 * **Dead selector**: `[data-design-area] main` matches nothing since the design area lost its `<main>`; the walk's create-actions locator now reads the page toolbar actions, and the dead alternative in its drafts locator is gone. The mocked design-area script's `createActions` and loading-skeleton check read the area's content column (b9758b66b); each now finds its bar or column before counting, so a count of 0 can no longer come from a locator that matches nothing.
+* **New design system dialog, left on the full list**: the dialog reads the full systems list when it opens (`src/design/new-system-dialog.tsx`, Start from) and uses each system's id, label, official and `publicationId`: Based on offers official published systems, Copy of any published one (`basableSystems`, `copyableSystems`). It uses no usage count, but the names listing carries no publication state, so it cannot switch to `view=names` as is.
+* **Possible follow-up, not built**: a `published` flag on the names listing would let the dialog drop the usage-counting read. That is a contract change, so it waits for the lead's decision; the read happens on a person's click, not on a first view.
 
 ## 2026-12-19
 

@@ -20,7 +20,10 @@ import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { BLOCK_AUDIT_ACTIONS } from "../../server/managed/block-services.mjs";
-import { BLOCK_LIMITS } from "../../server/managed/block-kinds.mjs";
+import {
+  BLOCK_LIMITS,
+  NEW_CHART_BLOCK_MESSAGE,
+} from "../../server/managed/block-kinds.mjs";
 import { BLOCK_MESSAGES } from "../../server/managed/routes/blocks.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
@@ -52,8 +55,11 @@ const ORIGIN = configInput.origin;
 const cursorKeys = `it:${Buffer.alloc(32, 7).toString("base64url")}`;
 const opaque = () => randomBytes(32).toString("base64url");
 const sha = (value) => createHash("sha256").update(value).digest("hex");
-const CHART = "type: bar\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n";
-const CHART_2 = "type: line\ndata: |\n  Quarter,Revenue\n  Q1,11\n  Q2,15\n";
+// DG-557 slice 1: a new chart is a chart asset, so these routes make data tables.
+const TABLE =
+  "caption: Revenue\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n";
+const TABLE_2 =
+  "caption: Revenue\ndata: |\n  Quarter,Revenue\n  Q1,11\n  Q2,15\n";
 const HERO = "title: Launch\nlead: The plan in one line.\n";
 const uses = (...ids) =>
   `# Guide\n\n${ids.map((id) => `::block{ref="blk/${id}"}`).join("\n\n")}\n`;
@@ -457,57 +463,57 @@ test("document Blocks routes on PostgreSQL", async (t) => {
 
       const documentBefore = await row(guide.id);
       const revisionsBefore = await revisionCount(guide.id);
-      const chart = await created(guide.id, {
-        kind: "chart",
+      const table = await created(guide.id, {
+        kind: "datatable",
         title: "Revenue",
-        definition: CHART,
+        definition: TABLE,
       });
-      assert.equal(chart.ref, `blk/${chart.id}`);
-      assert.equal(chart.revision.number, 1);
-      assert.equal(chart.definition, CHART);
-      assert.equal(chart.pinnedInHead, false);
+      assert.equal(table.ref, `blk/${table.id}`);
+      assert.equal(table.revision.number, 1);
+      assert.equal(table.definition, TABLE);
+      assert.equal(table.pinnedInHead, false);
       assert.deepEqual(await lastAudit(), {
         action: BLOCK_AUDIT_ACTIONS.create,
         actor_id: author.actor.id,
-        resource_id: chart.id,
+        resource_id: table.id,
       });
 
       const listed = await list(author, guide.id);
       validateManagedModel("BlockListing", listed.json);
       assert.deepEqual(
         listed.json.blocks.map((b) => [b.id, b.title, b.etag]),
-        [[chart.id, "Revenue", chart.etag]],
+        [[table.id, "Revenue", table.etag]],
       );
-      const got = await read(author, guide.id, chart.id);
+      const got = await read(author, guide.id, table.id);
       assert.equal(got.status, 200, got.body);
       validateManagedModel("BlockDetail", got.json);
-      assert.equal(got.json.definition, CHART);
-      assert.equal(got.headers.etag, chart.etag);
+      assert.equal(got.json.definition, TABLE);
+      assert.equal(got.headers.etag, table.etag);
 
       // An update is a new block revision under the block's If-Match.
-      const missing = await updateBlock(author, guide.id, chart, CHART_2, null);
+      const missing = await updateBlock(author, guide.id, table, TABLE_2, null);
       assertError(missing, 428, "precondition-required");
-      const v2 = await updateBlock(author, guide.id, chart, CHART_2);
+      const v2 = await updateBlock(author, guide.id, table, TABLE_2);
       assert.equal(v2.status, 200, v2.body);
       validateManagedModel("BlockSaved", v2.json);
       assert.equal(v2.json.revision.number, 2);
-      assert.equal(v2.json.definition, CHART_2);
+      assert.equal(v2.json.definition, TABLE_2);
       assert.equal(v2.headers.etag, v2.json.etag);
-      assert.notEqual(v2.json.etag, chart.etag);
+      assert.notEqual(v2.json.etag, table.etag);
       assert.equal((await lastAudit()).action, BLOCK_AUDIT_ACTIONS.update);
       const before = await snapshot();
       assertError(
-        await updateBlock(author, guide.id, chart, CHART),
+        await updateBlock(author, guide.id, table, TABLE),
         412,
         "precondition-failed",
       );
       assertError(
-        await renameBlock(author, guide.id, chart, "Stale"),
+        await renameBlock(author, guide.id, table, "Stale"),
         412,
         "precondition-failed",
       );
       assertError(
-        await deleteBlock(author, guide.id, chart),
+        await deleteBlock(author, guide.id, table),
         412,
         "precondition-failed",
       );
@@ -562,7 +568,15 @@ test("document Blocks routes on PostgreSQL", async (t) => {
           "invalid-request",
         );
       for (const [body, path] of [
-        [{ kind: "chart", title: "Bad", definition: "type: pie3d\n" }, null],
+        [{ kind: "datatable", title: "Bad", definition: "caption: [\n" }, null],
+        [
+          {
+            kind: "chart",
+            title: "Bad",
+            definition: "type: bar\ndata: |\n  Quarter,Revenue\n  Q1,10\n",
+          },
+          "kind",
+        ],
         [{ kind: "video", title: "Bad", definition: HERO }, "kind"],
       ]) {
         const refused = await createBlock(author, guide.id, body);
@@ -578,6 +592,12 @@ test("document Blocks routes on PostgreSQL", async (t) => {
         validateManagedModel("Error", refused.json);
         assert.ok(refused.json.problems.length >= 1);
         if (path) assert.equal(refused.json.problems[0].path, path);
+        // DG-557 slice 1 (revert note: without the route's chart check the
+        // chart body is a valid old chart and answers 201, so this fails).
+        if (body.kind === "chart")
+          assert.deepEqual(refused.json.problems, [
+            { path: "kind", message: NEW_CHART_BLOCK_MESSAGE },
+          ]);
       }
       const badUpdate = await updateBlock(author, guide.id, current, "type: [");
       assert.equal(badUpdate.status, 422, badUpdate.body);
@@ -587,7 +607,7 @@ test("document Blocks routes on PostgreSQL", async (t) => {
       // The text pins the block revision it shows: a save pins v2; the
       // editor then reads v3, the saved revision still v2.
       const pinnedAt = await saved(guide.id, uses(current.id));
-      const v3 = await updateBlock(author, guide.id, current, CHART);
+      const v3 = await updateBlock(author, guide.id, current, TABLE);
       assert.equal(v3.status, 200, v3.body);
       assert.equal(v3.json.revision.number, 3);
       assert.equal(v3.json.pinnedInHead, true);
@@ -599,7 +619,7 @@ test("document Blocks routes on PostgreSQL", async (t) => {
       const atHead = await read(author, guide.id, current.id, pinnedAt);
       assert.equal(atHead.status, 200, atHead.body);
       assert.equal(atHead.json.revision.number, 2);
-      assert.equal(atHead.json.definition, CHART_2);
+      assert.equal(atHead.json.definition, TABLE_2);
 
       // A block the head uses cannot be deleted; once the text drops it,
       // it can, and the revision that showed it still does.
@@ -632,7 +652,7 @@ test("document Blocks routes on PostgreSQL", async (t) => {
       validateManagedModel("BlockDetail", older.json);
       assert.equal(older.json.deleted, true);
       assert.equal(older.json.revision.number, 2);
-      assert.equal(older.json.definition, CHART_2);
+      assert.equal(older.json.definition, TABLE_2);
       assert.equal(older.json.revisionId, pinnedAt);
       assert.equal(older.json.etag, undefined);
       assert.equal(older.headers.etag, undefined);
@@ -649,9 +669,9 @@ test("document Blocks routes on PostgreSQL", async (t) => {
 
   const notes = await create("Notes", "doc", "# Notes\n");
   const first = await created(notes.id, {
-    kind: "chart",
+    kind: "datatable",
     title: "Shown",
-    definition: CHART,
+    definition: TABLE,
   });
   const initial = await saved(notes.id, "# Notes\n\nNothing yet.\n");
   const publishedAt = await saved(notes.id, uses(first.id));
@@ -672,7 +692,7 @@ test("document Blocks routes on PostgreSQL", async (t) => {
       assertSameRefusal(await list(reader, guide.id), unknown);
 
       // The writer moves on: the head's block is updated after publishing.
-      const v2 = await updateBlock(author, notes.id, first, CHART_2);
+      const v2 = await updateBlock(author, notes.id, first, TABLE_2);
       assert.equal(v2.status, 200, v2.body);
       const theirs = await list(reader, notes.id);
       assert.equal(theirs.status, 200, theirs.body);
@@ -686,7 +706,7 @@ test("document Blocks routes on PostgreSQL", async (t) => {
       const shown = await read(reader, notes.id, first.id);
       assert.equal(shown.status, 200, shown.body);
       validateManagedModel("BlockDetail", shown.json);
-      assert.equal(shown.json.definition, CHART);
+      assert.equal(shown.json.definition, TABLE);
       assert.equal(shown.json.revisionId, publishedAt);
       assert.equal(shown.headers.etag, undefined);
       assert.equal(shown.json.etag, undefined);
@@ -735,7 +755,7 @@ test("document Blocks routes on PostgreSQL", async (t) => {
             title: "Nope",
             definition: HERO,
           }),
-        () => updateBlock(who, documentId, block, CHART, block.etag),
+        () => updateBlock(who, documentId, block, TABLE, block.etag),
         () => renameBlock(who, documentId, block, "Nope", block.etag),
         () => deleteBlock(who, documentId, block, block.etag),
       ];

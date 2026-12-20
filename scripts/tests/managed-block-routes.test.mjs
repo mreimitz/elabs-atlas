@@ -24,7 +24,10 @@ import {
   blockProblems,
   blockRoutes,
 } from "../../server/managed/routes/blocks.mjs";
-import { BLOCK_LIMITS } from "../../server/managed/block-kinds.mjs";
+import {
+  BLOCK_LIMITS,
+  NEW_CHART_BLOCK_MESSAGE,
+} from "../../server/managed/block-kinds.mjs";
 import {
   ETAG_KINDS,
   aggregateEtag,
@@ -213,7 +216,7 @@ const ROUTES = {
     path: BASE,
     body: () =>
       JSON.stringify({
-        kind: "chart",
+        kind: "datatable",
         title: "Revenue 2026",
         definition: DEFINITION,
       }),
@@ -426,7 +429,7 @@ test("successes: the listing, a block and the commands answer their shapes with 
   assert.deepEqual(audit(calls("create")[0].args), {
     actor,
     documentId,
-    input: { kind: "chart", title: "Revenue 2026", definition: DEFINITION },
+    input: { kind: "datatable", title: "Revenue 2026", definition: DEFINITION },
     requestId: "r",
   });
   assert.deepEqual(audit(calls("update")[0].args), {
@@ -663,6 +666,39 @@ test("a definition its kind refuses is 422 validation-failed with the first prob
     "validation-failed",
     BLOCK_MESSAGES.invalid,
   );
+});
+
+// DG-557 slice 1 (revert note: without the `kind === "chart"` check in routes/blocks.mjs
+// `createBlock`, the chart body reaches the fake service and answers 201, so this fails).
+test("createBlock makes no chart block: 422 with the chart asset to make instead, before the service", async (t) => {
+  const { port, state } = await app(t);
+  const response = await send(port, "create", {
+    body: JSON.stringify({
+      kind: "chart",
+      title: "Revenue 2026",
+      definition: DEFINITION,
+    }),
+  });
+  assert.equal(response.status, 422, response.body);
+  assert.equal(response.json.code, "validation-failed");
+  assert.equal(response.json.error, BLOCK_MESSAGES.invalid);
+  assert.deepEqual(response.json.problems, [
+    { path: "kind", message: NEW_CHART_BLOCK_MESSAGE },
+  ]);
+  assert.match(NEW_CHART_BLOCK_MESSAGE, /chart asset/);
+  assert.match(
+    NEW_CHART_BLOCK_MESSAGE,
+    /::chart-asset\{ref="ws\/<chart id>"\}/,
+  );
+  validateManagedModel("Error", response.json);
+  assert.equal(response.headers.etag, undefined);
+  // Refused after the session and CSRF checks, before the service is called.
+  assert.deepEqual(state.events, ["csrf", "authenticate"]);
+  // A chart block that exists is still changed and renamed.
+  for (const name of ["update", "rename"])
+    assert.equal((await send(port, name)).status, 200, name);
+  // Another kind is created as before.
+  assert.equal((await send(port, "create")).status, 201);
 });
 
 test("the block refusals are 409 with their own codes and plain-language messages", async (t) => {

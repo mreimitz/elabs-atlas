@@ -81,6 +81,10 @@ test("every starter definition passes its kind's schema and draws", () => {
     assert.ok(draft.drawing && draft.drawing.kind !== "unreadable", kind);
   }
   assert.ok(!model.CREATABLE_BLOCK_KINDS.includes("diagram-view"));
+  // DG-557 slice 1 (revert note: with "chart" back in CREATABLE_BLOCK_KINDS this fails):
+  // New block… offers no chart; a new chart is a chart asset.
+  assert.ok(!model.CREATABLE_BLOCK_KINDS.includes("chart"));
+  assert.ok(!model.NEW_BLOCK_KINDS.includes("chart"));
 });
 
 test("a refused draft reports its problems and draws nothing", () => {

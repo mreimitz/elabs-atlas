@@ -29,6 +29,9 @@ export type BlockValidation =
     }
   | { ok: false; problems: BlockProblem[] };
 
+/** DG-557: why `createBlock` makes no new chart block, and what to do instead. */
+export const NEW_CHART_BLOCK_MESSAGE: string;
+
 /** Whether `title` is a block title: trimmed, 1-200 code points, one line, no controls. */
 export function isBlockTitle(title: unknown): title is string;
 

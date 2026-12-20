@@ -118,7 +118,7 @@ test("a diagram view with no diagram is refused beside the diagram, not at the T
   // Choosing another kind ends the refusal.
   await act(async () => {
     document
-      .querySelector('[data-block-kind-option="chart"]')
+      .querySelector('[data-block-kind-option="datatable"]')
       .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   });
   await wait();

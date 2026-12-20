@@ -35,9 +35,11 @@ export const BLOCK_KIND_LABELS: Record<BlockKind, string> = {
  * diagram to name (`ref`), so it has no starter: New block… offers it (`NEW_BLOCK_KINDS`) with
  * a picker for that diagram, and writes its definition from the choice
  * (`diagramViewDefinition` in `block-form-model.ts`).
+ *
+ * DG-557 slice 1: no chart. A new chart is a chart asset (Insert › Chart), and the server
+ * refuses a new chart block; a chart block that exists is still opened and changed here.
  */
 export const CREATABLE_BLOCK_KINDS = [
-  "chart",
   "datatable",
   "comparison",
   "pricing",
@@ -55,17 +57,6 @@ export type NewBlockKind = (typeof NEW_BLOCK_KINDS)[number];
 /** The YAML a new block of `kind` starts from (each passes its kind's schema). */
 export function starterDefinition(kind: CreatableBlockKind): string {
   switch (kind) {
-    case "chart":
-      return [
-        "type: bar",
-        "title: Revenue by quarter",
-        "data: |",
-        "  Quarter,Revenue",
-        "  Q1,10",
-        "  Q2,12",
-        "  Q3,15",
-        "",
-      ].join("\n");
     case "datatable":
       return [
         "caption: Regions",

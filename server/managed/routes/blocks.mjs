@@ -9,6 +9,8 @@ import {
   singleHeader,
 } from "./transport.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { NEW_CHART_BLOCK_MESSAGE } from "../block-kinds.mjs";
+import { StoreError } from "../store-errors.mjs";
 import {
   UUID,
   domainError,
@@ -320,11 +322,32 @@ function blockCommand({ method, status = 200, ifMatch }, run) {
   };
 }
 
+/**
+ * DG-557 slice 1 (orchestrator decision 2026-12-20): a new chart is a chart asset, so
+ * `createBlock` makes no chart block: 422 `validation-failed` with one problem on `kind` that
+ * says what to do instead. Chart blocks that exist are still read, changed, renamed and
+ * deleted. The refusal sits at the route, the way people reach the service; MCP refuses the
+ * same in its own arguments (`document_block_put`). The services still write a chart block for
+ * an in-process caller: the conversion's tests seed old charts through them.
+ */
+function newChartBlockRefused() {
+  const error = new StoreError("block-invalid");
+  error.problems = [{ path: "kind", message: NEW_CHART_BLOCK_MESSAGE }];
+  return error;
+}
+
 /** POST .../blocks (createBlock): 201 BlockSaved + ETag. */
 const createBlock = blockCommand(
   { method: "create", status: 201, ifMatch: "forbidden" },
-  ({ blocks, actor, params, input, requestId }) =>
-    blocks.create({ actor, documentId: params.documentId, input, requestId }),
+  ({ blocks, actor, params, input, requestId }) => {
+    if (input?.kind === "chart") throw newChartBlockRefused();
+    return blocks.create({
+      actor,
+      documentId: params.documentId,
+      input,
+      requestId,
+    });
+  },
 );
 
 /** PUT .../blocks/{blockId} (updateBlock): a new block revision; 200 BlockSaved + ETag. */

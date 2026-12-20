@@ -222,7 +222,17 @@ test("CSV data reads as a table and writes back, quoting what needs it", () => {
   // The original table is never changed.
   assert.equal(table.rows.length, 2);
   // Through the definition: the data scalar stays a block literal.
-  const chart = page.starterDefinition("chart");
+  // A chart block that exists is still edited here (DG-557 slice 1 dropped its starter).
+  const chart = [
+    "type: bar",
+    "title: Revenue by quarter",
+    "data: |",
+    "  Quarter,Revenue",
+    "  Q1,10",
+    "  Q2,12",
+    "  Q3,15",
+    "",
+  ].join("\n");
   const csv = form.csvTable(form.readForm(chart).value.data);
   const next = form.setValue(
     chart,

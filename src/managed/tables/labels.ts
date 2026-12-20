@@ -396,7 +396,24 @@ export const ROW_LABELS = Object.freeze({
   rowComesBack: "Comes back",
   rowGoes: "Is removed again",
   rowMovesBack: "Moves back to where it was",
+  /** The restore window's two views: the table at a moment, and the deleted rows. */
+  restoreViews: "What to restore",
+  momentTab: "A moment",
+  deletedTab: "Deleted rows",
+  restoreDeletedTitle: "Restore a deleted row",
+  deletedRowsKept: "Rows deleted in the last 90 days",
+  noDeletedRows: "No rows deleted in the last 90 days",
+  loadingDeleted: "Loading deleted rows",
+  deletedFailed: "The deleted rows could not be loaded.",
+  loadMore: "Load more",
+  /** A deleted row picked from the list was brought back or emptied by someone else meanwhile. */
+  noLongerDeleted: "This row is no longer deleted",
+  /** A person limited to their own rows picked someone else's. */
+  onlyOwnRows: "You can bring back only rows you added",
 } as const);
+
+/** A deleted row's own restore offer: "Restore “Second”". */
+export const restoreDeletedLabel = (name: string) => `Restore “${name}”`;
 
 /** A cell's own restore offer in a change: "Restore Status to “Open”". */
 export const restoreCellLabel = (column: string, value: string) =>

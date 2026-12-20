@@ -781,6 +781,78 @@ export async function fetchRowChanges(
   };
 }
 
+/** One deleted row, as the deleted rows API answers it (DG-585), newest delete first. */
+export interface DeletedRow {
+  readonly rowId: string;
+  /** The delete's change number: a row restore to `seq - 1` brings the row back. */
+  readonly seq: number;
+  /** When it was deleted, as an ISO time. */
+  readonly at: string;
+  /** Who deleted it: a subject id. */
+  readonly actor: string;
+  readonly via: ChangeVia;
+  /** The row's cells as they were when it was deleted. */
+  readonly cells: Readonly<Record<string, unknown>>;
+}
+
+export interface DeletedRowsPage {
+  readonly rows: readonly DeletedRow[];
+  /** Pass as `before` for the next, older page; null: no older delete in the 90 days. */
+  readonly nextBefore: number | null;
+}
+
+/**
+ * DG-585: the rows deleted in the last 90 days, newest delete first (`GET …/rows/deleted`). A
+ * refusal throws a `TableApiError`, a broken answer an `Error`, like the changes reader.
+ */
+export async function listDeletedRows(
+  tableId: string,
+  options: {
+    readonly before?: number | null;
+    readonly limit?: number;
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<DeletedRowsPage> {
+  const transport = options.transport ?? tableTransport();
+  const query = new URLSearchParams({ limit: String(options.limit ?? 20) });
+  if (options.before != null) query.set("before", String(options.before));
+  const answer = record(
+    await transport.read(
+      `/api/v1/tables/${encodeURIComponent(tableId)}/rows/deleted?${query}`,
+      options.signal,
+    ),
+  );
+  if (!answer || !Array.isArray(answer.rows))
+    throw new Error("invalid-deleted-rows");
+  const rows = (answer.rows as unknown[]).map((item): DeletedRow => {
+    const r = record(item);
+    const cells = record(r?.cells);
+    if (
+      !r ||
+      typeof r.rowId !== "string" ||
+      typeof r.seq !== "number" ||
+      typeof r.at !== "string" ||
+      typeof r.actor !== "string" ||
+      !cells
+    )
+      throw new Error("invalid-deleted-rows");
+    return {
+      rowId: r.rowId,
+      seq: r.seq,
+      at: r.at,
+      actor: r.actor,
+      via: VIA.find((v) => v === r.via) ?? "browser",
+      cells,
+    };
+  });
+  return {
+    rows,
+    nextBefore:
+      typeof answer.nextBefore === "number" ? answer.nextBefore : null,
+  };
+}
+
 /**
  * What a restore goes back to: one cell or one row to the state right after change `seq`, or the
  * whole table to change `seq` or to a moment `at` (an ISO time) within the 90 days.

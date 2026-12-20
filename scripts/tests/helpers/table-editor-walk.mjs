@@ -4355,6 +4355,166 @@ export async function tableEditorWalk(
     } finally {
       if (wide) await reader.setViewportSize(wide);
     }
+
+    // ----- W31–W33: a deleted row comes back from the Restore table window's Deleted rows -----
+    //  W31 a row deleted by API is listed first under Deleted rows, with who deleted it; light
+    //      and dark, each with a screenshot
+    //  W32 its Restore lists the row coming back (the server's own dry run) and writes nothing
+    //  W33 Restore brings it back: the server holds it, the grid draws it, the list no longer has it
+    const thirteen = await rawByName("walk-13");
+    const deletedAnswer = await api(admin, "DELETE", rowsPath, {
+      rows: [{ rowId: thirteen.id, version: thirteen.version }],
+    });
+    check(
+      `W31 ${who}: walk-13 is deleted by API`,
+      deletedAnswer.status === 200 && !(await rawByName("walk-13")),
+      `${deletedAnswer.status} ${deletedAnswer.body?.code ?? ""}`,
+    );
+    const deletedTab = restoreWindow.getByRole("tab", {
+      name: "Deleted rows",
+      exact: true,
+    });
+    const deletedItems = restoreWindow.locator(
+      '[data-slot="table-deleted-row"]',
+    );
+    const openDeletedRows = async () => {
+      await cell("walk-2", "hours").click();
+      await page.keyboard.press("Space");
+      await expect(rowTitle).toHaveText("walk-2");
+      await rowPanel
+        .getByRole("button", { name: WORDS.restoreTable, exact: true })
+        .click();
+      await deletedTab.click();
+    };
+    for (const [theme, label] of [
+      [LIGHT, "light"],
+      [DARK, "dark"],
+    ]) {
+      await page.evaluate(
+        ([keys, value]) =>
+          keys.forEach((key) => localStorage.setItem(key, value)),
+        [THEME_KEYS, theme],
+      );
+      await open();
+      await openDeletedRows();
+      await verify(
+        `W31 ${who} (${label}): Deleted rows lists walk-13 first, with who deleted it`,
+        async () => {
+          await expect(deletedItems.first()).toHaveAttribute(
+            "data-row",
+            thirteen.id,
+            { timeout: 30000 },
+          );
+          await expect(deletedItems.first()).toContainText("walk-13");
+          await expect(deletedItems.first()).toContainText(who);
+          await expect(
+            restoreWindow.locator('[data-slot="table-restore-moment"]'),
+          ).toHaveCount(0);
+        },
+      );
+      await shot(page, `table-editor-deleted-rows-${label}`);
+      if (theme === LIGHT) {
+        await restoreWindow
+          .getByRole("button", { name: WORDS.cancel, exact: true })
+          .click();
+        await expect(restoreWindow).toBeHidden();
+        await rowPanel
+          .getByRole("button", { name: WORDS.close, exact: true })
+          .click();
+        await expect(rowPanel).toBeHidden();
+      }
+    }
+    await deletedItems
+      .first()
+      .getByRole("button", { name: "Restore “walk-13”", exact: true })
+      .click();
+    const comesBack = restoreWindow.locator(
+      '[data-slot="table-restore-list"] li',
+    );
+    await verify(
+      `W32 ${who}: Restore lists walk-13 coming back before writing`,
+      async () => {
+        await expect(comesBack).toHaveCount(1, { timeout: 30000 });
+        await expect(comesBack.first()).toHaveAttribute("data-action", "add");
+        await expect(comesBack.first()).toHaveAttribute(
+          "data-row",
+          thirteen.id,
+        );
+        await expect(comesBack.first()).toContainText(
+          /walk-13[\s\S]*Comes back/,
+        );
+      },
+    );
+    const deletedList = await api(admin, "GET", `${rowsPath}/deleted?limit=20`);
+    const deletedSeq = deletedList.body?.rows?.find(
+      (r) => r.rowId === thirteen.id,
+    )?.seq;
+    const deletedDry = await api(
+      admin,
+      "POST",
+      `/api/v1/tables/${tableId}/restore`,
+      {
+        scope: "row",
+        rowId: thirteen.id,
+        seq: (deletedSeq ?? 0) - 1,
+        dryRun: true,
+      },
+    );
+    check(
+      `W32 ${who}: the list on screen is the server's dry run for the delete (one row, added back)`,
+      deletedList.status === 200 &&
+        typeof deletedSeq === "number" &&
+        deletedDry.status === 200 &&
+        deletedDry.body.rows.length === 1 &&
+        deletedDry.body.rows[0]?.action === "add" &&
+        deletedDry.body.rows[0]?.rowId === thirteen.id,
+      `deleted ${deletedList.status} seq ${deletedSeq}; dry ${deletedDry.status} ${deletedDry.body?.code ?? ""} rows ${deletedDry.body?.rows?.length} first ${deletedDry.body?.rows?.[0]?.action}`,
+    );
+    await shot(page, "table-editor-deleted-row-restore");
+    check(
+      `W32 ${who}: the list wrote nothing (walk-13 still deleted)`,
+      !(await rawByName("walk-13")),
+    );
+    await restoreWindow
+      .getByRole("button", { name: WORDS.restore, exact: true })
+      .click();
+    await expectRaw(
+      `W33 ${who}: Restore brings walk-13 back on the server`,
+      async () => (await rawByName("walk-13"))?.cells ?? null,
+      thirteen.cells,
+    );
+    await verify(
+      `W33 ${who}: the window closes and the grid draws walk-13`,
+      async () => {
+        await expect(restoreWindow).toBeHidden();
+        await scrollGrid("top");
+        await expect(cell("walk-13", "hours")).toHaveText(
+          String(thirteen.cells.hours),
+        );
+      },
+    );
+    await rowPanel
+      .getByRole("button", { name: WORDS.close, exact: true })
+      .click();
+    await expect(rowPanel).toBeHidden();
+    await openDeletedRows();
+    await verify(
+      `W33 ${who}: Deleted rows no longer lists walk-13`,
+      async () => {
+        // Read first: an unread list would hold no walk-13 either.
+        await expect(
+          restoreWindow.getByRole("status").filter({ hasText: "Loading" }),
+        ).toHaveCount(0, { timeout: 30000 });
+        await expect(
+          restoreWindow.locator(
+            `[data-slot="table-deleted-row"][data-row="${thirteen.id}"]`,
+          ),
+        ).toHaveCount(0);
+      },
+    );
+    await restoreWindow
+      .getByRole("button", { name: WORDS.cancel, exact: true })
+      .click();
   } finally {
     await page.evaluate(
       ([keys, values]) =>

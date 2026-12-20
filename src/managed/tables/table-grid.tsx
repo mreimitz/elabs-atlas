@@ -184,6 +184,9 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
 
+/** Half a pixel: below a scroll's real step, above the sub-pixel rounding a layout pass can give. */
+const PICKER_CELL_MOVED_PX = 0.5;
+
 /** The words a finished write says: the gesture's own, then what stayed or was refused. */
 export function outcomeMessages(
   outcome: WriteOutcome,
@@ -1449,8 +1452,8 @@ export function TableGrid({
       const now = picker.cell.getBoundingClientRect();
       const moved =
         !picker.cell.isConnected ||
-        Math.abs(now.top - start.top) > 0.5 ||
-        Math.abs(now.left - start.left) > 0.5;
+        Math.abs(now.top - start.top) > PICKER_CELL_MOVED_PX ||
+        Math.abs(now.left - start.left) > PICKER_CELL_MOVED_PX;
       if (!moved) return;
       box.removeEventListener("scroll", onScroll, { capture: true });
       closeRef.current(picker, {

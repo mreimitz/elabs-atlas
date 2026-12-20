@@ -25,6 +25,11 @@ import { HISTORY_PAGE_MAX } from "../table-history.mjs";
  * - `GET /api/v1/tables/{tableId}/rows/{rowId}/changes`: the row's changes of
  *   the last 90 days, newest first. Query `before` (the previous page's
  *   `nextBefore`), `limit` (1 to 100, default 50).
+ * - `GET /api/v1/tables/{tableId}/rows/deleted` (DG-585): the table's deleted
+ *   rows of the last 90 days, newest delete first, each with the delete's
+ *   change number `seq` (a row restore to `seq - 1` brings it back). Query
+ *   as the changes route's. `deleted` is a literal segment: no `{rowId}`
+ *   route has as many segments.
  * - `POST /api/v1/tables/{tableId}/restore`: `{scope, rowId?, key?, seq?,
  *   at?, basedOn?, dryRun?}`: `scope` `cell` (with `rowId`, `key`, `seq`),
  *   `row` (with `rowId`, `seq`) or `table` (with `seq` or `at`). The state
@@ -40,14 +45,16 @@ import { HISTORY_PAGE_MAX } from "../table-history.mjs";
  * Failures: no read access, an unknown row or a private form answer 404
  * `not-found`; read but no row rights 403 `forbidden` (also a table restore
  * by someone limited to their own rows, and a row someone else added under
- * `rows.own`); a state older than the 90 days kept, or a row that did not
- * exist then, 409 `conflict`; a table changed since `basedOn` 409
- * `cell-changed`; a column the head does not have 422 `unknown-column`; too
- * much to restore at once 429 `capacity-exceeded` (`limit`
+ * `rows.own`, a deleted row among them); a state older than the 90 days
+ * kept, or a row that did not exist then, 409 `conflict` (a row restore of a
+ * row that does not exist now and did not then is 404, as an unknown row); a
+ * table changed since `basedOn` 409 `cell-changed`; a column the head does
+ * not have 422 `unknown-column`; too much to restore at once 429
+ * `capacity-exceeded` (`limit`
  * `changesPerRestore`, `bytesPerRestore` or `rowsPerRestore`, each an
  * operator setting); then the rows API's mapping.
  */
-const ADAPTER_METHODS = Object.freeze(["changes", "restore"]);
+const ADAPTER_METHODS = Object.freeze(["changes", "restore", "deletedRows"]);
 export const RESTORE_BODY_BYTES = 4 * 1024;
 const KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const SEQ = /^[1-9][0-9]{0,15}$/;
@@ -285,6 +292,23 @@ export const tableHistoryRoutes = defineRoutes([
           actor,
           documentId: params.tableId,
           rowId: params.rowId,
+          before: query.before ?? null,
+          limit: query.limit,
+        }),
+      }),
+    ),
+  },
+  {
+    name: "table-deleted-rows",
+    method: "GET",
+    path: "/api/v1/tables/{tableId}/rows/deleted",
+    handler: historyRoute(
+      {},
+      async ({ actor, params, query, tableHistory }) => ({
+        status: 200,
+        body: await tableHistory.deletedRows({
+          actor,
+          documentId: params.tableId,
           before: query.before ?? null,
           limit: query.limit,
         }),

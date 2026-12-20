@@ -231,3 +231,109 @@ test("the header's sort sets the view's sort, as the tools bar's does, and clear
   );
   assert.equal(cleared.sort, null);
 });
+
+/** A table document the stub's save moves forward, so an Undo saves on the head the mark made. */
+function liveDeps(yaml) {
+  const calls = { saves: [] };
+  let loaded = {
+    document: { id: "t-1", kind: "table", headRevisionId: "rev-1" },
+    etag: '"e1"',
+    head: { id: "rev-1", yaml },
+  };
+  let refuse = null;
+  const editing = {
+    settle: async () => null,
+    store: { get: () => ({ documentId: "t-1", loaded }) },
+    reviewBase: () => undefined,
+    open: (next) => {
+      loaded = next;
+    },
+  };
+  const api = {
+    saveRevision: async (id, input, etag) => {
+      if (refuse) throw refuse;
+      calls.saves.push({ id, input, etag });
+      const n = calls.saves.length + 1;
+      return { value: { id: `rev-${n}`, yaml: input.yaml }, etag: `"e${n}"` };
+    },
+  };
+  return {
+    calls,
+    refuseWith: (error) => {
+      refuse = error;
+    },
+    deps: { client: () => api, editing: () => editing },
+  };
+}
+
+function recordingNotify() {
+  const said = { done: [], failed: [] };
+  return {
+    said,
+    notify: {
+      done: (message, undoLabel, undo) =>
+        said.done.push({ message, undoLabel, undo }),
+      failed: (message) => said.failed.push(message),
+    },
+  };
+}
+
+test("the toggle saves the mark and says so; the toast's Undo saves it back on the new head", async () => {
+  const live = liveDeps(BLOCK);
+  const { said, notify } = recordingNotify();
+  const cost = { key: "cost", label: "Cost", type: "number" };
+  await internal.toggleColumnInternal("t-1", cost, true, live.deps, notify);
+  assert.equal(live.calls.saves.length, 1);
+  assert.match(live.calls.saves[0].input.yaml, /internal: true/);
+  assert.equal(said.done.length, 1);
+  assert.equal(said.done[0].message, labels.internalToast("Cost", true));
+  assert.equal(said.done[0].undoLabel, labels.TABLE_LABELS.undo);
+
+  said.done[0].undo();
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(live.calls.saves.length, 2);
+  const back = live.calls.saves[1];
+  assert.equal(back.input.expectedRevisionId, "rev-2");
+  assert.equal(back.etag, '"e2"');
+  assert.doesNotMatch(back.input.yaml, /internal: true/);
+  assert.equal(back.input.yaml, BLOCK);
+  assert.equal(said.done.length, 2);
+  assert.equal(said.done[1].message, labels.internalToast("Cost", false));
+  assert.deepEqual(said.failed, []);
+});
+
+test("a refused toggle says why; a save cut off short gets the toggle's own words", async () => {
+  const live = liveDeps(BLOCK);
+  const { said, notify } = recordingNotify();
+  const cost = { key: "cost", label: "Cost", type: "number" };
+  live.refuseWith(new Error("The table changed since you opened it"));
+  await internal.toggleColumnInternal("t-1", cost, true, live.deps, notify);
+  live.refuseWith(new DOMException("cut off", "AbortError"));
+  await internal.toggleColumnInternal("t-1", cost, true, live.deps, notify);
+  assert.deepEqual(said.done, []);
+  assert.equal(said.failed.length, 2);
+  assert.match(said.failed[0], /The table changed since you opened it/);
+  assert.equal(said.failed[1], labels.INTERNAL_LABELS.failed);
+});
+
+test("the hook gives no toggle to someone who may not change the table", async () => {
+  const { createElement: h } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const live = liveDeps(BLOCK);
+  const { said, notify } = recordingNotify();
+  const got = {};
+  function Probe({ canEdit }) {
+    got[canEdit] = internal.useInternalToggle("t-1", canEdit, live.deps, notify);
+    return null;
+  }
+  renderToStaticMarkup(h(Probe, { canEdit: false }));
+  renderToStaticMarkup(h(Probe, { canEdit: true }));
+  assert.equal(got[false], undefined);
+  assert.equal(typeof got[true], "function");
+  got[true]({ key: "cost", label: "Cost", type: "number" }, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(live.calls.saves.length, 1);
+  assert.equal(said.done.length, 1);
+});

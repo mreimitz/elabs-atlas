@@ -157,6 +157,46 @@ const SAVE_DEPS: InternalSaveDeps = Object.freeze({
   editing: managedEditing,
 });
 
+/** How a toggle reports back: a done message with its Undo, or a refusal's words. */
+export interface InternalNotify {
+  done(message: string, undoLabel: string, undo: () => void): void;
+  failed(message: string): void;
+}
+
+const TOAST_NOTIFY: InternalNotify = Object.freeze({
+  done: (message: string, undoLabel: string, undo: () => void) =>
+    void toast(message, { action: { label: undoLabel, onClick: undo } }),
+  failed: (message: string) => void toast.error(message),
+});
+
+/**
+ * Saves the mark on `column` of the table `tableId`, then reports it through `notify`: done, with
+ * an Undo that saves the mark back (and reports that in turn); a refused save with its words.
+ * Resolves once the report is made.
+ */
+export function toggleColumnInternal(
+  tableId: string,
+  column: TableColumn,
+  internal: boolean,
+  deps: InternalSaveDeps,
+  notify: InternalNotify,
+): Promise<void> {
+  return saveColumnInternal(tableId, column, internal, deps).then(
+    () =>
+      notify.done(internalToast(column.label, internal), TABLE_LABELS.undo, () => {
+        void toggleColumnInternal(
+          tableId,
+          { ...column, internal },
+          !internal,
+          deps,
+          notify,
+        );
+      }),
+    (error: unknown) =>
+      notify.failed(managedErrorMessage(error) || INTERNAL_LABELS.failed),
+  );
+}
+
 /**
  * What the column menu's entry does on the table `tableId`: saves the mark, then says so in a toast
  * whose Undo saves it back; a refused save says why. Undefined for someone who may not change the
@@ -166,22 +206,13 @@ export function useInternalToggle(
   tableId: string,
   canEdit: boolean,
   deps: InternalSaveDeps = SAVE_DEPS,
+  notify: InternalNotify = TOAST_NOTIFY,
 ): ((column: TableColumn, internal: boolean) => void) | undefined {
   const toggle = useCallback(
-    function toggle(column: TableColumn, internal: boolean): void {
-      saveColumnInternal(tableId, column, internal, deps).then(
-        () =>
-          toast(internalToast(column.label, internal), {
-            action: {
-              label: TABLE_LABELS.undo,
-              onClick: () => toggle({ ...column, internal }, !internal),
-            },
-          }),
-        (error: unknown) =>
-          toast.error(managedErrorMessage(error) || INTERNAL_LABELS.failed),
-      );
+    (column: TableColumn, internal: boolean): void => {
+      void toggleColumnInternal(tableId, column, internal, deps, notify);
     },
-    [tableId, deps],
+    [tableId, deps, notify],
   );
   return canEdit ? toggle : undefined;
 }

@@ -1425,3 +1425,106 @@ test("a deleted row that came back meanwhile: the list is read again and says so
     await view.unmount();
   }
 });
+
+test("deleted rows that cannot be read, first or on Load more, say so in the window's error place", async () => {
+  const unread = fakeServer({
+    deleted: () => [500, { code: "unexpected", error: "Broken." }],
+  });
+  let view = await mountRestoreTable(unread);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    assert.equal(deletedItems().length, 0);
+    assert.equal(
+      q("[data-slot='table-restore-failed']")?.textContent,
+      "The deleted rows could not be loaded.",
+    );
+  } finally {
+    await view.unmount();
+  }
+
+  const olderUnread = fakeServer({
+    deleted: (path) =>
+      /before=55/.test(path)
+        ? [500, { code: "unexpected", error: "Broken." }]
+        : [200, DELETED],
+  });
+  view = await mountRestoreTable(olderUnread);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    assert.equal(q("[data-slot='table-restore-failed']"), null);
+    await click(loadMore());
+    await settle();
+    assert.equal(
+      q("[data-slot='table-restore-failed']")?.textContent,
+      "The deleted rows could not be loaded.",
+    );
+    assert.deepEqual(
+      deletedItems().map((li) => li.getAttribute("data-row")),
+      ["r-9", "r-8"],
+      "the rows already read stay",
+    );
+    assert.ok(
+      loadMore() && !loadMore().disabled,
+      "Load more can be tried again",
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a deleted row whose table changed since its list gets the list again, never a blind write", async () => {
+  const server = fakeServer({
+    deleted: () => [200, DELETED],
+    restore: (body, n) => {
+      if (body.dryRun) return [200, COMES_BACK(n === 1 ? 61 : 63)];
+      if (n === 2)
+        return [
+          409,
+          { code: "cell-changed", error: "The table changed since basedOn." },
+        ];
+      return [200, { ...COMES_BACK(63), dryRun: false }];
+    },
+  });
+  const view = await mountRestoreTable(server);
+  try {
+    await pickTab("Deleted rows");
+    await settle();
+    await click(restoreOf("r-9"));
+    await settle();
+    await click(q("[data-slot='table-restore-confirm']"));
+    await settle();
+    const back = { scope: "row", rowId: "r-9", seq: 59 };
+    assert.deepEqual(
+      server.restores().map((c) => c.body),
+      [
+        { ...back, dryRun: true },
+        { ...back, basedOn: 61, dryRun: false },
+        { ...back, dryRun: true },
+      ],
+      "the refused write asks for the list again, for the same row",
+    );
+    assert.match(
+      q("[data-slot='table-restore']").textContent,
+      /The table changed since this list was made\. Here is the list again\./,
+    );
+    assert.equal(q("[data-slot='table-restore-failed']"), null);
+    assert.equal(tab("Deleted rows").getAttribute("aria-selected"), "true");
+    assert.equal(
+      qa("[data-slot='table-restore-list'] li[data-action='add']").length,
+      1,
+    );
+    assert.equal(view.done.length, 0, "nothing was written");
+    await click(q("[data-slot='table-restore-confirm']"));
+    await settle();
+    assert.deepEqual(server.restores().at(-1).body, {
+      ...back,
+      basedOn: 63,
+      dryRun: false,
+    });
+    assert.equal(view.done.length, 1);
+  } finally {
+    await view.unmount();
+  }
+});

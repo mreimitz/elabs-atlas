@@ -3822,11 +3822,6 @@ export function createManagedReadServices(config) {
     }))();
   }
   /**
-   * DG-603: the design systems `actor` may read (`design-systems.mjs`), every decision charged
-   * to one scan ledger: packages by `publication.read` on their current publication, content
-   * by `followerReader`.
-   */
-  /**
    * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID or
    * `base`. Shared by `designSystem` and its DESIGN.md export (DG-607).
    */
@@ -3846,6 +3841,11 @@ export function createManagedReadServices(config) {
       found.designUses,
     );
   }
+  /**
+   * DG-603: the design systems `actor` may read (`design-systems.mjs`), every decision charged
+   * to one scan ledger: packages by `publication.read` on their current publication, content
+   * by `followerReader`.
+   */
   async function designSystemsOf(tx, actor, now, only) {
     const ledger = scanLedger(tx);
     const placed = new Map();

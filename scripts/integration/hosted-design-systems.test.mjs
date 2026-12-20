@@ -446,6 +446,20 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
         assert.ok(
           parsed.colours.every((c) => c.light === null || HEX.test(c.light)),
         );
+        // The type and rules sections are written from the real read too, not only colours.
+        assert.ok(parsed.type.length > 0, "corporate's typefaces are written");
+        const families = new Set(
+          body.type.families.map((family) => family.family),
+        );
+        assert.ok(
+          parsed.type.every((row) => families.has(row.family)),
+          JSON.stringify(parsed.type),
+        );
+        assert.ok(parsed.rules.length > 0, "corporate's rules are written");
+        assert.ok(
+          parsed.rules.some((rule) => rule.startsWith("Minimum contrast")),
+          parsed.rules.join("\n"),
+        );
         // MCP read part design-md answers the same text.
         const mcp = await design(who, {
           verb: "read",

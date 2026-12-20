@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.129.0",
+    "version": "1.130.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -7250,7 +7250,7 @@
       "get": {
         "operationId": "getDesignArea",
         "summary": "get the Design area",
-        "description": "The Design root (DG-320, RS-27 concept §2.1 and §2.3: one restricted root named Design beside Public and Catalog, readable by everyone signed in through an everyone-signed-in reader grant on the root, curated like Public) and one page of its readable child folders, which are its fixed sections Themes (slot design-themes), Story designs (design-stories) and Document designs (design-documents), plus any folder its owners added. Writes there need administrator evidence, a person's own co-owner grant on an ordinary folder at or above the target, or a named design owner's co-owner grant: on the Design root it owns the whole area, on one section only that section. Only an administrator changes the owners and grants of the Design root and its sections (PUT /api/v1/folders/{folderId}/grants; anyone else is refused). A continuation cursor pages the children and repeats the current root. Documents in a child are listed by GET /api/v1/documents?folderId={id}. An administrator's first request provisions the area when it is missing or incomplete (audited writes, folder.design.create and folder.area.create, never repeated); no migration creates it, since a migration has no owner to name. 404 not-found while no administrator has opened it yet; never 403 for a signed-in caller.",
+        "description": "The Design root (DG-320, RS-27 concept §2.1 and §2.3: one restricted root named Design beside Public and Catalog, readable by everyone signed in through an everyone-signed-in reader grant on the root, curated like Public) and one page of its readable child folders, which are its fixed sections Themes (slot design-themes), Story designs (design-stories) and Document designs (design-documents), plus any folder its owners added. Writes there need administrator evidence, a person's own co-owner grant on an ordinary folder at or above the target, or a named design owner's co-owner grant: on the Design root it owns the whole area, on one section only that section. Only an administrator changes the owners and grants of the Design root and its sections (PUT /api/v1/folders/{folderId}/grants; anyone else is refused). A continuation cursor pages the children and repeats the current root. Documents in a child are listed by GET /api/v1/documents?folderId={id}. An administrator's first request provisions the area when it is missing or incomplete (audited writes, folder.design.create and folder.area.create, never repeated); no migration creates it, since a migration has no owner to name. 404 not-found while no administrator has opened it yet; never 403 for a signed-in caller. DG-625: include=designs also answers each listed section's published designs with their text (designs), so the overview reads in one request.",
         "security": [
           {
             "managedSession": []
@@ -7265,6 +7265,13 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "DG-625: designs adds designs to the answer: for each listed section that holds a design kind (Themes theme, Story designs story-template, Document designs document-design), the current publications of its documents of that kind the caller may read, each with its published root YAML, in the library's order. Each is decided exactly as GET /api/v1/documents/{documentId}/published decides, within this request's read budget; a section the budget or its limit of 100 stops is complete: false and answers only what it read. Without it the answer is unchanged.",
+            "schema": { "type": "string", "enum": ["designs"], "maxLength": 16 }
           }
         ],
         "responses": {
@@ -53316,11 +53323,41 @@
             "type": "array",
             "maxItems": 100,
             "items": { "$ref": "#/components/schemas/DesignAreaPackage" }
+          },
+          "designs": {
+            "type": "array",
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/DesignAreaSection" }
           }
         },
         "required": ["root", "children"],
         "additionalProperties": false,
-        "description": "DG-320: the Design root (slot design-root) and one page of its readable child folders; its three fixed sections carry the slots design-themes, design-stories and design-documents. DG-325: viewer and defaults, which the hosted server always sends. DG-547: packages, the current version of every theme package the caller may read, by name."
+        "description": "DG-320: the Design root (slot design-root) and one page of its readable child folders; its three fixed sections carry the slots design-themes, design-stories and design-documents. DG-325: viewer and defaults, which the hosted server always sends. DG-547: packages, the current version of every theme package the caller may read, by name. DG-625: designs, only with include=designs."
+      },
+      "DesignAreaSection": {
+        "type": "object",
+        "description": "DG-625: one listed Design section's published designs of its kind that the caller may read (include=designs), in the library's order (title, then id). complete is false when the read budget or the limit of 100 stopped it; the client then lists that section with GET /api/v1/library?folderId={folderId}.",
+        "properties": {
+          "folderId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "complete": { "type": "boolean" },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/DesignAreaDesign" }
+          }
+        },
+        "required": ["folderId", "complete", "items"],
+        "additionalProperties": false
+      },
+      "DesignAreaDesign": {
+        "type": "object",
+        "description": "DG-625: a published design as the library lists it (document) and the root YAML its current publication holds (source), the text GET /api/v1/documents/{documentId}/published answers as snapshot.root.yaml.",
+        "properties": {
+          "document": { "$ref": "#/components/schemas/PublishedDocumentItem" },
+          "source": { "type": "string", "maxLength": 2000000 }
+        },
+        "required": ["document", "source"],
+        "additionalProperties": false
       },
       "DesignAreaPackage": {
         "type": "object",

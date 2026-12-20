@@ -116,7 +116,7 @@ const clip = (value, max) => [...value].slice(0, max).join("");
 const oneLine = (value) =>
   typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
 
-/** The texts of a design system started from `imported`, and the import's report. */
+/** The texts of a design system started from `imported`, and the report of the import. */
 export function importedPackageTexts({ name, label, extendsTheme, imported }) {
   const start = newPackageTexts({ name, label, extendsTheme });
   const data =

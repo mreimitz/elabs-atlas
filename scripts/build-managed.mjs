@@ -1825,6 +1825,15 @@ export function opsImportAllowed(file) {
       // the design splice it imports; both import the runtime dependency yaml only.
       "src/spec/whiteboard-source.mjs",
       "src/spec/design-splice.mjs",
+      // DG-609: the role colours a design system import writes (server/managed/design-import.mjs
+      // through mcp/design-role-colours.mjs), which the import CLI's content services reach: the
+      // theme editor's role edit (imports the design splice) and colour field (imports nothing).
+      "src/design/theme-edit.mjs",
+      "src/design/theme-colour.mjs",
+      // The Artwork splice the role edit imports (yaml, the design splice and the picture rules),
+      // and the contrast check of the role colours (imports nothing).
+      "src/spec/artwork-splice.mjs",
+      "src/spec/colour-contrast.mjs",
       // DG-545: the line style rules the whiteboard source reads (imports nothing).
       "src/spec/whiteboard-line-style.mjs",
       // DG-534: a board text's IDs, which server/managed/whiteboard-ids.mjs reads, and the edit

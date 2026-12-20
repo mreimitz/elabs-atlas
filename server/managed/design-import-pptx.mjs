@@ -85,7 +85,7 @@ const HEX = /^#?([0-9a-f]{6})$/i;
 
 const quoted = (text) => `"${text}"`;
 
-/** Where a picture of the template import's artwork list sits, in plain words. */
+/** Where a picture of the artwork list of a template import sits, in plain words. */
 function placeOf(entry, name) {
   const shape = cleanText(name ?? entry?.shape);
   const layout = cleanText(entry?.layout);

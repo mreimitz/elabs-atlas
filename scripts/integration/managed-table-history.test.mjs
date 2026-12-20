@@ -2146,12 +2146,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
   // own-only call 409 with reasons, and the last two subtests fail.
   const undelete = (who, id, body) =>
     send(who, "POST", `${rowsPath(id)}/undelete`, body);
-  const remove = async (who, id, rowIds) => {
-    const res = await send(who, "DELETE", rowsPath(id), {
-      rows: rowIds.map((rowId) => ({ rowId })),
-    });
-    assert.equal(res.status, 200, res.body);
-  };
+  // `remove` (a DELETE of rows by id) is the helper above, at the deleted-rows list.
 
   await t.test(
     "undelete brings deleted rows back with the same ids, cells and places; a comment and the history stay attached; a second undelete is refused live",

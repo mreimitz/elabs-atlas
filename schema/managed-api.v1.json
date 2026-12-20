@@ -34560,24 +34560,8 @@
               },
               "required": ["rowId", "version"],
               "anyOf": [
-                {
-                  "type": "object",
-                  "properties": {
-                    "cells": {
-                      "type": "object"
-                    }
-                  },
-                  "required": ["cells"]
-                },
-                {
-                  "type": "object",
-                  "properties": {
-                    "after": {
-                      "type": ["string", "null"]
-                    }
-                  },
-                  "required": ["after"]
-                }
+                { "properties": { "cells": true }, "required": ["cells"] },
+                { "properties": { "after": true }, "required": ["after"] }
               ],
               "additionalProperties": false
             }

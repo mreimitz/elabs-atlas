@@ -27,6 +27,7 @@ import {
   announcementRoutes,
 } from "../../server/managed/routes/announcements.mjs";
 import { homeFeaturedRoutes } from "../../server/managed/routes/home-featured.mjs";
+import { brandSettingsRoutes } from "../../server/managed/routes/brand-settings.mjs";
 import { ANNOUNCEMENT_TEXT_MAX } from "../../server/managed/announcement-text.mjs";
 import { ANNOUNCEMENT_SUBJECT_MAX } from "../../server/managed/atlas-email.mjs";
 import { catalogRoutes } from "../../server/managed/routes/catalog.mjs";
@@ -2773,7 +2774,9 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
       op.path.startsWith("/api/v1/tables/") &&
       !TABLE_HISTORY_OPERATIONS.includes(op.operationId) &&
       !TABLE_PEOPLE_OPERATIONS.includes(op.operationId) &&
-      !TABLE_ERASURE_OPERATIONS.includes(op.operationId),
+      !TABLE_ERASURE_OPERATIONS.includes(op.operationId) &&
+      // DG-585: undelete has its own test, with its own refusals.
+      !TABLE_UNDELETE_OPERATIONS.includes(op.operationId),
   );
   assert.deepEqual(
     rowOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
@@ -3666,7 +3669,9 @@ test("personal API keys: the contract is exactly the mounted routes, models and 
       !TABLE_ROW_OPERATIONS.includes(operationId) &&
       operationId !== "restoreTable" &&
       operationId !== "eraseMyAnswers" &&
-      !TABLE_ERASURE_OPERATIONS.includes(operationId)
+      !TABLE_ERASURE_OPERATIONS.includes(operationId) &&
+      // DG-585: undoing a row delete is a rows command too.
+      !TABLE_UNDELETE_OPERATIONS.includes(operationId)
     )
       assert.equal(op.method, "get", operationId);
     assert.ok(op.responses[401], operationId);
@@ -4123,6 +4128,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-609 (contract 1.137.0, placeholder): only a person confirms an imported design
       // system's "check this" marks, on its page (owner decision 2026-12-05).
       "design-checks-confirm": "2026-12-05",
+      // DG-610: only an administrator, in Atlas, changes the brand
+      // settings; an assistant reads them (owner decision 2026-12-20, DG-610 question 2).
+      "brand-settings": "2026-12-20",
     },
   );
   // DG-567: both combine operations are in the exclusion.
@@ -4314,6 +4322,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getDesignDraftImpact",
         // DG-609: verb import.
         "importDesignSystem",
+        // DG-610: verb brand-settings.
+        "getBrandSettings",
       ],
     ],
     [
@@ -4349,6 +4359,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getDesignDraftImpact",
         // DG-609: verb import.
         "importDesignSystem",
+        // DG-610: verb brand-settings.
+        "getBrandSettings",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.
@@ -5568,6 +5580,8 @@ test("the administration contract is exactly what the server mounts and validate
       ...adminFeedback,
       ...announcementRoutes,
       ...adminFeatured,
+      // DG-610: the brand settings (routes/brand-settings.mjs).
+      ...brandSettingsRoutes,
     ]
       .map((r) => `${r.method} ${r.path}`)
       .sort(),

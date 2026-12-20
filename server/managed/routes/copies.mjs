@@ -6,6 +6,7 @@ import {
   CONVERT_RETRY_AFTER_SECONDS,
   fileImportError,
 } from "./file-imports.mjs";
+import { CONVERT_SETUP_MESSAGES } from "../convert-service-client.mjs";
 import { DESIGN_IMPORT_WAIT_MS } from "../design-import.mjs";
 
 /**
@@ -264,13 +265,14 @@ const importDesignSystemHandler = (context) => {
         typeof copies?.importDesignSystem === "function" ? copies : undefined,
     },
   }).catch((error) => {
-    // A retryable convert failure (a timeout, a busy service) says when to try again, as the
-    // file import does; a setup refusal (convert-unavailable) is not retryable and says nothing.
+    // A retryable convert failure (a timeout, a busy or unreachable service) says when to try
+    // again, exactly as the file import does (fileImportError); only a setup refusal (no service
+    // configured, or its settings not valid) is not retryable and says nothing.
     const cause = error?.cause;
     if (
       cause?.name === "ConvertError" &&
       cause.retryable === true &&
-      cause.code !== "convert-unavailable" &&
+      !Object.hasOwn(CONVERT_SETUP_MESSAGES, cause.reason ?? "") &&
       context.res &&
       !context.res.headersSent
     )

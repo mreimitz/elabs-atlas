@@ -774,6 +774,16 @@ test("a retryable convert failure says when to retry; the setup refusal does not
       "30",
     ],
     [convertSetupError(), 503, undefined],
+    [convertSetupError("config-invalid"), 503, undefined],
+    // An unreachable service is retryable: it says when to try again, as the file import does.
+    [
+      new ConvertError("convert-unavailable", 503, {
+        retryable: true,
+        reason: "unreachable",
+      }),
+      503,
+      "30",
+    ],
   ]) {
     const state = newState();
     const { port } = await running(t, {

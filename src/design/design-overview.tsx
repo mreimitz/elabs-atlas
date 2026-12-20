@@ -294,6 +294,15 @@ export function ArtworkPicture({
     tone === "dark" ? "brand.surface-dark" : "brand.surface",
     "light",
   ).value;
+  // DG-619: the name tile shown when the picture will not load reads on this ground, not on a
+  // document page's: no page variables reach an Artwork tile, so it takes the ground's own ink.
+  const ink = resolveRole(
+    ROLES,
+    THEMES,
+    layer,
+    tone === "dark" ? "brand.ink-inverse" : "brand.ink",
+    "light",
+  ).value;
   const isLogo = piece.kind === "Logo";
   const share = isLogo ? undefined : piece.panelShare;
   const side = piece.anchor?.includes("left")
@@ -311,6 +320,11 @@ export function ArtworkPicture({
         src={piece.src}
         name={piece.label}
         fallbackClassName="absolute inset-3"
+        fallbackStyle={{
+          color: ink,
+          borderColor: `color-mix(in srgb, ${ink} 75%, transparent)`,
+          background: "transparent",
+        }}
         style={share ? { width: `${share * 100}%` } : undefined}
         className={cn(
           "absolute inset-y-0 h-full object-contain",

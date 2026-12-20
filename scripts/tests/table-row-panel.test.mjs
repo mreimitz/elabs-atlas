@@ -677,6 +677,69 @@ test("the table to a moment: the moment, then the list, then Restore; an old mom
   host.remove();
 });
 
+test("while the table's restore is being written, the moment cannot change under it", async () => {
+  const now = new Date(2026, 11, 20, 12, 0);
+  let finish;
+  const written = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const server = fakeServer({
+    restore: (body) =>
+      body.dryRun
+        ? [200, { ...LIST(70), scope: "table" }]
+        : written.then(() => [
+            200,
+            { ...LIST(70), scope: "table", dryRun: false },
+          ]),
+  });
+  const done = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  await act(async () =>
+    reactRoot.render(
+      h(panel.RestoreDialog, {
+        tableId: "t-1",
+        target: null,
+        moment: true,
+        columns: COLUMNS,
+        rows: ROWS,
+        personName,
+        transport: server.transport,
+        onClose: () => {},
+        onRestored: () => done.push(true),
+        now: () => now,
+      }),
+    ),
+  );
+  await settle();
+  const input = q("[data-slot='table-restore-moment'] input");
+  const show = () =>
+    [
+      ...q("[data-slot='table-restore-moment']").querySelectorAll("button"),
+    ].find((b) => b.textContent.trim() === "Show what changes");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, "2026-12-01T09:15");
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await click(show());
+  await settle();
+  assert.ok(!input.disabled, "the moment can change while the list shows");
+  await click(q("[data-slot='table-restore-confirm']"));
+  await settle();
+  assert.equal(done.length, 0, "the write has not answered yet");
+  assert.ok(input.disabled, "the moment is fixed while the write runs");
+  assert.ok(show().disabled, "no new list while the write runs");
+  await act(async () => finish());
+  await settle();
+  assert.equal(done.length, 1);
+  await act(async () => reactRoot.unmount());
+  host.remove();
+});
+
 // --- On the page --------------------------------------------------------------------------------
 
 /** The table page with a fetch stub, drawn in a 600 x 800 px box so the grid draws its rows. */

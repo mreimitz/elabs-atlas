@@ -362,9 +362,21 @@ function TableReady({
   // always shows its end, so the grid would read every page by itself: then only the note's
   // "Load more" reads a page.
   const finding = find.trim() !== "";
+  // The end asked while Find had text. Cleared with every loaded row matched, the list is as long
+  // as before, so the grid's end watcher sees no change and stays quiet: that page is read then.
+  const endAskedWhileFinding = useRef(false);
   const loadMore = useCallback(() => {
-    if (!moreFailed && !finding) fetchMore();
+    if (finding) {
+      endAskedWhileFinding.current = true;
+      return;
+    }
+    if (!moreFailed) fetchMore();
   }, [fetchMore, moreFailed, finding]);
+  useEffect(() => {
+    if (finding || !endAskedWhileFinding.current) return;
+    endAskedWhileFinding.current = false;
+    if (!moreFailed) fetchMore();
+  }, [finding, fetchMore, moreFailed]);
 
   const onSaving = useCallback((phase: SavingState) => {
     if (savedTimer.current) clearTimeout(savedTimer.current);

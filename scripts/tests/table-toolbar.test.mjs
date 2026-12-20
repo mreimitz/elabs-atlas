@@ -1423,3 +1423,98 @@ test("while Find has text, the end of the short list reads no page by itself; on
     await act(async () => reactRoot.unmount());
   }
 });
+
+test("cleared Find, with every loaded row matching, reads the page its end asked for while Find had text", async () => {
+  window.localStorage?.clear();
+  const gets = [];
+  const observers = [];
+  const originalFetch = globalThis.fetch;
+  const originalObserver = globalThis.IntersectionObserver;
+  globalThis.IntersectionObserver = class {
+    constructor(callback) {
+      this.callback = callback;
+      this.targets = [];
+      this.connected = true;
+      observers.push(this);
+    }
+    observe(target) {
+      this.targets.push(target);
+    }
+    disconnect() {
+      this.connected = false;
+    }
+  };
+  globalThis.fetch = async (path) => {
+    const json = (body) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    if (path === "/api/auth/csrf") return json({ token: "t".repeat(40) });
+    gets.push(path);
+    const second = path.includes("after=");
+    return json({
+      rows: second
+        ? [{ id: "r9", version: 1, cells: { name: "Alpha 9" } }]
+        : [
+            { id: "r0", version: 1, cells: { name: "Alpha 0" } },
+            { id: "r1", version: 1, cells: { name: "Alpha 1" } },
+          ],
+      nextCursor: second ? null : "c1",
+      marked: 0,
+    });
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  const typeFind = async (text) => {
+    const input = document.querySelector(
+      "input[aria-label='Find in this table']",
+    );
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    await act(async () => {
+      setter.call(input, text);
+      input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    await settle();
+  };
+  const pages = () => gets.filter((g) => g.includes("after=")).length;
+  try {
+    await act(async () =>
+      reactRoot.render(
+        h(view.TableAssetView, {
+          state: {
+            status: "ready",
+            text: "title: Orders\ncolumns:\n  - { key: name, label: Order, type: text }\n",
+          },
+          tableId: "t-1",
+          canEdit: false,
+        }),
+      ),
+    );
+    await settle();
+    await click(named("Find"));
+    await typeFind("Alpha");
+    // The end is in view while Find has text: no page yet.
+    await act(async () => {
+      for (const o of observers)
+        if (o.connected)
+          o.callback(
+            o.targets.map((target) => ({ target, isIntersecting: true })),
+          );
+    });
+    await settle();
+    assert.equal(pages(), 0, "no page while Find has text");
+    // Every loaded row matched, so clearing Find leaves the list as long as it was: the end
+    // watcher reports nothing new, yet the end is still in view.
+    await typeFind("");
+    assert.equal(pages(), 1, "clearing Find reads the page the end asked for");
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.IntersectionObserver = originalObserver;
+    await act(async () => reactRoot.unmount());
+  }
+});

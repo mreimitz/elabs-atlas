@@ -272,3 +272,44 @@ test("Row height sizes the drawn rows: Short, Medium and Tall each set their hei
     );
   }
 });
+
+test("Row height leaves a group heading at the library's own height: only rows of cells take the chosen height", async () => {
+  const { DataGrid } = await import("@elabs-ai/components-data");
+  const props = grid.rowHeightProps(52);
+  assert.equal(props.rowClassName({ getIsGrouped: () => true }), "");
+  assert.equal(props.rowClassName({ getIsGrouped: () => false }), "h-13");
+  const markup = renderToStaticMarkup(
+    h(DataGrid, {
+      columns: [
+        { id: "kind", accessorKey: "kind", header: "Kind" },
+        { id: "no", accessorKey: "no", header: "Order" },
+      ],
+      data: [
+        { id: "r-1", kind: "Open", no: "A" },
+        { id: "r-2", kind: "Open", no: "B" },
+      ],
+      getRowId: (row) => row.id,
+      enableRowVirtualization: false,
+      enablePagination: false,
+      grouping: ["kind"],
+      expanded: true,
+      density: props.density,
+      rowClassName: props.rowClassName,
+    }),
+  );
+  const drawn = markup.split("<tr").slice(1);
+  const headings = drawn.filter((t) => t.includes("data-table-group-label"));
+  const cells = drawn.filter(
+    (t) => t.includes("group/row") && !t.includes("data-table-group-label"),
+  );
+  assert.equal(headings.length, 1, "one group heading is drawn");
+  assert.equal(cells.length, 2, "both rows of the group are drawn");
+  assert.ok(
+    !headings[0].split(">")[0].includes("h-13"),
+    "the heading row does not carry the Tall height",
+  );
+  assert.ok(
+    cells.every((t) => t.split(">")[0].includes("h-13")),
+    "every row of cells carries the Tall height",
+  );
+});

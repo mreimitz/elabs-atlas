@@ -348,6 +348,51 @@ export async function fetchRowCount(
   return answer.count;
 }
 
+/** DG-585: one person a person cell can name; `email` is the stored sign-in address or null. */
+export interface TablePerson {
+  readonly id: string;
+  readonly displayName: string;
+  readonly email: string | null;
+}
+
+/**
+ * DG-585: the people whose name or sign-in address holds `q` (2 to 100
+ * characters), at most 20, for someone who may change the table's rows
+ * (`GET …/people?q=`). A refusal throws a `TableApiError`, a broken answer an
+ * `Error`.
+ */
+export async function searchTablePeople(
+  tableId: string,
+  q: string,
+  options: {
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<TablePerson[]> {
+  const transport = options.transport ?? tableTransport();
+  const answer = record(
+    await transport.read(
+      `/api/v1/tables/${encodeURIComponent(tableId)}/people?${new URLSearchParams({ q }).toString()}`,
+      options.signal,
+    ),
+  );
+  if (!answer || !Array.isArray(answer.people))
+    throw new Error("invalid-people");
+  return (answer.people as unknown[]).map((item): TablePerson => {
+    const p = record(item);
+    const id = p?.id;
+    const displayName = p?.displayName;
+    const email = p?.email;
+    if (
+      typeof id !== "string" ||
+      typeof displayName !== "string" ||
+      (email !== null && typeof email !== "string")
+    )
+      throw new Error("invalid-people");
+    return { id, displayName, email };
+  });
+}
+
 /** One row to change: its id, the version the writer read, and the cells that change (null clears). */
 export interface RowPatch {
   readonly rowId: string;

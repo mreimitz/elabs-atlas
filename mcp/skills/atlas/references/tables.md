@@ -27,6 +27,9 @@ views:
 - A column key and a view id start with a letter, then letters, digits or `_` (at most 64).
 - `rows.change` says who may change rows (`owners`, `contributors`, `readers` or chosen people);
   `own: true` limits a person to the rows they added.
+- A `person` cell holds an Atlas person id. Find it with `people` verb `table` (`tableId`, `q`
+  of 2 to 100 characters): at most 20 people, each `{id, displayName, email}`, for someone who
+  may change the table's rows.
 
 ## Create, change, copy
 

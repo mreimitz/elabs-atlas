@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.123.0",
+    "version": "1.124.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1246,6 +1246,90 @@
           },
           "422": {
             "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/people": {
+      "get": {
+        "operationId": "searchTablePeople",
+        "summary": "searchTablePeople",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.rows.write",
+        "x-work-item": "DG-585",
+        "description": "Since contract 1.124.0 (DG-585). The people a person cell of the table can name. Decided table.rows.write on the head, exactly as a row write is (rows.own callers count): a reader without row rights is 403 forbidden; a person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Query q (required): 2 to 100 characters after trimming, at most 256 as sent, no control characters, else 400 invalid-request. Answers at most 20 active, eligible people of the caller's organization whose display name or stored sign-in address holds q (case-insensitive), ordered by display name then id. email is the stored sign-in address, null when the deployment's sign-in keeps none; no directory is asked. Each search counts against the search limit it shares with the principal search (429 capacity-exceeded). Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The matching people.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TablePeople"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -35000,6 +35084,32 @@
           }
         }
       },
+      "TablePeople": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["people"],
+        "properties": {
+          "people": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "displayName", "email"],
+              "properties": {
+                "id": { "type": "string", "format": "uuid", "maxLength": 36 },
+                "displayName": { "type": "string", "maxLength": 200 },
+                "email": {
+                  "type": ["string", "null"],
+                  "minLength": 3,
+                  "maxLength": 254,
+                  "description": "The stored sign-in address; null when the deployment's sign-in keeps none."
+                }
+              }
+            }
+          }
+        }
+      },
       "CommentReadState": {
         "type": "object",
         "additionalProperties": false,
@@ -62915,7 +63025,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.29.0"
+      "version": "5.30.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -63973,9 +64083,18 @@
       {
         "name": "people",
         "group": "documents",
-        "operations": ["listCommentPeople", "searchPrincipals"],
-        "actions": ["mcp.connect", "document.read", "folder.manage"],
-        "authorization": "DG-335 facade over the two people lookups of the web app: mentions (listCommentPeople) and search (searchPrincipals). Each verb calls the same service as its route, as the key's person, with the route's argument checks and limits. mentions needs read access to the document (otherwise not-found, whether or not it exists), answers at most 20 people of the document's tenant, those whose stored access would see a comment first, and other active people only for a query of at least 2 characters; it maps failures through commentError. search needs the current management of the folder (or, with documentId, of that shared document as its owner, DG-276); anyone else and an unknown folder are not-found before any directory work; the query is 2 to 100 characters after trimming (of at most 256), type user or group, 1 to 25 a page (default 10), only eligible principals of the tenant; the per-credential search limiter keys on the API key as on a browser session; it pages with the route's sealed cursors (purpose principals.search, bound to the folder, documentId, trimmed query, type and the key) and maps failures through writeError. Neither verb lists the directory beyond what the browser shows the same person."
+        "operations": [
+          "listCommentPeople",
+          "searchPrincipals",
+          "searchTablePeople"
+        ],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "folder.manage",
+          "table.rows.write"
+        ],
+        "authorization": "DG-335 facade over the people lookups of the web app: mentions (listCommentPeople), search (searchPrincipals) and (DG-585) table (searchTablePeople). Each verb calls the same service as its route, as the key's person, with the route's argument checks and limits. mentions needs read access to the document (otherwise not-found, whether or not it exists), answers at most 20 people of the document's tenant, those whose stored access would see a comment first, and other active people only for a query of at least 2 characters; it maps failures through commentError. search needs the current management of the folder (or, with documentId, of that shared document as its owner, DG-276); anyone else and an unknown folder are not-found before any directory work; the query is 2 to 100 characters after trimming (of at most 256), type user or group, 1 to 25 a page (default 10), only eligible principals of the tenant; the per-credential search limiter keys on the API key as on a browser session; it pages with the route's sealed cursors (purpose principals.search, bound to the folder, documentId, trimmed query, type and the key) and maps failures through writeError. table needs table.rows.write on the table's head, decided as a row write (a reader is forbidden; anyone who may not read the head, and an unknown table, not-found); q is 2 to 100 characters after trimming (of at most 256); it answers at most 20 active, eligible people of the tenant by display name or stored sign-in address, with email the stored address or null, from no directory; it counts against the same per-credential search limiter and maps failures through tableRowsError; without the table row services it answers service-unavailable. No verb lists the directory beyond what the browser shows the same person."
       },
       {
         "name": "design",

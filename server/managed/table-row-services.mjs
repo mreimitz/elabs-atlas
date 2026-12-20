@@ -4,6 +4,7 @@ import { createServiceContext } from "./service-context.mjs";
 import { requireUuid } from "./facts.mjs";
 import { draftAccess, effectiveDocumentAccess } from "./policy.mjs";
 import { CursorError, cursorContextFromActor } from "./cursors.mjs";
+import { createPrincipalSearchLimit } from "./principal-search.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
 import { lru } from "./lru.mjs";
 import {
@@ -113,6 +114,39 @@ export const FIND_ROWS_LIMITS = Object.freeze({
   timeMs: 2000,
   snippetChars: 120,
 });
+/**
+ * DG-585 people search for person cells (owner decision 2026-12-19): `q` is
+ * at most `queryRaw` characters as sent and `queryMin` to `queryMax` after
+ * trimming, counted by code point, with no control characters; at most
+ * `results` people answer.
+ */
+export const TABLE_PEOPLE_LIMITS = Object.freeze({
+  queryMin: 2,
+  queryMax: 100,
+  queryRaw: 256,
+  results: 20,
+});
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/;
+
+/** The trimmed query of a people search, else `invalid-input`. */
+export function tablePeopleQuery(value) {
+  if (
+    typeof value !== "string" ||
+    [...value].length > TABLE_PEOPLE_LIMITS.queryRaw ||
+    CONTROL_CHARACTERS.test(value)
+  )
+    throw new StoreError("invalid-input");
+  const q = value.trim();
+  const length = [...q].length;
+  if (
+    length < TABLE_PEOPLE_LIMITS.queryMin ||
+    length > TABLE_PEOPLE_LIMITS.queryMax
+  )
+    throw new StoreError("invalid-input");
+  return q;
+}
+
 /** The column types whose cell text find rows matches (a person cell holds an ID, a check a yes or no). */
 const FIND_COLUMN_TYPES = Object.freeze(["text", "choice", "number", "date"]);
 
@@ -166,6 +200,11 @@ export function createTableRowServices(config) {
   // Test seam: runs in findRows's bounded scan before each table, under the
   // scan's statement timeout (a scan that runs out of time is provable).
   const beforeFind = config.beforeFind ?? null;
+  // DG-585: the people search shares the per-credential limiter of the
+  // principal search (composition); alone, it keeps its own.
+  const searchLimit =
+    config.principalSearchLimiter ??
+    createPrincipalSearchLimit({}, c.clock ?? Date.now);
 
   /** The table, read as `actor` on its head: `{ f, d, table, columns }`. */
   async function readable(tx, actor, state, documentId) {
@@ -799,6 +838,47 @@ export function createTableRowServices(config) {
           documentId: input.documentId,
           changeSeq: removed.seq ?? 0,
           deleted: removed.deleted,
+        };
+      });
+    },
+
+    /**
+     * DG-585: the people a person cell of the table can name,
+     * `{ documentId, q }`. Decided on `table.rows.write` (a reader is
+     * refused `forbidden`, a caller who cannot see the table `not-found`),
+     * then counted by the caller's search limiter. Answers `{ people: [{ id,
+     * displayName, email }] }`: active, eligible people of the tenant whose
+     * display name or stored sign-in address holds `q`, at most
+     * `TABLE_PEOPLE_LIMITS.results`, by display name then id; `email` is the
+     * stored sign-in address, null when the sign-in keeps none.
+     */
+    async people(input) {
+      const documentId = requireUuid(input.documentId);
+      const q = tablePeopleQuery(input.q);
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        const { f, d, table } = await readable(tx, actor, state, documentId);
+        decideWrite(f, actor, state, d, table);
+        if (!searchLimit.take(actor.sessionId))
+          throw new StoreError("capacity-exceeded", { reason: "busy" });
+        const found = await tx.comments.searchPeople({
+          tenantId,
+          q,
+          limit: TABLE_PEOPLE_LIMITS.results,
+        });
+        return {
+          people: found.slice(0, TABLE_PEOPLE_LIMITS.results).map((p) => ({
+            id: p.id,
+            displayName: p.displayName,
+            // The contract's 3–254 characters, as the administration record
+            // reads the same address; any other stored value is unknown.
+            email:
+              typeof p.email === "string" &&
+              p.email.length >= 3 &&
+              p.email.length <= 254
+                ? p.email
+                : null,
+          })),
         };
       });
     },

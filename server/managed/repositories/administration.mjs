@@ -97,7 +97,8 @@ const ACTIVE_INVITATION =
 // sign-in (the identity engine's user, whose ID is the subject's object ID;
 // better-auth.mjs signs a subject out by it). Under Microsoft Entra or the
 // development sign-in no engine user exists and the address is null.
-const ENGINE_USER = 'LEFT JOIN auth."user" u ON u.id=s.object_id';
+// DG-585: the table people search (comments.mjs `searchPeople`) shares it.
+export const ENGINE_USER = 'LEFT JOIN auth."user" u ON u.id=s.object_id';
 
 export function administrationRepositories(tx) {
   async function records({ tenantId, ids, adminGroupId = null, now }) {

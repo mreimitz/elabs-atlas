@@ -18,6 +18,8 @@ import { StoreError } from "../../server/managed/store-errors.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
 import { createRoleMapCache } from "../../server/managed/role-map-cache.mjs";
+import { MCP_PATH } from "../../server/managed/routes/mcp.mjs";
+import { createAdminServices } from "../../server/managed/admin-services.mjs";
 import { configInput, tenantId } from "../tests/helpers/identity-harness.mjs";
 import {
   REVOCATION_LIMITS,
@@ -254,6 +256,190 @@ test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) =>
     async () => {
       refused(await list(stranger, plain), 404, "not-found");
       refused(await add(stranger, plain, [{ no: "S-1" }]), 404, "not-found");
+    },
+  );
+
+  // DG-585: the people a person cell can name, over HTTP and the MCP people
+  // tool's table verb, against the stored people: only active, eligible
+  // people of this tenant, name or stored sign-in address, at most 20.
+  await t.test(
+    "table people: writers find the tenant's active people, readers 403, strangers 404",
+    async () => {
+      const people = (who, id, q) =>
+        w.get(who, `/api/v1/tables/${id}/people?q=${encodeURIComponent(q)}`);
+      const exact = (res) => {
+        assert.equal(res.status, 200, res.body);
+        assert.deepEqual(Object.keys(res.json), ["people"]);
+        for (const p of res.json.people)
+          assert.deepEqual(Object.keys(p), ["id", "displayName", "email"]);
+        return res.json.people;
+      };
+      const signedIn = await w.employee("Zephyr Signed");
+      const plainPerson = await w.employee("Zephyr Plain");
+      const suspended = await w.employee("Zephyr Suspended");
+      const ineligible = await w.employee("Zephyr Ineligible");
+      const elsewhere = await w.employee("Zephyr Elsewhere");
+      await w.db.query(
+        `INSERT INTO auth."user" (id,name,email,"emailVerified") VALUES ($1,'Zephyr Signed','zephyr.signed@example.test',true)`,
+        [signedIn.actor.objectId],
+      );
+      // Found by the stored address alone, not by name.
+      const byAddress = await w.employee("Quill Address");
+      await w.db.query(
+        `INSERT INTO auth."user" (id,name,email,"emailVerified") VALUES ($1,'Quill Address','zephyr.quill@example.test',true)`,
+        [byAddress.actor.objectId],
+      );
+      // Suspended through the administration service, as an administrator
+      // does it (version, audit and session revocation in one transaction).
+      const administrator = await w.employee("People Admin", [w.adminGroup]);
+      const administration = createAdminServices({
+        store: w.store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence: w.administratorEvidence,
+      });
+      const suspension = await administration.suspend({
+        actor: administrator.actor,
+        subjectId: suspended.actor.id,
+        input: { reason: "Table people test" },
+        ifMatch: (
+          await administration.getUser({
+            actor: administrator.actor,
+            subjectId: suspended.actor.id,
+          })
+        ).etag,
+        requestId: randomUUID(),
+      });
+      assert.equal(suspension.value.status, "suspended");
+      await w.db.query(
+        "UPDATE subjects SET eligibility_revoked_at=clock_timestamp() WHERE id=$1",
+        [ineligible.actor.id],
+      );
+      await w.db.query("UPDATE subjects SET tenant_id=$1 WHERE id=$2", [
+        randomUUID(),
+        elsewhere.actor.id,
+      ]);
+      const found = exact(await people(author, plain, " zephyr "));
+      assert.deepEqual(
+        found.map((p) => [p.displayName, p.email]),
+        [
+          ["Quill Address", "zephyr.quill@example.test"],
+          ["Zephyr Plain", null],
+          ["Zephyr Signed", "zephyr.signed@example.test"],
+        ],
+      );
+      assert.equal(
+        found.find((p) => p.displayName === "Zephyr Signed").id,
+        signedIn.actor.id,
+      );
+      assert.equal(
+        found.find((p) => p.displayName === "Zephyr Plain").id,
+        plainPerson.actor.id,
+      );
+      // The folder owner may too; a Reader by asset grant may not change
+      // rows; someone without access learns nothing of the table.
+      assert.equal(exact(await people(owner, plain, "zephyr")).length, 3);
+      refused(await people(reader, plain, "zephyr"), 403, "forbidden");
+      refused(await people(stranger, plain, "zephyr"), 404, "not-found");
+      refused(await people(author, plain, "z"), 400, "invalid-request");
+      // At most 20, by display name then id.
+      const many = [];
+      for (let i = 0; i < 25; i++) {
+        const id = randomUUID();
+        many.push(id);
+        await w.db.query(
+          "INSERT INTO subjects(id,tenant_id,object_id,display_name) VALUES($1,$2,$3,$4)",
+          [id, tenantId, randomUUID(), `Many ${String(i).padStart(2, "0")}`],
+        );
+      }
+      const capped = exact(await people(author, plain, "many "));
+      assert.equal(capped.length, 20);
+      assert.deepEqual(
+        capped.map((p) => p.displayName),
+        Array.from(
+          { length: 20 },
+          (_, i) => `Many ${String(i).padStart(2, "0")}`,
+        ),
+      );
+      // "%" and "_" in q are plain characters, never patterns.
+      for (const name of [
+        "Rate 5% off",
+        "Rate 50 off",
+        "Snake_case",
+        "Snakeycase",
+      ])
+        await w.db.query(
+          "INSERT INTO subjects(id,tenant_id,object_id,display_name) VALUES($1,$2,$3,$4)",
+          [randomUUID(), tenantId, randomUUID(), name],
+        );
+      assert.deepEqual(
+        exact(await people(author, plain, "5%")).map((p) => p.displayName),
+        ["Rate 5% off"],
+      );
+      assert.deepEqual(
+        exact(await people(author, plain, "e_c")).map((p) => p.displayName),
+        ["Snake_case"],
+      );
+      // A stored address outside the contract's 3 to 254 characters answers
+      // as unknown.
+      const longAddress = await w.employee("Overlong Address");
+      await w.db.query(
+        `INSERT INTO auth."user" (id,name,email,"emailVerified") VALUES ($1,'Overlong Address',$2,true)`,
+        [longAddress.actor.objectId, `${"a".repeat(243)}@example.test`],
+      );
+      assert.deepEqual(
+        exact(await people(author, plain, "overlong address")).map((p) => [
+          p.displayName,
+          p.email,
+        ]),
+        [["Overlong Address", null]],
+      );
+
+      // The same answers through MCP, on each person's own API key.
+      let rpcId = 1;
+      const viaMcp = async (who, args) => {
+        const made = await w.post(who, "/api/v1/me/api-keys", {
+          name: "table people",
+          validity: "7d",
+        });
+        assert.equal(made.status, 201, made.body);
+        const text = JSON.stringify({
+          jsonrpc: "2.0",
+          id: rpcId++,
+          method: "tools/call",
+          params: { name: "people", arguments: { verb: "table", ...args } },
+        });
+        const response = await call(w.port, MCP_PATH, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${made.json.secret}`,
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            "Content-Length": String(Buffer.byteLength(text)),
+            "Atlas-Tool-Groups": "documents",
+          },
+          body: text,
+        });
+        assert.equal(response.status, 200, response.body);
+        const result = response.json.result;
+        assert.ok(result, response.body);
+        return {
+          ok: result.isError !== true,
+          value: JSON.parse(result.content[0].text),
+        };
+      };
+      const mcp = await viaMcp(author, { tableId: plain, q: "zephyr" });
+      assert.equal(mcp.ok, true, JSON.stringify(mcp.value));
+      assert.deepEqual(mcp.value.people, found);
+      for (const [who, code] of [
+        [reader, "forbidden"],
+        [stranger, "not-found"],
+      ]) {
+        const answer = await viaMcp(who, { tableId: plain, q: "zephyr" });
+        assert.equal(answer.ok, false, JSON.stringify(answer.value));
+        assert.equal(answer.value.code, code, JSON.stringify(answer.value));
+        assert.equal(answer.value.people, undefined);
+      }
     },
   );
 

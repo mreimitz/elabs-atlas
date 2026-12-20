@@ -41,6 +41,10 @@ import { TableRowsError, PAGE_MAX, ROWS_PER_CALL } from "../table-rows.mjs";
  *   cells}], dryRun?}`.
  * - `DELETE /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version?}],
  *   dryRun?}`.
+ * - `GET /api/v1/tables/{tableId}/people?q=` (DG-585): the people a person
+ *   cell can name, `{people: [{id, displayName, email}]}`, for those who may
+ *   change rows; `q` is 2 to 100 characters after trimming, at most 20
+ *   answer, and each search counts against the principal search limit.
  *
  * Each accepts exactly one credential: the browser session (commands need
  * the exact Origin and the session's `X-CSRF-Token`) or one personal API key
@@ -65,6 +69,7 @@ const ADAPTER_METHODS = Object.freeze([
   "add",
   "change",
   "remove",
+  "people",
 ]);
 export const ROWS_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
 export const QUERY_BODY_BYTES = 64 * 1024;
@@ -356,6 +361,14 @@ export function filterOf(value) {
   });
 }
 
+/**
+ * DG-585: the people search's query, exactly one `q`; the service checks
+ * its length and characters (table-row-services.mjs `tablePeopleQuery`).
+ */
+export function peopleQuery(target) {
+  return parseQuery(target, { q: (value) => value }, ["q"]);
+}
+
 /** The page query (see the module comment). */
 export function pageQuery(target) {
   const q = parseQuery(target, {
@@ -478,7 +491,10 @@ export const BODIES = Object.freeze({
  * One rows route. `run({ actor, tableId, body, query, key, tableRows })`
  * returns `{ status, body }`.
  */
-function rowsRoute({ unsafe, body, keyed = false }, run) {
+function rowsRoute(
+  { unsafe, body, keyed = false, query: queryOf = pageQuery },
+  run,
+) {
   return async ({
     req,
     res,
@@ -522,7 +538,7 @@ function rowsRoute({ unsafe, body, keyed = false }, run) {
           if (!UUID.test(tableId ?? "")) throw invalid();
           const query = unsafe
             ? (parseQuery(req.url, {}), null)
-            : pageQuery(req.url);
+            : queryOf(req.url);
           const key = optionalKey(req, keyed ? "optional" : "forbidden");
           if (singleHeader(req, "if-match") !== undefined) throw invalid();
           let input;
@@ -616,6 +632,23 @@ export const tableRowRoutes = defineRoutes([
       async ({ actor, tableId, body, tableRows }) => ({
         status: 200,
         body: await tableRows.query({ actor, documentId: tableId, ...body }),
+      }),
+    ),
+  },
+  {
+    // DG-585: the people a person cell can name, for row writers only.
+    name: "table-people",
+    method: "GET",
+    path: "/api/v1/tables/{tableId}/people",
+    handler: rowsRoute(
+      { query: peopleQuery },
+      async ({ actor, tableId, query, tableRows }) => ({
+        status: 200,
+        body: await tableRows.people({
+          actor,
+          documentId: tableId,
+          q: query.q,
+        }),
       }),
     ),
   },

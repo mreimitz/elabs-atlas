@@ -91,7 +91,12 @@ test("people follows the facade convention in group documents, read only", async
   assert.deepEqual(facadeProblems(people), []);
   assert.equal(people.group, "documents");
   assert.equal(groupOf("people"), "documents");
-  assert.deepEqual(Object.keys(people.facade.verbs), ["mentions", "search"]);
+  // DG-585 added table after the shipped verbs, which stay as they were.
+  assert.deepEqual(Object.keys(people.facade.verbs), [
+    "mentions",
+    "search",
+    "table",
+  ]);
   for (const spec of Object.values(people.facade.verbs))
     for (const code of spec.errors)
       assert.ok(TOOL_ERROR_CODES.includes(code), code);
@@ -99,6 +104,8 @@ test("people follows the facade convention in group documents, read only", async
   assert.equal(people.writeFor({ verb: "search" }), false);
   assert.equal(people.costFor({ verb: "mentions" }), 1);
   assert.equal(people.costFor({ verb: "search" }), 2);
+  assert.equal(people.costFor({ verb: "table" }), 1);
+  assert.equal(people.writeFor({ verb: "table" }), false);
 });
 
 test("the arguments keep the routes' bounds and never allow a listing", async () => {
@@ -293,7 +300,11 @@ test("the contract lists the facade with its operations, actions and version", (
       if (operation?.operationId) byId.set(operation.operationId, operation);
   const entry = mcp.tools.find((tool) => tool.name === "people");
   assert.equal(entry.group, "documents");
-  assert.deepEqual(entry.operations, ["listCommentPeople", "searchPrincipals"]);
+  assert.deepEqual(entry.operations, [
+    "listCommentPeople",
+    "searchPrincipals",
+    "searchTablePeople",
+  ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
     ...new Set(
@@ -304,4 +315,43 @@ test("the contract lists the facade with its operations, actions and version", (
   assert.ok(!mcp.exclusions.planned.some((e) => e.family === "people"));
   // The documented tool contract, not a pin (DG-597).
   assert.equal(mcp.serverInfo.version, DOCUMENTED_MCP_VERSION);
+});
+
+// DG-585: the table verb's arguments; its rights and answers are
+// scripts/tests/managed-table-people.test.mjs over the real row service.
+test("table needs a table and a query, and calls the row service's people", async () => {
+  const { validate } = compileInput((await facadeOf({})).inputSchema);
+  const TABLE = "33333333-3333-4333-8333-333333333333";
+  assert.equal(validate({ verb: "table", tableId: TABLE, q: "ana" }), true);
+  assert.equal(
+    validate({ verb: "table", q: "ana" }),
+    false,
+    "a table is needed",
+  );
+  assert.equal(
+    validate({ verb: "table", tableId: TABLE }),
+    false,
+    "q is needed",
+  );
+  const calls = [];
+  const tool = await facadeOf({
+    tableRows: {
+      people: async (input) => {
+        calls.push(input);
+        return { people: [] };
+      },
+    },
+  });
+  assert.deepEqual(
+    await run(tool, { verb: "table", tableId: TABLE, q: "an" }),
+    {
+      verb: "table",
+      people: [],
+    },
+  );
+  assert.deepEqual(calls, [{ actor: ACTOR, documentId: TABLE, q: "an" }]);
+  const forbidden = tool.mapErrorFor({ verb: "table" })(
+    new StoreError("forbidden"),
+  );
+  assert.deepEqual([forbidden.status, forbidden.code], [403, "forbidden"]);
 });

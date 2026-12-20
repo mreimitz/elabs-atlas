@@ -3,6 +3,7 @@ import { historySchema, row } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { requireUuid } from "../facts.mjs";
 import { LAST_CHECK, NOT_INELIGIBLE } from "./subject-eligibility.mjs";
+import { ENGINE_USER } from "./administration.mjs";
 // Registers the element re-anchoring revision hook (DG-203) wherever the
 // repositories are attached, which is every managed write transaction.
 import "../comment-anchors.mjs";
@@ -26,6 +27,12 @@ const THREAD_COLUMNS = `t.id, t.document_id, t.anchor, t.anchor_label, t.revisio
   t.created_by, t.created_at, t.resolved_by, t.resolved_at, t.resolved_note,
   t.resolved_revision_id, t.orphaned, t.orphaned_revision_id, t.published_anchor,
   t.published_anchor_label`;
+/**
+ * An active person of tenant `$1`: not suspended and not ineligible by stored
+ * evidence (needs `LAST_CHECK` in the FROM list). The mention list's other
+ * people and the table people search (DG-585) share it.
+ */
+const ACTIVE_PERSON = `s.tenant_id=$1 AND s.suspended_at IS NULL AND ${NOT_INELIGIBLE}`;
 const THREAD_FROM = `public.comment_threads t
   LEFT JOIN public.publications p ON p.id = t.publication_id`;
 
@@ -177,7 +184,7 @@ export function commentRepositories(tx) {
         const { rows } = await tx.query(
           `SELECT s.id, s.object_id, s.display_name, s.marker_color
              FROM public.subjects s ${LAST_CHECK}
-            WHERE s.tenant_id=$1 AND s.suspended_at IS NULL AND ${NOT_INELIGIBLE}
+            WHERE ${ACTIVE_PERSON}
               AND strpos(lower(s.display_name), lower($2)) > 0
               AND NOT (s.id = ANY($3::uuid[]))
             ORDER BY s.display_name, s.id
@@ -185,6 +192,32 @@ export function commentRepositories(tx) {
           [tenantId, q, excludeIds, limit],
         );
         return rows.map(row);
+      },
+      /**
+       * DG-585: the people a person cell offers. Active people of the tenant
+       * (`ACTIVE_PERSON`) whose display name, or stored sign-in address,
+       * contains `q` (case-insensitive), at most `limit`, by name then id.
+       * `email` is the identity engine's stored address (administration.mjs
+       * `ENGINE_USER`), null where the deployment's sign-in keeps none. No
+       * directory is asked.
+       */
+      async searchPeople({ tenantId, q, limit }) {
+        requireUuid(tenantId);
+        const { rows } = await tx.query(
+          `SELECT s.id, s.display_name, u.email AS email
+             FROM public.subjects s ${LAST_CHECK} ${ENGINE_USER}
+            WHERE ${ACTIVE_PERSON}
+              AND (strpos(lower(s.display_name), lower($2)) > 0
+                OR (u.email IS NOT NULL AND strpos(lower(u.email), lower($2)) > 0))
+            ORDER BY s.display_name, s.id
+            LIMIT $3`,
+          [tenantId, q, limit],
+        );
+        return rows.map((r) => ({
+          id: r.id,
+          displayName: r.display_name,
+          email: typeof r.email === "string" ? r.email : null,
+        }));
       },
       async pictureOf(assetId) {
         const { rows } = await tx.query(

@@ -4648,7 +4648,13 @@ export function createManagedTools({
       assets,
       images,
     }),
-    ...peopleTools({ envelope: withEnvelope, comments, writes, reads }),
+    ...peopleTools({
+      envelope: withEnvelope,
+      comments,
+      writes,
+      reads,
+      tableRows,
+    }),
   );
   // DG-335: the design facade (the Design area, design drafts, the impact
   // report and a theme's artwork pieces), over the same services as the

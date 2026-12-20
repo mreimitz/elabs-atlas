@@ -297,6 +297,8 @@ const TABLE_HISTORY_OPERATIONS = Object.freeze([
   "listTableRowChanges",
   "restoreTable",
 ]);
+// DG-585: the people search of a table's person cells takes them too.
+const TABLE_PEOPLE_OPERATIONS = Object.freeze(["searchTablePeople"]);
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   "getStoryRenderImage",
   "getChartRenderImage",
@@ -306,6 +308,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   // DG-584: the rows API of a table (contract section 6.2).
   ...TABLE_ROW_OPERATIONS,
   ...TABLE_HISTORY_OPERATIONS,
+  ...TABLE_PEOPLE_OPERATIONS,
 ]);
 
 /**
@@ -688,6 +691,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !LOCK_ROUTES[route] &&
       !TABLE_ROW_ROUTES[route] &&
       !TABLE_HISTORY_ROUTES[route] &&
+      !TABLE_PEOPLE_ROUTES[route] &&
       !PROJECT_ROUTES[route] &&
       !PRODUCT_ROUTES[route] &&
       !SHARED_ARRANGEMENT_ROUTES[route] &&
@@ -2585,12 +2589,60 @@ const TABLE_ROW_ROUTES = {
   "DELETE /api/v1/tables/{tableId}/rows": "table-rows-delete",
 };
 
+// DG-585: the people a person cell can name.
+const TABLE_PEOPLE_ROUTES = {
+  "GET /api/v1/tables/{tableId}/people": "table-people",
+};
+
+test("DG-585 table people: mounted, session or one API key, table.rows.write, at most 20 of exactly three keys", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) =>
+    TABLE_PEOPLE_OPERATIONS.includes(op.operationId),
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`),
+    Object.keys(TABLE_PEOPLE_ROUTES),
+  );
+  const [op] = ops;
+  assert.equal(
+    managedRoute(op.path.replace(/\{[^}]+\}/g, sample), "GET")?.name,
+    "table-people",
+  );
+  assert.equal(op["x-status"], "implemented");
+  assert.equal(op["x-work-item"], "DG-585");
+  assert.equal(op["x-authorization-action"], "table.rows.write");
+  assert.deepEqual(op.security, [
+    { managedSession: [] },
+    { personalApiKey: [] },
+  ]);
+  const q = op.parameters.find((p) => p.name === "q");
+  assert.deepEqual(
+    [q.in, q.required, q.schema.minLength, q.schema.maxLength],
+    ["query", true, 2, 256],
+  );
+  for (const status of ["200", "400", "401", "403", "404", "429", "503"])
+    assert.ok(op.responses[status], status);
+  const body = contract.components.schemas.TablePeople;
+  assert.equal(
+    op.responses["200"].content["application/json"].schema.$ref,
+    "#/components/schemas/TablePeople",
+  );
+  assert.equal(body.additionalProperties, false);
+  assert.deepEqual(body.required, ["people"]);
+  assert.equal(body.properties.people.maxItems, 20);
+  const item = body.properties.people.items;
+  assert.equal(item.additionalProperties, false);
+  assert.deepEqual(item.required, ["id", "displayName", "email"]);
+  assert.deepEqual(item.properties.email.type, ["string", "null"]);
+});
+
 test("DG-584 rows API: mounted, session or one API key, decided actions, the rows refusals", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const rowOps = operations.filter(
     (op) =>
       op.path.startsWith("/api/v1/tables/") &&
-      !TABLE_HISTORY_OPERATIONS.includes(op.operationId),
+      !TABLE_HISTORY_OPERATIONS.includes(op.operationId) &&
+      !TABLE_PEOPLE_OPERATIONS.includes(op.operationId),
   );
   assert.deepEqual(
     rowOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
@@ -3954,7 +4006,11 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "promoteImage",
       ],
     ],
-    ["people", "people", ["listCommentPeople", "searchPrincipals"]],
+    [
+      "people",
+      "people",
+      ["listCommentPeople", "searchPrincipals", "searchTablePeople"],
+    ],
     [
       "design",
       "design-area",

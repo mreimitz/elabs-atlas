@@ -263,9 +263,17 @@ export function ThemeEditorSkeleton({
               <Skeleton className="col-start-1 row-span-2 row-start-1 h-5 w-10.5 self-center" />
               <Skeleton className="col-start-2 row-start-1 h-4 w-24 max-w-full" />
               <Skeleton className="col-start-2 row-start-2 h-3 w-40 max-w-full" />
-              {role.readOn ? (
-                <Skeleton className="col-start-2 row-start-3 mt-1 h-5.5 w-24 justify-self-start sm:col-start-3 sm:row-start-2 sm:mt-0 sm:justify-self-end" />
-              ) : null}
+              {/* On a phone every row lands with a third line, its status (and a role read on
+                  a surface, its chip): drawn for every row (DG-619). From sm the status stands
+                  beside the name and only a chip takes the line under it. */}
+              <Skeleton
+                className={cn(
+                  "col-start-2 row-start-3 mt-1 h-5.5 w-24 justify-self-start",
+                  role.readOn
+                    ? "sm:col-start-3 sm:row-start-2 sm:mt-0 sm:justify-self-end"
+                    : "sm:hidden",
+                )}
+              />
             </div>
           </li>
         ))}

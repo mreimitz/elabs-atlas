@@ -276,7 +276,11 @@ test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) =>
       };
       const signedIn = await w.employee("Zephyr Signed");
       const plainPerson = await w.employee("Zephyr Plain");
-      const suspended = await w.employee("Zephyr Suspended");
+      // Signed in through the real identity, so the suspension below is
+      // proved against the session check itself, not the harness's token map.
+      const suspended = await w.employee("Zephyr Suspended", [], {
+        realSession: true,
+      });
       const ineligible = await w.employee("Zephyr Ineligible");
       const elsewhere = await w.employee("Zephyr Elsewhere");
       await w.db.query(
@@ -289,6 +293,9 @@ test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) =>
         `INSERT INTO auth."user" (id,name,email,"emailVerified") VALUES ($1,'Quill Address','zephyr.quill@example.test',true)`,
         [byAddress.actor.objectId],
       );
+      // Before the suspension the session is accepted: no access to the
+      // table, so 404, not a refused session.
+      refused(await people(suspended, plain, "zephyr"), 404, "not-found");
       // Suspended through the administration service, as an administrator
       // does it (version, audit and session revocation in one transaction).
       const administrator = await w.employee("People Admin", [w.adminGroup]);
@@ -311,6 +318,12 @@ test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) =>
         requestId: randomUUID(),
       });
       assert.equal(suspension.value.status, "suspended");
+      // The suspended person's own session is refused by the people route:
+      // the suspension revoked it, so the server answers 401 before any
+      // table decision, and the answer carries no people.
+      const ownSession = await people(suspended, plain, "zephyr");
+      refused(ownSession, 401, "authentication-required");
+      assert.equal(ownSession.json.people, undefined);
       await w.db.query(
         "UPDATE subjects SET eligibility_revoked_at=clock_timestamp() WHERE id=$1",
         [ineligible.actor.id],
@@ -439,6 +452,155 @@ test("DG-584 rows API: rights, writes, cursors and sums over HTTP", async (t) =>
         assert.equal(answer.ok, false, JSON.stringify(answer.value));
         assert.equal(answer.value.code, code, JSON.stringify(answer.value));
         assert.equal(answer.value.people, undefined);
+      }
+    },
+  );
+
+  // DG-585 (lead call 2026-12-20): a rows answer names the people in its
+  // person cells, against the stored subjects: by id and tenant, suspended
+  // people kept, an unknown or foreign id absent, never an address.
+  await t.test(
+    "names in person cells: a reader's page and a grouped query name the cells' people, by id",
+    async () => {
+      const named = await w.employee("Nadia Named");
+      const away = await w.employee("Sid Suspended");
+      const foreign = await w.employee("Elsa Elsewhere");
+      const asText = await w.employee("Tomas Textonly");
+      const unknown = randomUUID();
+      await w.db.query(
+        `INSERT INTO auth."user" (id,name,email,"emailVerified") VALUES ($1,'Nadia Named','nadia.named@example.test',true)`,
+        [named.actor.objectId],
+      );
+      // Suspended through the administration service: a bare UPDATE fails
+      // the deferred check (version, grant history and audit in one
+      // transaction).
+      const administrator = await w.employee("Names Admin", [w.adminGroup]);
+      const administration = createAdminServices({
+        store: w.store,
+        tenantId,
+        clock: Date.now,
+        administratorEvidence: w.administratorEvidence,
+      });
+      const suspension = await administration.suspend({
+        actor: administrator.actor,
+        subjectId: away.actor.id,
+        input: { reason: "Person names test" },
+        ifMatch: (
+          await administration.getUser({
+            actor: administrator.actor,
+            subjectId: away.actor.id,
+          })
+        ).etag,
+        requestId: randomUUID(),
+      });
+      assert.equal(suspension.value.status, "suspended");
+      await w.db.query("UPDATE subjects SET tenant_id=$1 WHERE id=$2", [
+        randomUUID(),
+        foreign.actor.id,
+      ]);
+      // The repository alone: one statement by id, the tenant's people
+      // only, suspended kept, nothing but id and name.
+      const looked = await w.store.read((tx) =>
+        tx.comments.peopleNames({
+          tenantId,
+          ids: [named.actor.id, away.actor.id, foreign.actor.id, unknown],
+        }),
+      );
+      assert.deepEqual(
+        looked
+          .map((p) => [Object.keys(p), p.id, p.displayName])
+          .sort((a, b) => a[2].localeCompare(b[2])),
+        [
+          [["id", "displayName"], named.actor.id, "Nadia Named"],
+          [["id", "displayName"], away.actor.id, "Sid Suspended"],
+        ],
+      );
+      assert.deepEqual(
+        await w.store.read((tx) =>
+          tx.comments.peopleNames({ tenantId, ids: [] }),
+        ),
+        [],
+      );
+
+      const leads = await table(
+        "Person names",
+        null,
+        `table: 1
+title: Tasks
+one: task
+columns:
+  - { key: no, label: Task, type: text }
+  - { key: lead, label: Lead, type: person }
+  - { key: hours, label: Hours, type: number }
+rows: {"change":"contributors"}
+views:
+  - { id: all, name: All tasks, kind: grid }
+`,
+      );
+      await assetReader(leads, reader);
+      const noPeople = await list(reader, leads);
+      assert.equal(noPeople.status, 200, noPeople.body);
+      assert.deepEqual(noPeople.json.people, {}, "an empty table names no one");
+      created(
+        await add(author, leads, [
+          { no: "P-1", lead: named.actor.id, hours: 2 },
+          { no: "P-2", lead: away.actor.id, hours: 3 },
+          { no: "P-3", lead: foreign.actor.id, hours: 1 },
+          { no: "P-4", lead: unknown, hours: 4 },
+          { no: asText.actor.id, lead: named.actor.id, hours: 5 },
+        ]),
+      );
+      const expected = {
+        [named.actor.id]: "Nadia Named",
+        [away.actor.id]: "Sid Suspended",
+      };
+      const noAddress = (res) => {
+        assert.ok(!res.body.includes("nadia.named@example.test"), res.body);
+        assert.doesNotMatch(res.body, /"email"/);
+      };
+      // A Reader by asset grant, who may not change rows, gets the names.
+      const page = await list(reader, leads);
+      assert.equal(page.status, 200, page.body);
+      assert.deepEqual(page.json.people, expected);
+      noAddress(page);
+      assert.ok(
+        !page.body.includes("Tomas Textonly"),
+        "a text cell names no one",
+      );
+      assert.ok(
+        !page.body.includes("Elsa Elsewhere"),
+        "another tenant's person",
+      );
+      // Grouped by the person column, the query names the groups' people.
+      const grouped = await send(reader, "POST", path(leads, "/query"), {
+        sum: "hours",
+        groupBy: "lead",
+      });
+      assert.equal(grouped.status, 200, grouped.body);
+      assert.deepEqual(grouped.json.people, expected);
+      noAddress(grouped);
+      const total = await send(reader, "POST", path(leads, "/query"), {
+        sum: "hours",
+      });
+      assert.equal(total.status, 200, total.body);
+      assert.deepEqual(total.json.people, {});
+      const byText = await send(reader, "POST", path(leads, "/query"), {
+        sum: "hours",
+        groupBy: "no",
+      });
+      assert.equal(byText.status, 200, byText.body);
+      assert.deepEqual(byText.json.people, {}, "a text group names no one");
+      // Someone who may not read the table: the same 404, no names.
+      for (const res of [
+        await list(stranger, leads),
+        await send(stranger, "POST", path(leads, "/query"), {
+          sum: "hours",
+          groupBy: "lead",
+        }),
+      ]) {
+        refused(res, 404, "not-found");
+        assert.equal(res.json.people, undefined);
+        assert.ok(!res.body.includes("Nadia Named"), res.body);
       }
     },
   );

@@ -2645,6 +2645,29 @@ test("DG-585 table people: mounted, session or one API key, table.rows.write, at
   assert.deepEqual(item.properties.email.type, ["string", "null"]);
 });
 
+test("DG-585 names in person cells: a rows page and a query answer people, names by id, never an email", () => {
+  const schemas = contract.components.schemas;
+  for (const name of ["TableRowsPage", "TableRowsQueryResult"]) {
+    const body = schemas[name];
+    assert.equal(body.additionalProperties, false, name);
+    assert.ok(body.required.includes("people"), `${name} always has people`);
+    const people = body.properties.people;
+    assert.equal(people.type, "object", name);
+    assert.equal(people.propertyNames.format, "uuid", name);
+    // A name and nothing else: no object per person, so no email field.
+    assert.deepEqual(people.additionalProperties.type, "string", name);
+    assert.doesNotMatch(JSON.stringify(people.additionalProperties), /email/);
+  }
+  const answer = (operationId) =>
+    operations.find((op) => op.operationId === operationId).responses["200"]
+      .content["application/json"].schema.$ref;
+  assert.equal(answer("listTableRows"), "#/components/schemas/TableRowsPage");
+  assert.equal(
+    answer("queryTableRows"),
+    "#/components/schemas/TableRowsQueryResult",
+  );
+});
+
 test("DG-584 rows API: mounted, session or one API key, decided actions, the rows refusals", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const rowOps = operations.filter(

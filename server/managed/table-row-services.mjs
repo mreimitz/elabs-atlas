@@ -170,6 +170,9 @@ function overflowed(error) {
 }
 
 const CURSOR_PURPOSE = "table.rows";
+// A person cell's stored value: a subject id, lower case (table-rows.mjs).
+const SUBJECT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CURSOR_CODEC_LIMIT = 1;
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 const VIEW_OPS = Object.freeze({
@@ -320,6 +323,27 @@ export function createTableRowServices(config) {
     config.formulaToday ?? ((now) => todaySerial(new Date(now)));
   /** Whether the database has ICU's root collation; read once (icuReady). */
   let icu = null;
+
+  /**
+   * DG-585 (lead call 2026-12-20): the names of the people `ids` name, as
+   * `{ [subjectId]: displayName }`, for the person cells of one rows answer
+   * the caller already reads. Only well-formed subject ids are asked, each
+   * once, in one batched lookup by id (comments.mjs `peopleNames`); none
+   * asked is no lookup. An id that names no person of the tenant is left
+   * out (the client shows "Unknown person"). Never an address.
+   */
+  async function peopleOf(tx, ids) {
+    const wanted = new Set(
+      ids.filter((id) => typeof id === "string" && SUBJECT_ID.test(id)),
+    );
+    if (!wanted.size) return {};
+    const found = await tx.comments.peopleNames({ tenantId, ids: [...wanted] });
+    const people = {};
+    for (const p of found ?? [])
+      if (wanted.has(p?.id) && typeof p.displayName === "string")
+        people[p.id] = p.displayName;
+    return people;
+  }
 
   /** The table, read as `actor` on its head: `{ f, d, table, columns }`. */
   async function readable(tx, actor, state, documentId) {
@@ -960,13 +984,17 @@ export function createTableRowServices(config) {
     /**
      * A page: `{ documentId, view?, filter?, sort?, after?, limit? }`.
      * Answers `{ documentId, changeSeq, marked, hiddenColumns,
-     * unsortableColumns, rows, nextCursor }`. DG-583: the filter and the sort
-     * may name a formula column (`formulaSources`); `hiddenColumns` names
-     * the formula columns reading a table this person may not open, also
-     * on an empty page; `unsortableColumns` the formula columns this person
-     * cannot sort, filter or group by at the table's size (`unsortable`), on
-     * the first page only (no `after`): a later page leaves it out, so it
-     * pays for no count of the table.
+     * unsortableColumns, rows, nextCursor, people }`. DG-583: the filter and
+     * the sort may name a formula column (`formulaSources`); `hiddenColumns`
+     * names the formula columns reading a table this person may not open,
+     * also on an empty page; `unsortableColumns` the formula columns this
+     * person cannot sort, filter or group by at the table's size
+     * (`unsortable`), on the first page only (no `after`): a later page
+     * leaves it out, so it pays for no count of the table. DG-585: `people`
+     * maps each subject id a person cell of these rows names to that
+     * person's display name, under the same `document.read` as the rows (no
+     * right of its own); an id no person of the tenant has is absent; never
+     * an address.
      */
     async list(input) {
       const documentId = requireUuid(input.documentId);
@@ -1025,6 +1053,7 @@ export function createTableRowServices(config) {
               : {}),
             rows: [],
             nextCursor: null,
+            people: {},
           };
           if (!found) {
             if (after !== null) throw new CursorError();
@@ -1055,22 +1084,36 @@ export function createTableRowServices(config) {
             today,
             { noSql },
           );
+          const rows = page.rows.map((row, i) => ({
+            ...row,
+            cells: {
+              ...Object.fromEntries(
+                Object.entries(row.cells ?? {}).filter(([k]) => keys.has(k)),
+              ),
+              ...values[i],
+            },
+          }));
+          // DG-585: the names of the people this page's person cells name,
+          // from the cells answered only (a column the caller does not
+          // receive names no one here).
+          const hidden = new Set(answer.hiddenColumns);
+          const personKeys = columns
+            .filter(
+              (column) => column.type === "person" && !hidden.has(column.key),
+            )
+            .map((column) => column.key);
           return {
             ...answer,
             changeSeq: Number(page.changeSeq),
             marked: page.marked,
-            rows: page.rows.map((row, i) => ({
-              ...row,
-              cells: {
-                ...Object.fromEntries(
-                  Object.entries(row.cells ?? {}).filter(([k]) => keys.has(k)),
-                ),
-                ...values[i],
-              },
-            })),
+            rows,
             nextCursor: page.next
               ? codec.encode({ ...binding, position: page.next })
               : null,
+            people: await peopleOf(
+              tx,
+              rows.flatMap((row) => personKeys.map((key) => row.cells[key])),
+            ),
           };
         });
       return withFallback(attempt);
@@ -1097,7 +1140,9 @@ export function createTableRowServices(config) {
     /**
      * Counts and sums in the database: `{ documentId, view?, filter?, sum?,
      * groupBy?, ranges? }`. Answers `{ documentId, count, marked, sum?,
-     * ranges? }`. `ranges: true` adds `{ [columnKey]: { min, max } }` for
+     * ranges?, people }`: DG-585, with `groupBy` a person column, `people`
+     * names the people the groups' values are (as a page's), else `{}`.
+     * `ranges: true` adds `{ [columnKey]: { min, max } }` for
      * every number and date column the caller reads, over the rows the view
      * and filter keep (as `sum`), from values that fit their column only
      * (marked and empty cells are left out); a column without such a value
@@ -1163,6 +1208,7 @@ export function createTableRowServices(config) {
               marked: 0,
               ...(empty ? { sum: empty } : {}),
               ...(ranges ? { ranges: {} } : {}),
+              people: {},
             };
           const formulas = await formulaSources(
             tx,
@@ -1190,8 +1236,9 @@ export function createTableRowServices(config) {
                 filter,
                 formulas,
               }),
+              people: {},
             };
-          if (input.sum == null) return answer;
+          if (input.sum == null) return { ...answer, people: {} };
           const sum = await sumColumn(tx, {
             storeId: found.id,
             columns,
@@ -1200,7 +1247,24 @@ export function createTableRowServices(config) {
             groupBy: input.groupBy ?? null,
             formulas,
           });
-          return { ...answer, sum: { column: input.sum, ...sum } };
+          // DG-585: grouped by a person column, each group's value is a
+          // subject id; the answer names those people (only these groups').
+          const byPerson =
+            input.groupBy != null &&
+            columns.some(
+              (column) =>
+                column.key === input.groupBy && column.type === "person",
+            );
+          return {
+            ...answer,
+            sum: { column: input.sum, ...sum },
+            people: byPerson
+              ? await peopleOf(
+                  tx,
+                  (sum.groups ?? []).map((group) => group.value),
+                )
+              : {},
+          };
         });
       return withFallback(attempt);
     },

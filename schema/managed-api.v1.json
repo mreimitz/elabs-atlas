@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.130.0",
+    "version": "1.131.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -640,7 +640,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-584",
-        "description": "One page of a table's rows, in position order or sorted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns (text, number, date, check, choice, person) and, DG-583, formula columns, whose cells are worked out for the rows answered (an error cell is {error, message}; a formula reading a table this person may not open is hidden-source). sort and filter may name a formula column: 403 hidden-source when it reads a table this person may not open, 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") when it is in unsortableColumns. A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. Query: view (a view id: its filters and sort), filter (a URL-encoded JSON array of {key, op, value}, at most 4 KiB), sort (key or -key), after (the previous page's nextCursor: an AEAD cursor bound to the table, the person and session, view, filter, sort and limit; tampered, foreign or mismatched is 400 invalid-cursor), limit 1 to 200 (default 100). marked counts the table's rows a filtered or sorted cell that does not fit kept out or sorted last. changeSeq is the store's change sequence.",
+        "description": "One page of a table's rows, in position order or sorted. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns (text, number, date, check, choice, person) and, DG-583, formula columns, whose cells are worked out for the rows answered (an error cell is {error, message}; a formula reading a table this person may not open is hidden-source). sort and filter may name a formula column: 403 hidden-source when it reads a table this person may not open, 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") when it is in unsortableColumns. A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. Query: view (a view id: its filters and sort), filter (a URL-encoded JSON array of {key, op, value}, at most 4 KiB), sort (key or -key), after (the previous page's nextCursor: an AEAD cursor bound to the table, the person and session, view, filter, sort and limit; tampered, foreign or mismatched is 400 invalid-cursor), limit 1 to 200 (default 100). marked counts the table's rows a filtered or sorted cell that does not fit kept out or sorted last. changeSeq is the store's change sequence. Since contract 1.131.0 (DG-585): people names, by subject id, the person of each person cell on the page (display name only, never an email), under this same read; an id no person of the organization has is absent.",
         "parameters": [
           {
             "name": "tableId",
@@ -1271,7 +1271,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.read",
         "x-work-item": "DG-584",
-        "description": "Count, sum and marked over a table's rows, calculated in the database: {view?, filter?, sum? (a number column), groupBy? (with sum), ranges? (DG-584: true adds the lowest and highest fitting value of each number and date column; never with sum or groupBy, 400)}. A value that does not fit is skipped and counted in marked, never an error. A POST: with a session it carries the Origin and X-CSRF-Token checks. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. DG-583: filter, sum and groupBy may name a formula column (a sum needs a number formula, else 400 invalid-request); 403 hidden-source for one reading a table this person may not open, 422 too-large-to-sort for one in unsortableColumns.",
+        "description": "Count, sum and marked over a table's rows, calculated in the database: {view?, filter?, sum? (a number column), groupBy? (with sum), ranges? (DG-584: true adds the lowest and highest fitting value of each number and date column; never with sum or groupBy, 400)}. A value that does not fit is skipped and counted in marked, never an error. A POST: with a session it carries the Origin and X-CSRF-Token checks. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate). A person who may not read the table's head (also a folder reader who reads only its publication) gets 404 not-found; existence never leaks. Plain columns only (text, number, date, check, choice, person). A cell value that does not fit its column type is kept, carries bad: true, and is counted in marked; it never fails a read, a filter or a sum. DG-583: filter, sum and groupBy may name a formula column (a sum needs a number formula, else 400 invalid-request); 403 hidden-source for one reading a table this person may not open, 422 too-large-to-sort for one in unsortableColumns. Since contract 1.131.0 (DG-585): people, with groupBy a person column, names the person of each group by subject id (display name only, never an email), under this same read; {} for any other query.",
         "parameters": [
           {
             "name": "tableId",
@@ -33012,6 +33012,13 @@
           "nextCursor": {
             "type": ["string", "null"],
             "maxLength": 4096
+          },
+          "people": {
+            "type": "object",
+            "description": "DG-585 (API contract 1.131.0): by subject id, the display name of each person the page's person cells name (only cells this answer carries), under the same read right as the rows (no right of its own). An id that names no person of the organization is absent (show it as an unknown person). Never an email or any other field. Always present, {} when it names no one.",
+            "maxProperties": 40000,
+            "propertyNames": { "format": "uuid", "maxLength": 36 },
+            "additionalProperties": { "type": "string", "maxLength": 200 }
           }
         },
         "required": [
@@ -33020,7 +33027,8 @@
           "marked",
           "hiddenColumns",
           "rows",
-          "nextCursor"
+          "nextCursor",
+          "people"
         ],
         "additionalProperties": false
       },
@@ -33132,9 +33140,16 @@
               "required": ["min", "max"],
               "additionalProperties": false
             }
+          },
+          "people": {
+            "type": "object",
+            "description": "DG-585 (API contract 1.131.0): with groupBy a person column, by subject id, the display name of each person a group's value names ({} for any other query), under the same read right as the rows (no right of its own). An id that names no person of the organization is absent (show it as an unknown person). Never an email or any other field. Always present, {} when it names no one.",
+            "maxProperties": 1000000,
+            "propertyNames": { "format": "uuid", "maxLength": 36 },
+            "additionalProperties": { "type": "string", "maxLength": 200 }
           }
         },
-        "required": ["documentId", "count", "marked"],
+        "required": ["documentId", "count", "marked", "people"],
         "additionalProperties": false
       },
       "TableRowsAdd": {
@@ -64543,7 +64558,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.36.0"
+      "version": "5.37.0"
     },
     "limits": {
       "bodyBytes": 4259840,

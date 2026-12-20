@@ -29,7 +29,8 @@ views:
   `own: true` limits a person to the rows they added.
 - A `person` cell holds an Atlas person id. Find it with `people` verb `table` (`tableId`, `q`
   of 2 to 100 characters): at most 20 people, each `{id, displayName, email}`, for someone who
-  may change the table's rows.
+  may change the table's rows. Reading rows needs no search: `read` names the people its page's
+  person cells hold.
 
 ## Create, change, copy
 
@@ -55,8 +56,10 @@ named.
    names what the answer did not cover.
 2. `read` answers a page of rows (default 100, at most 200) in a view's filters and order
    (`view`) or your own (`filter`, `sort`). Each row has its `id`, `version`, `cells` and who
-   changed it last. Follow `nextCursor` with the same arguments; `invalid-cursor` means the
-   definition or someone's access changed: read again from the start.
+   changed it last. `people` gives the display name of each person id in the page's person
+   cells; an id it lacks is a person Atlas no longer knows. Follow `nextCursor` with the same
+   arguments; `invalid-cursor` means the definition or someone's access changed: read again
+   from the start.
 3. `write` adds, sets or deletes up to 500 rows in one all-or-nothing call, one op a call:
    `add {cells, position?}`, `set {rowId, expectedVersion, cells}`, `delete {rowId,
 expectedVersion?}`. `dryRun: true` checks and saves nothing. One call's request body is at

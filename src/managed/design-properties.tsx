@@ -528,15 +528,19 @@ export function DesignBlock({
           </AlertDescription>
         </Alert>
       ) : hideChoice && !known ? (
-        // Nothing readable and none named: the cards say none matches; this says who to ask.
-        <Text variant="meta" tone="muted" data-slot="design-none-ask">
-          {labels.noneAsk}
-          {data ? (
-            <Suspense fallback={null}>
-              <DesignOwners data={data} />
-            </Suspense>
-          ) : null}
-        </Text>
+        // None named. The cards above offer the readable designs: when there are some, they
+        // are the way forward and this says nothing. Only with none readable does it say who
+        // to ask.
+        list.length > 0 ? null : (
+          <Text variant="meta" tone="muted" data-slot="design-none-ask">
+            {labels.noneAsk}
+            {data ? (
+              <Suspense fallback={null}>
+                <DesignOwners data={data} />
+              </Suspense>
+            ) : null}
+          </Text>
+        )
       ) : hideChoice && defaulted ? null : !known ? (
         <Alert variant="info" data-slot="design-none">
           <Info aria-hidden="true" />

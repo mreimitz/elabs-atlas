@@ -806,6 +806,15 @@ try {
       await panelOf(none)
         .getByText("No design system matches", { exact: true })
         .waitFor();
+      // Designs are readable, only none is the default: nobody is sent to ask for one. Wait for
+      // the block to settle first; while it loads it shows neither.
+      await none.locator('[data-design-state="none"]').waitFor();
+      assert.equal(
+        await none.locator("[data-slot=design-none-ask]").count(),
+        0,
+        `${view}: no "ask" line beside readable designs`,
+      );
+      assert.doesNotMatch(await none.innerText(), /Ask someone/);
       // Reading: the cards wait, disabled, and the old block says it is loading.
       const loading = await show(page, view, "loading");
       await loading.locator('[data-design-state="loading"]').first().waitFor();

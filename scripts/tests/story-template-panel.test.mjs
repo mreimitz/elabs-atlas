@@ -836,6 +836,38 @@ test("with the cards above, a person who can read no design is still told who to
   assert.doesNotMatch(html, /data-slot="design-none"/);
 });
 
+test("with the cards above, readable designs and none named send no one to ask, even with no readable default", () => {
+  // The cards offer the readable designs; they are the way forward. Neither story design is
+  // the default here, so nothing named resolves to nothing known.
+  const html = renderOwn(
+    null,
+    { status: "unnamed" },
+    {
+      design: {
+        ...hiddenDesign(null),
+        designs: {
+          status: "ready",
+          hosted: {
+            data: {
+              ...designData,
+              storyDesigns: designData.storyDesigns.map((design) => ({
+                ...design,
+                isDefault: false,
+              })),
+            },
+            entries: new Map(),
+            absent: false,
+          },
+        },
+      },
+    },
+  );
+  assert.ok(designData.storyDesigns.length > 0);
+  assert.doesNotMatch(html, /data-slot="design-none-ask"/);
+  assert.doesNotMatch(visible(html), /Ask someone/);
+  assert.doesNotMatch(html, /data-slot="design-none"/);
+});
+
 test("with the cards above, the loading block draws the reduced shape", () => {
   const loadingDesign = (hideChoice) => ({
     named: null,

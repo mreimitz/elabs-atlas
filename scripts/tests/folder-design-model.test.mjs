@@ -283,3 +283,29 @@ test("a refused Undo shows the server's message; one needing confirmation sends 
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(confirm.errors, [moved.MOVE_TOAST_LABELS.needsConfirmation]);
 });
+
+test("setDiagramThemeChoice sets the theme line, clears it, and leaves a text without one alone", () => {
+  const text = "version: 1\ntitle: T\n";
+  const set = pin.setDiagramThemeChoice(text, "acme");
+  assert.match(set, /^theme: acme$/m);
+  assert.equal(pin.setDiagramThemeChoice(set, null), text);
+  assert.equal(pin.setDiagramThemeChoice(text, null), text);
+  assert.equal(pin.setDiagramThemeChoice(set, "acme"), set);
+});
+
+test("choiceNamed and choiceWrite read and write each kind's own key", () => {
+  const story = "---\ntitle: S\n---\n";
+  assert.equal(
+    model.choiceNamed(model.choiceWrite(story, "template", "a"), "template"),
+    "a",
+  );
+  assert.equal(
+    model.choiceNamed(model.choiceWrite(story, "design", "b"), "design"),
+    "b",
+  );
+  assert.equal(model.choiceNamed(story, "theme"), null);
+  assert.equal(
+    model.choiceWrite(model.choiceWrite(story, "template", "a"), "template", null),
+    story,
+  );
+});

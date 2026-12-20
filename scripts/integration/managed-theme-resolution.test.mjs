@@ -742,14 +742,17 @@ test("resolving 500 stories takes a fixed number of queries", async (t) => {
     assert.deepEqual(r.problems, []);
   }
   // Subjects (publications, texts, records), designs (publications, texts, records), defaults
-  // and, DG-547, the theme package publications (one statement, none of them per story).
-  assert.equal(all.queries, 8, "a fixed number of statements for 500 stories");
+  // and, DG-547, the theme package publications (one statement, none of them per story);
+  // DG-611: the stories' folders and their nearest folder design systems (two statements,
+  // folder-design-systems.mjs `forDocuments`), again none of them per story.
+  assert.equal(all.queries, 10, "a fixed number of statements for 500 stories");
   assert.equal(all.queries, one.queries, "the same as for one story");
   assert.equal(all.decisions, 2, "one read decision per design publication");
   // Warm: the publication facts are cached by publication id.
   const warm = await counted(publications);
-  // DG-547: subjects, designs, defaults and the package publications are read again.
-  assert.equal(warm.queries, 4);
+  // DG-547: subjects, designs, defaults and the package publications are read again;
+  // DG-611: so are the two folder statements.
+  assert.equal(warm.queries, 6);
 });
 
 test("a story that switches to another template follows that template's latest", async (t) => {

@@ -1233,6 +1233,7 @@ test("the people picker's onEmptyEnter: an empty field highlights nothing and En
 // ---- DG-585: the choice picker's "Add" ----
 
 const choiceAdd = await load("src/managed/tables/table-choice-add.ts");
+const { ManagedApiError } = await load("src/managed/client.ts");
 
 const ADD_YAML = `# the table
 columns:
@@ -1346,4 +1347,23 @@ test("a saved Add sets the cell to the word once; a refused save sets no cell an
   assert.equal(set.length, 1);
   assert.equal(said.length, 1);
   assert.match(said[0], /changed since/);
+
+  // A table changed since (409 conflict) says it in the words of every definition change, not the
+  // generic "changed while you were working": fails with managedErrorMessage in addChoice.
+  const conflict = addDeps(ADD_YAML);
+  conflict.refuseWith(
+    new ManagedApiError(409, "conflict", "conflict", null),
+  );
+  await choiceAdd.addChoice(
+    "t-1",
+    STATUS,
+    "Later",
+    "row-1",
+    (...a) => set.push(a),
+    conflict.deps,
+    notify,
+  );
+  assert.equal(set.length, 1);
+  assert.equal(said.length, 2);
+  assert.equal(said[1], labels.INTERNAL_LABELS.changedSince);
 });

@@ -3,17 +3,18 @@
  * the end of the column's options (a change of the table's definition, saved through the one save
  * for definition changes, `saveTableText`, by the same rules as the MCP `table` tool's
  * `define setColumn {options}`), then the cell is set to it through the grid's one cell write path.
- * A refused save says why (a toast) and sets no cell. Only someone who may change the table gets
+ * A refused save says why (a toast, in the words of every definition change: a table changed since
+ * says so) and sets no cell. Only someone who may change the table gets
  * the callback; the picker offers no "Add" without it.
  */
 import { useCallback } from "react";
 import { parseDocument } from "yaml";
-import { managedErrorMessage } from "../client";
 import { defineTable } from "../../spec/table-define.mjs";
-import { CHOICE_ADD_LABELS, INTERNAL_LABELS } from "./labels";
+import { CHOICE_ADD_LABELS } from "./labels";
 import {
   SAVE_DEPS,
   TOAST_NOTIFY,
+  definitionErrorMessage,
   saveTableText,
   type InternalNotify,
   type InternalSaveDeps,
@@ -71,7 +72,7 @@ export async function addChoice(
       deps,
     );
   } catch (error) {
-    notify.failed(managedErrorMessage(error) || INTERNAL_LABELS.failed);
+    notify.failed(definitionErrorMessage(error));
     return;
   }
   setCell(rowId, column.key, word);

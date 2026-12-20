@@ -246,6 +246,7 @@ export function useColumnCard(
 ): ColumnCardControls | undefined {
   const [target, setTarget] = useState<CardTarget | null>(null);
   const [ask, setAsk] = useState<ColumnAsk | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const report = useCallback(
     (
@@ -319,23 +320,28 @@ export function useColumnCard(
       if (!target) return;
       const label = draft.label.trim();
       if (target.mode === "add") {
-        setTarget(null);
+        // The card stays open, its Add held, until the save answers: a refused add keeps the typing.
+        setBusy(true);
         void addColumn(
           tableId,
           draft,
           target.afterKey,
           columns.map((c) => c.key),
           deps,
-        ).then(
-          (saved) =>
-            report(
-              saved,
-              COLUMN_LABELS.added(label),
-              label,
-              draft.type === "formula",
-            ),
-          failed,
-        );
+        )
+          .then(
+            (saved) => {
+              setTarget(null);
+              report(
+                saved,
+                COLUMN_LABELS.added(label),
+                label,
+                draft.type === "formula",
+              );
+            },
+            failed,
+          )
+          .finally(() => setBusy(false));
         return;
       }
       const column = target.column;
@@ -416,6 +422,7 @@ export function useColumnCard(
           target={target}
           columns={columns}
           firstRow={firstRow}
+          busy={busy}
           onSubmit={submit}
           onClose={() => setTarget(null)}
         />
@@ -518,12 +525,15 @@ export function ColumnCardDialog({
   target,
   columns,
   firstRow = null,
+  busy = false,
   onSubmit,
   onClose,
 }: {
   readonly target: CardTarget;
   readonly columns: readonly TableColumn[];
   readonly firstRow?: TableRow | null;
+  /** A save of this card is on its way: Add waits for its answer. */
+  readonly busy?: boolean;
   readonly onSubmit: (draft: ColumnDraft) => void;
   readonly onClose: () => void;
 }) {
@@ -548,7 +558,7 @@ export function ColumnCardDialog({
   const onForm = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    if (problem) return;
+    if (problem || busy) return;
     onSubmit({
       ...draft,
       ...(draft.type === "choice"
@@ -706,7 +716,7 @@ export function ColumnCardDialog({
             <Button type="button" variant="secondary" onClick={onClose}>
               {COLUMN_LABELS.cancel}
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={busy}>
               {editing ? COLUMN_LABELS.done : COLUMN_LABELS.add}
             </Button>
           </DialogFooter>

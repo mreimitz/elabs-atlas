@@ -94,8 +94,8 @@ overwrite someone else's change without saying so.
   between, nothing was saved: run `dryRun` again.
 - A restore writes new changes in your name (`via: "mcp"`); earlier changes stay as they were.
 - Undo your own change, as the browser's Undo does: find it in `history` (your name, newest
-  first), then `restore` `scope: "cell"` (`rowId`, `key`) or `scope: "row"` with `seq` set to the
-  change before it, `dryRun` first. If someone changed the cell since, say so and leave it: it is
+  first), then `restore` with `seq` set to the change before it, for either scope: `scope: "cell"`
+  (`rowId`, `key`) or `scope: "row"` (`rowId`), `dryRun` first. If someone changed the cell since, say so and leave it: it is
   theirs now. A row you just added is undone by `write` `delete` with its `expectedVersion`; a row
   you deleted comes back with `deleted`, then `restore` `scope: "row"`.
 - A Reader sees the history but may not restore, not even with `dryRun` (`forbidden`). Under

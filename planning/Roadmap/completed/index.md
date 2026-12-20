@@ -509,6 +509,7 @@
 * [Create window: the live sheet](DG-580-create-window-the-live/) - Browse create window: the live sheet.
 * [A document design decorates the closing band](DG-581-closing-band-artwork/) - Browse a document design decorates the closing band.
 * [Sharing changes get their turn under load](DG-582-sharing-changes-turn-under-load/) - Browse sharing changes get their turn under load.
+* [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
 * [Table row store and table kind](DG-584-table-row-store/) - Browse table row store and table kind.
 * [Table history, restore and erasure](DG-594-table-history-and-erasure/) - Browse table history, restore and erasure.
 * [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.

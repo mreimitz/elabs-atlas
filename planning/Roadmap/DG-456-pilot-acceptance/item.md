@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-20T19:00:00Z"
+timestamp: "2026-12-20T19:30:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -195,6 +195,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner decides whether the personal API key may open a diagram's picture link from diagram_render, as it opens a slide's and a chart's; the support is built switched off, and a yes turns the switch on and adds the address to the contract test's list (from DG-343)
 - [ ] The owner reviews the conversion of older charts on copies of real documents (DG-557 milestone 2: the rendered pictures before and after, every difference resolved or accepted), then sets the server switch `ATLAS_CHART_CONVERSION=on` (from DG-557)
 - [ ] Owner only: after the retention rules are approved (G-RETENTION) and a restore applies the erasure receipts again (DG-615 milestone 5), the owner sets the server switch `ATLAS_TABLE_ERASURE=on`; until then no table row is erased, whatever a caller asks (from DG-615; built switched off, owner decision 2026-12-19). Switch on only when DG-615's open conditions also hold: a row's entries in shown states are erased with the row (DG-588), and a person can see and erase their answers in a table they can no longer open (DG-590), or the owner accepts that an administrator erases those on request
+- [ ] With a live hosted server and a personal API key, a fresh assistant session that has only Atlas MCP and the served skill adds a formula column with a condition and a date to a table, fixes a misspelt column name from the diagnostics, and sorts by the column; the run is recorded in DG-583's log (from DG-583)
 
 ## Linked research
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-20T12:59:12Z"
+timestamp: "2026-12-20T13:06:41Z"
 status: "current"
 ---
 
@@ -3609,6 +3609,22 @@ Completed 2026-12-18. Roadmap item: [DG-582](/Roadmap/completed/DG-582-sharing-c
 - `server/managed/postgres.mjs`
 - `scripts/integration/managed-sharing-under-load.test.mjs`
 - `scripts/integration/helpers/sharing-load.mjs`
+
+### DG-583 — Formula columns in tables
+
+Completed 2026-12-20. Roadmap item: [DG-583](/Roadmap/completed/DG-583-table-formula-module/item.md).
+
+**Shipped:** A table column can be a formula in the Atlas formula language, written with column labels and stored with keys; its result kind is derived by the checker. Rows pages, the opened row and queries work formula columns out when read, and a formula reading a column the reader may not open answers hidden-source. Formulas whose functions have a PostgreSQL form sort, filter, group and add up in the database (to-sql translation, JavaScript-equals-SQL conformance proof); the others do so up to 100,000 rows and are refused beyond with too-large-to-sort. Circles are refused at save, RUNNING, PREVIOUS and FIRSTVALUE are order-function, ALLROWS is worked out once per read. Over MCP the table tool's define adds and changes formula columns with a dry-run sample, describe answers formulas with labels and hidden sources, query and read sort and filter by formula columns (tool contract 5.35.0, API contract 1.129.0). At 1,000,000 rows the filter target answers in 433 ms and the sorted first page in 1421 ms.
+
+**Planned vs delivered:** Milestone 3 (lists): list-kind results and list functions over ALLROWS shipped; lists from several links in a cell and from lookups, with the acceptance rows that need them, come with the link columns of DG-586, which also holds sorting and grouping by a list-kind formula. Milestone 5: the server answers the too-large words; the column menu that shows them in the browser is the table editor's, DG-585. Milestone 9: the fresh assistant session over MCP moved to DG-456.
+
+**Known gaps:** The fresh assistant session test over MCP (DG-456); the 1,000,000-row count re-measure on a quiet machine (supervisor's night run); TODAY() is the server's date until an organization time zone exists; the 55 s slow-answer hold assumes the 5 s statement timeout; ROUND beyond 300 digits differs between database and JavaScript (documented).
+
+**Where the code lives:**
+
+- `src/spec/formula/to-sql.mjs`
+- `src/spec/table-formula.mjs`
+- `server/managed/table-define.mjs`
 
 ### DG-584 — Table row store and table kind
 

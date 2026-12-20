@@ -25,7 +25,6 @@
 * [Whiteboard editor study and foundation decision](DG-532-whiteboard-editor-study/) - Browse whiteboard editor study and foundation decision.
 * [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
-* [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
 * [Table editor](DG-585-table-editor/) - Browse table editor.
 * [Links, lookups, rollups and colour rules](DG-586-table-links-and-colour/) - Browse links, lookups, rollups and colour rules.
 * [Workbooks, templates and the Create window](DG-587-table-workbooks-and-create/) - Browse workbooks, templates and the create window.

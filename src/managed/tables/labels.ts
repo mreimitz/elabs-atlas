@@ -175,3 +175,66 @@ export const GROUPED_COLUMN_REASON = "Grouped by this column";
  */
 export const SAVED_VIEW_RESET_NOTICE =
   "These view settings no longer fit this table and were reset to the saved view.";
+
+/** The opened row, its changes and restore (DG-585 with DG-594's API). */
+export const ROW_LABELS = Object.freeze({
+  /** The open icon in a row's first cell; Space does the same. */
+  openRowHint: "Open row (Space)",
+  previousRow: "Previous row",
+  nextRow: "Next row",
+  untitledRow: "Untitled",
+  changes: "Changes",
+  changesKept: "Changes of the last 90 days",
+  noChanges: "No changes in the last 90 days.",
+  changesFailed: "The changes could not be loaded.",
+  loadingChanges: "Loading changes",
+  olderChanges: "Older changes",
+  someone: "Someone",
+  empty: "empty",
+  added: "Added the row",
+  removed: "Removed the row",
+  moved: "Moved the row",
+  /** A change's own restore offers: the value or the row as it was before it. */
+  restoreRow: "Restore the row as it was before",
+  /** The restore window. */
+  restoreTitle: "Restore",
+  restoreTableTitle: "Restore the table to a moment",
+  /** The opened row's foot: the whole table to a moment (the window says it in full). */
+  restoreTable: "Restore table",
+  moment: "Moment",
+  momentHint: "Any moment of the last 90 days.",
+  momentTooOld: "Choose a moment within the last 90 days.",
+  momentInFuture: "Choose a moment that has passed.",
+  showChanges: "Show what changes",
+  checking: "Looking at what changes",
+  whatChanges: "This is what changes. Nothing is saved until you restore.",
+  nothingChanges: "Nothing changes: it is already like that.",
+  restore: "Restore",
+  cancel: "Cancel",
+  restoring: "Restoring",
+  restored: "Restored",
+  changedSince:
+    "The table changed since this list was made. Here is the list again.",
+  restoreFailed: "Nothing was restored.",
+  rowComesBack: "Comes back",
+  rowGoes: "Is removed again",
+  rowMovesBack: "Moves back to where it was",
+} as const);
+
+/** A cell's own restore offer in a change: "Restore Status to “Open”". */
+export const restoreCellLabel = (column: string, value: string) =>
+  value === "" ? `Empty ${column} again` : `Restore ${column} to “${value}”`;
+
+/** How a change was made, when not in the browser. */
+export const VIA_LABELS = Object.freeze({
+  browser: "",
+  mcp: "through an assistant",
+  form: "through a form",
+  import: "by an import",
+} as const);
+
+/** "And 12 more rows" under a long list of what a restore changes. */
+export const moreRowsLabel = (count: number) =>
+  count === 1
+    ? "And 1 more row"
+    : `And ${count.toLocaleString("en")} more rows`;

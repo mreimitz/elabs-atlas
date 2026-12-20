@@ -98,6 +98,27 @@ test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
       (await list(nick)).systems.map((s) => s.id).sort(),
       [packageId, "base"].sort(),
     );
+    // DG-619: view=names answers the same systems in the same order, by name only.
+    for (const who of [w.owner, nick]) {
+      const full = (await list(who)).systems;
+      const names = ok(
+        await w.get(who, "/api/v1/design-systems?view=names"),
+      ).systems;
+      assert.deepEqual(
+        names,
+        full.map(({ id, name, label, official, isDefault }) => ({
+          id,
+          name,
+          label,
+          official,
+          isDefault,
+        })),
+      );
+    }
+    assert.equal(
+      (await w.get(w.owner, "/api/v1/design-systems?view=cards")).status,
+      400,
+    );
   });
 
   await t.test("the overview of the seeded package", async () => {

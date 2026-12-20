@@ -7334,7 +7334,7 @@
       "get": {
         "operationId": "getDesignSystems",
         "summary": "list the design systems",
-        "description": "DG-603: the design systems the caller may read: every theme package (DG-547) whose current publication the caller may read (publication.read), and the built-in base, which everyone signed in reads. Ordered official first (in the Design area, or base), the tenant default first among them, then by label. usage.total counts only content the caller may read, at most 500 documents authorized per request (a health item usage-partial says when the count stopped short). Never 403 for a signed-in caller; a package the caller may not read is simply absent.",
+        "description": "DG-603: the design systems the caller may read: every theme package (DG-547) whose current publication the caller may read (publication.read), and the built-in base, which everyone signed in reads. Ordered official first (in the Design area, or base), the tenant default first among them, then by label. usage.total counts only content the caller may read, at most 500 documents authorized per request (a health item usage-partial says when the count stopped short). Never 403 for a signed-in caller; a package the caller may not read is simply absent. DG-619: view=names answers DesignSystemNames, the same systems by name only.",
         "security": [
           {
             "managedSession": []
@@ -7343,7 +7343,19 @@
         "x-status": "implemented",
         "x-authorization-action": "publication.read",
         "x-work-item": "DG-603",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "DG-619: names answers DesignSystemNames instead: each system's id, name, label, official and isDefault, in the same order, decided exactly as the full list decides each package, without reading any content, counting usage or resolving a theme. For a list that shows only names (the sidebar). Without it the answer is DesignSystemList, unchanged. Any other value is 400.",
+            "schema": {
+              "type": "string",
+              "enum": ["names"],
+              "maxLength": 16
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Authorized result.",
@@ -7365,7 +7377,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DesignSystemList"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DesignSystemList"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DesignSystemNames"
+                    }
+                  ]
                 }
               }
             }
@@ -55121,6 +55140,61 @@
               },
               "required": ["id", "status", "text", "action"],
               "additionalProperties": false
+            }
+          }
+        },
+        "required": ["systems"],
+        "additionalProperties": false
+      },
+      "DesignSystemNames": {
+        "type": "object",
+        "description": "DG-619: the design systems the caller may read by name only (GET /api/v1/design-systems?view=names), in DesignSystemList's order.",
+        "properties": {
+          "systems": {
+            "type": "array",
+            "maxItems": 101,
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "label", "official", "isDefault"],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uuid",
+                      "maxLength": 36
+                    },
+                    {
+                      "const": "base"
+                    }
+                  ]
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[a-z][a-z0-9-]*$"
+                    },
+                    {
+                      "const": "base"
+                    }
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "official": {
+                  "type": "boolean"
+                },
+                "isDefault": {
+                  "type": "boolean"
+                }
+              }
             }
           }
         },

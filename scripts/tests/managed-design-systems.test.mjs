@@ -1336,3 +1336,156 @@ test("DG-603 carry-over 3: a member the reader may not read is not listed", asyn
     ["corporate"],
   );
 });
+
+// DG-619: the sidebar's list of systems shows only names. Before, it read the full list, which
+// loads every design publication, reads all readable content, builds the follower index and
+// counts each system's usage, on every page with the Design branch open. The names listing
+// reads the package publications and decides each package, nothing more.
+test("DG-619: the names listing reads no content and counts no usage, and answers names in the list's order", async () => {
+  // Imported here, not above, so only this test fails where the listing is missing.
+  const { loadDesignSystemNames } =
+    await import("../../server/managed/design-systems.mjs");
+  const { packageText, forgetPackagePublication } =
+    await import("../../server/managed/design-packages.mjs");
+  forgetPackagePublication();
+  const id = (n) => `00000000-0000-4000-8000-00000000000${n}`;
+  const pkg = (n, manifest, { current = true, theme = id(n + 5) } = {}) => ({
+    publicationId: id(n),
+    documentId: id(n + 3),
+    revisionId: id(n),
+    createdAt: "2026-12-01T00:00:00.000Z",
+    number: 1,
+    current,
+    text: packageText({
+      version: "1.0.0",
+      theme: manifest.package,
+      "theme-version": "1.0.0",
+      ...manifest,
+    }),
+    members: [
+      {
+        kind: "theme",
+        name: manifest.package,
+        version: "1.0.0",
+        memberPublicationId: id(n + 1),
+        memberDocumentId: theme,
+      },
+    ],
+  });
+  const rows = [
+    pkg(1, { package: "zebra-brand" }),
+    pkg(2, { package: "acme", label: "Acme Corporate" }),
+    pkg(3, { package: "hidden-one" }),
+    pkg(4, { package: "old-one" }, { current: false }),
+  ];
+  const usageWork = [];
+  const designRecords = new Proxy(
+    {
+      packagePublications: async ({ limit }) => {
+        assert.ok(limit > 0);
+        return rows;
+      },
+    },
+    {
+      get(target, key) {
+        if (key in target) return target[key];
+        if (typeof key === "symbol" || key === "then") return undefined;
+        return async () => {
+          usageWork.push(String(key));
+          throw new Error(`the names listing read designRecords.${key}`);
+        };
+      },
+    },
+  );
+  const tx = new Proxy(
+    { designRecords },
+    {
+      get(target, key) {
+        if (key in target) return target[key];
+        if (typeof key === "symbol" || key === "then") return undefined;
+        usageWork.push(String(key));
+        throw new Error(`the names listing read tx.${key}`);
+      },
+    },
+  );
+  const decided = [];
+  const names = await loadDesignSystemNames(tx, {
+    mayRead: async (publicationId) => {
+      decided.push(publicationId);
+      return publicationId !== id(3);
+    },
+    // acme's theme is the tenant default.
+    defaultThemeId: id(7),
+    place: async (entry) => ({ official: entry.name !== "zebra-brand" }),
+  });
+  assert.deepEqual(usageWork, []);
+  // Each current package is decided once; a former version is never a system.
+  assert.deepEqual(decided.sort(), [id(1), id(2), id(3)]);
+  assert.deepEqual(names, [
+    {
+      id: id(5),
+      name: "acme",
+      label: "Acme Corporate",
+      official: true,
+      isDefault: true,
+    },
+    {
+      id: "base",
+      name: "base",
+      label: "Base",
+      official: true,
+      isDefault: false,
+    },
+    {
+      id: id(4),
+      name: "zebra-brand",
+      label: "Zebra brand",
+      official: false,
+      isDefault: false,
+    },
+  ]);
+
+  // The answer is the contract's DesignSystemNames, and not its full list.
+  const contract = JSON.parse(
+    await readFile(
+      new URL("../../schema/managed-api.v1.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const shapeOf = (name) =>
+    ajv.compile({
+      $ref: `#/components/schemas/${name}`,
+      components: contract.components,
+    });
+  const namesShape = shapeOf("DesignSystemNames");
+  assert.ok(
+    namesShape({ systems: names }),
+    JSON.stringify(namesShape.errors?.slice(0, 3)),
+  );
+  assert.equal(shapeOf("DesignSystemList")({ systems: names }), false);
+  const list = contract.paths["/api/v1/design-systems"].get;
+  assert.deepEqual(
+    list.parameters.map((p) => [p.name, p.in, p.schema.enum]),
+    [["view", "query", ["names"]]],
+  );
+
+  // Without a default theme, base is the default.
+  forgetPackagePublication();
+  const plain = await loadDesignSystemNames(tx, {
+    mayRead: async () => true,
+    defaultThemeId: null,
+    place: async () => ({ official: false }),
+  });
+  assert.deepEqual(
+    plain.map((s) => [s.id, s.isDefault]),
+    [
+      ["base", true],
+      [id(5), false],
+      [id(6), false],
+      [id(4), false],
+    ],
+  );
+  assert.deepEqual(usageWork, []);
+  forgetPackagePublication();
+});

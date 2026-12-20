@@ -51,6 +51,7 @@ import { followerReader } from "./design-impact.mjs";
 import {
   BASE_SYSTEM,
   loadDesignHome,
+  loadDesignSystemNames,
   systemDetail,
   systemSummary,
 } from "./design-systems.mjs";
@@ -2123,9 +2124,16 @@ export function createManagedReadServices(config) {
      * DG-603: the design systems `actor` may read (`DesignSystemList`): every theme package whose
      * current publication they may read, and the built-in `base`. Usage counts only content the
      * actor may read.
+     *
+     * DG-619: `view: "names"` answers only their names (`DesignSystemNames`), for a list that
+     * shows nothing else (the sidebar): no content read, no usage count, no theme resolution.
      */
     designSystems(input) {
-      return execute(input, ["actor"], async (tx, actor, now) => {
+      return execute(input, ["actor", "view"], async (tx, actor, now) => {
+        if (input.view !== undefined && input.view !== "names")
+          throw new ManagedReadError("invalid-input");
+        if (input.view === "names")
+          return { systems: await designSystemNamesOf(tx, actor, now) };
         const home = await designHomeOf(tx, actor, now, null);
         return {
           systems: home.systems.map(({ system, effective, usage }) =>
@@ -3988,15 +3996,7 @@ export function createManagedReadServices(config) {
    */
   async function designHomeOf(tx, actor, now, only) {
     const ledger = scanLedger(tx);
-    const placed = new Map();
-    const mayRead = async (publicationId) => {
-      if (!placed.has(publicationId))
-        placed.set(
-          publicationId,
-          await publicationFactsFor(tx, actor, now, ledger, publicationId),
-        );
-      return placed.get(publicationId) !== null;
-    };
+    const { placed, mayRead } = systemReader(tx, actor, now, ledger);
     const authorized = async (action, resource) => {
       const facts = await factsFor(
         tx,
@@ -4056,6 +4056,35 @@ export function createManagedReadServices(config) {
         ids: ids.slice(i, i + DESIGN_SET_IDS),
         budget: prefetchBudget(ledger.remaining),
       });
+  }
+  /**
+   * DG-619: the names of the design systems `actor` may read (`loadDesignSystemNames`), each
+   * package decided as `designSystemsOf` decides it, and nothing else read.
+   */
+  async function designSystemNamesOf(tx, actor, now) {
+    const ledger = scanLedger(tx);
+    const { placed, mayRead } = systemReader(tx, actor, now, ledger);
+    const defaults = await readableDefaults(tx, actor, now, ledger);
+    return loadDesignSystemNames(tx, {
+      mayRead,
+      defaultThemeId: defaults.theme,
+      prepare: (documentIds) => designSetReads(tx, ledger, documentIds),
+      place: async (entry) =>
+        systemPlace(actor, now, entry, placed.get(entry.publicationId)),
+    });
+  }
+  /** `mayRead(publicationId)` by `publication.read`, its facts kept in `placed` for `systemPlace`. */
+  function systemReader(tx, actor, now, ledger) {
+    const placed = new Map();
+    const mayRead = async (publicationId) => {
+      if (!placed.has(publicationId))
+        placed.set(
+          publicationId,
+          await publicationFactsFor(tx, actor, now, ledger, publicationId),
+        );
+      return placed.get(publicationId) !== null;
+    };
+    return { placed, mayRead };
   }
   /** DG-603: where a package lives, its design owners and its last publication. */
   function systemPlace(actor, now, entry, facts) {

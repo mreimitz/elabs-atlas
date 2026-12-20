@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T10:22:22Z"
+timestamp: "2026-12-20T13:06:41Z"
 status: "active"
 ---
 
@@ -60,7 +60,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
-* [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `active`
 * [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `active`
 * [DG-586-table-links-and-colour](DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `planned`
 * [DG-587-table-workbooks-and-create](DG-587-table-workbooks-and-create/item.md) — Workbooks, templates and the Create window · `planned`
@@ -77,7 +76,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-609-design-system-import](DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `planned`
 * [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
 * [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
-* [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
 * [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
@@ -594,6 +592,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-580-create-window-the-live](completed/DG-580-create-window-the-live/item.md) — Create window: the live sheet · `done`
 * [DG-581-closing-band-artwork](completed/DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `done`
 * [DG-582-sharing-changes-turn-under-load](completed/DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `done`
+* [DG-583-table-formula-module](completed/DG-583-table-formula-module/item.md) — Formula columns in tables · `done`
 * [DG-584-table-row-store](completed/DG-584-table-row-store/item.md) — Table row store and table kind · `done`
 * [DG-594-table-history-and-erasure](completed/DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `done`
 * [DG-596-formula-language](completed/DG-596-formula-language/item.md) — One formula language for all Atlas assets · `done`
@@ -611,6 +610,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`
 * [DG-613-live-scenes-and-routes](completed/DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `done`
 * [DG-614-dialog-footer-buttons-follow](completed/DG-614-dialog-footer-buttons-follow/item.md) — Dialog footer buttons follow the controls rule · `done`
+* [DG-615-table-erasure](completed/DG-615-table-erasure/item.md) — Erasure of table answers and rows · `done`
 * [DG-616-phone-hit-areas-of](completed/DG-616-phone-hit-areas-of/item.md) — Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome · `done`
 * [DG-617-scim-in-use-from](completed/DG-617-scim-in-use-from/item.md) — SCIM in use from the first successful SCIM write, not the first token · `done`
 * [DG-618-base-theme-roles-pass-health](completed/DG-618-base-theme-roles-pass-health/item.md) — Base theme roles pass Health · `done`

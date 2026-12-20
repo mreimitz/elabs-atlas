@@ -489,12 +489,18 @@ export function PieceImage({
   className,
   style,
   fallbackClassName,
+  fallbackStyle,
 }: {
   src: string | null;
   name: string;
   className?: string;
   style?: CSSProperties;
   fallbackClassName?: string;
+  /**
+   * The tile's colours where no document page sets the brand variables it reads (the Artwork
+   * tiles: their own ground, DG-619).
+   */
+  fallbackStyle?: CSSProperties;
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (!src || failed === src)
@@ -504,7 +510,11 @@ export function PieceImage({
           "grid place-items-center overflow-hidden rounded-sm border border-dashed p-1 text-center text-caption leading-tight",
           fallbackClassName,
         )}
-        style={FALLBACK_STYLE}
+        style={
+          fallbackStyle
+            ? { ...FALLBACK_STYLE, ...fallbackStyle }
+            : FALLBACK_STYLE
+        }
         data-picture-fallback=""
       >
         {name}

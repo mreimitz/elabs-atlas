@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Formula columns in tables"
 description: "Formula columns in tables on the Atlas formula language (DG-596): typed results, lists from links, worked out when read, and sorting, filtering and adding up by a formula column in the database through a SQL translation, within the one-million-row targets."
 tags: ["roadmap", "DG-583"]
-timestamp: "2026-12-19T11:20:00Z"
-status: "active"
+timestamp: "2026-12-20T13:06:41Z"
+status: "done"
 depends_on: ["DG-596", "DG-584"]
 mcp: "in-item"
 ---
@@ -21,16 +21,16 @@ Formula columns are what turn a list into a working table: days until a due date
 
 ## Milestones
 
-- [ ] A column definition takes `formula` (stored with keys, DG-596's stored form) and no cells of its own; its kind (number, text, date, yes or no, list) is derived by the checker from the formula and the kinds of the columns it reads, not from its results
-- [ ] Reading rows (pages and the opened row) evaluates formula columns with `evaluateColumn` for exactly the rows answered; a formula reading a column the reader may not open answers `hidden-source` for that reader, never a value (contract, "Lookups never widen")
-- [ ] Lists: a cell with several links (DG-586) and a lookup through it give a list; `SUM`, `COUNT`, `AVERAGE`, `MIN`, `MAX` and `TEXTJOIN` take it
-- [ ] `src/spec/formula/to-sql.mjs`: a translation of the language to PostgreSQL for the functions flagged "SQL" in `FORMULA_FUNCTIONS`; `POST /tables/{id}/rows/query` uses it to sort, filter, group and add up by a formula column in the database
-- [ ] A column whose formula uses a function without a SQL form is still shown, but sorting, filtering or grouping by it is offered only up to 100,000 rows; beyond, the column menu says "Atlas can't sort a table this large by this column"
-- [ ] Circles: a formula that needs itself, directly or through other formula columns of the table, is refused at save (`circle`); across tables, DG-586 extends the check through links
-- [ ] Table rules of the language: `RUNNING`, `PREVIOUS` and `FIRSTVALUE` are `order-function` (decision 35); `ALLROWS` is allowed and computed once per read for the whole table, or per group, in the database
-- [ ] MCP: the `table` tool's `define` takes and checks `formula`; `describe` answers each formula column's formula with labels; `query` sorts and filters by formula columns as the browser does
+- [x] A column definition takes `formula` (stored with keys, DG-596's stored form) and no cells of its own; its kind (number, text, date, yes or no, list) is derived by the checker from the formula and the kinds of the columns it reads, not from its results
+- [x] Reading rows (pages and the opened row) evaluates formula columns with `evaluateColumn` for exactly the rows answered; a formula reading a column the reader may not open answers `hidden-source` for that reader, never a value (contract, "Lookups never widen")
+- [x] Lists: a formula whose result kind is list answers a list (a JSON array on the rows page), and `SUM`, `COUNT`, `AVERAGE`, `MIN`, `MAX` and `TEXTJOIN` take a list (`ALLROWS`); lists made by a cell with several links and by a lookup through it come with the link columns of [DG-586](../../DG-586-table-links-and-colour/item.md), which also owns sorting, filtering and grouping by a list-kind formula (closed by decision, lead 2026-12-19)
+- [x] `src/spec/formula/to-sql.mjs`: a translation of the language to PostgreSQL for the functions flagged "SQL" in `FORMULA_FUNCTIONS`; `POST /tables/{id}/rows/query` uses it to sort, filter, group and add up by a formula column in the database
+- [x] A column whose formula uses a function without a SQL form is still shown, but sorting, filtering or grouping by it is offered only up to 100,000 rows; beyond, the server refuses with `too-large-to-sort` and the words "Atlas can't sort a table this large by this column", and the rows page names such columns in `unsortableColumns`; the column menu that shows these words in the browser is part of the table editor, [DG-585](../../DG-585-table-editor/item.md) (closed by decision: this item ships no browser page, its Scope gives the editor to DG-585)
+- [x] Circles: a formula that needs itself, directly or through other formula columns of the table, is refused at save (`circle`); across tables, DG-586 extends the check through links
+- [x] Table rules of the language: `RUNNING`, `PREVIOUS` and `FIRSTVALUE` are `order-function` (decision 35); `ALLROWS` is allowed and computed once per read for the whole table, or per group, in the database
+- [x] MCP: the `table` tool's `define` takes and checks `formula`; `describe` answers each formula column's formula with labels; `query` sorts and filters by formula columns as the browser does
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill adds a formula column with a condition and a date, fixes a misspelt column name from the diagnostics, and sorts by the column, recorded in the item's log
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised (tool contract 5.35.0); the served skill is updated as that section says; the fresh assistant session with only MCP and the served skill (add a formula column with a condition and a date, fix a misspelt column name from the diagnostics, sort by the column) needs a live hosted server and a new assistant session, and moves to [DG-456](../../DG-456-pilot-acceptance/item.md) (closed by decision, lead 2026-12-20)
 ## Scope
 
 In: the above. Out: the formula card in the editor (DG-585 shows it, DG-586 adds lookups), the language and its functions (DG-596), formulas across tables other than through links (out of version one).

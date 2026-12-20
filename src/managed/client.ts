@@ -72,6 +72,7 @@ import {
   parseDesignSystem,
   parseDesignSystemList,
   parseFolderDesignSystem,
+  parseDesignSystemNames,
   parseDesignDefaults,
   parsePublicArea,
   parseProposal,
@@ -111,6 +112,7 @@ import {
   type DesignSystem,
   type DesignSystemList,
   type FolderDesignSystem,
+  type DesignSystemNames,
   type DesignDefaults,
   type PublicAreaBody,
   type PrincipalDisplay,
@@ -1637,6 +1639,11 @@ export interface ManagedClient {
   getDesignArea(options?: DesignAreaOptions): Promise<Tagged<DesignAreaBody>>;
   /** DG-603: `GET /api/v1/design-systems`, every design system the caller may read. */
   getDesignSystems(signal?: AbortSignal): Promise<DesignSystemList>;
+  /**
+   * DG-619: `GET /api/v1/design-systems?view=names`, the same systems by name only: the server
+   * counts no usage for it, so a list that shows only names (the sidebar) does not wait on that.
+   */
+  getDesignSystemNames(signal?: AbortSignal): Promise<DesignSystemNames>;
   /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
   getDesignSystem(system: string, signal?: AbortSignal): Promise<DesignSystem>;
   /** DG-611: `GET /api/v1/folders/{folderId}/design-system`, the folder's own and nearest setting. */
@@ -3721,6 +3728,8 @@ export function createManagedClient(
       ),
     getDesignSystems: async (signal) =>
       get(`${V1}/design-systems`, parseDesignSystemList, signal),
+    getDesignSystemNames: async (signal) =>
+      get(`${V1}/design-systems?view=names`, parseDesignSystemNames, signal),
     getDesignSystem: async (system, signal) =>
       get(
         `${V1}/design-systems/${encodeURIComponent(system)}`,

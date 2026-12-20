@@ -2400,6 +2400,16 @@ export interface DesignSystemList {
   health?: DesignHealthItem[];
 }
 
+/** DG-619: one design system by name only (`GET /api/v1/design-systems?view=names`). */
+export type DesignSystemName = Pick<
+  DesignSystemSummary,
+  "id" | "name" | "label" | "official" | "isDefault"
+>;
+
+export interface DesignSystemNames {
+  systems: DesignSystemName[];
+}
+
 export const DESIGN_SYSTEM_COLOUR_GROUPS = [
   "surfaces",
   "text",
@@ -3413,6 +3423,37 @@ export function parseDesignSystemSummary(
     where,
     summaryUsage(v.usage, `${where}.usage`),
   );
+}
+
+function parseDesignSystemName(
+  value: unknown,
+  where: string,
+): DesignSystemName {
+  const v = shape(value, where, [
+    "id",
+    "name",
+    "label",
+    "official",
+    "isDefault",
+  ]);
+  return {
+    id: string(v.id, `${where}.id`, { min: 1, max: 36 }),
+    name: systemText(v.name, `${where}.name`),
+    label: systemText(v.label, `${where}.label`),
+    official: boolean(v.official, `${where}.official`),
+    isDefault: boolean(v.isDefault, `${where}.isDefault`),
+  };
+}
+
+/** DG-619: `DesignSystemNames`, the systems list by name only. */
+export function parseDesignSystemNames(
+  value: unknown,
+  where = "DesignSystemNames",
+): DesignSystemNames {
+  const v = shape(value, where, ["systems"]);
+  return {
+    systems: array(v.systems, `${where}.systems`, 200, parseDesignSystemName),
+  };
 }
 
 export function parseDesignSystemList(

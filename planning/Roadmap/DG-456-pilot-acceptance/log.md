@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+* **Added from DG-583 (retirement)**: the fresh assistant session over MCP for formula columns (add one with a condition and a date, fix a misspelt name from the diagnostics, sort by it), which needs a live hosted server and a new assistant session.
+* **From DG-615 (retirement)**: no new box. The existing switch-on line for `ATLAS_TABLE_ERASURE` now also names DG-615's open conditions: shown-state entries erased with the row (DG-588), and answers in a table a person can no longer open (DG-590, or the owner accepts that an administrator erases those on request).
 * **From DG-295 at its retirement**: journey 7 walked with the owner on the real app (DG-295's "Observed" verification) is owner-only and moves here as its own box, next to the live readiness check with a real external demo URL.
 * **Added from DG-617 (retirement)**: the owner confirms that revoking every provisioning token does not switch SCIM off once the identity provider has written; a lead recommendation until then.
 * **Added from DG-621 (retirement)**: the owner confirms the SCIM failed-authentication limit's numbers (20 a sliding minute per peer, 10000 peers remembered per replica), a lead recommendation until then. The proxy caveat is the existing trusted-proxy decision; no second box.

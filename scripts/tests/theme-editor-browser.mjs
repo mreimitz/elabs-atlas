@@ -37,6 +37,7 @@ import {
   waitForHarnessEvent,
   stopDevManagedHarness,
 } from "./helpers/managed-dev-harness.mjs";
+import { releaseDesignText } from "./helpers/release-design.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
 // key and files, so the scenario runs against whichever pack the server serves.
 const ORGANIZATION_PACK = loadOrganizationPack();
@@ -55,6 +56,17 @@ const check = (name, ok, detail = "") => {
   report.checks.push({ name, ok: Boolean(ok), detail: String(detail) });
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 };
+/** A check the active pack cannot drive: named with its reason, never counted as a pass. */
+const skip = (name, reason) => {
+  (report.skipped ??= []).push({ name, reason });
+  console.log(`SKIP ${name} (${reason})`);
+};
+// DG-619: the theme editor offers a logo only when the catalog has one, and the neutral pack (the
+// only pack in a public checkout) ships none, so the logo checks run only where the pack has one.
+const PACK_LOGOS = Object.values(parse(releaseDesignText()) ?? {}).some(
+  (piece) => piece?.family === "logo",
+);
+const NO_LOGO = "the active pack's catalog has no logo piece";
 let browser;
 
 /** The comments the proof adds to the draft's text; every edit must keep each one. */
@@ -68,11 +80,17 @@ const COMMENTS = [
 ];
 
 function withComments(text) {
+  // DG-619: anchored on the text's own lines, not one pack's values: the brand group's ink line
+  // whatever its colour, and the fonts group, or the document group where the theme names no
+  // fonts (the neutral pack's does not).
   const next = text
     .replace(/^brand:$/m, `${COMMENTS[0]}\nbrand:`)
-    .replace(/^ {2}ink: "#545659"$/m, `  ink: "#545659" ${COMMENTS[1]}`)
+    .replace(/^(brand:\n(?: {2}.*\n)*? {2}ink: .*)$/m, `$1 ${COMMENTS[1]}`)
     .replace(/^slide:$/m, `${COMMENTS[2]}\nslide:`)
-    .replace(/^fonts:$/m, `${COMMENTS[3]}\nfonts:`)
+    .replace(
+      /^fonts:$/m.test(text) ? /^fonts:$/m : /^document:$/m,
+      (line) => `${COMMENTS[3]}\n${line}`,
+    )
     .replace(/^diagram:$/m, `${COMMENTS[4]}\ndiagram:`)
     .replace(/^illustration:$/m, `${COMMENTS[5]}\nillustration:`);
   return next;
@@ -306,8 +324,12 @@ async function settled(page) {
   );
 }
 
-/** Opens a role's row (its button) by mouse, unless it is open. */
+/**
+ * Opens a role's row (its button) by mouse, unless it is open. DG-619: a draft's page lists every
+ * colour under its group's heading on the Colours tab (DG-608), so the row is found there.
+ */
 async function openRole(page, roleId) {
+  await chooseTab(page, "Colours");
   const row = editor(page).locator(`li[data-role="${roleId}"] > button`);
   if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   await expect(row).toHaveAttribute("aria-expanded", "true");
@@ -383,6 +405,10 @@ function spanCheck(name, before, after, allowed) {
 
 /** DG-327 (critic round 5): the logo-on-dark correction reads as the page's warnings do, at AA. */
 async function logoCaptionCheck(page, tone) {
+  if (!PACK_LOGOS) {
+    skip(`${tone}: Logo on dark shows its correction`, NO_LOGO);
+    return;
+  }
   const caption = editor(page).locator(
     '[data-type-slot="inverse"] [data-logo-caption]',
   );
@@ -532,8 +558,24 @@ async function openThemes(page, origin) {
     .waitFor({ state: "detached", timeout: 30000 });
 }
 
-/** Opens New theme from the keyboard: focus on the button, Enter. */
+/**
+ * DG-604: a system's Colours page holds New theme and New draft in its More menu
+ * (`[data-colours-more]`); the unfiled list keeps them as bar buttons. Opens the menu from the
+ * keyboard where there is one; answers whether it did.
+ */
+async function openColoursMore(page) {
+  // The hosted area draws its bar's actions into the shell's toolbar, never a `[data-design-bar]`.
+  const more = page.locator("[data-colours-more]");
+  if ((await more.count()) === 0) return false;
+  await more.first().focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menu").waitFor({ timeout: 10000 });
+  return true;
+}
+
+/** Opens New theme from the keyboard: focus on the button (or its menu item), Enter. */
 async function openNewTheme(page) {
+  await openColoursMore(page);
   await page.locator("[data-create-theme]").first().focus();
   await page.keyboard.press("Enter");
   await expect(newThemeDialog(page)).toBeVisible();
@@ -545,24 +587,21 @@ async function typeName(page, name) {
   await newThemeName(page).pressSequentially(name, { delay: 10 });
 }
 
-/** The rows of every tab of the theme editor, as their status reads. */
+/**
+ * The rows of the theme editor, as their status reads: every colour row and every font and logo
+ * row. DG-619: a draft's page lists every colour group on the Colours tab and the fonts and logos
+ * on the Type tab (DG-608); both panels stay drawn, so one read takes the rows the five role-group
+ * tabs gave one at a time. Artwork rows carry no row status.
+ */
 async function rowStatuses(page) {
+  await chooseTab(page, "Colours");
   const all = [];
-  for (const tab of [
-    "Brand",
-    "Slides",
-    "Documents",
-    "Diagrams",
-    "Illustrations",
-  ]) {
-    await chooseTab(page, tab);
+  for (const panel of ["colours", "type"])
     all.push(
       ...(await editor(page)
-        .locator("[data-row-status]")
+        .locator(`[data-system-panel="${panel}"] [data-row-status]`)
         .evaluateAll((els) => els.map((el) => el.textContent ?? ""))),
     );
-  }
-  await chooseTab(page, "Brand");
   return all;
 }
 
@@ -597,13 +636,22 @@ async function newThemeChecks(page, browser, context, origin) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await setTheme(page, LIGHT_THEME);
   await openThemes(page, origin);
+  const inMenu = await openColoursMore(page);
+  const offers = inMenu
+    ? page.getByRole("menu")
+    : page.locator('[data-slot="page-toolbar-actions"]');
   check(
+    // DG-608: the Themes page offers New design system and no New draft. DG-619: in the hosted
+    // app the Design bar draws into the shell toolbar, so the offers are read from its More menu
+    // or the toolbar, never from `[data-design-bar]`, which the hosted app does not render.
     "New theme: the Themes page offers New design system, and no New draft (DG-608)",
-    (await page.locator("[data-design-bar] [data-create-theme]").count()) ===
-      1 &&
-      (await page.locator("[data-design-bar] [data-create-draft]").count()) ===
-        0,
+    (await offers.locator("[data-create-theme]").count()) === 1 &&
+      (await offers.locator("[data-create-draft]").count()) === 0,
   );
+  if (inMenu) {
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached", timeout: 10000 });
+  }
   await openNewTheme(page);
   check(
     "New theme: the dialog opens by keyboard with the Name field focused",
@@ -621,8 +669,11 @@ async function newThemeChecks(page, browser, context, origin) {
     .poll(
       () =>
         page.evaluate(
+          // From the More menu (DG-604), focus goes back to the menu's trigger.
           () =>
-            document.activeElement?.hasAttribute("data-create-theme") ?? false,
+            (document.activeElement?.hasAttribute("data-create-theme") ||
+              document.activeElement?.hasAttribute("data-colours-more")) ??
+            false,
         ),
       { timeout: 3000 },
     )
@@ -1094,7 +1145,9 @@ async function newThemeChecks(page, browser, context, origin) {
     await openThemes(page, origin);
     check(
       `New theme phone ${tone}: no New theme on a phone`,
-      (await page.locator("[data-create-theme]").count()) === 0,
+      (await page
+        .locator("[data-create-theme], [data-colours-more]")
+        .count()) === 0,
     );
     await settled(page);
     await page.screenshot({
@@ -1127,7 +1180,8 @@ async function newThemeChecks(page, browser, context, origin) {
   await openThemes(bea, origin);
   check(
     "New theme: a reader of Themes sees no New theme",
-    (await bea.locator("[data-create-theme]").count()) === 0,
+    (await bea.locator("[data-create-theme], [data-colours-more]").count()) ===
+      0,
   );
   const refused = await api(bea, "POST", "/api/v1/design-drafts", {
     newTheme: { name: "bea-brand", label: "Bea brand" },
@@ -1374,15 +1428,24 @@ try {
 
   // ---- 2. Keyboard: Slide › Title, the dark scheme only ----
   before = (await saved(page, id)).yaml;
-  const brandTab = editor(page).getByRole("tab", {
-    name: "Brand",
+  // DG-619: the light colour the split keeps is the one the draft's text holds, in any pack.
+  const titleBefore = parse(before)?.slide?.["ink-strong"];
+  const titleLightBefore =
+    titleBefore && typeof titleBefore === "object"
+      ? titleBefore.light
+      : titleBefore;
+  // DG-619: the arrow keys move between the draft's tabs (DG-608); Slide › Title is on Colours.
+  const coloursTab = editor(page).getByRole("tab", {
+    name: "Colours",
     exact: true,
   });
-  await brandTab.focus();
+  await coloursTab.focus();
   await page.keyboard.press("ArrowRight");
   await expect(
-    editor(page).getByRole("tab", { name: "Slides", exact: true }),
+    editor(page).getByRole("tab", { name: "Type", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(coloursTab).toHaveAttribute("aria-selected", "true");
   const titleRow = editor(page).locator('li[data-role="slide.title"] > button');
   await titleRow.focus();
   await page.keyboard.press("Enter");
@@ -1398,7 +1461,11 @@ try {
   await page.keyboard.press("Tab");
   after = await savedWhen(page, id, (yaml) => {
     const value = parse(yaml)?.slide?.["ink-strong"];
-    return value?.light === "#19416C" && value?.dark === "#F4F1E8";
+    return (
+      (titleLightBefore === undefined
+        ? typeof value?.light === "string"
+        : value?.light === titleLightBefore) && value?.dark === "#F4F1E8"
+    );
   });
   spanCheck("Slide title, dark only (keyboard)", before, after, [
     /^ {2}ink-strong:/,
@@ -1412,6 +1479,7 @@ try {
   const titleLight = editor(page).locator(
     '[data-hex-input="slide.title:light"]',
   );
+  const titleLightShown = await titleLight.inputValue();
   await titleLight.focus();
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("#000000", { delay: 30 });
@@ -1424,53 +1492,79 @@ try {
   );
   check(
     "Escape: the field shows the colour again",
-    (await titleLight.inputValue()) === "#19416C",
+    (await titleLight.inputValue()) === titleLightShown,
     await titleLight.inputValue(),
   );
 
-  // ---- 4. Keyboard: the headings' font (Fonts and logos close the Brand tab) ----
+  // ---- 4. Keyboard: the headings' font (fonts and logos are the Type tab, DG-608) ----
   before = (await saved(page, id)).yaml;
-  await editor(page).getByRole("tab", { name: "Slides", exact: true }).focus();
+  await editor(page).getByRole("tab", { name: "Layouts", exact: true }).focus();
   await page.keyboard.press("Home");
+  await expect(coloursTab).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowRight");
   await expect(
-    editor(page).getByRole("tab", { name: "Brand", exact: true }),
+    editor(page).getByRole("tab", { name: "Type", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
+  const partTabs = await editor(page).getByRole("tab").allInnerTexts();
   check(
-    "five role tabs; fonts and logos are the Brand tab's last section",
-    (await editor(page).getByRole("tab").count()) === 5 &&
-      (await editor(page).locator("[data-type-section]").count()) === 1,
+    "four part tabs (Colours, Type, Artwork, Layouts); fonts and logos are the Type tab, once",
+    JSON.stringify(partTabs.map((t) => t.trim())) ===
+      JSON.stringify(["Colours", "Type", "Artwork", "Layouts"]) &&
+      (await editor(page).locator("[data-type-list]").count()) === 1 &&
+      (await editor(page)
+        .locator('[data-system-panel="type"] [data-type-list]')
+        .count()) === 1,
+    JSON.stringify(partTabs),
   );
   const display = editor(page).locator('[data-font-select="display"]');
+  // DG-619: a family other than the one shown; choosing the current one changes nothing, and
+  // Source Sans 3 is the neutral pack's own default.
+  const family =
+    (await display.innerText()).trim() === "Source Sans 3"
+      ? "Inter"
+      : "Source Sans 3";
   await display.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listbox")).toBeVisible();
-  await page.getByRole("option", { name: "Source Sans 3" }).focus();
+  await page.getByRole("option", { name: family, exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listbox")).toHaveCount(0);
   after = await savedWhen(page, id, (yaml) =>
-    /^ {2}display: Source Sans 3$/m.test(yaml),
+    new RegExp(`^ {2}display: ${family}$`, "m").test(yaml),
   );
-  spanCheck("Headings font (keyboard)", before, after, [/^ {2}display: /]);
+  // A theme that names no fonts yet (the neutral pack's) gains its `fonts:` line with the edit.
+  spanCheck("Headings font (keyboard)", before, after, [
+    /^fonts:$/,
+    /^ {2}display: /,
+  ]);
   check(
     "the preview's headings take the font",
     await editor(page)
       .locator("[data-theme-preview]")
-      .evaluate((el) =>
-        el.style
-          .getPropertyValue("--atlas-theme-font-display")
-          .includes("Source Sans 3"),
+      .evaluate(
+        (el, name) =>
+          el.style
+            .getPropertyValue("--atlas-theme-font-display")
+            .includes(name),
+        family,
       ),
   );
 
   // ---- 5. Mouse: the logo ----
   before = (await saved(page, id)).yaml;
   const logo = editor(page).locator('[data-logo-select="primary"]');
-  check("the logo slot offers the catalog's logos", (await logo.count()) === 1);
-  if ((await logo.count()) === 1) {
+  if (PACK_LOGOS)
+    check(
+      "the logo slot offers the catalog's logos",
+      (await logo.count()) === 1,
+    );
+  else skip("the logo slot offers the catalog's logos", NO_LOGO);
+  if (PACK_LOGOS && (await logo.count()) === 1) {
+    // DG-619: the catalog's first logo the slot does not hold, whatever the pack names it.
     await logo.click();
-    await page.getByRole("option", { name: "Slide logo", exact: true }).click();
+    await page.getByRole("option", { selected: false }).first().click();
     after = await savedWhen(page, id, (yaml) =>
-      /^logos:\n {2}primary: slide-logo$/m.test(yaml),
+      /^logos:\n {2}primary: [a-z][a-z0-9-]*$/m.test(yaml),
     );
     spanCheck("Logo (mouse)", before, after, [/^logos:$/, /^ {2}primary: /]);
     await expect(
@@ -1497,7 +1591,10 @@ try {
       ),
     );
   }
-  await editor(page).locator("[data-type-section]").scrollIntoViewIfNeeded();
+  await chooseTab(page, "Type");
+  await editor(page)
+    .locator('[data-system-panel="type"]')
+    .scrollIntoViewIfNeeded();
   await logoCaptionCheck(page, "light");
   await settled(page);
   await page.screenshot({ path: join(out, "edit-type-light-1280.png") });
@@ -1540,9 +1637,10 @@ try {
   // ---- 7. A Source edit, then the Form: the Source edit is kept ----
   await chooseEditor(page, "source");
   before = (await saved(page, id)).yaml;
+  // DG-619: the brand group's Contrast line, whatever colour the active pack gives it.
   const sourceEdit = before.replace(
-    /^ {2}contrast: "#93579C"$/m,
-    '  contrast: "#A0522D"',
+    /^(brand:\n(?: {2}.*\n)*?) {2}contrast: .*$/m,
+    '$1  contrast: "#A0522D"',
   );
   assert.notEqual(sourceEdit, before, "the Source fixture change applies");
   await pasteSource(page, sourceEdit);
@@ -1595,7 +1693,10 @@ try {
   );
   const sourceOnly = editor(page).locator('[data-refusal="source-only"]');
   // DG-327 (critic round 2): the note sits in the row just edited, and nothing above it moves.
-  const roleTabs = editor(page).getByRole("tablist", { name: "Role groups" });
+  // DG-619: the draft's part tabs (DG-608) are the sticky row at the top of the list.
+  const roleTabs = editor(page).getByRole("tablist", {
+    name: "Design system parts",
+  });
   const tabsTop = async () => (await roleTabs.boundingBox())?.y ?? -1;
   let topBefore = await tabsTop();
   await visited.fill("#ABCDEF");
@@ -1618,7 +1719,7 @@ try {
     (await sourceOnly.innerText()).replace(/\s+/g, " "),
   );
   check(
-    "the refusal moves nothing at the top of the page (the role tabs stay put)",
+    "the refusal moves nothing at the top of the page (the part tabs stay put)",
     topBefore >= 0 && Math.abs(topAfter - topBefore) < 1,
     `tabs top ${topBefore} then ${topAfter}`,
   );
@@ -2027,7 +2128,6 @@ try {
   await openDraft(page, origin, id);
   await setEdit(page, true);
   await chooseEditor(page, "visual");
-  await chooseTab(page, "Slides");
   await openRole(page, "slide.title");
   // DG-327 (critic round 3): split by scheme, each line says its own scheme's status: the dark
   // title this draft changed says so; the light one, overridden as published, says that.
@@ -2048,8 +2148,10 @@ try {
   );
   await settled(page);
   await page.screenshot({ path: join(out, "edit-scheme-dark-1280.png") });
-  await chooseTab(page, "Brand");
-  await editor(page).locator("[data-type-section]").scrollIntoViewIfNeeded();
+  await chooseTab(page, "Type");
+  await editor(page)
+    .locator('[data-system-panel="type"]')
+    .scrollIntoViewIfNeeded();
   await logoCaptionCheck(page, "dark");
   await settled(page);
   await page.screenshot({ path: join(out, "edit-type-dark-1280.png") });
@@ -2165,21 +2267,7 @@ try {
   await chooseEditor(page, "visual");
   // The note says the theme follows its parent for everything; every row agrees (none reads
   // Changed or Overridden, though the published theme sets most of them).
-  const emptyStatus = [];
-  for (const tab of [
-    "Brand",
-    "Slides",
-    "Documents",
-    "Diagrams",
-    "Illustrations",
-  ]) {
-    await chooseTab(page, tab);
-    emptyStatus.push(
-      ...(await editor(page)
-        .locator("[data-row-status]")
-        .evaluateAll((els) => els.map((el) => el.textContent ?? ""))),
-    );
-  }
+  const emptyStatus = await rowStatuses(page);
   const contradicting = emptyStatus.filter(
     (text) => !/^(Inherited from |Follows )\S/.test(text),
   );
@@ -2188,7 +2276,6 @@ try {
     emptyStatus.length > 20 && contradicting.length === 0,
     contradicting.join(" | "),
   );
-  await chooseTab(page, "Brand");
   await setEdit(page, false);
   await page.route("**/api/v1/design-area**", async (route) => {
     await new Promise((done) => setTimeout(done, 4000));

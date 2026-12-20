@@ -46,6 +46,9 @@ import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
 import { contrastProblems, focusRing } from "./helpers/browser-a11y.mjs";
 import { starterDesignContent } from "../build-managed.mjs";
 import { designSrc } from "../../server/managed/design-files.mjs";
+import { documentsPart } from "../../server/managed/design-system-documents-diagrams.mjs";
+import { MAX_LABEL as MAX_SLIDES_LABEL } from "../../server/managed/design-system-slides.mjs";
+import { measureContrast } from "../../src/spec/colour-contrast.mjs";
 import { buildPreview } from "../../server/managed/story-preview.mjs";
 import { presentationStylesheet } from "../../server/managed/story-render.mjs";
 import {
@@ -105,6 +108,9 @@ const KINDS = {
   documents: "document-design",
 };
 const NAME_KEYS = { themes: "theme", stories: "template", documents: "design" };
+/** DG-619: the picture the mocked design-system read's artwork addresses answer with. */
+const ARTWORK_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#6b7280"/></svg>';
 
 // The active pack's corporate story design when its starters ship one, else the frozen 1.1.2
 // corporate design (a test fixture), so the scenario runs under every organization pack.
@@ -122,6 +128,29 @@ async function corporateStoryText() {
 
 const shipped = await starterDesignContent(root);
 const storyText = await corporateStoryText();
+// The stored pictures that design draws, read from its own text so the stored-looks checks hold
+// under every pack: a picture is drawn by its `design/<slug>` slug (`placedArtwork` in
+// src/design/design-source.ts), the master's art zones are its placed `fixed` zones that name
+// an `artwork`, and a layout draws its first artwork variant.
+const storyDesign = parse(storyText);
+const storySlugOf = (key) => {
+  const ref = storyDesign.artwork?.[key]?.ref;
+  return typeof ref === "string" && ref.startsWith("design/")
+    ? ref.slice("design/".length)
+    : undefined;
+};
+const storyMasterArt = Object.entries(storyDesign.fixed ?? {})
+  .filter(
+    ([, zone]) =>
+      typeof zone?.artwork === "string" &&
+      ["x", "y", "w", "h"].every((side) => typeof zone[side] === "number"),
+  )
+  .map(([id, zone]) => ({ id, slug: storySlugOf(zone.artwork) }))
+  .filter((zone) => zone.slug);
+const storyCover = storyDesign.layouts?.cover ?? {};
+const storyCoverArt = Array.isArray(storyCover.artwork)
+  ? storySlugOf(storyCover.artwork[0])
+  : undefined;
 const DESIGNS = [];
 let next = 0x200;
 for (const [path, text] of shipped) {
@@ -299,6 +328,10 @@ async function serve(page, { role, scenario = "filled" }) {
     failing: scenario === "error",
     puts: [],
     unexpected: [],
+    // DG-619: the full systems list (it counts every system's usage on the server) and the
+    // names-only list the sidebar reads, each read counted.
+    listReads: 0,
+    nameReads: 0,
     release: null,
   };
   const held = new Promise((resolve) => (state.release = resolve));
@@ -339,15 +372,60 @@ async function serve(page, { role, scenario = "filled" }) {
         "/src/design/design-system-fixtures.ts",
       );
       const id = decodeURIComponent(path.split("/")[4] ?? "");
-      if (!id) return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
-      const found = fixtures.fixtureDesignSystem(id);
-      if (found && id === SYSTEM_ID)
+      if (!id && url.searchParams.get("view") === "names") {
+        state.nameReads += 1;
+        return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEM_NAMES);
+      }
+      if (!id) {
+        state.listReads += 1;
+        return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      }
+      const shared = fixtures.fixtureDesignSystem(id);
+      const found = shared ? structuredClone(shared) : null;
+      if (found && id === SYSTEM_ID) {
         found.members = systemMembers().map(
           ({ changed: _changed, ...member }) => ({
             ...member,
             label: member.name,
           }),
         );
+        // DG-619: the read's Slides and Documents parts name the designs the area read lists as
+        // the system's members (the corporate story design, Whitepaper), so the two reads agree:
+        // Plain is in no package here, and reached through `unfiled`. The long-name scenario
+        // names them as the library read does.
+        const named = (design) =>
+          scenario === "long-name" ? longNamed(design) : design;
+        const story = named(byName("stories", "corporate"));
+        found.slides = {
+          ...found.slides,
+          designs: found.slides.designs.slice(0, 1).map((design) => ({
+            ...design,
+            documentId: story.id,
+            name: story.name,
+            // The server clips a part's label to 80 characters (design-system-slides.mjs), and
+            // the client refuses a longer one: the long-name scenario's title is clipped here too.
+            label: [...story.title].slice(0, MAX_SLIDES_LABEL).join(""),
+          })),
+        };
+        // The Whitepaper part is read from the stored design by the server's own reader, so its
+        // pages draw the design's own art (the light streak, the data lines), as hosted does.
+        const paper = named(byName("documents", "whitepaper"));
+        const [{ version }] = found.documents.designs.filter(
+          (design) => design.name === paper.name,
+        );
+        found.documents = documentsPart({
+          members: [
+            {
+              kind: "document-design",
+              documentId: paper.id,
+              name: paper.name,
+              label: paper.title,
+              version,
+            },
+          ],
+          manifestOf: () => parse(paper.text),
+        });
+      }
       return found
         ? json(route, 200, found)
         : json(route, 404, refusal("not-found", "Not found."));
@@ -401,6 +479,15 @@ async function serve(page, { role, scenario = "filled" }) {
     }
     if (method === "GET" && path === "/api/v1/proposals")
       return json(route, 200, { items: [], nextCursor: null });
+    if (method === "GET" && path === "/api/v1/theme-artwork")
+      // DG-619: the fixtures address their pictures here (format svg); a plain picture stands
+      // in, so the cards draw a picture and not the name tile shown when one will not load.
+      return route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        headers: { "cache-control": "no-store" },
+        body: ARTWORK_SVG,
+      });
     state.unexpected.push(`${method} ${path}`);
     return json(route, 404, refusal("not-found", "Not found."));
   });
@@ -439,12 +526,22 @@ const harness = `http://127.0.0.1:${port}/tests/design-area/index.html`;
 const browser = await chromium.launch();
 let failed = false;
 
+/**
+ * A check that cannot apply under the active pack (its pieces are not in the catalog) throws
+ * this before opening a page; it prints as a named SKIP, never as a pass.
+ */
+class Skip extends Error {}
+
 async function check(name, fn) {
   if (only && !name.includes(only)) return;
   try {
     await fn();
     console.log(`ok - ${name}`);
   } catch (error) {
+    if (error instanceof Skip) {
+      console.log(`ok - ${name} # SKIP ${error.message}`);
+      return;
+    }
     failed = true;
     console.log(`not ok - ${name}`);
     console.log(
@@ -599,6 +696,7 @@ async function segmentRing(page) {
       return {
         label: node.textContent,
         focused: node === document.activeElement,
+        raw: getComputedStyle(node).boxShadow,
         shadows,
         best: Math.max(0, ...shadows.map((shadow) => shadow.ratio)),
       };
@@ -607,11 +705,78 @@ async function segmentRing(page) {
 
 const CREATE =
   /^(New theme|Add artwork|New story design|New document design|New draft)$/;
-const createActions = (page) =>
-  page
-    .locator("[data-design-area] main")
-    .getByRole("button", { name: CREATE })
-    .count();
+/**
+ * DG-604, DG-606: a system's Colours page keeps New theme and New draft in its More menu
+ * (`data-colours-more`); its Slides and Documents pages keep New story design or New document
+ * design, New draft and an administrator's Set <design> as default in theirs (`data-page-more`).
+ * The menu items carry the marks the former buttons did. Unfiled lists and the built-in system's
+ * pages keep their buttons.
+ */
+const PAGE_MORE = "[data-colours-more], [data-page-more]";
+
+/** Opens the page's More menu where it has one; whether it did. */
+async function openMore(page) {
+  const more = page.locator(PAGE_MORE);
+  if ((await more.count()) === 0) return false;
+  await more.first().click();
+  await page.getByRole("menu").waitFor({ timeout: 10_000 });
+  return true;
+}
+
+/** Closes an open More menu. */
+async function closeMore(page) {
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").waitFor({ state: "detached", timeout: 10_000 });
+}
+
+/** What `count(page)` finds with the page's More menu open, where it has one. */
+async function withMore(page, count) {
+  const opened = await openMore(page);
+  try {
+    return await count(page);
+  } finally {
+    if (opened) await closeMore(page);
+  }
+}
+
+/** How many of `selector` the page offers, its More menu's items included. */
+const offered = (page, selector) =>
+  withMore(page, (p) => p.locator(selector).count());
+
+/** Clicks the More menu item `selector` (opening the menu first), or the button where none. */
+async function chooseAction(page, selector) {
+  await openMore(page);
+  await page.locator(selector).click();
+  // DG-619: the menu closes with an exit animation; a mocked answer comes back within it, and a
+  // click on More during it reopens and recloses the closing menu. Wait as a person would.
+  await page.getByRole("menu").waitFor({ state: "detached", timeout: 10_000 });
+}
+
+// DG-619: the area's content column. The page has no `main` since DG-328; a lookup under `main`
+// found nothing, so a count read 0 and a wait never ended.
+const AREA_CONTENT = '[data-design-area] > div > div[tabindex="-1"]';
+
+// The page's own bar, where its create actions sit when the harness draws the area without the
+// shell (every `createActions` caller does; with the shell they move to its toolbar).
+const AREA_BAR = `${AREA_CONTENT} [data-design-bar]`;
+
+// DG-619: the bar is found before anything is counted, so a count of 0 means a bar without
+// create actions, never a locator that matches nothing (as `main` did).
+const createActions = async (page) => {
+  assert.equal(
+    await page.locator(AREA_BAR).count(),
+    1,
+    "the page's design bar is drawn in the area's content column",
+  );
+  return withMore(
+    page,
+    async (p) =>
+      (await p
+        .locator(AREA_CONTENT)
+        .getByRole("button", { name: CREATE })
+        .count()) + (await p.getByRole("menuitem", { name: CREATE }).count()),
+  );
+};
 
 const SECTIONS = ["themes", "artwork", "stories", "documents"];
 const ENTRIES = [
@@ -735,6 +900,13 @@ const sectionHash = (section) =>
     : section === "artwork"
       ? `#m/design/${SYSTEM_ID}/artwork`
       : listHash(section);
+// DG-619: the design area's content column is no longer a <main> (DG-328), and a document's
+// settings are sections in one column rather than one list (dl).
+const DOCUMENT_SETTINGS =
+  "[data-surface=document-design-editor] div:has(> [data-section=family])";
+const STORY_HEADING =
+  "[data-surface=story-design-editor] [data-canvas-heading] h2";
+
 const entryHash = (section, name) =>
   `${listHash(section, isMember(section, name) ? SYSTEM_ID : "unfiled")}/${byName(section, name).id}`;
 
@@ -811,7 +983,7 @@ const LANDINGS = {
       [
         "heading",
         "[data-skeleton-heading]",
-        "main h2.text-subtitle",
+        STORY_HEADING,
         ["x", "y", "height"],
         0,
         "desktop",
@@ -838,7 +1010,12 @@ const LANDINGS = {
     editor: "[data-surface=document-design-editor]",
     probes: [
       ...RAIL_PROBES,
-      ["settings", "[data-skeleton-first]", "main dl", ["x", "y", "width"]],
+      [
+        "settings",
+        "[data-skeleton-first]",
+        DOCUMENT_SETTINGS,
+        ["x", "y", "width"],
+      ],
       ...[0, 1].map((index) => [
         `page ${index + 1}`,
         "[data-skeleton-page]",
@@ -850,6 +1027,23 @@ const LANDINGS = {
   },
 };
 // A pair where only one side follows the app is still a pair with no single ratio.
+/**
+ * DG-619: the chip the theme editor shows for a brand role of the served Corporate theme read on
+ * its surface ("AA graphics 6.3:1"), one decimal rounded down as the editor shows it.
+ */
+const brandChip = (role, kind) => {
+  const { brand } = parse(byName("themes", "corporate").text);
+  const ratio = measureContrast(brand[role], brand.surface);
+  assert.equal(typeof ratio, "number", `brand.${role} is measurable`);
+  const shown = `${(Math.floor(ratio * 10) / 10).toFixed(1)}:1`;
+  if (kind === "graphic") {
+    assert.ok(ratio >= 3, `brand.${role} passes as a graphic`);
+    return `AA graphics ${shown}`;
+  }
+  assert.ok(ratio >= 4.5, `brand.${role} passes as text`);
+  return `${ratio >= 7 ? "AAA" : "AA"} ${shown}`;
+};
+
 const TOKEN_REASON =
   "A colour in this pair follows the app’s theme, so the pair has no single ratio.";
 const nth = (locator, index = 0) =>
@@ -887,6 +1081,38 @@ try {
     await close();
   });
 
+  // DG-619: the full systems list counts every system's usage over all readable content on the
+  // server. Only Design home (its cards) needs it; a system page reads its own system, and the
+  // sidebar's Design branch shows only names, so it reads the names-only list.
+  await check(
+    "a system page sends no full list read, and the sidebar reads the names only",
+    async () => {
+      const { page, errors, api, close } = await open({
+        role: "admin",
+        shell: true,
+        hash: listHash("themes"),
+      });
+      await page.locator("[data-design-system-entry]").first().waitFor();
+      assert.ok(api.state.nameReads >= 1, "the sidebar read the names");
+      assert.equal(api.state.listReads, 0, `${listHash("themes")}: list read`);
+      for (const hash of [
+        listHash("documents"),
+        sectionHash("artwork"),
+        entryHash("themes", "corporate"),
+      ]) {
+        await go(page, hash);
+        assert.equal(api.state.listReads, 0, `${hash}: list read`);
+      }
+      // Design home draws a card per system from the full list: one read.
+      await go(page, "#m/design");
+      await page.locator("[data-design-system]").first().waitFor();
+      assert.equal(api.state.listReads, 1, "Design home: list reads");
+      assert.deepEqual(api.state.unexpected, []);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
+
   await check(
     "a reader opens every section and entry with no edit control and no restricted notice",
     async () => {
@@ -895,11 +1121,7 @@ try {
         await go(page, sectionHash(section));
         const where = section ?? "overview";
         assert.equal(await createActions(page), 0, `${where}: create action`);
-        assert.equal(
-          await page.locator("[data-set-default]").count(),
-          0,
-          where,
-        );
+        assert.equal(await offered(page, "[data-set-default]"), 0, where);
         assert.equal(
           await page.locator('[data-design-notice="restricted"]').count(),
           0,
@@ -920,10 +1142,13 @@ try {
         filed + (await page.locator("[data-open^=document-]").count()),
         2,
       );
+      // DG-606: the Slides page shows the system's one story design; DG-604: the Colours page
+      // shows the theme's colour families, no list of themes.
       await go(page, listHash("stories"));
-      assert.equal(await page.locator("[data-open^=story-]").count(), 1);
+      await page.locator('[data-slides-design="corporate"]').waitFor();
+      assert.equal(await page.locator("[data-slides-design]").count(), 1);
       await go(page, listHash("themes"));
-      assert.ok((await page.locator("[data-open^=theme-]").count()) >= 1);
+      await page.locator("[data-colour-family]").first().waitFor();
       for (const [section, name, surface] of ENTRIES) {
         await go(page, entryHash(section, name));
         const editor = page.locator(surface);
@@ -998,19 +1223,25 @@ try {
         );
         assert.equal(await zone.locator("li,ul").count(), 0, `${id}: bullets`);
       }
-      assert.equal(
-        (await editor.locator('[data-zone-art="slide-contrail-top"]').count()) >
-          0,
-        true,
-        "the master's stored artwork",
+      // The master's stored artwork, named by the design the harness serves (the pack's own:
+      // the contrail in a pack that ships one, the corner ticks under neutral).
+      assert.ok(
+        storyMasterArt.length > 0,
+        "the design's master names an art zone",
       );
+      for (const { id, slug } of storyMasterArt) {
+        const art = editor.locator(`[data-zone-art="${slug}"]`);
+        assert.equal(
+          (await art.count()) > 0,
+          true,
+          `the master's ${id} artwork`,
+        );
+        const src = await art.first().getAttribute("src");
+        assert.match(src, new RegExp(slug));
+        // Never the sample wash a zone without stored art draws.
+        if (slug !== "wash-corner") assert.doesNotMatch(src, /wash-corner/);
+      }
       assert.equal(await editor.locator('[data-zone-art="sample"]').count(), 0);
-      const src = await editor
-        .locator('[data-zone-art="slide-contrail-top"]')
-        .first()
-        .getAttribute("src");
-      assert.match(src, /slide-contrail-top/);
-      assert.doesNotMatch(src, /wash-corner/);
       const open_ = await editor
         .locator("[data-zone]")
         .evaluateAll((zones) =>
@@ -1063,26 +1294,21 @@ try {
         page.locator(`[data-document-thumbnail="${name}"]`);
       await picture("plain").waitFor({ timeout: 15_000 });
       assert.equal(await picture("plain").locator("[data-art]").count(), 0);
-      const plain = await picture("plain").screenshot();
+      // DG-606: a system's document designs show on its Documents page, each design's pages
+      // drawn as the design draws them; Plain (in no package) keeps its card on the unfiled list.
       await go(page, listHash("documents"));
-      await picture("whitepaper").waitFor({ timeout: 15_000 });
+      const whitepaper = page.locator(
+        '[data-document-design="whitepaper"] [data-document-pages]',
+      );
+      await whitepaper.waitFor({ timeout: 15_000 });
       assert.ok(
-        (await picture("whitepaper")
-          .locator('[data-art="streak-light"]')
-          .count()) > 0,
+        (await whitepaper.locator('[data-art="streak-light"]').count()) > 0,
       );
       assert.ok(
-        (await picture("whitepaper")
-          .locator('[data-art="data-lines"]')
-          .count()) > 0,
+        (await whitepaper.locator('[data-art="data-lines"]').count()) > 0,
       );
-      const whitepaper = await picture("whitepaper").screenshot();
-      assert.notEqual(
-        Buffer.compare(plain, whitepaper),
-        0,
-        "Plain and Whitepaper draw the same picture",
-      );
-      await go(page, listHash("stories"));
+      // DG-606: the Slides page opens on its layouts; the system's overview draws the cover.
+      await go(page, `#m/design/${SYSTEM_ID}`);
       const cover = page.locator('[data-story-cover="cover"]').first();
       await cover.waitFor({ timeout: 15_000 });
       await cover
@@ -1090,18 +1316,27 @@ try {
         .waitFor({ timeout: 5_000 });
       // The cover stands on its own stored art, and that art must have loaded: an element whose
       // file answers nothing draws nothing.
-      const art = cover.locator('[data-layout-art="slide-cover-a"]');
+      // Its first artwork variant, named by the design the harness serves.
+      assert.ok(storyCoverArt, "the design's cover names stored art");
+      const art = cover.locator(`[data-layout-art="${storyCoverArt}"]`);
       assert.equal(await art.count(), 1, "the cover's stored art");
       assert.ok(
         await art.evaluate((image) => image.complete && image.naturalWidth > 0),
         "the cover's stored art has drawn",
       );
-      // Corporate 1.2.0: the cover's art runs the top edge, so it carries no contrail.
-      assert.equal(
-        await cover.locator('[data-zone-art="slide-contrail-top"]').count(),
-        0,
-        "the cover carries no contrail",
+      // The cover's art runs the top edge, so it turns off the master art there (corporate 1.2.0:
+      // the contrail; neutral: the corner ticks; `fixedFor` in server/managed/story-look.mjs):
+      // each art zone it turns off is not drawn.
+      const turnedOff = storyMasterArt.filter(
+        ({ id }) => storyCover.fixed?.[id] === false,
       );
+      assert.ok(turnedOff.length > 0, "the cover turns off the master's art");
+      for (const { id, slug } of turnedOff)
+        assert.equal(
+          await cover.locator(`[data-zone-art="${slug}"]`).count(),
+          0,
+          `the cover carries no ${id}`,
+        );
       assert.deepEqual(errors, []);
       await close();
     },
@@ -1113,7 +1348,8 @@ try {
       const { page, errors, close } = await open({ role: "owner" });
       for (const section of ["themes", "artwork", "stories", "documents"]) {
         await go(page, sectionHash(section));
-        const creates = await page.locator("[data-create-draft]").count();
+        // DG-604/606: New draft sits in the page's More menu.
+        const creates = await offered(page, "[data-create-draft]");
         if (section === "documents") assert.ok(creates > 0, "New draft");
         else assert.equal(creates, 0, `${section}: New draft`);
       }
@@ -1123,7 +1359,7 @@ try {
           .getAttribute("data-design-changes"),
         "documents",
       );
-      assert.equal(await page.locator("[data-set-default]").count(), 0);
+      assert.equal(await offered(page, "[data-set-default]"), 0);
       assert.deepEqual(errors, []);
       await close();
     },
@@ -1137,43 +1373,12 @@ try {
         hash: listHash("documents"),
       });
       assert.ok((await createActions(page)) > 0, "New draft");
+      // DG-606: Set as default is an item of the Documents page's More menu, one per design
+      // that is not the default; it covers no picture because it is not on a card.
       assert.equal(
-        await page.locator('[data-set-default="documents-whitepaper"]').count(),
+        await offered(page, '[data-set-default="documents-whitepaper"]'),
         1,
       );
-      // Nothing covers a picture: the button sits below the card's picture, in the title row,
-      // and a title row has the same height on the default card, so the meta lines line up.
-      const inTitleRow = await page
-        .locator('[data-set-default="documents-whitepaper"]')
-        .evaluate((node) => {
-          const card = node.closest("li");
-          const picture = card
-            .querySelector("[data-document-thumbnail]")
-            .getBoundingClientRect();
-          const row = card
-            .querySelector("[data-card-title]")
-            .getBoundingClientRect();
-          const box = node.getBoundingClientRect();
-          return {
-            below: box.top >= picture.bottom,
-            inRow: box.top >= row.top - 1 && box.bottom <= row.bottom + 1,
-            inCard:
-              box.right <= card.getBoundingClientRect().right &&
-              box.width < card.getBoundingClientRect().width,
-          };
-        });
-      assert.deepEqual(inTitleRow, { below: true, inRow: true, inCard: true });
-      const metaTops = await page
-        .locator("li:has([data-card-title])")
-        .evaluateAll((cards) =>
-          cards.map((card) =>
-            Math.round(
-              card.querySelector("[data-card-title]").getBoundingClientRect()
-                .bottom,
-            ),
-          ),
-        );
-      assert.equal(new Set(metaTops).size, 1, `title rows: ${metaTops}`);
       // Plain is in no package: its list is `unfiled`, and the default carries no button there.
       await go(page, unfiledHash("documents"));
       assert.equal(
@@ -1182,39 +1387,25 @@ try {
       );
       await go(page, listHash("themes"));
       assert.equal(
-        await page.locator('[data-set-default="themes-corporate"]').count(),
+        await offered(page, '[data-set-default="themes-corporate"]'),
         0,
       );
       await go(page, listHash("stories"));
       assert.equal(
-        await page.locator('[data-set-default="stories-corporate"]').count(),
+        await offered(page, '[data-set-default="stories-corporate"]'),
         0,
       );
       await go(page, listHash("documents"));
       await shot(page, "admin-documents-light-1280-filled");
-      const button = page.locator('[data-set-default="documents-whitepaper"]');
-      // The button is a sibling of the card's open button, never nested in it.
-      assert.equal(
-        await page
-          .locator('[data-open="document-whitepaper"] [data-set-default]')
-          .count(),
-        0,
-      );
-      await button.click();
+      await chooseAction(page, '[data-set-default="documents-whitepaper"]');
       await page
-        .locator('li:has([data-open="document-whitepaper"]) [data-card-action]')
-        .getByText("Default", { exact: true })
+        .locator('[data-default-badge="whitepaper"]')
         .waitFor({ timeout: 15_000 });
       assert.deepEqual(api.state.puts, [
         { kind: "document-design", name: "whitepaper" },
       ]);
       assert.equal(
-        await page
-          .locator(
-            'li:has([data-open="document-whitepaper"]) [data-card-action]',
-          )
-          .getByText("Default", { exact: true })
-          .count(),
+        await page.locator('[data-default-badge="whitepaper"]').count(),
         1,
       );
       await page
@@ -1231,7 +1422,7 @@ try {
         hash: listHash("documents"),
         theme: "dark",
       });
-      assert.equal(await dark.page.locator("[data-set-default]").count(), 1);
+      assert.equal(await offered(dark.page, "[data-set-default]"), 1);
       await shot(dark.page, "admin-documents-dark-1280-filled");
       assert.deepEqual(dark.errors, []);
       await dark.close();
@@ -1249,16 +1440,19 @@ try {
         scenario: "default-fails",
         hash: listHash("documents"),
       });
-      await page.locator('[data-set-default="documents-whitepaper"]').click();
+      await chooseAction(page, '[data-set-default="documents-whitepaper"]');
       await page
         .getByText("Whitepaper was not made the default")
         .waitFor({ timeout: 10_000 });
-      assert.equal(
-        await page
-          .locator('[data-set-default="documents-whitepaper"]')
-          .isEnabled(),
-        true,
-      );
+      // DG-606: the menu item is offered again, enabled, once the refusal has come back.
+      assert.equal(await openMore(page), true, "the More menu opens");
+      const again = page
+        .getByRole("menu")
+        .locator('[data-set-default="documents-whitepaper"]');
+      assert.equal(await again.count(), 1);
+      assert.equal(await again.getAttribute("aria-disabled"), null);
+      assert.equal(await again.getAttribute("data-disabled"), null);
+      await closeMore(page);
       await shot(page, "state-part-error-light-1280");
       // POLISH 7: a toast reads in the page's font, not Sonner's system font stack.
       const fonts = await page.evaluate(() => {
@@ -1310,7 +1504,7 @@ try {
         hash: listHash("documents"),
         viewport: PHONE,
       });
-      assert.equal(await page.locator("[data-set-default]").count(), 0);
+      assert.equal(await offered(page, "[data-set-default]"), 0);
       assert.deepEqual(errors, []);
       await close();
     },
@@ -1380,7 +1574,7 @@ try {
       const rest = await segmentRing(page);
       assert.ok(
         rest.best >= 3,
-        `dark: "${rest.label}" ring ${rest.best.toFixed(2)}:1 against its track`,
+        `dark: "${rest.label}" ring ${rest.best.toFixed(2)}:1 against its track (box-shadow: ${rest.raw})`,
       );
       assert.ok(
         rest.shadows.some((shadow) => shadow.inset && shadow.spread === 1),
@@ -1644,11 +1838,15 @@ try {
         // Second accent and its text colour hold `oklch`; Illustrations' dark inks hold tokens.
         // Second accent's light and dark agree, so its open row has one field and one chip
         // (DG-327 round 6).
+        // DG-619: each chip's ratio is the served theme's own, measured as WCAG measures it,
+        // so the check follows the active pack's colours.
         assert.deepEqual(chipOf("Brand brand.accent-2 open"), [
-          "AA graphics 6.6:1",
+          brandChip("accent-2", "graphic"),
         ]);
         // Its text colour agrees too: one field, one chip.
-        assert.deepEqual(chipOf("Brand brand.accent-2-ink open"), ["AA 5.2:1"]);
+        assert.deepEqual(chipOf("Brand brand.accent-2-ink open"), [
+          brandChip("accent-2-ink", "text"),
+        ]);
         const inkOpen = chipOf("Illustrations illustration.ink open");
         assert.match(inkOpen[0], /^AA/, "light is measured");
         assert.equal(inkOpen[1], "Not measured", "dark follows the app");
@@ -1668,7 +1866,7 @@ try {
           )
             .replace(/^(Light|Dark):\s*/, "")
             .trim(),
-          "AA graphics 6.6:1",
+          brandChip("accent-2", "graphic"),
           "the folded row too",
         );
         // The Brand tab read to its end at a normal window, as the list first meets a reader.
@@ -1742,9 +1940,21 @@ try {
           await accent.locator("button[aria-expanded]").first().click();
         }
         assert.deepEqual(offLine, []);
-        // A real failure on a phone: the chip stays whole in its row.
+        // A real failure on a phone: the chip stays whole in its row. DG-619: on every tab where
+        // the served theme has one (the neutral pack: Diagrams; Brand and Slides all pass), and
+        // at least one tab must.
         await page.setViewportSize(PHONE);
-        for (const tab of ["Brand", "Slides", "Diagrams"]) {
+        const failing = [];
+        for (const tab of ["Brand", "Slides", "Documents", "Diagrams"]) {
+          await page.getByRole("tab", { name: tab, exact: true }).click();
+          if (
+            (await page.locator('[data-role] [data-contrast="fail"]').count()) >
+            0
+          )
+            failing.push(tab);
+        }
+        assert.ok(failing.length > 0, "the served theme has a failing pair");
+        for (const tab of failing) {
           await page.getByRole("tab", { name: tab, exact: true }).click();
           const chip = page
             .locator('[data-role] [data-contrast="fail"]')
@@ -1825,14 +2035,11 @@ try {
             railBefore,
             "the rail stays as it was when the entry lands",
           );
-          // The first thing under the bar. The check below this one holds every pane to its
-          // place, for every entry at both widths.
+          // The first thing under the bar: a reader's read-only notice, in every editor (DG-619:
+          // the document editor's settings list no longer leads it). The check below this one
+          // holds every pane to its place, for every entry at both widths.
           const landed = await held.page
-            .locator(
-              section === "documents"
-                ? `${editor} dl`
-                : `${editor} [data-design-notice=readonly]`,
-            )
+            .locator(`${editor} [data-design-notice=readonly]`)
             .boundingBox();
           for (const axis of ["x", "y"])
             assert.ok(
@@ -1974,8 +2181,8 @@ try {
             const settingsGrowth =
               settingsBefore && phone
                 ? Math.abs(
-                    (await held.page.locator("main dl").boundingBox()).height -
-                      settingsBefore.height,
+                    (await held.page.locator(DOCUMENT_SETTINGS).boundingBox())
+                      .height - settingsBefore.height,
                   )
                 : 0;
             for (const [
@@ -2086,26 +2293,29 @@ try {
               return page
                 .locator('[data-slot="doc-tabs"] [role="tab"]')
                 .allTextContents();
-            await page.locator('[data-slot="document-tab-switcher"]').click();
-            const names = await page
-              .locator(
-                '[data-slot="document-tab-switcher-menu"] [role="menuitemcheckbox"]',
-              )
-              .allTextContents();
+            // DG-619: since DG-422 a phone has no tab switcher; its open tabs are in the sidebar
+            // sheet that Menu opens (Home is the sheet's own first entry, not one of them).
+            await page.locator('[data-slot="phone-menu"]').click();
+            const sheetTabs = page.locator('[data-slot="phone-open-tab"]');
+            await sheetTabs.first().waitFor();
+            const names = await sheetTabs.allTextContents();
             await page.keyboard.press("Escape");
+            await sheetTabs.first().waitFor({ state: "hidden" });
             return names;
           };
           const tabs = await openTabs();
-          const toggle = page
-            .getByRole("button", { name: "Toggle Sidebar", exact: true })
-            .first();
+          const toggle = mobile
+            ? page.locator('[data-slot="phone-menu"]')
+            : page
+                .getByRole("button", { name: "Toggle Sidebar", exact: true })
+                .first();
           if (mobile) await toggle.click();
           const root = page.locator("#managed-area-design");
           await root.waitFor();
           assert.equal(await root.count(), 1);
           assert.equal(
             tabs.length,
-            2,
+            mobile ? 1 : 2,
             "Home and the existing document tab remain open",
           );
           assert.equal(
@@ -2200,11 +2410,9 @@ try {
           0,
         );
         await noSidewaysScroll(page, `global long name ${viewport.width}`);
+        // DG-619: a phone opens its sidebar sheet with Menu (DG-422), not the strip's opener.
         if (viewport.width < 768)
-          await page
-            .getByRole("button", { name: "Toggle Sidebar", exact: true })
-            .first()
-            .click();
+          await page.locator('[data-slot="phone-menu"]').click();
         await page.locator("[data-design-system-entry]").first().waitFor();
         await shot(page, `global-long-name-${viewport.width}`);
         if (viewport.width > 768) {
@@ -2217,13 +2425,29 @@ try {
             1,
             "home's action uses the global toolbar",
           );
+          // DG-604, DG-608: the Colours page's New design system sits in its More menu, whose
+          // trigger is in the global toolbar; the Colours list offers no New draft (DG-608).
           await go(page, listHash("themes"));
-          await toolbar.locator("[data-create-theme]").waitFor();
+          await toolbar.locator("[data-colours-more]").waitFor();
+          assert.equal(
+            await toolbar.locator("[data-colours-more]").count(),
+            1,
+            "section actions use the global toolbar",
+          );
           assert.equal(
             await toolbar.locator("[data-create-draft]").count(),
             0,
             "the Colours list offers no New draft (DG-608)",
           );
+          assert.equal(await openMore(page), true, "the More menu opens");
+          const menu = page.getByRole("menu");
+          assert.equal(await menu.locator("[data-create-theme]").count(), 1);
+          assert.equal(
+            await menu.locator("[data-create-draft]").count(),
+            0,
+            "the Colours More menu offers no New draft (DG-608)",
+          );
+          await closeMore(page);
           assert.equal(
             await page
               .locator("[data-design-area] [data-create-draft]")
@@ -2451,7 +2675,7 @@ try {
         await ready(held.page);
         await held.page.locator("[data-page-preview]").waitFor();
         assert.equal(
-          await edge(held.page.locator("main dl")),
+          await edge(held.page.locator(DOCUMENT_SETTINGS)),
           await edge(held.page.locator("[data-page-preview]")),
           `landed at ${width}`,
         );
@@ -2463,7 +2687,10 @@ try {
         hash: entryHash("documents", "whitepaper"),
       });
       await page.locator("[data-page-preview]").waitFor();
-      assert.ok((await page.locator("main dl").boundingBox()).width <= 448);
+      // DG-619: the column's measure is the editor's (md:max-w-lg), 32rem.
+      assert.ok(
+        (await page.locator(DOCUMENT_SETTINGS).boundingBox()).width <= 512,
+      );
       assert.deepEqual(errors, []);
       await close();
     },
@@ -2478,7 +2705,6 @@ try {
         hash: listHash("documents"),
       });
       const actions = page.locator("[data-card-action]");
-      await actions.first().waitFor();
       const measure = () =>
         page.locator("li:has([data-card-action])").evaluateAll((all) =>
           all.map((card) => {
@@ -2493,15 +2719,26 @@ try {
             };
           }),
         );
-      // Whitepaper (Set as default) is the system's; Plain (Default) is in no package.
-      const filedGaps = await measure();
+      // DG-606: Whitepaper is the system's and shows on its Documents page, where Set as default
+      // is a More menu item, so nothing stands beside its name: the heading stays in its card.
+      const heading = page.locator('[data-document-design="whitepaper"] h2');
+      await heading.waitFor({ timeout: 15_000 });
+      const inCard = await heading.evaluate((node) => {
+        const card = node.closest("[data-document-design]");
+        return (
+          node.getBoundingClientRect().right <=
+          card.getBoundingClientRect().right
+        );
+      });
+      assert.equal(inCard, true, "Whitepaper's long name stays in its card");
+      // Plain (Default) is in no package: its card on the unfiled list keeps the badge.
       await go(page, unfiledHash("documents"));
       await actions.first().waitFor();
-      const gaps = [...filedGaps, ...(await measure())];
-      assert.deepEqual(gaps.map(({ action }) => action).sort(), [
-        "Default",
-        "Set as default",
-      ]);
+      const gaps = await measure();
+      assert.deepEqual(
+        gaps.map(({ action }) => action),
+        ["Default"],
+      );
       for (const { action, cut, gap } of gaps) {
         assert.ok(
           cut,
@@ -2550,7 +2787,7 @@ try {
           .locator("[data-canvas-pane] > div")
           .boundingBox();
         const heading = await held.page
-          .locator("main h2.text-subtitle")
+          .locator(STORY_HEADING)
           .first()
           .boundingBox();
         const row = await held.page
@@ -2767,9 +3004,12 @@ try {
       for (const theme of ["light", "dark"]) {
         for (const viewport of [DESKTOP, PHONE]) {
           const phone = viewport.width < 768;
+          // DG-619: the skeleton draws as many tabs as land. The corporate story design is the
+          // organization's default, so it lands with five: Layouts, Presentation, Atlas waiting
+          // screen, Preview, Versions.
           for (const [section, labels] of [
             ["themes", 5],
-            ["stories", 3],
+            ["stories", 5],
           ]) {
             const held = await open({
               scenario: "hold",
@@ -2842,6 +3082,11 @@ try {
             held.api.state.release();
             await ready(held.page);
             await held.page.locator(LANDINGS[section].editor).waitFor();
+            assert.equal(
+              await held.page.locator("[role=tablist] [role=tab]").count(),
+              labels,
+              `${where}: the tabs that land`,
+            );
             assert.deepEqual(
               before.rule,
               await ruleOf(held.page.locator("[role=tablist]")),
@@ -3303,16 +3548,21 @@ try {
     "an empty media slot: dashed on the canvas, absent from a card",
     async () => {
       const { page, errors, close } = await open();
+      // DG-606: the Slides page's layout pictures replace the former list's cards.
       await go(page, listHash("stories"));
       await ready(page);
-      const card = page.locator("[data-card-title]").first();
-      await card.waitFor();
+      await page
+        .locator('[data-slot="system-slides"] [data-canvas=cover]')
+        .first()
+        .waitFor();
       assert.equal(
         await page
-          .locator("[data-canvas=cover] [data-zone-box=customer-logo]")
+          .locator(
+            '[data-slot="system-slides"] [data-canvas=cover] [data-zone-box=customer-logo]',
+          )
           .count(),
         0,
-        "the card's picture has no empty logo slot",
+        "the layout's picture has no empty logo slot",
       );
       await go(page, entryHash("stories", "corporate"));
       const slot = page
@@ -3339,8 +3589,11 @@ try {
     "loading: the skeleton's cards and panels sit where the loaded ones do",
     async () => {
       const held = await open({ scenario: "hold", wait: false });
-      const main = held.page.locator("[data-design-area] main");
+      const main = held.page.locator(AREA_CONTENT);
       await held.page.locator("[data-design-hosted]").waitFor();
+      // DG-619: the column is found before it is measured, so the shapes come from it.
+      await main.waitFor({ state: "attached" });
+      assert.equal(await main.count(), 1, "the area's content column");
       const shape = () =>
         main.evaluate((node) => {
           const grids = [...node.querySelectorAll(".grid")];
@@ -3349,8 +3602,9 @@ try {
           const next = grids[0]?.nextElementSibling?.getBoundingClientRect();
           return { card: first?.height, panel: next?.top };
         });
-      await held.page.waitForFunction(() =>
-        document.querySelector("[data-design-area] main .grid"),
+      await held.page.waitForFunction(
+        (area) => document.querySelector(`${area} .grid`),
+        AREA_CONTENT,
       );
       const before = await shape();
       held.api.state.release();
@@ -3540,10 +3794,12 @@ try {
           scenario: "long-name",
           viewport,
         });
+        // DG-604/606: the system's Colours and Slides pages name no design (one theme, one
+        // story design), so the long name is checked where a page names one: the Documents
+        // page's design heading, the unfiled list's card (Plain), and each editor.
         for (const [name, hash] of [
-          ["themes", listHash("themes")],
-          ["stories", listHash("stories")],
-          ["documents", listHash("documents")],
+          ["documents-page", listHash("documents")],
+          ["documents", unfiledHash("documents")],
           ["themes-corporate", entryHash("themes", "corporate")],
           ["stories-corporate", entryHash("stories", "corporate")],
           ["documents-plain", entryHash("documents", "plain")],
@@ -3567,7 +3823,9 @@ try {
           const longName = (
             name === "overview"
               ? page
-              : page.locator("[data-design-bar], [data-open]")
+              : page.locator(
+                  "[data-design-bar], [data-open], [data-document-design]",
+                )
           )
             .getByText("for the northern region")
             .locator("visible=true")
@@ -3592,7 +3850,7 @@ try {
             `${name}: a crumb wraps (${bar.crumbs})`,
           );
           // A card's meta line stops at two lines, like the title beside it stops at one.
-          if (name === "stories" || name === "documents") {
+          if (name === "documents") {
             const metas = await page
               .locator(
                 "button[data-open] > span:nth-child(3) > span:first-child",
@@ -3637,13 +3895,19 @@ try {
       const { page, errors, close } = await open({
         hash: sectionHash("artwork"),
       });
-      await page.locator("[data-artwork] img").first().waitFor();
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll("[data-artwork] img")].every(
-          (image) => image.complete && image.naturalWidth > 0,
-        ),
+      // DG-606: the system's Artwork page draws each catalog piece as a card, `catalog:<slug>`;
+      // a card names no kind, so a logo is a piece of the catalog's logo family.
+      const families = parse(releaseDesignText());
+      const CARDS = '[data-artwork-card^="catalog:"]';
+      await page.locator(`${CARDS} img`).first().waitFor();
+      await page.waitForFunction(
+        (cards) =>
+          [...document.querySelectorAll(`${cards} img`)].every(
+            (image) => image.complete && image.naturalWidth > 0,
+          ),
+        CARDS,
       );
-      const pieces = await page.locator("[data-artwork]").evaluateAll((nodes) =>
+      const drawn = await page.locator(CARDS).evaluateAll((nodes) =>
         nodes.map((node) => {
           const image = node.querySelector("img");
           const tile = image.parentElement;
@@ -3653,10 +3917,7 @@ try {
             (tile.clientHeight - 2 * padding) / image.naturalHeight,
           );
           return {
-            id: node.dataset.artwork,
-            logo: /^Logo\b/.test(
-              node.querySelector("span.text-caption").textContent,
-            ),
+            id: node.dataset.artworkCard.slice("catalog:".length),
             padding,
             // The band each side of the drawn piece, across and down the tile.
             bandX: (tile.clientWidth - image.naturalWidth * scale) / 2,
@@ -3665,7 +3926,22 @@ try {
           };
         }),
       );
-      assert.ok(pieces.some((piece) => piece.logo));
+      const pieces = drawn.map((piece) => ({
+        ...piece,
+        logo: families[piece.id]?.family === "logo",
+      }));
+      assert.ok(pieces.length > 0, "the Artwork page draws the catalog");
+      // A logo must be drawn whenever the active pack's catalog has one; a pack without logos
+      // (the neutral pack) has no clear space to measure, and says so.
+      if (Object.values(families).some((piece) => piece?.family === "logo"))
+        assert.ok(
+          pieces.some((piece) => piece.logo),
+          "the catalog's logos are drawn",
+        );
+      else
+        console.log(
+          "  # the active pack's catalog has no logo piece: clear space not measured",
+        );
       for (const piece of pieces)
         assert.equal(piece.padding, piece.logo ? 12 : 0, piece.id);
       // A piece of the tile's own shape (16:9, as a slide) fills it, within the tile's border.
@@ -3684,16 +3960,8 @@ try {
       );
       await page.setViewportSize({ width: 1280, height: 2300 });
       await shot(page, "artwork-light-1280-every-piece");
-      await page.setViewportSize(DESKTOP);
-      await go(page, "#m/design");
-      assert.equal(
-        await page
-          .locator("[data-artwork-mosaic] img")
-          .first()
-          .evaluate((image) => parseFloat(getComputedStyle(image).paddingLeft)),
-        0,
-        "the overview's lead picture",
-      );
+      // DG-619: the overview's lead picture (its artwork mosaic) left with DG-603's home cards;
+      // no screen draws a lead picture now, so the Artwork page's tiles above are the check.
       assert.deepEqual(errors, []);
       await close();
     },
@@ -3725,11 +3993,15 @@ try {
   // Other background pieces under the whole width: on their anchor's side too. `slide-agenda-c` is
   // a solid band whose viewBox says nothing of its shape, so its width is what is asserted.
   const FLUSH = ["slide-agenda-c", "wash-corner", "slide-appendix"];
+  // DG-606: the system's Artwork page draws each catalog piece as a card, `catalog:<slug>`, through
+  // the same tile drawing (lead decision 2026-12-20); its picture's box is what is measured.
   const tilesOf = (page, slugs) =>
     page.evaluate((ids) => {
       const tiles = {};
       for (const id of ids) {
-        const image = document.querySelector(`[data-artwork="${id}"] img`);
+        const image = document.querySelector(
+          `[data-artwork-card="catalog:${id}"] img`,
+        );
         const tile = image.parentElement.getBoundingClientRect();
         const box = image.getBoundingClientRect();
         tiles[id] = {
@@ -3744,6 +4016,12 @@ try {
       }
       return tiles;
     }, slugs);
+  // The pieces these checks measure ship with a pack (the base catalog has only `wash-corner`).
+  // Each is measured whenever the active pack's catalog holds it; one it lacks is named, and the
+  // check is a SKIP only when it holds none of them.
+  const CONTRAIL = "slide-contrail-top";
+  const inCatalog = (ids) => ids.filter((id) => catalog[id]);
+  const absent = [...PANELS, ...FLUSH, CONTRAIL].filter((id) => !catalog[id]);
   for (const [label, viewport] of [
     ["1280", DESKTOP],
     ["390", PHONE],
@@ -3751,13 +4029,23 @@ try {
     await check(
       `a panel is drawn at its own shape, on its anchor's side at ${label}`,
       async () => {
+        const panels = inCatalog(PANELS);
+        const measured = inCatalog([...PANELS, ...FLUSH]);
+        if (measured.length === 0 && !catalog[CONTRAIL])
+          throw new Skip(
+            `the active pack's catalog has none of ${absent.join(", ")}`,
+          );
+        if (absent.length > 0)
+          console.log(
+            `  # not in the active pack's catalog, not measured: ${absent.join(", ")}`,
+          );
         const { page, errors, close } = await open({
           hash: sectionHash("artwork"),
           viewport,
         });
-        await page.locator("[data-artwork] img").first().waitFor();
-        const tiles = await tilesOf(page, [...PANELS, ...FLUSH]);
-        for (const id of PANELS) {
+        await page.locator("[data-artwork-card] img").first().waitFor();
+        const tiles = await tilesOf(page, measured);
+        for (const id of panels) {
           const drawn = tiles[id].width / tiles[id].height;
           // `slide-divider-e` is held to the catalog's .5, not its picture's true .546: documents
           // read `size` as a decoration's default width (`decorationMarker` in
@@ -3772,7 +4060,7 @@ try {
             `${id} is drawn ${drawn.toFixed(3)}, its shape is ${expected.toFixed(3)}`,
           );
         }
-        for (const id of [...PANELS, ...FLUSH]) {
+        for (const id of measured) {
           const gap = catalog[id].anchor.includes("left")
             ? tiles[id].left
             : tiles[id].right;
@@ -3786,46 +4074,54 @@ try {
           );
         }
         // The agenda band is a band on a light tile, not a tile of navy.
-        assert.ok(
-          Math.abs(
-            tiles["slide-agenda-c"].share - catalog["slide-agenda-c"].size,
-          ) <= 0.01,
-          `the agenda band takes ${tiles["slide-agenda-c"].share} of its tile`,
-        );
+        if (catalog["slide-agenda-c"])
+          assert.ok(
+            Math.abs(
+              tiles["slide-agenda-c"].share - catalog["slide-agenda-c"].size,
+            ) <= 0.01,
+            `the agenda band takes ${tiles["slide-agenda-c"].share} of its tile`,
+          );
         // A wash meant for the corner starts there, so its own square ends on the tile's side.
-        assert.equal(tiles["wash-corner"].position, "100% 0%");
-        assert.equal(tiles["slide-appendix"].position, "0% 50%");
+        if (catalog["wash-corner"])
+          assert.equal(tiles["wash-corner"].position, "100% 0%");
+        if (catalog["slide-appendix"])
+          assert.equal(tiles["slide-appendix"].position, "0% 50%");
         // A contrail lands as every slide draws it: .82 of the width on the light ground, along
         // the top, flush right, mirrored so its dense end is at that side.
-        const contrail = await page
-          .locator('[data-artwork="slide-contrail-top"]')
-          .evaluate((node) => {
-            const image = node.querySelector("img");
-            const tile = image.parentElement.getBoundingClientRect();
-            const box = image.getBoundingClientRect();
-            const style = getComputedStyle(image);
-            return {
-              over: Math.abs(box.width - 0.82 * tile.width),
-              top: box.top - tile.top,
-              right: tile.right - box.right,
-              ground: image.parentElement.dataset.artworkGround,
-              position: style.objectPosition,
-              // Tailwind's `-scale-x-100` is the `scale` property, not `transform`.
-              scaleX: Number(style.scale.split(" ")[0]),
-            };
-          });
-        assert.ok(
-          contrail.over <= 1,
-          `the contrail is ${contrail.over} px off`,
-        );
-        assert.ok(Math.abs(contrail.top) <= 1, `contrail top ${contrail.top}`);
-        assert.ok(
-          Math.abs(contrail.right) <= 1,
-          `contrail right ${contrail.right}`,
-        );
-        assert.equal(contrail.scaleX, -1, "the contrail is mirrored");
-        assert.equal(contrail.ground, "light");
-        assert.equal(contrail.position, "100% 0%");
+        if (catalog[CONTRAIL]) {
+          const contrail = await page
+            .locator(`[data-artwork-card="catalog:${CONTRAIL}"]`)
+            .evaluate((node) => {
+              const image = node.querySelector("img");
+              const tile = image.parentElement.getBoundingClientRect();
+              const box = image.getBoundingClientRect();
+              const style = getComputedStyle(image);
+              return {
+                over: Math.abs(box.width - 0.82 * tile.width),
+                top: box.top - tile.top,
+                right: tile.right - box.right,
+                ground: image.parentElement.dataset.artworkGround,
+                position: style.objectPosition,
+                // Tailwind's `-scale-x-100` is the `scale` property, not `transform`.
+                scaleX: Number(style.scale.split(" ")[0]),
+              };
+            });
+          assert.ok(
+            contrail.over <= 1,
+            `the contrail is ${contrail.over} px off`,
+          );
+          assert.ok(
+            Math.abs(contrail.top) <= 1,
+            `contrail top ${contrail.top}`,
+          );
+          assert.ok(
+            Math.abs(contrail.right) <= 1,
+            `contrail right ${contrail.right}`,
+          );
+          assert.equal(contrail.scaleX, -1, "the contrail is mirrored");
+          assert.equal(contrail.ground, "light");
+          assert.equal(contrail.position, "100% 0%");
+        }
         assert.deepEqual(errors, []);
         await close();
       },
@@ -3842,10 +4138,16 @@ try {
           const cards = [...node.children].map((card) =>
             card.getBoundingClientRect(),
           );
+          // DG-619: the card each item draws, so a short card beside a tall one shows.
+          const drawn = [...node.children].map((item) =>
+            (item.firstElementChild ?? item).getBoundingClientRect(),
+          );
           return {
             columns:
               getComputedStyle(node).gridTemplateColumns.split(" ").length,
             cards: cards.length,
+            tops: cards.map((card) => Math.round(card.top)),
+            heights: drawn.map((card) => Math.round(card.height)),
             narrowest: Math.min(...cards.map((card) => card.width)),
             overflow: node.scrollWidth - node.clientWidth,
           };
@@ -3868,6 +4170,21 @@ try {
         assert.equal(loaded.columns, columns, `${width}: cards across`);
         assert.equal(loaded.cards, 2, `${width}: a card for each system`);
         assert.equal(loaded.overflow, 0, `${width}: the grid overflows`);
+        if (columns === 2) {
+          // DG-619: at desktop width the two systems stand in one row, top and bottom edges level.
+          const [top, ...tops] = loaded.tops;
+          for (const other of tops)
+            assert.ok(
+              Math.abs(other - top) <= 1,
+              `${width}: the cards share a row (tops ${loaded.tops.join(", ")})`,
+            );
+          const [height, ...heights] = loaded.heights;
+          for (const other of heights)
+            assert.ok(
+              Math.abs(other - height) <= 1,
+              `${width}: the cards are one height (${loaded.heights.join(", ")})`,
+            );
+        }
         await noSidewaysScroll(page, `Design home at ${width}`);
         assert.deepEqual(errors, []);
         await close();
@@ -3957,7 +4274,9 @@ try {
         theme,
         viewport: { width: 1024, height: 820 },
       });
-      await wide.page.locator("[data-artwork] img").first().waitFor();
+      // DG-606: the system's Artwork page draws a card per piece (`data-artwork-card`); a
+      // catalog piece's id carries the `catalog:` prefix, so the agenda tile matches by its end.
+      await wide.page.locator("[data-artwork-card] img").first().waitFor();
       await noSidewaysScroll(wide.page, "artwork at 1024");
       await shot(wide.page, `artwork-${theme}-1024`);
       assert.deepEqual(wide.errors, []);
@@ -3967,8 +4286,16 @@ try {
         theme,
         viewport: PHONE,
       });
-      const agenda = phone.page.locator('[data-artwork="slide-agenda-c"]');
-      await agenda.scrollIntoViewIfNeeded();
+      // The agenda tile ships with a pack; without it the phone shot is the page's top.
+      if (catalog["slide-agenda-c"])
+        await phone.page
+          .locator('[data-artwork-card$="slide-agenda-c"]')
+          .scrollIntoViewIfNeeded();
+      else
+        console.log(
+          "  # slide-agenda-c is not in the active pack's catalog: no agenda tile to scroll to",
+        );
+      await phone.page.locator("[data-artwork-card] img").first().waitFor();
       await noSidewaysScroll(phone.page, "artwork on a phone");
       await shot(phone.page, `artwork-${theme}-390-agenda`);
       assert.deepEqual(phone.errors, []);
@@ -4001,7 +4328,14 @@ try {
   // scroll on a phone, and the screenshot set.
   const SCREENS = [
     ["overview", "#m/design", true],
-    ...SECTIONS.map((s) => [s, sectionHash(s), s !== "artwork"]),
+    // DG-604/606: a system's pages draw the design-systems read, which the empty scenario keeps,
+    // so their empty state is the unfiled lists' (the former list screen).
+    ...SECTIONS.map((s) => [s, sectionHash(s), false]),
+    ...["themes", "stories", "documents"].map((s) => [
+      `unfiled-${s}`,
+      unfiledHash(s),
+      true,
+    ]),
     ...ENTRIES.map(([section, name]) => [
       `${section}-${name}`,
       entryHash(section, name),
@@ -4090,10 +4424,11 @@ try {
         await page.locator('[data-open="document-whitepaper"]').count(),
         0,
       );
-      // A system's colours page lists its theme members alone: no package group, and no story or
-      // document card of the same package; the trail names the system.
+      // A system's Colours page (DG-604) draws its colour families: no package group, and no
+      // story or document card of the same package; the trail names the system.
       await go(page, listHash("themes"));
-      await page.locator('[data-open^="theme-"]').first().waitFor();
+      await page.locator('[data-surface="system-colours"]').waitFor();
+      await page.locator("[data-colour-family]").first().waitFor();
       assert.equal(await page.locator("[data-design-package]").count(), 0);
       assert.equal(
         await page
@@ -4139,7 +4474,9 @@ try {
       // A page draws the existing screen; there is no "coming soon".
       await go(page, `#m/design/${id}/artwork`);
       await page
-        .locator('[data-surface="artwork"], [data-design-ready]')
+        .locator(
+          '[data-system-page="artwork"], [data-surface="artwork"], [data-design-ready]',
+        )
         .first()
         .waitFor();
       assert.doesNotMatch(
@@ -4153,8 +4490,9 @@ try {
       const stranger = "11111111-2222-4333-8444-555555555555";
       for (const [from, to] of [
         ["#m/design/themes", "#m/design"],
-        ["#m/design/stories", "#m/design"],
-        ["#m/design/documents", "#m/design"],
+        // DG-606: the Slides and Documents pages replace the former lists.
+        ["#m/design/stories", `#m/design/${id}/slides`],
+        ["#m/design/documents", `#m/design/${id}/documents`],
         ["#m/design/artwork", `#m/design/${id}/artwork`],
         [`#m/design/themes/${theme}`, `#m/design/${id}/colours/${theme}`],
         [

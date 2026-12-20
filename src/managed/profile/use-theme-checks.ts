@@ -84,6 +84,8 @@ export function useThemeChecks(
           },
           (error: unknown) => {
             setBusy(false);
+            // A refused confirm (a 409 after a newer save) reads again, so a stale mark goes.
+            setAttempt((n) => n + 1);
             toast.error(CHECK_WORDS.failed, {
               description: managedErrorMessage(error),
             });

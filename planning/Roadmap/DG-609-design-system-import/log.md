@@ -66,3 +66,7 @@
 
 - The PowerPoint reader keys an artwork mark by the picture's store slug (`master-hero`), but the theme names the piece by the slug its label gives (`hero`), so the mark never met its row. The mapper's checks loop (`design-import.mjs`) now rewrites an artwork mark's key to the slug the theme gave the stored piece, before the duplicate check, and drops a mark whose picture was left out (that skip is already reported). Other parts are unchanged (logo marks are keyed by ground).
 - Tested in `scripts/tests/managed-design-import.test.mjs` (the new case fails without the fix and passes with it). The walk imports its deck with a real contrail picture (`deck({ realContrail: true })`; the default deck and the unit tests' counts are unchanged) and expects a mark on the theme editor's Artwork card. Written, not run.
+
+## 2026-12-20 — Fix (builder, D9: a refused row Confirm reads again)
+
+- `use-theme-checks.ts`: when a row's Confirm fails (a 409 after a newer save of the package), the hook now reads the package again as well as showing the error, so a mark that is already gone does not stay on the row. Read only: no test reaches the hook cheaply (it needs the managed client and a mounted page); the walk's row Confirm covers the success path.

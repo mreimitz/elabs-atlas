@@ -31,10 +31,19 @@ import {
   TABLE_LABELS,
   conflictMessage,
   forbiddenMessage,
+  groupHeading,
+  noGroupLabel,
   rowsAddedBeforeRefusal,
   tickedLabel,
 } from "./labels";
 import { gridColumns, isEditableColumn } from "./table-cell-editors";
+import {
+  buildHeadings,
+  collapsedFrom,
+  expandedRecord,
+  groupValue,
+  shownColumns,
+} from "./table-view-state";
 import {
   createRows,
   deleteRows,
@@ -633,6 +642,31 @@ export interface TableGridProps {
   readonly hasMore: boolean;
   readonly loadingMore: boolean;
   readonly onLoadMore: () => void;
+  /** The person's own look (tools bar): hidden column keys, the group column and the row height. */
+  readonly hidden?: readonly string[];
+  readonly group?: string | null;
+  readonly rowHeight?: number;
+  /** Rows per group over the whole view (null key: no value), from the server. */
+  readonly groupTotals?: ReadonlyMap<string | null, number>;
+  /** A person's display name from the stored value, when the page has it (else the value shows). */
+  readonly personName?: (value: string) => string | null;
+}
+
+/**
+ * The group column keeps its stored value as its accessor (edits, fill-down, copy and the cell's
+ * flash all read it); only the group's key and heading come from `getGroupingValue`.
+ */
+export function withGroupHeading<D extends { id?: string }>(
+  def: D,
+  group: string | null,
+  headings: ReadonlyMap<string | null, string>,
+): D {
+  if (group === null || def.id !== group) return def;
+  return {
+    ...def,
+    getGroupingValue: (row: TableRow) =>
+      headings.get(groupValue(row.cells[group])) ?? "",
+  };
 }
 
 export function TableGrid({
@@ -644,15 +678,59 @@ export function TableGrid({
   hasMore,
   loadingMore,
   onLoadMore,
+  hidden = [],
+  group = null,
+  rowHeight = 36,
+  groupTotals,
+  personName,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
+  // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
+  // stored value, and the group of rows with no value is one group.
+  const headings = useMemo(
+    () =>
+      group === null
+        ? new Map<string | null, string>()
+        : buildHeadings(
+            rows,
+            group,
+            String(columns.find((c) => c.key === group)?.label ?? group),
+            { none: noGroupLabel, heading: groupHeading },
+            groupTotals,
+            personName,
+          ),
+    [columns, group, groupTotals, rows, personName],
+  );
   const defs = useMemo(
     () =>
-      gridColumns(columns, canEdit, unsaved, () =>
-        gesture.current === "paste" ? "pasted" : "typed",
-      ),
-    [columns, canEdit, unsaved, gesture],
+      gridColumns(
+        shownColumns(
+          columns,
+          hidden.filter((k) => k !== group),
+        ),
+        canEdit,
+        unsaved,
+        () => (gesture.current === "paste" ? "pasted" : "typed"),
+      ).map((def) => withGroupHeading(def, group, headings)),
+    [columns, hidden, group, headings, canEdit, unsaved, gesture],
   );
+
+  // Groups stay as the person left them while counts change the heading text: what is closed is
+  // remembered by stored value, and the grid's own record (keyed by heading) is rebuilt from it.
+  const [closed, setClosed] = useState<{
+    readonly group: string | null;
+    readonly values: ReadonlySet<string | null>;
+  }>({ group, values: new Set() });
+  const closedNow =
+    closed.group === group ? closed.values : new Set<string | null>();
+  const expanded = useMemo(
+    () => (group === null ? {} : expandedRecord(group, headings, closedNow)),
+    [headings, group, closedNow],
+  );
+  const onExpandedChange = (next: unknown) => {
+    if (group !== null)
+      setClosed({ group, values: collapsedFrom(group, headings, next) });
+  };
 
   // Ctrl+Z and Ctrl+Y are the person's own history; the grid's own is never reached.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -691,7 +769,10 @@ export function TableGrid({
         loadingMore={loadingMore}
         onLoadMore={onLoadMore}
         enableRowVirtualization
-        rowHeight={36}
+        rowHeight={rowHeight}
+        {...(group !== null
+          ? { grouping: [group], expanded, onExpandedChange }
+          : {})}
         maxBodyHeight="calc(100dvh - 14rem)"
         enablePagination={false}
         enableFilterUI={false}

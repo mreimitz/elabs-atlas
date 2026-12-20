@@ -8,21 +8,51 @@
  * of that view again. States: loading (grey bars, no spinner), failed ("could not be loaded"
  * with Try again), ready. A reader without access never reaches this view.
  */
-import { Button, StatePanel } from "@elabs-ai/components-ui";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { TABLE_LABELS } from "./labels";
+import { Button, StatePanel, toast } from "@elabs-ai/components-ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cellText } from "./table-cell-editors";
+import {
+  COUNTS_OFF_LABEL,
+  SAVED_VIEW_RESET_NOTICE,
+  TABLE_LABELS,
+} from "./labels";
 import {
   fetchRowCount,
+  fetchGroupCounts,
   fetchRowsPage,
+  isTableApiError,
   readTableDefinition,
   resolveView,
   type TableDefinition,
   type TableRow,
 } from "./table-client";
+import {
+  scheduleGroupCounts,
+  type GroupCountResult,
+} from "./table-group-counts";
 import { TableFooter, type SavingState } from "./table-footer";
 import { TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableToolbar } from "./table-toolbar";
+import { TableTools } from "./table-tools";
+import {
+  applyRefusal,
+  arrangeRows,
+  DEFAULT_ROW_HEIGHT,
+  browserStorage,
+  filterParam,
+  groupValue,
+  queryDirty,
+  loadView,
+  reduceView,
+  rowMatchesFind,
+  savedViewState,
+  sortParam,
+  storeView,
+  toApiFilter,
+  type ViewAction,
+  type ViewState,
+} from "./table-view-state";
 
 export { cellText, gridColumns } from "./table-cell-editors";
 
@@ -80,6 +110,73 @@ function TableReady({
   const [moreFailed, setMoreFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState<SavingState>("idle");
+  const [find, setFind] = useState("");
+  const narrow = useNarrow();
+  const gridView =
+    (definition.views.find((v) => v.id === view)?.kind ?? "grid") === "grid";
+  const [unsortable, setUnsortable] = useState<readonly string[]>([]);
+
+  // The person's own look (filter, sort, group, hidden columns, row height): the saved view's to
+  // start with, then what this browser kept for this table and view.
+  const columns = definition.columns;
+  const saved = useMemo(
+    () =>
+      savedViewState(
+        definition.views.find((v) => v.id === view),
+        columns,
+      ),
+    [definition.views, view, columns],
+  );
+  const viewKey = `${tableId}\u0000${view ?? ""}`;
+  const [held, setHeld] = useState<{ key: string; state: ViewState }>(() => ({
+    key: viewKey,
+    state: loadView(browserStorage(), tableId, view, columns, saved),
+  }));
+  let look = held.state;
+  if (held.key !== viewKey) {
+    look = loadView(browserStorage(), tableId, view, columns, saved);
+    setHeld({ key: viewKey, state: look });
+  }
+  const dispatchLook = useCallback(
+    (action: ViewAction) =>
+      setHeld((h) => ({
+        key: h.key,
+        state: reduceView(h.state, action, columns),
+      })),
+    [columns],
+  );
+  useEffect(() => {
+    storeView(browserStorage(), tableId, view, held.state, saved);
+  }, [held.state, tableId, view, saved]);
+
+  // What the server is asked: the saved view as it is while the person has not changed it, else
+  // the person's own conditions (the saved view then is not sent, it is already in them).
+  // Hiding columns or changing the row height never changes the rows asked for.
+  const dirty = queryDirty(look, saved, columns);
+  const sendView = dirty ? null : view;
+  const filterText = dirty ? filterParam(look.filters, columns) : null;
+  const sortText = dirty ? sortParam(look) : look.group;
+  const apiFilter = useMemo(
+    () => (dirty ? toApiFilter(look.filters, columns) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filterText],
+  );
+  const groupKey = look.group;
+  const countsKey = JSON.stringify([
+    tableId,
+    sendView,
+    filterText,
+    groupKey,
+    attempt,
+  ]);
+  const [firstPage, setFirstPage] = useState<{
+    readonly key: string;
+    readonly values: readonly (string | null)[];
+  } | null>(null);
+  const [counts, setCounts] = useState<{
+    readonly key: string;
+    readonly result: GroupCountResult;
+  } | null>(null);
   const inflight = useRef<AbortController | null>(null);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -92,24 +189,113 @@ function TableReady({
     setRows([]);
     setCursor(null);
     setTotal(null);
-    fetchRowsPage(tableId, { view, after: null, signal: controller.signal })
+    setUnsortable([]);
+    fetchRowsPage(tableId, {
+      view: sendView,
+      filter: filterText,
+      sort: sortText,
+      after: null,
+      signal: controller.signal,
+    })
       .then((page) => {
         if (controller.signal.aborted) return;
         setRows(page.rows);
         setCursor(page.nextCursor);
+        setUnsortable(page.unsortableColumns);
         setStatus("ready");
+        if (groupKey !== null && page.nextCursor !== null)
+          setFirstPage({
+            key: countsKey,
+            values: [
+              // A many-valued cell has no count query ("is" does not match it): it is left out.
+              ...new Set(
+                page.rows
+                  .filter((r) => !Array.isArray(r.cells[groupKey]))
+                  .map((r) => groupValue(r.cells[groupKey])),
+              ),
+            ],
+          });
         if (page.nextCursor !== null)
-          fetchRowCount(tableId, { view, signal: controller.signal })
+          fetchRowCount(tableId, {
+            view: sendView,
+            filter: apiFilter,
+            signal: controller.signal,
+          })
             .then((n) => {
               if (!controller.signal.aborted) setTotal(n);
             })
             .catch(() => undefined);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setStatus("failed");
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        // A refused sort or condition is dropped (and the server's reason said); the rows then
+        // read again from the first page.
+        const outcome = isTableApiError(error)
+          ? applyRefusal(look, {
+              code: error.code,
+              key: error.key,
+              message: error.message,
+            })
+          : null;
+        if (outcome?.handled) {
+          if (outcome.toast) toast(outcome.toast);
+          setHeld({ key: viewKey, state: outcome.state });
+          return;
+        }
+        // The server answers any value it cannot read (a renamed option in a look kept in this
+        // browser) with a bare 400 "invalid-request". A look that differs from the saved view is
+        // dropped once, with a notice; the saved view alone failing keeps the error (no loop).
+        if (isTableApiError(error) && error.status === 400 && dirty) {
+          toast(SAVED_VIEW_RESET_NOTICE);
+          setHeld({ key: viewKey, state: saved });
+          return;
+        }
+        setStatus("failed");
       });
     return () => controller.abort();
-  }, [tableId, view, attempt]);
+    // `look` is read for a refusal only; what changes the request is `filterText` and `sortText`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tableId, sendView, filterText, sortText, groupKey, attempt]);
+
+  // Rows per group over the whole view: asked once per change of the view (not per page, not for
+  // Find), after a pause, for the groups the first page shows, and not at all above the cap.
+  useEffect(() => {
+    if (!firstPage || firstPage.key !== countsKey || groupKey === null) return;
+    const type = columns.find((c) => c.key === groupKey)?.type;
+    // A choice or person column can be asked for by value; any other shows what is loaded.
+    if (type !== "choice" && type !== "person") {
+      setCounts({
+        key: countsKey,
+        result: { kind: "counts", totals: new Map() },
+      });
+      return;
+    }
+    return scheduleGroupCounts({
+      values: firstPage.values,
+      load: (values, signal) =>
+        fetchGroupCounts(tableId, {
+          view: sendView,
+          filter: apiFilter,
+          groupKey,
+          values,
+          signal,
+        }),
+      onResult: (result) => setCounts({ key: countsKey, result }),
+    });
+    // The first page of this view is all it depends on: later pages never ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstPage, countsKey]);
+  // An answer for another view is never shown.
+  const current = counts?.key === countsKey ? counts.result : null;
+  const groupTotals = useMemo(
+    () =>
+      current?.kind === "counts"
+        ? current.totals
+        : new Map<string | null, number>(),
+    [current],
+  );
+  const countsOff =
+    groupKey !== null && cursor !== null && current?.kind === "off";
 
   const fetchMore = useCallback(() => {
     if (cursor === null || status !== "ready") return;
@@ -117,7 +303,9 @@ function TableReady({
     setStatus("more");
     setMoreFailed(false);
     fetchRowsPage(tableId, {
-      view,
+      view: sendView,
+      filter: filterText,
+      sort: sortText,
       after: cursor,
       signal: controller?.signal,
     })
@@ -133,7 +321,7 @@ function TableReady({
         setMoreFailed(true);
         setStatus("ready");
       });
-  }, [cursor, status, tableId, view]);
+  }, [cursor, status, tableId, sendView, filterText, sortText]);
   // The grid asks for more as the end comes into view; after a failure only the footer's retry
   // asks again, so a broken page is not requested in a loop.
   const loadMore = useCallback(() => {
@@ -162,6 +350,15 @@ function TableReady({
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
   });
+  // The rows as shown: the person's sort inside groups, then only those that hold the Find text.
+  const shown = useMemo(() => {
+    const arranged = arrangeRows(rows, look, columns);
+    if (find.trim() === "") return arranged;
+    // Find looks at every column's text, the hidden ones too.
+    return arranged.filter((r) =>
+      rowMatchesFind(r.cells, columns, find, cellText),
+    );
+  }, [rows, look, columns, find]);
   if (status === "failed")
     return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
 
@@ -179,13 +376,40 @@ function TableReady({
             selected={view ?? ""}
             onSelect={setView}
           />
-          <TableToolbar />
+          <TableToolbar>
+            <TableTools
+              columns={columns}
+              state={look}
+              saved={saved}
+              dispatch={dispatchLook}
+              unsortable={unsortable}
+              find={find}
+              onFind={setFind}
+              loaded={rows.length}
+              hasMore={cursor !== null}
+              onLoadMore={fetchMore}
+              showRowHeight={gridView && !narrow}
+            />
+          </TableToolbar>
         </div>
       </header>
+      {countsOff ? (
+        <p
+          data-slot="table-counts-off"
+          role="status"
+          className="px-4 pt-1 text-caption text-muted-foreground"
+        >
+          {COUNTS_OFF_LABEL}
+        </p>
+      ) : null}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2">
         <TableGrid
           columns={definition.columns}
-          rows={rows}
+          rows={shown as TableRow[]}
+          hidden={look.hidden}
+          group={look.group}
+          groupTotals={groupTotals}
+          rowHeight={gridView && !narrow ? look.rowHeight : DEFAULT_ROW_HEIGHT}
           canEdit={canEdit}
           editing={editing}
           loading={status === "loading"}
@@ -204,6 +428,23 @@ function TableReady({
       />
     </div>
   );
+}
+
+/** A phone-width screen (the prototype hides Row height there). */
+function useNarrow(): boolean {
+  const query = "(max-width: 767px)";
+  const [narrow, setNarrow] = useState(
+    () => typeof matchMedia === "function" && matchMedia(query).matches,
+  );
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const media = matchMedia(query);
+    const on = () => setNarrow(media.matches);
+    on();
+    media.addEventListener?.("change", on);
+    return () => media.removeEventListener?.("change", on);
+  }, []);
+  return narrow;
 }
 
 function TableFailed({ onRetry }: { readonly onRetry?: () => void }) {

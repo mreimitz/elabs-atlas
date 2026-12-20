@@ -27,6 +27,15 @@ export interface TableViewTab {
   readonly id: string;
   readonly name: string;
   readonly kind: string;
+  /** The saved view's own conditions, in the view vocabulary (docs/table-format.md, Views). */
+  readonly filters?: readonly {
+    readonly key: string;
+    readonly op: string;
+    readonly value: string;
+  }[];
+  readonly sort?: { readonly key: string; readonly desc: boolean };
+  readonly group?: string;
+  readonly hidden?: readonly string[];
 }
 
 export interface TableDefinition {
@@ -45,6 +54,8 @@ export interface TableRowsPage {
   readonly rows: readonly TableRow[];
   readonly nextCursor: string | null;
   readonly marked: number;
+  /** Columns the server cannot sort by here (newer servers; absent means none). */
+  readonly unsortableColumns: readonly string[];
 }
 
 const asText = (value: unknown): string =>
@@ -85,10 +96,41 @@ export function readTableDefinition(text: string): TableDefinition | null {
       const v = record(entry);
       const id = asText(v?.id);
       if (id === "") continue;
+      const filters = Array.isArray(v?.filters)
+        ? v.filters.flatMap((f: unknown) => {
+            const item = record(f);
+            const key = asText(item?.key);
+            const op = asText(item?.op);
+            return key === "" || op === ""
+              ? []
+              : [
+                  {
+                    key,
+                    op,
+                    value:
+                      item?.value === undefined || item.value === null
+                        ? ""
+                        : String(item.value),
+                  },
+                ];
+          })
+        : [];
+      const sort = record(v?.sort);
+      const sortKey = asText(sort?.key);
+      const group = asText(v?.group);
+      const hidden = Array.isArray(v?.hidden)
+        ? v.hidden.filter((k: unknown): k is string => typeof k === "string")
+        : [];
       views.push({
         id,
         name: asText(v?.name) || id,
         kind: asText(v?.kind) || "grid",
+        filters,
+        ...(sortKey === ""
+          ? {}
+          : { sort: { key: sortKey, desc: sort?.desc === true } }),
+        ...(group === "" ? {} : { group }),
+        hidden,
       });
     }
   return {
@@ -106,15 +148,24 @@ export function resolveView(
   return views.some((v) => v.id === picked) ? picked : (views[0]?.id ?? null);
 }
 
+/** The person's own conditions on a page request: `filter` is the JSON text, `sort` is `key` or `-key`. */
+export interface RowsQuery {
+  readonly filter?: string | null;
+  readonly sort?: string | null;
+}
+
 /** The address of one page of rows. */
 export function rowsPageAddress(
   tableId: string,
   view: string | null,
   after: string | null,
   limit = ROWS_PAGE_SIZE,
+  extra: RowsQuery = {},
 ): string {
   const query = new URLSearchParams({ limit: String(limit) });
   if (view !== null) query.set("view", view);
+  if (extra.filter) query.set("filter", extra.filter);
+  if (extra.sort) query.set("sort", extra.sort);
   if (after !== null) query.set("after", after);
   return `/api/v1/tables/${encodeURIComponent(tableId)}/rows?${query}`;
 }
@@ -138,6 +189,11 @@ function readPage(body: unknown): TableRowsPage {
     rows,
     nextCursor: typeof page.nextCursor === "string" ? page.nextCursor : null,
     marked: typeof page.marked === "number" ? page.marked : 0,
+    unsortableColumns: Array.isArray(page.unsortableColumns)
+      ? page.unsortableColumns.filter(
+          (k: unknown): k is string => typeof k === "string",
+        )
+      : [],
   };
 }
 
@@ -161,6 +217,8 @@ export class TableApiError extends ManagedApiError {
     message: string,
     requestId: string | null,
     readonly rows: readonly ConflictRow[] = [],
+    /** The column a refusal names (`unknown-column`, `too-large-to-sort`, `hidden-source`). */
+    readonly key: string | null = null,
   ) {
     super(status, code, message, requestId);
     this.name = "TableApiError";
@@ -248,6 +306,7 @@ export function createTableTransport(
       typeof head?.error === "string" ? head.error : response.statusText,
       typeof head?.requestId === "string" ? head.requestId : null,
       code === "cell-changed" ? readConflicts(body) : [],
+      typeof head?.key === "string" ? head.key : null,
     );
     // A session that ended goes to the sign-in screen, once per page.
     noteAuthRefusal(error.status, error.code);
@@ -304,6 +363,8 @@ export async function fetchRowsPage(
     readonly view: string | null;
     readonly after: string | null;
     readonly limit?: number;
+    readonly filter?: string | null;
+    readonly sort?: string | null;
     readonly signal?: AbortSignal;
     readonly fetcher?: typeof fetch;
     readonly transport?: TableTransport;
@@ -316,10 +377,20 @@ export async function fetchRowsPage(
       : tableTransport());
   return readPage(
     await transport.read(
-      rowsPageAddress(tableId, options.view, options.after, options.limit),
+      rowsPageAddress(tableId, options.view, options.after, options.limit, {
+        filter: options.filter,
+        sort: options.sort,
+      }),
       options.signal,
     ),
   );
+}
+
+/** One condition in the API's words (`is`, `is-not`, `contains`, `lt`, `gt`, `empty`). */
+export interface ApiCondition {
+  readonly key: string;
+  readonly op: string;
+  readonly value?: string | number | boolean;
 }
 
 const rowsAddress = (tableId: string) =>
@@ -330,16 +401,21 @@ export async function fetchRowCount(
   tableId: string,
   options: {
     readonly view: string | null;
+    /** The API filter (`[{key, op, value?}]`), the same one the page request carries. */
+    readonly filter?: readonly ApiCondition[];
     readonly signal?: AbortSignal;
     readonly transport?: TableTransport;
   },
 ): Promise<number> {
   const transport = options.transport ?? tableTransport();
+  const body: { view?: string; filter?: readonly ApiCondition[] } = {};
+  if (options.view !== null) body.view = options.view;
+  if (options.filter && options.filter.length > 0) body.filter = options.filter;
   const answer = record(
     await transport.command(
       "POST",
       `${rowsAddress(tableId)}/query`,
-      options.view === null ? {} : { view: options.view },
+      body,
       options.signal,
     ),
   );
@@ -476,4 +552,45 @@ export function refuseOffline<T>(
 ): T {
   notify(TABLE_LABELS.offline);
   return typed;
+}
+
+/**
+ * How many rows each group holds over the whole view, one count query per value (the rows
+ * query's `groupBy` needs a number column to sum and counts only its numbers, so it cannot count
+ * rows). `null` is the group with no value. A count that fails is left out: the heading then shows
+ * the loaded count only.
+ */
+export async function fetchGroupCounts(
+  tableId: string,
+  options: {
+    readonly view: string | null;
+    readonly filter?: readonly ApiCondition[];
+    readonly groupKey: string;
+    readonly values: readonly (string | null)[];
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  },
+): Promise<ReadonlyMap<string | null, number>> {
+  const counts = new Map<string | null, number>();
+  for (const value of options.values) {
+    if (options.signal?.aborted) break;
+    const condition: ApiCondition =
+      value === null
+        ? { key: options.groupKey, op: "empty" }
+        : { key: options.groupKey, op: "is", value };
+    try {
+      counts.set(
+        value,
+        await fetchRowCount(tableId, {
+          view: options.view,
+          filter: [...(options.filter ?? []), condition],
+          signal: options.signal,
+          transport: options.transport,
+        }),
+      );
+    } catch {
+      // Left out; see above.
+    }
+  }
+  return counts;
 }

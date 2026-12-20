@@ -37,7 +37,55 @@ export const TABLE_LABELS = Object.freeze({
   rowGone: "This row was removed by someone else.",
   markedValue: "Does not fit",
   rowsLoadedSoFar: "rows so far",
+  /** The tools bar (the prototype's words). */
+  find: "Find",
+  findPlaceholder: "Find in this table",
+  filter: "Filter",
+  sort: "Sort",
+  group: "Group",
+  showColumns: "Show columns",
+  rowHeight: "Row height",
+  removeFilter: "Remove filter",
+  turnAround: "Turn around",
+  removeSorting: "Remove sorting",
+  removeGrouping: "Remove grouping",
+  addCondition: "Condition",
+  conditionLabel: "Condition",
+  onlyYou: "Only you see this",
+  backToSaved: "Back to the saved view",
+  loadMore: "Load more",
+  cannotSort: "Too large to sort",
+  yes: "Yes",
+  no: "No",
 });
+
+/** What a condition says, per operation (the prototype's words). */
+export const CONDITION_WORDS = Object.freeze({
+  is: "is",
+  isNot: "is not",
+  has: "contains",
+  above: "is above",
+  below: "is below",
+  before: "is before",
+  after: "is after",
+  empty: "is empty",
+  notEmpty: "is not empty",
+} as const);
+
+/** The row heights: Short, Medium and Tall, in pixels. */
+export const ROW_HEIGHT_CHOICES = Object.freeze([
+  { height: 30, label: "Short" },
+  { height: 36, label: "Medium" },
+  { height: 52, label: "Tall" },
+] as const);
+
+/** The chip of a table with hidden columns. */
+export const hiddenChipLabel = (count: number) => `${count} hidden`;
+/** The chip of a grouped table. */
+export const groupChipLabel = (column: string) => `By ${column}`;
+/** Said under the bar while Find holds text and more pages wait on the server. */
+export const foundInFirstRows = (count: number) =>
+  `Found in the first ${count.toLocaleString("en")} rows.`;
 
 const plural = (n: number, one: string, many: string) =>
   n === 1 ? `1 ${one}` : `${n} ${many}`;
@@ -78,3 +126,35 @@ export function rowCountLabel(
   if (more && total === null) return `${noun(loaded)} so far`;
   return noun(loaded);
 }
+
+/** The muted heading of the rows with no value in the group column: "No status". */
+export const noGroupLabel = (column: string) => `No ${column.toLowerCase()}`;
+
+/** Said under the bar when there are too many groups to count the whole view for. */
+export const COUNTS_OFF_LABEL = "Counts are shown for up to 20 groups.";
+
+/**
+ * A group's heading text. The grid draws "Column: <heading> (n)" itself, n being the rows of the
+ * group it holds, so no number is said twice: the name alone, and only while rows of the group
+ * wait on the server and the whole view's count is known, "<name> · <total> in all". The group of
+ * rows with no value cannot be muted (the grid draws every heading alike).
+ */
+export function groupHeading(
+  name: string,
+  total: number | null,
+  loaded: number,
+): string {
+  return total !== null && total > loaded
+    ? `${name} \u00b7 ${total.toLocaleString("en")} in all`
+    : name;
+}
+
+/** Why the switch of the grouped column cannot be turned off. */
+export const GROUPED_COLUMN_REASON = "Grouped by this column";
+
+/**
+ * Said (quietly) when the look on screen (kept in this browser, or changed in this session) no
+ * longer fits the table and was reset to the saved view.
+ */
+export const SAVED_VIEW_RESET_NOTICE =
+  "These view settings no longer fit this table and were reset to the saved view.";

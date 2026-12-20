@@ -1,0 +1,678 @@
+/**
+ * DG-585: what the person has done to the table's look (filter, sort, group, hidden columns, row
+ * height), as one plain value with a reducer. React free. The state is held in the view
+ * vocabulary of docs/table-format.md ("is", "isNot", "has", "above", "below", "before", "after",
+ * "empty") so that saving it for everyone later writes it unchanged; `toApiFilter` translates it to
+ * the rows API's words when it is sent. It lives in the browser, per table and view.
+ */
+import { CONDITION_WORDS, ROW_HEIGHT_CHOICES } from "./labels";
+import type { ApiCondition, TableColumn, TableViewTab } from "./table-client";
+
+export type ViewOp = keyof typeof CONDITION_WORDS;
+
+export interface ViewFilter {
+  readonly key: string;
+  readonly op: ViewOp;
+  readonly value: string;
+}
+export interface ViewSort {
+  readonly key: string;
+  readonly desc: boolean;
+}
+export interface ViewState {
+  readonly filters: readonly ViewFilter[];
+  readonly sort: ViewSort | null;
+  readonly group: string | null;
+  readonly hidden: readonly string[];
+  readonly rowHeight: number;
+}
+
+export const DEFAULT_ROW_HEIGHT = 36;
+/** A person may hold this many conditions; with the value limit it keeps `filter` under 4 KiB. */
+export const MAX_CONDITIONS = 10;
+export const MAX_VALUE_LENGTH = 200;
+
+const OPS = Object.keys(CONDITION_WORDS) as ViewOp[];
+const isOp = (value: unknown): value is ViewOp =>
+  typeof value === "string" && (OPS as string[]).includes(value);
+
+/** The API's word for each of the view vocabulary (the same map as the server's VIEW_OPS). */
+export const API_OPS: Readonly<Record<ViewOp, string>> = Object.freeze({
+  is: "is",
+  isNot: "is-not",
+  has: "contains",
+  above: "gt",
+  below: "lt",
+  before: "lt",
+  after: "gt",
+  empty: "empty",
+  notEmpty: "not-empty",
+});
+
+/** The conditions a column type offers, in the prototype's order. */
+export function opsFor(column: TableColumn): readonly ViewOp[] {
+  switch (column.type) {
+    case "choice":
+      return ["is", "isNot", "empty"];
+    case "person":
+      // Until the people picker lands (people search), a person is only asked for as empty or not.
+      return ["empty", "notEmpty"];
+    case "number":
+      return ["above", "below", "empty"];
+    case "date":
+      return ["before", "after", "empty"];
+    case "check":
+      return ["is"];
+    default:
+      return ["has", "is", "empty"];
+  }
+}
+
+const FILTERABLE = new Set([
+  "text",
+  "choice",
+  "person",
+  "check",
+  "number",
+  "date",
+]);
+/** The columns the rows API can filter by. */
+export const filterableColumns = (columns: readonly TableColumn[]) =>
+  columns.filter((c) => FILTERABLE.has(c.type));
+
+export const emptyViewState = (): ViewState => ({
+  filters: [],
+  sort: null,
+  group: null,
+  hidden: [],
+  rowHeight: DEFAULT_ROW_HEIGHT,
+});
+
+/** The saved view's own state: the start of the person's, and what "Back to the saved view" restores. */
+export function savedViewState(
+  tab: TableViewTab | undefined,
+  columns: readonly TableColumn[],
+): ViewState {
+  if (!tab) return emptyViewState();
+  return sanitize(
+    {
+      filters: (tab.filters ?? []).map((f) => ({
+        key: f.key,
+        op: f.op as ViewOp,
+        value: f.value,
+      })),
+      sort: tab.sort ?? null,
+      group: tab.group ?? null,
+      hidden: tab.hidden ?? [],
+      rowHeight: DEFAULT_ROW_HEIGHT,
+    },
+    columns,
+  );
+}
+
+/** Drops everything that names a column that is gone, an op the column cannot take, or is not a value. */
+export function sanitize(
+  input: Partial<ViewState> | null,
+  columns: readonly TableColumn[],
+): ViewState {
+  const known = new Map(columns.map((c) => [c.key, c]));
+  const first = columns[0]?.key;
+  const filters = (Array.isArray(input?.filters) ? input.filters : [])
+    .filter((f) => {
+      const column = known.get(f?.key);
+      return (
+        column !== undefined &&
+        isOp(f.op) &&
+        opsFor(column).includes(f.op) &&
+        typeof f.value === "string"
+      );
+    })
+    .slice(0, MAX_CONDITIONS)
+    .map((f) => ({ ...f, value: f.value.slice(0, MAX_VALUE_LENGTH) }));
+  const sort =
+    input?.sort && known.has(input.sort.key)
+      ? { key: input.sort.key, desc: input.sort.desc === true }
+      : null;
+  const group =
+    typeof input?.group === "string" && known.has(input.group)
+      ? input.group
+      : null;
+  const hidden = (Array.isArray(input?.hidden) ? input.hidden : []).filter(
+    (k, i, all) => known.has(k) && k !== first && all.indexOf(k) === i,
+  );
+  const rowHeight = ROW_HEIGHT_CHOICES.some(
+    (c) => c.height === input?.rowHeight,
+  )
+    ? (input?.rowHeight as number)
+    : DEFAULT_ROW_HEIGHT;
+  return { filters, sort, group, hidden, rowHeight };
+}
+
+/** The columns worth grouping by: a choice, person or connection column (a yes/no column is not). */
+export const groupableColumns = (columns: readonly TableColumn[]) =>
+  columns.filter((c) => ["choice", "person", "link"].includes(c.type));
+
+/** A new condition for a column: its first condition, and a value to start from. */
+export function newFilter(column: TableColumn): ViewFilter {
+  const op = opsFor(column)[0] ?? "is";
+  const value =
+    column.type === "check"
+      ? "true"
+      : column.type === "choice"
+        ? (column.options?.[0] ?? "")
+        : "";
+  return { key: column.key, op, value };
+}
+
+/** A condition with nothing to compare to is kept in the popover but never sent. */
+export const isCompleteFilter = (f: ViewFilter): boolean =>
+  f.op === "empty" || f.op === "notEmpty" || f.value !== "";
+
+/** A date the server can read: yyyy-mm-dd naming a real day. */
+export function isValidDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const d = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
+}
+
+/** The conditions in the API's words; incomplete ones and ones for gone columns are left out. */
+export function toApiFilter(
+  filters: readonly ViewFilter[],
+  columns: readonly TableColumn[],
+): ApiCondition[] {
+  const known = new Map(columns.map((c) => [c.key, c]));
+  const out: ApiCondition[] = [];
+  for (const f of filters) {
+    const column = known.get(f.key);
+    if (!column || !isCompleteFilter(f)) continue;
+    const op = API_OPS[f.op];
+    if (f.op === "empty" || f.op === "notEmpty") {
+      out.push({ key: f.key, op });
+      continue;
+    }
+    if (column.type === "number") {
+      const n = Number(f.value);
+      if (!Number.isFinite(n)) continue;
+      out.push({ key: f.key, op, value: n });
+    } else if (column.type === "date") {
+      // Half a date is not sent: the table keeps what it shows until the date is whole.
+      if (!isValidDate(f.value)) continue;
+      out.push({ key: f.key, op, value: f.value });
+    } else if (column.type === "check") {
+      out.push({ key: f.key, op, value: f.value === "true" });
+    } else out.push({ key: f.key, op, value: f.value });
+  }
+  return out;
+}
+
+/** The `filter` query text of a page request, or null without conditions. */
+export function filterParam(
+  filters: readonly ViewFilter[],
+  columns: readonly TableColumn[],
+): string | null {
+  const api = toApiFilter(filters, columns);
+  return api.length === 0 ? null : JSON.stringify(api);
+}
+
+/** The `sort` query value: the group column first (LC-T2), else the person's own sort. */
+export function sortParam(state: ViewState): string | null {
+  if (state.group !== null) return state.group;
+  if (state.sort === null) return null;
+  return state.sort.desc ? `-${state.sort.key}` : state.sort.key;
+}
+
+/** What a reload of the rows depends on: the same text means the same request. */
+export function requestKey(
+  state: ViewState,
+  columns: readonly TableColumn[],
+): string {
+  return JSON.stringify([
+    filterParam(state.filters, columns),
+    sortParam(state),
+  ]);
+}
+
+// ----- chips -----
+
+const labelOf = (columns: readonly TableColumn[], key: string) =>
+  columns.find((c) => c.key === key)?.label ?? null;
+
+/** "Status is Open"; "Days is above 3"; "Owner is empty"; "Status is …" while the value is not typed. */
+export function filterChipText(
+  filter: ViewFilter,
+  columns: readonly TableColumn[],
+  words: { yes: string; no: string },
+): string | null {
+  const column = columns.find((c) => c.key === filter.key);
+  if (!column) return null;
+  const op = CONDITION_WORDS[filter.op];
+  if (filter.op === "empty" || filter.op === "notEmpty")
+    return `${column.label} ${op}`;
+  const value =
+    filter.value === ""
+      ? "…"
+      : column.type === "check"
+        ? filter.value === "true"
+          ? words.yes
+          : words.no
+        : filter.value;
+  return `${column.label} ${op} ${value}`;
+}
+
+export const sortChipColumn = (
+  state: ViewState,
+  columns: readonly TableColumn[],
+) => (state.sort ? labelOf(columns, state.sort.key) : null);
+
+// ----- the reducer -----
+
+export type ViewAction =
+  | { type: "addFilter"; column: TableColumn }
+  | {
+      type: "setFilter";
+      index: number;
+      patch: Partial<ViewFilter>;
+      column?: TableColumn;
+    }
+  | { type: "removeFilter"; index: number }
+  | { type: "cycleSort"; key: string }
+  | { type: "turnSort" }
+  | { type: "clearSort" }
+  | { type: "setGroup"; key: string | null }
+  | { type: "setHidden"; key: string; hidden: boolean }
+  | { type: "setRowHeight"; height: number }
+  | { type: "reset"; to: ViewState };
+
+/** Sort cycle of the prototype: not sorted, then up, then down, then not sorted. */
+export function reduceView(
+  state: ViewState,
+  action: ViewAction,
+  columns: readonly TableColumn[],
+): ViewState {
+  switch (action.type) {
+    case "addFilter":
+      return state.filters.length >= MAX_CONDITIONS
+        ? state
+        : { ...state, filters: [...state.filters, newFilter(action.column)] };
+    case "setFilter": {
+      // A new column starts that column's own first condition.
+      const base = action.column ? newFilter(action.column) : null;
+      return {
+        ...state,
+        filters: state.filters.map((f, i) =>
+          i !== action.index
+            ? f
+            : {
+                ...(base ?? f),
+                ...action.patch,
+                value: (action.patch.value ?? base?.value ?? f.value).slice(
+                  0,
+                  MAX_VALUE_LENGTH,
+                ),
+              },
+        ),
+      };
+    }
+    case "removeFilter":
+      return {
+        ...state,
+        filters: state.filters.filter((_, i) => i !== action.index),
+      };
+    case "cycleSort": {
+      const on = state.sort?.key === action.key;
+      return {
+        ...state,
+        sort: !on
+          ? { key: action.key, desc: false }
+          : state.sort?.desc
+            ? null
+            : { key: action.key, desc: true },
+      };
+    }
+    case "turnSort":
+      return state.sort
+        ? { ...state, sort: { ...state.sort, desc: !state.sort.desc } }
+        : state;
+    case "clearSort":
+      return { ...state, sort: null };
+    case "setGroup":
+      return { ...state, group: action.key };
+    case "setHidden": {
+      // The first column and the grouped column stay shown.
+      if (action.key === columns[0]?.key || action.key === state.group)
+        return state;
+      const rest = state.hidden.filter((k) => k !== action.key);
+      return { ...state, hidden: action.hidden ? [...rest, action.key] : rest };
+    }
+    case "setRowHeight":
+      return ROW_HEIGHT_CHOICES.some((c) => c.height === action.height)
+        ? { ...state, rowHeight: action.height }
+        : state;
+    case "reset":
+      return action.to;
+  }
+}
+
+// ----- refusals (T11) -----
+
+export interface Refusal {
+  readonly code: string;
+  readonly key: string | null;
+  readonly message: string;
+}
+export interface RefusalOutcome {
+  readonly state: ViewState;
+  /** The server's own message to show as a toast; null for a quiet drop. */
+  readonly toast: string | null;
+  /** False when the refusal names nothing this state holds (the caller shows a failure). */
+  readonly handled: boolean;
+}
+
+/**
+ * What a refused page request does to the state. `too-large-to-sort` drops the sort (and the group,
+ * which sorts too) and says why; `hidden-source` drops the sort, group or conditions that name the
+ * column and says why; `unknown-column` drops everything naming the column, quietly.
+ */
+export function applyRefusal(
+  state: ViewState,
+  refusal: Refusal,
+): RefusalOutcome {
+  const { code, key, message } = refusal;
+  const quiet = code === "unknown-column";
+  if (code !== "too-large-to-sort" && code !== "hidden-source" && !quiet)
+    return { state, toast: null, handled: false };
+  const named = (k: string) => key === null || k === key;
+  let next = state;
+  if (code === "too-large-to-sort") {
+    if (state.sort && named(state.sort.key)) next = { ...next, sort: null };
+    if (state.group !== null && named(state.group))
+      next = { ...next, group: null };
+  } else {
+    if (key !== null)
+      next = { ...next, filters: next.filters.filter((f) => f.key !== key) };
+    if (next.sort && named(next.sort.key)) next = { ...next, sort: null };
+    if (next.group !== null && named(next.group))
+      next = { ...next, group: null };
+  }
+  if (quiet && key !== null)
+    next = { ...next, hidden: next.hidden.filter((k) => k !== key) };
+  return {
+    state: next,
+    toast: quiet ? null : message,
+    handled: next !== state,
+  };
+}
+
+// ----- dirty test and browser storage -----
+
+const same = (a: ViewState, b: ViewState) =>
+  JSON.stringify(a) === JSON.stringify(b);
+/** Whether the person's look differs from the saved view's ("Only you see this"). */
+/**
+ * Whether the rows asked for differ from the saved view's: only the conditions that would be sent,
+ * the sort and the group count, never hidden columns or row height or a half-typed value.
+ */
+export const queryDirty = (
+  current: ViewState,
+  saved: ViewState,
+  columns: readonly TableColumn[],
+): boolean =>
+  JSON.stringify([
+    toApiFilter(current.filters, columns),
+    current.sort,
+    current.group,
+  ]) !==
+  JSON.stringify([
+    toApiFilter(saved.filters, columns),
+    saved.sort,
+    saved.group,
+  ]);
+export const isDirty = (current: ViewState, saved: ViewState): boolean =>
+  !same(current, saved);
+
+export interface ViewStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export const storageKey = (tableId: string, viewId: string | null) =>
+  `atlas.table-view.${tableId}.${viewId ?? ""}`;
+
+/** Keeps the person's look when it differs from the saved view, forgets it when it does not. */
+export function storeView(
+  storage: ViewStorage | null,
+  tableId: string,
+  viewId: string | null,
+  current: ViewState,
+  saved: ViewState,
+): void {
+  if (!storage) return;
+  try {
+    if (isDirty(current, saved))
+      storage.setItem(storageKey(tableId, viewId), JSON.stringify(current));
+    else storage.removeItem(storageKey(tableId, viewId));
+  } catch {
+    // A full or blocked storage only means the look is not kept across a reload.
+  }
+}
+
+/** The look kept for this table and view, checked against the columns now; else the saved one. */
+export function loadView(
+  storage: ViewStorage | null,
+  tableId: string,
+  viewId: string | null,
+  columns: readonly TableColumn[],
+  saved: ViewState,
+): ViewState {
+  if (!storage) return saved;
+  try {
+    const text = storage.getItem(storageKey(tableId, viewId));
+    if (text === null) return saved;
+    return sanitize(JSON.parse(text) as Partial<ViewState>, columns);
+  } catch {
+    return saved;
+  }
+}
+
+/** The browser's storage when there is one that works. */
+export function browserStorage(): ViewStorage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// ----- what is drawn -----
+
+/** The columns that are drawn: the first one is always shown. */
+export const shownColumns = (
+  columns: readonly TableColumn[],
+  hidden: readonly string[],
+) => columns.filter((c, i) => i === 0 || !hidden.includes(c.key));
+
+/** Find: whether any cell of the row (hidden columns too) holds the text, ignoring case. */
+export function rowMatchesFind(
+  cells: Readonly<Record<string, unknown>>,
+  columns: readonly TableColumn[],
+  text: string,
+  textOf: (value: unknown) => string,
+): boolean {
+  const needle = text.trim().toLowerCase();
+  if (needle === "") return true;
+  return columns.some((c) =>
+    textOf(cells[c.key]).toLowerCase().includes(needle),
+  );
+}
+
+/** The text of one group cell: null when there is none (such rows go last, under "No status"). */
+export function groupValue(cell: unknown): string | null {
+  if (cell === null || cell === undefined || cell === "") return null;
+  if (typeof cell === "object" && !Array.isArray(cell) && "v" in cell)
+    return groupValue((cell as { v: unknown }).v);
+  if (Array.isArray(cell))
+    return cell.length === 0 ? null : cell.map((c) => String(c)).join(", ");
+  if (typeof cell === "object") return null;
+  return String(cell);
+}
+
+/**
+ * The text each stored group value is drawn with. The grid keys a group by this text, so two
+ * different stored values never share one. Two people showing the same name each get " \u00b7 " and
+ * the first characters of their stored id (4, lengthened until they differ among those two or
+ * more): never the order they arrive in, never an email. Rows with no value (null, empty) are one
+ * group of their own, by design: both mean "no value", as the count query for "is empty" does.
+ */
+export function groupLabels(
+  values: readonly (string | null)[],
+  nameOf: (value: string) => string | null = () => null,
+): Map<string, string> {
+  const byName = new Map<string, string[]>();
+  for (const value of values) {
+    if (value === null) continue;
+    const name = nameOf(value) ?? value;
+    const list = byName.get(name) ?? [];
+    if (!list.includes(value)) list.push(value);
+    byName.set(name, list);
+  }
+  const labels = new Map<string, string>();
+  for (const [name, ids] of byName) {
+    if (ids.length === 1) {
+      labels.set(ids[0] as string, name);
+      continue;
+    }
+    let n = 4;
+    const longest = Math.max(...ids.map((id) => id.length));
+    while (
+      n < longest &&
+      new Set(ids.map((id) => id.slice(0, n))).size < ids.length
+    )
+      n++;
+    for (const id of ids) labels.set(id, `${name} \u00b7 ${id.slice(0, n)}`);
+  }
+  return labels;
+}
+
+/** The group row id the grid gives a group: its column and its heading text. */
+export const groupRowId = (group: string, heading: string) =>
+  `${group}:${heading}`;
+
+/** The grid's expansion record: every group open except the collapsed stored values. */
+export function expandedRecord(
+  group: string,
+  headings: ReadonlyMap<string | null, string>,
+  collapsed: ReadonlySet<string | null>,
+): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const [stored, text] of headings)
+    out[groupRowId(group, text)] = !collapsed.has(stored);
+  return out;
+}
+
+/** The stored values of the groups the grid reports as not open (`true` means all are open). */
+export function collapsedFrom(
+  group: string,
+  headings: ReadonlyMap<string | null, string>,
+  next: unknown,
+): Set<string | null> {
+  const out = new Set<string | null>();
+  if (next === true) return out;
+  const record = (next ?? {}) as Record<string, boolean>;
+  for (const [stored, text] of headings)
+    if (record[groupRowId(group, text)] !== true) out.add(stored);
+  return out;
+}
+
+/**
+ * The heading of each loaded group, keyed by the stored value (null: no value). `heading` puts the
+ * count in; the count is asked for by the stored value, never by this text.
+ */
+export function buildHeadings(
+  rows: readonly { readonly cells: Readonly<Record<string, unknown>> }[],
+  group: string,
+  columnLabel: string,
+  words: {
+    readonly none: (column: string) => string;
+    readonly heading: (
+      name: string,
+      total: number | null,
+      loaded: number,
+    ) => string;
+  },
+  totals?: ReadonlyMap<string | null, number>,
+  personName?: (value: string) => string | null,
+): Map<string | null, string> {
+  const loaded = new Map<string | null, number>();
+  for (const row of rows) {
+    const g = groupValue(row.cells[group]);
+    loaded.set(g, (loaded.get(g) ?? 0) + 1);
+  }
+  const label = groupLabels([...loaded.keys()], personName);
+  const out = new Map<string | null, string>();
+  for (const [g, n] of loaded)
+    out.set(
+      g,
+      words.heading(
+        g === null ? words.none(columnLabel) : (label.get(g) ?? g),
+        totals?.get(g) ?? null,
+        n,
+      ),
+    );
+  return out;
+}
+
+/**
+ * The loaded rows in the order they are shown. With a group, the groups follow the column's option
+ * order (a choice) or the order they first appear in (any other column), over the loaded rows; rows
+ * with no value in the column go last. The person's sort, when there is one, orders the rows inside
+ * each group; empty values go last, a choice sorts by the order of its options. Without a group the
+ * server's order stands.
+ */
+export function arrangeRows<
+  R extends { readonly cells: Readonly<Record<string, unknown>> },
+>(
+  rows: readonly R[],
+  state: ViewState,
+  columns: readonly TableColumn[],
+): readonly R[] {
+  const group = state.group;
+  if (group === null) return rows;
+  const groupColumn = columns.find((c) => c.key === group);
+  if (!groupColumn) return rows;
+  const appeared = new Map<string, number>();
+  for (const r of rows) {
+    const v = groupValue(r.cells[group]);
+    if (v !== null && !appeared.has(v)) appeared.set(v, appeared.size);
+  }
+  const groupRank = (r: R): number => {
+    const v = groupValue(r.cells[group]);
+    if (v === null) return Number.MAX_SAFE_INTEGER;
+    if (groupColumn.type === "choice") {
+      const at = groupColumn.options?.indexOf(v) ?? -1;
+      if (at >= 0) return at;
+      return (groupColumn.options?.length ?? 0) + (appeared.get(v) ?? 0);
+    }
+    return appeared.get(v) ?? 0;
+  };
+  const sort = state.sort;
+  const sortColumn = sort ? columns.find((c) => c.key === sort.key) : undefined;
+  const rank = (v: unknown): number | string | null => {
+    if (v === null || v === undefined || v === "") return null;
+    if (sortColumn?.type === "choice")
+      return (sortColumn.options?.indexOf(String(v)) ?? -1) + 1 || 99;
+    if (typeof v === "number") return v;
+    if (typeof v === "boolean") return v ? 1 : 0;
+    return String(v).toLowerCase();
+  };
+  const within = (a: R, b: R): number => {
+    if (!sort || !sortColumn) return 0;
+    const x = rank(a.cells[sort.key]);
+    const y = rank(b.cells[sort.key]);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    const order = x < y ? -1 : x > y ? 1 : 0;
+    return sort.desc ? -order : order;
+  };
+  // Array.prototype.sort is stable: rows the order does not tell apart keep the server's order.
+  return [...rows].sort((a, b) => groupRank(a) - groupRank(b) || within(a, b));
+}

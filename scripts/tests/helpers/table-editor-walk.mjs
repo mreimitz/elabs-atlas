@@ -68,6 +68,13 @@
  *      two columns nothing uses are deleted at once with a toast and leave the saved head
  *  W56 a Status cell's picker offers Add for a new word: it is saved as a new choice and set in
  *      the cell; putting the cell back and removing the choice leaves Status as it was
+ *  W60 Hours saved with `total: sum`: the totals row under the grid shows the sum of every row
+ *      the server holds (more rows wait, so the server sums it), its word "Total" is drawn, and
+ *      the footer says "Totals over all N rows"; light and dark screenshots
+ *  W61 Shift+arrows from walk-10's Hours down four rows: the status bar shows their sum once
+ *  W62 a drag from walk-10's Hours to walk-14's: the same sum once
+ *  W63 a range from walk-10's Status to walk-12's Hours (text, a person, dates and numbers): the
+ *      sum counts the Hours only
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -77,6 +84,7 @@ import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
 import { parse as parseYaml } from "yaml";
 import { loadOrganizationPack } from "../../../server/organization-pack.mjs";
+import { defineTable } from "../../../src/spec/table-define.mjs";
 
 const PACK = loadOrganizationPack({ log: null });
 const LIGHT = PACK.manifest.theme.schemes.light;
@@ -1920,6 +1928,162 @@ export async function tableEditorWalk(
         (await headColumns()).find((c) => c.key === "status")?.options,
       OPTIONS,
     );
+
+    // ----- W60 to W63: totals at the bottom and the range sum -----
+    const totalsRow = page.locator('[data-slot="data-table-totals"]');
+    const totalsNote = page.locator('[data-slot="table-totals-note"]');
+    const withTotal = defineTable(await headYaml(), [
+      { op: "setColumn", key: "hours", set: { total: "sum" } },
+    ]).yaml;
+    const headNow = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+    const totalSaved = await api(
+      admin,
+      "POST",
+      `/api/v1/documents/${tableId}/revisions`,
+      {
+        expectedRevisionId: headNow.body?.headRevisionId,
+        yaml: withTotal,
+        schemaVersion: "1",
+        summary: "Hours shows its sum at the bottom.",
+      },
+      { "If-Match": headNow.etag },
+    );
+    check(
+      `W60 ${who}: Hours is saved with total: sum`,
+      totalSaved.status === 201 &&
+        (await headColumns()).find((c) => c.key === "hours")?.total === "sum",
+      `${totalSaved.status} ${totalSaved.body?.code ?? ""}`,
+    );
+    const rowsNow = await rawRows();
+    const hoursSum = rowsNow
+      .map((r) => r.cells.hours)
+      .filter((v) => typeof v === "number" && Number.isFinite(v))
+      .reduce((a, b) => a + b, 0);
+    for (const [theme, label] of [
+      [DARK, "dark"],
+      [LIGHT, "light"],
+    ]) {
+      await page.evaluate(
+        ([keys, value]) =>
+          keys.forEach((key) => localStorage.setItem(key, value)),
+        [THEME_KEYS, theme],
+      );
+      await open();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() =>
+              document.documentElement.getAttribute("data-theme"),
+            ),
+          { timeout: 15000 },
+        )
+        .toBe(theme);
+      await verify(
+        `W60 ${who} (${label}): the totals row shows the sum of all ${rowsNow.length} rows' Hours (${hoursSum}) and the word Total`,
+        async () => {
+          await expect(totalsRow).toBeVisible({ timeout: 30000 });
+          await expect
+            .poll(
+              async () =>
+                numberOf(
+                  await totalsRow
+                    .locator('td[data-column="hours"]')
+                    .innerText(),
+                ),
+              { timeout: 30000, intervals: [300] },
+            )
+            .toBe(hoursSum);
+          await expect(
+            totalsRow.getByText("Total", { exact: true }),
+          ).toBeVisible();
+        },
+      );
+      await verify(
+        `W60 ${who} (${label}): the footer says the totals are over all ${rowsNow.length} rows`,
+        () =>
+          expect(totalsNote).toHaveText(
+            new RegExp(
+              `^Totals over all (?:${rowsNow.length.toLocaleString("en")} rows|rows)$`,
+            ),
+            { timeout: 30000 },
+          ),
+      );
+      await shot(page, `table-editor-totals-${label}`);
+    }
+    // Where the word Total sits: the first column is the tick column for an editor (recorded, not judged).
+    const totalsWord = await totalsRow
+      .getByText("Total", { exact: true })
+      .boundingBox();
+    record(
+      `W60 ${who}: the word Total is drawn ${Math.round(totalsWord?.width ?? 0)} px wide at x ${Math.round(totalsWord?.x ?? 0)}`,
+      Boolean(totalsWord && totalsWord.width > 0),
+      JSON.stringify(totalsWord),
+    );
+    await verify(
+      `W60 ${who}: the totals row sits inside the grid, above the new-row line`,
+      async () => {
+        const foot = await totalsRow.boundingBox();
+        const newRow = await page
+          .locator('[data-slot="table-new-row"]')
+          .first()
+          .boundingBox();
+        expect(foot.y + foot.height).toBeLessThanOrEqual(newRow.y + 0.5);
+      },
+    );
+
+    const rangeSum = async (names) => {
+      let sum = 0;
+      for (const name of names) {
+        const value = (await rawByName(name))?.cells.hours;
+        if (typeof value === "number") sum += value;
+      }
+      return sum;
+    };
+    const fiveSum = await rangeSum([
+      "walk-10",
+      "walk-11",
+      "walk-12",
+      "walk-13",
+      "walk-14",
+    ]);
+    const showsOnce = (value) => async () => {
+      await expect(statusBar).toContainText(value.toLocaleString("en"));
+      const text = (await statusBar.innerText()).replace(/\s+/g, " ");
+      const plain = value.toLocaleString("en").replace(/[.,]/g, "\\$&");
+      expect(
+        text.match(new RegExp(`(?<![\\d,.])${plain}(?![\\d,.])`, "g"))?.length,
+      ).toBe(1);
+    };
+    // W61: Shift+arrows.
+    await cell("walk-10", "hours").click();
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press("Shift+ArrowDown");
+    await verify(
+      `W61 ${who}: Shift+ArrowDown four times from walk-10's Hours shows their sum ${fiveSum} once`,
+      showsOnce(fiveSum),
+    );
+    // W62: a drag over the same cells.
+    await page.keyboard.press("Escape");
+    const from = await cell("walk-10", "hours").boundingBox();
+    const to = await cell("walk-14", "hours").boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    await verify(
+      `W62 ${who}: a drag from walk-10's Hours to walk-14's shows their sum ${fiveSum} once`,
+      showsOnce(fiveSum),
+    );
+    // W63: a range over text, a person, dates and numbers sums the numbers only.
+    const threeSum = await rangeSum(["walk-10", "walk-11", "walk-12"]);
+    await cell("walk-10", "status").click();
+    await cell("walk-12", "hours").click({ modifiers: ["Shift"] });
+    await verify(
+      `W63 ${who}: Status to Hours over three rows sums the Hours only (${threeSum})`,
+      showsOnce(threeSum),
+    );
+    await page.keyboard.press("Escape");
 
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {

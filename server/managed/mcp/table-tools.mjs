@@ -23,6 +23,7 @@ import {
   DATE_PATTERN,
   FILTER_OPS,
   KEY_PATTERN,
+  TOTALS,
   VIEW_KINDS,
 } from "../../../src/spec/table-schema.mjs";
 import { ToolArgumentError } from "./errors.mjs";
@@ -262,6 +263,11 @@ const columnFields = {
     description:
       'true: "Only for us", left out of everything made for a customer.',
   },
+  total: {
+    enum: [...TOTALS],
+    description:
+      "DG-585: the line at the bottom of the grid, for a number, formula or rollup column.",
+  },
 };
 /** DG-585: a saved view's fields, as the table format names them. */
 const viewFields = {
@@ -305,6 +311,7 @@ const COLUMN_SET = [
   "about",
   "formula",
   "internal",
+  "total",
 ];
 const VIEW_SET = Object.keys(viewFields);
 const defineOperationsArgument = {
@@ -357,7 +364,7 @@ const defineOperationsArgument = {
         type: "object",
         minProperties: 1,
         description:
-          "setColumn: label, type, unit, options, about, formula, internal (null clears label, unit, options, about; false clears internal; a type other than formula drops the formula). setView: name, kind, filters, sort, group, hidden (null clears the last four).",
+          "setColumn: label, type, unit, options, about, formula, internal, total (null clears label, unit, options, about, total; false clears internal; a type other than formula drops the formula; a type other than number, formula or rollup drops the total). setView: name, kind, filters, sort, group, hidden (null clears the last four).",
         properties: {
           label: { type: ["string", "null"], maxLength: 200 },
           type: columnFields.type,
@@ -366,6 +373,7 @@ const defineOperationsArgument = {
           about: { type: ["string", "null"], maxLength: 2000 },
           formula: columnFields.formula,
           internal: columnFields.internal,
+          total: orNull(columnFields.total),
           name: viewFields.name,
           kind: viewFields.kind,
           filters: orNull(viewFields.filters),
@@ -1232,7 +1240,7 @@ export function tableTools({
       },
       define: {
         hint: "write",
-        summary: `Change the table's definition, at most ${DEFINE_OPERATIONS_MAX} operations in order, saved as a new revision exactly as diagram_write saves the table (same right, expectedRevisionId and etag from describe; a changed table is conflict or precondition-failed, read again). Columns: addColumn {column, after?: the key it goes right after, else last}, setColumn {key, set} (internal: true is "Only for us"), removeColumn {key}, hideColumn {key, id: the view, forEveryone: true}. Views: addView {view: {id, name, kind: grid or board (grouped by a choice or person column), filters, sort, group, hidden}}, setView {id, set}, removeView {id}; a setView changing filters, sort, group or hidden needs forEveryone: true (saved for everyone; for yourself only, pass them to read or query). A column is {key, label, type, unit, options, about, internal}; a formula column has type formula and a formula written with labels ({Amount} * 1.2), stored with keys. A key never comes back: a removed column's key is refused (validation-failed), give a new column a new key. Comments and untouched columns stay as written. Every answer lists stops, what stops working for each column removed or retyped (formula columns reading it, views filtering, sorting or grouping by it, colour rules on it); removing one drops it from views and colour rules, and a formula or board still using it is refused. dryRun: true saves nothing and answers definition (the new columns and views), stops, diagnostics (code, message, from and to in the stored formula, fix) and sample, the new formula values of one row (sample: its rowId; default the first row): a formula reading a table you cannot open answers hidden-source; run it first and show the person stops. A formula with a problem (circle, order-function for RUNNING, PREVIOUS and FIRSTVALUE, unknown-function, ...) is refused with validation-failed and its diagnostics; nothing is saved. Colour rules are not here yet.`,
+        summary: `Change the table's definition, at most ${DEFINE_OPERATIONS_MAX} operations in order, saved as a new revision exactly as diagram_write saves the table (same right, expectedRevisionId and etag from describe; a changed table is conflict or precondition-failed, read again). Columns: addColumn {column, after?: the key it goes right after, else last}, setColumn {key, set} (internal: true is "Only for us"; total: sum or average is the line at the bottom of a number, formula or rollup column, null removes it, a type that takes none drops it), removeColumn {key}, hideColumn {key, id: the view, forEveryone: true}. Views: addView {view: {id, name, kind: grid or board (grouped by a choice or person column), filters, sort, group, hidden}}, setView {id, set}, removeView {id}; a setView changing filters, sort, group or hidden needs forEveryone: true (saved for everyone; for yourself only, pass them to read or query). A column is {key, label, type, unit, options, about, internal, total}; a formula column has type formula and a formula written with labels ({Amount} * 1.2), stored with keys. A key never comes back: a removed column's key is refused (validation-failed), give a new column a new key. Comments and untouched columns stay as written. Every answer lists stops, what stops working for each column removed or retyped (formula columns reading it, views filtering, sorting or grouping by it, colour rules on it); removing one drops it from views and colour rules, and a formula or board still using it is refused. dryRun: true saves nothing and answers definition (the new columns and views), stops, diagnostics (code, message, from and to in the stored formula, fix) and sample, the new formula values of one row (sample: its rowId; default the first row): a formula reading a table you cannot open answers hidden-source; run it first and show the person stops. A formula with a problem (circle, order-function for RUNNING, PREVIOUS and FIRSTVALUE, unknown-function, ...) is refused with validation-failed and its diagnostics; nothing is saved. Colour rules are not here yet.`,
         properties: {
           table: tableArgument,
           changes: defineOperationsArgument,

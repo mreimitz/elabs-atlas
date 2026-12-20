@@ -172,7 +172,7 @@ A table in Public needs `editLive: true`, only after the person confirmed.
 - Always run `define` with `dryRun: true` first. It saves nothing and answers the new
   `definition` (columns and views), `changed`, `changedViews` and `stops`.
 - Columns: `{op: "addColumn", column: {key, label, type, unit?, options?, about?, formula?},
-  after?}` (`after`: the key of the column it goes right after, else last);
+after?}` (`after`: the key of the column it goes right after, else last);
   `{op: "setColumn", key, set: {...}}` (`null` clears label, unit, options or about);
   `{op: "removeColumn", key}` (its cells stay kept; the key never comes back, so give a new
   column a new key); `{op: "hideColumn", key, id, forEveryone: true}` leaves it out of view `id`.
@@ -180,13 +180,16 @@ A table in Public needs `editLive: true`, only after the person confirmed.
   choice cell does, send every current option plus the new one, in the person's order.
 - "Only for us": `set: {internal: true}` leaves the column out of everything made for a
   customer; `internal: false` shows it to customers again.
+- At the bottom: `set: {total: "sum"}` (or `"average"`, also as `total` in `addColumn`) shows
+  the column's sum or average below the grid, for a number, formula or rollup column;
+  `total: null` removes it, and a `type` change to any other type drops it.
 - Removing a column, or changing its `type`, answers `stops`: each formula column that reads it,
   each view that filters, sorts or groups by it, each colour rule on it. Show them to the person
   before saving; to keep them working, hide the column instead. Removing drops it from views'
   filters, sort and hidden lists, from a grid view's group, and drops the colour rules on it; a
   formula or a board still using it is refused.
 - Views: `{op: "addView", view: {id, name, kind: "grid" | "board", filters?, sort?, group?,
-  hidden?}}`, `{op: "setView", id, set: {...}}` (rename with `set: {name}`; `null` clears
+hidden?}}`, `{op: "setView", id, set: {...}}` (rename with `set: {name}`; `null` clears
   filters, sort, group or hidden) and `{op: "removeView", id}`. A board groups by a choice,
   person or link column; a table keeps at least one view.
 - Every saved view is everyone's, a new one from the start. Add one with filters, sort, group or

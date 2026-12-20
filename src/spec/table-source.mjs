@@ -530,7 +530,7 @@ function tableRules(src, out) {
           `Only a link column can hold several rows; ${c.key} is not one.`,
         ),
       );
-    if (c.total && !["number", "formula", "rollup"].includes(c.type))
+    if (c.total && !totalChoices(c.type).length)
       out.push(
         rule(
           "total-needs-number",
@@ -681,6 +681,19 @@ function readsOf(formula) {
   } catch {
     return [];
   }
+}
+
+/** DG-585: the column types that may carry a total (`total: sum | average`). */
+const TOTALLED_TYPES = new Set(["number", "formula", "rollup"]);
+
+/**
+ * DG-585: the totals a column of `type` may show at the bottom of the grid, as the column card's
+ * "At the bottom" field offers them and the `total-needs-number` rule allows them: sum and average
+ * for a number, formula or rollup column, none for any other type. A formula of another kind than
+ * number is allowed by the format; the grid then totals only the numbers it holds.
+ */
+export function totalChoices(type) {
+  return TOTALLED_TYPES.has(type) ? TOTALS : [];
 }
 
 /**

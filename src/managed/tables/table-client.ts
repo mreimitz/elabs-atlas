@@ -462,6 +462,47 @@ export async function fetchRowCount(
   return answer.count;
 }
 
+/**
+ * DG-585: one column's sum over the whole view, summed by the server (`POST …/rows/query` with
+ * `sum`): `{total, n, marked}`, where `n` is the values counted and `marked` those left out.
+ */
+export async function fetchColumnSum(
+  tableId: string,
+  options: {
+    readonly view: string | null;
+    readonly filter?: readonly ApiCondition[];
+    readonly sum: string;
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  },
+): Promise<{ total: number; n: number; marked: number }> {
+  const transport = options.transport ?? tableTransport();
+  const body: {
+    view?: string;
+    filter?: readonly ApiCondition[];
+    sum: string;
+  } = { sum: options.sum };
+  if (options.view !== null) body.view = options.view;
+  if (options.filter && options.filter.length > 0) body.filter = options.filter;
+  const answer = record(
+    await transport.command(
+      "POST",
+      `${rowsAddress(tableId)}/query`,
+      body,
+      options.signal,
+    ),
+  );
+  const sum = record(answer?.sum);
+  if (
+    !sum ||
+    typeof sum.total !== "number" ||
+    typeof sum.n !== "number" ||
+    typeof sum.marked !== "number"
+  )
+    throw new Error("invalid-sum");
+  return { total: sum.total, n: sum.n, marked: sum.marked };
+}
+
 /** DG-585: one person a person cell can name; `email` is the stored sign-in address or null. */
 export interface TablePerson {
   readonly id: string;

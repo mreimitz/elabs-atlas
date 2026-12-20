@@ -14,6 +14,7 @@ import {
   columnUses,
   dropColumnMentions,
   loadTable,
+  totalChoices,
 } from "./table-source.mjs";
 
 /**
@@ -39,9 +40,17 @@ export const DEFINE_FIELDS = Object.freeze([
   "about",
   "formula",
   "internal",
+  "total",
 ]);
 /** Fields setColumn may clear with null (internal: false clears it too). */
-const CLEARABLE = new Set(["label", "unit", "options", "about", "internal"]);
+const CLEARABLE = new Set([
+  "label",
+  "unit",
+  "options",
+  "about",
+  "internal",
+  "total",
+]);
 /** DG-585: the fields a view operation may set (id is a view's identity). */
 export const VIEW_FIELDS = Object.freeze([
   "name",
@@ -216,6 +225,13 @@ export function defineTable(yaml, operations) {
           !Object.hasOwn(set, "formula")
         )
           item.delete("formula");
+        // DG-585: a type that takes no total, with no total given, drops the old one.
+        if (
+          Object.hasOwn(set, "type") &&
+          !totalChoices(set.type).length &&
+          !Object.hasOwn(set, "total")
+        )
+          item.delete("total");
         touched.set(operation.key, index);
         changed.add(operation.key);
         return;

@@ -23,6 +23,7 @@ import {
   TABLE_LABELS,
 } from "./labels";
 import {
+  fetchColumnSum,
   fetchRowCount,
   fetchGroupCounts,
   fetchRowsPage,
@@ -37,6 +38,16 @@ import {
   scheduleGroupCounts,
   type GroupCountResult,
 } from "./table-group-counts";
+import {
+  loadedTotal,
+  scheduleColumnTotals,
+  serverSummable,
+  serverTotal,
+  totalledColumns,
+  totalsNote,
+  type ColumnSum,
+  type TotalValue,
+} from "./table-totals";
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
 import { TableGrid, useTableEditing } from "./table-grid";
@@ -129,6 +140,8 @@ function TableReady({
   const [openRow, setOpenRow] = useState<string | null>(null);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   const [saving, setSaving] = useState<SavingState>("idle");
+  // DG-585: counts the saved changes, so the server's totals are asked again after each.
+  const [savedChanges, setSavedChanges] = useState(0);
   const [find, setFind] = useState("");
   const narrow = useNarrow();
   const gridView =
@@ -355,6 +368,42 @@ function TableReady({
   const countsOff =
     groupKey !== null && cursor !== null && current?.kind === "off";
 
+  // DG-585 totals: while more rows wait on the server, each totalled number column (or number
+  // formula) is summed over the whole view by the server, once per change of the view and again
+  // after a saved change; until the answer comes (or when it fails) the loaded rows' total shows.
+  // The previous answer stays shown while a saved change is asked again.
+  const totalled = useMemo(
+    () => totalledColumns(columns, look.hidden),
+    [columns, look.hidden],
+  );
+  const summable = useMemo(
+    () => serverSummable(columns, totalled),
+    [columns, totalled],
+  );
+  const totalsKey = JSON.stringify([tableId, sendView, filterText, attempt]);
+  const moreWaiting =
+    cursor !== null && status !== "loading" && status !== "failed";
+  const [sums, setSums] = useState<{
+    readonly key: string;
+    readonly values: ReadonlyMap<string, ColumnSum>;
+  } | null>(null);
+  useEffect(() => {
+    if (!moreWaiting || summable.length === 0) return;
+    return scheduleColumnTotals({
+      keys: summable,
+      load: (key, signal) =>
+        fetchColumnSum(tableId, {
+          view: sendView,
+          filter: apiFilter,
+          sum: key,
+          signal,
+        }),
+      onResult: (values) => setSums({ key: totalsKey, values }),
+    });
+    // The view, the columns summed and each saved change ask again; a later page never does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalsKey, moreWaiting, summable.join(","), savedChanges]);
+
   const fetchMore = useCallback(() => {
     if (cursor === null || status !== "ready") return;
     const controller = inflight.current;
@@ -393,6 +442,7 @@ function TableReady({
   const onSaving = useCallback((phase: SavingState) => {
     if (savedTimer.current) clearTimeout(savedTimer.current);
     setSaving(phase);
+    if (phase === "saved") setSavedChanges((n) => n + 1);
     if (phase === "saved")
       savedTimer.current = setTimeout(() => setSaving("idle"), 2000);
   }, []);
@@ -436,6 +486,40 @@ function TableReady({
       rowMatchesFind(r.cells, columns, find, cellText),
     );
   }, [rows, look, columns, find]);
+  // The server's totals, used only while more rows wait and Find is empty (Find totals the rows
+  // it shows); with every row loaded the loaded rows are the whole view.
+  const serverTotals = useMemo(() => {
+    const out = new Map<string, TotalValue>();
+    if (cursor === null || finding || sums?.key !== totalsKey) return out;
+    for (const column of totalled) {
+      const sum = sums.values.get(column.key);
+      if (sum && column.total)
+        out.set(column.key, serverTotal(sum, column.total));
+    }
+    return out;
+  }, [cursor, finding, sums, totalsKey, totalled]);
+  const totalsLine = useMemo(() => {
+    let skipped = 0;
+    for (const column of totalled) {
+      if (!column.total) continue;
+      skipped +=
+        serverTotals.get(column.key)?.skipped ??
+        loadedTotal(
+          shown.map((r) => r.cells[column.key]),
+          column.total,
+        ).skipped;
+    }
+    return totalsNote({
+      rowCount: finding ? shown.length : cursor === null ? rows.length : total,
+      loaded: shown.length,
+      hasMore: cursor !== null && !finding,
+      found: finding,
+      totalled,
+      summed: new Set(serverTotals.keys()),
+      skipped,
+    });
+  }, [totalled, serverTotals, shown, finding, cursor, rows.length, total]);
+
   if (status === "failed")
     return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
 
@@ -517,6 +601,7 @@ function TableReady({
             sort={look.sort}
             onSort={setSort}
             unsortable={unsortable}
+            totals={serverTotals}
           />
         )}
       </div>
@@ -539,6 +624,8 @@ function TableReady({
         moreFailed={moreFailed}
         onRetryMore={fetchMore}
         saving={saving}
+        // The phone's list has no line at the bottom: nothing to say about it.
+        totalsNote={narrow ? null : totalsLine}
       />
     </div>
   );

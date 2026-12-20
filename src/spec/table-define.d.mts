@@ -10,6 +10,8 @@ export interface DefineColumnFields {
   /** Written with labels (`{Day rate} * 2`); stored with keys. */
   formula?: string;
   internal?: boolean | null;
+  /** DG-585: the line at the bottom of the grid (number, formula or rollup); null clears it. */
+  total?: "sum" | "average" | null;
 }
 
 export interface DefineViewFields {

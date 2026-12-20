@@ -88,6 +88,7 @@ import {
   storedCell,
   type BatchKind,
 } from "./table-paste";
+import { totalledColumns, withTotal, type TotalValue } from "./table-totals";
 import {
   createUndoStack,
   entryOf,
@@ -858,6 +859,11 @@ export interface TableGridProps {
   readonly sort?: ViewSort | null;
   readonly onSort?: (sort: ViewSort | null) => void;
   readonly unsortable?: readonly string[];
+  /**
+   * DG-585: a totalled column's sum or average over the whole view, from the server; a totalled
+   * column missing from it shows the loaded rows' (table-totals.ts).
+   */
+  readonly totals?: ReadonlyMap<string, TotalValue>;
 }
 
 /**
@@ -990,6 +996,7 @@ export function TableGrid({
   sort = null,
   onSort,
   unsortable = NO_KEYS,
+  totals,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -1041,7 +1048,12 @@ export function TableGrid({
           },
           columns,
         );
-        const shown = withGroupHeading(plain, group, headings);
+        const shown = withTotal(
+          withGroupHeading(plain, group, headings),
+          columns.find((c) => c.key === def.id),
+          def.id === undefined ? undefined : totals?.get(def.id),
+          hasMore,
+        );
         // The open icon goes into the first column after the tick boxes.
         const first = all.findIndex((d) => d.id !== "select");
         return onOpenRow && at === first
@@ -1061,8 +1073,16 @@ export function TableGrid({
       onToggleInternal,
       columnCard,
       unsortable,
+      totals,
+      hasMore,
     ],
   );
+  // The line at the bottom shows when a shown column carries a total.
+  const showTotals =
+    totalledColumns(
+      columns,
+      hidden.filter((k) => k !== group),
+    ).length > 0;
   const columnMenuItems = useMemo(
     () =>
       onToggleInternal || columnCard
@@ -1300,6 +1320,7 @@ export function TableGrid({
         enableFind={false}
         // Selecting cells and reading their sum is not editing: a reader gets it too.
         showStatusBar
+        showTotals={showTotals}
         onCellSelectionChange={editing.onCellSelectionChange}
         emptyMessage={TABLE_LABELS.empty}
         {...(canEdit

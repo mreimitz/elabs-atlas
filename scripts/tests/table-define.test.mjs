@@ -11,6 +11,7 @@ import {
   defineColumns,
   defineTable,
 } from "../../server/managed/table-define.mjs";
+import { totalChoices } from "../../src/spec/table-source.mjs";
 
 const TABLE_YAML = `table: 1
 title: Suppliers
@@ -280,4 +281,48 @@ test("addView, setView and removeView change the views list; null clears a look 
       ]),
     /name cannot be cleared/,
   );
+});
+
+test("total sets a column's sum or average; null clears it", () => {
+  const set = defineColumns(TABLE_YAML, [
+    { op: "setColumn", key: "amount", set: { total: "sum" } },
+    { op: "setColumn", key: "rate", set: { total: "average" } },
+  ]);
+  assert.equal(set.columns[1].total, "sum");
+  assert.equal(set.columns[2].total, "average");
+  const cleared = defineColumns(set.yaml, [
+    { op: "setColumn", key: "amount", set: { total: null } },
+  ]);
+  assert.equal("total" in cleared.columns[1], false);
+  assert.equal(cleared.columns[2].total, "average");
+});
+
+test("a type change to a type without totals drops the total; formula keeps it, and a total given with the type stays", () => {
+  const { yaml } = defineColumns(TABLE_YAML, [
+    { op: "setColumn", key: "amount", set: { total: "sum" } },
+  ]);
+  const text = defineColumns(yaml, [
+    { op: "setColumn", key: "amount", set: { type: "text" } },
+  ]);
+  assert.equal(text.columns[1].type, "text");
+  assert.equal("total" in text.columns[1], false);
+  const formula = defineColumns(yaml, [
+    {
+      op: "setColumn",
+      key: "amount",
+      set: { type: "formula", formula: "1 + 1" },
+    },
+  ]);
+  assert.equal(formula.columns[1].total, "sum");
+  const given = defineColumns(yaml, [
+    { op: "setColumn", key: "amount", set: { type: "text", total: "sum" } },
+  ]);
+  assert.equal(given.columns[1].total, "sum");
+});
+
+test("totalChoices offers sum and average for number, formula and rollup columns only", () => {
+  for (const type of ["number", "formula", "rollup"])
+    assert.deepEqual([...totalChoices(type)], ["sum", "average"], type);
+  for (const type of ["text", "choice", "date", "link", "lookup", "x"])
+    assert.deepEqual([...totalChoices(type)], [], type);
 });

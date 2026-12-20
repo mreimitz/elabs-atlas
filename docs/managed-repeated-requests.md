@@ -21,7 +21,9 @@ listed below exactly once, so a new write cannot be added without saying what it
   `addTableRows` (DG-584: the same key and rows answer the first rows again, under
   `table.rows.add`; a dry run keeps nothing) and `combineWhiteboardProposal` (DG-567: the same key
   and request answer the first combination again, looked up before the `If-Match` check; without
-  a key the repeat is 412, because the first withdrew the stale proposal). The test
+  a key the repeat is 412, because the first withdrew the stale proposal) and
+  `publishFolderDesignSystem` (DG-611: the same key and request answer the first published
+  version again). The test
   reads this list from the contract and compares it with this one. Every other route refuses the header (400), so a client cannot
   believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
@@ -229,6 +231,13 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `scimPatchUser`: the same operations set the same values.
 - `scimPatchGroup`: members are a set, so adding a member already there or removing one already gone
   changes nothing.
+- `setFolderDesignSystem`: names the same design system for the folder again.
+- `clearFolderDesignSystem`: clearing a folder that names none changes nothing.
+- `eraseTableRows`: erasing the same rows again erases 0 (a row this table does not hold counts 0
+  and is no error); for someone limited to their own rows, a row already gone refuses the call
+  with 403 and nothing is erased.
+- `eraseAdminUserAnswers`: erases what is left of the person's answers; once none are left it
+  erases 0.
 
 ## Refused when repeated
 
@@ -271,6 +280,15 @@ nothing. The client shows the refusal; the change was made once.
 - `decideApplication`: an application no longer open is 409.
 - `changeTableRows`: each row names the version it was read at, and the first change raised it,
   so the repeat is 409 `cell-changed` and applies nothing.
+- `undeleteTableRows`: the rows are live again, so the repeat is 409 `not-deleted` (reason `live`)
+  and writes nothing.
+- `eraseMyAnswers`: a named answer already erased is no longer my answer, so the repeat is 403
+  `not-own-answer` and erases nothing; with `all` it erases only what is left (0 when none is).
+- `importDesignSystem`: the first started a system under the name, so the repeat is 409 `conflict`
+  and creates nothing.
+- `confirmDesignChecks`: the marks are gone after the first confirm, so the repeat is 400
+  `invalid-request` (409 `conflict` when it names the old head as `expectedRevisionId`) and saves
+  nothing.
 
 ## Repeated: a second record or email
 

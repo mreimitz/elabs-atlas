@@ -5,7 +5,7 @@ import {
 import { brandSettingsIn } from "./brand-settings-services.mjs";
 import { FOLDER_SYSTEM_PUBLIC_RULE, brandSwitch } from "./brand-mode.mjs";
 import { createHash, randomUUID } from "node:crypto";
-import { StoreError } from "./store-errors.mjs";
+import { asChoiceRenameRefusal, StoreError } from "./store-errors.mjs";
 import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
 import { storySaveProblems } from "./story-save-problems.mjs";
@@ -1653,12 +1653,17 @@ export function createContentServices(config) {
     // DG-585: a choice rename's rows, in this transaction, after the new head is written: the
     // definition and the rows commit together or not at all (prepareSave checked the renames).
     if (p.type === "save" && p.input.renameOptions?.length)
-      await config.renameTableOptions(tx, {
-        actor: args.actor,
-        documentId,
-        yaml: p.input.yaml,
-        renames: p.input.renameOptions,
-      });
+      try {
+        await config.renameTableOptions(tx, {
+          actor: args.actor,
+          documentId,
+          yaml: p.input.yaml,
+          renames: p.input.renameOptions,
+        });
+      } catch (error) {
+        // Its `forbidden` (rows this saver may not move) is the save's 403 (routes/domain.mjs).
+        throw asChoiceRenameRefusal(error);
+      }
     if (ownedSaves.has(out)) {
       const published =
         typeof config.publishSavedOwned === "function" &&

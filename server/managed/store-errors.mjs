@@ -53,6 +53,27 @@ export function withLimitReason(error, reason) {
     Object.defineProperty(error, LIMIT_REASON, { value: reason });
   return error;
 }
+// DG-585: a table save's choice rename refused at its rows. Symbol-keyed and non-enumerable,
+// as LIMIT_REASON: only the save's rename step sets it, so the save route answers that
+// `forbidden` as 403 while any other `forbidden` on a save stays the outage it was.
+const CHOICE_RENAME_REFUSAL = Symbol("atlas.choiceRenameRefusal");
+/** Marks a `forbidden` StoreError thrown by a save's choice rename; anything else stays as is. */
+export function asChoiceRenameRefusal(error) {
+  if (
+    error?.name === "StoreError" &&
+    error.code === "forbidden" &&
+    Object.isExtensible(error) &&
+    !Object.hasOwn(error, CHOICE_RENAME_REFUSAL)
+  )
+    Object.defineProperty(error, CHOICE_RENAME_REFUSAL, { value: true });
+  return error;
+}
+/** Whether `asChoiceRenameRefusal` marked `error`. */
+export const isChoiceRenameRefusal = (error) =>
+  error !== null &&
+  typeof error === "object" &&
+  Object.hasOwn(error, CHOICE_RENAME_REFUSAL);
+
 /** The LIMIT_REASONS reason `withLimitReason` set on `error` itself, if any. */
 export const limitReasonOf = (error) =>
   error !== null &&

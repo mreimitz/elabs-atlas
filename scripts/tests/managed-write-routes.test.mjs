@@ -13,7 +13,10 @@ import {
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { OWNED_CHART_REFUSALS } from "../../server/managed/owned-charts.mjs";
-import { StoreError } from "../../server/managed/store-errors.mjs";
+import {
+  asChoiceRenameRefusal,
+  StoreError,
+} from "../../server/managed/store-errors.mjs";
 import { managedRoute } from "../../server/managed/routes/index.mjs";
 import { readJsonBody } from "../../server/managed/routes/body.mjs";
 import { defineRoutes } from "../../server/managed/routes/table.mjs";
@@ -2337,6 +2340,25 @@ test("only folder create maps a forbidden root bootstrap to 403", async (t) => {
   // A child create without authority stays 404, as before.
   state.fail = new StoreError("not-found");
   assertError(await write(port, routes.createFolder), 404, "not-found");
+});
+
+test("DG-585: a save answers 403 only for the forbidden its choice rename marked", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  state.fail = asChoiceRenameRefusal(new StoreError("forbidden"));
+  const refused = await write(port, routes.saveRevision);
+  assertError(refused, 403, "forbidden");
+  assert.equal(
+    refused.json.error,
+    "You may not change every row this rename moves, so the table was not saved.",
+  );
+  // Unmarked, it fails closed as every other stray forbidden does.
+  state.fail = new StoreError("forbidden");
+  assertError(
+    await write(port, routes.saveRevision),
+    503,
+    "service-unavailable",
+  );
 });
 
 test("DG-276 document owner read: GET returns who owns it with the ETag; refusals are one 404", async (t) => {

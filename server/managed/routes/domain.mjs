@@ -6,7 +6,11 @@ import {
   cursorContextFromActor,
 } from "../cursors.mjs";
 import { IdentityError } from "../identity-errors.mjs";
-import { REFUSAL_MESSAGES, refusalRule } from "../store-errors.mjs";
+import {
+  isChoiceRenameRefusal,
+  REFUSAL_MESSAGES,
+  refusalRule,
+} from "../store-errors.mjs";
 import {
   OWNED_CHART_REFUSALS,
   ownedByParentMessage,
@@ -551,10 +555,12 @@ export function keyedWriteError(error) {
  * transaction; someone who may change the definition but not those rows (a
  * table with `rows.own` holding rows of other people) is refused `forbidden`.
  * That is 403, never the outage `writeError` answers for a code it does not
- * know. Only a writer of the definition gets this far.
+ * know. Only a writer of the definition gets this far. Only that refusal:
+ * the rename step marks it (`asChoiceRenameRefusal`); any other `forbidden`
+ * on a save stays the outage `writeError` answers.
  */
 export function saveError(error) {
-  if (error?.name === "StoreError" && error.code === "forbidden")
+  if (isChoiceRenameRefusal(error))
     return new TransportError(
       403,
       "forbidden",

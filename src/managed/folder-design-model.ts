@@ -46,10 +46,6 @@ export const FOLDER_DESIGN_LABELS = {
     confirm: "Use for this folder",
     cancel: "Cancel",
   },
-  trashHealth: (count: number) =>
-    count === 1
-      ? "1 asset chose this design system explicitly and will fall back to the default"
-      : `${count} assets chose this design system explicitly and will fall back to the default`,
 } as const;
 
 /** What a folder's banner shows; null when no design system reaches the folder. */

@@ -109716,6 +109716,11 @@ function walkSteps(origin) {
         await giveBack();
       }
     }),
+    // DG-611: a folder's design system, the banner, the Properties choice and the header badge.
+    step(folderDesignWalk, async (w) => {
+      await w.ensureStarterContent();
+      return folderDesignWalk(origin, await w.admin());
+    }),
     step(designAreaWalk, async (w) => {
       await w.ensureStarterContent();
       const people = await w.admin();
@@ -116014,6 +116019,117 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
  * reader the restricted state, since its editors are read-only for everyone until DG-327 and
  * DG-328.
  */
+// ---------------------------------------------------------------------------
+// DG-611: a folder's design system, through the UI, checked against the API read.
+// ---------------------------------------------------------------------------
+
+/**
+ * Step folderDesignWalk (DG-611): an administrator names a design system for a new Personal
+ * subfolder, sees the folder banner, opens a document's Properties, picks an own design and sees
+ * the header badge, switches back to follow and clears the folder setting. Every value is read
+ * from the API (`getFolderDesignSystem`, the design systems list), never a fixed label.
+ */
+async function folderDesignWalk(origin, { admin }) {
+  const who = "folderDesignWalk";
+  const root = await personalRootId(admin);
+  const stamp = Date.now();
+  const folder = await apiRaw(admin, "POST", "/api/v1/folders", {
+    parentId: root,
+    name: `Folder design ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  check(`${who}: the folder is made`, folder.status === 201, folder.status);
+  const folderId = folder.body.id;
+  const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
+  const systems = (list.body?.systems ?? []).filter(
+    (system) => system.id !== "base" && system.publicationId,
+  );
+  check(`${who}: a published design system exists`, systems.length > 0);
+  const picked = systems.find((system) => system.official) ?? systems[0];
+  const state = async () =>
+    (await apiRaw(admin, "GET", `/api/v1/folders/${folderId}/design-system`))
+      .body;
+  const document = await apiRaw(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Design walk ${stamp}`,
+    kind: "doc",
+    yaml: "# Design walk\n",
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `${who}: the document is made`,
+    document.status === 201,
+    document.status,
+  );
+  // 1. set the folder's design system through the UI
+  await admin.goto(`${origin}/#home`);
+  await admin.keyboard.press("ControlOrMeta+Shift+E");
+  const item = explorerItem(admin, folderId);
+  await item.waitFor({ timeout: 15_000 });
+  await item.dblclick();
+  const banner = admin.locator('[data-slot="folder-design-banner"]');
+  await banner.waitFor({ timeout: 15_000 });
+  await banner.getByRole("button", { name: "Change design system" }).click();
+  const dialog = admin.getByRole("dialog", {
+    name: "Use this design system for the folder",
+  });
+  await dialog.getByRole("radio", { name: new RegExp(picked.label) }).click();
+  await dialog.locator('[data-slot="folder-design-choose-confirm"]').click();
+  // 2. the banner shows what the API read says
+  await admin
+    .locator(
+      `[data-slot="folder-design-banner"][data-design-system="${picked.id}"]`,
+    )
+    .waitFor({ timeout: 15_000 });
+  const set = await state();
+  check(
+    `${who}: the API read names the system the banner shows`,
+    set.own?.packageId === picked.id && set.nearest?.inherited === false,
+    JSON.stringify(set.nearest),
+  );
+  check(
+    `${who}: the banner carries the system's name`,
+    (await banner.innerText()).includes(picked.label),
+  );
+  // 3. Properties > Design: an own choice
+  await admin.keyboard.press("Escape");
+  await admin.goto(`${origin}/#m/document/${document.body.id}`);
+  await admin.getByRole("button", { name: "File", exact: true }).click();
+  await admin.getByRole("menuitem", { name: /Properties/ }).click();
+  const choice = admin.locator('[data-slot="design-choice-panel"]');
+  await choice.waitFor({ timeout: 15_000 });
+  const own = systems.find((system) => system.id !== picked.id) ?? picked;
+  await choice.getByRole("radio", { name: new RegExp(own.label) }).click();
+  // 4. the header badge shows an own choice only
+  const badge = admin.locator('[data-slot="design-chosen-badge"]');
+  await badge.waitFor({ timeout: 15_000 });
+  check(
+    `${who}: the header badge says the choice was made`,
+    (await badge.innerText()).endsWith("· chosen"),
+  );
+  // 5. back to follow: the badge goes
+  await choice.getByRole("radio", { name: "Follow the folder" }).click();
+  await badge.waitFor({ state: "detached", timeout: 15_000 });
+  // 6. clear the folder setting
+  await admin.keyboard.press("Escape");
+  const cleared = await apiRaw(
+    admin,
+    "DELETE",
+    `/api/v1/folders/${folderId}/design-system`,
+  );
+  check(
+    `${who}: the setting is cleared`,
+    cleared.status === 200,
+    cleared.status,
+  );
+  check(
+    `${who}: the read has no own setting again`,
+    (await state()).own === null,
+  );
+}
+
 async function designAreaWalk(
   origin,
   { admin, adminName, reader, owner, ownerName },

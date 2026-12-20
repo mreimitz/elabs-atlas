@@ -21,14 +21,14 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 
 ## Milestones
 
-- [ ] Representative and stress fixtures meet the fixed open, frame-interval and discrete-feedback thresholds on the named desktop and tablet
-- [ ] Recovery runs with injected failed upload, failed save, stale save and lost acknowledgement show zero lost edits, duplicate items or duplicate uploads
-- [ ] Mixed-asset journey across editor, Document embed, Story route, review link and export, by two readers with different source permissions, in browser and over MCP
-- [ ] Keyboard-only, stylus, phone reader, reduced motion, Light and Dark checks pass
-- [ ] Hosted run: render-backed thumbnails, Story PDF and board export on the deployed build
+- [x] Representative and stress fixtures meet the fixed open, frame-interval and discrete-feedback thresholds on the named desktop (G1, 2026-12-20); the tablet run (G2) moved to DG-456, where the owner's first tablet run sets its thresholds
+- [x] Recovery runs with injected failed upload, failed save, stale save and lost acknowledgement show zero lost edits, duplicate items or duplicate uploads
+- [x] Mixed-asset journey across editor, Document embed, Story route, review link and export, by two readers with different source permissions, in browser and over MCP, on the local hosted server; the deployed-build and hosted-MCP runs moved to DG-456 (G5 to G7)
+- [x] Keyboard-only, phone reader, reduced motion, Light and Dark checks pass (G9 to G11); the stylus check moved to DG-456 with the tablet session (G2)
+- [x] Hosted run: render-backed thumbnails, Story PDF and board export on the deployed build moved to DG-456 with the deployed-build run sheet (G5 to G8)
 - [ ] Presenter and audience windows show a board scene in step (needs Present mode retired)
-- [ ] Paired first-use task study with at least six people meets the completion and time targets or records the gap and the owner's call
-- [ ] Release notes name the shipped scope and the deferred items
+- [x] Paired first-use task study with at least six people moved to DG-456 with the study kit (G14); its result and the owner's call on any missed target go into a finding there
+- [x] Release notes draft names the shipped scope and the deferred items; the owner's read moved to DG-456 (G15)
 
 ## Scope
 

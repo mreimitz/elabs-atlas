@@ -969,14 +969,15 @@ async function settle(page) {
 
 /** The canvas rectangle on screen. */
 const canvasRect = (page) =>
-  page.evaluate(() => {
-    const r = document.querySelector(".react-flow").getBoundingClientRect();
+  page.evaluate((selector) => {
+    const r = document.querySelector(selector).getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-  });
+  }, SURFACE.canvas ?? ".react-flow");
 
 /**
- * Pans with the scroll wheel (the study pans on scroll) until `measure()` reads `target`, within
- * 3 px. The wheel-to-pixel ratio is learnt from the first step. Resolves to the last reading.
+ * Pans with the scroll wheel (the study pans on scroll; the editor's wheel moves its camera by the
+ * same screen distance, at once) until `measure()` reads `target`, within 3 px. The wheel-to-pixel
+ * ratio is learnt from the first step. Resolves to the last reading.
  */
 async function panUntil(page, measure, target) {
   const rect = await canvasRect(page);
@@ -992,7 +993,8 @@ async function panUntil(page, measure, target) {
     if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return now;
     await page.mouse.move(over.x, over.y);
     await page.mouse.wheel(dx * gain, dy * gain);
-    await settle(page);
+    if (editor) await frames(page, 3);
+    else await settle(page);
     const next = await measure();
     if (!next) return null;
     const moved = Math.hypot(now.x - next.x, now.y - next.y);
@@ -1065,17 +1067,18 @@ async function prepareSnapDrag(page, canvas, subject) {
 }
 
 /**
- * A pane point to start a pan or marquee from. A dense board can cover the whole canvas at 100%:
- * then the board's bottom-right corner is panned to 260 x 200 px inside the canvas corner, so the
- * gesture starts just past the board and sweeps over its last objects.
+ * A pane point to start a pan or marquee from. A dense board can cover the whole canvas at 100%
+ * (the stress board does, in the study and in the editor): then the board's bottom-right corner is
+ * panned to 260 x 200 px inside the canvas corner, so the gesture starts just past the board and
+ * sweeps over its last objects.
  */
 async function paneStart(page) {
   const found = await panePoint(page);
   if (found) return found;
   const rect = await canvasRect(page);
   const corner = () =>
-    page.evaluate(() => {
-      const nodes = [...document.querySelectorAll(".react-flow__node")];
+    page.evaluate((selector) => {
+      const nodes = [...document.querySelectorAll(selector)];
       if (nodes.length === 0) return null;
       let x = -Infinity;
       let y = -Infinity;
@@ -1085,7 +1088,7 @@ async function paneStart(page) {
         y = Math.max(y, b.bottom);
       }
       return { x, y };
-    });
+    }, SURFACE.where.node);
   await panUntil(page, corner, { x: rect.right - 260, y: rect.bottom - 200 });
   return panePoint(page);
 }
@@ -1148,8 +1151,11 @@ async function runGesture(
   let press = true;
   let after = async () => {};
   if (gesture === "marquee" || gesture === "pan") {
-    start = await (editor ? panePoint(page) : paneStart(page));
-    // The Hand tool pans from anywhere, so a board that covers the whole screen is no obstacle.
+    // The Hand tool pans from anywhere, so a board that covers the whole screen is no obstacle;
+    // a marquee needs empty pane, found past the board's corner when the board fills the view.
+    start = await (editor && gesture === "pan"
+      ? panePoint(page)
+      : paneStart(page));
     if (!start && editor && gesture === "pan") start = at;
     if (!start) return { skipped: "no empty pane point to start from" };
     if (gesture === "pan") {

@@ -109,6 +109,8 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   // DG-615 (milestone 4): erase one person's form answers in the workspace
   // (targeted); counting them is `admin.user.read`.
   "admin.user.answers.erase",
+  // DG-610: read and change the workspace's brand settings (untargeted).
+  "admin.brand-settings.manage",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**

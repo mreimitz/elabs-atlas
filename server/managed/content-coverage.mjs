@@ -755,6 +755,12 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "excluded",
     reason: "holds a token only this server can open",
   },
+  // DG-610: the workspace's brand settings (migration 170).
+  brand_settings: {
+    backup: "excluded",
+    reason:
+      "two workspace switches an administrator sets (DG-610); a restored workspace starts with both off, the safe default, until an administrator sets them again",
+  },
 
   // Work in progress, hours or days long.
   editing_locks: { backup: "excluded", reason: "who is editing right now" },

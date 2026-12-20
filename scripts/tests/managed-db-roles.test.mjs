@@ -1044,6 +1044,12 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "feedback.screenshot_path": "UPDATE",
     "feedback.status": "UPDATE",
     "feedback.updated_at": "UPDATE",
+    // DG-610: the brand settings' two switches and their version.
+    "brand_settings.folder_systems_public": "UPDATE",
+    "brand_settings.off_brand_public": "UPDATE",
+    "brand_settings.updated_at": "UPDATE",
+    "brand_settings.updated_by": "UPDATE",
+    "brand_settings.version": "UPDATE",
     "feedback_settings.repository": "UPDATE",
     "feedback_settings.sealed_token": "UPDATE",
     "feedback_settings.token_hint": "UPDATE",

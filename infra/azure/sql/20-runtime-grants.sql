@@ -608,6 +608,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.folder_design_systems TO atlas_ru
 -- once in the transaction that creates the draft and read with the draft. The
 -- backup role has no access (content-coverage.mjs: excluded).
 GRANT SELECT, INSERT ON public.design_copy_sources TO atlas_runtime;
+-- DG-610 (schema 170): the workspace's brand settings, one row per tenant,
+-- written on an administrator's first save and updated by version. The
+-- backup role has no access (content-coverage.mjs: excluded).
+GRANT SELECT, INSERT ON public.brand_settings TO atlas_runtime;
+GRANT UPDATE (off_brand_public, folder_systems_public, version, updated_by, updated_at) ON public.brand_settings TO atlas_runtime;
 -- DG-547 (schema 138): theme packages. A member's package membership, the
 -- member publications each package publication froze, and the package
 -- version content reached at approval are written once (the backfill, the

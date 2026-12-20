@@ -2,6 +2,8 @@ import {
   designDraftText,
   SHIPPED_DESIGN_HEADERS,
 } from "./design-draft-text.mjs";
+import { brandSettingsIn } from "./brand-settings-services.mjs";
+import { FOLDER_SYSTEM_PUBLIC_RULE, brandSwitch } from "./brand-mode.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
@@ -319,7 +321,8 @@ const DESIGN_SECTIONS = Object.freeze({
  * DG-611 (lead answer Q5, 2026-12-19): the rule a design system started in a Public folder meets
  * until DG-610 decides whether administrators allow design systems in Public (400).
  */
-export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
+// DG-610: the constant lives once, in brand-mode.mjs; re-exported for existing importers.
+export { FOLDER_SYSTEM_PUBLIC_RULE };
 /**
  * DG-611: the rule a private draft of a design system in a folder meets (400). Such a system is
  * changed where it lies and published in place by its owner and editors (review-services.mjs
@@ -1955,6 +1958,22 @@ export function createContentServices(config) {
           : {}),
       },
     });
+    // DG-610: a revision that switches the brand mode (front matter `brand: off` added or
+    // removed) is audited as such, by the actor, in this transaction (brand-mode.mjs).
+    const brandSwitched = brandSwitch(
+      h.d.kind,
+      h.r?.yaml ?? null,
+      p.input.yaml,
+    );
+    if (brandSwitched)
+      await tx.audit.append({
+        actorId: actor.id,
+        action: brandSwitched,
+        resourceId: p.documentId,
+        resourceVersion: d?.version == null ? null : String(d.version),
+        requestId: p.requestId,
+        details: { revisionId: d?.headRevisionId ?? null },
+      });
     if (p.initial.profile)
       d = await applyProfileSave(tx, {
         actor,
@@ -3324,7 +3343,7 @@ export function createContentServices(config) {
    * DG-611 (RS-50 output 2026-12-19 §1): where a design system in a folder may be started, decided
    * before anything is written: a folder the actor reads (else the policy's `not-found`) outside
    * the Design area and the Catalog (`invalid-input`). Public is refused with its own rule
-   * (`folder-design-system-public`) until DG-610 decides whether administrators allow it. The
+   * (`folder-design-system-public`) unless an administrator's brand setting allows it (DG-610). The
    * create itself decides `document.create` there, and the kinds' placement again, when it writes.
    */
   async function folderSystemPlace(tx, actor, state, folderId) {
@@ -3333,7 +3352,12 @@ export function createContentServices(config) {
       id: folderId,
     });
     const slots = await areaSlotsOf(tx, c, state, folderId);
-    if (slots.includes("public-root"))
+    // DG-610: Public follows the workspace's `folderSystemsPublic` setting (off by default);
+    // when it is on, the kinds' placement below and at the create still decides.
+    if (
+      slots.includes("public-root") &&
+      !(await brandSettingsIn(tx, c.settings.tenantId)).folderSystemsPublic
+    )
       throw placementRefused(FOLDER_SYSTEM_PUBLIC_RULE);
     if (slots.includes("design-root") || slots.includes("catalog-root"))
       throw new StoreError("invalid-input");

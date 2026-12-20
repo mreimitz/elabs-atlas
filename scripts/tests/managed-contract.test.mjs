@@ -746,6 +746,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/auth/login",
     "GET /api/session",
     "GET /api/v1/admin/audit",
+    // DG-610: the workspace's brand settings.
+    "GET /api/v1/admin/brand-settings",
     "GET /api/v1/admin/directory",
     "GET /api/v1/admin/email-invitations",
     "GET /api/v1/admin/orphaned-folders",
@@ -935,6 +937,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/whiteboard-merges",
     "POST /api/v1/whiteboard-merges/{mergeId}/abandon",
     "POST /api/v1/whiteboard-merges/{mergeId}/resume",
+    // DG-610: the workspace's brand settings.
+    "PUT /api/v1/admin/brand-settings",
     "PUT /api/v1/admin/design-defaults",
     "PUT /api/v1/admin/home/featured",
     "PUT /api/v1/admin/sign-in",

@@ -116,6 +116,7 @@ test("administration actions are a separate registry, never content or session a
   assert.deepEqual([...ADMINISTRATION_ACTIONS].sort(), [
     "admin.announcements.manage",
     "admin.audit.read",
+    "admin.brand-settings.manage",
     "admin.design-defaults.manage",
     "admin.directory.search",
     "admin.email-invitation.manage",

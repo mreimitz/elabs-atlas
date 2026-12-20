@@ -42,6 +42,7 @@ import { chartConversionRepositories } from "./chart-conversions.mjs";
 import { whiteboardMergeRepositories } from "./whiteboard-merges.mjs";
 import { provisioningTokenRepositories } from "./provisioning-tokens.mjs";
 import { directoryBlockRepositories } from "./directory-blocks.mjs";
+import { brandSettingsRepositories } from "./brand-settings.mjs";
 export function attachRepositories(tx) {
   Object.assign(
     tx,
@@ -89,6 +90,7 @@ export function attachRepositories(tx) {
     whiteboardMergeRepositories(tx),
     provisioningTokenRepositories(tx),
     directoryBlockRepositories(tx),
+    brandSettingsRepositories(tx),
   );
   return tx;
 }

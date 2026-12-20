@@ -257,7 +257,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // 166 (DG-615, row comments) adds table_erasure_runs (167, DG-615's
   // answers index, adds none); 168 (DG-611, folder design systems) adds
   // folder_design_systems; 169 (DG-TBD, copied design sources) adds
-  // design_copy_sources.
+  // design_copy_sources; 170 (DG-610, brand settings) adds brand_settings.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -297,6 +297,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "subject_directory_blocks",
     "folder_design_systems",
     "design_copy_sources",
+    "brand_settings",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

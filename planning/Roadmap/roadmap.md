@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T08:10:21Z"
+timestamp: "2026-12-20T08:33:28Z"
 status: "active"
 ---
 
@@ -82,7 +82,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
 * [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
 * [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
-* [DG-616-phone-hit-areas-of](DG-616-phone-hit-areas-of/item.md) — Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome · `planned`
 * [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-620-the-audience-window-draws](DG-620-the-audience-window-draws/item.md) — The audience window draws a board scene without the board's zoom controls · `planned`
@@ -613,6 +612,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`
 * [DG-613-live-scenes-and-routes](completed/DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `done`
 * [DG-614-dialog-footer-buttons-follow](completed/DG-614-dialog-footer-buttons-follow/item.md) — Dialog footer buttons follow the controls rule · `done`
+* [DG-616-phone-hit-areas-of](completed/DG-616-phone-hit-areas-of/item.md) — Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome · `done`
 * [DG-617-scim-in-use-from](completed/DG-617-scim-in-use-from/item.md) — SCIM in use from the first successful SCIM write, not the first token · `done`
 * [DG-618-base-theme-roles-pass-health](completed/DG-618-base-theme-roles-pass-health/item.md) — Base theme roles pass Health · `done`
 * [DG-621-scim-failed-authentication-limiter](completed/DG-621-scim-failed-authentication-limiter/item.md) — SCIM failed-authentication limiter · `done`

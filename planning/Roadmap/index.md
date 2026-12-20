@@ -47,7 +47,6 @@
 * [On brand by default, off brand per asset](DG-610-design-system-restrictions/) - Browse on brand by default, off brand per asset.
 * [Design system as an asset kind in folders; the nearest design system](DG-611-design-system-in-folders/) - Browse design system as an asset kind in folders; the nearest design system.
 * [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
-* [Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome](DG-616-phone-hit-areas-of/) - Browse phone hit areas of at least 44 px in the shared top bar, story reader and document chrome.
 * [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [The audience window draws a board scene without the board's zoom controls](DG-620-the-audience-window-draws/) - Browse the audience window draws a board scene without the board's zoom controls.

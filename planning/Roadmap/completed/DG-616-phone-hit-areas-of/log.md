@@ -6,6 +6,7 @@
 * **Review PASS (0c9004, 8f05738a7)**: Both lead decisions honoured, no test weakened; five further revert proofs (Menu margin, the stack's flex, the 720 px boundary, View only, More widened to every button) each turn a test red.
 * **Known gap (no code change)**: G10 skips its hit test for a control that already measures 44 px or more, so a stop ring that overlapped a neighbouring control would not be caught by the walk. Today's layout keeps them apart: the ring applies below 720 px only, where the current stop's dot is the one dot shown.
 * **Walk green (milestones 1 to 3)**: `pnpm gate --walk -- --only whiteboardAccessWalk` on 9fc74cd89 (main df7c1683c): 406/406 checks in 174 s, report `.local/evidence/managed-e2e/report.json`. G10 ran 177 checks, Light and Dark, at 390 x 844 touch. Per listed control, in each theme, 44 x 44 px at least and wholly on the screen every time it showed: Menu 13 seen, View only 13, More 19, the story opening's view tabs 3, Play 1, the reader's Back 6, Presenter view 6, Flow 6, the pad's Back, Up, Down and Next 24, a document heading's Copy link to section 8; below 44 px or off the screen: none. Each state's chrome check counts the current stop's dot with its ring: too small none, covered none. Milestone 2: Menu wholly on the screen in all 13 sightings (no x = -4).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04, DC-05. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-19
 

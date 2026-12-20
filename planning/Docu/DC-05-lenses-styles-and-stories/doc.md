@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-20T08:10:21Z"
+timestamp: "2026-12-20T08:15:40Z"
 status: "current"
 ---
 
@@ -1421,6 +1421,23 @@ Completed 2026-12-19. Roadmap item: [DG-613](/Roadmap/completed/DG-613-live-scen
 - `src/story-studio/`
 - `src/managed/`
 - `server/managed/`
+
+### DG-616 — Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome
+
+Completed 2026-12-20. Roadmap item: [DG-616](/Roadmap/completed/DG-616-phone-hit-areas-of/item.md).
+
+**Shipped:** On a touch phone (pointer: coarse) every control of the shared top bar (Menu, View only, More), the story opening (view tabs, Play), the story reader (Back, Presenter view, More, Flow, pad Back/Up/Down/Next) and a document heading's Copy link to section has a hit area of at least 44 x 44 px, in Light and Dark; below 720 px the current stop's dot gets a 44 px ring; the Menu button sits wholly on screen (no x = -4). One unlayered stylesheet, src/shell/touch-targets.css, carries the sizes. Proven by walk check G10 in whiteboardAccessWalk (406/406, 177 G10 checks at 390 x 844, both themes) and unit tests touch-targets and phone-shell-bar; landed on main 748a02516.
+
+**Planned vs delivered:** The browser check is G10 inside the existing whiteboardAccessWalk step, not a new walk step; it measures every listed control in every state it shows in, in both themes.; Stop dots keep their drawn size; below 720 px, where only the current stop's dot shows, a transparent ring (inset -12 px) gives it the 44 px hit area. The pad's buttons sit in a flex stack with a 2 px gap so their 44 px areas do not overlap.
+
+**Known gaps:** G10 skips its hit test for a control already measuring 44 px or more, so a ring overlapping a neighbouring control would not be caught by the walk; today's layout keeps them apart (ring only below 720 px, one dot shown).
+
+**Where the code lives:**
+
+- `src/shell/touch-targets.css`
+- `src/shell/doc-tabs.tsx`
+- `src/story-player/chrome/story-pad.tsx`
+- `scripts/tests/helpers/whiteboard-access-walk.mjs`
 
 ### DG-618 — Base theme roles pass Health
 

@@ -27,6 +27,8 @@ export interface TableColumn {
   readonly total?: "sum" | "average";
   /** A formula column's formula, stored with column keys (`{days} * {rate}`). */
   readonly formula?: string;
+  /** The authored width in pixels: where the column starts in the grid (DG-585 widths). */
+  readonly width?: number;
 }
 
 export interface TableViewTab {
@@ -104,6 +106,7 @@ export function readTableDefinition(text: string): TableDefinition | null {
         ? { total: c.total }
         : {}),
       ...(typeof c?.formula === "string" ? { formula: c.formula } : {}),
+      ...(Number.isInteger(c?.width) ? { width: c?.width as number } : {}),
     });
   }
   const views: TableViewTab[] = [];

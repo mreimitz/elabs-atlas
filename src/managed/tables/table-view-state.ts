@@ -7,6 +7,13 @@
  */
 import { CONDITION_WORDS, ROW_HEIGHT_CHOICES } from "./labels";
 import type { ApiCondition, TableColumn, TableViewTab } from "./table-client";
+import {
+  personOrder,
+  sanitizeOrder,
+  sanitizeWidths,
+  widthOverrides,
+  type ColumnWidths,
+} from "./table-grid-arrange";
 
 export type ViewOp = keyof typeof CONDITION_WORDS;
 
@@ -25,6 +32,13 @@ export interface ViewState {
   readonly group: string | null;
   readonly hidden: readonly string[];
   readonly rowHeight: number;
+  /**
+   * DG-585 (grips and widths): the person's own column order (every key, when it differs from the
+   * authored order) and column widths (only those that differ from the column's start). Absent
+   * when there are none, so a look without them reads as before. Never saved for everyone.
+   */
+  readonly order?: readonly string[];
+  readonly widths?: ColumnWidths;
 }
 
 export const DEFAULT_ROW_HEIGHT = 36;
@@ -145,7 +159,28 @@ export function sanitize(
   )
     ? (input?.rowHeight as number)
     : DEFAULT_ROW_HEIGHT;
-  return { filters, sort, group, hidden, rowHeight };
+  return withArrangement(
+    { filters, sort, group, hidden, rowHeight },
+    sanitizeOrder(input?.order, columns),
+    sanitizeWidths(input?.widths, columns),
+  );
+}
+
+/** The state with this order and these widths; an empty one is left out (as a saved view has none). */
+function withArrangement(
+  state: ViewState,
+  order: readonly string[],
+  widths: ColumnWidths,
+): ViewState {
+  return {
+    filters: state.filters,
+    sort: state.sort,
+    group: state.group,
+    hidden: state.hidden,
+    rowHeight: state.rowHeight,
+    ...(order.length > 0 ? { order } : {}),
+    ...(Object.keys(widths).length > 0 ? { widths } : {}),
+  };
 }
 
 /** The columns worth grouping by: a choice, person or connection column (a yes/no column is not). */
@@ -340,6 +375,9 @@ export type ViewAction =
   | { type: "setGroup"; key: string | null }
   | { type: "setHidden"; key: string; hidden: boolean }
   | { type: "setRowHeight"; height: number }
+  /** DG-585: the grid moved a column (the order it draws now) or sized columns (by key). */
+  | { type: "setOrder"; order: readonly string[] }
+  | { type: "setWidths"; widths: Readonly<Record<string, unknown>> }
   | { type: "reset"; to: ViewState };
 
 /** Sort cycle of the prototype: not sorted, then up, then down, then not sorted. */
@@ -409,6 +447,18 @@ export function reduceView(
       return ROW_HEIGHT_CHOICES.some((c) => c.height === action.height)
         ? { ...state, rowHeight: action.height }
         : state;
+    case "setOrder":
+      return withArrangement(
+        state,
+        personOrder(action.order, columns, state.order ?? []),
+        state.widths ?? {},
+      );
+    case "setWidths":
+      return withArrangement(
+        state,
+        state.order ?? [],
+        widthOverrides(action.widths, columns),
+      );
     case "reset":
       return action.to;
   }

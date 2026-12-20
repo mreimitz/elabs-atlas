@@ -196,6 +196,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner reviews the conversion of older charts on copies of real documents (DG-557 milestone 2: the rendered pictures before and after, every difference resolved or accepted), then sets the server switch `ATLAS_CHART_CONVERSION=on` (from DG-557)
 - [ ] Owner only: after the retention rules are approved (G-RETENTION) and a restore applies the erasure receipts again (DG-615 milestone 5), the owner sets the server switch `ATLAS_TABLE_ERASURE=on`; until then no table row is erased, whatever a caller asks (from DG-615; built switched off, owner decision 2026-12-19). Switch on only when DG-615's open conditions also hold: a row's entries in shown states are erased with the row (DG-588), and a person can see and erase their answers in a table they can no longer open (DG-590), or the owner accepts that an administrator erases those on request
 - [ ] With a live hosted server and a personal API key, a fresh assistant session that has only Atlas MCP and the served skill adds a formula column with a condition and a date to a table, fixes a misspelt column name from the diagnostics, and sorts by the column; the run is recorded in DG-583's log (from DG-583)
+- [ ] The table editor scrolls a table of 100,000 rows at 60 frames a second on a real machine, measured with the browser's performance panel (from DG-585)
+- [ ] A fresh assistant session with only the hosted MCP and the served skill adds, changes and removes a table's columns and views with `define`, and reads the result back; the MCP suites prove each operation (from DG-585)
 
 ## Linked research
 

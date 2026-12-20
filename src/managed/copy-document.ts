@@ -15,6 +15,9 @@ import { askCopyRows, copyAsksRows, type CopyRows } from "./copy-rows";
 import { allDocuments } from "./library-collections";
 import { offered } from "./session";
 import { managedClient, managedNavActions } from "./store";
+import { designNameAfter } from "./move-design-toast";
+import { forgetRecent } from "./recent-store";
+import { COPY_UNDO_LABELS, copyUndoAction } from "./trash-design-toast";
 
 export const COPY_LABELS = {
   /** Inside the person's own Personal area (DG-315). */
@@ -24,13 +27,20 @@ export const COPY_LABELS = {
   unavailable: "Copying is not available on this server.",
   gone: "This document is no longer available to copy.",
   failed: "Atlas could not make a copy",
-  made: (title: string) => `Copy made: ${title}`,
-  open: "Open copy",
-  /** Where the copy sits, under its "Copy made" notice. */
+  made: (title: string) => COPY_UNDO_LABELS.made([title]),
+  /** Where the copy sits, under its "Copy made" notice (its one action is Undo, DG-611). */
   madeWhere: "It is private and sits in your Personal area.",
   /** DG-315: a reader's copy, made because they started to edit or suggest a change. */
   readerCopy: "This is your copy in Personal. Suggest your changes when ready.",
+  /**
+   * DG-611 (RS-50 §5): a copy that follows its folder draws with its new folder's design system;
+   * when that is another one, the "Copy made" notice names it.
+   */
+  uses: (name: string) => `The copy uses ${name}.`,
 } as const;
+
+/** One "Copy made" notice per copy: the design note replaces it under this id. */
+export const COPY_TOAST_ID = "copy-result";
 
 /**
  * DG-315: the copy entry's words. Inside the person's own Personal area it stays "Make a copy";
@@ -54,7 +64,7 @@ export interface CopyOpening {
  * `id` and `kind` are known.
  */
 export type CopySource = Pick<ManagedDocument, "publicationId" | "title"> &
-  Partial<Pick<ManagedDocument, "id" | "kind">>;
+  Partial<Pick<ManagedDocument, "id" | "kind" | "folderId">>;
 
 /** DG-542: a whiteboard gets a copy of its own, of the version its copier reads. */
 function ownCopy(
@@ -154,13 +164,49 @@ export async function makeCopy(
       toast.success(COPY_LABELS.readerCopy, {
         description: COPY_LABELS.made(copy.title),
       });
-    else
-      toast.success(COPY_LABELS.made(copy.title), {
-        description: COPY_LABELS.madeWhere,
-        ...(opening.edit
-          ? {}
-          : { action: { label: COPY_LABELS.open, onClick: open } }),
+    else {
+      // DG-611: the notice counts the copies and its one action is Undo, which moves them to the
+      // Trash (the copy is already open, so Undo replaces the former Open copy action).
+      const undo = copyUndoAction({
+        client: managedClient,
+        documentIds: [copy.documentId],
+        trashed: (moved) => {
+          for (const { id, folderId } of moved) {
+            managedNavActions.forgetDocument(id);
+            forgetRecent(id);
+            managedNavActions.refreshFolder(folderId);
+          }
+          if (typeof document.id === "string")
+            navigate({ kind: "managed", view: "document", id: document.id });
+          else navigate({ kind: "home" });
+        },
+        show: (message) => toast.success(message, { id: COPY_TOAST_ID }),
+        showError: (message, description) =>
+          toast.error(message, { id: COPY_TOAST_ID, description }),
+        errorMessage: managedErrorMessage,
       });
+      const notice = (description: string) =>
+        toast.success(COPY_UNDO_LABELS.made([copy.title]), {
+          id: COPY_TOAST_ID,
+          description,
+          action: undo,
+        });
+      notice(COPY_LABELS.madeWhere);
+      // DG-611: a copy that follows its folder and now draws with another design system says so.
+      // A failed read only means no note.
+      if (document.folderId)
+        void designNameAfter({
+          client: managedClient,
+          documentId: copy.documentId,
+          fromFolderId: document.folderId,
+        }).then(
+          (name) => {
+            if (name)
+              notice(`${COPY_LABELS.madeWhere} ${COPY_LABELS.uses(name)}`);
+          },
+          () => {},
+        );
+    }
     return true;
   } catch (error) {
     if (copyUnavailable(error)) toast.error(COPY_LABELS.unavailable);

@@ -339,6 +339,90 @@ test("a refused Undo shows the server's message; one needing confirmation sends 
   assert.deepEqual(confirm.errors, [moved.MOVE_TOAST_LABELS.needsConfirmation]);
 });
 
+const nameAfterCopy = (yaml, folderId) =>
+  moved.designNameAfter({
+    client: () => ({
+      getDocument: async () => ({
+        value: { kind: "doc", headRevisionId: "r1", folderId },
+      }),
+      getRevision: async () => ({ yaml }),
+      getFolderDesignSystem: async (id) =>
+        id === "to" ? state(A, F1, false) : state(null, null, false),
+      getDesignSystems: async () => ({ systems: [{ id: A, label: "Acme" }] }),
+    }),
+    documentId: "copy-1",
+    fromFolderId: "from",
+  });
+
+test("a copy names the design system it follows in its new folder, and only then", async () => {
+  assert.equal(await nameAfterCopy("---\ntitle: x\n---\nbody\n", "to"), "Acme");
+  assert.equal(
+    await nameAfterCopy("---\ndesign: acme\n---\nbody\n", "to"),
+    null,
+  );
+  assert.equal(await nameAfterCopy("---\ntitle: x\n---\nbody\n", "from"), null);
+});
+
+const copyUndo = async (refuse = new Set()) => {
+  const deleted = [];
+  const shown = [];
+  const errors = [];
+  const forgotten = [];
+  const folders = {
+    "copy-1": "P",
+    "copy-2": "P",
+    "src-1": "F1",
+    "src-2": "F1",
+  };
+  const action = trashed.copyUndoAction({
+    client: () => ({
+      getDocument: async (id) => ({
+        etag: `"e-${id}"`,
+        value: { id, folderId: folders[id] },
+      }),
+      deleteDocument: async (id, etag) => {
+        if (refuse.has(id)) throw new Error("Not allowed");
+        deleted.push([id, etag]);
+      },
+    }),
+    documentIds: ["copy-1", "copy-2"],
+    trashed: (moved) => forgotten.push(...moved),
+    show: (message) => shown.push(message),
+    showError: (message, description) => errors.push([message, description]),
+    errorMessage: (error) => `server said: ${error.message}`,
+  });
+  assert.equal(action.label, "Undo");
+  action.onClick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { deleted, shown, errors, forgotten };
+};
+
+test("a copy's Undo moves every new copy to the Trash and leaves the originals", async () => {
+  assert.equal(
+    trashed.COPY_UNDO_LABELS.made(["Plan (copy)"]),
+    "Copy made: Plan (copy)",
+  );
+  assert.equal(trashed.COPY_UNDO_LABELS.made(["A", "B"]), "2 copies made");
+  const two = await copyUndo();
+  assert.deepEqual(two.deleted, [
+    ["copy-1", '"e-copy-1"'],
+    ["copy-2", '"e-copy-2"'],
+  ]);
+  assert.ok(two.deleted.every(([id]) => !id.startsWith("src-")));
+  assert.deepEqual(two.forgotten, [
+    { id: "copy-1", folderId: "P" },
+    { id: "copy-2", folderId: "P" },
+  ]);
+  assert.deepEqual(two.shown, ["2 copies are in the Trash."]);
+  assert.deepEqual(two.errors, []);
+  const partial = await copyUndo(new Set(["copy-2"]));
+  assert.deepEqual(partial.forgotten, [{ id: "copy-1", folderId: "P" }]);
+  assert.deepEqual(partial.shown, []);
+  assert.deepEqual(partial.errors, [
+    ["1 of 2 copies moved to the Trash.", "server said: Not allowed"],
+  ]);
+});
+
 test("setDiagramThemeChoice sets the theme line, clears it, and leaves a text without one alone", () => {
   const text = "version: 1\ntitle: T\n";
   const set = pin.setDiagramThemeChoice(text, "acme");

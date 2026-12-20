@@ -20,6 +20,7 @@ import {
   type ActionRequest,
 } from "./action-host";
 import { AREA_LABELS, mayBePersonalRoot } from "./areas";
+import { announceDesignChange, moveDocumentBack } from "./move-design-toast";
 import { decideDrop, dropFocusTarget, type DragItem } from "./drop-move";
 import { nearestSlot } from "./folder-slots";
 import type { FolderSlot, ManagedDocument, ManagedFolder } from "./guards";
@@ -436,6 +437,21 @@ async function dropOnto(
     );
     toast.success(MOVE_LABELS.moved);
     await managedNavActions.refreshAll();
+    if (item.kind === "document" && item.currentFolderId)
+      void announceDesignChange({
+        client: managedClient,
+        documentId: item.id,
+        fromFolderId: item.currentFolderId,
+        toFolderId: target.id,
+        undo: async () => {
+          await moveDocumentBack(
+            managedClient,
+            item.id,
+            item.currentFolderId as string,
+          );
+          await managedNavActions.refreshAll();
+        },
+      });
   } catch (error) {
     toast.error(moveErrorMessage(error));
   }

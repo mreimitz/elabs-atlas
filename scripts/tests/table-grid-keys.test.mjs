@@ -157,6 +157,54 @@ test("the library status bar's own row count is hidden, so the footer shows the 
   assert.ok(!document.querySelector("#stats").matches(selector));
 });
 
+test("the grid fills the room above the new-row line and its body shrinks to fit, so the new-row line never lies over the footer", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { document } = new JSDOM(render(true)).window;
+  const wrapper = document.querySelector('[data-slot="table-grid"]');
+  const root = wrapper.querySelector('[data-slot="data-grid"]');
+  assert.ok(root, "the library grid is drawn");
+  // A flex item of the wrapper that fills what is left and may shrink below its content.
+  for (const c of ["flex", "flex-col", "flex-1", "min-h-0"])
+    assert.ok(root.classList.contains(c), `the grid has ${c}`);
+  // Its scroll body is a flex item that scrolls (an overflow box shrinks to fit).
+  const body = root.querySelector(':scope > [role="group"]');
+  assert.ok(body, "the scroll body is the grid's own child");
+  assert.ok(body.classList.contains("overflow-auto"));
+  // The new-row line keeps its own height.
+  const newRow = wrapper.querySelector('[data-slot="table-new-row"]');
+  assert.ok(newRow.classList.contains("shrink-0"));
+});
+
+test("grouped, the tick cell keeps no indent, so the tick box stays in its column; the name cell's indent stays", async () => {
+  const { JSDOM } = await import("jsdom");
+  const wrapper = render(true).match(/data-slot="table-grid" class="([^"]*)"/);
+  assert.ok(wrapper, "wrapper class found");
+  const token = wrapper[1]
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&")
+    .split(" ")
+    .find((t) => t.includes("data-column=select"));
+  assert.ok(token, "the wrapper sets the tick cell's indent");
+  const m = token.match(/^\[&_(.*)\]:ps-0!$/);
+  assert.ok(
+    m,
+    "a descendant variant that sets the start padding to 0, important",
+  );
+  const selector = m[1];
+  // A grouped leaf row as the library draws it (data-table.tsx, `renderBodyCell`): the row's
+  // first cell, here the tick cell, wraps its content in a div indented by an inline padding.
+  const { document } = new JSDOM(
+    `<table><tbody><tr>
+      <td data-column="select"><div id="tick" style="padding-inline-start:2.5rem"><button data-slot="data-table-select-cell"></button></div></td>
+      <td data-column="no"><div id="name" style="padding-inline-start:2.5rem">A</div></td>
+    </tr></tbody></table>`,
+  ).window;
+  assert.deepEqual(
+    [...document.querySelectorAll(selector)].map((e) => e.id),
+    ["tick"],
+  );
+});
+
 test("a value typed offline is held as not saved and sent when the browser is back or with the next edit", () => {
   const source = read("src/managed/tables/table-grid.tsx");
   assert.match(source, /pending\.current\.set\(/);

@@ -994,7 +994,10 @@ export function TableGrid({
       // The footer (table-footer.tsx) already shows the row count, with the server total. Hide
       // only the library status bar's own count (its first span); the selection count and the
       // range stats stay. Requested from the library: an option to hide the count.
-      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden"
+      // Grouped, the library indents the first cell of each row to line it up under its heading;
+      // with ticks that first cell is the tick column, so the box was pushed onto the name. The
+      // tick cell keeps no indent (its inline padding needs the important mark).
+      className="flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0!"
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}
@@ -1016,6 +1019,10 @@ export function TableGrid({
           ? { grouping: [group], expanded, onExpandedChange }
           : {})}
         maxBodyHeight="calc(100dvh - 14rem)"
+        // The grid takes the room left above the new-row line and the footer, and its body
+        // scrolls within it: a body as tall as the cap would push the new-row line over the
+        // footer on a short window.
+        className="flex min-h-0 flex-1 flex-col"
         enablePagination={false}
         enableFilterUI={false}
         showFilterChips={false}
@@ -1161,7 +1168,10 @@ export function NewRowLine({
     if (ok) setText("");
   };
   return (
-    <div data-slot="table-new-row" className="border-t border-border px-1 py-1">
+    <div
+      data-slot="table-new-row"
+      className="shrink-0 border-t border-border px-1 py-1"
+    >
       <input
         aria-label={TABLE_LABELS.newRowLabel}
         placeholder={TABLE_LABELS.newRowPlaceholder}

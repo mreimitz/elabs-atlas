@@ -392,6 +392,24 @@ export async function tableEditorWalk(
         expect(xs).toEqual([...xs].sort((a, b) => a - b));
       },
     );
+    await verify(
+      `W1 ${who}: the grid, the new-row line and the footer stack in the window without overlapping`,
+      async () => {
+        const box = (slot) =>
+          page.locator(`[data-slot="${slot}"]`).first().boundingBox();
+        const body = await page
+          .locator('[data-slot="table-grid"] [data-slot="data-grid"]')
+          .boundingBox();
+        const newRow = await box("table-new-row");
+        const footer = await box("table-footer");
+        const viewport = page.viewportSize();
+        expect(body.y + body.height).toBeLessThanOrEqual(newRow.y + 0.5);
+        expect(newRow.y + newRow.height).toBeLessThanOrEqual(footer.y + 0.5);
+        expect(footer.y + footer.height).toBeLessThanOrEqual(
+          viewport.height + 0.5,
+        );
+      },
+    );
     for (const [theme, label] of [
       [LIGHT, "light"],
       [DARK, "dark"],
@@ -859,6 +877,36 @@ export async function tableEditorWalk(
     );
     await scrollGrid("top");
     await page.waitForTimeout(200);
+    await verify(
+      `W11 ${who}: grouped, each tick box stays in its own column, clear of the row's name`,
+      async () => {
+        const gaps = await page.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              '[data-slot="table-grid"] tbody tr:has(td[data-column="name"]) [data-slot="data-table-select-cell"]',
+            ),
+          ]
+            .slice(0, 5)
+            .map((tick) => {
+              const own = tick.closest("td").getBoundingClientRect();
+              const name = tick
+                .closest("tr")
+                .querySelector('td[data-column="name"]')
+                .getBoundingClientRect();
+              const at = tick.getBoundingClientRect();
+              return {
+                inside: at.right <= own.right + 0.5,
+                gap: Math.round(name.left - at.right),
+              };
+            }),
+        );
+        expect(gaps.length).toBeGreaterThan(0);
+        for (const { inside, gap } of gaps) {
+          expect(inside).toBe(true);
+          expect(gap).toBeGreaterThanOrEqual(8);
+        }
+      },
+    );
     await shot(page, "table-editor-grouped");
 
     // ----- W12: copy, editor and fill down in the grouped view -----

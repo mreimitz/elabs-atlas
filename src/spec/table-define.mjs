@@ -172,6 +172,7 @@ export function defineTable(yaml, operations) {
   const doc = parseDocument(String(yaml ?? ""), { maxAliasCount: 0 });
   if (doc.errors.length)
     throw new DefineError(0, "the table text does not load.");
+  const before = JSON.stringify(doc.toJS() ?? {});
   const seq = doc.get("columns", true);
   if (!isSeq(seq)) throw new DefineError(0, "the table has no columns list.");
   const items = () => seq.items.filter((item) => isMap(item));
@@ -436,8 +437,14 @@ export function defineTable(yaml, operations) {
       item.set("formula", readFormula(formula, names));
   }
   const indentSeq = !/^columns:[ \t]*\r?\n-/m.test(String(yaml));
-  const text = doc.toString({ lineWidth: 0, indentSeq });
   const js = doc.toJS() ?? {};
+  // Operations that leave the table as it was give the text back as it was:
+  // the serializer re-spaces untouched lines (`[Open, Done]` comes out as
+  // `[ Open, Done ]`), and a save of an unchanged look must save nothing.
+  const text =
+    JSON.stringify(js) === before
+      ? String(yaml)
+      : doc.toString({ lineWidth: 0, indentSeq });
   return {
     yaml: text,
     columns: js.columns,

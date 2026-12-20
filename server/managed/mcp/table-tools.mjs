@@ -375,7 +375,7 @@ const defineOperationsArgument = {
         type: ["string", "null"],
         pattern: KEY_PATTERN.source,
         description:
-          "addColumn: the key of the column the new one goes right after; without it the column goes last. moveColumn: the key of the column it goes right after; null puts it first.",
+          "addColumn: the key of the column the new one goes right after; without it, or null, the column goes last. moveColumn: the key of the column it goes right after; null puts it first.",
       },
       key: {
         type: "string",

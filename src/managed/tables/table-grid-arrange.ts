@@ -181,25 +181,50 @@ export function shownInOrder(
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((k, i) => k === b[i]);
 
-/** A kept look's order, checked against the columns now; none when it is the authored order. */
+/**
+ * A kept look's order, checked against the columns now; none when it is the authored order, or
+ * when it is the order "Save for everyone" gives the table (`savedOrder`) and that is the authored
+ * one: a look whose hidden column stands first was saved with the first shown column first, and
+ * keeps nothing of its own after the save.
+ */
 export function sanitizeOrder(
   input: unknown,
   columns: readonly TableColumn[],
+  hidden: readonly string[] = [],
 ): readonly string[] {
   if (!Array.isArray(input)) return NO_ORDER;
   const keys = arrangedKeys(
     columns,
     input.filter((k): k is string => typeof k === "string"),
   );
-  return sameList(keys, authoredOrder(columns)) ? NO_ORDER : keys;
+  return sameList(savedOrder(columns, keys, hidden), authoredOrder(columns))
+    ? NO_ORDER
+    : keys;
+}
+
+/**
+ * The column order "Save for everyone" gives the table: the person's (`arrangedKeys`), except that
+ * a hidden column never becomes the table's first column (the first column names the rows and is
+ * always shown), so the first shown column goes first.
+ */
+export function savedOrder(
+  columns: readonly TableColumn[],
+  order: readonly string[],
+  hidden: readonly string[] = [],
+): string[] {
+  const target = arrangedKeys(columns, order);
+  if (hidden.includes(target[0] as string)) {
+    const shown = target.findIndex((k) => !hidden.includes(k));
+    if (shown > 0) target.unshift(...target.splice(shown, 1));
+  }
+  return target;
 }
 
 /**
  * "Save for everyone" (design A): the `defineTable` steps that give the table the look's column
  * order and widths. The order goes as `moveColumn` steps from the authored order, the fewest the
- * walk from the first place on needs; a hidden column never becomes the table's first column
- * (the first column names the rows and is always shown), so the first shown column goes first.
- * Each kept width becomes the column's `width`. None when the look has neither.
+ * walk from the first place on needs, to `savedOrder` (a hidden column never becomes the table's
+ * first column). Each kept width becomes the column's `width`. None when the look has neither.
  */
 export function arrangementOperations(
   columns: readonly TableColumn[],
@@ -209,11 +234,7 @@ export function arrangementOperations(
 ): DefineOperation[] {
   const operations: DefineOperation[] = [];
   if (order.length > 0) {
-    const target = arrangedKeys(columns, order);
-    if (hidden.includes(target[0] as string)) {
-      const shown = target.findIndex((k) => !hidden.includes(k));
-      if (shown > 0) target.unshift(...target.splice(shown, 1));
-    }
+    const target = savedOrder(columns, order, hidden);
     const now = authoredOrder(columns);
     target.forEach((key, at) => {
       if (now[at] === key) return;

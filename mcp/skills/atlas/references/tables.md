@@ -188,7 +188,7 @@ A table in Public needs `editLive: true`, only after the person confirmed.
 - Always run `define` with `dryRun: true` first. It saves nothing and answers the new
   `definition` (columns and views), `changed`, `changedViews` and `stops`.
 - Columns: `{op: "addColumn", column: {key, label, type, unit?, options?, about?, formula?},
-after?}` (`after`: the key of the column it goes right after, else last);
+after?}` (`after`: the key of the column it goes right after; without it, or `null`, last);
   `{op: "setColumn", key, set: {...}}` (`null` clears label, unit, options or about);
   `{op: "removeColumn", key}` (its cells stay kept; the key never comes back, so give a new
   column a new key); `{op: "moveColumn", key, after}` puts it right after the column `after`

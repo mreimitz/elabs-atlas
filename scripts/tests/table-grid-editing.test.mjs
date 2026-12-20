@@ -783,6 +783,7 @@ test("gap 2: undo of a new row deletes it under its version; a row someone chang
     await settle();
     assert.deepEqual(server.calls.at(0), {
       method: "DELETE",
+      path: "/api/v1/tables/t-1/rows",
       body: { rows: [{ rowId: "n-1", version: 1 }] },
     });
     assert.equal(server.calls.length, 1, "nothing is left to delete");

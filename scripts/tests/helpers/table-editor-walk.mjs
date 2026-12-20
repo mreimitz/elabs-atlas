@@ -37,6 +37,10 @@
  *      matches the server's own dry run for that moment, and Cancel writes nothing
  *  W20 the reader opens a row and its changes, sees no restore offer, and the server refuses a
  *      restore 403
+ *  W21 redo from the keyboard: Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y bring the undone value back; with
+ *      nothing left the page says "Nothing to redo"
+ *  W22 undo never overwrites a newer value: the same cell changed elsewhere (by API, as the same
+ *      person) stays, and the page says it was changed by you elsewhere
  *  W25 the Hours column's menu offers "Only for us"; choosing it says so in a toast and the
  *      header shows the eye icon
  *  W26 the saved head marks Hours (internal: true) and no other column
@@ -101,6 +105,9 @@ const WORDS = {
   showChanges: "Show what changes",
   restore: "Restore",
   cancel: "Cancel",
+  nothingToRedo: "Nothing to redo",
+  ownCellElsewhere:
+    "1 cell was changed by you elsewhere since and stays as it is.",
   columnOptions: (name) => `Column options, ${name}`,
   onlyForUs: "Only for us",
   showAgain: "Show to customers again",
@@ -525,6 +532,82 @@ export async function tableEditorWalk(
       () => hoursOf(hours3),
       3,
     );
+
+    // ----- W21: redo from the keyboard, both keys, and nothing left to redo -----
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expectRaw(
+      `W21 ${who}: Ctrl/Cmd+Shift+Z does it again (raw 4242)`,
+      () => hoursOf(hours3),
+      4242,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W21 ${who}: undone again (raw 3)`,
+      () => hoursOf(hours3),
+      3,
+    );
+    await page.keyboard.press("ControlOrMeta+y");
+    await expectRaw(
+      `W21 ${who}: Ctrl/Cmd+Y does it again (raw 4242)`,
+      () => hoursOf(hours3),
+      4242,
+    );
+    await page.keyboard.press("ControlOrMeta+y");
+    await verify(`W21 ${who}: with nothing left it says Nothing to redo`, () =>
+      expect(page.getByText(WORDS.nothingToRedo).first()).toBeVisible(),
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W21 ${who}: back to the start (raw 3)`,
+      () => hoursOf(hours3),
+      3,
+    );
+
+    // ----- W22: an undo meets the same cell changed elsewhere and leaves it -----
+    await cell("walk-3", "hours").click();
+    await page.keyboard.type("4343");
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W22 ${who}: the server holds 4343`,
+      () => hoursOf(hours3),
+      4343,
+    );
+    const typedRow = await rawRow(hours3);
+    const elsewhere = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        { rowId: hours3, version: typedRow.version, cells: { hours: 5151 } },
+      ],
+    });
+    check(
+      `W22 ${who}: the same cell is set to 5151 elsewhere (API)`,
+      elsewhere.status === 200,
+      `${elsewhere.status} ${elsewhere.body?.code ?? ""}`,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W22 ${who}: the undo says the cell was changed by you elsewhere`,
+      () =>
+        expect(page.getByText(WORDS.ownCellElsewhere).first()).toBeVisible(),
+    );
+    await expectRaw(
+      `W22 ${who}: the newer value stays (raw 5151)`,
+      () => hoursOf(hours3),
+      5151,
+    );
+    await verify(`W22 ${who}: the cell shows the newer value`, () =>
+      expect(cell("walk-3", "hours")).toHaveText("5151"),
+    );
+    // Put walk-3 back for the later steps, and read the page again.
+    const after = await rawRow(hours3);
+    const back = await api(admin, "PATCH", rowsPath, {
+      rows: [{ rowId: hours3, version: after.version, cells: { hours: 3 } }],
+    });
+    check(
+      `W22 ${who}: walk-3 is put back to 3 (API)`,
+      back.status === 200,
+      `${back.status} ${back.body?.code ?? ""}`,
+    );
+    await open();
 
     // ----- W3: a choice by typing, then a click selects and Enter opens the picker -----
     // The item's interaction table: "Click a cell: selects it ... Enter opens the editor"; a

@@ -2348,11 +2348,9 @@ try {
           0,
         );
         await noSidewaysScroll(page, `global long name ${viewport.width}`);
+        // DG-619: a phone opens its sidebar sheet with Menu (DG-422), not the strip's opener.
         if (viewport.width < 768)
-          await page
-            .getByRole("button", { name: "Toggle Sidebar", exact: true })
-            .first()
-            .click();
+          await page.locator('[data-slot="phone-menu"]').click();
         await page.locator("[data-design-system-entry]").first().waitFor();
         await shot(page, `global-long-name-${viewport.width}`);
         if (viewport.width > 768) {

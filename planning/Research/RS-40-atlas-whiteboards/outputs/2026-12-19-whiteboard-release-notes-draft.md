@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Whiteboard launch release-notes draft"
 description: "Draft release-note entries for the Whiteboard launch for the owner to read: what ships since the first whiteboard release, the scope as a whole, and what is deferred, with the open points for the owner."
 tags: ["research", "output", "RS-40"]
-timestamp: "2026-12-20T08:50:55Z"
+timestamp: "2026-12-20T09:52:04Z"
 status: "review"
 ---
 
@@ -72,7 +72,7 @@ first. Desktop and tablet get full editing. Phones read, explore and present.
 
 # Citations
 
-- [Whiteboard launch acceptance item, row G15](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md).
+- [Whiteboard launch acceptance item, row G15](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md).
 - [Whiteboards delivery plan](/Roadmap/plans/2026-12-05-whiteboards-plan.md).
 - [Real-time collaboration across Atlas assets](/Roadmap/DG-530-real-time-asset-collaboration/item.md).
 - [Phone hit areas in the shared chrome](/Roadmap/completed/DG-616-phone-hit-areas-of/item.md) and [the audience window's zoom controls](/Roadmap/completed/DG-620-the-audience-window-draws/item.md).

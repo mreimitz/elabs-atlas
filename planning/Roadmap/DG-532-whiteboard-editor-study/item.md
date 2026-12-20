@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard editor study and foundation decision"
 description: "Prove on a named desktop and a named physical tablet, through the hosted app, that Atlas can deliver fast, precise and recoverable board editing, and record the editor foundation the later slices build on, with release thresholds set from the measured evidence."
 tags: ["roadmap", "DG-532"]
-timestamp: "2026-12-07T22:43:31Z"
+timestamp: "2026-12-20T09:52:04Z"
 status: "active"
 mcp: "n/a: interaction study and foundation decision, no hosted behavior ships"
 ---
@@ -87,7 +87,7 @@ experience-engineer for the study build; the primary agent records the decision.
 
 - The desktop reference device is the owner's development Mac, the machine the hosted walk runs on today; its model, display refresh rate and browser version are recorded with the baseline. The reference tablet is the owner's Android tablet; its model, Android and browser version, display refresh rate and pen are recorded with the baseline. The pen rows need a pen that tablet supports; if it has none, they stay unproven and the item says so. (owner 2026-12-05)
 - The tablet has a supported pen, and the owner runs the tablet session (S8 and the tablet half of S2) in the week of 2026-12-07 once the study build is ready (owner 2026-12-05).
-- If the tablet session is the only open step when everything else is met, this item retires on the desktop evidence and the tablet rows move to [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) as a launch gate, so the launch still waits for them; board editing ([DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)) does not (owner 2026-12-05).
+- If the tablet session is the only open step when everything else is met, this item retires on the desktop evidence and the tablet rows move to [DG-544](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md) as a launch gate, so the launch still waits for them; board editing ([DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)) does not (owner 2026-12-05).
 
 ## Proposed defaults
 
@@ -113,7 +113,7 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 | S7 | `representative-v1` | Author, keyboard only | Create, select, move, resize, connect and delete with the keyboard map of [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md) | Every step is possible; focus is always visible | Browser script |
 | S8 | `representative-v1` | Author on the named tablet | Pen stroke, erase, pinch zoom, two-finger pan, drag, image drop | Camera recording shows ink within the stylus target; no gesture is mistaken for another in 20 tries each | Owner device session, notes in the finding |
 | S9 | both, Light and Dark | Author | Repeat S2 to S4 in the other theme | Same pass criteria | Browser script |
-| S10 | n/a | primary agent | Record the decision | One finding names the foundation, the rejected candidates with their failing checks, and the fixed thresholds; [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) is updated with them | Finding in `docs/findings/`, DG-544 log entry |
+| S10 | n/a | primary agent | Record the decision | One finding names the foundation, the rejected candidates with their failing checks, and the fixed thresholds; [DG-544](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md) is updated with them | Finding in `docs/findings/`, DG-544 log entry |
 
 - Fail: any target missed without a recorded cause and either a fix or an owner-accepted threshold.
 - Permission, stale-revision and duplicate checks for shipped surfaces are not this item's: nothing ships. S6 proves only that the chosen foundation can keep edits through each failure.

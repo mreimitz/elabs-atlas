@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Whiteboard paired first-use study kit"
 description: "Facilitator script, counterbalancing table, the two equivalent content sets, the prepared clipboard content and the participant-number result sheet for the six-person paired first-use study of Atlas Whiteboards."
 tags: ["research", "output", "RS-40"]
-timestamp: "2026-12-19T20:50:00Z"
+timestamp: "2026-12-20T09:52:04Z"
 status: "review"
 ---
 
@@ -154,7 +154,7 @@ Summary lines for the finding:
 
 # Citations
 
-- [Whiteboard launch acceptance item, "Paired first-use study" and row G14](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md).
+- [Whiteboard launch acceptance item, "Paired first-use study" and row G14](/Roadmap/completed/DG-544-whiteboard-launch-acceptance/item.md).
 - [Whiteboard editor launch acceptance](2026-12-05-whiteboard-editor-acceptance.md).
 - [Study content set X](../../../../tests/fixtures/whiteboards/study-x.yaml) and [set Y](../../../../tests/fixtures/whiteboards/study-y.yaml).
 - [The fixture test that pins both sets](../../../../scripts/tests/whiteboard-fixtures.test.mjs).

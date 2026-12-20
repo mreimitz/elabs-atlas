@@ -23,7 +23,6 @@
 * [Real-time collaboration across Atlas assets](DG-530-real-time-asset-collaboration/) - Browse real-time collaboration across atlas assets.
 * [Upgrade a hosted server across many releases](DG-531-multi-release-upgrade/) - Browse upgrade a hosted server across many releases.
 * [Whiteboard editor study and foundation decision](DG-532-whiteboard-editor-study/) - Browse whiteboard editor study and foundation decision.
-* [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
 * [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
 * [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.

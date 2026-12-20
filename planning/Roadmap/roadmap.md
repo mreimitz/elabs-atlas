@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T09:55:37Z"
+timestamp: "2026-12-20T10:03:21Z"
 status: "active"
 ---
 
@@ -58,7 +58,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `active`
@@ -555,6 +554,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-541-whiteboard-review-recovery](completed/DG-541-whiteboard-review-recovery/item.md) — Whiteboard review and recovery · `done`
 * [DG-542-whiteboard-copy-export](completed/DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `done`
 * [DG-543-whiteboard-merge](completed/DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `done`
+* [DG-544-whiteboard-launch-acceptance](completed/DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `done`
 * [DG-545-whiteboard-precision-line-styles](completed/DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `done`
 * [DG-546-design-mcp-every-draft](completed/DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `done`
 * [DG-547-theme-package](completed/DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `done`

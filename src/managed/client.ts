@@ -381,7 +381,6 @@ export const MANAGED_ERROR_MESSAGES = {
   "directory-sign-in-required":
     "Atlas needs you to sign in again before it can look people up in the Microsoft directory.",
   "request-too-large": "This is too large to send.",
-  "payload-too-large": "This file is larger than Atlas takes (5 MB).",
   "invalid-request": "Atlas refused this request.",
   "validation-failed": "Atlas could not accept this because it is not valid.",
   "invalid-response": "The Atlas service returned an unexpected response.",

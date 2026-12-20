@@ -11,8 +11,9 @@
  * tools bar.
  */
 import { Skeleton } from "@elabs-ai/components-ui";
+import { EyeOff } from "lucide-react";
 import { useEffect, useRef, type UIEvent } from "react";
-import { TABLE_LABELS } from "./labels";
+import { INTERNAL_LABELS, TABLE_LABELS } from "./labels";
 import { CellView, type PersonName } from "./table-cell-editors";
 import type { TableColumn, TableRow } from "./table-client";
 import { rowTitle } from "./table-row-panel";
@@ -45,6 +46,7 @@ export function listColumns(
   row: TableRow,
   columns: readonly TableColumn[],
   hidden: readonly string[] = [],
+  limit: number = LIST_VALUES,
 ): TableColumn[] {
   return columns
     .slice(1)
@@ -54,7 +56,7 @@ export function listColumns(
         c.type !== "text" &&
         !isBlank(row.cells[c.key]),
     )
-    .slice(0, LIST_VALUES);
+    .slice(0, limit);
 }
 
 export interface TableRowListProps {
@@ -165,18 +167,21 @@ export function TableRowList({
   );
 }
 
-function RowValues({
+/** A row's values under its name (the list's, and a board card's with its own limit). */
+export function RowValues({
   row,
   columns,
   hidden,
   personName,
+  limit = LIST_VALUES,
 }: {
   readonly row: TableRow;
   readonly columns: readonly TableColumn[];
   readonly hidden: readonly string[];
   readonly personName: PersonName;
+  readonly limit?: number;
 }) {
-  const shown = listColumns(row, columns, hidden);
+  const shown = listColumns(row, columns, hidden, limit);
   if (shown.length === 0) return null;
   return (
     <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
@@ -197,6 +202,20 @@ function RowValues({
             raw={row.cells[column.key]}
             personName={personName}
           />
+          {column.internal ? (
+            // "Only for us", marked as the grid's header marks the column.
+            <span
+              title={INTERNAL_LABELS.iconTitle}
+              className="ms-1 inline-flex align-middle"
+            >
+              <EyeOff
+                role="img"
+                aria-label={INTERNAL_LABELS.icon}
+                data-slot="table-row-list-internal"
+                className="size-3 shrink-0"
+              />
+            </span>
+          ) : null}
         </span>
       ))}
     </span>

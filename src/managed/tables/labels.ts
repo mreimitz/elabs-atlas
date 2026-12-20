@@ -57,6 +57,13 @@ export const TABLE_LABELS = Object.freeze({
   conditionLabel: "Condition",
   onlyYou: "Only you see this",
   backToSaved: "Back to the saved view",
+  /** V1: the person's filter, sort, group or hidden columns become the view's, for everyone. */
+  saveForEveryone: "Save for everyone",
+  /** L27: a row the person worked in no longer matches the view's conditions, or Find. */
+  movedOutOfView: (view: string) => `Moved out of “${view}”`,
+  movedOutOfSearch: "Moved out of this search",
+  /** Drops the person's conditions and Find, so the row shows again. */
+  showMoved: "Show",
   loadMore: "Load more",
   cannotSort: "Too large to sort",
   yes: "Yes",
@@ -121,6 +128,42 @@ export const INTERNAL_LABELS = Object.freeze({
   changedSince:
     "The table changed since, so nothing was saved. Try again, or open its history.",
   keyRemoved: "Atlas could not add this column. Try again with another name.",
+});
+/** The saved views (DG-585, Views slice): saving a look for everyone, new views, rename, delete. */
+export const VIEW_LABELS = Object.freeze({
+  savedForEveryone: (view: string) =>
+    `\u201c${view}\u201d now looks like this for everyone`,
+  saveFailed: "The view could not be saved.",
+  /** The table format has no "is not empty" in a saved view. */
+  notEmptyNotSaved:
+    "\u201cIs not empty\u201d cannot be saved in a view. Take that condition off first.",
+  summarySaved: (view: string) => `${view}: look saved for everyone`,
+  /** V4: the bare button after the tabs, and its menu. */
+  newView: "New view",
+  table: "Table",
+  board: "Board",
+  boardNeedsColumn: "A board needs a choice or person column.",
+  tooManyViews: "A table has at most 50 views.",
+  renameView: "Rename this view",
+  deleteView: "Delete this view",
+  lastView: "The last view cannot be deleted.",
+  /** V5: the names a new view starts with (" 2", " 3" when taken). */
+  newViewName: "New view",
+  newBoardName: "New board",
+  /** V6: the tab's name field. */
+  viewName: "View name",
+  nameEmpty: "A view needs a name.",
+  /** V7. */
+  deleted: (view: string) => `Deleted the view “${view}”`,
+  /** V11: the Group tool on a board. */
+  boardColumns: "Board columns",
+  /** V9, V10: a board's lanes and cards. */
+  lanes: "Board",
+  moveHint: "Left and right arrows move the card to the next lane",
+  summaryAdded: (view: string) => `${view}: view added`,
+  summaryRenamed: (from: string, to: string) => `${from}: renamed to ${to}`,
+  summaryDeleted: (view: string) => `${view}: view deleted`,
+  summaryRestored: (view: string) => `${view}: view restored`,
 });
 /** The toast after "Only for us" or "Show to customers again". */
 export const internalToast = (column: string, internal: boolean) =>

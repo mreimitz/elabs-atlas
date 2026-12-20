@@ -153,6 +153,27 @@ export const groupableColumns = (columns: readonly TableColumn[]) =>
   columns.filter((c) => ["choice", "person", "link"].includes(c.type));
 
 /** A new condition for a column: its first condition, and a value to start from. */
+/** The columns a board can lay its lanes out by (V4, V11): choice and person columns. */
+export const boardColumns = (columns: readonly TableColumn[]) =>
+  columns.filter((c) => c.type === "choice" || c.type === "person");
+
+/**
+ * V5: the column a new board groups by: the look's group when a board can use it, else the first
+ * choice column, else the first person column; null when the table has neither.
+ */
+export function boardGroupFor(
+  group: string | null,
+  columns: readonly TableColumn[],
+): string | null {
+  const usable = boardColumns(columns);
+  if (group !== null && usable.some((c) => c.key === group)) return group;
+  return (
+    usable.find((c) => c.type === "choice")?.key ??
+    usable.find((c) => c.type === "person")?.key ??
+    null
+  );
+}
+
 export function newFilter(column: TableColumn): ViewFilter {
   const op = opsFor(column)[0] ?? "is";
   const value =
@@ -167,6 +188,42 @@ export function newFilter(column: TableColumn): ViewFilter {
 /** A condition with nothing to compare to is kept in the popover but never sent. */
 export const isCompleteFilter = (f: ViewFilter): boolean =>
   f.op === "empty" || f.op === "notEmpty" || f.value !== "";
+
+/**
+ * DG-585 (Views slice, V1 and V2): what "Save for everyone" writes into the view, in the table
+ * text's words (docs/table-format.md, Views): the complete conditions, the sort, the group and the
+ * hidden columns. Row height is the person's own and never saved. An empty part is null, which
+ * takes the key off the view (`setView`).
+ */
+export interface SavedViewFields {
+  readonly filters: readonly {
+    readonly key: string;
+    readonly op: ViewOp;
+    readonly value?: string;
+  }[];
+  readonly sort: ViewSort | null;
+  readonly group: string | null;
+  readonly hidden: readonly string[];
+}
+
+export function viewFields(state: ViewState): SavedViewFields {
+  return {
+    filters: state.filters
+      .filter(isCompleteFilter)
+      .map((f) =>
+        f.op === "empty" || f.op === "notEmpty"
+          ? { key: f.key, op: f.op }
+          : { key: f.key, op: f.op, value: f.value },
+      ),
+    sort: state.sort ? { key: state.sort.key, desc: state.sort.desc } : null,
+    group: state.group,
+    hidden: [...state.hidden],
+  };
+}
+
+/** Whether the look differs from the saved view in what a save would write (never row height). */
+export const shapeDiffers = (current: ViewState, saved: ViewState): boolean =>
+  JSON.stringify(viewFields(current)) !== JSON.stringify(viewFields(saved));
 
 /** A date the server can read: yyyy-mm-dd naming a real day. */
 export function isValidDate(text: string): boolean {
@@ -659,6 +716,22 @@ export function arrangeRows<
     }
     return appeared.get(v) ?? 0;
   };
+  const within = compareWithin(state, columns);
+  // Array.prototype.sort is stable: rows the order does not tell apart keep the server's order.
+  return [...rows].sort((a, b) => groupRank(a) - groupRank(b) || within(a, b));
+}
+
+/**
+ * The person's sort as the order of two rows (0 without a sort): empty values go last, a choice
+ * sorts by the order of its options.
+ */
+export function compareWithin(
+  state: ViewState,
+  columns: readonly TableColumn[],
+): (
+  a: { readonly cells: Readonly<Record<string, unknown>> },
+  b: { readonly cells: Readonly<Record<string, unknown>> },
+) => number {
   const sort = state.sort;
   const sortColumn = sort ? columns.find((c) => c.key === sort.key) : undefined;
   const rank = (v: unknown): number | string | null => {
@@ -669,7 +742,7 @@ export function arrangeRows<
     if (typeof v === "boolean") return v ? 1 : 0;
     return String(v).toLowerCase();
   };
-  const within = (a: R, b: R): number => {
+  return (a, b) => {
     if (!sort || !sortColumn) return 0;
     const x = rank(a.cells[sort.key]);
     const y = rank(b.cells[sort.key]);
@@ -677,6 +750,4 @@ export function arrangeRows<
     const order = x < y ? -1 : x > y ? 1 : 0;
     return sort.desc ? -order : order;
   };
-  // Array.prototype.sort is stable: rows the order does not tell apart keep the server's order.
-  return [...rows].sort((a, b) => groupRank(a) - groupRank(b) || within(a, b));
 }

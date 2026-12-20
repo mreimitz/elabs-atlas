@@ -53,6 +53,21 @@
  *  W29 the reader sees the eye icon on Hours and no column menu
  *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
  *      header's mark, rows in descending order); Clear sort takes it off again
+ *  W40 Filter Status is Open, then Save for everyone: the toast, "Only you see this" gone, the
+ *      saved head's view holds the condition; the reader, reloaded, sees the chip and the Open
+ *      count; the filter taken off and saved again leaves the view without conditions
+ *  W41 New view, Board: the name field opens on "New board"; named "Walk board" it is the selected
+ *      tab, the saved head holds it (kind board, group status), the page shows lanes Open, Doing,
+ *      Done and No status with the server's counts, and the tools bar's Group reads "Board columns"
+ *      with no Row height
+ *  W42 Right on an Open card moves it to Doing with the focus on it; the server row holds Doing;
+ *      Ctrl/Cmd+Z puts it back in Open, on the server too
+ *  W43 F2 on the tab renames the board to "Walk lanes"; its menu's Delete removes it with the toast
+ *      "Deleted the view “Walk lanes”"; the toast's Undo puts it back with its id and definition
+ *  W44 a row being worked in stays in place: with Filter Status is Open, a row's Status picked
+ *      to Done (raw) keeps the row on screen; a click on another row lets it go, the row leaves
+ *      and the tools bar says "Moved out of “All tasks”" with Show; Show drops the filter, the
+ *      footer counts every row and the line is gone
  *  W50 the editor's column menu on Hours offers Edit column, Add column after and Delete; the
  *      reader has none of them and no column card
  *  W51 Add column after Hours, "Größe" as Text: the card closes, a toast says it was added, the
@@ -81,6 +96,17 @@
  *  W67 the totals row shows the average of every row's Hours
  *  W68 the toast's Undo brings Sum back: the saved head has total: sum, the totals row the sum
  *  W69 a Text column's card (Name) has no At the bottom
+ *  W90 the second brand theme: the pack's own further theme, or else "walk-brand", laid over
+ *      light by the walk alone; most of light's colour tokens differ in it, the accent among
+ *      them, and walk-brand's corners are wider
+ *  W91 to W98, each screen worn in light, dark and the second theme in place, with a screenshot
+ *      of each: the header text is at least 4.5:1 against what is drawn behind it; the screen's
+ *      parts and its headers' text do not cross; in the second theme no element keeps a colour
+ *      it had in light (a colour of its own, not the theme's). The screens: W91 the grouped
+ *      table, W92 the opened row, W93 the "Only for us" eye, W94 the column menu, W95 Save for
+ *      everyone, W96 the board, W97 the phone list, W98 the opened row on a phone. (The table
+ *      has no totals row; the column card's screens come in a later pass.)
+ *  W99 after each screen's captures the page is back in its own theme
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -113,6 +139,328 @@ const EXTRA_THEMES = [
     ),
   ),
 ];
+
+/**
+ * W90 to W99, the second brand theme. A pack that declares a further theme (EXTRA_THEMES) is that
+ * theme. The neutral pack declares none, so the walk lays its own "walk-brand" over light, inside
+ * the page under test only (no app or pack file): every colour literal of light's tokens turned
+ * 150 degrees in hue (a grey gains a tint, white and black stay) and wider corners. A colour drawn
+ * the same in light and in that theme did not come from the theme (RS-44: no hard-coded colour).
+ */
+const WALK_BRAND = "walk-brand";
+const BRAND = EXTRA_THEMES[0] ?? WALK_BRAND;
+const THEMES = [
+  [LIGHT, "light"],
+  [DARK, "dark"],
+  [BRAND, BRAND === WALK_BRAND ? WALK_BRAND : `theme-${BRAND}`],
+];
+
+/**
+ * Puts theme `name` on the page's root in place (no reload, the preference untouched), and gives
+ * the root the light or dark marker its colour scheme asks for (the app marks only its own two).
+ * Worn as the second theme, it answers how the colour tokens of light compare with that theme's.
+ */
+async function wearTheme(target, name) {
+  return target.evaluate(
+    async ([name, light, brand, walkBrand]) => {
+      const html = document.documentElement;
+      window.__walkRgba ??= (() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const ink = canvas.getContext("2d", { willReadFrequently: true });
+        return (colour) => {
+          ink.clearRect(0, 0, 1, 1);
+          ink.fillStyle = "rgba(0, 0, 0, 0)";
+          ink.fillStyle = colour;
+          ink.fillRect(0, 0, 1, 1);
+          return [...ink.getImageData(0, 0, 1, 1).data];
+        };
+      })();
+      const settle = () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        );
+      let compared = null;
+      if (name === brand) {
+        const was = html.getAttribute("data-theme");
+        // Light's tokens, as declared (a var() keeps pointing at the theme worn).
+        const declared = new Map();
+        const own = (selector) =>
+          selector
+            .split(",")
+            .some(
+              (part) =>
+                part.trim().replace(/^(:root|html)/, "") ===
+                `[data-theme="${light}"]`,
+            );
+        const visit = (rules) => {
+          for (const rule of rules) {
+            if (rule.cssRules) visit(rule.cssRules);
+            if (rule.selectorText && own(rule.selectorText))
+              for (const property of rule.style)
+                if (property.startsWith("--"))
+                  declared.set(
+                    property,
+                    rule.style.getPropertyValue(property).trim(),
+                  );
+          }
+        };
+        for (const sheet of document.styleSheets) {
+          try {
+            visit(sheet.cssRules);
+          } catch {
+            // A sheet of another origin: not the theme's.
+          }
+        }
+        if (brand === walkBrand && !document.getElementById(walkBrand)) {
+          const turn = (value) =>
+            value.replace(
+              /oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+|none)(\s*\/\s*[^)]+)?\)/g,
+              (all, l, percent, c, h, alpha = "") => {
+                const lightness = percent ? Number(l) / 100 : Number(l);
+                if (lightness >= 0.995 || lightness <= 0.005) return all;
+                const hue = ((h === "none" ? 0 : Number(h)) + 150) % 360;
+                return `oklch(${lightness} ${Math.max(Number(c), 0.04)} ${hue}${alpha})`;
+              },
+            );
+          const lines = [...declared]
+            .filter(([, value]) => value !== "")
+            .map(([property, value]) => `  ${property}: ${turn(value)};`);
+          const sheet = document.createElement("style");
+          sheet.id = walkBrand;
+          sheet.textContent = `[data-theme="${walkBrand}"] {\n  color-scheme: light;\n${lines.join("\n")}\n  --radius-base: 0.75rem;\n}`;
+          document.head.append(sheet);
+        }
+        // Each colour token resolved in light, then in the second theme.
+        const resolve = (theme) => {
+          html.setAttribute("data-theme", theme);
+          const holder = document.createElement("div");
+          holder.style.color = "rgb(1, 2, 3)";
+          const probe = document.createElement("div");
+          holder.append(probe);
+          document.body.append(holder);
+          const out = {};
+          for (const property of declared.keys()) {
+            probe.style.color = "";
+            probe.style.color = `var(${property})`;
+            const colour = getComputedStyle(probe).color;
+            if (colour !== "rgb(1, 2, 3)")
+              out[property] = window.__walkRgba(colour).join(",");
+          }
+          const radius = getComputedStyle(probe).getPropertyValue("--radius");
+          holder.remove();
+          return { colours: out, radius: radius.trim() };
+        };
+        const before = resolve(light);
+        const after = resolve(brand);
+        const tokens = Object.keys(before.colours);
+        const turned = tokens.filter(
+          (property) => before.colours[property] !== after.colours[property],
+        );
+        // A colour token the second theme leaves as it is may be drawn the same in both.
+        window.__walkSame = tokens
+          .filter((property) => !turned.includes(property))
+          .map((property) => before.colours[property]);
+        compared = {
+          tokens: tokens.length,
+          turned: turned.length,
+          primary: [before.colours["--primary"], after.colours["--primary"]],
+          radius: [before.radius, after.radius],
+        };
+        html.setAttribute("data-theme", was ?? light);
+        await settle();
+      }
+      html.setAttribute("data-theme", name);
+      await settle();
+      if (!html.hasAttribute("data-color-scheme"))
+        html.setAttribute(
+          "data-color-scheme",
+          /dark/.test(getComputedStyle(html).colorScheme) ? "dark" : "light",
+        );
+      return compared;
+    },
+    [name, LIGHT, BRAND, WALK_BRAND],
+  );
+}
+
+/**
+ * Reads one screen in the theme worn: the weakest contrast of the text in `headers` against what
+ * is drawn behind it, the boxes that cross (the parts in `apart` with each other, the headers'
+ * text with each other and with those parts), and, worn as the second theme, every element whose
+ * text, background or border colour is the one it had in light.
+ */
+async function readScreen(
+  target,
+  { scope, headers, apart = [], label, brand },
+) {
+  return target.evaluate(
+    ([scope, headers, apart, label, brand]) => {
+      const rgba = window.__walkRgba;
+      const html = document.documentElement;
+      const root = document.querySelector(scope);
+      if (!root) return { missing: scope };
+      const shown = (el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          r.bottom > 0 &&
+          r.right > 0 &&
+          r.top < innerHeight &&
+          r.left < innerWidth &&
+          getComputedStyle(el).visibility !== "hidden"
+        );
+      };
+      const describe = (el) =>
+        `${el.tagName.toLowerCase()}${el.dataset?.slot ? `[${el.dataset.slot}]` : ""} "${(el.textContent ?? "").trim().slice(0, 24)}"`;
+
+      // Contrast: each header's text over the colours behind it (white below everything).
+      const behind = (el) => {
+        const layers = [];
+        for (let at = el; at; at = at.parentElement) {
+          const colour = rgba(getComputedStyle(at).backgroundColor);
+          if (colour[3] > 0) layers.push(colour);
+          if (colour[3] === 255) break;
+        }
+        let base = [255, 255, 255];
+        for (const colour of layers.reverse()) {
+          const a = colour[3] / 255;
+          base = base.map((v, i) => colour[i] * a + v * (1 - a));
+        }
+        return base;
+      };
+      const luminance = (rgb) => {
+        const [r, g, b] = rgb.map((v) => {
+          const c = v / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const heads = [...root.querySelectorAll(headers)]
+        .filter(shown)
+        .filter((el) => !el.closest('[aria-disabled="true"], [data-disabled]'))
+        .slice(0, 40);
+      let weakest = null;
+      for (const head of heads) {
+        const walker = document.createTreeWalker(head, NodeFilter.SHOW_TEXT);
+        const seen = new Set();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const el = node.parentElement;
+          if (!node.textContent.trim() || seen.has(el) || !shown(el)) continue;
+          seen.add(el);
+          const ink = rgba(getComputedStyle(el).color);
+          const back = behind(el);
+          const a = ink[3] / 255;
+          const text = back.map((v, i) => ink[i] * a + v * (1 - a));
+          const [hi, lo] = [luminance(text), luminance(back)].sort(
+            (x, y) => y - x,
+          );
+          const value = Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
+          if (!weakest || value < weakest.value)
+            weakest = { value, text: el.textContent.trim().slice(0, 24) };
+          if (seen.size >= 3) break;
+        }
+      }
+
+      // Overlap: parts by their boxes, headers by their text (within their own box).
+      const crossing = (a, b) =>
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+      const inkBox = (el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const text = range.getBoundingClientRect();
+        const own = el.getBoundingClientRect();
+        if (text.width === 0 || text.height === 0) return own;
+        return {
+          left: Math.max(text.left, own.left),
+          right: Math.min(text.right, own.right),
+          top: Math.max(text.top, own.top),
+          bottom: Math.min(text.bottom, own.bottom),
+        };
+      };
+      const parts = apart.map((selector) => [
+        selector,
+        [...root.querySelectorAll(selector)].find(shown),
+      ]);
+      const missingParts = parts.filter(([, el]) => !el).map(([s]) => s);
+      const placed = parts.filter(([, el]) => el);
+      const overlaps = [];
+      placed.forEach(([s, a], i) =>
+        placed.slice(i + 1).forEach(([t, b]) => {
+          if (!a.contains(b) && !b.contains(a))
+            if (crossing(a.getBoundingClientRect(), b.getBoundingClientRect()))
+              overlaps.push(`${s} x ${t}`);
+        }),
+      );
+      heads.forEach((a, i) => {
+        heads.slice(i + 1).forEach((b) => {
+          if (
+            !a.contains(b) &&
+            !b.contains(a) &&
+            crossing(inkBox(a), inkBox(b))
+          )
+            overlaps.push(`${describe(a)} x ${describe(b)}`);
+        });
+        for (const [s, part] of placed)
+          if (!a.contains(part) && !part.contains(a))
+            if (crossing(inkBox(a), part.getBoundingClientRect()))
+              overlaps.push(`${describe(a)} x ${s}`);
+      });
+
+      // Colours: kept per element in light; in the second theme, any colour still the same.
+      const drawn = new Map();
+      for (const el of [root, ...root.querySelectorAll("*")]
+        .filter(shown)
+        .slice(0, 1500)) {
+        const style = getComputedStyle(el);
+        const list = [
+          ["text", style.color],
+          ["background", style.backgroundColor],
+        ];
+        for (const side of ["Top", "Right", "Bottom", "Left"])
+          if (parseFloat(style[`border${side}Width`]) > 0)
+            list.push(["border", style[`border${side}Color`]]);
+        drawn.set(
+          el,
+          list.map(([what, colour]) => [what, rgba(colour).join(",")]),
+        );
+      }
+      const kept = [];
+      let compared = 0;
+      if (brand) {
+        const same = new Set(window.__walkSame ?? []);
+        for (const [el, now] of drawn) {
+          const was = window.__walkLight?.get(el);
+          if (!was) continue;
+          compared += 1;
+          now.forEach(([what, colour], i) => {
+            if (was[i]?.[1] !== colour || same.has(colour)) return;
+            const [r, g, b, a] = colour.split(",").map(Number);
+            // Transparent, or white or black at any strength (a scrim, a shadow): no brand ink.
+            if (a === 0 || (r === g && g === b && (r === 0 || r === 255)))
+              return;
+            kept.push(`${describe(el)} ${what} rgba(${colour})`);
+          });
+        }
+      }
+      if (label === "light") window.__walkLight = drawn;
+      return {
+        theme: html.getAttribute("data-theme"),
+        scheme: html.getAttribute("data-color-scheme"),
+        heads: heads.length,
+        weakest,
+        overlaps: overlaps.slice(0, 8),
+        missingParts,
+        compared,
+        kept: kept.length,
+        keptFirst: kept.slice(0, 8),
+      };
+    },
+    [scope, headers, apart, label, brand],
+  );
+}
 
 // The words (src/managed/tables/labels.ts).
 const WORDS = {
@@ -169,6 +517,20 @@ const WORDS = {
   atBottom: "At the bottom",
   totals: { sum: "Sum", average: "Average" },
   markedToast: (name) => `${name} is left out of everything made for customers`,
+  movedOutOf: (view) => `Moved out of \u201c${view}\u201d`,
+  saveForEveryone: "Save for everyone",
+  onlyYou: "Only you see this",
+  savedForEveryone: (view) =>
+    `\u201c${view}\u201d now looks like this for everyone`,
+  showMoved: "Show",
+  newView: "New view",
+  board: "Board",
+  boardColumns: "Board columns",
+  viewName: "View name",
+  newBoardName: "New board",
+  renameView: "Rename",
+  deleteView: "Delete",
+  deletedView: (view) => `Deleted the view \u201c${view}\u201d`,
 };
 const TOOLS = [
   WORDS.find,
@@ -464,6 +826,72 @@ export async function tableEditorWalk(
     verify(name, () =>
       expect.poll(read, { timeout: 30000, intervals: [300] }).toEqual(expected),
     );
+  /**
+   * W91 to W99: the screen on `target` as it stands, worn in light, dark and the second theme in
+   * turn: its header text at least 4.5:1, nothing crossing, in the second theme no colour kept
+   * from light, and a screenshot of each; then the theme the page had is put back.
+   */
+  const themeChecks = async (target, id, whom, screen, slug, layout) => {
+    const had = await target.evaluate(() =>
+      document.documentElement.getAttribute("data-theme"),
+    );
+    try {
+      for (const [theme, label] of THEMES) {
+        await wearTheme(target, theme);
+        // Colours ease in over 150 ms or so: read them settled.
+        await target.waitForTimeout(400);
+        const seen = await readScreen(target, {
+          ...layout,
+          label,
+          brand: theme === BRAND,
+        });
+        record(
+          `${id} ${whom}: ${screen} in ${label}: the header text is at least 4.5:1 and nothing crosses`,
+          !seen.missing &&
+            seen.theme === theme &&
+            seen.heads > 0 &&
+            seen.weakest !== null &&
+            seen.weakest.value >= 4.5 &&
+            seen.overlaps.length === 0 &&
+            seen.missingParts.length === 0,
+          JSON.stringify({
+            missing: seen.missing,
+            theme: seen.theme,
+            heads: seen.heads,
+            weakest: seen.weakest,
+            overlaps: seen.overlaps,
+            missingParts: seen.missingParts,
+          }),
+        );
+        if (theme === BRAND)
+          record(
+            `${id} ${whom}: ${screen} in ${label}: every colour drawn comes from the theme (none kept from light)`,
+            !seen.missing && seen.compared > 0 && seen.kept === 0,
+            `${seen.compared} elements compared, ${seen.kept} kept: ${(seen.keptFirst ?? []).join("; ")}`,
+          );
+        await shot(target, `table-${slug}-${label}`);
+      }
+    } finally {
+      await wearTheme(target, had ?? LIGHT);
+    }
+    const back = await target.evaluate(() => [
+      document.documentElement.getAttribute("data-theme"),
+      document.documentElement.getAttribute("data-color-scheme"),
+    ]);
+    record(
+      `W99 ${whom}: after the ${screen} captures the page is back in its own theme (${had})`,
+      back[0] === had &&
+        back[1] === (had === DARK ? "dark" : had === LIGHT ? "light" : back[1]),
+      JSON.stringify(back),
+    );
+  };
+  const GRID_PARTS = [
+    '[data-slot="table-tabs"]',
+    '[data-slot="table-toolbar"]',
+    '[data-slot="table-grid"] [data-slot="data-grid"]',
+    '[data-slot="table-new-row"]',
+    '[data-slot="table-footer"]',
+  ];
 
   try {
     await open();
@@ -563,6 +991,21 @@ export async function tableEditorWalk(
       [THEME_KEYS, LIGHT],
     );
     await open();
+
+    // ----- W90: the second brand theme differs from light -----
+    const brandLabel = THEMES[2][1];
+    const second = await wearTheme(page, BRAND);
+    record(
+      `W90 ${who}: ${brandLabel} is a second theme: most colour tokens of light differ in it, the accent among them${BRAND === WALK_BRAND ? ", and its corners are wider" : ""}`,
+      second !== null &&
+        second.tokens > 20 &&
+        second.turned * 2 > second.tokens &&
+        Boolean(second.primary[0]) &&
+        second.primary[0] !== second.primary[1] &&
+        (BRAND !== WALK_BRAND || second.radius[0] !== second.radius[1]),
+      JSON.stringify(second),
+    );
+    await wearTheme(page, LIGHT);
 
     // ----- W2: type over a number, then undo from the keyboard -----
     const hours3 = (await rawByName("walk-3")).id;
@@ -1084,6 +1527,13 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-editor-grouped");
+    // ----- W91: the grouped table, in every theme -----
+    await themeChecks(page, "W91", who, "the grouped table", "editor-grouped", {
+      scope: '[data-slot="table-asset-view"]',
+      headers:
+        '[data-slot="table-grid"] thead th, [data-slot="data-table-group-label"]',
+      apart: GRID_PARTS,
+    });
 
     // ----- W12: copy, editor and fill down in the grouped view -----
     const order = await bodyOrder();
@@ -1241,6 +1691,18 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-editor-row-open");
+    // ----- W92: the opened row in every theme -----
+    await themeChecks(page, "W92", who, "the opened row", "editor-row-open", {
+      scope: '[data-slot="table-row-panel"]',
+      headers:
+        '[data-slot="table-row-title"], [data-slot="table-row-values"] dt',
+      apart: [
+        '[data-slot="sheet-close"]',
+        '[data-slot="table-row-previous"]',
+        '[data-slot="table-row-next"]',
+        '[data-slot="table-row-values"]',
+      ],
+    });
     await verify(
       `W17 ${who}: Next row and Previous row follow the grid's order`,
       async () => {
@@ -1443,6 +1905,22 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-editor-only-for-us");
+    // ----- W93: the "Only for us" eye in every theme -----
+    await themeChecks(
+      page,
+      "W93",
+      who,
+      'the "Only for us" eye',
+      "editor-only-for-us",
+      {
+        scope: '[data-slot="table-asset-view"]',
+        headers: '[data-slot="table-grid"] thead th',
+        apart: [
+          '[data-slot="table-header-internal"] > .truncate',
+          '[data-slot="table-header-internal"] [role="img"]',
+        ],
+      },
+    );
     const marked = await headYaml();
     check(
       `W26 ${who}: the saved head marks Hours (internal: true) and no other column`,
@@ -1478,6 +1956,18 @@ export async function tableEditorWalk(
         expect(
           page.getByRole("menuitem", { name: WORDS.showAgain, exact: true }),
         ).toBeVisible(),
+    );
+    // ----- W94: the column menu in every theme -----
+    await themeChecks(
+      page,
+      "W94",
+      who,
+      "the column menu",
+      "editor-column-menu",
+      {
+        scope: '[role="menu"]',
+        headers: '[role="menuitem"]',
+      },
     );
     await page.keyboard.press("Escape");
 
@@ -2192,6 +2682,371 @@ export async function tableEditorWalk(
     await cardButton(WORDS.cancel).click();
     await expect(card).toHaveCount(0);
 
+    // ----- W44: a row being worked in stays in place, then moves out -----
+    await addOpenFilter();
+    await expect(chip("Status is Open")).toBeVisible();
+    await scrollGrid("top");
+    const openShown = (await bodyOrder()).filter(
+      (entry) => entry.status === "Open",
+    );
+    const [worked, other] = openShown.map((entry) => entry.name);
+    check(
+      `W44 ${who}: two Open rows are drawn under Filter Status is Open`,
+      typeof worked === "string" && typeof other === "string",
+      `${openShown.length} drawn`,
+    );
+    const workedId = (await rawByName(worked)).id;
+    const movedOut = page.locator('[data-slot="table-moved-out"]');
+    await cell(worked, "status").click();
+    await page.keyboard.press("Enter");
+    await pickerOption("Done").click();
+    await expectRaw(
+      `W44 ${who}: ${worked}'s Status is picked to Done (raw)`,
+      () => statusOf(workedId),
+      "Done",
+    );
+    await verify(
+      `W44 ${who}: while worked in, ${worked} stays on screen out of the filter, and nothing is said`,
+      async () => {
+        await expect(cell(worked, "status")).toHaveText("Done");
+        await expect(movedOut).toHaveCount(0);
+      },
+    );
+    await cell(other, "name").click();
+    await verify(
+      `W44 ${who}: a click on another row lets ${worked} go: it leaves, and the bar says "${WORDS.movedOutOf("All tasks")}" with ${WORDS.showMoved}`,
+      async () => {
+        await expect(nameCell(worked)).toHaveCount(0, { timeout: 30000 });
+        await expect(movedOut).toContainText(WORDS.movedOutOf("All tasks"));
+        await expect(
+          movedOut.getByRole("button", { name: WORDS.showMoved, exact: true }),
+        ).toBeVisible();
+      },
+    );
+    const everyRow = (await rawRows()).length;
+    await movedOut
+      .getByRole("button", { name: WORDS.showMoved, exact: true })
+      .click();
+    await verify(
+      `W44 ${who}: ${WORDS.showMoved} drops the filter: no chip, the footer counts all ${everyRow} rows, the line is gone`,
+      async () => {
+        await expect(chip("Status is Open")).toHaveCount(0);
+        await expect(footerCount).toHaveText(countLabel(everyRow), {
+          timeout: 30000,
+        });
+        await expect(movedOut).toHaveCount(0);
+      },
+    );
+    const workedNow = await rawRow(workedId);
+    const putBack = await api(admin, "PATCH", rowsPath, {
+      rows: [
+        {
+          rowId: workedId,
+          version: workedNow.version,
+          cells: { status: "Open" },
+        },
+      ],
+    });
+    check(
+      `W44 ${who}: ${worked} is put back to Open (API)`,
+      putBack.status === 200,
+      `${putBack.status} ${putBack.body?.code ?? ""}`,
+    );
+    // The person's own look (no filter now) is put back to the saved view for the steps after.
+    const backToSaved = page
+      .locator('[data-slot="table-only-you"]')
+      .getByRole("button", { name: WORDS.backToSaved });
+    if (await backToSaved.count()) await backToSaved.click();
+
+    // ----- W40: Save for everyone, then the reader sees the saved view -----
+    const onlyYouLine = page.locator('[data-slot="table-only-you"]');
+    const saveForEveryone = onlyYouLine.getByRole("button", {
+      name: WORDS.saveForEveryone,
+      exact: true,
+    });
+    const savedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.savedForEveryone("All tasks") });
+    const viewLines = (text, pattern) =>
+      text
+        .split("\n")
+        .filter((l) => pattern.test(l))
+        .join(" | ");
+    await addOpenFilter();
+    await verify(
+      `W40 ${who}: with Filter Status is Open the bar says "${WORDS.onlyYou}" and offers ${WORDS.saveForEveryone}`,
+      async () => {
+        await expect(onlyYouLine).toContainText(WORDS.onlyYou);
+        await expect(saveForEveryone).toBeVisible();
+      },
+    );
+    // ----- W95: Save for everyone in every theme -----
+    await themeChecks(
+      page,
+      "W95",
+      who,
+      "Save for everyone",
+      "editor-save-for-everyone",
+      {
+        scope: '[data-slot="table-asset-view"]',
+        headers: '[data-slot="table-only-you"], [data-slot="table-chip"]',
+        apart: [
+          '[data-slot="table-tabs"]',
+          '[data-slot="table-only-you"]',
+          '[data-slot="table-grid"] [data-slot="data-grid"]',
+          '[data-slot="table-footer"]',
+        ],
+      },
+    );
+    await saveForEveryone.click();
+    await verify(
+      `W40 ${who}: the toast says "${WORDS.savedForEveryone("All tasks")}" and "${WORDS.onlyYou}" goes`,
+      async () => {
+        await expect(savedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(onlyYouLine).toHaveCount(0, { timeout: 30000 });
+      },
+    );
+    const savedView = await headYaml();
+    check(
+      `W40 ${who}: the saved head's view All tasks filters by Status is Open`,
+      /filters:[\s\S]*key: status[\s\S]*op: is[\s\S]*value: Open/.test(
+        savedView,
+      ),
+      viewLines(savedView, /filters|op:|value:/),
+    );
+    // The steps before changed some rows' Status: the Open count as the server holds it now.
+    const openNow = (await readAll(admin, onlyOpen)).length;
+    await reader.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `W40 ${readerWho}: reloaded, the reader sees the chip "Status is Open", ${openNow} rows and no ${WORDS.saveForEveryone}`,
+      async () => {
+        await expect(
+          reader
+            .locator('[data-slot="table-chip"]')
+            .getByRole("button", { name: "Status is Open", exact: true }),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(
+          reader.locator('[data-slot="table-row-count"]'),
+        ).toHaveText(countLabel(openNow), { timeout: 30000 });
+        await expect(
+          reader.getByRole("button", {
+            name: WORDS.saveForEveryone,
+            exact: true,
+          }),
+        ).toHaveCount(0);
+      },
+    );
+    // Put the view back: the filter off, saved for everyone again.
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await saveForEveryone.click();
+    await expect(onlyYouLine).toHaveCount(0, { timeout: 30000 });
+    const putBackView = await headYaml();
+    check(
+      `W40 ${who}: saved again without the filter, the view has no conditions`,
+      !/filters:/.test(putBackView),
+      viewLines(putBackView, /filters/),
+    );
+
+    // ----- W41: a new board view, named, with lanes by Status -----
+    const tabNamed = (name) =>
+      page
+        .locator('[data-slot="table-tabs"]')
+        .getByRole("tab", { name, exact: true });
+    const nameField = page.locator('[data-slot="table-view-name"]');
+    const boardEl = page.locator(
+      '[data-slot="table-board"][data-state="ready"]',
+    );
+    const laneOf = (value) =>
+      page.locator(`[data-slot="table-board-lane"][data-lane="${value}"]`);
+    await page.locator('[data-slot="table-new-view"]').click();
+    await page
+      .getByRole("menuitem", { name: WORDS.board, exact: true })
+      .click();
+    await verify(
+      `W41 ${who}: New view, Board opens the name field on "${WORDS.newBoardName}"`,
+      () =>
+        expect(nameField).toHaveValue(WORDS.newBoardName, { timeout: 30000 }),
+    );
+    await nameField.fill("Walk board");
+    await nameField.press("Enter");
+    const boardView = (text) =>
+      /- id: board\b[\s\S]*?kind: board/.test(text) ||
+      /id: board,[^}]*kind: board/.test(text);
+    await verify(`W41 ${who}: "Walk board" is the selected tab`, () =>
+      expect(tabNamed("Walk board")).toHaveAttribute("aria-selected", "true", {
+        timeout: 30000,
+      }),
+    );
+    let boardHead = "";
+    await verify(
+      `W41 ${who}: the saved head holds the board (kind board, group status)`,
+      () =>
+        expect
+          .poll(
+            async () => {
+              boardHead = await headYaml();
+              return (
+                boardView(boardHead) &&
+                /Walk board/.test(boardHead) &&
+                /group: status/.test(boardHead)
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true),
+    );
+    const everyRow = await rawRows();
+    const countOf = (value) =>
+      everyRow.filter((r) => (r.cells.status ?? null) === value).length;
+    await verify(
+      `W41 ${who}: lanes Open, Doing, Done and No status with the server's counts`,
+      async () => {
+        await expect(boardEl).toHaveAttribute("data-group", "status", {
+          timeout: 60000,
+        });
+        for (const [value, label] of [
+          ["Open", "Open"],
+          ["Doing", "Doing"],
+          ["Done", "Done"],
+          ["", "No status"],
+        ]) {
+          const heading = laneOf(value).locator(
+            '[data-slot="table-board-lane-heading"]',
+          );
+          await expect(heading).toContainText(label);
+          await expect(
+            heading.locator('[data-slot="table-board-lane-count"]'),
+          ).toHaveText(String(countOf(value || null)), { timeout: 30000 });
+        }
+      },
+    );
+    await verify(
+      `W41 ${who}: on the board Group reads "${WORDS.boardColumns}" and Row height is gone`,
+      async () => {
+        await expect(tool(WORDS.boardColumns)).toBeVisible();
+        await expect(tool(WORDS.group)).toHaveCount(0);
+        await expect(tool(WORDS.rowHeight)).toHaveCount(0);
+      },
+    );
+    await shot(page, "table-editor-board");
+    // ----- W96: the board in every theme -----
+    await themeChecks(page, "W96", who, "the board", "editor-board", {
+      scope: '[data-slot="table-asset-view"]',
+      headers:
+        '[data-slot="table-board-lane-heading"], [data-slot="table-board-card-title"]',
+      apart: [
+        '[data-slot="table-tabs"]',
+        '[data-slot="table-toolbar"]',
+        '[data-slot="table-board"]',
+        '[data-slot="table-footer"]',
+      ],
+    });
+
+    // ----- W42: a card moved by arrow, then undone -----
+    const firstOpen = laneOf("Open").locator("[data-card-id]").first();
+    const cardId = await firstOpen.getAttribute("data-card-id");
+    const cardIn = (value) =>
+      laneOf(value).locator(`[data-card-id="${cardId}"]`);
+    const serverStatus = async () =>
+      (await rawRow(cardId))?.cells.status ?? null;
+    await firstOpen.focus();
+    await page.keyboard.press("ArrowRight");
+    await verify(
+      `W42 ${who}: Right moves the card to Doing and the focus stays on it`,
+      async () => {
+        await expect(cardIn("Doing")).toBeVisible({ timeout: 30000 });
+        await expect(cardIn("Doing")).toBeFocused();
+      },
+    );
+    await verify(`W42 ${who}: the server row holds Doing`, () =>
+      expect
+        .poll(serverStatus, { timeout: 30000, intervals: [300] })
+        .toBe("Doing"),
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(
+      `W42 ${who}: Ctrl/Cmd+Z puts the card back in Open, on the server too`,
+      async () => {
+        await expect(cardIn("Open")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(serverStatus, { timeout: 30000, intervals: [300] })
+          .toBe("Open");
+      },
+    );
+
+    // ----- W43: rename from the tab, delete, Undo -----
+    await tabNamed("Walk board").focus();
+    await page.keyboard.press("F2");
+    await expect(nameField).toBeVisible({ timeout: 30000 });
+    await nameField.fill("Walk lanes");
+    await nameField.press("Enter");
+    await verify(
+      `W43 ${who}: F2 renames the board to "Walk lanes"`,
+      async () => {
+        await expect(tabNamed("Walk lanes")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(async () => /Walk lanes/.test(await headYaml()), {
+            timeout: 30000,
+            intervals: [300],
+          })
+          .toBe(true);
+      },
+    );
+    await tabNamed("Walk lanes").click({ button: "right" });
+    await page
+      .getByRole("menuitem", { name: WORDS.deleteView, exact: true })
+      .click();
+    const deletedToast = page
+      .locator("[data-sonner-toast]")
+      .filter({ hasText: WORDS.deletedView("Walk lanes") });
+    await verify(
+      `W43 ${who}: Delete removes the tab with the toast "${WORDS.deletedView("Walk lanes")}"`,
+      async () => {
+        await expect(deletedToast.first()).toBeVisible({ timeout: 30000 });
+        await expect(tabNamed("Walk lanes")).toHaveCount(0);
+        await expect
+          .poll(async () => boardView(await headYaml()), {
+            timeout: 30000,
+            intervals: [300],
+          })
+          .toBe(false);
+      },
+    );
+    await deletedToast
+      .first()
+      .getByRole("button", { name: WORDS.undo, exact: true })
+      .click();
+    await verify(
+      `W43 ${who}: Undo puts the board back with its id and definition`,
+      async () => {
+        await expect(tabNamed("Walk lanes")).toBeVisible({ timeout: 30000 });
+        await expect
+          .poll(
+            async () => {
+              const text = await headYaml();
+              return (
+                boardView(text) &&
+                /Walk lanes/.test(text) &&
+                /group: status/.test(text)
+              );
+            },
+            { timeout: 30000, intervals: [300] },
+          )
+          .toBe(true);
+      },
+    );
+    // The steps after work in the grid.
+    await tabNamed("All tasks").click();
+    await expect(page.locator('[data-slot="table-grid"]')).toBeVisible({
+      timeout: 30000,
+    });
+
     // ----- W16: the reader -----
     await reader.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
@@ -2383,6 +3238,23 @@ export async function tableEditorWalk(
         heights.join(", "),
       );
       await shot(reader, "table-phone-list");
+      // ----- W97: the phone list in every theme -----
+      await themeChecks(
+        reader,
+        "W97",
+        readerWho,
+        "the phone list",
+        "phone-list",
+        {
+          scope: '[data-slot="table-asset-view"]',
+          headers: '[data-slot="table-row-list-title"]',
+          apart: [
+            '[data-slot="table-toolbar"]',
+            '[data-slot="table-row-list"]',
+            '[data-slot="table-footer"]',
+          ],
+        },
+      );
 
       const phonePanel = reader.locator('[data-slot="table-row-panel"]');
       await listRow("walk-7").click();
@@ -2416,6 +3288,25 @@ export async function tableEditorWalk(
         JSON.stringify(targets),
       );
       await shot(reader, "table-phone-row");
+      // ----- W98: the opened row on a phone in every theme -----
+      await themeChecks(
+        reader,
+        "W98",
+        readerWho,
+        "the opened row on a phone",
+        "phone-row",
+        {
+          scope: '[data-slot="table-row-panel"]',
+          headers:
+            '[data-slot="table-row-title"], [data-slot="table-row-values"] dt',
+          apart: [
+            '[data-slot="sheet-close"]',
+            '[data-slot="table-row-previous"]',
+            '[data-slot="table-row-next"]',
+            '[data-slot="table-row-values"]',
+          ],
+        },
+      );
       await phonePanel
         .getByRole("button", { name: WORDS.close, exact: true })
         .click();

@@ -89,6 +89,7 @@ import {
   type BatchKind,
 } from "./table-paste";
 import { totalledColumns, withTotal, type TotalValue } from "./table-totals";
+import { NO_HELD, placeCells, type HeldCells } from "./table-row-hold";
 import {
   createUndoStack,
   entryOf,
@@ -785,6 +786,30 @@ export function useTableEditing(options: TableEditingOptions) {
           notify(m);
       });
     },
+    /**
+     * DG-585 (V10): one cell of one row, as one write and one step of the person's history (a
+     * board's card moved to another lane). Never spread to the ticked rows. Null clears.
+     */
+    setCell: (rowId: string, key: string, value: unknown) => {
+      if (!canEdit) return;
+      const row = rowsRef.current.find((r) => r.id === rowId);
+      const previous = row?.cells[key] ?? null;
+      if (!row || sameCell(previous, value)) return;
+      void perform([{ rowId, key, value, previous }], "edit").then((result) => {
+        if (!result) return;
+        const entry = entryOf(result.outcome.applied);
+        if (entry) stack.current.record(entry);
+        for (const m of outcomeMessages(
+          result.outcome,
+          columnList,
+          "edit",
+          nameOf,
+          null,
+          me,
+        ))
+          notify(m);
+      });
+    },
     clearTicks: () => setRowSelection({}),
     /**
      * A value taken in a cell's picker: the same batch a typed value makes (one write, one entry
@@ -864,6 +889,11 @@ export interface TableGridProps {
    * column missing from it shows the loaded rows' (table-totals.ts).
    */
   readonly totals?: ReadonlyMap<string, TotalValue>;
+  /**
+   * DG-585 (L27): the rows being worked in, by the cells they had before: each keeps its group
+   * heading until the person leaves it (`table-row-hold.ts`).
+   */
+  readonly held?: HeldCells;
 }
 
 /**
@@ -946,12 +976,14 @@ export function withGroupHeading<D extends { id?: string }>(
   def: D,
   group: string | null,
   headings: ReadonlyMap<string | null, string>,
+  held: HeldCells = NO_HELD,
 ): D {
   if (group === null || def.id !== group) return def;
   return {
     ...def,
+    // A row being worked in stays under its heading until the person leaves it (L27).
     getGroupingValue: (row: TableRow) =>
-      headings.get(groupValue(row.cells[group])) ?? "",
+      headings.get(groupValue(placeCells(row, held)[group])) ?? "",
   };
 }
 
@@ -997,6 +1029,7 @@ export function TableGrid({
   onSort,
   unsortable = NO_KEYS,
   totals,
+  held = NO_HELD,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -1006,7 +1039,9 @@ export function TableGrid({
       group === null
         ? new Map<string | null, string>()
         : buildHeadings(
-            rows,
+            held.size === 0
+              ? rows
+              : rows.map((r) => ({ cells: placeCells(r, held) })),
             group,
             String(columns.find((c) => c.key === group)?.label ?? group),
             { none: noGroupLabel, heading: groupHeading },
@@ -1016,7 +1051,7 @@ export function TableGrid({
               personName,
             ),
           ),
-    [columns, group, groupTotals, rows, personName],
+    [columns, group, groupTotals, rows, personName, held],
   );
   const defs = useMemo(
     () =>
@@ -1049,7 +1084,7 @@ export function TableGrid({
           columns,
         );
         const shown = withTotal(
-          withGroupHeading(plain, group, headings),
+          withGroupHeading(plain, group, headings, held),
           columns.find((c) => c.key === def.id),
           def.id === undefined ? undefined : totals?.get(def.id),
           hasMore,
@@ -1075,6 +1110,7 @@ export function TableGrid({
       unsortable,
       totals,
       hasMore,
+      held,
     ],
   );
   // The line at the bottom shows when a shown column carries a total.

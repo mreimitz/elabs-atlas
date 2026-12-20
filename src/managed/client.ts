@@ -1592,14 +1592,6 @@ export interface ManagedClient {
     folderId: string,
     packageId: string,
   ): Promise<FolderDesignSystem>;
-  /**
-   * DG-611: `POST /api/v1/design-systems/{system}/publish`, the next version of a design system
-   * in a folder, without review (`Idempotency-Key` required).
-   */
-  publishFolderDesignSystem(
-    system: string,
-    idempotencyKey: string,
-  ): Promise<void>;
   /** DG-611: `DELETE` the folder's own setting; the folder then follows the one above it. */
   clearFolderDesignSystem(folderId: string): Promise<FolderDesignSystem>;
   /**
@@ -3622,11 +3614,6 @@ export function createManagedClient(
         }),
         parseFolderDesignSystem,
       ),
-    publishFolderDesignSystem: async (system, idempotencyKey) => {
-      await command("POST", `${V1}/design-systems/${id(system)}/publish`, {
-        extra: { "Idempotency-Key": id(idempotencyKey) },
-      });
-    },
     clearFolderDesignSystem: async (folderId) =>
       json(
         await command("DELETE", `${V1}/folders/${id(folderId)}/design-system`),

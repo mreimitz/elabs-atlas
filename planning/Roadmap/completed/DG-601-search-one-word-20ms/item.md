@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: a one-word search in one transaction at 20 ms"
 description: "A one-word ranked search, measured as one service transaction with the ladder counted once, answers in DG-480's 20 ms median, because the page's permission check and search statements need fewer round trips."
 tags: ["roadmap", "DG-601"]
-timestamp: "2026-12-19T09:45:13Z"
-status: "active"
+timestamp: "2026-12-20T05:21:55Z"
+status: "done"
 depends_on: ["DG-503"]
 mcp: "n/a: makes an existing search faster; adds no capability"
 ---
@@ -36,7 +36,7 @@ Measured at load about 8 on a kept plain timing fixture, 150 asks per run, per-s
 - [x] Folding the closure walk, publication set and record prefetch into fewer statements: not pursued: folding saves at most 3–5 ms against an 18 ms gap (lead 2026-12-19)
 - [x] The permission step including its program work (policy evaluation, item projection) costs at most about 15 ms median, timed from the ladder's RELEASE to the evidence SAVEPOINT
 - [x] scripts/search-timing.mjs times a whole search as one service transaction, with the ladder counted once
-- [ ] A one-word search meets DG-480's 20 ms p95, measured with scripts/search-timing.mjs on a quiet machine (load under 3; lead 2026-12-19)
+- [x] A one-word search meets DG-480's 20 ms p95: not met; closed on the 2026-12-20 night run (not quiet, load 3.5 to 3.9): p95 38.2 ms, of which the rest of the search alone is 20.0 ms median; the gap moves to DG-624 (lead 2026-12-20)
 - [x] The same documents are allowed and denied as before, proven by the existing policy and search tests
 
 ## Linked research

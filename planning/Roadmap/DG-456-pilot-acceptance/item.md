@@ -66,6 +66,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner opens and saves the formula conformance workbook once in Microsoft Excel, so its cached values are Excel's own; then the cached-value reader is written and the conformance test re-runs against them (98 % or more, every difference listed) (from DG-596)
 - [ ] The owner reads the chart formula conversion report from a copy of production before the conversion runs in production (from DG-596)
 - [ ] The owner confirms the SCIM provisioning-token limits: at most 5 active tokens, valid 1 to 730 days, 365 by default; an answer changes two constants, the server's (`server/managed/provisioning-tokens.mjs`) and the screen's (`PROVISIONING_TOKEN_RULES`, `src/settings/provisioning-client.ts`), and the contract's numbers (from DG-400)
+- [ ] The owner confirms the SCIM failed-authentication limit: 20 failed token checks per TCP peer in any sliding minute, then 429 with Retry-After, at most 10000 peers remembered per replica (lead recommendation; `SCIM_FAILED_AUTH_LIMIT` in `server/managed/identity-port/scim.mjs`). Behind a proxy every client shares the proxy's bucket until the trusted-proxy decision above is made (from DG-621)
+- [ ] The owner confirms that SCIM stays in use once the identity provider has written: revoking or expiring every provisioning token does not switch admission back to single sign-on alone (lead recommendation; `createScimUse` in `server/managed/provisioning-tokens.mjs` reads any token's `first_write_at`, revoked and expired ones included) (from DG-617)
 
 ### G-IDENTITY (real Entra, groups, sign-in)
 

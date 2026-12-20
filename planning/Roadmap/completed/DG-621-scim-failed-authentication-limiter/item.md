@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "SCIM failed-authentication limiter"
 description: "Requests to SCIM that carry a missing, malformed or wrong provisioning token are limited per server replica, keyed on the TCP peer address, so a guesser cannot make unbounded token lookups."
 tags: ["roadmap", "DG-621"]
-timestamp: "2026-12-19T20:29:25Z"
-status: "active"
-priority: "P2"
+timestamp: "2026-12-20T05:21:18Z"
+status: "done"
 mcp: "n/a: SCIM is excluded from MCP, the scim family of x-managed-mcp.exclusions (owner 2026-12-02)"
+priority: "P2"
 ---
 
 # SCIM failed-authentication limiter
@@ -23,7 +23,7 @@ Today only verified SCIM requests are limited (1200 a minute per replica); a req
 
 - [x] The contract's SCIM Limits line states the failed-authentication limit (attempts per peer and window, its 429 with Retry-After and the SCIM error body, per replica), and the threat model's flooding row cites it
 - [x] The adapter in server/managed/identity-port/scim.mjs counts failed authentications per TCP peer with an injectable key, refuses a peer over the limit with 429 before any token lookup, and a successful request does not reset another peer's count
-- [ ] Unit tests in scripts/tests/managed-scim-adapter.test.mjs (over the limit is 429 with no lookup; peers counted apart; the window expires) fail without the change; the DB suite managed-scim still passes; the proxy caveat (one shared bucket behind a proxy) waits on the trusted-proxy decision in DG-456
+- [x] Unit tests in scripts/tests/managed-scim-adapter.test.mjs (over the limit is 429 with no lookup; peers counted apart; the window expires) fail without the change; the DB suite managed-scim still passes; the proxy caveat (one shared bucket behind a proxy) waits on the trusted-proxy decision in DG-456
 
 ## Linked research
 

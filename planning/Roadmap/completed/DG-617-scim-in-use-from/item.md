@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "SCIM in use from the first successful SCIM write, not the first token"
 description: "Groups decide admission only once the identity provider has written to Atlas over SCIM, so creating the first provisioning token no longer signs out every single sign-on person the provider has not provisioned yet, the creating administrator included."
 tags: ["roadmap", "DG-617"]
-timestamp: "2026-12-19T19:57:02Z"
-status: "active"
-priority: "P1"
+timestamp: "2026-12-20T05:21:33Z"
+status: "done"
 mcp: "n/a: SCIM and the provisioning tokens are excluded from MCP (owner 2026-11-08, admin family)"
+priority: "P1"
 ---
 
 # SCIM in use from the first successful SCIM write, not the first token

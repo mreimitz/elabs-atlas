@@ -2,7 +2,9 @@
 
 ## 2026-12-20
 
-* **Rebased onto main fb501e216** (squashed, no conflicts). The migration stays 163: main still ends at 162. At landing it is renumbered after DG-611-a, which takes 163.
+* **Retired**: landed as main ddda0dcc6 with migration 163-scim-first-write.sql. Milestones 2 and 3 met by the landing's checks (the Checks bullet above): DB managed-scim 20 of 20, managed-better-auth 22 of 22, managed-identity passed, 2026-12-20 on the branch tree rebased onto fb501e216; walk ssoProvisioningWalk green (30 of 30) 2026-12-20 on the same tree; on the reverted server it fails at the signed-in check (27 of 28, status 401). The unit revert of the four server files failed the new tests on their assertions. Revoking every token does not switch SCIM off: the lead recommendation waits for the owner in DG-456.
+* **Landed on main ddda0dcc6** (the branch commit 59995182a cherry-picked onto cc643d047 by the orchestrator) as migration 163: DG-617 landed before DG-611-a, so no renumber. Lead checks on the landed tree, all passing: managed-scim-admission 20, managed-scim-adapter 28, managed-revocation-window 29, managed-db-roles 20, managed-lock-access 5, managed-packaging 24, migration-rollback-marks 4, provisioning-ui 15, managed-backup 47, managed-boundary 11; Prettier, words and audit-ui clean. The DB and walk results are the ones above.
+* **Rebased onto main fb501e216** (squashed, no conflicts). The migration stays 163: main still ends at 162. ~~At landing it is renumbered after DG-611-a, which takes 163.~~ (Not so: see the landing below.)
 * **Two fixes found by the checks.** `managed-revocation-window` counted 4 write transaction sites in `provisioning-tokens.mjs` against its inventory of 3: the first-write record had its reviewed exemption (64 to 65) but not the inventory count, now 4. Prettier found four changed files not formatted (`docs/managed-threat-model.md`, `scripts/integration/managed-scim.test.mjs`, `scripts/tests/managed-scim-adapter.test.mjs`, `server/managed/identity-port/better-auth.mjs`); they are formatted, layout only.
 * **Checks** (on the rebased tree, one at a time):
   * Unit tests, all passing: managed-scim-admission 20, managed-scim-adapter 28, provisioning-ui 15, managed-revocation-window 29, managed-db-roles 20, managed-lock-access 5, managed-better-auth-scim 6, managed-scim-deactivation 10, migration-rollback-marks 4, managed-packaging 24, managed-boundary 11.
@@ -11,6 +13,7 @@
   * DB suites managed-scim (20 of 20), managed-better-auth (22 of 22) and managed-identity: all pass.
   * Walk step `ssoProvisioningWalk`: green (30 of 30 checks). With the four server files taken from main it passes 27 of 28 and fails at one check only, "a new token and a SCIM read leave its creator, signed in through single sign-on, signed in" (status 401: the creator was signed out), so the step proves the new rule.
 * **Milestones 2 and 3 are ticked.**
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-19
 

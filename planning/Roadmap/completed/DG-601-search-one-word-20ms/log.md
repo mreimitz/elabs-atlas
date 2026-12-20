@@ -1,5 +1,17 @@
 # Search: a one-word search in one transaction at 20 ms Update Log
 
+## 2026-12-20
+
+* **Night timing run, not quiet** (2026-12-20, `scripts/search-timing.mjs` on 5394f8363; 20,000 documents, 200,000 parts). The load over the timed cases was 3.49 at the start, 3.71 at the end and 3.86 at its peak, over the limit of 3, so the script printed NOT QUIET, exited 4 and judged no target. Its numbers, as a record:
+  - One word: median 34.7 ms, p95 38.2 ms (target 20 ms). Ladder and evidence: median 14.5 ms; the rest: median 20.0 ms. Two words 31.7 / 34.2 ms, three words 28.6 / 30.5 ms.
+  - A word in every document: 102.8 / 107.2 ms (target 80). A two-letter prefix: 108.5 / 113.5 ms (target 80). A question: 122.6 / 127.7 ms (target 120). A typo: 42.6 / 45.9 ms (target 120, met).
+  - The service's search without its ladder and evidence: median 20.4 ms, p95 33.9 ms over 280 runs.
+* **What the run says, though it judges nothing.** Load does not explain the misses. Each case's p95 is within about 10% of its median, and the one-word search sits 90% over its target. The day smoke at load 8.31 gave 38.3 ms median; at load 3.5 it is 34.7 ms, and its ladder and evidence part is 14.5 ms in both. The rest of the search alone is 20.0 ms, the whole target. A quiet run would lower these numbers a little; it would not bring a one-word p95 from 38 ms to 20 ms.
+* **The quiet limit may never be met on this Mac.** The DG-532 night runs on the same night ended at load 2.87 to 3.0 with nothing heavy running, so a limit of 3 sits at this machine's idle load. Milestone 5 needs either a limit that this machine can reach (for example 4, the limit the whiteboard timing harness uses) or the lead's call under the rule above: record the measured number here and retire with the gap moved to a new item.
+* **Lead call 2026-12-20**: milestone 5 is closed on tonight's not-quiet numbers under the rule above; the one-word gap (p95 38.2 ms against 20 ms; rest of search 20.0 ms alone) moves to [DG-624](../../DG-624-search-rest-under-20ms/item.md).
+* **Milestone 5 is reworded and ticked as a deviation**: not met; closed on the night run's numbers, with the gap in DG-624.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-12-19
 
 * **Plan reuse, built** (lead decision 2026-12-19: plan reuse first, folding only if needed; base 4ebaed9a7). The milestones were reworded to the lead's conditions and committed with the build.

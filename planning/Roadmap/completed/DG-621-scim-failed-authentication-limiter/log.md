@@ -1,5 +1,10 @@
 # SCIM failed-authentication limiter Update Log
 
+## 2026-12-20
+
+* **Milestone 3 met**: the DB suite managed-scim passed on the DG-617 tree, which holds this item's change (2a053b9d78) unchanged: managed-scim 20 of 20, managed-better-auth 22 of 22, managed-identity passed, under 1 min, 2026-12-20 on the DG-617 tree rebased onto main fb501e216, the code that landed as ddda0dcc6 (evidence .local/evidence/DG-617/db-scim-identity.log in that worktree); managed-scim also passed in the night --db all on e31b44365e. The unit fail-without-fix proof is in the 2026-12-19 entry (26 pass, 1 fail with the peer check disabled; 27 pass restored). The proxy caveat stays with DG-456's trusted-proxy decision.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 1 milestone(s) ticked. (task board waived)
+
 ## 2026-12-19
 
 * **Initialization**: Created roadmap item [item.md](item.md).

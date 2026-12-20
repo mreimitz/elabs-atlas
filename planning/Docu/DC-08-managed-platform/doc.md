@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-20T04:59:11Z"
+timestamp: "2026-12-20T05:21:55Z"
 status: "current"
 ---
 
@@ -2480,9 +2480,9 @@ Completed 2026-12-19. Roadmap item: [DG-400](/Roadmap/completed/DG-400-scim-prov
 
 **Shipped:** An identity provider provisions Atlas over SCIM 2.0 when single sign-on is configured: users are created, updated and deactivated (a deactivation blocks the person and revokes their sessions and personal API keys at once), SCIM groups decide admission and the administrator role by externalId, and administrators create, copy and revoke provisioning tokens under Administration → Provisioning (S0 to S4; last slice main 6f96f7cc9a; unit, PostgreSQL managed-scim and managed-better-auth, and walk step ssoProvisioningWalk 29/29 green)
 
-**Planned vs delivered:** SCIM counts as in use from the first provisioning token, not the first SCIM write, so the first token can sign out people who signed in through single sign-on; the create form says so and the sign-in screen waits until the secret's dialog closes (lead decision 2026-12-19, follow-up DG-617); The directory block is a separate table (subject_directory_blocks), not the suspension columns; Provisioning is its own Administration tab after Audit; The development server's single sign-on engine had no SCIM seam; S4 shares the production seam with it
+**Planned vs delivered:** SCIM counts as in use from the first provisioning token, not the first SCIM write, so the first token can sign out people who signed in through single sign-on; the create form says so and the sign-in screen waits until the secret's dialog closes (lead decision 2026-12-19, follow-up DG-617; shipped by DG-617 on 2026-12-20: SCIM is in use from the identity provider's first successful SCIM write, so a new token alone signs nobody out); The directory block is a separate table (subject_directory_blocks), not the suspension columns; Provisioning is its own Administration tab after Audit; The development server's single sign-on engine had no SCIM seam; S4 shares the production seam with it
 
-**Known gaps:** No limit on SCIM requests with a wrong token: the failed-authentication limiter proposed on 2026-12-01 was not built and is not in the contract (recorded in the threat model; planned as DG-621); The token limits (5 active; 1, 365 and 730 days) wait for the owner, and a live check that the pilot provider's group push sends a group externalId: both moved to DG-456; The administration list shows a SCIM-blocked person as active; the last administrator can be blocked by SCIM (the break-glass owner remains); mention and notification lookups include blocked people; The admission audit runs after the engine commit, so an Atlas failure there loses the audit (logged as scim-admission-audit-failed); the five-token cap is proven in unit tests only; the walk does not assert the creator's sign-out after Done
+**Known gaps:** No limit on SCIM requests with a wrong token: the failed-authentication limiter proposed on 2026-12-01 was not built and is not in the contract (recorded in the threat model; planned as DG-621, shipped by DG-621 on 2026-12-20: 20 failed token checks a sliding minute per TCP peer, per replica; behind a proxy every client shares one bucket until DG-456's trusted-proxy decision); The token limits (5 active; 1, 365 and 730 days) wait for the owner, and a live check that the pilot provider's group push sends a group externalId: both moved to DG-456; The administration list shows a SCIM-blocked person as active; the last administrator can be blocked by SCIM (the break-glass owner remains); mention and notification lookups include blocked people; The admission audit runs after the engine commit, so an Atlas failure there loses the audit (logged as scim-admission-audit-failed); the five-token cap is proven in unit tests only; the walk does not assert the creator's sign-out after Done (superseded by DG-617 on 2026-12-20: creating a token no longer signs its creator out, and the walk asserts the creator stays signed in)
 
 **Where the code lives:**
 
@@ -3655,6 +3655,25 @@ Completed 2026-10-10. Roadmap item: [DG-60](/Roadmap/completed/DG-60-dialect-com
 - `server/managed/content-compatibility.mjs`
 - `scripts/compat-corpus.mjs`
 
+### DG-601 — Search: a one-word search in one transaction at 20 ms
+
+Completed 2026-12-20. Roadmap item: [DG-601](/Roadmap/completed/DG-601-search-one-word-20ms/item.md).
+
+**Shipped:** A search's permission, folder and listing reads reuse their plans: they are sent as DG-584's named prepared statements (prepared in server/managed/statement-names.mjs, plan_cache_mode left at auto) and list their columns, while the statements that match the words stay unnamed and are planned for their words each time; on 0A000 the store logs store-plan-stale and retries a read once on a fresh connection. A one-word search fell from about 41 to 37 ms median under load 8 to 13, the permission step from about 20 to 15.3 ms, with every timing digest unchanged. scripts/search-timing.mjs times a whole search as one service transaction with the ladder counted once, prints a digest per case, records the load over the timed cases (scripts/load-watch.mjs) and exits 4 without judging a target when the peak load is over ATLAS_TIMING_LOAD_LIMIT (default 3). The policy and search unit tests (239 of 239) and 13 DB suites pass unchanged.
+
+**Planned vs delivered:** Milestone 2 (folding the closure walk, publication set and record prefetch into fewer statements) was not pursued: folding saves at most 3 to 5 ms against an 18 ms gap (lead decision 2026-12-19).; Milestone 5 (a one-word search at DG-480's 20 ms p95) is not met. It was closed on the 2026-12-20 night run, which was not quiet (load 3.5 to 3.9, over the limit of 3, which sits at this machine's idle load): p95 38.2 ms, of which the rest of the search alone is 20.0 ms median (lead call 2026-12-20, under the item's own rule).; The item first built its own statement naming (a name option on tx.query with name generations and DEALLOCATE); rebased onto DG-584, it uses DG-584's one mechanism instead (lead request 2026-12-19).; A first build also named the statements that match the words; PostgreSQL then took a generic plan and a word in every document went to 282.7 ms median, so they stay unnamed.
+
+**Known gaps:** A one-word search's p95 is 38.2 ms against 20 ms, and a word in every document (107.2 against 80), a two-letter prefix (113.5 against 80) and a question (127.7 against 120) also miss their p95 targets on the night run: moved to DG-624 (search: the rest of a search under 20 ms, or a target that fits it).; Every timing here ran under load (8 to 13 by day, 3.5 to 3.9 at night); no quiet run exists on this machine.
+
+**Where the code lives:**
+
+- `server/managed/postgres.mjs`
+- `server/managed/repositories/read-models.mjs`
+- `server/managed/repositories/tags.mjs`
+- `server/managed/search-query.mjs`
+- `scripts/search-timing.mjs`
+- `scripts/load-watch.mjs`
+
 ### DG-61 — Managed contract, corpus, browser, and migration CI gates
 
 Completed 2026-12-01. Roadmap item: [DG-61](/Roadmap/completed/DG-61-product-ci/item.md).
@@ -3670,6 +3689,41 @@ Completed 2026-12-01. Roadmap item: [DG-61](/Roadmap/completed/DG-61-product-ci/
 - `scripts/deploy/release-commit.sh`
 - `infra/azure/release-task.yaml`
 - `.claude/commands/release.md`
+
+### DG-617 — SCIM in use from the first successful SCIM write, not the first token
+
+Completed 2026-12-20. Roadmap item: [DG-617](/Roadmap/completed/DG-617-scim-in-use-from/item.md).
+
+**Shipped:** SCIM is in use (groups decide admission) from the identity provider's first successful SCIM write, not the first provisioning token: the SCIM mount records the write after the engine answers a POST, PUT, PATCH or DELETE on Users or Groups with a success; reads, refusals and failed writes record nothing. createScimUse (inUse, recordWrite) sets a token's first_write_at once under the tenant's token lock (add-only migration 163-scim-first-write.sql) and audits scim.in-use on the tenant's first write; a failed record is logged as scim-write-record-failed and the next write retries. Creating a token no longer signs out its creator who signed in through single sign-on; the create dialog's warning names the new rule. Main ddda0dcc6; DB managed-scim 20 of 20, managed-better-auth 22 of 22, managed-identity passed, 2026-12-20 on the branch tree rebased onto fb501e216; walk ssoProvisioningWalk green (30 of 30) 2026-12-20 on the same tree; on the reverted server it fails at the signed-in check (27 of 28, status 401).
+
+**Planned vs delivered:** Builder decision: the create dialog keeps DG-400 S4's session-end hold, because a session can still end while it is open (another token's first write, a suspension, the next re-check) and the secret shows only once.; Review fix N1 (lead call 2026-12-20): a write record for a token that is not this tenant's is thrown instead of returning early, so the process never counts SCIM as in use while the database says no.
+
+**Known gaps:** Revoking or expiring every token does not switch SCIM off once the provider has written: a lead recommendation, moved to DG-456 (pilot acceptance) for the owner.; No backfill: first_write_at starts empty, which is right because no release carried SCIM before this item.
+
+**Where the code lives:**
+
+- `server/managed/provisioning-tokens.mjs`
+- `server/managed/repositories/provisioning-tokens.mjs`
+- `server/managed/identity-port/scim.mjs`
+- `server/managed/identity-port/better-auth.mjs`
+- `server/managed/migrations/163-scim-first-write.sql`
+- `src/settings/provisioning-tab.tsx`
+
+### DG-621 — SCIM failed-authentication limiter
+
+Completed 2026-12-20. Roadmap item: [DG-621](/Roadmap/completed/DG-621-scim-failed-authentication-limiter/item.md).
+
+**Shipped:** SCIM limits failed authentication per TCP peer, per replica: after 20 failed token checks (a well-formed secret that is unknown, revoked or expired) in a sliding minute a peer gets 429 with Retry-After and the SCIM error body before any token lookup, its valid token included; a missing or malformed bearer stays 401 and is not counted; peers are counted apart; at most 10000 peers are remembered, oldest forgotten first. The key is the TCP peer address (never a forwarded header), injectable through createScimMount({ peerKey }). Main 2a053b9d78; DB suite managed-scim green on the DG-617 tree (managed-scim 20 of 20, managed-better-auth 22 of 22, managed-identity passed, under 1 min, 2026-12-20 on the DG-617 tree rebased onto main fb501e216, the code that landed as ddda0dcc6 (evidence .local/evidence/DG-617/db-scim-identity.log in that worktree); managed-scim also passed in the night --db all on e31b44365e).
+
+**Planned vs delivered:** The numbers (20 a minute, 10000 remembered peers) are a lead recommendation pending the owner (moved to DG-456); the DB proof ran on the DG-617 tree, which holds this change unchanged, in one run shared with DG-617.
+
+**Known gaps:** Behind a proxy every client shares the proxy's bucket, so a guesser can hold back the identity provider's requests for a minute at a time; the trusted-proxy decision is in DG-456 (pilot acceptance).
+
+**Where the code lives:**
+
+- `server/managed/identity-port/scim.mjs`
+- `docs/managed-platform-contract.md`
+- `docs/managed-threat-model.md`
 
 ### DG-64 — Managed threat model and cross-surface security hardening
 

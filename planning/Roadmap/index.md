@@ -39,7 +39,6 @@
 * [Tables in documents, stories and charts](DG-593-table-in-other-assets/) - Browse tables in documents, stories and charts.
 * [User tables launch acceptance](DG-595-table-launch-acceptance/) - Browse user tables launch acceptance.
 * [Test time: parallel DB suites, a fair gate queue and walk timing](DG-597-test-time-parallel-db-fair-queue/) - Browse test time: parallel db suites, a fair gate queue and walk timing.
-* [Search: a one-word search in one transaction at 20 ms](DG-601-search-one-word-20ms/) - Browse search: a one-word search in one transaction at 20 ms.
 * [Table edits at 1,000 a second](DG-602-table-edit-rate-1000/) - Browse table edits at 1,000 a second.
 * [Design system: Colours and Type pages](DG-604-design-system-colours-type/) - Browse design system: colours and type pages.
 * [Design system: Artwork and Logos pages](DG-605-design-system-artwork-logos/) - Browse design system: artwork and logos pages.
@@ -51,12 +50,11 @@
 * [Design system as an asset kind in folders; the nearest design system](DG-611-design-system-in-folders/) - Browse design system as an asset kind in folders; the nearest design system.
 * [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome](DG-616-phone-hit-areas-of/) - Browse phone hit areas of at least 44 px in the shared top bar, story reader and document chrome.
-* [SCIM in use from the first successful SCIM write, not the first token](DG-617-scim-in-use-from/) - Browse scim in use from the first successful scim write, not the first token.
 * [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [The audience window draws a board scene without the board's zoom controls](DG-620-the-audience-window-draws/) - Browse the audience window draws a board scene without the board's zoom controls.
-* [SCIM failed-authentication limiter](DG-621-scim-failed-authentication-limiter/) - Browse scim failed-authentication limiter.
 * [Demo scenes can open in a new tab](DG-622-demo-scenes-open-in-new-tab/) - Browse demo scenes can open in a new tab.
 * [Measure layout and document usage on design system pages](DG-623-design-system-layout-document-usage/) - Browse measure layout and document usage on design system pages.
+* [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

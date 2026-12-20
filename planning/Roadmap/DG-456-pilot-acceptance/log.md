@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+* **Added from DG-617 (retirement)**: the owner confirms that revoking every provisioning token does not switch SCIM off once the identity provider has written; a lead recommendation until then.
+* **Added from DG-621 (retirement)**: the owner confirms the SCIM failed-authentication limit's numbers (20 a sliding minute per peer, 10000 peers remembered per replica), a lead recommendation until then. The proxy caveat is the existing trusted-proxy decision; no second box.
 * **Pointer from DG-339 (retirement)**: no new box. The owner's workload sizes (DG-62 step 1; the step was tracked in DG-123 before this item) stay on the existing line, which now names DG-339 as a second source and its ten-session result (main `550dbc85e`, every route under the proposed 1000 ms p95 budget). The budget stays proposed until the owner decides.
 
 ## 2026-12-19

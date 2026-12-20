@@ -1081,6 +1081,7 @@ export async function tableEditorWalk(
         await expect(grid).toBeVisible();
       },
     );
+    await shot(page, "table-editor-row-open");
     await verify(
       `W17 ${who}: Next row and Previous row follow the grid's order`,
       async () => {
@@ -1157,6 +1158,7 @@ export async function tableEditorWalk(
         ).toContainText(/walk-7[\s\S]*Hours:.*777.*→.*7/);
       },
     );
+    await shot(page, "table-editor-restore-cell");
     await expectRaw(
       `W18 ${who}: the list wrote nothing (raw 777)`,
       async () => (await rawRow(seven.id)).cells.hours,
@@ -1200,6 +1202,7 @@ export async function tableEditorWalk(
           restoreWindow.locator('[data-slot="table-restore-list"] li').first(),
         ).toBeVisible({ timeout: 30000 }),
     );
+    await shot(page, "table-editor-restore-moment");
     await restoreWindow
       .getByRole("button", { name: WORDS.cancel, exact: true })
       .click();

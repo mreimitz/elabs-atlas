@@ -49,6 +49,7 @@ import { ToolArgumentError } from "./errors.mjs";
 import { facade } from "./facades.mjs";
 import { contractField, paging, uuid, UUID_PATTERN } from "./schemas.mjs";
 import { BASE_SYSTEM as DESIGN_SYSTEM_BASE } from "../design-systems.mjs";
+import { designMdOf } from "../design-md.mjs";
 
 /**
  * DG-335 design facade (docs/managed-mcp.md, Facade convention): the Design area of DG-320 and
@@ -161,7 +162,7 @@ export const ARTWORK_DIAGNOSTICS = 20;
 
 const THEME = {
   ...uuid(
-    "The document ID of a design or theme package: for write a published one or your own draft; for bundle-export a theme package or your own package draft; for artwork a theme (artwork-list) or your own theme draft (every artwork change); for preview and samples your own draft of a design or theme package. DG-603 / DG-604 / DG-605 / DG-606: read with part overview, colours, type, artwork, logos, slides, documents or diagrams also takes base, the built-in design system; every other use is a UUID.",
+    "The document ID of a design or theme package: for write a published one or your own draft; for bundle-export a theme package or your own package draft; for artwork a theme (artwork-list) or your own theme draft (every artwork change); for preview and samples your own draft of a design or theme package. DG-603 / DG-604 / DG-605 / DG-606 / DG-607: read with part overview, colours, type, artwork, logos, slides, documents, diagrams, usage or design-md also takes base, the built-in design system; every other use is a UUID.",
   ),
   pattern: `^(?:${DESIGN_SYSTEM_BASE}|${UUID_PATTERN.slice(1, -1)})$`,
 };
@@ -178,7 +179,7 @@ const uuidDocumentIds = (verbs) =>
         : { ...spec, bounds: { ...spec.bounds, documentId: THEME_UUID } },
     ]),
   );
-/** DG-603 / DG-604 / DG-605 / DG-606: the parts of a design system read answers. */
+/** DG-603 / DG-604 / DG-605 / DG-606 / DG-607: the parts of a design system read answers. */
 export const DESIGN_SYSTEM_PARTS = Object.freeze([
   "overview",
   "colours",
@@ -188,8 +189,14 @@ export const DESIGN_SYSTEM_PARTS = Object.freeze([
   "slides",
   "documents",
   "diagrams",
+  "usage",
+  "design-md",
 ]);
-/** DG-604 / DG-605 / DG-606: the parts that answer one system's part (never the list); `overview` answers it whole. */
+/**
+ * DG-604 / DG-605 / DG-606 / DG-607: the parts that answer one system's part (never the list);
+ * `overview` answers it whole. `usage` answers the body's `usage` and `health`; `design-md` the
+ * DESIGN.md text written from the body (`design-md.mjs`), as `text`.
+ */
 const SYSTEM_PART_FIELDS = Object.freeze([
   "colours",
   "type",
@@ -198,13 +205,21 @@ const SYSTEM_PART_FIELDS = Object.freeze([
   "slides",
   "documents",
   "diagrams",
+  "usage",
+  "design-md",
 ]);
+/** The answer keys of one part beside `id`, `label` and `version`. */
+const PART_KEYS = Object.freeze({
+  usage: Object.freeze(["usage", "health"]),
+  "design-md": Object.freeze(["text"]),
+});
+const partKeys = (part) => PART_KEYS[part] ?? [part];
 const PART = {
   type: "string",
   minLength: 1,
   maxLength: 32,
   description:
-    "read only. overview: the design system's overview (DesignSystem, as GET /api/v1/design-systems/{system}) of the theme package documentId, or of base, the built-in system; without documentId, the design systems you may read (DesignSystemList, as GET /api/v1/design-systems). colours: that system's Colours part (roles by family with light and dark HEX and OKLCH, contrast against their ground, used-by counts, the contrast-pairs matrix and what differs from base); type: its Type part (families, weights, licence, downloads, the type scale for slides, documents and diagrams); artwork: its Artwork part (pieces grouped by kind, each with label, format, description, anchor, light and dark ground pictures, a download link, colours from the stored SVG's fills and strokes, usage as the count and up to five of the documents and document designs you may read that place it, and author, the person who uploaded the picture; colours, usage and author are null where Atlas could not measure them, never a made-up zero); logos: its Logos part (the light and dark logo, the other logos, clear space, sizes and minimum width); slides: its Slides part (story designs with their layouts and slots, master, presenting background and transition, waiting screen, the layout count, each design's theme, and per layout the slides and stories you may read that use it with up to five stories named; null where not counted); documents: its Documents part (document designs with family, pages and parts, no colour values, and the documents you may read drawn with each, up to five named); diagrams: its Diagrams part (node, flow, zone and infrastructure accent styles with light and dark HEX); each of these needs documentId. Without part, read gives the design's whole text.",
+    "read only. overview: the design system's overview (DesignSystem, as GET /api/v1/design-systems/{system}) of the theme package documentId, or of base, the built-in system; without documentId, the design systems you may read (DesignSystemList, as GET /api/v1/design-systems). colours: that system's Colours part (roles by family with light and dark HEX and OKLCH, contrast against their ground, used-by counts, the contrast-pairs matrix and what differs from base); type: its Type part (families, weights, licence, downloads, the type scale for slides, documents and diagrams); artwork: its Artwork part (pieces grouped by kind, each with label, format, description, anchor, light and dark ground pictures, a download link, colours from the stored SVG's fills and strokes, usage as the count and up to five of the documents and document designs you may read that place it, and author, the person who uploaded the picture; colours, usage and author are null where Atlas could not measure them, never a made-up zero); logos: its Logos part (the light and dark logo, the other logos, clear space, sizes and minimum width); slides: its Slides part (story designs with their layouts and slots, master, presenting background and transition, waiting screen, the layout count, each design's theme, and per layout the slides and stories you may read that use it with up to five stories named; null where not counted); documents: its Documents part (document designs with family, pages and parts, no colour values, and the documents you may read drawn with each, up to five named); diagrams: its Diagrams part (node, flow, zone and infrastructure accent styles with light and dark HEX); usage: its usage (documents by version and kind) and health list; design-md: the system as DESIGN.md text (brand, colours in both modes, type, logos, artwork and rules), the same file as GET /api/v1/design-systems/{system}/export?format=design-md; each of these needs documentId. Without part, read gives the design's whole text.",
 };
 const PROPOSAL = uuid(
   "The proposal to a theme, story design, document design or theme package (proposalId from proposal_list or proposal_submit).",
@@ -700,7 +715,7 @@ export function designFacade({
     if (args.part === undefined) {
       if (typeof args.documentId !== "string" || !UUID.test(args.documentId))
         throw new ToolArgumentError([
-          "documentId: give a design's document ID (base is only for part overview, colours, type, artwork, logos, slides, documents or diagrams).",
+          "documentId: give a design's document ID (base is only for part overview, colours, type, artwork, logos, slides, documents, diagrams, usage or design-md).",
         ]);
       return writer.read({ actor, documentId: args.documentId });
     }
@@ -723,11 +738,18 @@ export function designFacade({
       system: args.documentId,
     });
     if (!SYSTEM_PART_FIELDS.includes(args.part)) return system;
-    return {
+    const head = {
       id: system.id,
       label: system.label,
       version: system.version ?? null,
-      [args.part]: system[args.part],
+    };
+    // DG-607: the same DESIGN.md the export route answers, written from this one read.
+    if (args.part === "design-md") return { ...head, text: designMdOf(system) };
+    return {
+      ...head,
+      ...Object.fromEntries(
+        partKeys(args.part).map((key) => [key, system[key]]),
+      ),
     };
   }
 
@@ -735,9 +757,9 @@ export function designFacade({
     name: "design",
     whenNot: "applying a design to a document; use story or document_write.",
     result:
-      "`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems}` (no documentId), with part colours, type, artwork, logos, slides, documents or diagrams `{verb, id, label, version, <part>}`; `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`",
+      "`area`: `{verb, root, etag, children, viewer, defaults, packages}`; `draft`: `{verb, ...DesignDraft}`; `read`: `{verb, document, etag, kind, name, version, text, revisionId, publicationId, draft}`, with part overview `{verb, ...DesignSystem}` (documentId a theme package or base) or `{verb, systems}` (no documentId), with part colours, type, artwork, logos, slides, documents or diagrams `{verb, id, label, version, <part>}`, with part usage `{verb, id, label, version, usage, health}`, with part design-md `{verb, id, label, version, text}`; `write`: `{verb, kind, draft, revision, etag, name, version, diagnosticCount, diagnostics, packageBump?, next}`, with dryRun `{verb, dryRun, kind, valid, name, version, diagnosticCount, diagnostics, packageBump?, next}`; `impact`: `{verb, ...DesignImpact}`; `preview`: `{verb, documentId or proposalId, package, advice, designs, omitted, chosenSamples, maySetSamples, pictures, next}`; `samples`: `{verb, documentId, chosenSamples}`; `artwork-list`: `{verb, documentId, draft, revisionId, publicationId, pieces, sourceOnly}`; `artwork-add`, `artwork-replace`, `artwork-retire`: `{verb, documentId, slug, image?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `font-list`: `{verb, documentId, draft, revisionId, publicationId, typefaces, sourceOnly}`; `font-add`, `font-retire`: `{verb, documentId, family, font?, format?, changed, revision, etag, diagnosticCount, diagnostics}`; `upload-links`: `{verb, uploadId, url, expiresAt, missing}`; `bundle-import`: `{verb, package, created, changed, designs, leftOut, pictures}`; `bundle-export`: `{verb, name, version, designs, pictureCount, notCarried, url, expiresAt}`",
     operation:
-      "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDesignPreview`, `getDesignDraftPreview`, `setDesignSamples`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `uploadThemeFont`, `saveRevision`, `putDesignTransferFile`, `getDesignTransferFile`, `getDesignSystems`, `getDesignSystem`",
+      "`getDesignArea`, `createDesignDraft`, `getDesignImpact`, `getDesignPreview`, `getDesignDraftPreview`, `setDesignSamples`, `getDocument`, `getRevision`, `getPublishedDocument`, `uploadThemeArtwork`, `uploadThemeFont`, `saveRevision`, `putDesignTransferFile`, `getDesignTransferFile`, `getDesignSystems`, `getDesignSystem`, `getDesignSystemExport`",
     arguments:
       "**`verb`**, `cursor`, `limit`, `sourcePublicationId`, `title`, `packageId`, `asNew`, `packageDraftId`, `newTheme`, `newStoryDesign`, `newDocumentDesign`, `newPackage`, `proposalId`, `documentId`, `part`, `expectedRevision`, `text`, `dryRun`, `name`, `slug`, `data` with `mediaType`, `kind`, `family`, `font`, `weight`, `style`, `source`, `licence`, `summary`, `files`, `uploadId`, `bundle`, `scheme`, `format`, `documentIds`",
     title: "Design area",
@@ -925,7 +947,7 @@ export function designFacade({
       read: {
         hint: "read",
         summary:
-          "A theme, story design, document design or theme package with its whole YAML text, for whoever reads it (another kind is not-found): the current publication's text for a published design, else the head's (your own draft). Returns {document, etag, kind, name, version, text, revisionId (pass it to write as expectedRevision), publicationId, draft (true for your own draft)}. Find a design with find (kind theme, story-template or document-design) or document_list on a section, a package in area's packages. DG-603: part overview with documentId (a theme package or base) gives that design system's overview instead: {id, name, label, version, members, colours, type, artwork, logos, contrast, health, usage, counts, ...}, the same as Atlas's design system page and as readable (a package you may not read is not-found); part overview without documentId lists the design systems you may read: {systems}. DG-604: part colours or part type with documentId gives only that page's part, {id, label, version, colours} or {id, label, version, type}: colours by family and role group with light and dark values (HEX, OKLCH), each role's contrast against the ground it is drawn on with its level, used-by counts per kind, the contrast-pairs matrix (light mode) and what differs from base; type as families with weights, licence and download links, and the type scale for slides, documents and diagrams. DG-605: part artwork or part logos with documentId gives {id, label, version, artwork} or {id, label, version, logos}: artwork as kinds (logos, icons, elements, backgrounds, photos) each with its pieces (label, format, description, anchor, light and dark ground pictures, download link, colours from the stored SVG, usage as the count and up to five readable documents and document designs placing it, author as the uploader; colours, usage and author are null where not measured, never a made-up zero); logos as the logo for light grounds and the one for dark grounds (null when missing; one made for any ground serves both), the other logos, clear space, sizes and minimum width. Health names a missing light or dark logo. Adding a logo is a theme draft change: artwork-add with kind logo, then write the theme's logos. DG-606: part slides, documents or diagrams with documentId gives {id, label, version, slides}, {id, label, version, documents} or {id, label, version, diagrams}: slides as the system's story designs (layouts with their slots, master zones, presenting background and transition, waiting screen present or built in, theme) and layoutCount; DG-623: each layout's usage counts the slides drawn with it and stories the distinct stories, up to five named by most slides, only stories you may read whose story design (their own or the tenant default) is this one, null where not counted, never a made-up zero; documents as its document designs (family, pages, parts, usage.documents with up to five readable documents named in usage.assets) and total, never colour values; diagrams as node, flow, zone and infrastructure accent styles with light and dark HEX for the technical lens.",
+          "A theme, story design, document design or theme package with its whole YAML text, for whoever reads it (another kind is not-found): the current publication's text for a published design, else the head's (your own draft). Returns {document, etag, kind, name, version, text, revisionId (pass it to write as expectedRevision), publicationId, draft (true for your own draft)}. Find a design with find (kind theme, story-template or document-design) or document_list on a section, a package in area's packages. DG-603: part overview with documentId (a theme package or base) gives that design system's overview instead: {id, name, label, version, members, colours, type, artwork, logos, contrast, health, usage, counts, ...}, the same as Atlas's design system page and as readable (a package you may not read is not-found); part overview without documentId lists the design systems you may read: {systems}. DG-604: part colours or part type with documentId gives only that page's part, {id, label, version, colours} or {id, label, version, type}: colours by family and role group with light and dark values (HEX, OKLCH), each role's contrast against the ground it is drawn on with its level, used-by counts per kind, the contrast-pairs matrix (light mode) and what differs from base; type as families with weights, licence and download links, and the type scale for slides, documents and diagrams. DG-605: part artwork or part logos with documentId gives {id, label, version, artwork} or {id, label, version, logos}: artwork as kinds (logos, icons, elements, backgrounds, photos) each with its pieces (label, format, description, anchor, light and dark ground pictures, download link, colours from the stored SVG, usage as the count and up to five readable documents and document designs placing it, author as the uploader; colours, usage and author are null where not measured, never a made-up zero); logos as the logo for light grounds and the one for dark grounds (null when missing; one made for any ground serves both), the other logos, clear space, sizes and minimum width. Health names a missing light or dark logo. Adding a logo is a theme draft change: artwork-add with kind logo, then write the theme's logos. DG-606: part slides, documents or diagrams with documentId gives {id, label, version, slides}, {id, label, version, documents} or {id, label, version, diagrams}: slides as the system's story designs (layouts with their slots, master zones, presenting background and transition, waiting screen present or built in, theme) and layoutCount; DG-623: each layout's usage counts the slides drawn with it and stories the distinct stories, up to five named by most slides, only stories you may read whose story design (their own or the tenant default) is this one, null where not counted, never a made-up zero; documents as its document designs (family, pages, parts, usage.documents with up to five readable documents named in usage.assets) and total, never colour values; diagrams as node, flow, zone and infrastructure accent styles with light and dark HEX for the technical lens. DG-607: part usage with documentId gives {id, label, version, usage, health}: how many readable stories, documents and diagrams draw with the system, by version (the current one marked) and by kind, and the health list with one action each; part design-md gives {id, label, version, text}: the system as DESIGN.md (brand, colours with light and dark HEX per role, typography and type scale, logos, artwork and the rules the system holds: contrast thresholds and failing pairs, logo clear space and sizes, typefaces not embedded), the same text as GET /api/v1/design-systems/{system}/export?format=design-md.",
         properties: { documentId: THEME, part: PART },
         example: { documentId: SAMPLE_THEME },
         errors: READ_ERRORS,
@@ -981,6 +1003,8 @@ export function designFacade({
               },
             },
             logos: { type: "object" },
+            // DG-607: part usage (with health) is the body's usage object.
+            usage: { type: "object" },
             // DG-606: the Slides, Documents and Diagrams parts (DesignSystem in the API contract).
             slides: {
               type: "object",
@@ -1027,7 +1051,7 @@ export function designFacade({
             ["document", "kind", "text", "revisionId", "draft"],
             ["systems"],
             ["id", "colours", "health"],
-            ...SYSTEM_PART_FIELDS.map((part) => ["id", "label", part]),
+            ...SYSTEM_PART_FIELDS.map((part) => ["id", "label", ...partKeys(part)]),
           ].map((keys) => ({
             type: "object",
             properties: Object.fromEntries(keys.map((key) => [key, true])),

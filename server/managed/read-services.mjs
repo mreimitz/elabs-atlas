@@ -588,6 +588,21 @@ export async function revisionAuthorIn(
     ),
   );
 }
+/**
+ * DG-624: a ranked search's step clock. Each mark tells `report(step, ms)`
+ * the time since the previous mark (the first, since the clock was made).
+ * Undefined when `report` is, so a search without one pays one check per
+ * step and nothing else.
+ */
+export function searchStepTimer(report) {
+  if (report === undefined) return undefined;
+  let last = performance.now();
+  return (step) => {
+    const at = performance.now();
+    report(step, at - last);
+    last = at;
+  };
+}
 /** Protected service methods are internal, not HTTP handlers. The callback
  * completes session recheck, authorization and A1 projection under one lock. */
 export function createManagedReadServices(config) {
@@ -606,10 +621,16 @@ export function createManagedReadServices(config) {
     roleMaps = roleMapsFor(config.store),
     // DG-510: where a failed sharing names read is logged.
     logger = (entry) => console.log(JSON.stringify(entry)),
+    // DG-624: `searchSteps(step, ms)`, given only by the timing script
+    // (scripts/search-timing.mjs), is told how long each step of a ranked
+    // search took (`searchStepTimer`). Off by default; a request can never
+    // turn it on, and it changes nothing a search reads or answers.
+    searchSteps,
     ...rest
   } = config;
   if (
     typeof searchComments !== "boolean" ||
+    (searchSteps !== undefined && typeof searchSteps !== "function") ||
     typeof roleMaps?.roleMap !== "function" ||
     !Number.isSafeInteger(roleMaps?.maxFolders)
   )
@@ -658,12 +679,15 @@ export function createManagedReadServices(config) {
   // failure although the answer was built; the Public page's hook
   // (`publicStarterCheck`) never throws, so a failed starter read leaves
   // the page's answer as it is and the delivery reads its facts itself.
-  const execute = (input, keys, fn, withinRead) =>
+  // DG-624: `step`, a ranked search's step clock (`searchStepTimer`), marks
+  // the transaction's start, the session check and the commit.
+  const execute = (input, keys, fn, withinRead, step) =>
     guard(async () => {
       closedInput(input, keys);
       if (withinRead !== undefined && typeof withinRead !== "function")
         throw new ManagedReadError("invalid-input");
-      return store.read(async (tx) => {
+      const answer = await store.read(async (tx) => {
+        step?.("begin");
         const now = clock();
         if (input.actor?.tenantId !== settings.tenantId)
           throw new ManagedReadError("authentication-required");
@@ -673,6 +697,7 @@ export function createManagedReadServices(config) {
           settings,
           now,
         );
+        step?.("session");
         authenticatedBudgets.set(tx, authenticated.readBudget);
         evidenceByRequest.set(tx, new Map());
         try {
@@ -686,6 +711,8 @@ export function createManagedReadServices(config) {
           evidenceByRequest.delete(tx);
         }
       });
+      step?.("commit");
+      return answer;
     });
   // Facts that reach the Public area get the actor's administrator evidence
   // bound (when there is any), so the policy's Public rule can tell an
@@ -2689,6 +2716,9 @@ export function createManagedReadServices(config) {
      * whose head pins catalog documents reads none of them one by one.
      */
     search(input) {
+      // DG-624: a ranked search's steps, timed only with `searchSteps`.
+      const step =
+        input?.ranked === true ? searchStepTimer(searchSteps) : undefined;
       return execute(
         input,
         [
@@ -2714,8 +2744,10 @@ export function createManagedReadServices(config) {
             return legacySearch(tx, actor, now, input);
           }
           if (input.ranked !== true) factFailure("invalid-input");
-          return rankedSearch(tx, actor, now, input);
+          return rankedSearch(tx, actor, now, input, step);
         },
+        undefined,
+        step,
       );
     },
     /**
@@ -2906,7 +2938,7 @@ export function createManagedReadServices(config) {
    * correction no hit of its page survives is never shown (contract 2,
    * section 6): the answer is then the original words' `none`.
    */
-  async function rankedSearch(tx, actor, now, input) {
+  async function rankedSearch(tx, actor, now, input, step) {
     const { position, limit } = input;
     if (
       !Number.isSafeInteger(limit) ||
@@ -2965,13 +2997,16 @@ export function createManagedReadServices(config) {
     )
       factFailure();
     const words = queryWords(typed.rest).slice(0, MAX_WORDS);
+    step?.("arguments");
     // Tag terms alone match no text: the old search answers them.
     if (!words.length) return legacy(commentOptions);
     if (!(await tx.readModels.documents.rankedSearchReady?.())) {
       if (at !== null) factFailure("invalid-input");
       return legacy(commentOptions);
     }
+    step?.("index check");
     const roles = await folderRoles(tx, actor, now, { asSearch: true });
+    step?.("role map");
     if (!roles) {
       if (at !== null) factFailure("invalid-input");
       return legacy(commentOptions);
@@ -3015,6 +3050,7 @@ export function createManagedReadServices(config) {
             commentOptions,
           )
         : null;
+    step?.("comments start");
     const leg = boundedLeg(tx);
     let answer =
       args.objective === "reference"
@@ -3043,6 +3079,7 @@ export function createManagedReadServices(config) {
           });
     // A word compiler that ran out of time: no words to mark.
     if (!answer.q) answer.q = compiledQuery(words, []);
+    step?.("ladder");
     // A2: the policy decides the page's documents, in rank order.
     const rows = answer.rows;
     const ledger = scanLedger(tx);
@@ -3087,6 +3124,7 @@ export function createManagedReadServices(config) {
         if (examined < 0) examined = rows.length;
       }
     }
+    step?.("policy");
     const taken = [];
     let consumed = 0;
     for (let i = 0; i < examined && taken.length < size; i++) {
@@ -3181,6 +3219,7 @@ export function createManagedReadServices(config) {
         },
       };
     });
+    step?.("page");
     let items;
     if (args.objective === "reference") {
       // `usedIn`: the documents in the caller's scope referencing each one.
@@ -3202,6 +3241,7 @@ export function createManagedReadServices(config) {
           usedIn: usedIn.get(fields.id) ?? 0,
         }),
       );
+      step?.("hits");
     } else {
       // A4: the evidence of each hit, from the source and revision decided.
       const evidence = new Map();
@@ -3225,6 +3265,7 @@ export function createManagedReadServices(config) {
         });
         if (!finished) partial = true;
       }
+      step?.("evidence");
       items = shown.map(({ row, fields }) => {
         const found = evidence.get(fields.id) ?? [];
         const parts = found.map((p) => ({
@@ -3286,7 +3327,9 @@ export function createManagedReadServices(config) {
           more: Math.max(0, (found[0]?.total ?? 0) - parts.length),
         });
       });
+      step?.("hits");
       await attachHitTags(tx, items, hitFolders);
+      step?.("tags");
     }
     // The facets of a first page (contract 2, section 4).
     const facets = {};
@@ -3299,6 +3342,10 @@ export function createManagedReadServices(config) {
         .filter((t) => typeof t.tag === "string" && t.tag)
         .map(({ tag, count }) => ({ tag, count }));
     }
+    step?.("facets");
+    // DG-216: the comment threads found aside, on their own connection.
+    const comments = commentsAside ? await commentsAside.take() : undefined;
+    step?.("comments");
     return {
       items,
       nextPosition,
@@ -3312,7 +3359,7 @@ export function createManagedReadServices(config) {
       ...(capped ? { capped: true } : {}),
       ...(partial ? { partial: true } : {}),
       ...facets,
-      ...(commentsAside ? { comments: await commentsAside.take() } : {}),
+      ...(commentsAside ? { comments } : {}),
       ...(paths ? { folderPaths: paths } : {}),
     };
   }

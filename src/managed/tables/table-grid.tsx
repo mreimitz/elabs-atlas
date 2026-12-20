@@ -51,6 +51,7 @@ import {
   rowConflictMessage,
   rowsAddedBeforeRefusal,
   rowsDuplicated,
+  showOnlyFull as showOnlyFullWords,
   showOnlyLabel,
   tickedLabel,
 } from "./labels";
@@ -70,7 +71,6 @@ import {
   collapsedFrom,
   expandedRecord,
   groupValue,
-  shownColumns,
   type ViewFilter,
   type ViewSort,
 } from "./table-view-state";
@@ -136,6 +136,7 @@ import {
   NO_ORDER,
   NO_WIDTHS,
   RESIZE_GRIP_CLASS,
+  shownInOrder,
   type ColumnWidths,
 } from "./table-grid-arrange";
 
@@ -492,7 +493,9 @@ export function useTableEditing(options: TableEditingOptions) {
         };
       }
       const placed = entry.rows.map((r) =>
-        r.position ? { position: r.position, after: r.after ?? null } : undefined,
+        r.position
+          ? { position: r.position, after: r.after ?? null }
+          : undefined,
       );
       const made = await makeRows(
         entry.rows.map((r) => r.cells),
@@ -846,9 +849,7 @@ export function useTableEditing(options: TableEditingOptions) {
       const column =
         group === null ? undefined : columnList.find((c) => c.key === group);
       const cells =
-        column && isEditableColumn(column)
-          ? copiedCells(source, [column])
-          : {};
+        column && isEditableColumn(column) ? copiedCells(source, [column]) : {};
       const place = placeBelow(source);
       const made = await makeRows([cells], [place]);
       const row = made?.[0];
@@ -1043,10 +1044,13 @@ export interface TableGridProps {
   readonly widths?: ColumnWidths;
   readonly onOrder?: (order: readonly string[]) => void;
   readonly onWidths?: (widths: ColumnWidths) => void;
+  /**
    * DG-585: "Show only" in a cell's context menu narrows the view to that cell's value (the
    * person's own look); left out, the grid offers no context menu.
    */
   readonly onShowOnly?: (filter: ViewFilter) => void;
+  /** The person holds the most conditions (10): Show only is offered off, with the reason. */
+  readonly showOnlyFull?: boolean;
 }
 
 /**
@@ -1104,6 +1108,47 @@ export function rowToAddBelow(
   if (columnId === "" || columnId === "select") return null;
   if (!rows.some((r) => r.id === rowId)) return null;
   return { rowId, columnId };
+}
+
+/**
+ * DG-585: makes a drawn body cell the grid's active cell, as a click on it does. Focus alone
+ * leaves the grid's own selection where it was: its ring and its tab stop stay on the old cell,
+ * and a paste or an arrow key starts from there. A press on the cell (the grid selects on
+ * mousedown) moves the selection; the release ends the press so no range drag follows; then the
+ * cell takes the focus. Used after Shift+Enter makes a row and after Add makes a column.
+ */
+export function activateCell(cell: HTMLElement, scroll = false): void {
+  const press = { bubbles: true, cancelable: true, button: 0 };
+  cell.dispatchEvent(new window.MouseEvent("mousedown", press));
+  cell.ownerDocument.dispatchEvent(new window.MouseEvent("mouseup", press));
+  cell.focus({ preventScroll: !scroll });
+}
+
+/**
+ * DG-585: a cell menu's Show only entry for the cell's condition. While the person holds the most
+ * conditions (10) it is offered off, with the reason beside its words.
+ */
+export function showOnlyItem(
+  filter: ViewFilter,
+  full: boolean,
+  onShowOnly: (filter: ViewFilter) => void,
+) {
+  const words = showOnlyLabel(filter.value);
+  return {
+    id: "show-only",
+    label: full ? (
+      <>
+        {words}
+        <span className="ms-auto ps-3 text-xs text-muted-foreground">
+          {showOnlyFullWords}
+        </span>
+      </>
+    ) : (
+      words
+    ),
+    disabled: full,
+    onSelect: () => onShowOnly(filter),
+  };
 }
 
 /** The cell a picker is open on. */
@@ -1187,15 +1232,18 @@ const ROW_HEIGHT_CLASS: Readonly<Record<number, string>> = Object.freeze({
  * draws a 20 px expander and caption-size words; Medium pads 4 px; Tall fits as drawn, the label
  * centred. Static strings, so Tailwind finds them.
  */
-export const GROUP_HEADING_FIT: Readonly<Record<number, string>> = Object.freeze({
-  30: "[&>td]:py-0 [&_[data-slot=data-table-row-expander]]:size-5 [&_[data-slot=data-table-group-label]]:text-caption",
-  36: "[&>td]:py-1",
-  52: "",
-});
+export const GROUP_HEADING_FIT: Readonly<Record<number, string>> =
+  Object.freeze({
+    30: "[&>td]:py-0 [&_[data-slot=data-table-row-expander]]:size-5 [&_[data-slot=data-table-group-label]]:text-caption",
+    36: "[&>td]:py-1",
+    52: "",
+  });
 
 export function rowHeightProps(height: number) {
   const rowClass = ROW_HEIGHT_CLASS[height] ?? "h-9";
-  const headingClass = [rowClass, GROUP_HEADING_FIT[height] ?? ""].join(" ").trim();
+  const headingClass = [rowClass, GROUP_HEADING_FIT[height] ?? ""]
+    .join(" ")
+    .trim();
   return {
     rowHeight: height,
     density: height <= 30 ? ("compact" as const) : ("default" as const),
@@ -1233,6 +1281,7 @@ export function TableGrid({
   onOrder,
   onWidths,
   onShowOnly,
+  showOnlyFull = false,
 }: TableGridProps) {
   const { gesture, undo, redo, unsaved } = editing;
   // The text a group is keyed and drawn by (the library draws "Column: <text> (n)"): unique per
@@ -1256,14 +1305,16 @@ export function TableGrid({
           ),
     [columns, group, groupTotals, rows, personName, held],
   );
-  // The columns drawn, in the grid's order: a paste lands only in these.
+  // The columns drawn, in the person's own order as the grid draws them: a paste lands only in
+  // these, and its count of values with no column follows that order.
   const shownList = useMemo(
     () =>
-      shownColumns(
+      shownInOrder(
         columns,
+        order,
         hidden.filter((k) => k !== group),
       ),
-    [columns, hidden, group],
+    [columns, order, hidden, group],
   );
   const defs = useMemo(
     () =>
@@ -1494,7 +1545,8 @@ export function TableGrid({
       return;
     }
     if (!canEdit) return;
-    // Shift+Enter makes an empty row right below, and the focus goes to the same column in it.
+    // Shift+Enter makes an empty row right below, and the same column in it becomes the active
+    // cell: a paste or an arrow key then starts there, not on the row above.
     const below = rowToAddBelow(event, rows);
     if (below !== null) {
       event.preventDefault();
@@ -1503,9 +1555,8 @@ export function TableGrid({
         if (id === null) return;
         setTimeout(() => {
           const selector = `[data-grid-row="${CSS.escape(id)}"][data-grid-col="${CSS.escape(below.columnId)}"]`;
-          wrapper.current
-            ?.querySelector<HTMLElement>(selector)
-            ?.focus({ preventScroll: false });
+          const cell = wrapper.current?.querySelector<HTMLElement>(selector);
+          if (cell) activateCell(cell, true);
         }, 0);
       });
       return;
@@ -1587,8 +1638,9 @@ export function TableGrid({
         enableColumnMenu={columnMenuItems !== undefined}
         {...(columnMenuItems ? { columnMenuItems } : {})}
         {...arrangeProps(columns, order, widths, canEdit, onOrder, onWidths)}
-        // A cell's context menu: "Show only" its value, readers too. The library adds its own
-        // Copy and Export entries; it has no option to leave them out.
+        // A cell's context menu: "Show only" its value, readers too; off, with the reason, while
+        // the person holds the most conditions. The library adds its own Copy and Export entries;
+        // it has no option to leave them out (asked of the library; see the item's log).
         enableContextMenu={onShowOnly !== undefined}
         {...(onShowOnly
           ? {
@@ -1599,13 +1651,7 @@ export function TableGrid({
                   ? filterToValue(col, row.original.cells[col.key])
                   : null;
                 return filter
-                  ? [
-                      {
-                        id: "show-only",
-                        label: showOnlyLabel(filter.value),
-                        onSelect: () => onShowOnly(filter),
-                      },
-                    ]
+                  ? [showOnlyItem(filter, showOnlyFull, onShowOnly)]
                   : [];
               },
             }

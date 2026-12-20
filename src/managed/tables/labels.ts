@@ -286,6 +286,9 @@ export function forbiddenMessage(count: number): string {
 export const showOnlyLabel = (value: string) =>
   `Show only “${value.length > 24 ? `${value.slice(0, 24)}…` : value}”`;
 
+/** A cell's menu: why Show only is off while the person holds the most conditions (10). */
+export const showOnlyFull = "Up to 10 conditions";
+
 /** After Duplicate in the ticked-row bar. */
 export const rowsDuplicated = (count: number) =>
   `${plural(count, "row", "rows")} duplicated`;

@@ -83,8 +83,9 @@
  *      two columns nothing uses are deleted at once with a toast and leave the saved head
  *  W56 a Status cell's picker offers Add for a new word: it is saved as a new choice and set in
  *      the cell; putting the cell back and removing the choice leaves Status as it was
- *  W57a adding a column named "Due date" chooses Date by itself; after Add the focus is in the
- *      new column's first cell; Delete takes the column away again
+ *  W57a adding a column named "Due date" chooses Date by itself; after Add the new column's
+ *      first cell has the focus and is the grid's active cell (ArrowDown goes to Due date in the
+ *      second row); Delete takes the column away again
  *  W60 Hours saved with `total: sum`: the totals row under the grid shows the sum of every row
  *      the server holds (more rows wait, so the server sums it), named "Sum" in muted words before
  *      it; no word shows in the narrow tick column (the library's word stays for a screen reader
@@ -137,7 +138,8 @@
  *  W120 a Status cell's right-click menu offers Show only “<value>”; choosing it adds the chip
  *      "Status is <value>" and the footer equals the server's raw count; removed again
  *  W121 Shift+Enter on a Name cell makes an empty row right below it (the server's order puts it
- *      next after the source), the focus is on its Name cell and typing names it; undo removes it
+ *      next after the source), its Name cell has the focus and is the grid's active cell, and a
+ *      paste names the new row, not walk-5; undo removes it
  *  W122 two ticked rows and Duplicate: the toast "2 rows duplicated", a copy of each right below
  *      its source on the server, the ticks clear; the toast's Undo removes the copies
  *  W123 a paste with a value past the last drawn column says "1 value had no column to go to"
@@ -1556,12 +1558,22 @@ export async function tableEditorWalk(
           ),
         ).toBeFocused({ timeout: 10000 }),
     );
-    await page.keyboard.type(belowName);
-    await page.keyboard.press("Enter");
+    // Focus alone left the grid's active cell on walk-5, where a paste then landed.
+    await verify(`W121 ${who}: the new row's Name cell is the active cell`, () =>
+      expect(
+        page.locator(`[data-grid-row="${madeBelow}"][data-grid-col="name"]`),
+      ).toHaveAttribute("data-active", "true", { timeout: 10000 }),
+    );
+    await clipboard(belowName);
+    await page.keyboard.press("ControlOrMeta+v");
     await expectRaw(
-      `W121 ${who}: typing names the new row on the server`,
+      `W121 ${who}: a paste names the new row on the server`,
       async () => (await rawRow(madeBelow)).cells.name,
       belowName,
+    );
+    check(
+      `W121 ${who}: the paste left walk-5 as it was`,
+      (await rawRow(idsBefore[sourceAt])).cells.name === "walk-5",
     );
     await verify(
       `W121 ${who}: the grid draws it right below walk-5`,
@@ -1570,7 +1582,7 @@ export async function tableEditorWalk(
         expect(names[names.indexOf("walk-5") + 1]).toBe(belowName);
       },
     );
-    // The typed name and the made row are two steps of the history.
+    // The pasted name and the made row are two steps of the history.
     await page.keyboard.press("ControlOrMeta+z");
     await page.keyboard.press("ControlOrMeta+z");
     await verify(`W121 ${who}: Undo takes the made row away again`, () =>
@@ -2933,8 +2945,9 @@ export async function tableEditorWalk(
       OPTIONS,
     );
 
-    // W57a: adding a column, the name guesses its type until a type is picked; after Add the focus
-    // is in the new column's first cell. Nothing uses the column, so Delete takes it away again.
+    // W57a: adding a column, the name guesses its type until a type is picked; after Add the new
+    // column's first cell has the focus and is the grid's active cell, so an arrow key starts
+    // there. Nothing uses the column, so Delete takes it away again.
     await openColumnMenu("Hours");
     await menuItem(WORDS.addColumnAfter).click();
     await expect(card).toBeVisible();
@@ -2967,6 +2980,18 @@ export async function tableEditorWalk(
           )
           .toBe(true);
       },
+    );
+    const dueCells = page.locator(
+      '[data-slot="table-grid"] tbody [data-grid-col="due_date"]',
+    );
+    await verify(`W57a ${who}: Due date's first cell is the active cell`, () =>
+      expect(dueCells.first()).toHaveAttribute("data-active", "true", {
+        timeout: 10000,
+      }),
+    );
+    await page.keyboard.press("ArrowDown");
+    await verify(`W57a ${who}: ArrowDown goes to Due date in the second row`, () =>
+      expect(dueCells.nth(1)).toBeFocused({ timeout: 10000 }),
     );
     const dueDate = (await headColumns()).find((c) => c.key === "due_date");
     check(

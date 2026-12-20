@@ -16,6 +16,7 @@ import { installDom } from "./helpers/story-studio-dom.mjs";
 installDom();
 const { act, createElement: h } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { renderToStaticMarkup } = await import("react-dom/server");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (file) =>
@@ -135,6 +136,37 @@ test("Show only is offered on a text or choice cell that holds a value, with the
   assert.equal(actions.filterToValue(name, undefined), null);
   assert.equal(actions.filterToValue(days, 5), null);
   assert.equal(actions.filterToValue(weight, "10"), null);
+});
+
+// Revert note: drop the MAX_VALUE_LENGTH check in filterToValue and the 201-character value is
+// offered (its condition would be cut to 200 and match other rows).
+test("Show only is not offered for a text longer than a condition holds (200 characters)", () => {
+  const [name] = COLUMNS;
+  const most = "x".repeat(state.MAX_VALUE_LENGTH);
+  assert.equal(state.MAX_VALUE_LENGTH, 200);
+  assert.deepEqual(actions.filterToValue(name, most), {
+    key: "name",
+    op: "is",
+    value: most,
+  });
+  assert.equal(actions.filterToValue(name, `${most}x`), null);
+});
+
+// Revert note: make showOnlyItem ignore `full` and the entry is on, without the reason.
+test("Show only is offered off, with the reason, while the person holds the most conditions", () => {
+  const filter = { key: "status", op: "is", value: "Open" };
+  const picked = [];
+  const on = grid.showOnlyItem(filter, false, (f) => picked.push(f));
+  assert.equal(on.disabled, false);
+  assert.equal(on.label, "Show only “Open”");
+  on.onSelect();
+  assert.deepEqual(picked, [filter]);
+  const off = grid.showOnlyItem(filter, true, () => {});
+  assert.equal(off.disabled, true);
+  const words = renderToStaticMarkup(h("span", null, off.label));
+  assert.match(words, /Show only “Open”/);
+  assert.match(words, /Up to 10 conditions/);
+  assert.equal(labels.showOnlyFull, `Up to ${state.MAX_CONDITIONS} conditions`);
 });
 
 test("Show only replaces a condition on the same column, keeps the others, and a full list stays as it is", () => {

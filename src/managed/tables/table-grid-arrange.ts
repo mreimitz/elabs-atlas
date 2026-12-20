@@ -159,6 +159,23 @@ export function arrangedKeys(
   return keys;
 }
 
+/**
+ * The columns the grid draws, in the person's order (`arrangedKeys`), without the hidden ones; the
+ * first authored column is always drawn (`shownColumns`). A paste runs over these, in this order,
+ * so its count of values with no column and the rows it makes follow what the person sees.
+ */
+export function shownInOrder(
+  columns: readonly TableColumn[],
+  order: readonly string[],
+  hidden: readonly string[],
+): TableColumn[] {
+  const byKey = new Map(columns.map((c) => [c.key, c]));
+  const first = columns[0]?.key;
+  return arrangedKeys(columns, order)
+    .filter((k) => k === first || !hidden.includes(k))
+    .map((k) => byKey.get(k) as TableColumn);
+}
+
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((k, i) => k === b[i]);
 

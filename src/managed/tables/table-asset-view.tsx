@@ -52,7 +52,7 @@ import {
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
 import { TableBoard } from "./table-board";
-import { TableGrid, useTableEditing } from "./table-grid";
+import { activateCell, TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowList } from "./table-row-list";
 import { TableRowPanel } from "./table-row-panel";
@@ -84,6 +84,7 @@ import {
   browserStorage,
   filterParam,
   groupValue,
+  MAX_CONDITIONS,
   queryDirty,
   loadView,
   reduceView,
@@ -260,7 +261,9 @@ function TableReady({
         `[data-slot="table-grid"] tbody [data-grid-col="${CSS.escape(addedKey)}"]`,
       );
       if (cell) {
-        cell.focus();
+        // The grid's active cell, not focus alone: its ring shows, and an arrow key or a paste
+        // starts from it.
+        activateCell(cell, true);
         setAddedKey(null);
       } else if (++tries < 50) timer = window.setTimeout(look, 100);
       else setAddedKey(null);
@@ -888,6 +891,7 @@ function TableReady({
             onOrder={setOrder}
             onWidths={setWidths}
             onShowOnly={showOnly}
+            showOnlyFull={look.filters.length >= MAX_CONDITIONS}
           />
         )}
       </div>

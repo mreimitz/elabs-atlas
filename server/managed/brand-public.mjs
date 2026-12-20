@@ -72,16 +72,21 @@ export async function publicBrandRefusal(
 ) {
   if (!BRAND_KINDS.includes(kind) || typeof text !== "string") return null;
   if (folderId == null) return null;
-  if ((await catalogPlace(tx, c, state, folderId)) !== "public") return null;
-  const settings = await brandSettingsIn(tx, c.settings.tenantId);
-  if (settings.offBrandPublic && settings.folderSystemsPublic) return null;
+  // What could refuse comes first: the text's own brand, then the folder system it follows. A
+  // text neither off-brand nor drawn with a folder system is never refused, so it reads no
+  // folder area: an older schema without area slots (before migration 019) submits as before.
+  const off = brandOf(kind, text) === "off";
   const follows = followsFolder(
     RESOLVER_KIND[kind],
     subjectData(RESOLVER_KIND[kind], text),
   );
   const system = follows ? await folderSystemOf(tx, c, state, folderId) : null;
+  if (!off && system === null) return null;
+  if ((await catalogPlace(tx, c, state, folderId)) !== "public") return null;
+  const settings = await brandSettingsIn(tx, c.settings.tenantId);
+  if (settings.offBrandPublic && settings.folderSystemsPublic) return null;
   const redraw = colourValuesIn(kind, text) === null;
-  if (!settings.offBrandPublic && brandOf(kind, text) === "off")
+  if (!settings.offBrandPublic && off)
     return refusal(OFF_BRAND_PUBLIC_RULE, {
       documentId,
       designSystem: system,

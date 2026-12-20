@@ -813,13 +813,37 @@ export async function runLineIllustrationWalk(
 
   // 6. The theme editor's preview draws the three line tones: a fresh theme draft
   // (New theme on Design › Themes, as themeEditorWalk starts one), deleted afterwards.
-  await admin.goto(`${origin}/#m/design/themes`, {
+  // DG-603: themes live on the colours page of the design system that holds the corporate
+  // theme (as themeEditorWalk finds it), or `unfiled` when no system holds it.
+  let themesAddress = "#m/design/unfiled/colours";
+  const systems = await api(admin, "GET", "/api/v1/design-systems");
+  const systemItems = Array.isArray(systems.body)
+    ? systems.body
+    : (systems.body?.items ?? systems.body?.systems ?? []);
+  for (const system of systemItems) {
+    const id = system.documentId ?? system.id;
+    const detail = await api(admin, "GET", `/api/v1/design-systems/${id}`);
+    if (
+      (detail.body?.members ?? []).some(
+        (member) => member.kind === "theme" && /corporate/i.test(member.name),
+      )
+    ) {
+      themesAddress = `#m/design/${id}/colours`;
+      break;
+    }
+  }
+  await admin.goto(`${origin}/${themesAddress}`, {
     waitUntil: "domcontentloaded",
   });
   await admin.reload({ waitUntil: "domcontentloaded" });
   await admin
     .locator("[data-design-hosted][data-design-ready]")
     .waitFor({ timeout: 30000 });
+  await admin
+    .locator(
+      '[data-design-hosted] [data-surface="system"]:not([data-system-ready])',
+    )
+    .waitFor({ state: "detached", timeout: 30000 });
   const themeName = `E2E line theme ${suffix}`;
   const newTheme = admin
     .getByRole("button", { name: "New theme", exact: true })

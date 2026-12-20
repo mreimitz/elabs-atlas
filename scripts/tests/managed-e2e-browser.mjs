@@ -4084,9 +4084,9 @@ async function adminWalk(browser, origin, bea) {
   // DG-190: Updates and GitHub backup need the deployment's operations service, which this one
   // does not have (the server answers its route 404): neither tab is offered.
   check(
-    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308), Announcements (DG-312), Sign-in (the single sign-on settings, DG-399) and Audit (DG-499), and no Updates or GitHub backup tab",
+    "Alex: Settings adds Users (Roles and Folder handover are its table), Statistics, Feedback (DG-308), Announcements (DG-312), Sign-in (the single sign-on settings, DG-399), Audit (DG-499) and Provisioning (the SCIM tokens, DG-400), and no Updates or GitHub backup tab",
     names.join("|") ===
-      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit",
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Provisioning",
     names.join("|"),
   );
   await verify("Alex: Settings shows no red error text", async () => {
@@ -102488,21 +102488,27 @@ async function storyStudioWireStates(origin, { admin, reader, readerName }) {
           exact: true,
         });
         const words = await dialog.innerText();
+        // Critic round 3, POLISH 1: an unusable Publish now steps back from the primary; DG-614
+        // draws it as the gray plate (a fill, no border), never an outline.
+        const publishFacts = await publish.evaluate((button) => {
+          const style = getComputedStyle(button);
+          return {
+            border: style.borderTopWidth,
+            fill: style.backgroundColor,
+            primary: /\bbg-primary\b/.test(button.className),
+          };
+        });
         check(
-          `N9 (direct, ${name}): the folder waits for the unfinished story: named with its stop, an Open link to it, Publish now off and outlined, no "anyway" button, never "can be reviewed"`,
+          `N9 (direct, ${name}): the folder waits for the unfinished story: named with its stop, an Open link to it, Publish now off and a gray plate (DG-614), no "anyway" button, never "can be reviewed"`,
           (await held.locator("li").count()) === 1 &&
             (await held.innerText()).includes(own.title) &&
             (await open.count()) === 1 &&
             (await open.getAttribute("aria-label")) === `Open “${own.title}”` &&
             ((await open.getAttribute("href")) ?? "").includes(own.storyId) &&
             (await publish.isDisabled()) &&
-            // Critic round 3, POLISH 1: an unusable Publish now steps back to an outline.
-            /\bborder-button-outline-border\b/.test(
-              (await publish.getAttribute("class")) ?? "",
-            ) &&
-            !/\bbg-primary\b/.test(
-              (await publish.getAttribute("class")) ?? "",
-            ) &&
+            publishFacts.border === "0px" &&
+            !/^rgba\(0, 0, 0, 0\)$|transparent/.test(publishFacts.fill) &&
+            !publishFacts.primary &&
             (await dialog.getByRole("button", { name: /anyway/i }).count()) ===
               0 &&
             !/can be reviewed|anyway/i.test(words) &&
@@ -102510,7 +102516,7 @@ async function storyStudioWireStates(origin, { admin, reader, readerName }) {
               .locator('[data-slot="managed-publish-folder-footer"]')
               .innerText()) ===
               "Fill the unfinished stops to publish this folder.",
-          words.replace(/\s+/g, " ").slice(0, 400),
+          `${JSON.stringify(publishFacts)} ${words.replace(/\s+/g, " ").slice(0, 400)}`,
         );
         await held.scrollIntoViewIfNeeded();
         await shot(admin, `folder-publish-held-direct-${name}`);

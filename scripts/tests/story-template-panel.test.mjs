@@ -62,6 +62,7 @@ const {
   readPrevious,
   packagedDesign,
   readPackageVersions,
+  PropertiesPanelLoading,
 } = panelModule;
 
 const STORY = uuid(7401);
@@ -855,4 +856,25 @@ test("with the cards above, the loading block draws the reduced shape", () => {
     renderOwn(null, { status: "loading" }, { design: loadingDesign(false) }),
   );
   assert.match(full, /Choose a design/);
+});
+
+test("the dialog's loading fallback for a diagram draws no theme picker when the cards choose", () => {
+  const loading = (hideChoice) =>
+    visible(
+      renderToStaticMarkup(
+        h(PropertiesPanelLoading, {
+          kind: "diagram",
+          text: "---\ntheme: corporate\n---\n",
+          readOnly: false,
+          editing: true,
+          hideChoice,
+        }),
+      ),
+    );
+  const reduced = loading(true);
+  assert.doesNotMatch(reduced, /Switch theme|Choose a theme/);
+  // The status rows stay: the theme's host line is still drawn.
+  assert.match(reduced, /Theme/);
+  // Without the cards above, the same fallback keeps the picker's place.
+  assert.match(loading(false), /Switch theme/);
 });

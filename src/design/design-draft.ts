@@ -63,6 +63,13 @@ export interface DesignDraftSource {
    * page draws them under the instant stand-in). Absent in the prototype.
    */
   samples?: (scheme: "light" | "dark" | "both") => ReactNode;
+  /**
+   * DG-TBD: of a theme draft copied as a new theme, the text of the publication it was copied
+   * from (the document's `copiedFromPublicationId`), so changed colours are marked against it as
+   * a next version's are against its published version. Absent for any other draft, and when the
+   * person may not read that publication (nothing is marked then, and nothing is said).
+   */
+  sourceText?: string;
 }
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -97,6 +104,25 @@ export function themesWithDraft(
       : [...themes, drawn],
     layer: drawn,
   };
+}
+
+/**
+ * DG-TBD: what a copied theme draft compares with: the published themes with the copied source's
+ * layer under the copy's own name `name` (replacing a published layer of that name, or added), so
+ * "Changed in this draft" and "was" read against the source. `null` when the source text is no
+ * theme.
+ */
+export function copiedBaseline(
+  themes: readonly ThemeLayer[],
+  sourceText: string,
+  name: string,
+): ThemeLayer[] | null {
+  const source = themeLayerOf(sourceText, name);
+  if (!source) return null;
+  const layer = { ...source, name };
+  return themes.some((theme) => theme.name === name)
+    ? themes.map((theme) => (theme.name === name ? layer : theme))
+    : [...themes, layer];
 }
 
 /**

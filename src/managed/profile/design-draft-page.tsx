@@ -115,6 +115,10 @@ function DesignDraftPage({
     kind === "theme" && mayEdit ? (documentId ?? null) : null,
     headId,
   );
+  // DG-TBD: a theme draft copied as a new theme marks its changes against the copied source.
+  const sourceText = useCopiedSourceText(
+    kind === "theme" ? (shown?.copiedFromPublicationId ?? null) : null,
+  );
   const draft = useMemo<DesignDraftSource>(
     () => ({
       text,
@@ -141,6 +145,7 @@ function DesignDraftPage({
               </Suspense>
             )
           : undefined,
+      ...(sourceText === null ? {} : { sourceText }),
     }),
     [
       text,
@@ -154,6 +159,7 @@ function DesignDraftPage({
       kind,
       shown,
       headId,
+      sourceText,
     ],
   );
   const view = useMemo<DesignView>(
@@ -254,6 +260,30 @@ export function StoryDesignDraftPage(props: ProfilePageProps) {
 
 export function DocumentDesignDraftPage(props: ProfilePageProps) {
   return <DesignDraftPage {...props} kind="document-design" />;
+}
+
+/**
+ * DG-TBD: the text of the publication a copied theme draft came from, read once per publication:
+ * what its changes are marked against. `null` while it is read, and when it cannot be (a source
+ * the person may no longer read marks nothing and says nothing).
+ */
+function useCopiedSourceText(publicationId: string | null) {
+  const [read, setRead] = useState<{ id: string; text: string } | null>(null);
+  useEffect(() => {
+    if (!publicationId) return;
+    const controller = new AbortController();
+    managedClient()
+      .getPublicationSnapshot(publicationId, controller.signal)
+      .then(
+        (source) => {
+          if (controller.signal.aborted) return;
+          setRead({ id: publicationId, text: source.snapshot.root.yaml });
+        },
+        () => undefined,
+      );
+    return () => controller.abort();
+  }, [publicationId]);
+  return read && read.id === publicationId ? read.text : null;
 }
 
 /**

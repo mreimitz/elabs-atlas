@@ -18,6 +18,8 @@ import { call } from "./template-versions-fixture.mjs";
  * - S5: who may not change every section a start needs gets nothing.
  * - DG-552: whoever decides on a new package sees every design in it first, and no one else does.
  * - DG-551: an open package draft takes a further new design, or stays as it was.
+ * - DG-TBD: a copy records the publication each of its drafts came from; a copy of a copied
+ *   package keeps the first source.
  */
 function refused(response, status, code) {
   assert.equal(response.status, status, response.body);
@@ -74,7 +76,18 @@ async function startsWorld(t) {
       }),
     );
   };
-  return { ...d, start, members, proposeNew, bump, packages };
+  /**
+   * DG-TBD: the recorded sources of package draft `id` and its member drafts:
+   * `[{ document_id, draft_kind, source_publication_id, source_document_id, source_kind }]`.
+   */
+  const copySources = async (id) =>
+    (
+      await w.db.query(
+        "SELECT s.document_id,d.kind AS draft_kind,s.source_publication_id,p.document_id AS source_document_id,sd.kind AS source_kind FROM design_copy_sources s JOIN documents d ON d.id=s.document_id JOIN publications p ON p.id=s.source_publication_id JOIN documents sd ON sd.id=p.document_id WHERE s.document_id=$1 OR s.document_id IN (SELECT member_draft_document_id FROM design_package_draft_members WHERE package_draft_document_id=$1) ORDER BY d.kind,s.document_id",
+        [id],
+      )
+    ).rows;
+  return { ...d, start, members, proposeNew, bump, packages, copySources };
 }
 
 test("S1, S5: an empty package is private drafts, then one approval publishes all of it", async (t) => {
@@ -373,6 +386,34 @@ test("S3, S4: a copy is the same package's next version, or a package of its own
   );
   const copy = await d.draftOf(paula, { packageId: corporate.id, asNew });
   assert.equal(copy.lineage, null);
+  // DG-TBD: the copy names its source, and every draft it made records its own.
+  assert.equal(copy.copiedFromPublicationId, corporate.publicationId);
+  const sources = await d.copySources(copy.documentId);
+  assert.equal(sources.length, 6, "the package and its five designs");
+  for (const row of sources) {
+    assert.equal(row.draft_kind, row.source_kind);
+    assert.notEqual(row.source_document_id, row.document_id);
+    if (row.draft_kind === "design-package")
+      assert.equal(row.source_document_id, corporate.id);
+  }
+  const copiedTheme = sources.find((row) => row.draft_kind === "theme");
+  assert.equal(
+    copiedTheme.source_publication_id,
+    (await w.record(d.ids.theme)).publicationId,
+  );
+  const read = await w.get(
+    paula,
+    `/api/v1/documents/${copiedTheme.document_id}`,
+  );
+  assert.equal(read.status, 200, read.body);
+  assert.equal(
+    read.json.copiedFromPublicationId,
+    copiedTheme.source_publication_id,
+  );
+  // A document that was never copied answers no source.
+  const plain = await w.get(paula, `/api/v1/documents/${d.ids.theme}`);
+  assert.equal(plain.status, 200, plain.body);
+  assert.equal("copiedFromPublicationId" in plain.json, false);
   const members = await d.members(copy.documentId);
   assert.deepEqual(
     KINDS.map((kind) => members[kind].length),
@@ -399,6 +440,18 @@ test("S3, S4: a copy is the same package's next version, or a package of its own
   assert.deepEqual(
     await d.versions(await d.story("On winter", { template: name })),
     ["1.0.0", "1.0.0", "1.0.0"],
+  );
+  // DG-TBD: a copy of the copy keeps the first source, for the package and each design.
+  const again = await d.draftOf(paula, {
+    packageId: both.winter.id,
+    asNew: { name: "frost", label: "Frost" },
+  });
+  assert.equal(again.copiedFromPublicationId, corporate.publicationId);
+  const first = await d.copySources(again.documentId);
+  assert.equal(first.length, 6);
+  assert.deepEqual(
+    first.map((row) => row.source_publication_id).sort(),
+    sources.map((row) => row.source_publication_id).sort(),
   );
 
   // S3: without a new name the copy is the next version of the same package.

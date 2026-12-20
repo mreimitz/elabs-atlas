@@ -297,6 +297,10 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
     "reference",
   "design_package_members.design_package_members_package_fk": "owner",
   "design_package_members.design_package_members_member_fk": "reference",
+  // DG-TBD: a copied design draft's recorded source goes with the draft, and
+  // with the source publication; it never holds the original back.
+  "design_copy_sources.design_copy_sources_document_fk": "owner",
+  "design_copy_sources.design_copy_sources_publication_fk": "cascade",
   "design_package_draft_members.design_package_draft_members_draft_fk": "owner",
   "design_package_draft_members.design_package_draft_members_member_fk":
     "reference",

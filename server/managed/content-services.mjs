@@ -2297,7 +2297,11 @@ export function createContentServices(config) {
    * deferred constraint checks COMMIT would run) and then rolls it back: `{dryRun: true, valid, diagnostics}` of the content it would have stored,
    * or the error the save would have raised.
    */
-  async function run(actor, handle, { dryRun = false, retry = null } = {}) {
+  async function run(
+    actor,
+    handle,
+    { dryRun = false, retry = null, after = null } = {},
+  ) {
     const p = prepared.get(handle);
     try {
       return await c.store.transaction(
@@ -2310,6 +2314,8 @@ export function createContentServices(config) {
             if (earlier) return replayed(tx, actor, state, retry, earlier);
           }
           const result = await execute(tx, { actor, prepared: handle });
+          // DG-TBD: what the caller records with the created document, in its transaction.
+          if (after) await after(tx, result);
           if (retry) await storeBinding(tx, state, retry, result);
           if (!dryRun) return result;
           await tx.checkDeferredConstraints();
@@ -2840,8 +2846,17 @@ export function createContentServices(config) {
     await designSectionsAllowed(tx, actor, state, [kind]);
     await designNameFree(tx, kind, name);
   }
-  /** The `DesignDraft` of a design that was never published: no source and no version yet. */
-  const firstDraftAnswer = (actor, kind, created, packageDraftId = null) => ({
+  /**
+   * The `DesignDraft` of a design that was never published: no source and no version yet.
+   * DG-TBD: a copy's draft also names the publication it was copied from (`copiedFrom`).
+   */
+  const firstDraftAnswer = (
+    actor,
+    kind,
+    created,
+    packageDraftId = null,
+    copiedFrom = null,
+  ) => ({
     value: validateManagedModel("DesignDraft", {
       id: created.value.id,
       documentId: created.value.id,
@@ -2852,9 +2867,31 @@ export function createContentServices(config) {
       sourceVersion: null,
       currentVersion: null,
       packageDraftId,
+      ...(copiedFrom ? { copiedFromPublicationId: copiedFrom } : {}),
     }),
     etag: created.etag,
   });
+  /**
+   * DG-TBD (migration 169): records the source of each copied design draft in `rows`
+   * `[{ documentId, publicationId, sourceDocumentId }]` (the draft, the publication it was copied
+   * from and that publication's document), inside the transaction that created the drafts. A
+   * copy of a copied design keeps the first source: the one recorded for the copied document, or
+   * for the draft it was published from. Answers a Map of draft id to the recorded source.
+   */
+  async function recordCopySources(tx, rows) {
+    const first = await tx.designRecords.copySources(
+      rows.map((row) => row.sourceDocumentId),
+      { published: true },
+    );
+    const recorded = rows.map((row) => ({
+      documentId: row.documentId,
+      sourcePublicationId: first.get(row.sourceDocumentId) ?? row.publicationId,
+    }));
+    await tx.designRecords.insertCopySources(recorded);
+    return new Map(
+      recorded.map((row) => [row.documentId, row.sourcePublicationId]),
+    );
+  }
   /**
    * DG-327, DG-548: the draft of a new design `name`, its text `text({ name, label })`. Refused
    * before the Personal root is provisioned, so a refusal writes nothing; then the internal
@@ -2868,6 +2905,7 @@ export function createContentServices(config) {
     name,
     label: given,
     text,
+    copiedFrom = null,
   }) {
     const label = given.trim();
     commandAudit(actor, "copy.create", requestId);
@@ -2879,18 +2917,32 @@ export function createContentServices(config) {
     );
     const manifest = text({ name, label });
     const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
-    const created = await settled(actor, () =>
-      prepareCreateTemplate({
-        actor,
-        folderId: personal.id,
-        title: label,
-        manifest,
-        requestId,
-        kind,
-        newDesign: name,
-      }),
+    let recorded = null;
+    const created = await settled(
+      actor,
+      () =>
+        prepareCreateTemplate({
+          actor,
+          folderId: personal.id,
+          title: label,
+          manifest,
+          requestId,
+          kind,
+          newDesign: name,
+        }),
+      copiedFrom
+        ? {
+            after: async (tx, made) => {
+              recorded = (
+                await recordCopySources(tx, [
+                  { documentId: made.value.id, ...copiedFrom },
+                ])
+              ).get(made.value.id);
+            },
+          }
+        : undefined,
     );
-    return firstDraftAnswer(actor, kind, created);
+    return firstDraftAnswer(actor, kind, created, null, recorded);
   }
   /**
    * DG-551: a new, empty story or document design `name` inside the actor's open package draft
@@ -3308,6 +3360,7 @@ export function createContentServices(config) {
     members,
     folderId = null,
     artwork = [],
+    copiedFrom = null,
   }) {
     await startAllowed({ actor, name, members, folderId });
     const available = artwork.map((picture) => [
@@ -3375,6 +3428,21 @@ export function createContentServices(config) {
                 byteLength: bytes.length,
               },
             });
+          // DG-TBD: a copy records the publication each draft was copied from.
+          const recorded = copiedFrom
+            ? await recordCopySources(
+                tx,
+                parts.flatMap((part, i) => {
+                  const from =
+                    part.kind === "design-package"
+                      ? copiedFrom.package
+                      : copiedFrom.members.get(`${part.kind}\u0000${part.was}`);
+                  return from
+                    ? [{ documentId: created[i].value.id, ...from }]
+                    : [];
+                }),
+              )
+            : null;
           const own = created.pop();
           for (const member of created)
             await tx.designRecords.insertPackageDraftMember({
@@ -3382,7 +3450,13 @@ export function createContentServices(config) {
               memberDocumentId: member.value.id,
               memberDraftId: member.value.id,
             });
-          return firstDraftAnswer(actor, "design-package", own);
+          return firstDraftAnswer(
+            actor,
+            "design-package",
+            own,
+            null,
+            recorded?.get(own.value.id) ?? null,
+          );
         });
       } catch (error) {
         // As `settled`: the catalog changed between the capture and the commit.
@@ -3426,7 +3500,12 @@ export function createContentServices(config) {
           id,
         });
         const p = f.publications[id];
-        return { kind: f.documents[p.documentId].kind, revision: p.revisionId };
+        return {
+          kind: f.documents[p.documentId].kind,
+          revision: p.revisionId,
+          // DG-TBD: what the copy records as its source.
+          from: { publicationId: id, sourceDocumentId: p.documentId },
+        };
       };
       let id = publicationId;
       if (packageId !== undefined) {
@@ -3448,7 +3527,11 @@ export function createContentServices(config) {
             "",
         ).text;
       if (from.kind !== "design-package")
-        return { kind: from.kind, text: await text(from.revision) };
+        return {
+          kind: from.kind,
+          text: await text(from.revision),
+          from: from.from,
+        };
       const { manifest } = parsePackage(await text(from.revision));
       if (!manifest) throw new StoreError("not-found");
       const members = await tx.designRecords.packageReleaseMembers([id]);
@@ -3458,12 +3541,18 @@ export function createContentServices(config) {
           ...members.map((m) => m.kind),
         ]);
       const texts = new Map();
-      for (const m of members)
-        texts.set(
-          `${m.kind}\u0000${m.name}`,
-          await text((await published(m.memberPublicationId)).revision),
-        );
-      return { kind: from.kind, manifest, texts };
+      const sources = new Map();
+      for (const m of members) {
+        const member = await published(m.memberPublicationId);
+        texts.set(`${m.kind}\u0000${m.name}`, await text(member.revision));
+        sources.set(`${m.kind}\u0000${m.name}`, member.from);
+      }
+      return {
+        kind: from.kind,
+        manifest,
+        texts,
+        copiedFrom: { package: from.from, members: sources },
+      };
     });
     if (source.kind !== "design-package" && folderId !== null)
       throw new StoreError("invalid-input");
@@ -3474,6 +3563,7 @@ export function createContentServices(config) {
         kind: source.kind,
         name,
         label,
+        copiedFrom: source.from,
         text: () => {
           const text = copiedDesignText(source.kind, source.text, {
             name,
@@ -3512,6 +3602,7 @@ export function createContentServices(config) {
       text: copy.text,
       members: copy.members,
       folderId,
+      copiedFrom: source.copiedFrom,
     });
   }
   /**

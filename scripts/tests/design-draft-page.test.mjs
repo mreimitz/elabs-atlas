@@ -60,6 +60,48 @@ test("a theme never published is added; a text that is no theme reads as nothing
   assert.equal(draft.themesWithDraft([base], "label: no name\n", "x"), null);
 });
 
+test("DG-TBD: a copied theme compares with its source under the copy's name", () => {
+  const source =
+    'theme: corporate\nlabel: Corporate\nextends: base\nbrand:\n  accent: "#009845"\n';
+  const compared = draft.copiedBaseline([base, corporate], source, "winter");
+  assert.ok(compared);
+  assert.deepEqual(
+    compared.map((layer) => layer.name),
+    ["base", "corporate", "winter"],
+  );
+  assert.deepEqual(compared[2].values["brand.accent"], {
+    light: "#009845",
+    dark: "#009845",
+  });
+  // A published layer of the copy's name gives way to the source's.
+  const replaced = draft.copiedBaseline(
+    [base, { ...corporate, name: "winter" }],
+    'theme: other\nbrand:\n  accent: "#123456"\n',
+    "winter",
+  );
+  assert.equal(replaced.length, 2);
+  assert.equal(replaced[1].values["brand.accent"].light, "#123456");
+  // A source that is no theme marks nothing.
+  assert.equal(draft.copiedBaseline([base], "theme: [", "winter"), null);
+});
+
+test("DG-TBD: a copied theme draft's page passes the source text it may read, else nothing", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const page = await readFile(
+    `${root}src/managed/profile/design-draft-page.tsx`,
+    "utf8",
+  );
+  assert.match(page, /copiedFromPublicationId/);
+  assert.match(page, /getPublicationSnapshot\(publicationId/);
+  // A refused read is silent: no error state, no message.
+  assert.match(page, /\(\) => undefined/);
+  const editor = await readFile(`${root}src/design/theme-editor.tsx`, "utf8");
+  assert.match(
+    editor,
+    /colourChanges\(ROLES, themes, compared \?\? published, name\)/,
+  );
+});
+
 test("a story design draft reads its model from its text and keeps the published versions", () => {
   const text = [
     "template: corporate",

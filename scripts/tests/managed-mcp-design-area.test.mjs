@@ -1713,6 +1713,31 @@ test("DG-547: area lists the packages and draft opens one by its packageId", asy
   );
 });
 
+test("DG-TBD: a copy's draft answers the publication it was copied from", async () => {
+  const { tool } = await facadeOf({
+    answers: {
+      createDesignDraft: {
+        value: {
+          documentId: PACKAGE_DRAFT,
+          kind: "design-package",
+          packageDraftId: null,
+          copiedFromPublicationId: PUBLICATION,
+        },
+        etag: ETAG,
+      },
+    },
+  });
+  const draft = await run(tool, {
+    verb: "draft",
+    packageId: PACKAGE,
+    asNew: { name: "harbour-two", label: "Harbour two" },
+  });
+  assert.equal(draft.copiedFromPublicationId, PUBLICATION);
+  // Both verbs say so in their descriptions.
+  for (const verb of ["draft", "read"])
+    assert.match(tool.facade.verbs[verb].summary, /copiedFromPublicationId/);
+});
+
 test("DG-548: draft passes every empty start and every copy under a new name to the service", async () => {
   const named = { name: "harbour-two", label: "Harbour two" };
   for (const input of [

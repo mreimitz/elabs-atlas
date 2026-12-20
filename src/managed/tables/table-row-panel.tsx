@@ -58,7 +58,8 @@ import {
   moreRowsLabel,
   restoreCellLabel,
 } from "./labels";
-import { CellView, cellText, type PersonName } from "./table-cell-editors";
+import { cellText, type PersonName } from "./table-cell-editors";
+import { RowField, type RowFieldEditing } from "./table-row-field";
 import {
   fetchRowChanges,
   isTableApiError,
@@ -209,6 +210,11 @@ export interface TableRowPanelProps {
   /** After a restore was written: the page reads its rows again. */
   readonly onRestored?: () => void;
   readonly transport?: TableTransport;
+  /**
+   * The grid's one-cell write: with it, someone who may change the table edits the values in the
+   * opened row (`table-row-field.tsx`); without it, or for a reader, the values are shown only.
+   */
+  readonly editing?: RowFieldEditing;
 }
 
 export function TableRowPanel({
@@ -222,6 +228,7 @@ export function TableRowPanel({
   personName = noNames,
   onRestored,
   transport,
+  editing,
 }: TableRowPanelProps) {
   // The row as last seen: while the page reads its rows again (after a restore) the panel keeps
   // showing it instead of going blank.
@@ -264,11 +271,14 @@ export function TableRowPanel({
           className="flex w-full flex-col gap-0 p-0 motion-reduce:animate-none sm:max-w-md max-md:[&>[data-slot=sheet-close]]:end-1 max-md:[&>[data-slot=sheet-close]]:top-0.5 max-md:[&>[data-slot=sheet-close]]:inline-flex max-md:[&>[data-slot=sheet-close]]:size-11 max-md:[&>[data-slot=sheet-close]]:items-center max-md:[&>[data-slot=sheet-close]]:justify-center"
           // A click in the grid, or in the restore window, leaves the row open.
           onInteractOutside={(event) => event.preventDefault()}
-          // Escape closes it only from inside it: in the grid, Escape leaves a cell's editor.
+          // Escape closes it only from inside it: in the grid, Escape leaves a cell's editor. In a
+          // field with changed text, Escape first puts the stored text back.
           onEscapeKeyDown={(event) => {
             if (
               !(event.target instanceof Node) ||
-              !contentRef.current?.contains(event.target)
+              !contentRef.current?.contains(event.target) ||
+              (event.target instanceof Element &&
+                event.target.closest("[data-dirty]") !== null)
             )
               event.preventDefault();
           }}
@@ -338,10 +348,13 @@ export function TableRowPanel({
                       {column.label}
                     </dt>
                     <dd className="min-w-0 break-words text-body">
-                      <CellView
+                      <RowField
+                        key={`${row.id}\u0000${column.key}`}
+                        rowId={row.id}
                         column={column}
                         raw={row.cells[column.key] ?? null}
                         personName={personName}
+                        editing={canEdit ? editing : undefined}
                       />
                     </dd>
                   </div>

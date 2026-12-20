@@ -132,16 +132,42 @@ const LIST = (basedOn = 50) => ({
 });
 
 /** The panel inside a page that keeps the opened row; every move it asks for is kept. */
-async function mountPanel({ canEdit, start = "r-2", server }) {
+async function mountPanel({
+  canEdit,
+  start = "r-2",
+  server,
+  editing,
+  columns = COLUMNS,
+  rows: startRows = ROWS,
+  live = false,
+}) {
   const moves = [];
   const restored = [];
   function Page() {
     const [rowId, setRowId] = useState(start);
+    const [rows, setRows] = useState(startRows);
+    // `live`: a write comes back into the rows, as the grid's own write does.
+    const given =
+      live && editing
+        ? {
+            ...editing,
+            setCell: (id, key, value) => {
+              editing.setCell(id, key, value);
+              setRows((all) =>
+                all.map((row) =>
+                  row.id === id
+                    ? { ...row, cells: { ...row.cells, [key]: value } }
+                    : row,
+                ),
+              );
+            },
+          }
+        : editing;
     return h(panel.TableRowPanel, {
       tableId: "t-1",
       tableTitle: "Orders",
-      columns: COLUMNS,
-      rows: ROWS,
+      columns,
+      rows,
       rowId,
       onRowChange: (next) => {
         moves.push(next);
@@ -151,6 +177,7 @@ async function mountPanel({ canEdit, start = "r-2", server }) {
       personName,
       onRestored: () => restored.push(true),
       transport: server.transport,
+      editing: given,
     });
   }
   const host = document.createElement("div");
@@ -683,9 +710,19 @@ test("the table to a moment: the moment, then the list, then Restore; an old mom
 async function mountPage(canEdit, { session = null, found = [] } = {}) {
   const original = globalThis.fetch;
   const asked = [];
+  const writes = [];
   globalThis.fetch = async (path, init = {}) => {
     if (path === "/api/auth/csrf") return reply(200, { token: "t".repeat(40) });
     asked.push({ method: init.method ?? "GET", path });
+    if (init.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      writes.push(body);
+      return reply(200, {
+        seq: 1,
+        marked: 0,
+        rows: body.rows.map((r) => ({ id: r.rowId, version: r.version + 1 })),
+      });
+    }
     if (/\/changes\?/.test(path)) return reply(200, CHANGES);
     if (/\/people\?/.test(path)) return reply(200, { people: found });
     return reply(200, { rows: ROWS, nextCursor: null, marked: 0, people: {} });
@@ -735,6 +772,7 @@ views:
   return {
     host,
     asked,
+    writes,
     unmount: async () => {
       globalThis.fetch = original;
       await act(async () => reactRoot.unmount());
@@ -990,6 +1028,250 @@ test("the row's changes name a person the person picker found", async () => {
     const entries = qa("[data-slot='table-row-change']");
     assert.ok(entries.length > 0, "the row opened");
     assert.match(entries[0].textContent, /^Ann Example through an assistant/);
+  } finally {
+    await page.unmount();
+  }
+});
+
+// --- Editing in the opened row ("edit there") -----------------------------------------------------
+
+/** Types into a field as a person does: the new text, then the input event React listens for. */
+async function type(input, text) {
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set;
+    setter.call(input, text);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+const field = (key) =>
+  q(
+    `[data-slot='table-row-values'] [data-column='${key}'] [data-slot='table-row-field']`,
+  );
+
+/** The one-cell write the opened row is given; every call is kept. */
+function recordingEditing() {
+  const calls = [];
+  return {
+    calls,
+    editing: {
+      setCell: (rowId, key, value) => calls.push([rowId, key, value]),
+      searchPeople: async () => [],
+    },
+  };
+}
+
+test("an editor edits the opened row in place by type: text on leaving or Enter, a check at once, a choice in the picker", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-1",
+    server,
+    editing,
+  });
+  try {
+    const name = field("name");
+    assert.equal(name?.tagName, "INPUT", "a text column is a text field");
+    assert.equal(name.value, "First");
+    assert.equal(name.getAttribute("aria-label"), "Order");
+    // Leaving a field whose text did not change writes nothing.
+    await act(async () => name.focus());
+    await act(async () => name.blur());
+    assert.deepEqual(calls, []);
+    // A changed text is written once, when the field is left.
+    await act(async () => name.focus());
+    await type(name, "First order");
+    assert.deepEqual(calls, [], "nothing is written while typing");
+    await act(async () => name.blur());
+    assert.deepEqual(calls, [["r-1", "name", "First order"]]);
+    // Enter writes too, and the focus stays in the field.
+    await act(async () => name.focus());
+    await type(name, "Order one");
+    await press(name, "Enter");
+    assert.deepEqual(calls.at(-1), ["r-1", "name", "Order one"]);
+    assert.equal(document.activeElement, name);
+    // A check is a checkbox and writes at once.
+    const paid = field("paid");
+    assert.equal(paid?.getAttribute("role"), "checkbox");
+    assert.equal(paid.getAttribute("aria-label"), "Paid");
+    await click(paid);
+    assert.deepEqual(calls.at(-1), ["r-1", "paid", true]);
+    // A choice opens the grid's picker from its field: a typed letter seeds it, Enter takes.
+    const status = field("status");
+    assert.equal(status?.getAttribute("aria-haspopup"), "listbox");
+    await press(status, "D");
+    await settle();
+    const input = q("[data-slot='table-cell-picker-input']");
+    assert.ok(input, "the picker opened");
+    assert.equal(input.value, "D");
+    await press(input, "Enter");
+    await settle();
+    assert.deepEqual(calls.at(-1), ["r-1", "status", "Done"]);
+    assert.equal(
+      q("[data-slot='table-cell-picker']"),
+      null,
+      "the picker closed",
+    );
+    assert.equal(
+      document.activeElement,
+      field("status"),
+      "the focus is back on the field",
+    );
+    assert.equal(calls.length, 4, "one write per change");
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("Escape in a changed field puts the stored text back and keeps the row open; a second Escape closes it", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+  });
+  try {
+    const name = field("name");
+    await act(async () => name.focus());
+    await type(name, "Changed");
+    assert.equal(name.getAttribute("data-dirty"), "");
+    await press(name, "Escape");
+    await settle();
+    assert.ok(q("[data-slot='table-row-panel']"), "the row stays open");
+    assert.deepEqual(opened.moves, []);
+    assert.equal(field("name").value, "Second", "the stored text is back");
+    await act(async () => field("name").blur());
+    assert.deepEqual(calls, [], "nothing was written");
+    await act(async () => field("name").focus());
+    await press(field("name"), "Escape");
+    await settle();
+    assert.deepEqual(
+      opened.moves,
+      [null],
+      "a field with nothing changed lets Escape close the row",
+    );
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("a value written in its normalised form shows that form, is not left changed, and one Escape closes the row", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+    live: true,
+    columns: [
+      ...COLUMNS,
+      { key: "due", label: "Due", type: "date" },
+      { key: "qty", label: "Quantity", type: "number" },
+    ],
+  });
+  try {
+    const due = field("due");
+    await act(async () => due.focus());
+    await type(due, "20.12.2026");
+    await press(due, "Enter");
+    await settle();
+    assert.deepEqual(calls, [["r-2", "due", "2026-12-20"]]);
+    assert.equal(
+      field("due").value,
+      "2026-12-20",
+      "the field shows what was written",
+    );
+    assert.equal(field("due").getAttribute("data-dirty"), null);
+    const qty = field("qty");
+    await act(async () => qty.focus());
+    await type(qty, "1e3");
+    await press(qty, "Enter");
+    await settle();
+    assert.deepEqual(calls.at(-1), ["r-2", "qty", 1000]);
+    assert.equal(field("qty").value, "1000");
+    assert.equal(field("qty").getAttribute("data-dirty"), null);
+    await press(field("qty"), "Escape");
+    await settle();
+    assert.deepEqual(
+      opened.moves,
+      [null],
+      "nothing is left changed, so the first Escape closes the row",
+    );
+    assert.equal(calls.length, 2, "one write per change");
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("a reader sees the values only, where an editor gets a field for each editable column", async () => {
+  const server = fakeServer();
+  const { editing } = recordingEditing();
+  const reader = await mountPanel({ canEdit: false, server, editing });
+  try {
+    assert.equal(
+      qa("[data-slot='table-row-field']").length,
+      0,
+      "a reader gets no field",
+    );
+    assert.equal(
+      q("[data-slot='table-row-values'] [data-column='name'] dd")?.textContent,
+      "Second",
+    );
+    assert.equal(qa("[data-slot='table-row-panel'] input").length, 0);
+  } finally {
+    await reader.unmount();
+  }
+  const editor = await mountPanel({ canEdit: true, server, editing });
+  try {
+    assert.deepEqual(
+      qa("[data-slot='table-row-values'] [data-column]")
+        .filter((c) => c.querySelector("[data-slot='table-row-field']"))
+        .map((c) => c.getAttribute("data-column")),
+      ["name", "status", "paid"],
+    );
+  } finally {
+    await editor.unmount();
+  }
+});
+
+test("on the page a value typed in the opened row is the grid's write: one PATCH with the row's version, and the grid shows it", async () => {
+  const page = await mountPage(true);
+  try {
+    const cell = page.host.querySelector(
+      "[data-grid-row='r-2'][data-grid-col='name']",
+    );
+    assert.ok(cell, "the grid drew the second row");
+    await press(cell, " ");
+    await settle();
+    assert.equal(q("[data-slot='table-row-title']")?.textContent, "Second");
+    const name = field("name");
+    assert.ok(name, "the editor's opened row has a field");
+    await act(async () => name.focus());
+    await type(name, "Second order");
+    await act(async () => name.blur());
+    await settle(60);
+    assert.equal(page.writes.length, 1, "one write");
+    assert.equal(page.writes[0].rows.length, 1, "one row, not the ticked ones");
+    assert.equal(page.writes[0].rows[0].rowId, "r-2");
+    assert.equal(page.writes[0].rows[0].version, 3);
+    assert.deepEqual(page.writes[0].rows[0].cells, { name: "Second order" });
+    assert.match(
+      page.host.querySelector("[data-grid-row='r-2'][data-grid-col='name']")
+        ?.textContent ?? "",
+      /Second order/,
+      "the grid shows the new value",
+    );
+    assert.equal(
+      q("[data-slot='table-row-title']")?.textContent,
+      "Second order",
+    );
   } finally {
     await page.unmount();
   }

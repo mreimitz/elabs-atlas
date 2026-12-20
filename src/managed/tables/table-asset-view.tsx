@@ -537,6 +537,13 @@ function TableReady({
       return found;
     },
   };
+  // The opened row edits through the grid's one-cell write (DG-585, "edit there"); its picker
+  // names the people it finds as the grid's does.
+  const rowFieldEditing = {
+    setCell: tableEditing.setCell,
+    searchPeople: editing.searchPeople,
+    onPersonPicked,
+  };
 
   // DG-585 (L27): a row being worked in stays in place until the person leaves it. A change of
   // tab, look or Find lets every row go (the rows are then read or arranged again); a change of a
@@ -840,6 +847,7 @@ function TableReady({
         canEdit={canEdit}
         personName={personName}
         onRestored={reload}
+        editing={rowFieldEditing}
       />
       {columnCard?.view}
       <TableFooter

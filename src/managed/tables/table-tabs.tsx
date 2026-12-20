@@ -129,7 +129,8 @@ export function TableTabs({
   };
   const removeFromMenu = (view: TableViewTab) => {
     if (!editing) return;
-    keepFocus.current = true;
+    // The menu gives the focus back to the tab while the delete saves; the layout effect moves it
+    // on once the tab is gone.
     deleting.current = { id: view.id, over: false };
     void Promise.resolve(editing.onDelete(view)).finally(() => {
       if (deleting.current?.id !== view.id) return;

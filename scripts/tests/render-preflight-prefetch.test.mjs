@@ -231,3 +231,157 @@ test("DG-625: a prefetched answer still refuses a revision past the render's lim
     { code: "read-budget-exceeded" },
   );
 });
+
+/**
+ * The set prefetch (`prefetch: {budget, sets: true}`, with or without
+ * `page`): one set statement answers each document's row and its head
+ * revision's measures and child measures. `sent` records every statement.
+ */
+function setTx(count) {
+  const docs = Array.from({ length: count }, () => ({
+      id: randomUUID(),
+      rev: randomUUID(),
+    })),
+    sent = [];
+  const tx = {
+    policyEpoch: "1",
+    canWrite: () => false,
+    write() {
+      throw Object.assign(new Error(), { code: "read-only-transaction" });
+    },
+    async query(statement, values = []) {
+      const sql = textOf(statement);
+      sent.push({ sql, values });
+      if (sql.includes("pg_attribute")) return { rows: [{}] };
+      if (sql.includes("($1::uuid IS NULL OR id>$1)"))
+        return { rows: docs.map((d) => ({ id: d.id })) };
+      if (sql.startsWith("WITH RECURSIVE c(doc,rev)"))
+        return {
+          rows: docs.map((d) => ({
+            batch_document: d.id,
+            batch_revision: d.rev,
+            batch_first: true,
+            batch_bytes: "10",
+            batch_found: true,
+            id: d.id,
+            folder_id: folderId,
+            owner_id: ownerId,
+            title: "Theme",
+            kind: "theme",
+            visibility: "tenant",
+            head_revision_id: d.rev,
+            publication_id: null,
+            version: "1",
+            deleted_at: null,
+            created_at: null,
+            creation_xid: "1",
+            published_as: null,
+            updated_at: null,
+            deleted_with_folder_id: null,
+            parent_document_id: null,
+            source_document_id: null,
+            source_publication_id: null,
+            source_revision_id: null,
+            batch_copied: false,
+            batch_descriptors: [],
+            batch_root_authors: [ownerId],
+            batch_grants: [],
+            batch_metadata: "0",
+            batch_authority: [],
+            batch_actor: ownerId,
+            revision_nodes: "1",
+            raw_bytes: "120",
+            header_bytes: "0",
+            override_bases: false,
+            catalog_nodes: "2",
+            dependency_edges: "0",
+            source_edges: "0",
+            asset_links: "1",
+            asset_bytes: "0",
+            catalog_bytes: "0",
+            child_bytes: "0",
+            batch_content: "10",
+          })),
+        };
+      if (sql.startsWith("SELECT octet_length(source_bytes)::bigint"))
+        return {
+          rows: [
+            { source_bytes: "120", new_catalog_entries: "2", new_assets: "1" },
+          ],
+        };
+      return { rows: [] };
+    },
+  };
+  Object.assign(tx, readModelRepositories(tx));
+  return { tx, docs, sent };
+}
+
+/** A set-prefetched scan page of every document, then each head's check. */
+async function setPageThenChecks(count, page) {
+  const { tx, docs, sent } = setTx(count),
+    reads = shared(tx);
+  await reads.documents
+    .listCandidates({
+      tenantId,
+      after: null,
+      limit: count,
+      prefetch: {
+        budget: {
+          nodes: "100000",
+          edges: "100000",
+          rawBytes: "10000000",
+          catalogMetadataBytes: "10000000",
+          metadataBytes: "10000000",
+          assetBytes: "10000000",
+        },
+        sets: true,
+        ...(page ? { page: true } : {}),
+      },
+    })
+    // Only the prefetch is under test: the page's own validation after it
+    // meets a fake without folders or people.
+    .catch(() => null);
+  const before = sent.length,
+    answers = [];
+  for (const d of docs)
+    answers.push(
+      await reads.revisions.preflightRenderRecord({
+        tenantId,
+        documentId: d.id,
+        revisionId: d.rev,
+        knownCatalogReferences: [],
+        knownAssetIds: [],
+        maxSourceBytes: 2000000,
+        maxNewCatalogEntries: 1000,
+        maxNewAssets: 500,
+      }),
+    );
+  return { sent, checks: sent.slice(before), answers };
+}
+
+for (const page of [false, true])
+  test(`DG-625: a set prefetch${page ? " of a scan page" : ""} answers each revision's first render check, with no statement per design`, async () => {
+    const three = await setPageThenChecks(3, page),
+      nine = await setPageThenChecks(9, page);
+    assert.ok(
+      three.sent.some(({ sql }) => sql.startsWith("WITH RECURSIVE c(doc,rev)")),
+      "the page read its documents in the set statement",
+    );
+    assert.deepEqual(
+      three.checks.map(({ sql }) => sql),
+      [],
+      "3 designs: the checks sent no statement",
+    );
+    assert.deepEqual(
+      nine.checks.map(({ sql }) => sql),
+      [],
+      "9 designs: the checks sent no statement",
+    );
+    assert.equal(nine.sent.length, three.sent.length, "3 or 9 designs alike");
+    for (const answer of nine.answers)
+      assert.deepEqual(answer, {
+        sourceBytes: "120",
+        newCatalogEntries: "2",
+        newAssets: "1",
+      });
+  });

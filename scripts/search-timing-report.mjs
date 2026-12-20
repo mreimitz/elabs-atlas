@@ -69,9 +69,16 @@ export function stepTable(rounds) {
   const order = [];
   const byStep = new Map();
   for (const steps of rounds)
-    for (const { step, ms, net } of steps) {
+    for (const [index, { step, ms, net }] of steps.entries()) {
       if (!byStep.has(step)) {
-        order.push(step);
+        // A step some rounds skip (the evidence of a page without hits)
+        // takes its place in the order the service marks steps: before the
+        // next step of this round already in the table, else at the end.
+        const next = steps
+          .slice(index + 1)
+          .find((later) => byStep.has(later.step));
+        if (next) order.splice(order.indexOf(next.step), 0, step);
+        else order.push(step);
         byStep.set(step, { ms: [], net: [] });
       }
       byStep.get(step).ms.push(ms);

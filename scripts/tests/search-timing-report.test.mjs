@@ -243,6 +243,23 @@ test("DG-624: the step table has each step once, in order, with median and p95",
     ms: { median: 10, p95: 19 },
     net: { median: 1, p95: 1 },
   });
+  // A reference search's round first (no evidence, no tags), then the
+  // ordinary search's: the table keeps the order the service marks them.
+  const reference = ["page", "hits", "facets", "comments", "commit"];
+  const ordinary = [
+    "page",
+    "evidence",
+    "hits",
+    "tags",
+    "facets",
+    "comments",
+    "commit",
+  ];
+  const marks = (names) => names.map((step) => ({ step, ms: 1, net: 1 }));
+  assert.deepEqual(
+    stepTable([marks(reference), marks(ordinary)]).map((row) => row.step),
+    ordinary,
+  );
   assert.deepEqual(stepTable([]), []);
   const lines = stepLines(table);
   assert.equal(lines.length, 1 + table.length);

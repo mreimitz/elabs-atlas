@@ -86,6 +86,14 @@ const KIND = "table";
 export const TABLE_WRITE_ROWS_MAX = 500;
 /** A read page (the row services' PAGE_MAX and PAGE_DEFAULT). */
 export const TABLE_PAGE_MAX = 200;
+/**
+ * A row's position as the rows API takes it: a decimal string of at most 64
+ * characters (routes/table-rows.mjs; the row store's DECIMAL). Read answers
+ * it in this form.
+ */
+const POSITION_MAX = 64;
+const POSITION_PATTERN = "^-?[0-9]+(\\.[0-9]+)?$";
+const POSITION_TEXT = new RegExp(POSITION_PATTERN);
 const TABLE_PAGE_DEFAULT = 100;
 /** Columns describe weighs (a sum or a count past today each). */
 const DESCRIBE_CHECKS_MAX = 8;
@@ -206,6 +214,24 @@ function known(columns, key) {
   const column = columns.get(key);
   if (!column) throw new TableRowsError("unknown-column", { key });
   return column;
+}
+
+/**
+ * An add's position for the row store: the decimal string as given, or a
+ * plain number written as one (DG-585: clients built on the earlier
+ * `number` schema keep working). A number whose plain form is an exponent
+ * (1e21, 1e-7) or longer than POSITION_MAX is refused, never rounded.
+ */
+function positionOf(position, at, issues) {
+  if (typeof position === "string") return position;
+  const text = String(position);
+  if (text.length > POSITION_MAX || !POSITION_TEXT.test(text)) {
+    issues.push(
+      `${at}: give a decimal string such as "1.5" (at most ${POSITION_MAX} characters).`,
+    );
+    return undefined;
+  }
+  return text;
 }
 
 function cellsOf(columns, cells, at) {
@@ -539,8 +565,16 @@ const operationsArgument = {
       },
       cells: cellsArgument,
       position: {
-        type: "number",
-        description: "add: where the row goes (default: last).",
+        anyOf: [
+          {
+            type: "string",
+            pattern: POSITION_PATTERN,
+            maxLength: POSITION_MAX,
+          },
+          { type: "number" },
+        ],
+        description:
+          'add: where the row goes, as a decimal string like a read\'s position ("1.5"); a plain number is taken too (default: last).',
       },
     },
     required: ["op"],
@@ -693,7 +727,9 @@ function writeRows(args, columns) {
         issues.push(`${at}: add takes cells and position only.`);
       return {
         cells: cellsOf(columns, item.cells, `${at}.cells`),
-        ...(item.position === undefined ? {} : { position: item.position }),
+        ...(item.position === undefined
+          ? {}
+          : { position: positionOf(item.position, `${at}.position`, issues) }),
       };
     }
     if (item.rowId === undefined) issues.push(`${at}.rowId: required.`);

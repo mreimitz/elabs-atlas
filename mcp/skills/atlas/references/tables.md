@@ -70,7 +70,8 @@ named.
    from the start.
 3. `write` adds, sets or deletes up to 500 rows in one all-or-nothing call, one op a call:
    `add {cells, position?}`, `set {rowId, expectedVersion, cells}`, `delete {rowId,
-expectedVersion?}`. `dryRun: true` checks and saves nothing. One call's request body is at
+expectedVersion?}`. `position` is the decimal string a `read` gives a row (`"1.5"`); to
+   place a row between two others, give a decimal between theirs. `dryRun: true` checks and saves nothing. One call's request body is at
    most the endpoint's 4 MiB, about 8 KB a row across 500 rows: send larger rows in smaller calls.
    A repeated `idempotencyKey` must carry the same arguments; other arguments under it answer
    `conflict`.

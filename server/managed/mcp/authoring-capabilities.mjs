@@ -115,6 +115,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.38.0: DG-585 (table define: add, change, remove and hide columns and views; a removed column's key is never used again; read answers a view's group and hidden).
 // 5.39.0: DG-615 milestone 3 (table verbs my-answers and erase-my-answers: your own form answers, erased for good with dryRun counts, not-own-answer, erasure-off while switched off).
 // 5.999.0 (placeholder, renumbered at landing): DG-585 (table define: addColumn takes after, the column the new one goes right after).
+// 5.999.0 (placeholder; the lander sets the real number): DG-585 parity (table write add.position is the decimal string read answers, a plain number still taken).
 export const MCP_CONTRACT_VERSION = "5.999.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];

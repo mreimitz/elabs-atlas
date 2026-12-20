@@ -1012,6 +1012,20 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       // And an ordinary deleted row, listed.
       const [plainGone] = await add(owner, doc, [{ no: "plain", days: 2 }]);
       await remove(owner, doc, [plainGone]);
+      // A private answer present now (never deleted): its row restore takes
+      // the same path as a row never seen, not only the same answer.
+      const present = randomUUID();
+      await w.db.query(
+        `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
+         VALUES ($1, $2, 3000, '{"no":"SECRET-PRESENT","days":444}'::jsonb, $3, $3, true)`,
+        [store.id, present, owner.actor.id],
+      );
+      await w.db.query(
+        `UPDATE table_stores SET row_count=row_count+1,
+           bytes=bytes+octet_length('{"no":"SECRET-PRESENT","days":444}'::jsonb::text)
+         WHERE id=$1`,
+        [store.id],
+      );
 
       const listed = await deletedRows(owner, doc);
       assert.equal(listed.status, 200, listed.body);
@@ -1039,6 +1053,7 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       for (const [rowId, seq] of [
         [secret, beforeDeletion],
         [marked, at + 1],
+        [present, beforeDeletion],
       ])
         for (const dryRun of [true, false]) {
           const res = await restore(owner, doc, {
@@ -1057,8 +1072,8 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         [store.id],
       );
       assert.deepEqual(
-        now.rows.map((r) => r.id),
-        [open],
+        now.rows.map((r) => r.id).sort(),
+        [open, present].sort(),
       );
     },
   );

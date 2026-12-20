@@ -368,6 +368,30 @@ export async function restoreTarget(
   return seq;
 }
 
+/**
+ * DG-585: a row or cell restore's row, decided before anything else reads the
+ * row's changes. `row` is the row now (`rowsNow`), or undefined. Answers
+ * `{ absent }`: false for a present row a restore may read, true for a row
+ * absent now that a row restore may bring back. Not-found for a private
+ * answer, for a cell restore of a row absent now, and for a row with no change
+ * since `seq` or any change marked a private answer. A row restore of a
+ * present private answer runs the same query as one of a row never seen
+ * before its not-found, so the two take the same path, not only the same
+ * answer; a cell restore of either ends before any query.
+ */
+export async function restoreRow(tx, { store, rowId, seq, scope, row }) {
+  if (row && !row.private) return { absent: false };
+  if (scope === "cell") throw notFound();
+  const { rows: seen } = await tx.query(
+    `SELECT count(*) FILTER (WHERE seq > $3::bigint)::int AS since,
+            COALESCE(bool_or(before @> $4::jsonb OR after @> $4::jsonb), false) AS private
+       FROM table_row_changes WHERE store_id=$1::uuid AND row_id=$2::uuid`,
+    [store, rowId, seq, PRIVATE_MARK],
+  );
+  if (row?.private || !seen[0].since || seen[0].private) throw notFound();
+  return { absent: true };
+}
+
 // --- services ---------------------------------------------------------------------
 
 export function createTableHistoryServices(config) {
@@ -749,25 +773,16 @@ export function createTableHistoryServices(config) {
           let absent = false;
           if (rowId) {
             current = await rowsNow(tx, store, [rowId]);
-            const row = current.get(rowId);
-            if (row?.private) throw notFound();
             // DG-585: a row restore may bring back a deleted row; a cell
-            // restore needs the row now.
-            if (!row && scope === "cell") throw notFound();
-            if (!row) {
-              // Decided before anything else reads the row's changes, so a
-              // private answer and a row never seen answer alike: a row with
-              // no change since `seq`, or any change marked a private answer,
-              // is not-found.
-              const { rows: seen } = await tx.query(
-                `SELECT count(*) FILTER (WHERE seq > $3::bigint)::int AS since,
-                        COALESCE(bool_or(before @> $4::jsonb OR after @> $4::jsonb), false) AS private
-                   FROM table_row_changes WHERE store_id=$1::uuid AND row_id=$2::uuid`,
-                [store, rowId, seq, PRIVATE_MARK],
-              );
-              if (!seen[0].since || seen[0].private) throw notFound();
-              absent = true;
-            }
+            // restore needs the row now. A private answer, present or not,
+            // answers as a row never seen, on the same path.
+            ({ absent } = await restoreRow(tx, {
+              store,
+              rowId,
+              seq,
+              scope,
+              row: current.get(rowId),
+            }));
           }
           // The bytes a restore reads, summed in the database before any is
           // read here: the changes since (both sides) and the current cells

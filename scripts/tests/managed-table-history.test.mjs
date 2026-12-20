@@ -517,6 +517,65 @@ test("a restore to a moment reads only change numbers changeSeq - changesPerRest
   );
 });
 
+// DG-585: a row restore of a present private answer and of a row never seen
+// end the same way, after the same reads, so neither its answer nor its path
+// tells them apart.
+test("a row restore of a present private answer reads as much as one of a row never seen", async () => {
+  assert.equal(typeof history.restoreRow, "function", "restoreRow exported");
+  const run = async (scope, row, seen = { since: 0, private: false }) => {
+    const asked = [];
+    const tx = {
+      query: async (text) => {
+        asked.push(text);
+        return { rows: [seen] };
+      },
+    };
+    let error = null;
+    let answer = null;
+    try {
+      answer = await history.restoreRow(tx, {
+        store: A,
+        rowId: B,
+        seq: 5,
+        scope,
+        row,
+      });
+    } catch (e) {
+      error = e;
+    }
+    return { asked, error, answer };
+  };
+  const secret = { cells: {}, position: "1000", version: 1, private: true };
+  for (const scope of ["row", "cell"]) {
+    const unknown = await run(scope, undefined);
+    // A private answer whose own log has changes since, none marked.
+    const present = await run(scope, secret, { since: 3, private: false });
+    for (const r of [unknown, present]) {
+      assert.ok(r.error instanceof StoreError, `${scope}: ${r.error}`);
+      assert.equal(r.error.code, "not-found");
+    }
+    assert.deepEqual(present.asked, unknown.asked, `${scope}: the same reads`);
+    assert.equal(unknown.asked.length, scope === "row" ? 1 : 0);
+  }
+  // A present row a restore may read needs no read; a deleted row with
+  // changes since, none private, is brought back.
+  const plain = await run("row", { ...secret, private: false });
+  assert.deepEqual(plain, {
+    asked: [],
+    error: null,
+    answer: { absent: false },
+  });
+  const gone = await run("row", undefined, { since: 2, private: false });
+  assert.deepEqual(gone.answer, { absent: true });
+  assert.equal(gone.asked.length, 1);
+  assert.match(
+    gone.asked[0],
+    /FROM table_row_changes WHERE store_id=\$1::uuid AND row_id=\$2::uuid/,
+  );
+  const marked = await run("row", undefined, { since: 2, private: true });
+  assert.equal(marked.error?.code, "not-found");
+});
+
 // A table copy's rows count against the operator's workspace row limit
 // (`ATLAS_TABLE_ROWS_PER_WORKSPACE`), not the default one.
 test("a table copy through composition uses the operator's table limits", async () => {

@@ -843,19 +843,28 @@ const ROW_HEIGHT_CLASS: Readonly<Record<number, string>> = Object.freeze({
 });
 
 /**
- * A group heading row keeps its own height whatever the rows' height: Short would crowd its label
- * and count, Tall would leave a tall empty band between groups (DG-585 walk carry-over).
+ * A group heading row is as tall as every other row: the grid scrolls by the fixed `rowHeight`
+ * and never measures a row (measuring costs the 100k-row path), so a heading of another height
+ * would shift every row below it. The heading's contents fit that height instead (DG-585 walk
+ * carry-over): the library pads its cells like body cells and draws a 24 px expander, which
+ * overflows Short (4 + 24 + 4 px) and Medium (8 + 24 + 8 px). Short drops the cells' padding and
+ * draws a 20 px expander and caption-size words; Medium pads 4 px; Tall fits as drawn, the label
+ * centred. Static strings, so Tailwind finds them.
  */
-export const GROUP_HEADING_CLASS = "h-9";
+export const GROUP_HEADING_FIT: Readonly<Record<number, string>> = Object.freeze({
+  30: "[&>td]:py-0 [&_[data-slot=data-table-row-expander]]:size-5 [&_[data-slot=data-table-group-label]]:text-caption",
+  36: "[&>td]:py-1",
+  52: "",
+});
 
 export function rowHeightProps(height: number) {
+  const rowClass = ROW_HEIGHT_CLASS[height] ?? "h-9";
+  const headingClass = [rowClass, GROUP_HEADING_FIT[height] ?? ""].join(" ").trim();
   return {
     rowHeight: height,
     density: height <= 30 ? ("compact" as const) : ("default" as const),
     rowClassName: (row?: { getIsGrouped?: () => boolean }): string =>
-      row?.getIsGrouped?.() === true
-        ? GROUP_HEADING_CLASS
-        : (ROW_HEIGHT_CLASS[height] ?? "h-9"),
+      row?.getIsGrouped?.() === true ? headingClass : rowClass,
   };
 }
 

@@ -68,6 +68,7 @@ import {
 import {
   createUndoStack,
   entryOf,
+  groupOf,
   reverseEdits,
   type UndoEntry,
 } from "./table-undo";
@@ -316,7 +317,19 @@ export function useTableEditing(options: TableEditingOptions) {
     await reverseRef.current(entry, "redo");
   }, []);
 
-  async function reverse(entry: UndoEntry, direction: "undo" | "redo") {
+  /**
+   * Reverses or reapplies one part of an entry. `kept` is what the opposite stack keeps (null
+   * when nothing landed); `held` means the part was not carried out and stays where it was.
+   */
+  async function reversePart(
+    entry: Exclude<UndoEntry, { kind: "group" }>,
+    direction: "undo" | "redo",
+  ): Promise<{
+    kept: UndoEntry | null;
+    held: boolean;
+    said: string[];
+    failed?: boolean;
+  }> {
     if (entry.kind === "rows") {
       if (direction === "undo") {
         try {
@@ -328,45 +341,78 @@ export function useTableEditing(options: TableEditingOptions) {
             ),
           );
         } catch (error) {
-          stack.current.keepForUndo(entry);
           notify(managedErrorMessage(error));
-          return;
+          return { kept: null, held: true, said: [], failed: true };
         }
         const gone = new Set(entry.rows.map((r) => r.rowId));
         update(rowsRef.current.filter((r) => !gone.has(r.id)));
         optionsRef.current.onRowCount?.(-entry.rows.length);
-        stack.current.keepForRedo(entry);
-        notify(TABLE_LABELS.undone);
-      } else {
-        const made = await makeRows(entry.rows.map((r) => r.cells));
-        if (made)
-          stack.current.keepForUndo({
-            kind: "rows",
-            rows: made.map((row) => ({ rowId: row.id, cells: row.cells })),
-          });
+        return { kept: entry, held: false, said: [] };
       }
-      return;
+      const made = await makeRows(entry.rows.map((r) => r.cells));
+      return {
+        kept: made
+          ? {
+              kind: "rows",
+              rows: made.map((row) => ({ rowId: row.id, cells: row.cells })),
+            }
+          : null,
+        held: false,
+        said: [],
+      };
     }
-    const edits = reverseEdits(entry);
-    const result = await perform(edits, "edit");
-    if (!result) {
-      // Offline: the typed value stays; keep the entry where it was.
-      if (direction === "undo") stack.current.keepForUndo(entry);
-      else stack.current.keepForRedo(entry);
-      return;
+    const result = await perform(reverseEdits(entry), "edit");
+    // Offline: the typed value stays; keep the entry where it was.
+    if (!result) return { kept: null, held: true, said: [], failed: true };
+    return {
+      kept: entryOf(result.outcome.applied),
+      held: false,
+      said: outcomeMessages(result.outcome, columnList, "edit", nameOf),
+    };
+  }
+
+  async function reverse(entry: UndoEntry, direction: "undo" | "redo") {
+    const keepSame = (e: UndoEntry) =>
+      direction === "undo"
+        ? stack.current.keepForUndo(e)
+        : stack.current.keepForRedo(e);
+    const keepOther = (e: UndoEntry) =>
+      direction === "undo"
+        ? stack.current.keepForRedo(e)
+        : stack.current.keepForUndo(e);
+    const label =
+      direction === "undo" ? TABLE_LABELS.undone : TABLE_LABELS.redone;
+    // A group is one gesture: undo takes its parts newest first, redo oldest first.
+    const parts = entry.kind === "group" ? entry.parts : [entry];
+    const order = direction === "undo" ? [...parts].reverse() : parts;
+    const done: UndoEntry[] = [];
+    const said: string[] = [];
+    let stoppedAt = -1;
+    for (let i = 0; i < order.length; i++) {
+      const part = await reversePart(
+        order[i] as Exclude<UndoEntry, { kind: "group" }>,
+        direction,
+      );
+      said.push(...part.said);
+      if (part.kept) done.push(part.kept);
+      if (part.held) {
+        stoppedAt = i;
+        break;
+      }
     }
-    const kept = entryOf(result.outcome.applied);
-    if (kept) {
-      if (direction === "undo") stack.current.keepForRedo(kept);
-      else stack.current.keepForUndo(kept);
+    if (stoppedAt >= 0) {
+      // A refused part, and the parts after it, stay where they were; what was done goes on.
+      const rest = order.slice(stoppedAt);
+      const back = direction === "undo" ? [...rest].reverse() : rest;
+      const left = groupOf(back);
+      if (left) keepSame(left);
     }
-    const said = outcomeMessages(result.outcome, columnList, "edit", nameOf);
-    notify(
-      [
-        direction === "undo" ? TABLE_LABELS.undone : TABLE_LABELS.redone,
-        ...said,
-      ].join(" "),
-    );
+    const kept = groupOf(direction === "undo" ? [...done].reverse() : done);
+    if (kept) keepOther(kept);
+    if (stoppedAt >= 0 && done.length === 0) return;
+    // Redoing rows alone has always been silent.
+    if (entry.kind === "rows" && direction === "redo") return;
+    notify([label, ...said].join(" "));
   }
 
   /** What the library hands over: one batch from a typed value, a paste, a fill or a clear. */
@@ -400,17 +446,20 @@ export function useTableEditing(options: TableEditingOptions) {
         const result = await perform(all, kind);
         // The lines of a paste below the last row become rows; the one message counts them too.
         const made = overflow ? await makeRows(overflow.cellsList) : null;
-        if (made && made.length > 0)
-          stack.current.record({
-            kind: "rows",
-            rows: made.map((r) => ({ rowId: r.id, cells: r.cells })),
-          });
+        const madeEntry: UndoEntry | null =
+          made && made.length > 0
+            ? {
+                kind: "rows",
+                rows: made.map((r) => ({ rowId: r.id, cells: r.cells })),
+              }
+            : null;
         // Only a complete set of rows is counted in the paste message; a refusal said its own.
         const extra =
           made && overflow && made.length === overflow.cellsList.length
             ? overflow
             : null;
         if (!result) {
+          if (madeEntry) stack.current.record(madeEntry);
           // A paste that only made rows still says what it pasted.
           const only = extra
             ? batchMessage("paste", extra.cells, extra.marked)
@@ -419,7 +468,9 @@ export function useTableEditing(options: TableEditingOptions) {
           return;
         }
         const entry = entryOf(result.outcome.applied);
-        if (entry) stack.current.record(entry);
+        // One gesture, one entry: the cells and the rows the paste made undo together.
+        const whole = groupOf([entry, madeEntry]);
+        if (whole) stack.current.record(whole);
         const said = outcomeMessages(
           result.outcome,
           columnList,
@@ -430,7 +481,7 @@ export function useTableEditing(options: TableEditingOptions) {
         said.forEach((message, i) =>
           notify(
             message,
-            i === 0 && kind !== "edit" && entry ? () => void undo() : undefined,
+            i === 0 && kind !== "edit" && whole ? () => void undo() : undefined,
           ),
         );
       })();
@@ -669,6 +720,25 @@ export function withGroupHeading<D extends { id?: string }>(
   };
 }
 
+/**
+ * What draws a row at the chosen height. The library's `rowHeight` is only the scroll estimate, so
+ * the drawn row gets a fixed class (static, so Tailwind finds it) and Short uses compact cells,
+ * whose padding fits 30 px. Medium is the library's own default look.
+ */
+const ROW_HEIGHT_CLASS: Readonly<Record<number, string>> = Object.freeze({
+  30: "h-7.5",
+  36: "h-9",
+  52: "h-13",
+});
+
+export function rowHeightProps(height: number) {
+  return {
+    rowHeight: height,
+    density: height <= 30 ? ("compact" as const) : ("default" as const),
+    rowClassName: (): string => ROW_HEIGHT_CLASS[height] ?? "h-9",
+  };
+}
+
 export function TableGrid({
   columns,
   rows,
@@ -769,7 +839,7 @@ export function TableGrid({
         loadingMore={loadingMore}
         onLoadMore={onLoadMore}
         enableRowVirtualization
-        rowHeight={rowHeight}
+        {...rowHeightProps(rowHeight)}
         {...(group !== null
           ? { grouping: [group], expanded, onExpandedChange }
           : {})}

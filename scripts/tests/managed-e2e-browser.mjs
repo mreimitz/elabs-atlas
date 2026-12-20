@@ -484,6 +484,7 @@ import { runOwnedChartWalk } from "./helpers/owned-chart-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartFormsWalk } from "./helpers/chart-forms-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
+import { tableEditorWalk as runTableEditorWalk } from "./helpers/table-editor-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
@@ -54424,6 +54425,24 @@ async function tableCopyRowsWalk(origin, { admin, adminName }) {
     failed.length === 0,
     failed.join(", "),
   );
+}
+
+/**
+ * DG-585: the table editor on its page (scripts/tests/helpers/table-editor-walk.mjs): the grid,
+ * the people search and the tools bar, for an author and a reader with access to this table only.
+ */
+async function tableEditorWalk(origin, people) {
+  await runTableEditorWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    record,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -108963,6 +108982,8 @@ function walkSteps(origin) {
     admin(twoChartEditWalk),
     // Step 21t2b (DG-584): a table's copy asks "With rows" or "Empty"; cancelling copies nothing.
     admin(tableCopyRowsWalk),
+    // Step 21t2c (DG-585): the table editor: grid, people search, tools bar, a reader.
+    adminAndReader(tableEditorWalk),
     // Step 21t4 (DG-193): the block handle's menu and the Block panel, in both themes.
     admin(blockPanelWalk),
     // Step 21t5 (DG-194): the bubble, the slim top bar and the node toolbar, both themes, phone.

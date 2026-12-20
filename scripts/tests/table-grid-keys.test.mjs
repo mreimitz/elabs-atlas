@@ -157,3 +157,48 @@ test("held offline edits go as their own write and undo step, are held again on 
   // Paste reads strictly, a typed edit takes the first match.
   assert.match(source, /gesture\.current === "paste" \? "pasted" : "typed"/);
 });
+
+test("Row height sizes the drawn rows: Short, Medium and Tall each set their height class (and Short the compact cells), not only the scroll estimate", async () => {
+  const labels = await load("src/managed/tables/labels.ts");
+  const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };
+  // The grid passes the props to the library, not just the estimate.
+  assert.match(
+    read("src/managed/tables/table-grid.tsx"),
+    /\{\.\.\.rowHeightProps\(rowHeight\)\}/,
+  );
+  assert.deepEqual(
+    labels.ROW_HEIGHT_CHOICES.map((c) => c.height),
+    [30, 36, 52],
+  );
+  for (const { height } of labels.ROW_HEIGHT_CHOICES) {
+    const props = grid.rowHeightProps(height);
+    assert.equal(props.rowHeight, height, "the scroll estimate matches");
+    assert.equal(props.rowClassName({}), expected[height]);
+    assert.equal(props.density, height === 30 ? "compact" : "default");
+    // The library draws a body row with these props: its <tr> and the cell padding carry them. (The
+    // virtualized grid draws no rows without a measured viewport, so the unvirtualized grid shows it.)
+    const { DataGrid } = await import("@elabs-ai/components-data");
+    const drawn = { density: props.density, rowClassName: props.rowClassName };
+    const markup = renderToStaticMarkup(
+      h(DataGrid, {
+        columns: [{ id: "no", accessorKey: "no", header: "Order" }],
+        data: [{ id: "r-1", no: "A" }],
+        getRowId: (row) => row.id,
+        enableRowVirtualization: false,
+        enablePagination: false,
+        ...drawn,
+      }),
+    );
+    const rows = markup.split("<tr").filter((t) => t.includes("group/row"));
+    assert.ok(rows.length > 0, "a body row is drawn");
+    assert.ok(
+      rows.every((t) => t.split(">")[0].includes(expected[height])),
+      `every drawn body row carries ${expected[height]} at ${height}px`,
+    );
+    assert.equal(
+      /\bpy-1\b/.test(markup),
+      height === 30,
+      "Short draws compact cells",
+    );
+  }
+});

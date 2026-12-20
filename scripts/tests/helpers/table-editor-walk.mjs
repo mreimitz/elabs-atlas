@@ -1,0 +1,983 @@
+/**
+ * DG-585: the table editor on its hosted page, as one walk step (`--only tableEditorWalk`).
+ *
+ * An author saves a table of 260 rows through the rows API (never SQL): Name (text), Status (a
+ * choice whose options Open, Doing, Done are not alphabetical, some cells empty), Owner (person),
+ * Due (date), Hours (number) and Paid (check). A second person gets read access to this one table
+ * only (an access list on the asset, not a folder). Every sub-step is a named check; the answers
+ * the server holds are read back raw (the rows API through the page's own session) and compared
+ * with what the grid shows.
+ *
+ *  W1  the page: tabs, grid, footer count, tools in order; light, dark and any further theme the
+ *      pack declares, each with a screenshot and colours read from the tokens
+ *  W2  type over a number, Enter; undo with the keyboard
+ *  W3  a choice: Enter, type, Enter; a click selects, Enter opens the editor
+ *  W4  add three rows in the new-row line; a pasted 3 x 2 block makes rows; one undo takes them
+ *  W5  tick three rows and change Status for all of them
+ *  W6  a range of Hours shows count, sum and average once
+ *  W7  the people search lists the second person (the server half; the cell's picker, and
+ *      the row keeping the picked id, come with the picker deliverable)
+ *  W8  Find on the loaded rows, and the note while more rows wait on the server
+ *  W9  a Filter condition: chip, count equal to the raw count, removed again
+ *  W10 Sort by Due descending: the arrow, and the order of the raw page
+ *  W11 Group by Status: headings in option order, "No status" last, counts; screenshots
+ *  W12 in the grouped view a copied Status pastes as its stored value, never the heading's text;
+ *      the editor starts from the stored value; fill down keeps the stored value
+ *  W13 hide Hours; Row height Tall measured
+ *  W14 Filter opens from the keyboard; Escape closes it and gives the focus back
+ *  W15 a reload brings back filter, sort, group, hidden column and row height
+ *  W16 the reader: the tools, no editing affordance, and the server refuses POST, PATCH, DELETE
+ *
+ * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
+ */
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { expect } from "@playwright/test";
+import { loadOrganizationPack } from "../../../server/organization-pack.mjs";
+
+const PACK = loadOrganizationPack({ log: null });
+const LIGHT = PACK.manifest.theme.schemes.light;
+const DARK = PACK.manifest.theme.schemes.dark;
+const THEME_KEYS = [
+  `${PACK.manifest.theme.storagePrefix}-theme-preference`,
+  `${PACK.manifest.theme.storagePrefix}-theme`,
+];
+/** Any scheme the pack's theme stylesheets name besides light and dark (a second brand theme). */
+const EXTRA_THEMES = [
+  ...new Set(
+    (PACK.manifest.theme.css ?? []).flatMap((file) =>
+      [
+        ...readFileSync(join(PACK.directory, file), "utf8").matchAll(
+          /\[data-theme="([^"]+)"\]/g,
+        ),
+      ]
+        .map((m) => m[1])
+        .filter((name) => name !== LIGHT && name !== DARK),
+    ),
+  ),
+];
+
+// The words (src/managed/tables/labels.ts).
+const WORDS = {
+  find: "Find",
+  findPlaceholder: "Find in this table",
+  filter: "Filter",
+  sort: "Sort",
+  group: "Group",
+  showColumns: "Show columns",
+  rowHeight: "Row height",
+  removeFilter: "Remove filter",
+  addCondition: "Condition",
+  backToSaved: "Back to the saved view",
+  loadMore: "Load more",
+  newRow: "New row",
+  setForTicked: "Set for ticked rows",
+  clearTicks: "Clear ticks",
+  saved: "Saved",
+  valueLabel: "Value",
+  columnLabel: "Column",
+};
+const TOOLS = [
+  WORDS.find,
+  WORDS.filter,
+  WORDS.sort,
+  WORDS.group,
+  WORDS.showColumns,
+  WORDS.rowHeight,
+];
+const OPTIONS = ["Open", "Doing", "Done"];
+const ROWS = 260;
+/** The page asks for 100 rows at a time (ROWS_PAGE_SIZE in table-client.ts). */
+const PAGE = 100;
+const TABLE_TEXT = (title) => `table: 1
+title: ${title}
+one: task
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: status, label: Status, type: choice, options: [${OPTIONS.join(", ")}] }
+  - { key: owner, label: Owner, type: person }
+  - { key: due, label: Due, type: date }
+  - { key: hours, label: Hours, type: number }
+  - { key: paid, label: Paid, type: check }
+views:
+  - { id: all, name: All tasks, kind: grid }
+`;
+
+/** Row n (1 to 260): Status cycles Open, Doing, Done, empty. */
+const seedRow = (n) => ({
+  cells: {
+    name: `walk-${n}`,
+    ...(n % 4 === 0 ? {} : { status: OPTIONS[(n % 4) - 1] }),
+    due: new Date(Date.UTC(2026, 0, 1 + ((n * 7) % 180)))
+      .toISOString()
+      .slice(0, 10),
+    hours: n,
+    paid: n % 2 === 0,
+  },
+});
+
+export async function tableEditorWalk(
+  origin,
+  {
+    admin,
+    adminName,
+    reader,
+    readerName,
+    api,
+    check,
+    record,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+  },
+) {
+  const who = adminName.split(" ")[0];
+  const readerWho = readerName.split(" ")[0];
+  const stamp = randomUUID().slice(0, 8);
+  const title = `Walk tasks ${stamp}`;
+  const keptTheme = await admin.evaluate(
+    (keys) => keys.map((key) => localStorage.getItem(key)),
+    THEME_KEYS,
+  );
+
+  // ----- seed: the table, 260 rows, and read access for one person on this table only -----
+  const rootId = await personalRootId(admin);
+  const self = await ownPrincipal(admin, rootId);
+  const second = await folderPrincipal(admin, rootId, readerName);
+  check(
+    `Setup: ${who} finds both people as grant principals`,
+    Boolean(rootId && self?.objectId && second?.objectId),
+  );
+  const folder = await api(admin, "POST", "/api/v1/folders", {
+    parentId: rootId,
+    name: `Table editor ${stamp}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [{ principal: self, role: "folder-owner" }],
+  });
+  const made = await api(admin, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title,
+    kind: "table",
+    yaml: TABLE_TEXT(title),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const tableId = made.body?.id;
+  check(
+    `Setup: ${who} saves a table of six columns`,
+    folder.status === 201 && made.status === 201 && typeof tableId === "string",
+    `${folder.status} ${made.status} ${made.body?.code ?? ""}`,
+  );
+  const rowsPath = `/api/v1/tables/${tableId}/rows`;
+  let seeded = 0;
+  for (let from = 1; from <= ROWS; from += 130) {
+    const batch = Array.from(
+      { length: Math.min(130, ROWS - from + 1) },
+      (_, i) => seedRow(from + i),
+    );
+    const added = await api(admin, "POST", rowsPath, { rows: batch });
+    if (added.status === 201) seeded += batch.length;
+  }
+  const access = await api(admin, "GET", `/api/v1/documents/${tableId}/access`);
+  const shared = await api(
+    admin,
+    "PUT",
+    `/api/v1/documents/${tableId}/access`,
+    {
+      grants: [
+        ...(access.body?.items ?? []).map((row) => ({
+          principal: {
+            type: row.principal.type,
+            tenantId: row.principal.tenantId,
+            objectId: row.principal.objectId,
+          },
+          role: row.role,
+        })),
+        { principal: second, role: "reader" },
+      ],
+    },
+    { "If-Match": access.etag },
+  );
+  check(
+    `Setup: ${who} adds ${ROWS} rows by API and gives ${readerWho} read access to this table`,
+    seeded === ROWS && access.status === 200 && shared.status === 200,
+    `rows ${seeded}, access ${access.status}, share ${shared.status} ${shared.body?.code ?? ""}`,
+  );
+
+  // ----- raw reads: what the server holds -----
+  const readAll = async (page, query = "") => {
+    const out = [];
+    let after = null;
+    do {
+      const answer = await api(
+        page,
+        "GET",
+        `${rowsPath}?limit=200${query}${after ? `&after=${encodeURIComponent(after)}` : ""}`,
+      );
+      if (answer.status !== 200)
+        throw new Error(`GET rows answered ${answer.status}`);
+      out.push(...answer.body.rows);
+      after = answer.body.nextCursor ?? null;
+    } while (after);
+    return out;
+  };
+  const rawRows = () => readAll(admin);
+  const rawRow = async (id) => (await rawRows()).find((r) => r.id === id);
+  const rawByName = async (name) =>
+    (await rawRows()).find((r) => r.cells.name === name);
+  const filterQuery = (list) =>
+    `&filter=${encodeURIComponent(JSON.stringify(list))}`;
+
+  // ----- the page, by its parts -----
+  const page = admin;
+  await admin
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"], { origin })
+    .catch(() => undefined);
+  const view = page.locator(
+    '[data-slot="table-asset-view"][data-state="ready"]',
+  );
+  const grid = page.locator('[data-slot="table-grid"]');
+  const footerCount = page.locator('[data-slot="table-row-count"]');
+  const saving = page.locator('[data-slot="table-saving"]');
+  const tool = (name) =>
+    page
+      .locator('[data-slot="table-toolbar"]')
+      .getByRole("button", { name, exact: true });
+  const chip = (text) =>
+    page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: text, exact: true });
+  const nameCell = (name) =>
+    page.locator('[data-slot="table-grid"] tbody tr').filter({
+      has: page.locator('td[data-column="name"]', {
+        hasText: new RegExp(`^${name}$`),
+      }),
+    });
+  const cell = (name, column) =>
+    nameCell(name).locator(`td[data-column="${column}"]`);
+  const sortArrow = page.locator(
+    '[data-slot="table-chip"] [data-direction="descending"]',
+  );
+  const countLabel = (total) =>
+    new RegExp(`^(?:[\\d,]+ of )?${total.toLocaleString("en")} rows$`);
+  const open = async () => {
+    await page.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(view).toBeVisible({ timeout: 60000 });
+    await expect(footerCount).toHaveText(/rows/, { timeout: 60000 });
+  };
+  /** The grid's own scroll box, to its top or bottom (more pages load as the end shows). */
+  const scrollGrid = (to) =>
+    page.evaluate((to) => {
+      const root = document.querySelector('[data-slot="table-grid"]');
+      const box = [...(root?.querySelectorAll("*") ?? [])].find(
+        (el) =>
+          /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+          el.scrollHeight > el.clientHeight + 4,
+      );
+      if (box) box.scrollTop = to === "top" ? 0 : box.scrollHeight;
+      return Boolean(box);
+    }, to);
+  /** Scroll the grid body down one view (minus a row); false once the bottom is reached. */
+  const scrollDown = () =>
+    page.evaluate(() => {
+      const root = document.querySelector('[data-slot="table-grid"]');
+      const box = [...(root?.querySelectorAll("*") ?? [])].find(
+        (el) =>
+          /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+          el.scrollHeight > el.clientHeight + 4,
+      );
+      if (!box) return false;
+      const before = box.scrollTop;
+      box.scrollTop = before + Math.max(36, box.clientHeight - 36);
+      return box.scrollTop > before;
+    });
+  /** Rows are virtualized: scroll from the top, calling `visit` at each stop (capped steps). */
+  const sweep = async (name, visit) => {
+    await scrollGrid("top");
+    for (let step = 0; step < 80; step += 1) {
+      if (await visit()) return true;
+      if (!(await scrollDown())) return Boolean(await visit());
+      await page.waitForTimeout(150);
+    }
+    throw new Error(
+      `${name}: the grid did not reach its end or the target in 80 scroll steps`,
+    );
+  };
+  /** Scroll until the group heading starting with `prefix` is drawn, then centre it. */
+  const scrollToHeading = async (prefix) => {
+    const heading = page
+      .locator('[data-slot="data-table-group-label"]')
+      .filter({ hasText: prefix })
+      .first();
+    const found = await sweep(
+      `scroll to "${prefix}"`,
+      async () => (await heading.count()) > 0,
+    );
+    if (found)
+      await heading.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(200);
+    return found;
+  };
+  const loadAll = async (total) => {
+    await expect
+      .poll(
+        async () => {
+          await scrollGrid("bottom");
+          return (await footerCount.innerText()).trim();
+        },
+        { timeout: 90000, intervals: [400] },
+      )
+      .toBe(`${total.toLocaleString("en")} rows`);
+  };
+  /** The body rows in order: a group heading, or a row's name, status and due text. */
+  const bodyOrder = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-slot="table-grid"] tbody tr')]
+        .map((tr) => {
+          const label = tr.querySelector(
+            '[data-slot="data-table-group-label"]',
+          );
+          if (label)
+            return { group: label.textContent.replace(/\s+/g, " ").trim() };
+          const text = (key) =>
+            tr.querySelector(`td[data-column="${key}"]`)?.textContent.trim() ??
+            null;
+          return {
+            name: text("name"),
+            status: text("status"),
+            due: text("due"),
+          };
+        })
+        .filter((entry) => entry.group !== undefined || entry.name !== null),
+    );
+  const clipboard = async (text) => {
+    await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  };
+  const expectRaw = (name, read, expected) =>
+    verify(name, () =>
+      expect.poll(read, { timeout: 30000, intervals: [300] }).toEqual(expected),
+    );
+
+  try {
+    await open();
+    const total0 = (await rawRows()).length;
+
+    // ----- W1 -----
+    await verify(
+      `W1 ${who}: the page draws tab, grid, footer, tools in order`,
+      async () => {
+        await expect(page.locator('[data-slot="table-tabs"]')).toBeVisible();
+        await expect(grid).toBeVisible();
+        await expect(footerCount).toHaveText(countLabel(ROWS));
+        const xs = [];
+        for (const name of TOOLS) {
+          await expect(tool(name)).toBeVisible();
+          xs.push((await tool(name).boundingBox()).x);
+        }
+        expect(xs).toEqual([...xs].sort((a, b) => a - b));
+      },
+    );
+    for (const [theme, label] of [
+      [LIGHT, "light"],
+      [DARK, "dark"],
+      ...EXTRA_THEMES.map((name) => [name, `theme-${name}`]),
+    ]) {
+      await page.evaluate(
+        ([keys, value]) =>
+          keys.forEach((key) => localStorage.setItem(key, value)),
+        [THEME_KEYS, theme],
+      );
+      await open();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() =>
+              document.documentElement.getAttribute("data-theme"),
+            ),
+          {
+            timeout: 15000,
+          },
+        )
+        .toBe(theme);
+      // The drawn colours are the tokens', not colours of the table's own.
+      const drawn = await page.evaluate(() => {
+        const read = (property, value) => {
+          const probe = document.createElement("div");
+          probe.style.setProperty(property, value);
+          document.body.append(probe);
+          const colour = getComputedStyle(probe).getPropertyValue(property);
+          probe.remove();
+          return colour;
+        };
+        const asset = document.querySelector('[data-slot="table-asset-view"]');
+        const foot = document.querySelector('[data-slot="table-footer"]');
+        return {
+          canvas: [
+            getComputedStyle(asset).backgroundColor,
+            read("background-color", "var(--canvas)"),
+          ],
+          muted: [
+            getComputedStyle(foot).color,
+            read("color", "var(--muted-foreground)"),
+          ],
+        };
+      });
+      record(
+        `W1 ${who}: in ${label} the page's background and footer text are the theme's tokens`,
+        drawn.canvas[0] === drawn.canvas[1] &&
+          drawn.muted[0] === drawn.muted[1] &&
+          Boolean(drawn.canvas[1]) &&
+          !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(drawn.canvas[1].trim()),
+        JSON.stringify(drawn),
+      );
+      await shot(page, `table-editor-${label}`);
+    }
+    await page.evaluate(
+      ([keys, value]) =>
+        keys.forEach((key) => localStorage.setItem(key, value)),
+      [THEME_KEYS, LIGHT],
+    );
+    await open();
+
+    // ----- W2: type over a number, then undo from the keyboard -----
+    const hours3 = (await rawByName("walk-3")).id;
+    await cell("walk-3", "hours").click();
+    await page.keyboard.type("4242");
+    await page.keyboard.press("Enter");
+    await verify(
+      `W2 ${who}: the typed number shows and the footer says Saved`,
+      async () => {
+        await expect(cell("walk-3", "hours")).toHaveText("4242");
+        await expect(saving).toHaveText(WORDS.saved);
+      },
+    );
+    const hoursOf = async (id) => (await rawRow(id)).cells.hours;
+    await expectRaw(
+      `W2 ${who}: the server holds 4242`,
+      () => hoursOf(hours3),
+      4242,
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await expectRaw(
+      `W2 ${who}: Undo takes it back (raw 3)`,
+      () => hoursOf(hours3),
+      3,
+    );
+
+    // ----- W3: a choice by typing, then a click selects and Enter opens -----
+    // The item's interaction table: "Click a cell: selects it ... Enter opens the editor". The
+    // library grid opens on Enter or a double-click; a second single click does not open it.
+    const row5 = (await rawByName("walk-5")).id;
+    await cell("walk-5", "status").click();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Do");
+    await page.keyboard.press("Enter");
+    await expectRaw(
+      `W3 ${who}: typing "Do" in a choice stores the first option that fits`,
+      async () => (await rawRow(row5)).cells.status,
+      "Doing",
+    );
+    const picked = cell("walk-6", "status");
+    await picked.click();
+    const first = await picked.locator("input").count();
+    await page.keyboard.press("Enter");
+    await verify(
+      `W3 ${who}: a click selects, Enter opens the editor`,
+      async () => {
+        expect(first).toBe(0);
+        await expect(picked.locator("input")).toHaveCount(1);
+      },
+    );
+    await page.keyboard.press("Escape");
+    await expect(picked.locator("input")).toHaveCount(0);
+
+    // ----- W4: three rows by typing, a pasted block over the edge, one undo -----
+    await loadAll(total0);
+    const line = page
+      .locator('[data-slot="table-new-row"]')
+      .getByLabel(WORDS.newRow);
+    for (const n of [1, 2, 3]) {
+      await line.fill(`added-${n}`);
+      await line.press("Enter");
+      await expect(footerCount).toHaveText(countLabel(total0 + n), {
+        timeout: 30000,
+      });
+    }
+    check(
+      `W4 ${who}: the footer counts ${total0 + 3} rows and the three rows are on the server`,
+      (await rawRows()).filter((r) => r.cells.name?.startsWith("added-"))
+        .length === 3,
+    );
+    await scrollGrid("bottom");
+    await cell("added-3", "name").click();
+    await clipboard("pasted-1\tDoing\npasted-2\tDone\npasted-3\tOpen");
+    await page.keyboard.press("ControlOrMeta+v");
+    await verify(
+      `W4 ${who}: the block makes two more rows (${total0 + 5})`,
+      () =>
+        expect(footerCount).toHaveText(countLabel(total0 + 5), {
+          timeout: 30000,
+        }),
+    );
+    await expectRaw(
+      `W4 ${who}: the pasted rows are on the server`,
+      async () =>
+        (await rawRows())
+          .map((r) => r.cells.name)
+          .filter((name) => name?.startsWith("pasted-"))
+          .sort(),
+      ["pasted-1", "pasted-2", "pasted-3"],
+    );
+    await page.keyboard.press("ControlOrMeta+z");
+    await verify(`W4 ${who}: one Undo removes the rows the paste made`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+    await expectRaw(
+      `W4 ${who}: raw, the two made rows are gone`,
+      async () => (await rawRows()).length,
+      total0 + 3,
+    );
+
+    // ----- W5: tick three rows, change Status for all -----
+    await scrollGrid("top");
+    const ids5 = [];
+    for (const n of [7, 8, 9]) {
+      ids5.push((await rawByName(`walk-${n}`)).id);
+      await nameCell(`walk-${n}`).getByRole("checkbox").click();
+    }
+    const bar = page.locator('[data-slot="table-ticked-bar"]');
+    await verify(`W5 ${who}: the bar over the grid says 3 rows ticked`, () =>
+      expect(bar.locator('[data-slot="table-ticked-count"]')).toHaveText(
+        "3 rows ticked",
+      ),
+    );
+    await bar.getByLabel(WORDS.columnLabel).selectOption({ label: "Status" });
+    await bar.getByLabel(WORDS.valueLabel).fill("Done");
+    await bar.getByRole("button", { name: WORDS.setForTicked }).click();
+    await expectRaw(
+      `W5 ${who}: all three ticked rows hold Done on the server`,
+      async () =>
+        (await rawRows())
+          .filter((r) => ids5.includes(r.id))
+          .map((r) => r.cells.status),
+      ["Done", "Done", "Done"],
+    );
+    await bar.getByRole("button", { name: WORDS.clearTicks }).click();
+    await expect(bar).toHaveCount(0);
+
+    // ----- W6: a range of Hours -----
+    await cell("walk-10", "hours").click();
+    await cell("walk-14", "hours").click({ modifiers: ["Shift"] });
+    const statusBar = page.locator('[data-slot="data-table-status-bar"]');
+    await verify(
+      `W6 ${who}: five Hours show count 5, sum 60, average 12 once`,
+      async () => {
+        await expect(statusBar).toContainText("60");
+        const text = (await statusBar.innerText()).replace(/\s+/g, " ");
+        expect(text.match(/\b60\b/g)?.length).toBe(1);
+        expect(text.match(/\b12\b/g)?.length).toBe(1);
+        expect(text.match(/\b5\b/g)?.length).toBe(1);
+      },
+    );
+
+    // ----- W7: the people search (the people slice must be on main) -----
+    // Only the server half exists so far: the person cell's picker in the grid is a later DG-585
+    // deliverable, and its walk lines (type "Ch", pick, the row keeps the id) come with it.
+    const search = await api(
+      admin,
+      "GET",
+      `/api/v1/tables/${tableId}/people?q=Ch`,
+    );
+    const person = (search.body?.people ?? []).find(
+      (p) => p.displayName === readerName,
+    );
+    check(
+      `W7 ${who}: the people search for "Ch" lists ${readerWho} (200)`,
+      search.status === 200 && Boolean(person?.id),
+      `${search.status} ${search.body?.code ?? ""}`,
+    );
+
+    // ----- W8: Find, after a reload so that pages are waiting again -----
+    await open();
+    await tool(WORDS.find).click();
+    const finder = page.getByLabel(WORDS.findPlaceholder);
+    await finder.fill("walk-7");
+    await verify(
+      `W8 ${who}: only matching rows show, and the note says more wait`,
+      async () => {
+        await expect(
+          page.getByText(`Found in the first ${PAGE} rows.`),
+        ).toBeVisible();
+        const names = await page
+          .locator('td[data-column="name"]')
+          .allInnerTexts();
+        expect(names.length).toBeGreaterThan(0);
+        expect(names.every((name) => name.includes("walk-7"))).toBe(true);
+      },
+    );
+    await page.getByRole("button", { name: WORDS.loadMore }).click();
+    await verify(
+      `W8 ${who}: Load more reads the next page and the note counts it`,
+      () =>
+        expect(
+          page.getByText(`Found in the first ${PAGE * 2} rows.`),
+        ).toBeVisible({
+          timeout: 30000,
+        }),
+    );
+    await finder.press("Escape");
+
+    // ----- W9: Filter Status is Open -----
+    const onlyOpen = filterQuery([{ key: "status", op: "is", value: "Open" }]);
+    const openCount = (await readAll(admin, onlyOpen)).length;
+    const addOpenFilter = async () => {
+      await tool(WORDS.filter).click();
+      const menu = page.locator('[data-slot="table-filter-menu"]');
+      await menu.getByRole("button", { name: WORDS.addCondition }).click();
+      await menu.getByRole("combobox", { name: WORDS.valueLabel }).click();
+      await page.getByRole("option", { name: "Open", exact: true }).click();
+      // The value list fades out after the pick; an Escape pressed while it
+      // is still there closes the list, not the menu.
+      await expect(page.getByRole("listbox")).toBeHidden();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+    };
+    await addOpenFilter();
+    await verify(
+      `W9 ${who}: chip "Status is Open", footer ${openCount} rows`,
+      async () => {
+        await expect(chip("Status is Open")).toBeVisible();
+        await expect(footerCount).toHaveText(countLabel(openCount), {
+          timeout: 30000,
+        });
+      },
+    );
+    const drawnOpen = (await bodyOrder()).filter(
+      (entry) => entry.name !== undefined,
+    );
+    check(
+      `W9 ${who}: rows are drawn and every one is an Open row`,
+      drawnOpen.length > 0 &&
+        drawnOpen.every((entry) => entry.status === "Open"),
+    );
+    await page
+      .locator('[data-slot="table-chip"]')
+      .getByRole("button", { name: WORDS.removeFilter })
+      .click();
+    await verify(`W9 ${who}: Remove filter brings every row back`, () =>
+      expect(footerCount).toHaveText(countLabel(total0 + 3), {
+        timeout: 30000,
+      }),
+    );
+
+    // ----- W10: Sort by Due, descending -----
+    await tool(WORDS.sort).click();
+    const sortMenu = page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Due/ });
+    await sortMenu.click();
+    await sortMenu.click();
+    await verify(`W10 ${who}: the arrow on Due says descending`, async () => {
+      await expect(page.getByLabel("descending")).toBeVisible();
+      await expect(sortArrow).toBeVisible();
+    });
+    await page.keyboard.press("Escape");
+    const raw10 = (await readAll(admin, "&sort=-due"))
+      .map((r) => r.cells.due)
+      .filter(Boolean);
+    check(
+      `W10 ${who}: the raw page is in descending Due order`,
+      raw10.length >= ROWS &&
+        raw10.every((due, i) => i === 0 || raw10[i - 1] >= due),
+    );
+    await expect
+      .poll(async () => {
+        const dues = (await bodyOrder()).map((e) => e.due).filter(Boolean);
+        return (
+          dues.length > 1 &&
+          dues.every((due, i) => i === 0 || dues[i - 1] >= due)
+        );
+      })
+      .toBe(true);
+
+    // ----- W11: Group by Status -----
+    await tool(WORDS.group).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Status" })
+      .click();
+    await verify(`W11 ${who}: the chip reads "By Status"`, () =>
+      expect(chip("By Status")).toBeVisible(),
+    );
+    await loadAll(total0 + 3);
+    const counts = {};
+    for (const r of await rawRows()) {
+      const key = r.cells.status ?? null;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    // Rows are virtualized, so collect the headings while scrolling, in first-seen order.
+    const headings = async () => {
+      const seen = new Set();
+      await sweep("W11 headings", async () => {
+        const list = await page
+          .locator('[data-slot="data-table-group-label"]')
+          .allInnerTexts();
+        for (const text of list) seen.add(text.replace(/\s+/g, " ").trim());
+        return false;
+      });
+      return [...seen];
+    };
+    await verify(
+      `W11 ${who}: headings in option order, "No status" last, counts`,
+      async () => {
+        const found = await headings();
+        const wanted = [
+          ...OPTIONS.map((o) => `Status: ${o}`),
+          "Status: No status",
+        ];
+        expect(found.map((t) => t.replace(/ \(\d+\)$/, ""))).toEqual(wanted);
+        OPTIONS.forEach((name, i) =>
+          expect(found[i]).toContain(`(${counts[name]})`),
+        );
+        expect(found[3]).toContain(`(${counts.null})`);
+      },
+    );
+    await scrollGrid("top");
+    await page.waitForTimeout(200);
+    await shot(page, "table-editor-grouped");
+
+    // ----- W12: copy, editor and fill down in the grouped view -----
+    const order = await bodyOrder();
+    const openRows = order.filter(
+      (e) => e.status === "Open" && /^walk-/.test(e.name ?? ""),
+    );
+    const firstOpen = openRows[0];
+    const targetName = openRows[1].name;
+    const targetId = (await rawByName(targetName)).id;
+    await cell(firstOpen.name, "status").click();
+    await page.keyboard.press("ControlOrMeta+c");
+    await cell(targetName, "name").click();
+    await page.keyboard.press("ControlOrMeta+v");
+    await expectRaw(
+      `W12 ${who}: a Status copied in the grouped view pastes as "Open", not the heading's text`,
+      async () => (await rawRow(targetId)).cells.name,
+      "Open",
+    );
+    const editing = cell(firstOpen.name, "status");
+    await editing.click();
+    await page.keyboard.press("Enter");
+    await verify(
+      `W12 ${who}: the editor on a grouped Status cell starts from "Open"`,
+      () => expect(editing.locator("input")).toHaveValue("Open"),
+    );
+    await page.keyboard.press("Escape");
+    // Fill down over the edge between the Open and the Doing group: the Doing row keeps "Open".
+    await scrollGrid("top");
+    check(
+      `W12 ${who}: the "Status: Doing" heading is reached by scrolling`,
+      await scrollToHeading("Status: Doing"),
+    );
+    const now = await bodyOrder();
+    const doingAt = now.findIndex((e) => e.group?.startsWith("Status: Doing"));
+    const edge = doingAt > 0 && now[doingAt + 1]?.name !== undefined;
+    check(
+      `W12 ${who}: rows are drawn on both sides of the Doing heading`,
+      edge,
+    );
+    // Without the edge the failed check above names the cause; W13 to W16 still run.
+    if (edge) {
+      const lastOpen = now[doingAt - 1];
+      const firstDoing = now[doingAt + 1];
+      const fillId = (await rawByName(firstDoing.name)).id;
+      await cell(lastOpen.name ?? "", "status").click();
+      await cell(firstDoing.name, "status").click({ modifiers: ["Shift"] });
+      await page.keyboard.press("ControlOrMeta+d");
+      await expectRaw(
+        `W12 ${who}: fill down over two grouped cells stores "Open", never heading text`,
+        async () => (await rawRow(fillId)).cells.status,
+        "Open",
+      );
+    }
+
+    // ----- W13: hide Hours, Row height Tall -----
+    await tool(WORDS.showColumns).click();
+    await page.getByRole("switch", { name: "Hours" }).click();
+    await page.keyboard.press("Escape");
+    await verify(
+      `W13 ${who}: Hours is not drawn and the chip reads "1 hidden"`,
+      async () => {
+        await expect(chip("1 hidden")).toBeVisible();
+        await expect(
+          page.locator('[data-slot="table-grid"] td[data-column="hours"]'),
+        ).toHaveCount(0);
+      },
+    );
+    await tool(WORDS.rowHeight).click();
+    await page.getByRole("button", { name: "Tall", exact: true }).click();
+    await verify(`W13 ${who}: a row measures 52 px`, () =>
+      expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              document
+                .querySelector(
+                  '[data-slot="table-grid"] td[data-column="name"]',
+                )
+                ?.closest("tr")
+                ?.getBoundingClientRect().height,
+          ),
+        )
+        .toBe(52),
+    );
+
+    // ----- W14: Filter from the keyboard, Escape gives the focus back -----
+    await tool(WORDS.filter).focus();
+    await page.keyboard.press("Enter");
+    await verify(
+      `W14 ${who}: Enter opens Filter, Escape closes it, focus back`,
+      async () => {
+        await expect(
+          page.locator('[data-slot="table-filter-menu"]'),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(
+          page.locator('[data-slot="table-filter-menu"]'),
+        ).toBeHidden();
+        await expect(tool(WORDS.filter)).toBeFocused();
+      },
+    );
+
+    // ----- W15: a reload brings the person's own look back -----
+    await addOpenFilter();
+    await open();
+    await verify(
+      `W15 ${who}: a reload brings the whole look back`,
+      async () => {
+        await expect(chip("Status is Open")).toBeVisible();
+        await expect(chip("By Status")).toBeVisible();
+        await expect(chip("1 hidden")).toBeVisible();
+        await expect(sortArrow).toBeVisible();
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () =>
+                document
+                  .querySelector(
+                    '[data-slot="table-grid"] td[data-column="name"]',
+                  )
+                  ?.closest("tr")
+                  ?.getBoundingClientRect().height,
+            ),
+          )
+          .toBe(52);
+      },
+    );
+    await page.getByRole("button", { name: WORDS.backToSaved }).click();
+
+    // ----- W16: the reader -----
+    await reader.goto(`${origin}/#m/doc/${tableId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    const readerView = reader.locator(
+      '[data-slot="table-asset-view"][data-state="ready"]',
+    );
+    await verify(
+      `W16 ${readerWho}: every tool and no way to edit`,
+      async () => {
+        await expect(readerView).toHaveAttribute("data-can-edit", "false", {
+          timeout: 60000,
+        });
+        for (const name of TOOLS)
+          await expect(
+            reader
+              .locator('[data-slot="table-toolbar"]')
+              .getByRole("button", { name, exact: true }),
+          ).toBeVisible();
+        await expect(reader.locator('[data-slot="table-new-row"]')).toHaveCount(
+          0,
+        );
+        await expect(
+          reader.locator('[data-slot="table-grid"] [role="checkbox"]'),
+        ).toHaveCount(0);
+        await expect(
+          reader.locator('[data-slot*="fill-handle"], [data-fill-handle]'),
+        ).toHaveCount(0);
+      },
+    );
+    const readerCell = reader.locator('td[data-column="hours"]').first();
+    await readerCell.click();
+    await reader.keyboard.press("Enter");
+    await readerCell.dblclick();
+    await verify(
+      `W16 ${readerWho}: Enter and a double click open no editor`,
+      () =>
+        expect(
+          reader.locator('[data-slot="table-grid"] tbody input'),
+        ).toHaveCount(0),
+    );
+    const before = await rawRows();
+    const known = before[0];
+    const refused = [
+      ["POST", { rows: [{ cells: { name: "not allowed" } }] }],
+      [
+        "PATCH",
+        {
+          rows: [
+            { rowId: known.id, version: known.version, cells: { hours: 1 } },
+          ],
+        },
+      ],
+      ["DELETE", { rows: [{ rowId: known.id, version: known.version }] }],
+    ];
+    for (const [method, body] of refused) {
+      const answer = await api(reader, method, rowsPath, body);
+      record(
+        `W16 ${readerWho}: ${method} on the rows is refused 403 forbidden`,
+        answer.status === 403 && answer.body?.code === "forbidden",
+        `${answer.status} ${answer.body?.code ?? ""}`,
+      );
+    }
+    check(
+      `W16 ${readerWho}: the server's rows are unchanged by the refused writes`,
+      JSON.stringify(await rawRows()) === JSON.stringify(before),
+    );
+  } finally {
+    await page.evaluate(
+      ([keys, values]) =>
+        keys.forEach((key, at) =>
+          values[at] === null
+            ? localStorage.removeItem(key)
+            : localStorage.setItem(key, values[at]),
+        ),
+      [THEME_KEYS, keptTheme],
+    );
+    if (tableId) {
+      const current = await api(admin, "GET", `/api/v1/documents/${tableId}`);
+      const removed = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${tableId}`,
+        undefined,
+        {
+          "If-Match": current.etag,
+        },
+      );
+      record(
+        `Cleanup: ${who} moves "${title}" to Trash (204)`,
+        removed.status === 204,
+        `${removed.status}`,
+      );
+    }
+  }
+}

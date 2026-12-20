@@ -431,6 +431,15 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
     return { value: response.json, etag: response.headers.etag };
   };
   /**
+   * DG-610: the single read also answers a document's brand mode, which the contract keeps off
+   * every other answer (Document.brand), so a tool's document is the read without it. The
+   * documents here hold no `brand: off`.
+   */
+  const asWritten = ({ brand, ...value }) => {
+    assert.equal(brand, "on");
+    return value;
+  };
+  /**
    * The tool and the HTTP route refuse the same person the same way: the
    * same code and message. The tool runs first, so a tool that wrongly
    * succeeds fails here before the route is asked.
@@ -542,7 +551,7 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
       // The owner renames it; HTTP reads back the same document and etag.
       const renamed = await ok(owner, "diagram_rename", args("Renamed"));
       const after = await httpDocument(owner, doc.id);
-      assert.deepEqual(renamed.document, after.value);
+      assert.deepEqual(renamed.document, asWritten(after.value));
       assert.equal(renamed.etag, after.etag);
       assert.equal(after.value.title, "Renamed");
       assert.equal(after.value.kind, "doc");
@@ -654,7 +663,7 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
       assert.equal(stale.code, "precondition-failed");
       const moved = await ok(owner, "diagram_move", commit);
       const after = await httpDocument(owner, doc.id);
-      assert.deepEqual(moved.document, after.value);
+      assert.deepEqual(moved.document, asWritten(after.value));
       assert.equal(moved.etag, after.etag);
       assert.equal(after.value.folderId, annex.id);
       assert.equal(after.value.kind, "doc");
@@ -770,7 +779,7 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
         deletedArgs(trashed.etag),
       );
       const after = await httpDocument(owner, doc.id);
-      assert.deepEqual(restored.document, after.value);
+      assert.deepEqual(restored.document, asWritten(after.value));
       assert.equal(restored.etag, after.etag);
       assert.equal(after.value.kind, "doc");
       const head = await get(

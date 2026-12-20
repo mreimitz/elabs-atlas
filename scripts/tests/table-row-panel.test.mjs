@@ -132,16 +132,42 @@ const LIST = (basedOn = 50) => ({
 });
 
 /** The panel inside a page that keeps the opened row; every move it asks for is kept. */
-async function mountPanel({ canEdit, start = "r-2", server, editing }) {
+async function mountPanel({
+  canEdit,
+  start = "r-2",
+  server,
+  editing,
+  columns = COLUMNS,
+  rows: startRows = ROWS,
+  live = false,
+}) {
   const moves = [];
   const restored = [];
   function Page() {
     const [rowId, setRowId] = useState(start);
+    const [rows, setRows] = useState(startRows);
+    // `live`: a write comes back into the rows, as the grid's own write does.
+    const given =
+      live && editing
+        ? {
+            ...editing,
+            setCell: (id, key, value) => {
+              editing.setCell(id, key, value);
+              setRows((all) =>
+                all.map((row) =>
+                  row.id === id
+                    ? { ...row, cells: { ...row.cells, [key]: value } }
+                    : row,
+                ),
+              );
+            },
+          }
+        : editing;
     return h(panel.TableRowPanel, {
       tableId: "t-1",
       tableTitle: "Orders",
-      columns: COLUMNS,
-      rows: ROWS,
+      columns,
+      rows,
       rowId,
       onRowChange: (next) => {
         moves.push(next);
@@ -151,7 +177,7 @@ async function mountPanel({ canEdit, start = "r-2", server, editing }) {
       personName,
       onRestored: () => restored.push(true),
       transport: server.transport,
-      editing,
+      editing: given,
     });
   }
   const host = document.createElement("div");
@@ -1130,6 +1156,55 @@ test("Escape in a changed field puts the stored text back and keeps the row open
       [null],
       "a field with nothing changed lets Escape close the row",
     );
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("a value written in its normalised form shows that form, is not left changed, and one Escape closes the row", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+    live: true,
+    columns: [
+      ...COLUMNS,
+      { key: "due", label: "Due", type: "date" },
+      { key: "qty", label: "Quantity", type: "number" },
+    ],
+  });
+  try {
+    const due = field("due");
+    await act(async () => due.focus());
+    await type(due, "20.12.2026");
+    await press(due, "Enter");
+    await settle();
+    assert.deepEqual(calls, [["r-2", "due", "2026-12-20"]]);
+    assert.equal(
+      field("due").value,
+      "2026-12-20",
+      "the field shows what was written",
+    );
+    assert.equal(field("due").getAttribute("data-dirty"), null);
+    const qty = field("qty");
+    await act(async () => qty.focus());
+    await type(qty, "1e3");
+    await press(qty, "Enter");
+    await settle();
+    assert.deepEqual(calls.at(-1), ["r-2", "qty", 1000]);
+    assert.equal(field("qty").value, "1000");
+    assert.equal(field("qty").getAttribute("data-dirty"), null);
+    await press(field("qty"), "Escape");
+    await settle();
+    assert.deepEqual(
+      opened.moves,
+      [null],
+      "nothing is left changed, so the first Escape closes the row",
+    );
+    assert.equal(calls.length, 2, "one write per change");
   } finally {
     await opened.unmount();
   }

@@ -9,7 +9,8 @@
  * cell (`setCell`): the same write, the same version check and one step of the person's own undo
  * history, never spread to the ticked rows.
  *
- * A text field writes when it is left or on Enter, only when its text changed; Escape puts the
+ * A text field writes when it is left or on Enter, only when its text changed, and then shows the
+ * written value in the grid's form; Escape puts the
  * stored text back (the opened row stays open: `data-dirty` tells the panel's Escape to wait). A
  * reader, and a column no one types into (worked out, links), shows the value only.
  */
@@ -106,7 +107,11 @@ function TextField({
   }
   const write = () => {
     if (draft === stored) return;
-    editing.setCell(rowId, column.key, parseCellText(column, draft, "typed"));
+    const parsed = parseCellText(column, draft, "typed");
+    editing.setCell(rowId, column.key, parsed);
+    // The field shows what was written, as the grid will (20.12.2026 is 2026-12-20, 1e3 is
+    // 1000), so it is not left marked changed while the focus stays in it.
+    setDraft(cellText(parsed));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {

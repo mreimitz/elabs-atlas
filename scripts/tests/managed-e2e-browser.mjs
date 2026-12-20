@@ -37956,7 +37956,8 @@ async function documentBlocksExplorerWalk(origin, { admin, adminName }) {
   const serverErrorsBefore = admin.serverErrors.length;
   await admin.setViewportSize(VIEWPORT);
 
-  // 1. Setup: a folder under Personal holding one Markdown document with one chart block.
+  // 1. Setup: a folder under Personal holding one Markdown document with one data table block
+  // (DG-557 slice 1: a new chart is a chart asset, not a block).
   const rootId = await personalRootId(admin);
   const folder = await api(admin, "POST", "/api/v1/folders", {
     parentId: rootId,
@@ -37974,13 +37975,13 @@ async function documentBlocksExplorerWalk(origin, { admin, adminName }) {
   });
   const docId = made.body?.id;
   const block = await api(admin, "POST", `/api/v1/documents/${docId}/blocks`, {
-    kind: "chart",
+    kind: "datatable",
     title: blockTitle,
-    definition: `type: bar\ntitle: ${blockTitle}\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n`,
+    definition: `caption: ${blockTitle}\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n`,
   });
   const blockId = block.body?.id;
   check(
-    `Setup: ${who}: a folder, a Markdown document and a chart block are saved`,
+    `Setup: ${who}: a folder, a Markdown document and a data table block are saved`,
     folder.status === 201 && made.status === 201 && block.status === 201,
     `${folder.status} ${made.status} ${block.status} ${block.body?.code ?? ""}`,
   );
@@ -38062,7 +38063,7 @@ async function documentBlocksExplorerWalk(origin, { admin, adminName }) {
           )
           .toBe(`block-item:${blockId}`);
         await expect(explorerItem(admin, blockId)).toContainText(blockTitle);
-        await expect(explorerItem(admin, blockId)).toContainText("Chart");
+        await expect(explorerItem(admin, blockId)).toContainText("Data table");
         // The list row carries the version (a phone's row shows the name alone).
         if (!phone)
           await expect(explorerItem(admin, blockId)).toContainText("v1");
@@ -38078,7 +38079,7 @@ async function documentBlocksExplorerWalk(origin, { admin, adminName }) {
           const blockCard = details.locator('[data-detail-kind="block-item"]');
           await expect(blockCard).toBeVisible({ timeout: 30000 });
           await expect(blockCard).toContainText(blockTitle);
-          await expect(blockCard).toContainText("Chart");
+          await expect(blockCard).toContainText("Data table");
           await expect(blockCard).toContainText("v1");
         },
       );
@@ -38297,12 +38298,12 @@ async function documentBlocksWalk(
   const intro = `Before the blocks ${tag}.`;
   const blockTitle = `Revenue ${tag}`;
   const heroTitle = `Hero ${tag}`;
-  const starterTitle = "Revenue by quarter";
+  const starterTitle = "Regions";
   const savedTitle = `Saved quarters ${tag}`;
   const elsewhereTitle = `Elsewhere quarters ${tag}`;
   const laterTitle = `Later quarters ${tag}`;
-  const chartYaml = (title, last = 15) =>
-    `type: bar\ntitle: ${title}\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n  Q3,${last}\n`;
+  const tableYaml = (title, last = 15) =>
+    `caption: ${title}\ndata: |\n  Region,Customers\n  North,120\n  South,95\n  East,${last}\n`;
   const who = `${adminName}: document Blocks`;
   const readerWho = `${readerName}: document Blocks`;
   const errorsBefore = admin.errors.length;
@@ -38393,33 +38394,14 @@ async function documentBlocksWalk(
       window.dispatchEvent(event);
       return event.defaultPrevented;
     });
-  // The chart package animates its bars even then: each block-page shot waits until the
-  // chart's shapes are drawn and stop moving (two reads 250 ms apart agree).
-  const chartSettled = (page) =>
-    expect
-      .poll(
-        async () => {
-          const read = () =>
-            page.evaluate(() =>
-              [
-                ...document.querySelectorAll(
-                  '[data-slot="block-page-drawing"] [data-slot="atlas-chart"] svg *',
-                ),
-              ]
-                .map((shape) => {
-                  const box = shape.getBoundingClientRect();
-                  return `${box.y.toFixed(1)}:${box.height.toFixed(1)}`;
-                })
-                .join("|"),
-            );
-          const first = await read();
-          await page.waitForTimeout(250);
-          return first !== "" && first === (await read());
-        },
-        { timeout: 15000 },
-      )
-      .toBe(true);
-  // Charts draw without their entry animation, so every screenshot shows them settled.
+  // A data table does not animate: each block-page shot waits until its drawing is visible.
+  const tableDrawn = (page) =>
+    expect(
+      page.locator(
+        '[data-slot="block-page-drawing"] [data-slot="atlas-datatable"]',
+      ),
+    ).toBeVisible({ timeout: 15000 });
+  // Reduced motion keeps every screenshot still.
   await admin.emulateMedia({ reducedMotion: "reduce" });
   await reader.emulateMedia({ reducedMotion: "reduce" });
   /** The picture inside `where` has loaded (its natural width), else 0. */
@@ -38463,7 +38445,7 @@ async function documentBlocksWalk(
     );
   };
 
-  // 2. Insert / Block… with no block yet; New block… creates a chart and inserts it.
+  // 2. Insert / Block… with no block yet; New block… creates a data table and inserts it.
   await openIn(LIGHT);
   await visual.locator(".ProseMirror").getByText(intro).click();
   await admin.locator('[data-tool="insert"]:visible').first().click();
@@ -38486,10 +38468,16 @@ async function documentBlocksWalk(
   await insertDialog.locator('[data-slot="block-insert-new"]').click();
   const newDialog = admin.getByRole("dialog", { name: "New block" });
   await expect(newDialog).toBeVisible({ timeout: 10000 });
-  await verify(`${who}: New block starts as a chart`, () =>
-    expect(
-      newDialog.locator('[data-block-kind-option="chart"]'),
-    ).toHaveAttribute("aria-checked", "true"),
+  await verify(
+    `${who}: New block starts as a data table, and offers no chart (DG-557)`,
+    async () => {
+      await expect(
+        newDialog.locator('[data-block-kind-option="datatable"]'),
+      ).toHaveAttribute("aria-checked", "true");
+      await expect(
+        newDialog.locator('[data-block-kind-option="chart"]'),
+      ).toHaveCount(0);
+    },
   );
   await newDialog.getByLabel("Title", { exact: true }).fill(blockTitle);
   await newDialog
@@ -38498,16 +38486,16 @@ async function documentBlocksWalk(
   await expect(newDialog).toHaveCount(0, { timeout: 30000 });
   let blockId = null;
   await verify(
-    `${who}: the new chart is created (201) and listed in the document's Blocks`,
+    `${who}: the new data table is created (201) and listed in the document's Blocks`,
     () =>
       expect
         .poll(
           async () => {
             const listing = await api(admin, "GET", blocksPath);
-            const chart = (listing.body?.blocks ?? []).find(
-              (one) => one.title === blockTitle && one.kind === "chart",
+            const table = (listing.body?.blocks ?? []).find(
+              (one) => one.title === blockTitle && one.kind === "datatable",
             );
-            blockId = chart?.id ?? null;
+            blockId = table?.id ?? null;
             return Boolean(blockId);
           },
           { timeout: 30000 },
@@ -38529,7 +38517,7 @@ async function documentBlocksWalk(
         .toBe(true),
   );
   await verify(
-    `${who}: the preview draws the inserted chart with its starter title`,
+    `${who}: the preview draws the inserted data table with its starter caption`,
     async () => {
       await expect(blockIn(preview, blockId)).toHaveAttribute(
         "data-state",
@@ -38537,14 +38525,14 @@ async function documentBlocksWalk(
         { timeout: 60000 },
       );
       await expect(
-        blockIn(preview, blockId).locator('[data-slot="atlas-chart"]'),
+        blockIn(preview, blockId).locator('[data-slot="atlas-datatable"]'),
       ).toBeVisible({ timeout: 30000 });
       await expect(blockIn(preview, blockId)).toContainText(starterTitle);
     },
   );
   await shot(admin, "blocks-inserted-1440-light");
 
-  // 3. The sidebar: the document's row expands to its Blocks; the chart's row opens its page.
+  // 3. The sidebar: the document's row expands to its Blocks; the data table's row opens its page.
   const sidebar = admin.locator('[data-sidebar="sidebar"]').filter({
     visible: true,
   });
@@ -38567,7 +38555,7 @@ async function documentBlocksWalk(
     if ((await blocksToggle.getAttribute("aria-label")) === "Expand Blocks")
       await blocksToggle.click();
     await verify(
-      `${who} (${label}): the document's row expands to Blocks with the chart and New block…`,
+      `${who} (${label}): the document's row expands to Blocks with the data table and New block…`,
       async () => {
         await expect(
           sidebar.locator(`[data-block-row="${blockId}"]`),
@@ -38583,23 +38571,22 @@ async function documentBlocksWalk(
   await shot(admin, "blocks-sidebar-1440-light");
   await sidebar.locator(`[data-block-row="${blockId}"]`).click();
   await verify(
-    `${who}: the block page opens on its Form: the chart's type, title and data rows in their fields`,
+    `${who}: the block page opens on its Form: the data table's caption and data rows in their fields`,
     async () => {
       await expect(blockPage).toHaveAttribute("data-state", "ready", {
         timeout: 60000,
       });
       await expect(viewItem(admin, "form")).toHaveAttribute("data-state", "on");
-      await expect(field(admin, "type")).toContainText("Bar");
-      await expect(field(admin, "title")).toHaveValue(starterTitle);
-      await expect(csvRows(admin)).toHaveCount(3);
-      await expect(csvRows(admin).nth(2).locator("input").nth(1)).toHaveValue(
-        "15",
+      await expect(field(admin, "caption")).toHaveValue(starterTitle);
+      await expect(csvRows(admin)).toHaveCount(2);
+      await expect(csvRows(admin).nth(1).locator("input").nth(1)).toHaveValue(
+        "95",
       );
     },
   );
   await viewItem(admin, "yaml").click();
   await verify(
-    `${who}: the chart's row opens the block page at #m/doc/<document>/block/<block>`,
+    `${who}: the data table's row opens the block page at #m/doc/<document>/block/<block>`,
     async () => {
       await expect(admin).toHaveURL(
         new RegExp(`#m/doc/${docId}/block/${blockId}$`),
@@ -38614,27 +38601,30 @@ async function documentBlocksWalk(
       ).toBeVisible();
       await expect(
         blockPage.locator(
-          '[data-slot="block-page-drawing"] [data-slot="atlas-chart"]',
+          '[data-slot="block-page-drawing"] [data-slot="atlas-datatable"]',
         ),
       ).toBeVisible({ timeout: 30000 });
-      await expect(definition).toHaveValue(/type: bar/);
+      await expect(definition).toHaveValue(/caption: Regions/);
     },
   );
 
   // 4. A definition its kind refuses: its problem at its line as typed, then the server's 422.
   const before = await api(admin, "GET", `${blocksPath}/${blockId}`);
-  await definition.fill("type: pie-ish\ndata: |\n  a,b\n  1,2\n");
+  await definition.fill("rows: 101\ndata: |\n  a,b\n  1,2\n");
   const problemAt = (source) =>
     admin.locator(
-      `[data-slot="block-problems"][data-source="${source}"] [data-problem-path="type"][data-problem-line="1"]`,
+      `[data-slot="block-problems"][data-source="${source}"] [data-problem-path="rows"][data-problem-line="1"]`,
     );
   await verify(
-    `${who}: an unknown chart type is listed at line 1 as typed, and the drawing says it cannot draw`,
+    `${who}: a data table showing 101 rows at once is listed at line 1 as typed, and the drawing says it cannot draw`,
     async () => {
       await expect(problemAt("draft")).toBeVisible({ timeout: 10000 });
+      await expect(problemAt("draft")).toContainText(
+        "This is a whole number from 1 to 100.",
+      );
       await expect(
         blockPage.locator(
-          '[data-slot="block-page-drawing"] [data-slot="atlas-chart"]',
+          '[data-slot="block-page-drawing"] [data-slot="atlas-datatable"]',
         ),
       ).toHaveCount(0);
     },
@@ -38657,10 +38647,10 @@ async function documentBlocksWalk(
     admin,
     "PUT",
     `${blocksPath}/${blockId}`,
-    { definition: chartYaml(elsewhereTitle) },
+    { definition: tableYaml(elsewhereTitle) },
     { "If-Match": before.etag },
   );
-  await definition.fill(chartYaml(savedTitle));
+  await definition.fill(tableYaml(savedTitle));
   await admin.locator('[data-slot="block-save"]').click();
   await verify(
     `${who}: a save over a block changed elsewhere shows "${BLOCK_STALE}" and keeps the typed text`,
@@ -38683,7 +38673,7 @@ async function documentBlocksWalk(
   );
 
   // 6. Saved by keyboard; the page draws the new version, and Back to document shows it.
-  await definition.fill(chartYaml(savedTitle));
+  await definition.fill(tableYaml(savedTitle));
   await definition.press("ControlOrMeta+s");
   await verify(
     `${who}: Ctrl/Cmd+S saves the definition (If-Match) and the page draws the new version`,
@@ -38702,7 +38692,7 @@ async function documentBlocksWalk(
       ).toContainText(savedTitle, { timeout: 30000 });
     },
   );
-  await chartSettled(admin);
+  await tableDrawn(admin);
   await shot(admin, "block-page-1440-light");
   await admin.locator('[data-slot="block-back"]').focus();
   await admin.keyboard.press("Enter");
@@ -38719,28 +38709,28 @@ async function documentBlocksWalk(
   );
 
   // 6b. DG-165 part 6: the Form edits the same draft as the YAML view. A title and a new data row
-  // redraw the chart as typed; the YAML keeps the rest; leaving unsaved asks first; Save (Ctrl/Cmd+S
+  // redraw the data table as typed; the YAML keeps the rest; leaving unsaved asks first; Save (Ctrl/Cmd+S
   // in the Form) reaches the document's preview. The title is then put back, for the later steps.
   const formTitle = `Form quarters ${tag}`;
   const formYaml = (title, last) =>
-    `type: bar\ntitle: ${title}\ndata: |\n  Quarter,Revenue\n  Q1,10\n  Q2,12\n  Q3,15\n  Q4,${last}\n`;
+    `caption: ${title}\ndata: |\n  Region,Customers\n  North,120\n  South,95\n  East,15\n  West,${last}\n`;
   await admin.goto(deepLink(blockId), { waitUntil: "domcontentloaded" });
   await expect(blockPage).toHaveAttribute("data-state", "ready", {
     timeout: 60000,
   });
   await viewItem(admin, "form").click();
-  await field(admin, "title").fill(formTitle);
+  await field(admin, "caption").fill(formTitle);
   await blockPage.locator('[data-slot="block-csv-add-row"]').click();
-  await csvRows(admin).nth(3).locator("input").nth(0).fill("Q4");
+  await csvRows(admin).nth(3).locator("input").nth(0).fill("West");
   await csvRows(admin).nth(3).locator("input").nth(1).fill("21");
   await verify(
-    `${who}: a Form edit (the title, a new data row) redraws the chart as typed, unsaved and with no problem`,
+    `${who}: a Form edit (the caption, a new data row) redraws the data table as typed, unsaved and with no problem`,
     async () => {
       await expect(drawingOf(admin)).toContainText(formTitle, {
         timeout: 30000,
       });
       await expect(
-        drawingOf(admin).locator('[data-slot="atlas-chart"]'),
+        drawingOf(admin).locator('[data-slot="atlas-datatable"]'),
       ).toBeVisible();
       await expect(saveState).toHaveText("Not saved");
       await expect(
@@ -38760,7 +38750,7 @@ async function documentBlocksWalk(
   await verify(`${who}: a YAML edit shows in the Form's data row`, () =>
     expect(csvRows(admin).nth(3).locator("input").nth(1)).toHaveValue("22"),
   );
-  await chartSettled(admin);
+  await tableDrawn(admin);
   await shot(admin, "block-page-form-1440-light");
   await admin.locator('[data-slot="block-back"]').focus();
   await admin.keyboard.press("Enter");
@@ -38774,7 +38764,7 @@ async function documentBlocksWalk(
       );
       await leave.locator('[data-slot="block-leave-keep"]').click();
       await expect(leave).toHaveCount(0, { timeout: 10000 });
-      await expect(field(admin, "title")).toHaveValue(formTitle);
+      await expect(field(admin, "caption")).toHaveValue(formTitle);
     },
   );
   await admin.evaluate((hash) => {
@@ -38803,7 +38793,7 @@ async function documentBlocksWalk(
       );
       await leave.locator('[data-slot="block-leave-keep"]').click();
       await expect(leave).toHaveCount(0, { timeout: 10000 });
-      await expect(field(admin, "title")).toHaveValue(formTitle);
+      await expect(field(admin, "caption")).toHaveValue(formTitle);
     },
   );
   const asksUnsaved = await unloadAsks();
@@ -38812,7 +38802,7 @@ async function documentBlocksWalk(
     asksUnsaved === true,
     String(asksUnsaved),
   );
-  await field(admin, "title").press("ControlOrMeta+s");
+  await field(admin, "caption").press("ControlOrMeta+s");
   await verify(
     `${who}: Ctrl/Cmd+S in the Form saves the draft; the page says Saved and nothing asks on leaving`,
     async () => {
@@ -38846,7 +38836,7 @@ async function documentBlocksWalk(
   await expect(blockPage).toHaveAttribute("data-state", "ready", {
     timeout: 60000,
   });
-  await field(admin, "title").fill(savedTitle);
+  await field(admin, "caption").fill(savedTitle);
   await admin.locator('[data-slot="block-save"]').click();
   await verify(`${who}: the Form puts the saved title back (Save)`, () =>
     expect
@@ -38859,7 +38849,7 @@ async function documentBlocksWalk(
       .toBe(formYaml(savedTitle, 22)),
   );
   await expect(saveState).toHaveText("Saved", { timeout: 30000 });
-  await field(admin, "title").fill(`Discarded ${tag}`);
+  await field(admin, "caption").fill(`Discarded ${tag}`);
   await admin.locator('[data-slot="block-back"]').focus();
   await admin.keyboard.press("Enter");
   await expect(leave).toBeVisible({ timeout: 10000 });
@@ -38940,7 +38930,7 @@ async function documentBlocksWalk(
       overflow <= size.width,
       `page ${overflow} px wide, window ${size.width} px`,
     );
-    await chartSettled(admin);
+    await tableDrawn(admin);
     await shot(admin, `block-page-${file}`);
     if (size === PHONE)
       await admin
@@ -39315,7 +39305,7 @@ async function documentBlocksWalk(
     .first()
     .click();
   await verify(
-    `${who}: the Pages view draws the chart, the hero (picture loaded) and the diagram view's diagram, never the pending placeholder`,
+    `${who}: the Pages view draws the data table, the hero (picture loaded) and the diagram view's diagram, never the pending placeholder`,
     async () => {
       await expect(paged).toHaveAttribute("data-status", "ready", {
         timeout: 90000,
@@ -39343,7 +39333,7 @@ async function documentBlocksWalk(
     .click();
   await expect(paged).toHaveCount(0, { timeout: 30000 });
 
-  // 11. Published by its author's approval, then the chart changed again (no document save).
+  // 11. Published by its author's approval, then the data table changed again (no document save).
   // The diagram view (8b) shows the author's own draft diagram, and a document is approved
   // only once every part it pins is published (contract, DG-137: 409 `dependency-unpublished`).
   // So the author publishes the diagram first and saves the document again, which pins the
@@ -39428,16 +39418,16 @@ async function documentBlocksWalk(
     admin,
     "PUT",
     `${blocksPath}/${blockId}`,
-    { definition: chartYaml(laterTitle, 18) },
+    { definition: tableYaml(laterTitle, 18) },
     { "If-Match": latest.etag },
   );
   check(
-    `${who}: the document is published by its author's approval, then the chart is changed (200)`,
+    `${who}: the document is published by its author's approval, then the data table is changed (200)`,
     proposal.status === 201 && approval.status < 300 && later.status === 200,
     `${proposal.status} ${approval.status} ${approval.body?.code ?? ""} ${later.status}`,
   );
   await admin.reload({ waitUntil: "domcontentloaded" });
-  await verify(`${who}: the author's preview draws the latest chart`, () =>
+  await verify(`${who}: the author's preview draws the latest data table`, () =>
     expect(blockIn(preview, blockId)).toContainText(laterTitle, {
       timeout: 60000,
     }),
@@ -39459,7 +39449,7 @@ async function documentBlocksWalk(
   )
     await readerWeb.click();
   await verify(
-    `${readerWho}: the Web view draws the chart as published (not the later change) and the hero`,
+    `${readerWho}: the Web view draws the data table as published (not the later change) and the hero`,
     async () => {
       await expect(blockIn(readerPreview, blockId)).toContainText(savedTitle, {
         timeout: 60000,
@@ -39507,8 +39497,8 @@ async function documentBlocksWalk(
       await expect(readerPage).toHaveAttribute("data-state", "ready", {
         timeout: 60000,
       });
-      await expect(field(reader, "title")).toHaveValue(savedTitle);
-      await expect(field(reader, "title")).toHaveAttribute("readonly", "");
+      await expect(field(reader, "caption")).toHaveValue(savedTitle);
+      await expect(field(reader, "caption")).toHaveAttribute("readonly", "");
       await expect(
         readerPage.locator(
           '[data-slot="block-csv-add-row"], [data-slot="block-csv-add-column"], [data-slot="block-item-actions"]',
@@ -39516,7 +39506,7 @@ async function documentBlocksWalk(
       ).toHaveCount(0);
     },
   );
-  await chartSettled(reader);
+  await tableDrawn(reader);
   await shot(reader, "block-page-reader-form-1440-light");
   await viewItem(reader, "yaml").click();
   await verify(
@@ -39542,7 +39532,7 @@ async function documentBlocksWalk(
       ).toContainText(savedTitle, { timeout: 30000 });
     },
   );
-  await chartSettled(reader);
+  await tableDrawn(reader);
   await shot(reader, "block-page-reader-1440-light");
 
   await admin.emulateMedia({ reducedMotion: null });

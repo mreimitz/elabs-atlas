@@ -446,6 +446,14 @@ function inlineProblems(kind, markdown, add) {
 }
 
 /** Checks a block definition (YAML text) against its kind's schema; see the module note. */
+/**
+ * DG-557 slice 1 (orchestrator decision 2026-12-20): no new chart block is made. A new chart is
+ * a chart asset; a chart block that exists can still be read, changed and renamed until the
+ * conversion reaches it. `createBlock` refuses `kind: "chart"` with this sentence.
+ */
+export const NEW_CHART_BLOCK_MESSAGE =
+  'A new chart is a chart asset, not a block: make one with Insert › Chart (or the chart tool) and place it with ::chart-asset{ref="ws/<chart id>"}. Chart blocks that exist can still be changed.';
+
 export function validateBlockDefinition(kind, yamlText) {
   const { problems, add } = problemList();
   if (typeof kind !== "string" || !BLOCK_KINDS.includes(kind)) {

@@ -45,7 +45,7 @@ import { managedClient } from "./store";
 export const BLOCK_DIALOG_LABELS = {
   newTitle: "New block",
   newDescription:
-    "A block is a chart, table or other piece kept in this document's Blocks. It starts from an example you then edit.",
+    "A block is a table or other piece kept in this document's Blocks. It starts from an example you then edit. A chart is made with Insert › Chart.",
   titleLabel: "Title",
   kindLabel: "Kind",
   create: "Create block",
@@ -87,7 +87,7 @@ export function NewBlockDialog({
   open,
   onOpenChange,
   onCreated,
-  initialKind = "chart",
+  initialKind = "datatable",
 }: {
   documentId: string;
   open: boolean;

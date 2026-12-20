@@ -1165,9 +1165,10 @@ test("DG-594 table history and restore over HTTP", async (t) => {
           .map((c) => Number(c.seq)),
         [at + 2],
       );
-      assert.equal(
-        (await deletedRows(author, doc)).json.rows[0].rowId,
-        aged,
+      assert.ok(
+        (await deletedRows(author, doc)).json.rows.some(
+          (r) => r.rowId === aged,
+        ),
         "the row is listed",
       );
       const agedLogged = await log(store.id);

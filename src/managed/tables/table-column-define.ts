@@ -32,31 +32,65 @@ export type CardType = (typeof CARD_TYPES)[number];
 export const isCardType = (type: string): type is CardType =>
   (CARD_TYPES as readonly string[]).includes(type);
 
+/** Words ending in "date" that are no date ("Update", "Candidate"). */
+const NOT_DATES = new Set(["candidate", "update", "validate", "mandate"]);
+/** Words naming an identifier: "Phone number", "Order number" and "ZIP code" are text, not numbers. */
+const IDENTIFIER =
+  /\b(phone|invoice|order|account|serial|id|reference|zip|postal|code)s?\b/;
+/** Words naming a way to reach someone: "Contact email" is text, not a person. */
+const REACH = /\b(email|e-mail|mail|phone|address)s?\b/;
+
 /**
  * The type a new column's name suggests, as the card guesses it until the person picks a type
- * (the RS-45 prototype's guess, without its choice guess: a choice column needs its choices):
- * "Due date", "Startdate", "Deadline" a date (not "Update" or "Candidate"); "Owner", "Assignee" a person; "Is paid", "Done",
- * "Approved?" yes or no; "Price", "Hours", "Count", "# of seats", "Budget €" a number; else text.
+ * (the RS-45 prototype's guess, without its choice guess: a choice column needs its choices). Words
+ * are matched whole, in this order:
+ * - a date: "date" as a word or a word's end ("Due date", "Startdate", "Last update date"; not
+ *   "Update" or "Candidate"), "due", "deadline", "birthday", "when", or a name ending in "on"
+ *   ("Approved on"); "Start", "End user" and "Day of week" are not;
+ * - a person: a name ending in "by" ("Approved by", "Done by");
+ * - yes or no: a name starting with is, has, can, done, should or approved ("Is paid", "Done",
+ *   "Approved?"); a trailing "?" alone guesses nothing ("Price?", "How many?");
+ * - a number: "#" first, a currency or percent sign, "number of", or price, cost, amount, count,
+ *   hours, days, score, budget, quantity, total, number ("Number of persons", "Person days"), but
+ *   never for an identifier ("Phone number", "Invoice number", "Serial number" are text) and not
+ *   "Opening hours"; "T-shirt size" is text;
+ * - a person: owner, person, who, assignee, contact, reviewer, unless it names a way to reach them
+ *   ("Contact email", "Contact phone" are text);
+ * - else text.
  */
 export function guessType(name: string): CardType {
   const n = name.trim().toLowerCase();
   if (!n) return "text";
+  const words = n.split(/[^a-z0-9]+/).filter(Boolean);
+  const lastWord = words.at(-1) ?? "";
+  const dateWord = words.some((w) => {
+    const one = w.endsWith("dates") ? w.slice(0, -1) : w;
+    return one === "date" || (one.endsWith("date") && !NOT_DATES.has(one));
+  });
   if (
-    /\b(due|deadline|when|start|end|day of)\b/.test(n) ||
-    (/date\b/.test(n) && !/\b(candidate|update|validate|mandate)s?\b/.test(n))
+    dateWord ||
+    /\b(due|deadline|birthday|when)\b/.test(n) ||
+    (words.length > 1 && lastWord === "on")
   )
     return "date";
-  if (/\b(owner|person|who|assignee|contact|reviewer)s?\b/.test(n))
-    return "person";
-  if (/\?$/.test(n) || /^(is|has|done|approved)\b/.test(n)) return "check";
+  if (words.length > 1 && lastWord === "by") return "person";
+  if (/^(is|has|can|done|should|approved)\b/.test(n)) return "check";
   if (
-    /^#/.test(n) ||
-    /[€$%]/.test(n) ||
-    /\b(days|(cost|price|amount|number|count|hour|score|budget|qty|quantity|total|size)s?)\b/.test(
-      n,
-    )
+    !IDENTIFIER.test(n) &&
+    !/\bopening hours\b/.test(n) &&
+    (/^#/.test(n) ||
+      /[€$%]/.test(n) ||
+      /\bnumber of\b/.test(n) ||
+      /\b(days|(cost|price|amount|number|count|hour|score|budget|qty|quantity|total)s?)\b/.test(
+        n,
+      ))
   )
     return "number";
+  if (
+    /\b(owner|person|who|assignee|contact|reviewer)s?\b/.test(n) &&
+    !REACH.test(n)
+  )
+    return "person";
   return "text";
 }
 

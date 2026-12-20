@@ -195,6 +195,15 @@ export function DocumentPropertiesDialog({
         ref={windowRef}
         onPointerDownCapture={keptTop.keep}
         onKeyDownCapture={keptTop.keep}
+        // A design choice's toast (Undo) is outside the window: a click on it keeps the window open.
+        onInteractOutside={(event) => {
+          const target = event.target;
+          if (
+            target instanceof Element &&
+            target.closest("[data-sonner-toaster]")
+          )
+            event.preventDefault();
+        }}
         title={PROPERTIES_LABELS.title}
         description={
           isDiagram

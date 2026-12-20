@@ -707,6 +707,10 @@ try {
         await page.getByText("Now uses Summit 2026").waitFor();
         await page.getByRole("button", { name: "Undo", exact: true }).click();
         await page.waitForFunction(() => window.__edits.length === 2);
+        // Undo is on the toast, outside the window: the window stays open (a close would have
+        // started by now; while it animates the window is still visible, so read its state).
+        await page.waitForTimeout(400);
+        await expect(dialog).toHaveAttribute("data-state", "open");
         const restored = (await edits(page))[1];
         assert.ok(oneLineApart(after, restored), restored);
         assert.match(

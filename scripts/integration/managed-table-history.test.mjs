@@ -767,6 +767,354 @@ test("DG-594 table history and restore over HTTP", async (t) => {
     },
   );
 
+  // DG-585 (Restore from the screen): the deleted rows of a table, listed
+  // newest delete first, each restored alone by a row restore to the change
+  // before its delete.
+  const deletedRows = (who, id, query = "") =>
+    w.get(who, `/api/v1/tables/${id}/rows/deleted${query}`);
+  const remove = async (who, id, rowIds) => {
+    const res = await send(who, "DELETE", rowsPath(id), {
+      rows: rowIds.map((rowId) => ({ rowId })),
+    });
+    assert.equal(res.status, 200, res.body);
+  };
+  const deleteSeqs = async (store) =>
+    new Map(
+      (await log(store))
+        .filter((c) => c.after === null)
+        .map((c) => [c.row_id, Number(c.seq)]),
+    );
+
+  await t.test(
+    "a deleted row is listed with its cells and its delete's change number; a row restore brings it back alone (DG-585)",
+    async () => {
+      const doc = await table("Deleted rows", { change: "contributors" });
+      await assetReader(doc, reader);
+      const [keep, gone, back] = await add(author, doc, [
+        { no: "k", days: 1 },
+        { no: "g", days: 2 },
+        { no: "b", days: 3 },
+      ]);
+      const positions = new Map(
+        [...(await rows(owner, doc))].map(([id, row]) => [id, row.position]),
+      );
+      await remove(author, doc, [gone, back]);
+      const store = await storeOf(doc);
+      const seqs = await deleteSeqs(store.id);
+      const newestFirst = [gone, back].sort(
+        (a, b) => seqs.get(b) - seqs.get(a),
+      );
+      const cellsOf = {
+        [gone]: { no: "g", days: 2 },
+        [back]: { no: "b", days: 3 },
+      };
+
+      // A reader (one asset grant) reads the list: document.read, as a history.
+      const listed = await deletedRows(reader, doc);
+      assert.equal(listed.status, 200, listed.body);
+      assert.equal(listed.headers["cache-control"], "no-store");
+      assert.equal(listed.json.documentId, doc);
+      assert.equal(listed.json.nextBefore, null);
+      assert.deepEqual(
+        listed.json.rows.map((r) => [r.rowId, r.seq, r.actor, r.via, r.cells]),
+        newestFirst.map((id) => [
+          id,
+          seqs.get(id),
+          author.actor.id,
+          "browser",
+          cellsOf[id],
+        ]),
+      );
+      for (const r of listed.json.rows) {
+        assert.equal(new Date(r.at).toISOString(), r.at);
+        assert.deepEqual(Object.keys(r).sort(), [
+          "actor",
+          "at",
+          "cells",
+          "rowId",
+          "seq",
+          "via",
+        ]);
+        assert.ok(!JSON.stringify(r.cells).includes("@"), JSON.stringify(r));
+      }
+      // Paged by the delete's change number.
+      const first = await deletedRows(reader, doc, "?limit=1");
+      assert.deepEqual(
+        first.json.rows.map((r) => r.rowId),
+        [newestFirst[0]],
+      );
+      assert.equal(first.json.nextBefore, seqs.get(newestFirst[0]));
+      const rest = await deletedRows(
+        reader,
+        doc,
+        `?limit=1&before=${first.json.nextBefore}`,
+      );
+      assert.deepEqual(
+        rest.json.rows.map((r) => r.rowId),
+        [newestFirst[1]],
+      );
+      assert.equal(rest.json.nextBefore, null);
+      // Someone who may not read the table: 404, as a history.
+      refused(await deletedRows(stranger, doc), 404, "not-found");
+
+      // The list's restore: the row, to the change before its delete.
+      const target = { scope: "row", rowId: back, seq: seqs.get(back) - 1 };
+      // A reader without row rights: 403, nothing written.
+      refused(await restore(reader, doc, target), 403, "forbidden");
+      const logged = await log(store.id);
+      const dry = await restore(author, doc, { ...target, dryRun: true });
+      assert.equal(dry.status, 200, dry.body);
+      assert.deepEqual(dry.json.rows, [
+        {
+          rowId: back,
+          action: "add",
+          cells: {
+            no: { now: null, then: "b" },
+            days: { now: null, then: 3 },
+          },
+        },
+      ]);
+      assert.equal(dry.json.changeSeq, null);
+      assert.equal(dry.json.dryRun, true);
+      // The dryRun wrote nothing.
+      assert.deepEqual(await log(store.id), logged);
+      assert.equal((await rows(owner, doc)).has(back), false);
+
+      const done = await restore(author, doc, {
+        ...target,
+        basedOn: dry.json.basedOn,
+      });
+      assert.equal(done.status, 200, done.body);
+      assert.deepEqual(done.json.rows, dry.json.rows);
+      assert.equal(done.json.changeSeq, Number(store.change_seq) + 1);
+      const now = await rows(owner, doc);
+      assert.deepEqual(now.get(back).cells, { no: "b", days: 3 });
+      assert.equal(now.get(back).position, positions.get(back));
+      // Only that row came back; the other stays deleted.
+      assert.deepEqual([...now.keys()].sort(), [keep, back].sort());
+      const creator = await w.db.query(
+        "SELECT created_by FROM table_rows WHERE store_id=$1 AND id=$2",
+        [store.id, back],
+      );
+      assert.equal(creator.rows[0].created_by, author.actor.id);
+
+      // A row back is no longer listed.
+      const after = await deletedRows(owner, doc);
+      assert.deepEqual(
+        after.json.rows.map((r) => r.rowId),
+        [gone],
+      );
+      // A cell of a deleted row, and a deleted row at a change after its
+      // delete, are as unknown as a row never seen.
+      refused(
+        await restore(owner, doc, {
+          scope: "cell",
+          rowId: gone,
+          key: "no",
+          seq: seqs.get(gone) - 1,
+        }),
+        404,
+        "not-found",
+      );
+      refused(
+        await restore(owner, doc, {
+          scope: "row",
+          rowId: gone,
+          seq: seqs.get(gone),
+          dryRun: true,
+        }),
+        404,
+        "not-found",
+      );
+      refused(
+        await restore(owner, doc, {
+          scope: "row",
+          rowId: randomUUID(),
+          seq: 1,
+          dryRun: true,
+        }),
+        404,
+        "not-found",
+      );
+      // A table with no rows yet has no store: an empty list.
+      const empty = await table("No rows yet", { change: "contributors" });
+      const none = await deletedRows(owner, empty);
+      assert.equal(none.status, 200, none.body);
+      assert.deepEqual(none.json, {
+        documentId: empty,
+        rows: [],
+        nextBefore: null,
+      });
+    },
+  );
+
+  await t.test(
+    "a deleted private answer is never listed and its row restore answers as an unknown row (DG-585)",
+    async () => {
+      const doc = await table("Deleted answers list", {
+        change: "contributors",
+      });
+      const [open] = await add(owner, doc, [{ no: "open", days: 1 }]);
+      const store = await storeOf(doc);
+      // A private answer deleted by the server (its delete marked "@private").
+      const secret = randomUUID();
+      await w.db.query(
+        `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
+         VALUES ($1, $2, 1000, '{"no":"SECRET-LISTED","days":555}'::jsonb, $3, $3, true)`,
+        [store.id, secret, owner.actor.id],
+      );
+      await w.db.query(
+        `UPDATE table_stores SET row_count=row_count+1,
+           bytes=bytes+octet_length('{"no":"SECRET-LISTED","days":555}'::jsonb::text)
+         WHERE id=$1`,
+        [store.id],
+      );
+      const epoch = Number(
+        (await w.db.query("SELECT epoch FROM policy_state WHERE singleton"))
+          .rows[0].epoch,
+      );
+      const beforeDeletion = Number((await storeOf(doc)).change_seq);
+      const deleted = await deleteRows(w.db, {
+        storeId: store.id,
+        guard: {
+          actorId: owner.actor.id,
+          epoch,
+          credential: {
+            kind: "session",
+            id: owner.actor.sessionId,
+            version: owner.actor.sessionVersion,
+          },
+        },
+        rows: [{ id: secret }],
+        via: "browser",
+        includePrivate: true,
+      });
+      assert.equal(deleted.deleted, 1);
+      // A private answer whose add alone carries the mark: its delete,
+      // written by hand without one, still never lists it.
+      const marked = randomUUID();
+      const at = Number((await storeOf(doc)).change_seq);
+      await w.db.query(
+        `INSERT INTO table_row_changes (store_id, seq, row_id, actor, via, before, after)
+         VALUES ($1, $2, $3, $4, 'form', NULL, '{"no":"SECRET-MARKED","@position":"2000","@private":true}'),
+                ($1, $5, $3, $4, 'browser', '{"no":"SECRET-MARKED","@position":"2000"}', NULL)`,
+        [store.id, at + 1, marked, owner.actor.id, at + 2],
+      );
+      await w.db.query("UPDATE table_stores SET change_seq=$2 WHERE id=$1", [
+        store.id,
+        at + 2,
+      ]);
+      // And an ordinary deleted row, listed.
+      const [plainGone] = await add(owner, doc, [{ no: "plain", days: 2 }]);
+      await remove(owner, doc, [plainGone]);
+
+      const listed = await deletedRows(owner, doc);
+      assert.equal(listed.status, 200, listed.body);
+      assert.deepEqual(
+        listed.json.rows.map((r) => r.rowId),
+        [plainGone],
+      );
+      for (const text of ["SECRET", secret, marked])
+        assert.ok(!listed.body.includes(text), listed.body);
+
+      // Its row restore answers exactly as a row never seen: 404, the same
+      // body (but its request id), dryRun or not, nothing written.
+      const logged = await log(store.id);
+      const unknown = await restore(owner, doc, {
+        scope: "row",
+        rowId: randomUUID(),
+        seq: beforeDeletion,
+      });
+      refused(unknown, 404, "not-found");
+      const shape = (res) => ({
+        status: res.status,
+        ...res.json,
+        requestId: undefined,
+      });
+      for (const [rowId, seq] of [
+        [secret, beforeDeletion],
+        [marked, at + 1],
+      ])
+        for (const dryRun of [true, false]) {
+          const res = await restore(owner, doc, {
+            scope: "row",
+            rowId,
+            seq,
+            dryRun,
+          });
+          refused(res, 404, "not-found");
+          assert.deepEqual(shape(res), shape(unknown));
+          assert.ok(!res.body.includes("SECRET"), res.body);
+        }
+      assert.deepEqual(await log(store.id), logged);
+      const now = await w.db.query(
+        "SELECT id FROM table_rows WHERE store_id=$1 ORDER BY position",
+        [store.id],
+      );
+      assert.deepEqual(
+        now.rows.map((r) => r.id),
+        [open],
+      );
+    },
+  );
+
+  await t.test(
+    "rows.own: a contributor brings back only a deleted row they added (DG-585)",
+    async () => {
+      const doc = await table("Own deleted", {
+        change: "contributors",
+        own: true,
+      });
+      const [theirs] = await add(owner, doc, [{ no: "theirs", days: 1 }]);
+      const [mine] = await add(author, doc, [{ no: "mine", days: 2 }]);
+      await remove(owner, doc, [theirs]);
+      await remove(author, doc, [mine]);
+      const store = await storeOf(doc);
+      const seqs = await deleteSeqs(store.id);
+      // The contributor sees both in the list (reading is not limited).
+      const listed = await deletedRows(author, doc);
+      assert.deepEqual(
+        listed.json.rows.map((r) => r.rowId),
+        [mine, theirs],
+      );
+      const logged = await log(store.id);
+      for (const dryRun of [true, false])
+        refused(
+          await restore(author, doc, {
+            scope: "row",
+            rowId: theirs,
+            seq: seqs.get(theirs) - 1,
+            dryRun,
+          }),
+          403,
+          "forbidden",
+        );
+      assert.deepEqual(await log(store.id), logged);
+      assert.equal((await rows(owner, doc)).has(theirs), false);
+      const own = await restore(author, doc, {
+        scope: "row",
+        rowId: mine,
+        seq: seqs.get(mine) - 1,
+      });
+      assert.equal(own.status, 200, own.body);
+      assert.deepEqual(
+        own.json.rows.map((r) => [r.rowId, r.action]),
+        [[mine, "add"]],
+      );
+      const now = await rows(owner, doc);
+      assert.deepEqual(now.get(mine).cells, { no: "mine", days: 2 });
+      assert.equal(now.has(theirs), false);
+      // The owner brings back anyone's.
+      const theirsBack = await restore(owner, doc, {
+        scope: "row",
+        rowId: theirs,
+        seq: seqs.get(theirs) - 1,
+      });
+      assert.equal(theirsBack.status, 200, theirsBack.body);
+      assert.equal((await rows(owner, doc)).has(theirs), true);
+    },
+  );
+
   await t.test("a copied table leaves private answers behind", async () => {
     const doc = await table("Answers to copy", { change: "contributors" });
     const [open] = await add(owner, doc, [{ no: "open", days: 1 }]);

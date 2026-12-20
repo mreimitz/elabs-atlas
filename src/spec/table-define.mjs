@@ -1,4 +1,4 @@
-import { isMap, isSeq, parseDocument } from "yaml";
+import { isMap, isNode, isSeq, parseDocument } from "yaml";
 import { readFormula, showFormula } from "./formula/labels.mjs";
 import { serialToIso } from "./formula/values.mjs";
 import {
@@ -33,6 +33,20 @@ import {
  * `width` and `moveColumn`: the column order is the order of the columns
  * list, and the width the column's own, so the table's text holds both.
  */
+
+/**
+ * A new value node that takes the place of `old` keeps what the author wrote
+ * around the value: its comments and, for a list or map, its flow form
+ * (`[Open, Blocked] # kept` stays one line with its comment).
+ */
+function replacing(old, node) {
+  if (!isNode(old) || !isNode(node)) return node;
+  if (old.commentBefore) node.commentBefore = old.commentBefore;
+  if (old.comment) node.comment = old.comment;
+  if ((isSeq(old) || isMap(old)) && (isSeq(node) || isMap(node)) && old.flow)
+    node.flow = true;
+  return node;
+}
 
 /** The fields a column operation may set (key and type are a column's identity). */
 export const DEFINE_FIELDS = Object.freeze([
@@ -227,7 +241,11 @@ export function defineTable(yaml, operations) {
             if (!CLEARABLE.has(field))
               throw new DefineError(index, `${field} cannot be cleared.`);
             item.delete(field);
-          } else item.set(field, doc.createNode(plain(value)));
+          } else
+            item.set(
+              field,
+              replacing(item.get(field, true), doc.createNode(plain(value))),
+            );
         }
         // A type other than formula, with no formula given, drops the old one.
         if (
@@ -343,7 +361,14 @@ export function defineTable(yaml, operations) {
             if (!VIEW_LOOK.includes(field))
               throw new DefineError(index, `${field} cannot be cleared.`);
             view.delete(field);
-          } else view.set(field, doc.createNode(plain(set[field])));
+          } else
+            view.set(
+              field,
+              replacing(
+                view.get(field, true),
+                doc.createNode(plain(set[field])),
+              ),
+            );
         }
         changedViews.add(operation.id);
         return;

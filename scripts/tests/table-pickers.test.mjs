@@ -1283,7 +1283,9 @@ test("Add is listed last for a word that is no option, only when the picker may 
     picker.pickerEntries(STATUS, text, null, [], true).map((e) => e.kind);
   // Fails without the change: no "add" kind exists.
   assert.deepEqual(withAdd("zzz"), ["add"]);
-  assert.deepEqual(withAdd("open"), ["choice"]);
+  // "open" is an option, so no Add; the list matches inside words, so Open
+  // and Reopened both show (the choice picker test above pins that).
+  assert.deepEqual(withAdd("open"), ["choice", "choice"]);
   assert.ok(
     !withAdd("OPEN").includes("add"),
     "a match in another case gets no Add",

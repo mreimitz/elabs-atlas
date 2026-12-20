@@ -2365,6 +2365,7 @@ export function createContentServices(config) {
         requestId,
         ...input.newPackage,
         folderId: input.folderId ?? null,
+        basedOn: input.basedOn ?? null,
       });
     if (input.asNew)
       return copiedAsNew({
@@ -2373,6 +2374,7 @@ export function createContentServices(config) {
         packageId: input.packageId,
         publicationId: input.sourcePublicationId,
         ...input.asNew,
+        folderId: input.folderId ?? null,
       });
     if (input.newTheme)
       return newDesignDraft({
@@ -2949,16 +2951,60 @@ export function createContentServices(config) {
     name,
     label: given,
     folderId = null,
+    basedOn = null,
   }) {
     const label = given.trim();
     commandAudit(actor, "copy.create", requestId);
+    // DG-611-c: "Start from" an official design system: the new theme extends its theme.
+    if (basedOn !== null && folderId === null)
+      throw new StoreError("invalid-input");
+    const extendsTheme =
+      basedOn === null ? undefined : await officialTheme(actor, basedOn);
     return startPackage({
       actor,
       requestId,
       name,
       label,
       folderId,
-      ...newPackageTexts({ name, label }),
+      ...newPackageTexts({ name, label, extendsTheme }),
+    });
+  }
+  /**
+   * DG-611-c: the theme name of official design system `packageId` a new design system in a
+   * folder starts from (`basedOn`). A package the actor may not read (`document.read` on it and
+   * `publication.read` on its current publication), one in the Trash, a document of another
+   * kind or one never published is `not-found`; a readable package outside the Design area (a
+   * person's or a folder's design system) is `invalid-input`, as is one holding no theme.
+   */
+  async function officialTheme(actor, packageId) {
+    requireUuid(packageId);
+    return c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      const f = await authorized(tx, actor, state, "document.read", {
+        kind: "document",
+        id: packageId,
+      });
+      const d = f.documents[packageId];
+      if (d?.kind !== "design-package" || d.deletedAt != null || !d.publicationId)
+        throw new StoreError("not-found");
+      const p = (
+        await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id: d.publicationId,
+        })
+      ).publications[d.publicationId];
+      if (!(await areaSlotsOf(tx, c, state, d.folderId)).includes("design-root"))
+        throw new StoreError("invalid-input");
+      const text =
+        (await tx.designRecords.revisionTexts([p.revisionId])).get(
+          p.revisionId,
+        ) ?? "";
+      const { manifest } = parsePackage(designDraftText(text).text);
+      const theme = manifest
+        ? packageMembers(manifest).find((m) => m.kind === "theme")
+        : undefined;
+      if (typeof theme?.name !== "string") throw new StoreError("invalid-input");
+      return theme.name;
     });
   }
   /**
@@ -3069,9 +3115,14 @@ export function createContentServices(config) {
     publicationId,
     name,
     label: given,
+    folderId = null,
   }) {
     const label = given.trim();
     commandAudit(actor, "copy.create", requestId);
+    // DG-611-c: a package copied into folder `folderId` is a design system in that folder
+    // (`startPackage` decides the folder and `document.create` there), so no Design section is
+    // asked; a single design is never copied into a folder.
+    if (folderId !== null) requireUuid(folderId);
     const refused = (reason) =>
       Object.assign(new StoreError("template-version-refused"), {
         lead: "This theme package cannot be copied.",
@@ -3111,10 +3162,11 @@ export function createContentServices(config) {
       const { manifest } = parsePackage(await text(from.revision));
       if (!manifest) throw new StoreError("not-found");
       const members = await tx.designRecords.packageReleaseMembers([id]);
-      await designSectionsAllowed(tx, actor, state, [
-        from.kind,
-        ...members.map((m) => m.kind),
-      ]);
+      if (folderId === null)
+        await designSectionsAllowed(tx, actor, state, [
+          from.kind,
+          ...members.map((m) => m.kind),
+        ]);
       const texts = new Map();
       for (const m of members)
         texts.set(
@@ -3123,6 +3175,8 @@ export function createContentServices(config) {
         );
       return { kind: from.kind, manifest, texts };
     });
+    if (source.kind !== "design-package" && folderId !== null)
+      throw new StoreError("invalid-input");
     if (source.kind !== "design-package")
       return newDesignDraft({
         actor,
@@ -3167,6 +3221,7 @@ export function createContentServices(config) {
       label,
       text: copy.text,
       members: copy.members,
+      folderId,
     });
   }
   /**

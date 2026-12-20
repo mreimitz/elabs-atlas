@@ -335,6 +335,7 @@ export function declaredThemeName(text) {
  * DG-327: the exact text of a new theme's draft: its name, the first version, the shipped base
  * as its parent and its label; everything else is inherited from base until its author sets it.
  */
-export function newThemeText({ name, label }) {
-  return `theme: ${name}\nversion: 1.0.0\nextends: ${BASE_THEME}\nlabel: ${stringify(label, { lineWidth: 0 }).trimEnd()}\n`;
+export function newThemeText({ name, label, extendsTheme = BASE_THEME }) {
+  // DG-611-c: `extendsTheme` the theme a design system started from another one builds on.
+  return `theme: ${name}\nversion: 1.0.0\nextends: ${stringify(extendsTheme, { lineWidth: 0 }).trimEnd()}\nlabel: ${stringify(label, { lineWidth: 0 }).trimEnd()}\n`;
 }

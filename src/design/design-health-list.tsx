@@ -6,7 +6,7 @@ import { cn } from "@elabs-ai/components-ui";
 import { CircleAlert, CircleCheck, TriangleAlert } from "lucide-react";
 import type { HealthRow } from "./design-system-model";
 
-function HealthIcon({ status }: { status: HealthRow["status"] }) {
+export function HealthIcon({ status }: { status: HealthRow["status"] }) {
   if (status === "ok")
     return (
       <CircleCheck

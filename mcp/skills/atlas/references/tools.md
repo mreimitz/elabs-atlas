@@ -24,7 +24,7 @@ Not for: one folder's contents; use folder_get or document_list.
 
 ### `document_list`
 
-One page of documents: view "mine" lists the person's private documents, "shared-drafts" the shared documents they may edit.
+One page of documents: view "mine" the person's private ones, "shared-drafts" shared ones they may edit; folderId: one folder, A to Z by title.
 
 Not for: finding by words; use find.
 

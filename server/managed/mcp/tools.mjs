@@ -1528,7 +1528,7 @@ export function createManagedTools({
         products
           ? " Public/Products (groups and product folders, nested) lists product; a product folder carries product {documentId, name, slug}: read it with product_get, its tree with product_list."
           : ""
-      } access "author" documents open with diagram_read; "viewer" ones (a colleague's Personal folder shared with them to read) too, but cannot be changed; "reader" ones only in published form with published_read. kind "doc" is a Markdown document: read it with document_read, change it with document_write; kind "image" is an Image asset, changed only in Atlas. Each listing stops after 1,000 items; when complete is false continue with folder_list, document_list and library_list.`,
+      } access "author" documents open with diagram_read; "viewer" ones (a colleague's Personal folder shared with them to read) too, but cannot be changed; "reader" ones only in published form with published_read. kind "doc" is Markdown (document_read, document_write); "image" an Image asset, changed only in Atlas. Each listing stops after 1,000 items; when complete is false continue with folder_list, document_list and library_list.`,
       // DG-343: not read-only: the first call creates the Personal area.
       annotations: CREATES_PERSONAL_AREA,
       run: ({ actor }) => workspaceTree(actor),
@@ -1647,7 +1647,7 @@ export function createManagedTools({
       example: { view: "mine" },
       title: "List documents",
       description:
-        'One page of documents: view "mine" lists the person\'s private documents, "shared-drafts" the shared documents they may edit. folderId narrows the list to one folder, A to Z by title. kind "doc" is a Markdown document (document_read reads it, document_write changes it); kind "image" is an Image asset, changed only in Atlas. DG-611-c: each story, document and diagram carries design {name, chosen}: the label of the design system it draws with (name null where you may not read it), and chosen true when it names its own design rather than following its folder; other kinds design null.',
+        'One page of documents: view "mine" the person\'s private ones, "shared-drafts" shared ones they may edit; folderId: one folder, A to Z by title. kind "doc" is Markdown (document_read, document_write); "image" an Image asset, changed only in Atlas. Stories, documents and diagrams carry design {name, chosen}: their design system (name null if hidden; chosen: own, not the folder\'s).',
       properties: {
         view: {
           type: "string",

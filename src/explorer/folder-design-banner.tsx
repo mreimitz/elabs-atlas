@@ -10,6 +10,7 @@ import {
   Badge,
   Dialog,
   IconButton,
+  Input,
   RadioGroup,
   RadioGroupItem,
   Label,
@@ -109,7 +110,7 @@ export function FolderDesignBanner({
     return (
       <div className="flex items-center gap-2" data-slot="folder-design-banner">
         <IconButton
-          label={L.banner.change}
+          label={L.banner.choose}
           icon={<Palette />}
           variant="ghost"
           size="icon-sm"
@@ -153,7 +154,7 @@ export function FolderDesignBanner({
           </Badge>
         </span>
         <Text variant="caption" tone="muted">
-          {L.banner.uses}
+          {banner.waiting ? L.banner.waiting : L.banner.uses}
           {counts ? ` ${counts}` : ""}
         </Text>
       </div>
@@ -245,13 +246,12 @@ function ChooseDialog({
             onClick: () => void confirm(),
           }}
         >
-          <input
+          <Input
             type="search"
             aria-label={L.choice.search}
             placeholder={L.choice.search}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            className="focus-ring h-9 rounded-md border border-border bg-background px-2 text-body"
           />
           {choices.length === 0 ? (
             <Text variant="caption" tone="muted">
@@ -269,6 +269,9 @@ function ChooseDialog({
                   <Label htmlFor={`fd-${system.id}`} className="font-normal">
                     {system.label}
                     {system.official ? ` · ${L.choice.official}` : ""}
+                    {system.publicationId === null
+                      ? ` · ${L.setDialogExtra.notPublished}`
+                      : ""}
                   </Label>
                 </div>
               ))}

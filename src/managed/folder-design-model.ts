@@ -26,10 +26,13 @@ export const FOLDER_DESIGN_LABELS = {
     counts: (follow: number, total: number, own: number) =>
       `${follow} of ${total} assets follow it; ${own} keep their own choice.`,
     change: "Change design system",
+    choose: "Choose design system",
+    waiting: "Waiting for its first version",
     clear: "Clear design system",
     fromParent: (name: string) => `${name} · from parent`,
     unreadable: "A design system you cannot read",
   },
+  setDialogExtra: { notPublished: "Not published yet" },
   card: { chosen: (name: string) => `${name} · chosen` },
   choice: {
     heading: "Design",
@@ -63,6 +66,8 @@ export interface FolderBanner {
   chip: string;
   inherited: boolean;
   supplyingFolderId: string | null;
+  /** The folder's own system has no first version yet: nothing draws with it until it has. */
+  waiting: boolean;
 }
 
 /**
@@ -74,12 +79,22 @@ export function folderBanner(
   folderName: (folderId: string) => string | null,
 ): FolderBanner | null {
   const near = state?.nearest;
+  const own = state?.own?.packageId ?? null;
+  if (own && own !== (near?.packageId ?? null))
+    return {
+      packageId: own,
+      inherited: false,
+      supplyingFolderId: state?.folderId ?? null,
+      chip: FOLDER_DESIGN_LABELS.banner.own,
+      waiting: true,
+    };
   if (!near || near.packageId === null) return null;
   const parent = near.folderId ? folderName(near.folderId) : null;
   return {
     packageId: near.packageId,
     inherited: near.inherited,
     supplyingFolderId: near.folderId,
+    waiting: false,
     chip: near.inherited
       ? FOLDER_DESIGN_LABELS.banner.from(parent ?? "a parent folder")
       : FOLDER_DESIGN_LABELS.banner.own,

@@ -8,7 +8,17 @@
  * button is "Create and edit".
  */
 import { useMemo, useState } from "react";
-import { Checkbox, Label, Text, toast } from "@elabs-ai/components-ui";
+import {
+  Checkbox,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Text,
+  toast,
+} from "@elabs-ai/components-ui";
 import { ManagedApiError } from "../managed/client";
 import { useKnownFolders, managedClient } from "../managed/store";
 import { useExplorer } from "../explorer/explorer-store";
@@ -19,6 +29,9 @@ import {
   NewDesignDialog,
   type NewDesignDialogProps,
 } from "./new-design-dialog";
+
+/** The Where choice for no folder (a Select item cannot be an empty string). */
+const WORKSPACE = "workspace";
 
 export const NEW_SYSTEM_LABELS = {
   title: "New design system",
@@ -98,23 +111,28 @@ function NewSystemBody(props: Omit<NewDesignDialogProps, "open">) {
       before={
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="new-system-where">{NEW_SYSTEM_LABELS.where}</Label>
-          <select
-            id="new-system-where"
-            value={where}
-            onChange={(event) => {
-              setWhere(event.target.value);
-              if (!event.target.value) setUse(false);
+          <Select
+            value={where || WORKSPACE}
+            onValueChange={(next) => {
+              const value = next === WORKSPACE ? "" : next;
+              setWhere(value);
+              if (!value) setUse(false);
             }}
-            className="focus-ring h-9 rounded-md border border-border bg-background px-2 text-body"
-            data-slot="new-system-where"
           >
-            <option value="">{NEW_SYSTEM_LABELS.workspace}</option>
-            {choices.map((choice) => (
-              <option key={choice.id} value={choice.id}>
-                {choice.path}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="new-system-where" data-slot="new-system-where">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={WORKSPACE}>
+                {NEW_SYSTEM_LABELS.workspace}
+              </SelectItem>
+              {choices.map((choice) => (
+                <SelectItem key={choice.id} value={choice.id}>
+                  {choice.path}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       }
       after={

@@ -309,3 +309,15 @@ test("choiceNamed and choiceWrite read and write each kind's own key", () => {
     story,
   );
 });
+
+test("a folder's own system with no first version yet shows a waiting banner", () => {
+  const waiting = {
+    folderId: F1,
+    own: { packageId: A, setBy: F1, setAt: "2026-12-20T00:00:00Z" },
+    nearest: null,
+  };
+  const banner = model.folderBanner(waiting, () => null);
+  assert.equal(banner.waiting, true);
+  assert.equal(banner.packageId, A);
+  assert.equal(model.folderBanner(state(A, F1, false), () => null).waiting, false);
+});

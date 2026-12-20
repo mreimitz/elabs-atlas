@@ -221,10 +221,42 @@ export function savedOrder(
 }
 
 /**
+ * The columns of `target` that keep their place: the longest run of them, in `target`'s order,
+ * whose places in `authored` rise too. Every other column moves once, so the moves are the fewest
+ * that give `target`.
+ */
+function keptInPlace(
+  target: readonly string[],
+  authored: readonly string[],
+): Set<string> {
+  const place = target.map((k) => authored.indexOf(k));
+  const run = place.map(() => 1);
+  const before = place.map(() => -1);
+  place.forEach((p, i) => {
+    for (let j = 0; j < i; j++) {
+      const longer = (run[j] as number) + 1;
+      if ((place[j] as number) < p && longer > (run[i] as number)) {
+        run[i] = longer;
+        before[i] = j;
+      }
+    }
+  });
+  const kept = new Set<string>();
+  let i = run.indexOf(Math.max(0, ...run));
+  while (i >= 0) {
+    kept.add(target[i] as string);
+    i = before[i] as number;
+  }
+  return kept;
+}
+
+/**
  * "Save for everyone" (design A): the `defineTable` steps that give the table the look's column
- * order and widths. The order goes as `moveColumn` steps from the authored order, the fewest the
- * walk from the first place on needs, to `savedOrder` (a hidden column never becomes the table's
- * first column). Each kept width becomes the column's `width`. None when the look has neither.
+ * order and widths. The order goes as the fewest `moveColumn` steps from the authored order to
+ * `savedOrder` (a hidden column never becomes the table's first column): the columns that keep
+ * their place stay (`keptInPlace`), and each other one goes, in `savedOrder`'s order, right after
+ * the column before it there. Each kept width becomes the column's `width`. None when the look has
+ * neither.
  */
 export function arrangementOperations(
   columns: readonly TableColumn[],
@@ -235,11 +267,9 @@ export function arrangementOperations(
   const operations: DefineOperation[] = [];
   if (order.length > 0) {
     const target = savedOrder(columns, order, hidden);
-    const now = authoredOrder(columns);
+    const kept = keptInPlace(target, authoredOrder(columns));
     target.forEach((key, at) => {
-      if (now[at] === key) return;
-      now.splice(now.indexOf(key), 1);
-      now.splice(at, 0, key);
+      if (kept.has(key)) return;
       operations.push({
         op: "moveColumn",
         key,

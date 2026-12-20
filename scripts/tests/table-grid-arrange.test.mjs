@@ -376,6 +376,25 @@ test("the order goes as the fewest moves from the authored order, and a hidden c
     { op: "moveColumn", key: "paid", after: "name" },
   ]);
   assert.deepEqual(apply(hiddenFirst), ["name", "paid", "status", "days"]);
+  // The first column moved last is one move, not one for each column that went ahead of it.
+  // Revert note: the walk that moved every column not yet in its place sends three here.
+  const firstLast = arrange.arrangementOperations(
+    COLUMNS,
+    ["status", "days", "paid", "name"],
+    {},
+  );
+  assert.deepEqual(firstLast, [
+    { op: "moveColumn", key: "name", after: "paid" },
+  ]);
+  assert.deepEqual(apply(firstLast), ["status", "days", "paid", "name"]);
+  // Two columns out of place: two moves, and the order comes out right.
+  const two = arrange.arrangementOperations(
+    COLUMNS,
+    ["days", "name", "paid", "status"],
+    {},
+  );
+  assert.equal(two.length, 2);
+  assert.deepEqual(apply(two), ["days", "name", "paid", "status"]);
   // Widths only: one `width` per kept width, whole and within the limits.
   assert.deepEqual(
     arrange.arrangementOperations(COLUMNS, [], { status: 2000.4 }),

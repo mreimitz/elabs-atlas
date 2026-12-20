@@ -70,6 +70,7 @@ import {
 } from "../catalog/icon-grid";
 import { COVER_GRID_COMPACT_CLASS } from "../home/landing-parts";
 import { DROP_HIGHLIGHT } from "../managed/folder-drop";
+import { FolderDesignBanner } from "./folder-design-banner";
 import type { ManagedFolder } from "../managed/guards";
 import { MenuEntryItems, openMenuFromKeys } from "../managed/menu-entries";
 import { mediaActions } from "../managed/media-store";
@@ -893,6 +894,14 @@ function ExplorerBrowserView({
                   all={false}
                 />
               </div>
+            ) : null}
+            {!apart && !catalogFolder && !columnsShown ? (
+              <FolderDesignBanner
+                folder={folder}
+                folderName={(id) =>
+                  known.find((entry) => entry.id === id)?.name ?? null
+                }
+              />
             ) : null}
             {body}
             {!columnsShown && items.length > 0 && failed && listing.retry ? (

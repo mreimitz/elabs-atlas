@@ -1498,7 +1498,7 @@ export interface ManagedClient {
           newStoryDesign: { name: string; label: string };
           packageDraftId?: string;
         }
-      | { newPackage: { name: string; label: string } }
+      | { newPackage: { name: string; label: string }; folderId?: string }
       | {
           newDocumentDesign: {
             name: string;
@@ -1592,6 +1592,14 @@ export interface ManagedClient {
     folderId: string,
     packageId: string,
   ): Promise<FolderDesignSystem>;
+  /**
+   * DG-611: `POST /api/v1/design-systems/{system}/publish`, the next version of a design system
+   * in a folder, without review (`Idempotency-Key` required).
+   */
+  publishFolderDesignSystem(
+    system: string,
+    idempotencyKey: string,
+  ): Promise<void>;
   /** DG-611: `DELETE` the folder's own setting; the folder then follows the one above it. */
   clearFolderDesignSystem(folderId: string): Promise<FolderDesignSystem>;
   /**
@@ -2375,7 +2383,11 @@ function designDraftBody(
   if ("newTheme" in input) return { newTheme: named(input.newTheme) };
   if ("newStoryDesign" in input)
     return { newStoryDesign: named(input.newStoryDesign), ...inPackage };
-  if ("newPackage" in input) return { newPackage: named(input.newPackage) };
+  if ("newPackage" in input)
+    return {
+      newPackage: named(input.newPackage),
+      ...(input.folderId ? { folderId: id(input.folderId) } : {}),
+    };
   if ("newDocumentDesign" in input) {
     const { family } = input.newDocumentDesign;
     return {
@@ -3610,6 +3622,11 @@ export function createManagedClient(
         }),
         parseFolderDesignSystem,
       ),
+    publishFolderDesignSystem: async (system, idempotencyKey) => {
+      await command("POST", `${V1}/design-systems/${id(system)}/publish`, {
+        extra: { "Idempotency-Key": id(idempotencyKey) },
+      });
+    },
     clearFolderDesignSystem: async (folderId) =>
       json(
         await command("DELETE", `${V1}/folders/${id(folderId)}/design-system`),

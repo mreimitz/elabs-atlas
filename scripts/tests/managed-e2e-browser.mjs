@@ -419,6 +419,7 @@ import {
 import { pdfPageCount } from "../../services/render/service.mjs";
 import { pdfPageExtents } from "./helpers/pdf-page-extent.mjs";
 import { jpegPicture } from "./helpers/theme-pictures.mjs";
+import { deck } from "./helpers/presentation-deck.mjs";
 import { startFakeGitHub } from "./helpers/fake-github.mjs";
 import { FAKE_ENTRA, fakeEntraAuthorize } from "../dev-entra-fake.mjs";
 import { ORGANIZATION_META } from "../../server/managed/organization-meta.mjs";
@@ -115773,8 +115774,10 @@ async function designStartsWalk(
  * not a DESIGN.md, PowerPoint or PDF, and one over 5 MB, are refused in the dialog before anything
  * is sent; a small DESIGN.md creates the system (the page of its draft opens, the toast reports the
  * values brought in), and a DESIGN.md carries no "Check this" marks, so the page shows none.
- * Not walked: a PowerPoint (no way to build one here), so the mark and its Confirm are covered by
- * unit tests of the marks' model only. Calls its own setup; it deletes what it made.
+ * Then a PowerPoint built here from code (helpers/presentation-deck.mjs, a few KB) is imported: the
+ * page shows the "Check this" marks with their count, Submit package is blocked while any is open,
+ * and "Confirm all" clears the marks, the count and the block. A PDF is not walked (it needs the
+ * convert service). Calls its own setup; it deletes what it made.
  */
 async function designImportWalk(origin, { admin, adminName }) {
   const who = `${adminName}: design system import (DG-609)`;
@@ -115797,7 +115800,7 @@ async function designImportWalk(origin, { admin, adminName }) {
     "| brand.accent | Accent | #7A3EF0 | #A98BFF |",
     "",
   ].join("\n");
-  try {
+  const openImportDialog = async () => {
     await starterPackages(admin, who);
     await designSection(admin, origin, "themes", "corporate", "package");
     await openPageMore(admin);
@@ -115809,6 +115812,10 @@ async function designImportWalk(origin, { admin, adminName }) {
     await admin
       .getByRole("option", { name: "Workspace (your own area)", exact: true })
       .click();
+    await dialog.getByRole("radio", { name: /^Import a file/ }).waitFor();
+  };
+  try {
+    await openImportDialog();
     await verify(`${who}: Start from offers Import a file`, () =>
       expect(dialog.getByRole("radio", { name: /^Import a file/ })).toBeVisible(
         { timeout: 15000 },
@@ -115883,6 +115890,85 @@ async function designImportWalk(origin, { admin, adminName }) {
       (await admin.locator('[data-slot="package-checks"]').count()) === 0,
     );
     await shot(admin, "design-import-created");
+
+    // A PowerPoint: every value it gives carries a Check this mark.
+    await openImportDialog();
+    await dialog.getByRole("radio", { name: /^Import a file/ }).click();
+    await dialog
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(`${label} deck`);
+    await dialog.locator('[data-slot="new-system-import-file"]').setInputFiles({
+      name: "brand.pptx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      buffer: Buffer.from(deck()),
+    });
+    await expect(start).toBeEnabled();
+    await start.click();
+    await verify(
+      `${who}: the deck's system is created and its page opens`,
+      () =>
+        expect(
+          admin
+            .getByText(/Design system created\. \d+ values? brought in\./)
+            .last(),
+        ).toBeVisible({
+          timeout: 30000,
+        }),
+    );
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    made.push(
+      await admin.evaluate(
+        () => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1] ?? "",
+      ),
+    );
+    const checks = admin.locator('[data-slot="package-checks"]');
+    await verify(`${who}: a PowerPoint's page shows the Check this marks`, () =>
+      expect(checks).toBeVisible({ timeout: 30000 }),
+    );
+    const open = Number(await checks.getAttribute("data-open-checks"));
+    check(`${who}: at least two values are marked`, open >= 2, String(open));
+    await verify(
+      `${who}: the count is named once and matches the marks`,
+      async () => {
+        await expect(checks.getByRole("status")).toHaveText(
+          `${open} values read from your file need checking.`,
+        );
+        await expect(checks.locator("[data-check]")).toHaveCount(open);
+      },
+    );
+    const submit = admin.locator('[data-slot="package-submit"]');
+    await verify(
+      `${who}: Submit package is blocked while marks are open`,
+      async () => {
+        await expect(submit).toBeDisabled();
+        await expect(
+          admin.locator("[data-blocked-action]").filter({ has: submit }),
+        ).toHaveAttribute(
+          "aria-label",
+          new RegExp(`^Confirm the ${open} values marked Check this`),
+        );
+      },
+    );
+    await shot(admin, "design-import-marks");
+    await checks
+      .getByRole("button", { name: "Confirm all", exact: true })
+      .click();
+    await verify(
+      `${who}: Confirm all clears the marks and the count`,
+      async () => {
+        await expect(checks).toHaveCount(0, { timeout: 15000 });
+        await expect(admin.getByText(/values read from your file/)).toHaveCount(
+          0,
+        );
+      },
+    );
+    await verify(`${who}: Submit package is no longer blocked by marks`, () =>
+      expect(
+        admin.locator("[data-blocked-action]").filter({ has: submit }),
+      ).toHaveCount(0),
+    );
+    await shot(admin, "design-import-confirmed");
   } finally {
     for (const id of made.filter(Boolean)) {
       const current = await api(admin, "GET", `/api/v1/documents/${id}`);

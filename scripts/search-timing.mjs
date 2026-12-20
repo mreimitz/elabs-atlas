@@ -31,9 +31,15 @@
  * ATLAS_TIMING_HEAVY=1 (DG-503: pinned parts and one part published
  * HEAVY_PUBLICATIONS times, so the scope's publication bound takes its slow
  * path; it changes the database for good, so time a copy of a kept one),
- * ATLAS_TIMING_LOAD_LIMIT (default 3; DG-601: the 1-minute load average is
+ * ATLAS_TIMING_LOAD_LIMIT (default 4; DG-601: the 1-minute load average is
  * sampled over the timed cases, and a peak above the limit prints NOT QUIET
- * and exits 4, so its numbers do not judge a target).
+ * and exits 4, so its numbers do not judge a target; DG-624: 4, not 3, as
+ * this machine idles at 2.87 to 3.0 and the timing's own database and
+ * process add about one), ATLAS_TIMING_PROFILE=1
+ * (DG-624: where the rest of each case's search goes, statement by
+ * statement on the search's own connection, with the program work before
+ * each one, as medians over the timed rounds; and a bare round trip,
+ * `SELECT 1` on its own connection, as the floor every statement pays).
  *
  * Exit: 0 every case within twice its target, 1 a case over twice its
  * target, 4 not quiet (the load went over the limit while the cases ran).
@@ -75,7 +81,11 @@ const HEAVY_PARTS = 20;
 const PIN_EVERY = 10;
 const HEAVY_PUBLICATIONS = 600;
 const HEAVY = process.env.ATLAS_TIMING_HEAVY === "1";
-const LOAD_LIMIT = Number(process.env.ATLAS_TIMING_LOAD_LIMIT ?? 3);
+const LOAD_LIMIT = Number(process.env.ATLAS_TIMING_LOAD_LIMIT ?? 4);
+const PROFILE = process.env.ATLAS_TIMING_PROFILE === "1";
+// DG-624: every statement any connection of this process sends while a
+// timed search runs (`statementLog`), only when profiling.
+const statements = PROFILE ? statementLog() : null;
 
 const given = process.argv[2] ?? "";
 let base;
@@ -175,6 +185,19 @@ try {
 
   store = createPostgresStore({ connectionString: url.href, ssl: false });
   const policy = await policyFixture(store, db);
+  if (PROFILE) {
+    // The floor: one statement that does nothing, on a connection of its own.
+    const trips = [];
+    for (let i = 0; i < 200; i += 1) {
+      const from = performance.now();
+      await db.query("SELECT 1");
+      trips.push(performance.now() - from);
+    }
+    trips.sort((a, b) => a - b);
+    console.log(
+      `a bare round trip (SELECT 1, 200 runs): median ${quantile(trips, 0.5).toFixed(3)} ms  p95 ${quantile(trips, 0.95).toFixed(3)} ms`,
+    );
+  }
   // After the policy fixture: the heavy fixture's publications name a real
   // subject as their author, and a fresh load has none before it.
   if (HEAVY) await heavy(db, folders);
@@ -228,6 +251,7 @@ try {
       answer,
       evidence,
       digest: found,
+      profiled,
     } = await time(scope, query, options, policy);
     policyAlone.push(...restMs);
     const verdict = p95 > 2 * target ? "OVER 2x" : p95 > target ? "over" : "ok";
@@ -235,6 +259,7 @@ try {
     console.log(
       `${label.padEnd(26)} "${query}"  median ${p50.toFixed(1).padStart(6)} ms  p95 ${p95.toFixed(1).padStart(6)} ms  target ${target} ms ${verdict}  (ladder and evidence: median ${ladder50.toFixed(1)}, p95 ${ladder95.toFixed(1)}; the rest: median ${rest50.toFixed(1)})  digest ${found}  stage ${answer.stage}${answer.corrected ? ` (${answer.corrected})` : ""}, ${answer.rows.length} rows, ${evidence} parts, ${answer.statements} statements${answer.capped ? ", capped" : ""}${answer.partial ? ", partial" : ""}`,
     );
+    if (PROFILE) printRest(label, profiled);
   }
   const measured = timedLoad.stop();
   policyAlone.sort((a, b) => a - b);
@@ -640,14 +665,21 @@ function oneTransaction(target) {
     if (!hook) return target.read(fn, options);
     return target.read(async (tx) => {
       hook.ownMs = 0;
-      hook.result = await hook.before(tx);
+      statements?.phase("case");
+      try {
+        hook.result = await hook.before(tx);
+      } finally {
+        statements?.phase("service");
+      }
       hook.ownFrom = performance.now();
       const bounded = tx.bounded;
       tx.bounded = async (ms, work) => {
         const started = performance.now();
+        statements?.phase("own");
         try {
           return await bounded.call(tx, ms, work);
         } finally {
+          statements?.phase("service");
           hook.ownMs += performance.now() - started;
         }
       };
@@ -699,6 +731,138 @@ async function policyAsk(target, tenantId, reader) {
       `policy fixture: ${first.items.length} hits, stage ${first.stage}`,
     );
   return ask;
+}
+
+/**
+ * DG-624: a log of the statements every pg client of this process sends
+ * (the store's pools make theirs from `pg.Client` too) between `begin()` and
+ * `end()`: who sent it, its text, when it was sent and answered, and the
+ * phase of the timed search it was sent in (`case` for the case's legs,
+ * `own` for the service's own bounded legs, `service` for the rest).
+ */
+function statementLog() {
+  const send = pg.Client.prototype.query;
+  let entries = null,
+    current = "service";
+  pg.Client.prototype.query = function (config, values, callback) {
+    if (
+      !entries ||
+      typeof callback === "function" ||
+      typeof values === "function"
+    )
+      return send.call(this, config, values, callback);
+    const entry = {
+      client: this,
+      text: typeof config === "string" ? config : (config?.text ?? ""),
+      phase: current,
+      start: performance.now(),
+      end: NaN,
+    };
+    entries.push(entry);
+    const answer = send.call(this, config, values);
+    if (typeof answer?.then !== "function") return answer;
+    return answer.then(
+      (result) => {
+        entry.end = performance.now();
+        return result;
+      },
+      (error) => {
+        entry.end = performance.now();
+        throw error;
+      },
+    );
+  };
+  return {
+    phase(name) {
+      current = name;
+    },
+    begin() {
+      entries = [];
+      current = "service";
+    },
+    end() {
+      const taken = entries;
+      entries = null;
+      return taken;
+    },
+  };
+}
+
+/** A statement's text as one short line, its values left out. */
+function statementLabel(text) {
+  return text.replace(/\s+/g, " ").trim().slice(0, 88);
+}
+
+/**
+ * DG-624: one round's rest, from its statement log (`entries`) and the
+ * round's start and end: each statement the search's own connection sent
+ * outside the case's legs and the service's own bounded legs, with the
+ * program work before it (since the connection's previous statement
+ * answered, or since the round started), the work after its last
+ * statement, and the statements of the other connections (the comment
+ * search, DG-216) as one span.
+ */
+function restOf(entries, start, end) {
+  const own = entries.find((e) => e.phase === "case")?.client;
+  const mine = entries.filter((e) => e.client === own);
+  const others = entries.filter((e) => e.client !== own);
+  const steps = [];
+  let previous = start;
+  for (const e of mine) {
+    if (e.phase === "service")
+      steps.push({
+        label: statementLabel(e.text),
+        ms: e.end - e.start,
+        before: e.start - previous,
+      });
+    previous = e.end;
+  }
+  return {
+    steps,
+    after: end - previous,
+    others: others.length
+      ? {
+          count: others.length,
+          from: Math.min(...others.map((e) => e.start)) - start,
+          to: Math.max(...others.map((e) => e.end)) - start,
+        }
+      : null,
+  };
+}
+
+/** The medians of the timed rounds' rests (`restOf`), printed as a table. */
+function printRest(label, rounds) {
+  const median = (values) =>
+    quantile(
+      values.toSorted((a, b) => a - b),
+      0.5,
+    );
+  const shape = rounds[0].steps.map((s) => s.label).join("\n");
+  const alike = rounds.filter(
+    (r) => r.steps.map((s) => s.label).join("\n") === shape,
+  );
+  console.log(
+    `  profile of "${label}": the rest, ${rounds[0].steps.length} statements on the search's connection, medians of ${alike.length} of ${rounds.length} rounds with the same statements`,
+  );
+  let statementsMs = 0,
+    workMs = 0;
+  rounds[0].steps.forEach((step, i) => {
+    const ms = median(alike.map((r) => r.steps[i].ms));
+    const before = median(alike.map((r) => r.steps[i].before));
+    statementsMs += ms;
+    workMs += before;
+    console.log(
+      `    ${String(i + 1).padStart(2)}  work before ${before.toFixed(2).padStart(6)} ms  statement ${ms.toFixed(2).padStart(6)} ms  ${step.label}`,
+    );
+  });
+  const after = median(alike.map((r) => r.after));
+  const others = alike.filter((r) => r.others);
+  console.log(
+    `    statements ${statementsMs.toFixed(2)} ms, work between them ${workMs.toFixed(2)} ms, after the last ${after.toFixed(2)} ms (sums of medians)` +
+      (others.length
+        ? `; other connections: ${median(others.map((r) => r.others.count))} statements from ${median(others.map((r) => r.others.from)).toFixed(2)} to ${median(others.map((r) => r.others.to)).toFixed(2)} ms into the round`
+        : ""),
+  );
 }
 
 /** The `q` quantile of ascending `sorted` (the nearest rank). */
@@ -765,10 +929,12 @@ function digest(answer, evidence, page) {
 async function time(scope, query, options, ask) {
   const samples = [],
     ladderMs = [],
-    restMs = [];
+    restMs = [],
+    profiled = [];
   let last, sum;
   for (let i = 0; i < WARMUP + ROUNDS; i += 1) {
     let legsMs = 0;
+    statements?.begin();
     const start = performance.now();
     const { page, hook } = await ask(async (tx) => {
       const from = performance.now();
@@ -776,7 +942,10 @@ async function time(scope, query, options, ask) {
       legsMs = performance.now() - from;
       return done;
     });
-    const whole = performance.now() - start - hook.ownMs;
+    const ended = performance.now();
+    const log = statements?.end();
+    if (log && i >= WARMUP) profiled.push(restOf(log, start, ended));
+    const whole = ended - start - hook.ownMs;
     const found = digest(hook.result.answer, hook.result.evidence, page);
     if (sum !== undefined && found !== sum)
       throw Error(`${query}: a different answer in round ${i}`);
@@ -803,5 +972,6 @@ async function time(scope, query, options, ask) {
     answer: last.answer,
     evidence: last.evidence.length,
     digest: sum,
+    profiled,
   };
 }

@@ -112548,8 +112548,8 @@ async function designPickerWalk(origin, { admin, adminName }) {
   };
   // DG-611: Properties chooses a design through the design cards (the old Switch list is hidden).
   // The card of a system writes the member of it that the folder step would use: the one named
-  // like the system, else the first by name (`folderChoice`). So the target is a system whose
-  // document-design member is that name, and the check says what the text must then hold.
+  // like the system, else the first by name (`folderChoice`). So the target is another system
+  // than the one holding the current design, and the check says what the text must then hold.
   const switchTarget = async (current) => {
     const list = await apiRaw(admin, "GET", "/api/v1/design-systems");
     const found = [];
@@ -112564,8 +112564,10 @@ async function designPickerWalk(origin, { admin, adminName }) {
         .filter((member) => member.kind === "document-design")
         .map((member) => member.name)
         .sort();
+      // The system holding `current` is the card already chosen: choosing it writes nothing.
+      if (names.includes(current)) continue;
       const name = names.includes(system.name) ? system.name : names[0];
-      if (name && name !== current) found.push({ system, name });
+      if (name) found.push({ system, name });
     }
     return found.find((entry) => entry.name === "plain") ?? found[0];
   };
@@ -112693,110 +112695,123 @@ async function designPickerWalk(origin, { admin, adminName }) {
   );
 
   // 3. A document: its design written, Switch one line and one undo.
-  const home = await homeActions(admin, origin, adminName);
-  await home.getByRole("button", { name: "New asset", exact: true }).click();
-  await createUi.opened();
-  await createUi.type("document");
-  await verify(
-    `${who}: the Document step preselects the tenant's default design`,
-    () => expect(design).toContainText("Plain", { timeout: 60000 }),
-  );
-  // The owner's decision: "Whitepaper" alone means the design; Start from says what it holds.
-  await verify(
-    `${who}: Start from offers "Whitepaper sample text" and the Design list the design "Whitepaper"`,
-    async () => {
-      const starts = await createUi.openMenu("start");
-      await expect(
-        starts.getByRole("option", { name: /^Whitepaper sample text/ }),
-      ).toHaveCount(1, { timeout: 60000 });
-      await expect(starts.getByText("Whitepaper", { exact: true })).toHaveCount(
-        0,
-      );
-      await shot(admin, "design-picker-start-from-sample-text");
-      await createUi.closeMenu("start");
-      await createUi.openMenu("design");
-      await expect(createUi.optionOf("design", "Whitepaper")).toBeVisible();
-      await createUi.closeMenu("design");
-    },
-  );
-  await createUi.name(`Doc ${stamp}`);
-  await verify(`${who}: the window names the design picked`, () =>
-    createUi.cell("design", "Whitepaper"),
-  );
-  const madeDocument = await responseTo(
-    admin,
-    answers("POST", (path) => path === "/api/v1/documents"),
-    () => createUi.create(),
-  );
-  const documentId = (await madeDocument.json().catch(() => ({}))).id;
-  const documentText = (await headOf(admin, documentId)).yaml ?? "";
-  check(
-    `${who}: the created document names the chosen design in its front matter`,
-    /^design: whitepaper$/m.test(documentText),
-    JSON.stringify(documentText.slice(0, 160)),
-  );
-  await expect(admin).toHaveURL(new RegExp(`#m/doc/${documentId}`), {
-    timeout: 30000,
-  });
-  await openDocumentEditor(admin);
-  await chooseSourceEditor(admin);
-  await openProperties();
-  // A blank document leaves no field open; its order is checked on the fields' document below.
-  const target = await switchTarget("whitepaper");
-  check(
-    `${who}: a design system offers another document design to switch to`,
-    Boolean(target),
-  );
-  await chooseSystem(target);
-  await closeProperties();
-  const switched = await savedAfter(documentId, documentText);
-  check(
-    `${who}: Switch changes one front matter line`,
-    frontMatterOf(documentText) !== "" &&
-      frontMatterOf(switched) ===
-        frontMatterOf(documentText).replace(
-          /^design: whitepaper$/m,
-          `design: ${target.name}`,
+  // DG-611: the cards choose a design system, and the starter document designs are all in one
+  // (Corporate), so a switch needs a second system holding a document design. The harness
+  // database gets a theme package of the walk's own, removed again below; against --origin the
+  // switch goes to whichever other system is there.
+  const second = ready ? await designPackageWorld(admin, who) : null;
+  try {
+    if (second) {
+      await second.seed();
+      await second.backfill();
+    }
+    const home = await homeActions(admin, origin, adminName);
+    await home.getByRole("button", { name: "New asset", exact: true }).click();
+    await createUi.opened();
+    await createUi.type("document");
+    await verify(
+      `${who}: the Document step preselects the tenant's default design`,
+      () => expect(design).toContainText("Plain", { timeout: 60000 }),
+    );
+    // The owner's decision: "Whitepaper" alone means the design; Start from says what it holds.
+    await verify(
+      `${who}: Start from offers "Whitepaper sample text" and the Design list the design "Whitepaper"`,
+      async () => {
+        const starts = await createUi.openMenu("start");
+        await expect(
+          starts.getByRole("option", { name: /^Whitepaper sample text/ }),
+        ).toHaveCount(1, { timeout: 60000 });
+        await expect(
+          starts.getByText("Whitepaper", { exact: true }),
+        ).toHaveCount(0);
+        await shot(admin, "design-picker-start-from-sample-text");
+        await createUi.closeMenu("start");
+        await createUi.openMenu("design");
+        await expect(createUi.optionOf("design", "Whitepaper")).toBeVisible();
+        await createUi.closeMenu("design");
+      },
+    );
+    await createUi.name(`Doc ${stamp}`);
+    await verify(`${who}: the window names the design picked`, () =>
+      createUi.cell("design", "Whitepaper"),
+    );
+    const madeDocument = await responseTo(
+      admin,
+      answers("POST", (path) => path === "/api/v1/documents"),
+      () => createUi.create(),
+    );
+    const documentId = (await madeDocument.json().catch(() => ({}))).id;
+    const documentText = (await headOf(admin, documentId)).yaml ?? "";
+    check(
+      `${who}: the created document names the chosen design in its front matter`,
+      /^design: whitepaper$/m.test(documentText),
+      JSON.stringify(documentText.slice(0, 160)),
+    );
+    await expect(admin).toHaveURL(new RegExp(`#m/doc/${documentId}`), {
+      timeout: 30000,
+    });
+    await openDocumentEditor(admin);
+    await chooseSourceEditor(admin);
+    await openProperties();
+    // A blank document leaves no field open; its order is checked on the fields' document below.
+    const target = await switchTarget("whitepaper");
+    check(
+      `${who}: a design system offers another document design to switch to`,
+      Boolean(target),
+    );
+    await chooseSystem(target);
+    await closeProperties();
+    const switched = await savedAfter(documentId, documentText);
+    check(
+      `${who}: Switch changes one front matter line`,
+      frontMatterOf(documentText) !== "" &&
+        frontMatterOf(switched) ===
+          frontMatterOf(documentText).replace(
+            /^design: whitepaper$/m,
+            `design: ${target.name}`,
+          ) &&
+        oneLineApart(
+          withoutHeadingIds(documentText),
+          withoutHeadingIds(switched),
+        ),
+      JSON.stringify(switched.slice(0, 200)),
+    );
+    await undoInEditor();
+    const switchedBack = await savedAfter(documentId, switched);
+    check(
+      `${who}: one undo takes the switch back`,
+      withoutHeadingIds(switchedBack) === withoutHeadingIds(documentText),
+      JSON.stringify(switchedBack.slice(0, 200)),
+    );
+    // A switch also drops a pin: one undo brings back both the name and the pin.
+    await openProperties();
+    await properties.getByRole("radio", { name: /^Pin / }).click();
+    await closeProperties();
+    const pinnedDocument = await savedAfter(documentId, switchedBack);
+    await openProperties();
+    await chooseSystem(target);
+    await closeProperties();
+    const switchedPinned = await savedAfter(documentId, pinnedDocument);
+    check(
+      `${who}: a switch of a pinned document names the new design and drops the pin`,
+      /^package-version: /m.test(pinnedDocument) &&
+        !/^design-version: /m.test(pinnedDocument) &&
+        new RegExp(`^design: ${escapeRegExp(target.name)}$`, "m").test(
+          switchedPinned,
         ) &&
-      oneLineApart(
-        withoutHeadingIds(documentText),
-        withoutHeadingIds(switched),
-      ),
-    JSON.stringify(switched.slice(0, 200)),
-  );
-  await undoInEditor();
-  const switchedBack = await savedAfter(documentId, switched);
-  check(
-    `${who}: one undo takes the switch back`,
-    withoutHeadingIds(switchedBack) === withoutHeadingIds(documentText),
-    JSON.stringify(switchedBack.slice(0, 200)),
-  );
-  // A switch also drops a pin: one undo brings back both the name and the pin.
-  await openProperties();
-  await properties.getByRole("radio", { name: /^Pin / }).click();
-  await closeProperties();
-  const pinnedDocument = await savedAfter(documentId, switchedBack);
-  await openProperties();
-  await chooseSystem(target);
-  await closeProperties();
-  const switchedPinned = await savedAfter(documentId, pinnedDocument);
-  check(
-    `${who}: a switch of a pinned document names the new design and drops the pin`,
-    /^package-version: /m.test(pinnedDocument) &&
-      !/^design-version: /m.test(pinnedDocument) &&
-      new RegExp(`^design: ${escapeRegExp(target.name)}$`, "m").test(
-        switchedPinned,
-      ) &&
-      !/^(design|package)-version: /m.test(switchedPinned),
-    JSON.stringify(switchedPinned.slice(0, 200)),
-  );
-  await undoInEditor();
-  const restoredPin = await savedAfter(documentId, switchedPinned);
-  check(
-    `${who}: one undo after that switch brings back both the design and its pin`,
-    withoutHeadingIds(restoredPin) === withoutHeadingIds(pinnedDocument),
-    JSON.stringify(restoredPin.slice(0, 200)),
-  );
+        !/^(design|package)-version: /m.test(switchedPinned),
+      JSON.stringify(switchedPinned.slice(0, 200)),
+    );
+    await undoInEditor();
+    const restoredPin = await savedAfter(documentId, switchedPinned);
+    check(
+      `${who}: one undo after that switch brings back both the design and its pin`,
+      withoutHeadingIds(restoredPin) === withoutHeadingIds(pinnedDocument),
+      JSON.stringify(restoredPin.slice(0, 200)),
+    );
+  } finally {
+    await second?.remove();
+  }
 
   // 4. Naming none: drawn with the default, and it says so.
   const folderId = await personalRootId(admin);

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Links, lookups, rollups and colour rules"
 description: "Tables connect: Atlas offers to connect a column whose names are in another table, shows values from there, adds up in the other direction, allows several links in one cell, and colours rows by condition, never widening what anyone may see."
 tags: ["roadmap", "DG-586"]
-timestamp: "2026-12-18T11:00:00Z"
+timestamp: "2026-12-21T14:05:00Z"
 status: "planned"
 depends_on: ["DG-585", "DG-583"]
 mcp: "in-item"
@@ -26,7 +26,7 @@ Connected tables are where Atlas competes with Airtable and beats a spreadsheet 
 - [ ] "Show from …" adds lookup columns with switches; "Add up" in the other table with the sentence builder (For each supplier, add up Days of its points, all of them / only Open) and the first row as proof
 - [ ] Several in one cell: the picker stays open and ticks; values become lists; rollups count a row once per link; typing "A; B" links both
 - [ ] Deleted rows: a link to a deleted row shows its name as text with "deleted"; undo brings it back
-- [ ] Colour rules: up to 5, first match wins, four meanings from the theme (`--tone-attention`, `--tone-watch`, `--tone-good`, `--tone-note`) plus a palette of the theme's categorical chart colours (`--chart-1` onward, as many as the theme defines, at most 8), each mixed opaque on the card colour and stored by name, never as a colour value; text stays readable at 4.5:1 in light, dark and a second brand theme; no free colour picker (owner decision 36, 2026-12-18); row or cell, dates with "today" and "in 7 days"
+- [ ] Colour rules: up to 5, first match wins, four meanings from the theme (`--tone-attention`, `--tone-watch`, `--tone-good`, `--tone-note`) plus a palette of the theme's categorical chart colours (`--chart-1` onward, as many as the theme defines, at most 8), each mixed opaque on the card colour and stored by name, never as a colour value; text stays readable at 4.5:1 in light, dark and a second brand theme; no free colour picker (owner decision 36, 2026-12-18); row or cell, dates with "today" and "in 7 days"; the MCP `table define` operation `setColours` moved here from DG-585 (lead call LC-T3)
 - [ ] Rights: a lookup, rollup, formula or link name from a table the reader cannot open is absent for that reader (`hiddenColumns`); a circle across tables is refused (`circle`) with the path named
 - [ ] MCP `table query` (filter, group, add up over links, conditions on results, in the database) and `describe` names links and their gaps
 

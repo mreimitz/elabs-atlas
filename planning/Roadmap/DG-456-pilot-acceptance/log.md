@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-21
+
+* **Wording only**: the inventory milestone says steps were "handed to" pilot acceptance instead of "moved to", so the retire check (owner decision 2026-12-21: a step that says it moved must name an open item that names it back) does not read this item's own finished milestone as a move. Meaning unchanged.
+
 ## 2026-12-20
 
 * **Added from DG-583 (retirement)**: the fresh assistant session over MCP for formula columns (add one with a condition and a date, fix a misspelt name from the diagnostics, sort by it), which needs a live hosted server and a new assistant session.

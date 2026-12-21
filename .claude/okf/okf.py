@@ -87,7 +87,6 @@ LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 PLACEHOLDER_RE = re.compile(r"\{\{[A-Z][A-Z0-9_]*\}\}")
 DELIVERED_HEADING = "## Delivered increments"
 INCREMENT_RE = re.compile(r"^###\s+(DG-\d{2,})(?:\s|$)")
-MILESTONES_HEADING = "## Milestones"
 
 
 @dataclass(frozen=True)
@@ -1016,6 +1015,7 @@ def validate(root: Path) -> list[Issue]:
     issues.extend(validate_source_attachments(root))
     issues.extend(validate_tag_uniqueness(root))
     issues.extend(validate_delivery_documentation(root))
+    issues.extend(validate_moved_steps(root))
     return sorted(issues, key=lambda issue: (issue.path, issue.layer, issue.code, issue.message))
 
 
@@ -1593,34 +1593,141 @@ def new_docu(root: Path, args: argparse.Namespace) -> Path:
             shutil.rmtree(staging, ignore_errors=True)
 
 
-def milestone_lines(lines: list[str]) -> range:
-    """Indexes of the lines inside the Milestones section; empty when there is none."""
-    start = next(
-        (index for index, line in enumerate(lines) if line.strip() == MILESTONES_HEADING),
-        None,
-    )
-    if start is None:
-        return range(0)
-    end = next(
-        (index for index in range(start + 1, len(lines)) if lines[index].startswith("## ")),
-        len(lines),
-    )
-    return range(start + 1, end)
+# A roadmap item's steps are its tick boxes, in any section (Milestones, Steps and checks,
+# an inventory), outside fenced code. Retiring never ticks one silently (owner decision
+# 2026-12-21): a step is finished (ticked), moved to another item that names it back, or
+# dropped by a dated owner decision.
+STEP_BOX_RE = re.compile(r"^(\s*[-*] )\[([ xX])\] ")
+STEP_TAG_RE = re.compile(rf"\b{ROADMAP_PREFIX}-\d+\b")
+# A step moved when "moved to" (or "moves to", "move to") names where it went: a DG item, a
+# follow-up, pilot acceptance, another item. A bare "moved to" counts only when the line also
+# names a DG item, so "can be moved to Trash" or "moves to the next sibling" is not a move.
+STEP_MOVE_TARGET_RE = re.compile(
+    r"\bmov(?:ed|es|e)\s+(?:on\s+)?(?:to|into)\s+(?:DG-\d+|an?\s+follow-up|the\s+follow-up"
+    r"|follow-up|pilot\s+acceptance|(?:an?|the)\s+(?:new|later|separate|another|other)\s+item)",
+    re.IGNORECASE,
+)
+STEP_MOVED_RE = re.compile(r"\bmoved\s+(?:on\s+)?(?:to|into)\b", re.IGNORECASE)
+STEP_DROPPED_RE = re.compile(r"\bdropped\b", re.IGNORECASE)
+STEP_OWNER_DATE_RE = re.compile(
+    r"\bowner\b[^.;]*?\b\d{4}-\d{2}-\d{2}\b|\b\d{4}-\d{2}-\d{2}\b[^.;]*?\bowner\b",
+    re.IGNORECASE,
+)
+# Quoted text is a label the step talks about ("Rows moved to a table"), not a move.
+STEP_QUOTED_RE = re.compile(r'"[^"\n]*"|“[^”\n]*”|`[^`\n]*`')
+STEP_RULE = (
+    "Tick a finished step. For a step that moved, name the open item it moved to "
+    "(moved to DG-NN) and give that item a tick-box line naming {tag}. For a step that "
+    "was dropped, say dropped and cite the owner decision with its date."
+)
 
 
-def tick_milestones(body: str) -> tuple[str, int]:
-    """Tick unchecked boxes inside the Milestones section only."""
+def item_steps(text: str) -> list[tuple[int, bool, str]]:
+    """(1-based line, ticked, line) for every tick box outside fenced code."""
+    steps: list[tuple[int, bool, str]] = []
+    fenced = False
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        match = None if fenced else STEP_BOX_RE.match(line)
+        if match:
+            steps.append((number, match.group(2) != " ", line.strip()))
+    return steps
+
+
+def is_moved_step(line: str) -> bool:
+    text = STEP_QUOTED_RE.sub("", line)
+    return bool(
+        STEP_MOVE_TARGET_RE.search(text)
+        or (STEP_MOVED_RE.search(text) and STEP_TAG_RE.search(text))
+    )
+
+
+def is_dropped_step(line: str) -> bool:
+    return bool(STEP_DROPPED_RE.search(line) and STEP_OWNER_DATE_RE.search(line))
+
+
+def moved_step_problem(
+    root: Path, tag: str, line: str, *, require_open_target: bool
+) -> Optional[str]:
+    """Why a moved step does not say where it went, or None.
+
+    The step must name an item of this bundle that has a tick-box line naming ``tag`` back.
+    ``require_open_target`` also demands that the item is not retired: open work cannot
+    move to an item that has already finished.
+    """
+    targets = [ref for ref in dict.fromkeys(STEP_TAG_RE.findall(line)) if ref != tag]
+    if not targets:
+        return "says it moved but names no DG item"
+    reasons: list[str] = []
+    for ref in targets:
+        try:
+            directory = find_item_dir(root, ref)
+        except ValueError:
+            reasons.append(f"{ref} is not an item of this bundle")
+            continue
+        if require_open_target and directory.parent.name == "completed":
+            reasons.append(f"{ref} is already retired")
+            continue
+        concept = directory / DOMAIN_BY_PREFIX[ROADMAP_PREFIX].concept_file
+        text = read_text(concept) if concept.is_file() else ""
+        if not any(re.search(rf"\b{re.escape(tag)}\b", step) for _, _, step in item_steps(text)):
+            reasons.append(f"{ref} has no tick-box line naming {tag}")
+            continue
+        return None
+    return "moved, but " + "; ".join(reasons)
+
+
+def retire_step_problems(root: Path, tag: str, text: str) -> list[tuple[int, str, str]]:
+    """(line, problem, step) for every step that stops ``tag`` from retiring."""
+    problems: list[tuple[int, str, str]] = []
+    for number, ticked, line in item_steps(text):
+        if is_moved_step(line):
+            problem = moved_step_problem(root, tag, line, require_open_target=not ticked)
+            if problem:
+                problems.append((number, problem, line))
+        elif not ticked and not is_dropped_step(line):
+            problems.append((number, "open", line))
+    return problems
+
+
+def tick_open_steps(body: str) -> tuple[str, int]:
+    """Tick every open step outside fenced code; retire calls it only once every open
+    step is accounted for as moved or dropped."""
     lines = body.splitlines()
-    section = milestone_lines(lines)
-    if not section:
-        return body, 0
+    open_lines = {number for number, ticked, _ in item_steps(body) if not ticked}
     ticked = 0
-    for index in section:
-        replaced, count = re.subn(r"^(\s*)- \[ \] ", r"\1- [x] ", lines[index])
-        if count:
-            lines[index] = replaced
-            ticked += count
+    for number in open_lines:
+        lines[number - 1] = STEP_BOX_RE.sub(r"\1[x] ", lines[number - 1], count=1)
+        ticked += 1
     return "\n".join(lines), ticked
+
+
+def validate_moved_steps(root: Path) -> list[Issue]:
+    """PROFILE043: a step in an item that is not retired says it moved, but the move goes
+    nowhere: no DG item, an item outside the bundle, or one that never names it back."""
+    roadmap = DOMAIN_BY_PREFIX[ROADMAP_PREFIX]
+    issues: list[Issue] = []
+    for directory in domain_item_dirs(root, roadmap):
+        concept = directory / roadmap.concept_file
+        if directory.parent.name == "completed" or not concept.is_file():
+            continue
+        tag = item_tag(directory.name) or directory.name
+        for number, _, line in item_steps(read_text(concept)):
+            if not is_moved_step(line):
+                continue
+            problem = moved_step_problem(root, tag, line, require_open_target=False)
+            if problem:
+                issues.append(
+                    Issue(
+                        "profile",
+                        "PROFILE043",
+                        relative(root, concept),
+                        f"line {number}: {problem}. {STEP_RULE.format(tag=tag)}",
+                    )
+                )
+    return issues
 
 
 def render_increment(
@@ -1931,6 +2038,19 @@ def complete_roadmap(root: Path, args: argparse.Namespace) -> CompletionResult:
         problem = mcp_disposition_problem(root, (item_metadata or {}).get(MCP_FIELD))
         if problem:
             raise RuntimeError(f"refusing to complete {tag}: {problem[1]}")
+        # Also before bundle validation, so the refusal lists this item's own steps.
+        unaccounted = retire_step_problems(root, tag, read_text(item_path))
+        if unaccounted:
+            raise RuntimeError(
+                f"refusing to complete {tag}: {len(unaccounted)} step(s) are neither "
+                "finished nor accounted for:\n"
+                + "\n".join(
+                    f"  {relative(root, item_path)}:{number}: {problem}: {line}"
+                    for number, problem, line in unaccounted
+                )
+                + "\n"
+                + STEP_RULE.format(tag=tag)
+            )
     existing_issues = validate(root)
     if existing_issues:
         raise RuntimeError(
@@ -1997,9 +2117,8 @@ def complete_roadmap(root: Path, args: argparse.Namespace) -> CompletionResult:
         raise ValueError("at least one --docu target is required")
 
     # ---- render everything before touching the tree -------------------------
-    new_item_body, ticked = (
-        (item_body, 0) if args.keep_milestones else tick_milestones(item_body)
-    )
+    # Every open step left is moved or dropped (checked above), so ticking hides nothing.
+    new_item_body, ticked = tick_open_steps(item_body)
     new_item_metadata = dict(item_metadata)
     new_item_metadata["status"] = "done"
     new_item_metadata["timestamp"] = advance_timestamp(item_metadata.get("timestamp"))
@@ -2044,7 +2163,7 @@ def complete_roadmap(root: Path, args: argparse.Namespace) -> CompletionResult:
     waiver = " (task board waived)" if not matched else ""
     summary = args.summary or (
         f"Marked done, moved to {COMPLETED_ROOT}/, documented in "
-        f"{', '.join(documented)}. {ticked} milestone(s) ticked.{waiver}"
+        f"{', '.join(documented)}. {ticked} moved or dropped step(s) ticked.{waiver}"
     )
     new_rm_log = rebase_outbound_links(
         source,
@@ -2250,14 +2369,15 @@ def status(root: Path) -> int:
     ready = ready_to_retire(root)
     print()
     print(
-        "Ready to retire (open, every milestone ticked): "
+        "Ready to retire (open, every step ticked, moved or dropped): "
         + (", ".join(ready) if ready else "none")
     )
     return 0
 
 
 def ready_to_retire(root: Path) -> list[str]:
-    """Open roadmap items whose milestones are all ticked: finished but not retired."""
+    """Open roadmap items whose steps are all ticked, moved or dropped: finished but not
+    retired."""
     roadmap = DOMAIN_BY_PREFIX[ROADMAP_PREFIX]
     ready: list[str] = []
     for directory in domain_item_dirs(root, roadmap):
@@ -2267,12 +2387,9 @@ def ready_to_retire(root: Path) -> list[str]:
         metadata, body = parse_frontmatter(read_text(concept))
         if (metadata or {}).get("status") in {"done", "archived", "superseded"}:
             continue
-        lines = body.splitlines()
-        boxes = [lines[index] for index in milestone_lines(lines)]
-        ticked = sum(1 for line in boxes if re.match(r"^\s*- \[[xX]\] ", line))
-        open_boxes = sum(1 for line in boxes if re.match(r"^\s*- \[ \] ", line))
-        if ticked and not open_boxes:
-            ready.append(item_tag(directory.name) or directory.name)
+        tag = item_tag(directory.name) or directory.name
+        if item_steps(body) and not retire_step_problems(root, tag, body):
+            ready.append(tag)
     return ready
 
 
@@ -2482,7 +2599,6 @@ def build_parser() -> argparse.ArgumentParser:
     complete.add_argument("--summary")
     complete.add_argument("--tasks-file", action="append", default=[])
     complete.add_argument("--no-task-board", action="store_true")
-    complete.add_argument("--keep-milestones", action="store_true")
     complete.add_argument("--docu-status")
     complete.add_argument("--require-clean-tree", action="store_true")
     complete.add_argument("--scan-root")
@@ -2539,7 +2655,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             )
             print(
                 f"Recorded the increment in {', '.join(result.documented)}. "
-                f"Ticked {result.milestones_ticked} milestone(s)."
+                f"Ticked {result.milestones_ticked} moved or dropped step(s)."
                 + (" Task board waived." if result.task_board_waived else "")
             )
             if result.repointed:

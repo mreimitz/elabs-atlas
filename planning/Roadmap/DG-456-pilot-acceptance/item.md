@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-20T19:30:00Z"
+timestamp: "2026-12-21T14:05:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -20,7 +20,7 @@ Items retire as soon as their milestones are met and gates are green (owner deci
 
 ## Milestones
 
-- [x] Inventory: every step that an item's log or text moved to pilot acceptance (formerly DG-123) is listed here with its source item, grouped by gate (owner review, G-AZURE, G-IDENTITY, G-DEPLOYMENT, G-OPS, production reading).
+- [x] Inventory: every step that another item's log or text handed to pilot acceptance (formerly DG-123) is listed here with its source item, grouped by gate (owner review, G-AZURE, G-IDENTITY, G-DEPLOYMENT, G-OPS, production reading).
 - [x] Live instructions point here: CLAUDE.md, the next-wp skill, the plans and docs that name pilot acceptance cite this item instead of DG-123.
 - [ ] Each listed step is done by the owner or on the live server and ticked with its evidence (date, release, finding), or dropped by an owner decision with a date.
 

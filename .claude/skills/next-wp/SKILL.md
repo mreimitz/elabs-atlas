@@ -212,8 +212,10 @@ software now does>`, a short body listing the changes, and the reviewer verdict.
   finished item `active` waiting for the owner's word (owner decision 2026-10-11).
 - **Only an owner or live step left** (live Azure or Entra evidence, the owner's own machine, a
   corporate approval) → that step does not hold the item open. Move it into DG-456 (pilot
-  acceptance) or a new item, log the move in both, and retire the built part with the step
-  named under `--gap`. Never claim the moved step as done.
+  acceptance) or a new item: the step here says "moved to DG-NN", the target gains a tick-box
+  line naming this item back, the move is logged in both, and the built part retires with the
+  step named under `--gap`. Retire refuses any step that is not ticked, moved that way, or
+  dropped with a dated owner decision, and lists each one. Never claim the moved step as done.
 
 ### 8. Close the run log and report
 

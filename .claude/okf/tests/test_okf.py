@@ -657,6 +657,16 @@ class GeneratorIntegrationTests(unittest.TestCase):
             task["status"] = "done"
         board_path.write_text(json.dumps(board, indent=2) + "\n", encoding="utf-8")
 
+    def finish_steps(self, directory: Path) -> None:
+        """Tick every step of an item, the way its builder does as each one finishes."""
+        item = directory / "item.md"
+        ticked, _ = okf.tick_open_steps(item.read_text(encoding="utf-8"))
+        item.write_text(ticked + "\n", encoding="utf-8")
+
+    def finish_work(self) -> None:
+        self.finish_task_board()
+        self.finish_steps(self.item_dir)
+
     def completion_args(self, **overrides: object) -> argparse.Namespace:
         defaults = dict(
             tag=self.tag,
@@ -668,7 +678,6 @@ class GeneratorIntegrationTests(unittest.TestCase):
             summary=None,
             tasks_file=[],
             no_task_board=False,
-            keep_milestones=False,
             docu_status="current",
             require_clean_tree=False,
             scan_root=None,
@@ -690,7 +699,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
         item = self.item_dir / "item.md"
         self.assertNotIn(self.tag, okf.ready_to_retire(self.root))
 
-        ticked, _ = okf.tick_milestones(item.read_text(encoding="utf-8"))
+        ticked, _ = okf.tick_open_steps(item.read_text(encoding="utf-8"))
         item.write_text(ticked, encoding="utf-8")
         self.assertIn(self.tag, okf.ready_to_retire(self.root))
         output = io.StringIO()
@@ -703,7 +712,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
 
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
         self.assertNotIn(self.tag, okf.ready_to_retire(self.root))
 
@@ -726,7 +735,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
     def test_complete_roadmap_refuses_unset_or_dangling_mcp_disposition(self) -> None:
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         item_path = self.item_dir / "item.md"
         original = item_path.read_text(encoding="utf-8")
         metadata, body = okf.parse_frontmatter(original)
@@ -743,7 +752,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
     def test_complete_roadmap_moves_item_and_records_increment(self) -> None:
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         result = okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
 
         source = self.item_dir
@@ -755,7 +764,8 @@ class GeneratorIntegrationTests(unittest.TestCase):
         item = okf.concept_metadata(destination / "item.md")
         self.assertEqual("done", item["status"])
         self.assertNotIn("- [ ] ", (destination / "item.md").read_text(encoding="utf-8"))
-        self.assertGreater(result.milestones_ticked, 0)
+        # Every step was ticked as it finished; retire had nothing left to tick.
+        self.assertEqual(0, result.milestones_ticked)
 
         doc_path = next((self.root / "Docu").glob(f"{docu_tag}-*/doc.md"))
         doc_body = doc_path.read_text(encoding="utf-8")
@@ -775,7 +785,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
         """A later roadmap item links the MVP; the move must not break it."""
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         follow_on = self.follow_dir / "item.md"
         before = okf.concept_metadata(follow_on)["timestamp"]
         self.assertIn(f"/Roadmap/{self.item_dir.name}/item.md", follow_on.read_text())
@@ -795,7 +805,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
         """A note quoting `![bg]()` (an empty target) must not stop the move."""
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         follow_on = self.follow_dir / "item.md"
         follow_on.write_text(
             follow_on.read_text(encoding="utf-8") + "\nMarp syntax: `![bg]()` and `[x]( )`.\n",
@@ -826,7 +836,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
         )
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
 
         okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
 
@@ -841,9 +851,154 @@ class GeneratorIntegrationTests(unittest.TestCase):
         )
         self.assertEqual([], okf.validate(self.root))
 
+    def append_to_item(self, directory: Path, text: str) -> None:
+        item = directory / "item.md"
+        item.write_text(item.read_text(encoding="utf-8").rstrip("\n") + "\n" + text, encoding="utf-8")
+
+    def assert_retire_refused(self, docu_tag: str, *expected: str) -> None:
+        before = self.snapshot()
+        with self.assertRaises(RuntimeError) as caught:
+            okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
+        message = str(caught.exception)
+        self.assertIn(f"refusing to complete {self.tag}", message)
+        for fragment in expected:
+            self.assertIn(fragment, message)
+        self.assertEqual(before, self.snapshot())
+
+    def test_complete_roadmap_refuses_open_milestones_and_names_each(self) -> None:
+        self.ensure_domains()
+        docu_tag = self.make_docu()
+        self.finish_task_board()
+        self.assert_retire_refused(
+            docu_tag,
+            "2 step(s) are neither finished nor accounted for",
+            "item.md:",
+            "open: - [ ] Build it.",
+            "open: - [ ] Verify it.",
+        )
+
+    def test_complete_roadmap_refuses_an_open_box_outside_the_milestones(self) -> None:
+        self.ensure_domains()
+        docu_tag = self.make_docu()
+        self.finish_work()
+        self.append_to_item(
+            self.item_dir, "\n## Steps and checks\n\n- [ ] Screenshot set in light and dark.\n"
+        )
+        self.assert_retire_refused(docu_tag, "open: - [ ] Screenshot set in light and dark.")
+
+    def test_complete_roadmap_refuses_a_move_that_goes_nowhere(self) -> None:
+        self.ensure_domains()
+        docu_tag = self.make_docu()
+        self.finish_work()
+        retired_dir = new_open_item(self.root, "Already finished elsewhere")
+        retired_tag = okf.item_tag(retired_dir.name)
+        self.append_to_item(retired_dir, f"- [x] Export, moved here from {self.tag}.\n")
+        self.finish_steps(retired_dir)
+        okf.complete_roadmap(self.root, self.completion_args(tag=retired_tag, docu=[docu_tag], no_task_board=True))
+        cases = (
+            ("- [ ] Export moved to a follow-up item.", "names no DG item"),
+            ("- [ ] Export moved to DG-99999.", "DG-99999 is not an item of this bundle"),
+            (
+                f"- [ ] Export moved to {self.follow_tag}.",
+                f"{self.follow_tag} has no tick-box line naming {self.tag}",
+            ),
+            (f"- [ ] Export moved to {retired_tag}.", f"{retired_tag} is already retired"),
+            # Rewording and ticking is no way around the rule.
+            (
+                f"- [x] Export moved to {self.follow_tag}.",
+                f"{self.follow_tag} has no tick-box line naming {self.tag}",
+            ),
+        )
+        item = self.item_dir / "item.md"
+        original = item.read_text(encoding="utf-8")
+        for step, problem in cases:
+            with self.subTest(step=step):
+                item.write_text(original, encoding="utf-8")
+                self.append_to_item(self.item_dir, step + "\n")
+                self.assert_retire_refused(docu_tag, f"{problem}: {step}")
+
+    def test_complete_roadmap_ticks_a_move_to_an_open_item_that_names_it_back(self) -> None:
+        self.ensure_domains()
+        docu_tag = self.make_docu()
+        self.finish_work()
+        self.append_to_item(self.item_dir, f"- [ ] Export moved to {self.follow_tag} (2026-12-21).\n")
+        self.append_to_item(self.follow_dir, f"- [ ] Export (moved from {self.tag}).\n")
+        result = okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
+        self.assertEqual(1, result.milestones_ticked)
+        text = (result.destination / "item.md").read_text(encoding="utf-8")
+        self.assertIn(f"- [x] Export moved to {self.follow_tag} (2026-12-21).", text)
+        self.assertEqual([], okf.validate(self.root))
+
+    def test_complete_roadmap_needs_a_dated_owner_decision_for_a_dropped_step(self) -> None:
+        self.ensure_domains()
+        docu_tag = self.make_docu()
+        self.finish_work()
+        item = self.item_dir / "item.md"
+        original = item.read_text(encoding="utf-8")
+        for step in ("- [ ] Export dropped.", "- [ ] Export dropped by the owner."):
+            with self.subTest(step=step):
+                item.write_text(original, encoding="utf-8")
+                self.append_to_item(self.item_dir, step + "\n")
+                self.assert_retire_refused(docu_tag, f"open: {step}")
+        item.write_text(original, encoding="utf-8")
+        self.append_to_item(self.item_dir, "- [ ] Export dropped (owner decision 2026-12-21).\n")
+        result = okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
+        self.assertEqual(1, result.milestones_ticked)
+
+    def test_complete_roadmap_ignores_tick_boxes_in_fenced_code(self) -> None:
+        self.ensure_domains()
+        docu_tag = self.make_docu()
+        self.finish_work()
+        self.append_to_item(self.item_dir, "\n```markdown\n- [ ] An example box, not a step.\n```\n")
+        okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
+        text = (
+            self.root / "Roadmap" / "completed" / self.item_dir.name / "item.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("- [ ] An example box, not a step.", text)
+
+    def test_validate_reports_a_move_in_an_open_item_that_goes_nowhere(self) -> None:
+        self.ensure_domains()
+        self.append_to_item(self.item_dir, f"- [x] Export moved to {self.follow_tag}.\n")
+        issues = [issue for issue in okf.validate(self.root) if issue.code == "PROFILE043"]
+        self.assertEqual(1, len(issues))
+        self.assertIn(f"{self.follow_tag} has no tick-box line naming {self.tag}", issues[0].message)
+        self.assertTrue(issues[0].path.endswith(f"{self.item_dir.name}/item.md"))
+
+        self.append_to_item(self.follow_dir, f"- [ ] Export (moved from {self.tag}).\n")
+        self.assertEqual([], okf.validate(self.root))
+
+    def test_words_that_are_not_a_move_are_not_checked_as_one(self) -> None:
+        for step in (
+            '- [x] Stage moves write history entry "Moved to Testing".',
+            "- [x] Down enters a detour, otherwise moves to the next sibling detour.",
+            "- [x] Restorable deletions say Move to Trash in title and button.",
+            "- [x] The job saves one revision, summary `Rows moved to a table`.",
+            f"- [x] Narrower deployer role (moved from {self.follow_tag}).",
+            "- [x] A rejected or withdrawn draft can be moved to Trash.",
+            "- [x] Project updates say when a project moved to Released.",
+        ):
+            with self.subTest(step=step):
+                self.assertFalse(okf.is_moved_step(step))
+        for step in (
+            "- [ ] Recording: moved to DG-456 (pilot acceptance).",
+            "- [x] The owner's look at the results move to DG-456 (pilot acceptance).",
+            "- [x] Owner inbox entries (email moved to a follow-up item, owner decision 2026-10-15).",
+            "- [x] Not met; moved to the product page redesign (DG-257).",
+        ):
+            with self.subTest(step=step):
+                self.assertTrue(okf.is_moved_step(step))
+
+    def test_keep_milestones_is_gone(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            okf.build_parser().parse_args(
+                ["complete-roadmap", "--tag", self.tag, "--docu", "DC-01", "--shipped", "x",
+                 "--keep-milestones"]
+            )
+
     def test_complete_roadmap_refuses_while_tasks_pending(self) -> None:
         self.ensure_domains()
         docu_tag = self.make_docu()
+        self.finish_steps(self.item_dir)
         before = self.snapshot()
         with self.assertRaisesRegex(RuntimeError, "task board is not finished"):
             okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
@@ -852,6 +1007,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
     def test_complete_roadmap_requires_a_task_board_or_an_explicit_waiver(self) -> None:
         self.ensure_domains()
         docu_tag = self.make_docu()
+        self.finish_steps(self.follow_dir)
         with self.assertRaisesRegex(
             RuntimeError, f"no task board declares roadmap_item {self.follow_tag}"
         ):
@@ -862,7 +1018,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
     def test_complete_roadmap_rolls_back_on_late_failure(self) -> None:
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         for target, patch in (
             ("sync_master_roadmap", RuntimeError("boom")),
             ("validate", None),
@@ -884,7 +1040,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
     def test_complete_roadmap_is_idempotent_guarded(self) -> None:
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
         after = self.snapshot()
         with self.assertRaisesRegex(RuntimeError, "already completed"):
@@ -903,7 +1059,7 @@ class GeneratorIntegrationTests(unittest.TestCase):
     def test_check_references_reports_after_a_completion(self) -> None:
         self.ensure_domains()
         docu_tag = self.make_docu()
-        self.finish_task_board()
+        self.finish_work()
         okf.complete_roadmap(self.root, self.completion_args(docu=[docu_tag]))
         buffer = io.StringIO()
         with contextlib.redirect_stderr(buffer):

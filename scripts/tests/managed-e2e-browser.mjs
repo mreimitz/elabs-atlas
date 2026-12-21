@@ -62477,7 +62477,14 @@ async function referenceDrawingWalk(origin, { admin, adminName }) {
       document.activeElement.blur();
   });
   await admin.mouse.move(0, 0);
-  const restingOpacity = await opacity();
+  // The card fades (`transition-opacity`, 150 ms): one that focus or the pointer had just shown
+  // reads part-way out at first (0.012 on the night walk of 2026-12-20). At rest is once that
+  // fade has ended; a card still shown after two seconds fails.
+  let restingOpacity = await opacity();
+  for (let waited = 0; restingOpacity !== "0" && waited < 2000; waited += 100) {
+    await admin.waitForTimeout(100);
+    restingOpacity = await opacity();
+  }
   const hovered = async () => {
     await picture.hover();
     return opacity();

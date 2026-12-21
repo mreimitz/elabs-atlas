@@ -419,11 +419,36 @@ async function readScreen(
       const html = document.documentElement;
       const root = document.querySelector(scope);
       if (!root) return { missing: scope };
-      const shown = (el) => {
+      // What of an element is drawn: its box cut by every scrolling or clipping box around it
+      // (a board lane scrolls its cards; a card scrolled past the lane's end is not drawn, even
+      // where its box runs on under the footer).
+      const drawnBox = (el) => {
         const r = el.getBoundingClientRect();
+        let box = {
+          left: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: r.bottom,
+        };
+        for (let at = el.parentElement; at; at = at.parentElement) {
+          const style = getComputedStyle(at);
+          if (style.overflowX === "visible" && style.overflowY === "visible")
+            continue;
+          const c = at.getBoundingClientRect();
+          box = {
+            left: Math.max(box.left, c.left),
+            right: Math.min(box.right, c.right),
+            top: Math.max(box.top, c.top),
+            bottom: Math.min(box.bottom, c.bottom),
+          };
+        }
+        return box;
+      };
+      const shown = (el) => {
+        const r = drawnBox(el);
         return (
-          r.width > 0 &&
-          r.height > 0 &&
+          r.right - r.left > 0 &&
+          r.bottom - r.top > 0 &&
           r.bottom > 0 &&
           r.right > 0 &&
           r.top < innerHeight &&
@@ -490,7 +515,7 @@ async function readScreen(
         const range = document.createRange();
         range.selectNodeContents(el);
         const text = range.getBoundingClientRect();
-        const own = el.getBoundingClientRect();
+        const own = drawnBox(el);
         if (text.width === 0 || text.height === 0) return own;
         return {
           left: Math.max(text.left, own.left),
@@ -509,7 +534,7 @@ async function readScreen(
       placed.forEach(([s, a], i) =>
         placed.slice(i + 1).forEach(([t, b]) => {
           if (!a.contains(b) && !b.contains(a))
-            if (crossing(a.getBoundingClientRect(), b.getBoundingClientRect()))
+            if (crossing(drawnBox(a), drawnBox(b)))
               overlaps.push(`${s} x ${t}`);
         }),
       );
@@ -524,7 +549,7 @@ async function readScreen(
         });
         for (const [s, part] of placed)
           if (!a.contains(part) && !part.contains(a))
-            if (crossing(inkBox(a), part.getBoundingClientRect()))
+            if (crossing(inkBox(a), drawnBox(part)))
               overlaps.push(`${describe(a)} x ${s}`);
       });
 
@@ -655,8 +680,9 @@ const WORDS = {
   boardColumns: "Board columns",
   viewName: "View name",
   newBoardName: "New board",
-  renameView: "Rename",
-  deleteView: "Delete",
+  // A tab's own menu names its actions as New view's menu does (one name per action).
+  renameView: "Rename this view",
+  deleteView: "Delete this view",
   deletedView: (view) => `Deleted the view \u201c${view}\u201d`,
   showOnly: (value) => `Show only \u201c${value}\u201d`,
   duplicate: "Duplicate",
@@ -704,6 +730,7 @@ views:
 const ORDER_NAMES = ["order-1", "order-2", "order-3", "order-4"];
 const ORDER_TEXT = (title) => `table: 1
 title: ${title}
+one: order
 columns:
   - { key: name, label: Name, type: text }
   - { key: status, label: Status, type: choice, options: [${OPTIONS.join(", ")}] }
@@ -1179,16 +1206,16 @@ export async function tableEditorWalk(
 
     // ----- W90: the second brand theme differs from light -----
     const brandLabel = THEMES[2][1];
-    const second = await wearTheme(page, BRAND);
+    const brandWorn = await wearTheme(page, BRAND);
     record(
       `W90 ${who}: ${brandLabel} is a second theme: most colour tokens of light differ in it, the accent among them${BRAND === WALK_BRAND ? ", and its corners are wider" : ""}`,
-      second !== null &&
-        second.tokens > 20 &&
-        second.turned * 2 > second.tokens &&
-        Boolean(second.primary[0]) &&
-        second.primary[0] !== second.primary[1] &&
-        (BRAND !== WALK_BRAND || second.radius[0] !== second.radius[1]),
-      JSON.stringify(second),
+      brandWorn !== null &&
+        brandWorn.tokens > 20 &&
+        brandWorn.turned * 2 > brandWorn.tokens &&
+        Boolean(brandWorn.primary[0]) &&
+        brandWorn.primary[0] !== brandWorn.primary[1] &&
+        (BRAND !== WALK_BRAND || brandWorn.radius[0] !== brandWorn.radius[1]),
+      JSON.stringify(brandWorn),
     );
     await wearTheme(page, LIGHT);
 
@@ -4308,14 +4335,19 @@ export async function tableEditorWalk(
       async () => (await viewIds()).includes(doingRow.id),
       true,
     );
-    // Take the walk's view off again so the later steps see the table as seeded.
+    // Take the walk's view off again so the later steps see the table as seeded. The rename and
+    // its Undo wrote the view again in the definition's own form, so it goes by its id, not by
+    // the text it was added with; a view still there stops the walk here.
     const withoutView = await saveHead(
-      (await headYaml()).replace(DOING_VIEW, ""),
+      defineTable(await headYaml(), [{ op: "removeView", id: "doing" }]).yaml,
       "Walk: the Doing view removed",
     );
-    if (withoutView.status !== 201 && withoutView.status !== 200)
+    if (
+      (withoutView.status !== 201 && withoutView.status !== 200) ||
+      parseYaml(await headYaml()).views?.some((v) => v.id === "doing")
+    )
       throw new Error(
-        `W59a: the Doing view was not removed (${withoutView.status})`,
+        `W59a: the Doing view was not removed (${withoutView.status} ${withoutView.body?.code ?? ""})`,
       );
 
     // W155 and W162 use a text column Note right after Name, added by API with one value in
@@ -4696,8 +4728,14 @@ export async function tableEditorWalk(
       `W61 ${who}: Shift+ArrowDown four times from walk-10's Hours shows their sum ${fiveSum} once`,
       showsOnce(fiveSum),
     );
-    // W62: a drag over the same cells.
+    // W62: a drag over the same cells. The person drags over cells they can see: walk-14 is
+    // centred first, or it sits under the totals row and the new-row line, and the drag ends on
+    // the last row in view.
     await page.keyboard.press("Escape");
+    await cell("walk-14", "hours").evaluate((el) =>
+      el.scrollIntoView({ block: "center" }),
+    );
+    await expect(cell("walk-10", "hours")).toBeInViewport({ ratio: 1 });
     const from = await cell("walk-10", "hours").boundingBox();
     const to = await cell("walk-14", "hours").boundingBox();
     await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
@@ -5499,9 +5537,15 @@ export async function tableEditorWalk(
       `W75 ${readerWho}: Paid is drawn at its start (96 px) after Status, not as ${who} sized it`,
       async () => {
         await expect.poll(() => widthOf(reader, "Paid")).toBe(96);
-        expect(adjacent(await headerOrder(reader), "status", "paid")).toBe(
-          true,
+        // The authored order is the table text's: Owner, Due and Hours stand between Status and
+        // Paid there, so Paid is after Status, not beside it as the editor drew it.
+        const drawn = await headerOrder(reader);
+        const authored = (parseYaml(await headYaml()).columns ?? []).map(
+          (c) => c.key,
         );
+        expect(drawn).toEqual(authored.filter((key) => drawn.includes(key)));
+        expect(drawn.indexOf("status")).toBeGreaterThan(-1);
+        expect(drawn.indexOf("paid")).toBeGreaterThan(drawn.indexOf("status"));
       },
     );
     const readerPaid = await headerAt(reader, "Paid").boundingBox();

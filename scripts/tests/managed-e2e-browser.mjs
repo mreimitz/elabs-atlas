@@ -78398,26 +78398,57 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
     ).toHaveCount(1, { timeout: 5000 });
   };
   const menuGone = () => expect(menu).toHaveCount(0, { timeout: 5000 });
-  /** The centre of the bar the chart draws tallest (or shortest). */
+  /**
+   * The centre of the bar the chart draws tallest (or shortest), once nothing else is drawn
+   * there. The chart scrolls to the centre first; a selected block's floating toolbar follows a
+   * scroll a frame or more later, so until then it can still stand where the bar now is. The
+   * point is read again each frame until two frames agree and the chart is topmost there.
+   */
   const barCentre = (which) =>
-    visual.evaluate((root, which) => {
+    visual.evaluate(async (root, which) => {
       const chart = root.querySelector('[data-slot="atlas-chart"]');
       chart?.scrollIntoView({ block: "center" });
-      const bars = [
-        ...(chart?.querySelectorAll('g[class*="bar-series-"] rect') ?? []),
-      ]
-        .filter((bar) => !bar.closest("defs"))
-        .map((bar) => bar.getBoundingClientRect())
-        .filter((box) => box.width > 0 && box.height > 0)
-        .sort((a, b) => a.height - b.height);
-      const box = which === "tallest" ? bars.at(-1) : bars[0];
-      return box
-        ? {
-            x: box.left + box.width / 2,
-            y: box.top + box.height / 2,
-            bars: bars.length,
-          }
-        : { bars: bars.length };
+      const frame = () =>
+        new Promise((resolve) => requestAnimationFrame(resolve));
+      const read = () => {
+        const bars = [
+          ...(chart?.querySelectorAll('g[class*="bar-series-"] rect') ?? []),
+        ]
+          .filter((bar) => !bar.closest("defs"))
+          .map((bar) => bar.getBoundingClientRect())
+          .filter((box) => box.width > 0 && box.height > 0)
+          .sort((a, b) => a.height - b.height);
+        const box = which === "tallest" ? bars.at(-1) : bars[0];
+        return box
+          ? {
+              x: box.left + box.width / 2,
+              y: box.top + box.height / 2,
+              bars: bars.length,
+            }
+          : { bars: bars.length };
+      };
+      let last = null;
+      let over = null;
+      for (let tries = 0; tries < 120; tries += 1) {
+        await frame();
+        const now = read();
+        if (typeof now.x !== "number") return now;
+        const top = document.elementFromPoint(now.x, now.y);
+        over =
+          top?.closest("[data-slot]")?.getAttribute("data-slot") ??
+          top?.tagName ??
+          null;
+        if (
+          top &&
+          chart.contains(top) &&
+          last &&
+          last.x === now.x &&
+          last.y === now.y
+        )
+          return now;
+        last = now;
+      }
+      return { ...last, covered: over };
     }, which);
 
   for (const theme of [LIGHT, DARK]) {
@@ -78710,7 +78741,7 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
       const bar = await barCentre(which);
       check(
         `${who} (${theme}): the chart draws its four bars`,
-        bar.bars === 4 && typeof bar.x === "number",
+        bar.bars === 4 && typeof bar.x === "number" && !bar.covered,
         JSON.stringify(bar),
       );
       await admin.mouse.click(bar.x, bar.y, { button: "right" });
@@ -78783,6 +78814,10 @@ async function documentContextMenuWalk(origin, { admin, adminName }) {
     );
     // A bar right-clicked while the figure is selected: the figure's toolbar still stays.
     const bar = await barCentre("tallest");
+    if (typeof bar.x !== "number" || bar.covered)
+      throw new Error(
+        `The tallest bar is not the topmost thing at its centre: ${JSON.stringify(bar)}`,
+      );
     await admin.mouse.click(bar.x, bar.y, { button: "right" });
     await menuOpen();
     await expect(header).toHaveText("Chart · South, Beta");
@@ -108940,6 +108975,10 @@ async function homeAnnouncementDismissWalk(
   if (overview.body?.email !== false || before !== null) return;
   const subject = `Walk Home news ${randomUUID().slice(0, 8)}`;
   try {
+    // The account button lives in the sidebar: start from a fresh Home with it open, whatever
+    // page and sidebar state the steps before this one left the administrator in.
+    await freshHome(admin, origin, adminName);
+    await openSidebar(admin);
     const settings = await openSettings(admin, adminName);
     await settings
       .getByRole("tab", { name: "Announcements", exact: true })
@@ -118662,9 +118701,31 @@ async function designAreaWalk(
               : entry.stories
                 ? `${plural(entry.usage, "slide")} in ${plural(entry.stories.count, "story", "stories")}`
                 : plural(entry.usage, "slide");
-        // The walk tenant is far below every read bound, so both are counted: the new story's two
-        // slides and the story itself on the layout, the new document on its design. A null here
-        // means the usage was never counted, which fails the step.
+        const paperUsage = read.documents.designs.find(
+          (entry) => entry.name === paperDesign.name,
+        ).usage;
+        // Run alone, the walk tenant is below every read bound. After a full walk it holds more
+        // than the 500 documents of a kind the count reads (design-impact contentSubjects), so
+        // the read is partial and every count is null on purpose: the layout's slides, its
+        // stories and the design's documents together, and the page says "Not counted" rather
+        // than a number it cannot vouch for. Anything in between fails the step.
+        if (layout.usage === null) {
+          expect(layout.stories ?? null, JSON.stringify(layout)).toBeNull();
+          expect(paperUsage.documents, JSON.stringify(paperUsage)).toBeNull();
+          view = await systemPageOf(admin, id, "slides", { fresh: true });
+          await view.locator(`[data-layout="${layoutId}"]`).click();
+          const partial = view.locator(`[data-selected-layout="${layoutId}"]`);
+          await expect(partial).toBeVisible({ timeout: 15000 });
+          await expect(
+            partial.locator(`[data-layout-usage="${layoutId}"]`),
+          ).toContainText("Not counted");
+          console.log(
+            "NOTE designAreaWalk: the tenant is past the usage read bound, so the uses lists were checked as Not counted",
+          );
+          return;
+        }
+        // Below the bound both are counted: the new story's two slides and the story itself on
+        // the layout, the new document on its design.
         expect(layout.usage, JSON.stringify(layout)).toBeGreaterThanOrEqual(2);
         expect(
           layout.stories?.count,
@@ -118725,9 +118786,7 @@ async function designAreaWalk(
         await shot(admin, "design-system-slides-uses");
 
         // The Documents page: the design's documents, beside its Edit or Open control.
-        const usage = read.documents.designs.find(
-          (entry) => entry.name === paperDesign.name,
-        ).usage;
+        const usage = paperUsage;
         expect(usage.documents, JSON.stringify(usage)).toBeGreaterThanOrEqual(
           1,
         );

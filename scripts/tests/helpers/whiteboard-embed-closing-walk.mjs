@@ -220,15 +220,26 @@ export async function runWhiteboardEmbedClosingWalk(
       );
     return { ok, said };
   };
-  /** Insert / Reference, the Whiteboards view, the board: with the pointer. */
+  /** Insert / Reference, the Whiteboards view, the board found by its title: with the pointer. */
   const pickBoard = async () => {
     await author.locator('[data-tool="insert"]:visible').first().click();
     await author.locator('[data-tool-choice="reference"]').first().click();
     await expect(picker).toBeVisible({ timeout: 30000 });
     await picker.locator('[data-filter="whiteboard"]').click();
+    // With nothing typed the view offers only the person's lists, which stop after a few pages;
+    // after a full walk the author holds more documents than that and the board can be on none
+    // of them. Typing hands the question to the search window, which finds it by its title.
     await picker
-      .locator(`[data-slot="reference-results"] [data-tree-id="ws:${boardId}"]`)
-      .click({ timeout: 30000 });
+      .locator('[data-slot="reference-search"]')
+      .fill(`Ingest board ${stamp}`);
+    const search = author.locator(
+      '[data-slot="search-modal"][data-search-mode="reference"]',
+    );
+    await search
+      .locator(`[data-search-row="reference"][data-search-id="${boardId}"]`)
+      .first()
+      .click({ timeout: 60000 });
+    await expect(search).toHaveCount(0, { timeout: 30000 });
     await expect(picker.locator('[data-slot="whiteboard-scope"]')).toBeVisible({
       timeout: 60000,
     });

@@ -835,16 +835,35 @@ export async function runStoryWorkflowWalk(origin, { admin, reader }, helpers) {
         await routeMap
           .getByRole("button", { name: "Fit view", exact: true })
           .click();
-        await routeMap
-          .locator(
-            '[data-slot="studio-scene-card"][data-scene-id="s-security"]',
+        // The map lays out again when the story's structure arrives and fits once more after
+        // it; a card clicked mid-move is missed (only hovered). Wait until the card stands still.
+        const securityCard = routeMap.locator(
+          '[data-slot="studio-scene-card"][data-scene-id="s-security"]',
+        );
+        let lastBox = "";
+        await expect
+          .poll(
+            async () => {
+              const box = await securityCard.boundingBox();
+              const now = box
+                ? [box.x, box.y, box.width, box.height]
+                    .map((value) => Math.round(value))
+                    .join(",")
+                : "";
+              const still = now !== "" && now === lastBox;
+              lastBox = now;
+              return still;
+            },
+            { timeout: 30000, intervals: [300] },
           )
-          .click();
+          .toBe(true);
+        await securityCard.click();
         // DG-412: the reader draws the scene to fit, with one told line under it, at every
         // width; the desktop's scrolling explanation panel is gone. So nothing scrolls, and
-        // Present comes back to the same scene and address.
+        // Present comes back to the same scene and address. The reader shows once the scene has
+        // loaded, which in a long walk takes longer than the default wait.
         const scroll = admin.locator('[data-story-scroll="reader"]');
-        await expect(scroll).toBeVisible();
+        await expect(scroll).toBeVisible({ timeout: 30000 });
         const overflow = await scroll.evaluate(
           (element) => element.scrollHeight - element.clientHeight,
         );

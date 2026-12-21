@@ -845,12 +845,20 @@ export async function runLineIllustrationWalk(
     )
     .waitFor({ state: "detached", timeout: 30000 });
   const themeName = `E2E line theme ${suffix}`;
-  const newTheme = admin
-    .getByRole("button", { name: "New theme", exact: true })
-    .first();
+  // DG-604: a system's Colours page holds New theme in its More menu (`[data-colours-more]`);
+  // only the unfiled list keeps it as a bar button. Run alone, no system holds the corporate
+  // theme yet; after the design steps one does, so the menu is opened when there is one (as
+  // themeEditorWalk's openColoursMore does).
+  const coloursMore = admin.locator("[data-colours-more]");
+  if ((await coloursMore.count()) > 0) {
+    await coloursMore.first().click();
+    await admin.getByRole("menu").waitFor({ timeout: 10000 });
+  }
+  const newTheme = admin.locator("[data-create-theme]").first();
   await verify(`${who} (theme preview): Design › Themes offers New theme`, () =>
     expect(newTheme).toBeVisible({ timeout: 30000 }),
   );
+  await expect(newTheme).toHaveText(/New theme/);
   await newTheme.click();
   const dialog = admin.getByRole("dialog", { name: "New theme", exact: true });
   await verify(`${who} (theme preview): New theme opens its dialog`, () =>

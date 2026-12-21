@@ -111875,7 +111875,7 @@ async function designReviewWalk(
 
     // New draft: where each person may draft, and nowhere else. DG-608 (C1, C2): on the
     // Colours page, Edit is how a theme's draft starts.
-    const drafts = (section) => (page) =>
+    const draftControls = (section) => (page) =>
       section === "themes"
         ? page.locator("[data-colours-edit]")
         : newDrafts(page);
@@ -111884,17 +111884,17 @@ async function designReviewWalk(
       if (section !== "themes") await openPageMore(admin);
       check(
         `${who}: the administrator sees New draft in ${section}`,
-        (await drafts(section)(admin).count()) > 0,
+        (await draftControls(section)(admin).count()) > 0,
       );
       await openSection(reader, section, DESIGN_SUBJECT[section], "package");
       if (section !== "themes") await openPageMore(reader);
       check(
         `${who}: ${readerName} sees no New draft in ${section}`,
-        (await drafts(section)(reader).count()) === 0,
+        (await draftControls(section)(reader).count()) === 0,
       );
       await openSection(owner, section, DESIGN_SUBJECT[section], "package");
       if (section !== "themes") await openPageMore(owner);
-      const seen = await drafts(section)(owner).count();
+      const seen = await draftControls(section)(owner).count();
       check(
         `${who}: ${ownerName} sees New draft in ${section} only if it is Document designs`,
         section === "documents" ? seen > 0 : seen === 0,

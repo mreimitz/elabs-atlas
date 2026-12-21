@@ -44,6 +44,10 @@
 // (scripts/db-suite-plan.mjs: its busiest parallel worker by recorded durations) and the walk without
 // --only are proof runs: they exit 2 unless the test supervisor started them (ATLAS_PROOF=1;
 // scripts/heavy-lock.mjs says why).
+//
+// `--full`, `--db all` and the whole walk also run at most once a night each, and only when the
+// app changed since that kind's last run (owner decision 2026-12-21, scripts/proof-ledger.mjs):
+// a fix to a red run is proven by running only what failed.
 import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
@@ -71,6 +75,12 @@ import {
   proofRefusal,
 } from "./heavy-lock.mjs";
 import { activePackId } from "./pack-checks.mjs";
+import {
+  ledgerFile,
+  proofRepeatRefusal,
+  readLedger,
+  recordProofRun,
+} from "./proof-ledger.mjs";
 import { dbProofRunName, workerCount } from "./db-suite-plan.mjs";
 import {
   classify,
@@ -128,6 +138,25 @@ function readJson(file, fallback) {
   } catch {
     return fallback;
   }
+}
+
+/**
+ * The paths changed between `head` and this working tree (committed, staged, unstaged and
+ * new files; both sides of a rename), or null when `head` is not a commit here.
+ */
+function changedSince(head) {
+  try {
+    git("cat-file", "-e", `${head}^{commit}`);
+  } catch {
+    return null;
+  }
+  const lines = (text) => text.split("\n").filter(Boolean);
+  return [
+    ...new Set([
+      ...lines(git("diff", "--name-only", "--no-renames", head)),
+      ...lines(git("ls-files", "--others", "--exclude-standard")),
+    ]),
+  ];
 }
 
 function stampFile(kind, tree) {
@@ -697,6 +726,24 @@ async function main() {
       ? null
       : `${mode}${dbAll ? "-all" : ""}`;
   const lastFailure = failKind && readJson(failedFile(failKind, tree), null);
+  const repeatKind =
+    mode === "full"
+      ? "full"
+      : dbAll
+        ? "db-all"
+        : mode === "walk" &&
+            // A selection, a start step or one slice is not the whole walk.
+            !passthrough.some((arg) => /^--(only|from|shard)(=|$)/.test(arg))
+          ? "walk"
+          : null;
+  const ledgerPath = ledgerFile(stateDir);
+  const repeatRefusal = () =>
+    repeatKind && process.env.CI !== "true"
+      ? proofRepeatRefusal(repeatKind, {
+          ledger: readLedger(ledgerPath),
+          changedSince,
+        })
+      : null;
   if (lastFailure && !flag("--force")) {
     console.log(
       `gate: \`pnpm gate ${lastFailure.command}\` already failed on this exact tree ` +
@@ -705,6 +752,12 @@ async function main() {
         `${lastFailure.load} on ${lastFailure.cores} cores, or a stuck Docker) run it again with --force.`,
     );
     return 1;
+  }
+  // After the failed-tree memory: it names the more exact reason.
+  const refusedRepeat = repeatRefusal();
+  if (refusedRepeat) {
+    console.error(`gate: ${refusedRepeat}`);
+    return 2;
   }
 
   const durations = readJson(durationsFile, {});
@@ -747,6 +800,13 @@ async function main() {
             `number ${position} in the queue (\`pnpm gate --status\` shows it).`,
         ),
     });
+  // Another session's whole run of this kind may have finished while this one waited.
+  const refusedLate = release && repeatRefusal();
+  if (refusedLate) {
+    release();
+    console.error(`gate: ${refusedLate}`);
+    return 2;
+  }
   // Its own steps (`pnpm check` runs `pnpm test`) must not wait for the lock it holds.
   if (release) {
     process.env.ATLAS_HEAVY_LOCK_HELD = "1";
@@ -754,8 +814,11 @@ async function main() {
   }
 
   const started = Date.now();
+  const startedAt = new Date(started).toISOString();
   const knownFlakes = [];
   let failed = 0;
+  // Whether the run reached its last (whole-suite) step: only then is it a whole run on record.
+  let reachedEnd = false;
   let notStarted = false;
   try {
     for (const step of steps) {
@@ -771,6 +834,7 @@ async function main() {
           })
         : null;
       let result;
+      if (step === steps.at(-1)) reachedEnd = true;
       try {
         result = await run(step);
       } finally {
@@ -844,6 +908,15 @@ async function main() {
   }
   const seconds = Math.round((Date.now() - started) / 1000);
   if (interrupted) return 130;
+  if (repeatKind && reachedEnd && !notStarted)
+    recordProofRun(ledgerPath, repeatKind, {
+      head: git("rev-parse", "HEAD"),
+      tree,
+      started: startedAt,
+      finished: new Date().toISOString(),
+      result: failed ? "red" : "green",
+      cwd: root,
+    });
   if (failed) {
     console.log(`gate: ${failed} step(s) failed after ${seconds}s.`);
     return notStarted ? WALK_DID_NOT_START : 1;

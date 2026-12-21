@@ -545,6 +545,7 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
       "scripts/db-suites.mjs",
       "scripts/db-suite-durations.json",
       "scripts/test-retry-register.mjs",
+      "scripts/proof-ledger.mjs",
     ])
       fs.copyFileSync(path.join(root, file), path.join(dir, file));
     // The fake walk counts its runs and exits with the code it is given; a failed one names
@@ -581,6 +582,9 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
             ATLAS_PROOF: "1",
             // Proof runs start only at night (DG-597); this test may run in the day.
             ATLAS_PROOF_DAYTIME: "1",
+            // It tests the failed-tree memory, so it repeats whole walks within an hour.
+            // The once-a-night rule (owner decision 2026-12-21) has its own test below.
+            ATLAS_PROOF_REPEAT: "1",
             WALK_RUNS: runs,
             WALK_EXIT: String(exit),
           },
@@ -646,6 +650,7 @@ test("DG-597: a proof run's failures that the retry register lists all run once 
       "scripts/db-suites.mjs",
       "scripts/db-suite-durations.json",
       "scripts/test-retry-register.mjs",
+      "scripts/proof-ledger.mjs",
     ])
       fs.copyFileSync(path.join(root, file), path.join(dir, file));
     // The fake walk fails both steps when it runs whole; run with --only, it exits RETRY_EXIT.
@@ -694,6 +699,9 @@ test("DG-597: a proof run's failures that the retry register lists all run once 
             ...process.env,
             ATLAS_PROOF: "1",
             ATLAS_PROOF_DAYTIME: "1",
+            // It repeats whole runs within minutes; the once-a-night rule (owner
+            // decision 2026-12-21) has its own test.
+            ATLAS_PROOF_REPEAT: "1",
             WALK_RUNS: runs,
             RETRY_EXIT: String(retryExit),
           },
@@ -783,6 +791,7 @@ test("DG-597: a DB run names its failed suites with the command that runs only t
       "scripts/db-suites.mjs",
       "scripts/db-suite-durations.json",
       "scripts/test-retry-register.mjs",
+      "scripts/proof-ledger.mjs",
     ])
       fs.copyFileSync(path.join(root, file), path.join(dir, file));
     // The fake DB runner fails two suites when it runs them all; with --suite it exits 0.
@@ -816,6 +825,9 @@ test("DG-597: a DB run names its failed suites with the command that runs only t
             ...process.env,
             ATLAS_PROOF: "1",
             ATLAS_PROOF_DAYTIME: "1",
+            // It repeats whole runs within minutes; the once-a-night rule (owner
+            // decision 2026-12-21) has its own test.
+            ATLAS_PROOF_REPEAT: "1",
             DB_RUNS: runs,
           },
         },
@@ -945,6 +957,7 @@ test("after a full run that failed, --after-full runs what changed and what fail
       "scripts/db-suites.mjs",
       "scripts/db-suite-durations.json",
       "scripts/test-retry-register.mjs",
+      "scripts/proof-ledger.mjs",
     ])
       write(file, fs.readFileSync(path.join(root, file), "utf8"));
     write(
@@ -1279,5 +1292,138 @@ test("a heavy run keeps a Mac awake until it exits, and runs on where it cannot"
   for (const file of ["scripts/gate.mjs", "scripts/heavy-lock.mjs"]) {
     const source = fs.readFileSync(path.join(root, file), "utf8");
     assert.match(source, /ATLAS_HEAVY_LOCK_HELD = "1";\s*keepAwake\(\);/, file);
+  }
+});
+
+test("owner decision 2026-12-21: a whole walk runs at most once a night and only after an app change; a fix in tests alone is proven by --only", () => {
+  const dir = scratch();
+  try {
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+        {
+          cwd: dir,
+          encoding: "utf8",
+        },
+      ).trim();
+    fs.mkdirSync(path.join(dir, "scripts/tests"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    for (const file of [
+      "scripts/gate.mjs",
+      "scripts/gate-plan.mjs",
+      "scripts/heavy-lock.mjs",
+      "scripts/pack-checks.mjs",
+      "scripts/db-suite-plan.mjs",
+      "scripts/db-suites.mjs",
+      "scripts/db-suite-durations.json",
+      "scripts/test-retry-register.mjs",
+      "scripts/proof-ledger.mjs",
+    ])
+      fs.copyFileSync(path.join(root, file), path.join(dir, file));
+    // The fake walk counts its runs and exits with the code it is given.
+    fs.writeFileSync(
+      path.join(dir, "scripts/tests/managed-e2e-browser.mjs"),
+      'import fs from "node:fs";\nfs.appendFileSync(process.env.WALK_RUNS, "run\\n");\nif (process.env.WALK_EXIT === "1") console.error("WALK FAILED STEPS: keysWalk");\nprocess.exit(Number(process.env.WALK_EXIT));\n',
+    );
+    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const app = 1;\n");
+    fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
+    git("init", "--quiet", "--initial-branch=main");
+    const commit = () => {
+      git("add", ".");
+      git("commit", "--quiet", "-m", "x");
+      return git("rev-parse", "HEAD");
+    };
+    const first = commit();
+    // Outside the repository: a new file there would change the tree it tests.
+    const runs = `${dir}-runs.log`;
+    const ledger = path.join(dir, ".git/atlas-gate/proof-ledger.json");
+    const readLedger = () => JSON.parse(fs.readFileSync(ledger, "utf8"));
+    const hoursAgo = (hours) => {
+      const entry = readLedger();
+      entry.walk.started = new Date(Date.now() - hours * 3600000).toISOString();
+      fs.writeFileSync(ledger, JSON.stringify(entry));
+    };
+    const gate = (exit, args = [], more = {}) => {
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/gate.mjs", "--walk", ...args],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            ATLAS_PROOF: "1",
+            ATLAS_PROOF_DAYTIME: "1",
+            ATLAS_PROOF_REPEAT: "",
+            CI: "",
+            WALK_RUNS: runs,
+            WALK_EXIT: String(exit),
+            ...more,
+          },
+        },
+      );
+      const count = fs.existsSync(runs)
+        ? fs.readFileSync(runs, "utf8").split("\n").filter(Boolean).length
+        : 0;
+      return {
+        code: result.status,
+        output: result.stdout + result.stderr,
+        count,
+      };
+    };
+
+    // The night's whole walk ran and was red: it is on record with its commit.
+    const red = gate(1);
+    assert.equal(red.code, 1, red.output);
+    assert.equal(red.count, 1);
+    assert.equal(readLedger().walk.head, first);
+    assert.equal(readLedger().walk.result, "red");
+
+    // The failed step is fixed in its test alone: the next night has nothing to walk.
+    fs.writeFileSync(
+      path.join(dir, "scripts/tests/managed-e2e-browser.mjs"),
+      fs.readFileSync(
+        path.join(dir, "scripts/tests/managed-e2e-browser.mjs"),
+        "utf8",
+      ) + "// fixed\n",
+    );
+    fs.writeFileSync(path.join(dir, "docs.md"), "notes\n");
+    commit();
+    hoursAgo(13);
+    const testOnly = gate(0);
+    assert.equal(testOnly.code, 2, testOnly.output);
+    assert.equal(testOnly.count, 1);
+    assert.match(testOnly.output, /nothing in the app changed since/);
+    assert.match(testOnly.output, /pnpm gate --walk -- --only/);
+    // Running only what failed is how such a fix is proven, and it is never refused.
+    const only = gate(0, ["--", "--only", "keysWalk"]);
+    assert.equal(only.code, 0, only.output);
+    assert.equal(only.count, 2);
+
+    // The app changed, but the last whole walk was an hour ago: at most one a night.
+    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const app = 2;\n");
+    const second = commit();
+    hoursAgo(1);
+    const sameNight = gate(0);
+    assert.equal(sameNight.code, 2, sameNight.output);
+    assert.equal(sameNight.count, 2);
+    assert.match(sameNight.output, /at most one a night/);
+
+    // The next night, with the app changed, it runs and goes on record.
+    hoursAgo(13);
+    const next = gate(0);
+    assert.equal(next.code, 0, next.output);
+    assert.equal(next.count, 3);
+    assert.equal(readLedger().walk.head, second);
+    assert.equal(readLedger().walk.result, "green");
+
+    // Only the owner's explicit yes for one run starts another the same night.
+    const yes = gate(0, ["--force"], { ATLAS_PROOF_REPEAT: "1" });
+    assert.equal(yes.code, 0, yes.output);
+    assert.equal(yes.count, 4);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(`${dir}-runs.log`, { force: true });
   }
 });

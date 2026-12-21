@@ -621,7 +621,28 @@ function TableReady({
     count: rows.length,
   });
   // DG-585: the choice picker's "Add" (a definition change, then the cell through the grid's write).
-  const addChoice = useAddChoice(tableId, canEdit, tableEditing.pickCell);
+  // The cell is set once the saved definition holds the new choice: set at once, it would be
+  // checked against the options from before the save and drawn as not one of them (W56).
+  const [choiceToSet, setChoiceToSet] = useState<{
+    readonly rowId: string;
+    readonly key: string;
+    readonly word: string;
+  } | null>(null);
+  const addChoice = useAddChoice(
+    tableId,
+    canEdit,
+    useCallback((rowId: string, key: string, value: unknown) => {
+      if (typeof value === "string")
+        setChoiceToSet({ rowId, key, word: value });
+    }, []),
+  );
+  useEffect(() => {
+    if (choiceToSet === null) return;
+    const column = definition.columns.find((c) => c.key === choiceToSet.key);
+    if (!column?.options?.includes(choiceToSet.word)) return;
+    setChoiceToSet(null);
+    tableEditing.pickCell(choiceToSet.rowId, choiceToSet.key, choiceToSet.word);
+  }, [choiceToSet, definition.columns, tableEditing]);
   // Everyone a person picker's search finds is named from then on: in cells and as the author of
   // a change in the opened row (the same people route; no other name source).
   const editing = {

@@ -2618,12 +2618,17 @@ export async function tableEditorWalk(
     await verify(
       `W11 ${who}: headings in option order, "No status" last, counts`,
       async () => {
-        const found = await headings();
         const wanted = [
           ...OPTIONS.map((o) => `Status: ${o}`),
           "Status: No status",
         ];
-        expect(found.map((t) => t.replace(/ \(\d+\)$/, ""))).toEqual(wanted);
+        // A sweep can start before the virtualizer redraws at the top and miss the first heading
+        // (seen 2026-12-20 and 2026-12-21): sweep again until the headings are all drawn.
+        let found = [];
+        await expect(async () => {
+          found = await headings();
+          expect(found.map((t) => t.replace(/ \(\d+\)$/, ""))).toEqual(wanted);
+        }).toPass({ timeout: 40_000 });
         OPTIONS.forEach((name, i) =>
           expect(found[i]).toContain(`(${counts[name]})`),
         );

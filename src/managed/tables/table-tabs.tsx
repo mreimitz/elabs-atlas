@@ -5,7 +5,8 @@
  * - "New view", a bare icon button after the tabs, opens a menu: Table, Board (unavailable, with
  *   the reason, when the table has no choice or person column, and both at 50 views), then
  *   "Rename this view" and "Delete this view" for the selected view.
- * - A tab's own menu (right-click, Shift+F10, the Menu key) has Rename and Delete.
+ * - A tab's own menu (right-click, Shift+F10, the Menu key) has the same "Rename this view" and
+ *   "Delete this view".
  * - Double-click, F2 or Enter on a tab opens its name field: Enter or leaving it saves, Escape
  *   keeps the name. A new view opens its name field at once.
  * - The last view cannot be deleted.
@@ -125,7 +126,13 @@ export function TableTabs({
   };
   const add = (kind: "grid" | "board") => {
     if (!editing) return;
-    void editing.onAdd(kind).then((id) => {
+    // The menu gives the focus back to New view as it closes: the new view's name field opens
+    // once the view is saved and the menu has closed, whichever comes last, or a save quicker
+    // than the menu's closing loses the field its focus and it closes at once.
+    const closed = new Promise<void>((resolve) => {
+      menuClosed.current = resolve;
+    });
+    void Promise.all([editing.onAdd(kind), closed]).then(([id]) => {
       if (id === null) return;
       onSelect(id);
       setRenaming(id);

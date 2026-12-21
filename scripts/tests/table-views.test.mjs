@@ -745,6 +745,43 @@ test("New view's Rename this view keeps the name field open and focused", async 
   }
 });
 
+test("New view, Board: a view saved before the menu has closed keeps its name field open and focused", async () => {
+  const renamed = [];
+  const page = await mountTabs(
+    {
+      refusal: () => null,
+      // Saved at once: the view is there before the menu's closing gives the focus back.
+      onAdd: async () => "board",
+      onRename: async (v, name) => renamed.push([v.id, name]),
+      onDelete() {},
+    },
+    TWO_VIEWS,
+  );
+  try {
+    const button = page.host.querySelector("[data-slot='table-new-view']");
+    await act(async () => {
+      button.dispatchEvent(
+        new window.MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+    });
+    const board = menuItem("Board");
+    assert.ok(board, "New view opens its menu");
+    await choose(board);
+    await settle();
+    await settle();
+    assert.equal(page.picked[0], "board", "the new view is selected");
+    assert.ok(page.field(), "the menu, closing, did not close the field");
+    assert.equal(
+      document.activeElement,
+      page.field(),
+      "the field keeps the focus",
+    );
+    assert.deepEqual(renamed, [], "nothing was saved by a lost focus");
+  } finally {
+    await page.unmount();
+  }
+});
+
 test("Delete from a tab's menu puts the focus on the selected tab once the tab is gone, not on the page", async () => {
   const host = document.createElement("div");
   document.body.append(host);

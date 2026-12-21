@@ -414,88 +414,94 @@ export function SystemColoursPage({
     colours.families.find((f) => f.id === familyId) ?? colours.families[0];
   const usageHref = `#m/design/${systemId}/usage`;
   const grounds = new Set(colours.pairs.grounds.map((ground) => ground.role));
+  // The pairs panel stands beside the table only where the page itself is wide enough for both:
+  // the table's 40rem, its card's border, the 20rem panel, the gap and the page's padding. A
+  // screen width cannot tell, for the sidebar and the system's own navigation take their share
+  // (at 1440 px the table had 534 px of the 640 it needs).
   return (
     <div
-      className="grid grid-cols-1 gap-4 p-4 md:p-6 min-[90rem]:grid-cols-[minmax(0,1fr)_20rem]"
+      className="@container"
       data-surface="system-colours"
       style={roleVariables(colours)}
     >
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <ToggleGroup
-            type="single"
-            value={family?.id ?? ""}
-            onValueChange={(next) => {
-              if (next) setFamilyId(next);
-            }}
-            aria-label="Colour family"
-            variant="segmented"
-            size="sm"
-            data-colour-families=""
-          >
-            {colours.families.map((f) => (
-              <ToggleGroupItem
-                key={f.id}
-                value={f.id}
-                data-colour-family={f.id}
-              >
-                {f.id === "brand" ? `${f.label} ${f.count}` : f.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <div className="flex items-center gap-2">
+      <div className="grid grid-cols-1 gap-4 p-4 md:p-6 @min-[65rem]:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <ToggleGroup
               type="single"
-              value={format}
+              value={family?.id ?? ""}
               onValueChange={(next) => {
-                if (next === "hex" || next === "oklch") setFormat(next);
+                if (next) setFamilyId(next);
               }}
-              aria-label="Colour format"
+              aria-label="Colour family"
               variant="segmented"
               size="sm"
-              data-colour-format={format}
+              data-colour-families=""
             >
-              <ToggleGroupItem value="hex">HEX</ToggleGroupItem>
-              <ToggleGroupItem value="oklch">OKLCH</ToggleGroupItem>
+              {colours.families.map((f) => (
+                <ToggleGroupItem
+                  key={f.id}
+                  value={f.id}
+                  data-colour-family={f.id}
+                >
+                  {f.id === "brand" ? `${f.label} ${f.count}` : f.label}
+                </ToggleGroupItem>
+              ))}
             </ToggleGroup>
-            <IconButton
-              label="Download colours"
-              icon={<Download />}
-              variant="ghost"
-              size="icon-sm"
-              onClick={() =>
-                downloadFile(
-                  `${systemId}-colours.json`,
-                  jsonBody(colours),
-                  "application/json",
-                )
-              }
-            />
+            <div className="flex items-center gap-2">
+              <ToggleGroup
+                type="single"
+                value={format}
+                onValueChange={(next) => {
+                  if (next === "hex" || next === "oklch") setFormat(next);
+                }}
+                aria-label="Colour format"
+                variant="segmented"
+                size="sm"
+                data-colour-format={format}
+              >
+                <ToggleGroupItem value="hex">HEX</ToggleGroupItem>
+                <ToggleGroupItem value="oklch">OKLCH</ToggleGroupItem>
+              </ToggleGroup>
+              <IconButton
+                label="Download colours"
+                icon={<Download />}
+                variant="ghost"
+                size="icon-sm"
+                onClick={() =>
+                  downloadFile(
+                    `${systemId}-colours.json`,
+                    jsonBody(colours),
+                    "application/json",
+                  )
+                }
+              />
+            </div>
           </div>
+          <Card className="p-0">
+            {family ? (
+              <ColourTable
+                family={family}
+                grounds={grounds}
+                format={format}
+                usageHref={usageHref}
+                onCopy={onCopy}
+              />
+            ) : (
+              <p className="p-4 text-caption text-muted-foreground">
+                No colours yet.
+              </p>
+            )}
+          </Card>
         </div>
-        <Card className="p-0">
-          {family ? (
-            <ColourTable
-              family={family}
-              grounds={grounds}
-              format={format}
-              usageHref={usageHref}
-              onCopy={onCopy}
-            />
-          ) : (
-            <p className="p-4 text-caption text-muted-foreground">
-              No colours yet.
-            </p>
-          )}
-        </Card>
-      </div>
-      <div className="flex flex-col gap-4">
-        <ContrastPairs pairs={colours.pairs} />
-        <WhereColoursComeFrom
-          systemLabel={systemLabel}
-          base={colours.base}
-          href="#m/design/base"
-        />
+        <div className="flex flex-col gap-4">
+          <ContrastPairs pairs={colours.pairs} />
+          <WhereColoursComeFrom
+            systemLabel={systemLabel}
+            base={colours.base}
+            href="#m/design/base"
+          />
+        </div>
       </div>
     </div>
   );

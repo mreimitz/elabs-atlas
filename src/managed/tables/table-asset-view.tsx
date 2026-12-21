@@ -870,7 +870,11 @@ function TableReady({
       data-can-edit={canEdit ? "true" : "false"}
       className="flex size-full min-h-0 min-w-0 flex-col bg-canvas"
     >
-      <header className="flex min-w-0 flex-col gap-2 px-4 pt-4">
+      <header
+        // An opened row slides over the sheet at full height (28rem from sm up): the header
+        // makes room beside it, so the tools bar stays in view and usable (DG-585 W158).
+        className={`flex min-w-0 flex-col gap-2 px-4 pt-4${openRow !== null ? " sm:pe-[29rem]" : ""}`}
+      >
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <TableTabs
             views={definition.views}

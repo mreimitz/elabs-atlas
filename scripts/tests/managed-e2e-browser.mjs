@@ -114889,8 +114889,9 @@ async function designSystemEditorWalk(origin, { admin, adminName }) {
  * "Inherited from Base"; set again, it survives a reload (the row and the saved text). Suggest
  * changes… goes to review into Design › Themes and never says Public; approved through the API,
  * the theme is listed in Themes at 1.0 (its text 1.0.0) starting from Base, and every theme
- * published before keeps its publication. New draft of Corporate, a theme in a theme package,
- * opens the package draft's page (DG-547), and Edit on the theme there its theme editor. Chris, who may change no Design section, sees no New theme. Calls its own setup,
+ * published before keeps its publication. Edit on the Colours page of Corporate, a theme in a
+ * theme package, opens its theme editor on a draft inside the package draft (DG-547, DG-608).
+ * Chris, who may change no Design section, sees no New theme. Calls its own setup,
  * so `--only themeEditorWalk` runs; it deletes the drafts and the theme it published.
  */
 async function themeEditorWalk(
@@ -115221,38 +115222,16 @@ async function themeEditorWalk(
     );
     await shot(admin, "theme-editor-approved-in-themes");
 
-    // 6. New draft of a packaged theme opens its package draft; Edit there the theme's editor.
-    await openPageMore(admin);
-    await admin
-      .getByRole("menuitem", { name: "New draft", exact: true })
-      .click();
-    const newDraft = admin.getByRole("dialog", {
-      name: "New theme draft",
-      exact: true,
-    });
-    await expect(newDraft).toBeVisible({ timeout: 15000 });
-    await newDraft
-      .getByRole("combobox", { name: "Theme", exact: true })
-      .click();
-    // DG-548: the list holds the theme and, in its own group, the package of the same name.
-    await admin
-      .getByRole("group", { name: "Themes", exact: true })
-      .getByRole("option", { name: /^corporate$/i })
-      .click();
-    await expect(admin.getByRole("listbox")).toHaveCount(0);
-    const startDraft = newDraft.getByRole("button", {
-      name: "Start draft",
-      exact: true,
-    });
-    await expect(startDraft).toBeEnabled({ timeout: 30000 });
-    await startDraft.click();
-    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
-    const opened = await openPackageMember(admin, "theme:corporate");
+    // 6. Edit on a packaged theme's Colours page opens its draft inside the package draft.
+    // DG-608 (C1, C2): Edit is where a theme's draft starts; the Colours page's More menu holds
+    // New design system alone, so New draft is no longer there.
+    await designSection(admin, origin, "themes", "corporate", "package");
+    const opened = await editSystemTheme(admin);
     const corporateDraft = opened.draftId;
-    made.push(corporateDraft, opened.packageDraftId);
+    made.push(...[corporateDraft, opened.packageDraftId].filter(Boolean));
     const corporate = await headOf(admin, corporateDraft);
     await verify(
-      `${who}: New draft of Corporate opens its package draft, and Edit there the theme editor on the theme's draft in Personal`,
+      `${who}: Edit on Corporate's Colours page opens the theme editor on the theme's draft in Personal, inside its package draft`,
       async () => {
         await expect(
           editor.getByRole("tab", { name: "Colours", exact: true }),
@@ -115260,6 +115239,7 @@ async function themeEditorWalk(
         expect(corporate.document?.kind).toBe("theme");
         expect(corporate.document?.folderId).toBe(personal);
         expect(corporate.yaml ?? "").toMatch(/^theme: corporate$/m);
+        expect(opened.packageDraftId).toBeTruthy();
       },
     );
     await shot(admin, "theme-editor-corporate-draft");

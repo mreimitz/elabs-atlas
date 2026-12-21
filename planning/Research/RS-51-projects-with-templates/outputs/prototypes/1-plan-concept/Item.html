@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Table editor and board view</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F5F5}
+a{color:#015DB9;text-underline-offset:2px}a:hover{color:#01458A}
+::selection{background:#D6ECDD}
+:focus-visible{outline:2px solid #01873D;outline-offset:0}
+.b{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 6px;border-radius:2px;font-size:12px;font-weight:500;white-space:nowrap}
+.nv{position:relative;display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-radius:4px;color:#404040;text-decoration:none;font-size:14px}
+.nv:hover{background:#EBEBEB;color:#404040}
+.sr{position:absolute;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.num{font-variant-numeric:tabular-nums}
+.sheet{background:#fff;border:1px solid #EBEBEB;border-radius:4px}
+.t{border-collapse:separate;border-spacing:0;width:100%}
+.t th,.t td{padding:10px 12px;border-bottom:1px solid #EFEFEF;text-align:left;vertical-align:top;font-size:14px;line-height:20px}
+.t thead th{background:#F2F2F2;font-weight:600;font-size:13px;color:#404040;border-bottom:1px solid #D9D9D9;vertical-align:bottom}
+.t tbody tr:nth-child(even)>*{background:rgba(64,64,64,.02)}
+.t tbody tr:last-child>*{border-bottom:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 14px;border-radius:4px;border:1px solid #01873D;background:#01873D;color:#fff;font:inherit;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer;box-sizing:border-box;white-space:nowrap}
+.btn:hover{background:#006C31;border-color:#006C31;color:#fff}
+.btn:active{background:#004C22}
+.btn2{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 14px;border-radius:4px;border:1px solid #D9D9D9;background:#F2F2F2;color:#404040;font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer;box-sizing:border-box;white-space:nowrap}
+.btn2:hover{background:#E6E6E6;color:#404040}
+.btn2[disabled]{color:#8F8F8F;cursor:not-allowed;background:#F5F5F5}
+.code{margin:0;background:#F7F7F7;border:1px solid #EBEBEB;border-radius:4px;padding:16px;font-family:'Source Code Pro',ui-monospace,monospace;font-size:13px;line-height:20px;white-space:pre;overflow-x:auto;color:#404040}
+.code i{font-style:normal;color:#808080}
+.d{margin:0;font-size:24px;line-height:32px;font-weight:600;color:#404040}
+.h2{margin:0;font-size:16px;line-height:24px;font-weight:600;color:#404040}
+.h3{margin:0;font-size:14px;line-height:20px;font-weight:600;color:#404040}
+.mu{color:#606060}
+.meta{font-size:12px;line-height:16px;font-weight:500;color:#606060}
+.cap{font-size:13px;line-height:18px}
+.th{display:block;height:120px;padding:8px;box-sizing:border-box;background:#F7F7F7;border-bottom:1px solid #EBEBEB;overflow:hidden}
+.th i{display:block}
+.th .tr{height:10px;border-radius:2px;background:#fff;border:1px solid #E6E6E6}
+.th .tl{flex:1;background:#EDEDED;border-radius:2px;padding:4px;display:flex;flex-direction:column;gap:4px}
+.th .tl i{height:14px;border-radius:2px;background:#fff;border:1px solid #E3E3E3}
+.tabs{display:flex;gap:24px;border-bottom:1px solid #D9D9D9;overflow-x:auto;scrollbar-width:none}
+.tab{flex:none;white-space:nowrap}
+.tab{appearance:none;border:0;background:transparent;font:inherit;font-size:14px;color:#606060;padding:8px 0;margin-bottom:-1px;border-bottom:2px solid transparent;cursor:pointer;display:inline-flex;gap:6px;align-items:center;text-decoration:none}
+.tab:hover{color:#404040}
+.tab[aria-selected="true"],.tab[aria-current="page"]{color:#404040;font-weight:600;border-bottom-color:#01873D}
+
+.side{padding:16px 20px;display:flex;flex-direction:column;gap:8px}
+.side + .side{border-top:1px solid #EFEFEF}
+.act{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:18px}
+.t td{vertical-align:middle}
+.lg{display:flex;align-items:center;gap:6px}
+.lg i{display:inline-block;width:10px;height:10px;border-radius:2px}
+</style>
+
+</head>
+<body>
+
+
+<div style="min-height:100vh;background:#F5F5F5;font-family:'Source Sans 3',Inter,system-ui,sans-serif;color:#404040;font-size:14px;line-height:20px">
+<header style="height:48px;background:#fff;border-bottom:1px solid #D9D9D9;display:flex;align-items:center;gap:16px;padding:0 16px;box-sizing:border-box">
+<span style="font-size:16px;font-weight:600;color:#404040">Atlas</span>
+<span aria-hidden="true" style="width:1px;height:20px;background:#D9D9D9"></span>
+<span style="display:flex;align-items:center;gap:4px;font-size:13px;color:#606060">Shared<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M6 4l4 4-4 4"/></svg><span style="color:#404040;font-weight:600">Atlas roadmap</span></span>
+<label style="margin-left:auto;display:flex;align-items:center;gap:8px;width:280px;max-width:40%;height:32px;padding:0 10px;border:1px solid #898989;border-radius:4px;box-sizing:border-box;color:#606060;font-size:14px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><span class="sr">Search</span><input type="search" placeholder="Search the plan" style="border:0;outline:0;font:inherit;color:#404040;width:100%;background:transparent"></label>
+<span role="img" aria-label="You" style="width:28px;height:28px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">PM</span>
+</header>
+<div style="display:flex;flex-wrap:wrap;align-items:stretch;min-height:calc(100vh - 48px)">
+<nav aria-label="Plan" style="flex:1 1 220px;max-width:260px;background:#F5F5F5;border-right:1px solid #D9D9D9;padding:16px 8px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px">
+<span style="padding:0 12px 8px;font-size:12px;font-weight:600;color:#606060">Atlas roadmap</span>
+<a class="nv" href="Main.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M2.5 6.5h11M6.5 6.5v7"/></svg>Overview</a><a class="nv" href="Today.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 9.5h3l1 2h3l1-2h3"/><path d="M2.5 9.5L4 3.5h8l1.5 6v3.5h-11z"/></svg>Today<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">10</span></a><a class="nv" href="Review.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11l3.5-3.5 3 3 2-2 2.5 2.5"/></svg>Review<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">7</span></a><a class="nv" href="Decisions.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3.5 14V2.5h8l-1.5 3 1.5 3h-8"/></svg>Decisions<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">3</span></a><a class="nv" href="Timeline.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 4h7M5 8h8.5M3.5 12h6"/></svg>Timeline</a><a class="nv" href="Items.dc.html" aria-current="page" style="background:#fff;font-weight:600;"><span aria-hidden="true" style="position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:2px;background:#01873D"></span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M6 4h7.5M6 8h7.5M6 12h7.5"/><circle cx="3" cy="4" r=".6" fill="currentColor"/><circle cx="3" cy="8" r=".6" fill="currentColor"/><circle cx="3" cy="12" r=".6" fill="currentColor"/></svg>Items<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">46</span></a><a class="nv" href="LastBits.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 8h6"/><circle cx="12" cy="8" r="2.5"/></svg>Last bits<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">12</span></a>
+<span style="padding:16px 12px 8px;font-size:12px;font-weight:600;color:#606060">Folders</span>
+<a class="nv" href="Spec.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>Specs<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">46</span></a><a class="nv" href="Research.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 4.5h4l1.5 1.5h5.5v6.5h-11z"/></svg>Research<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">50</span></a><a class="nv" href="Research.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 11.5l3.5-3 3 2.5 2-1.5 2.5 2"/></svg>Mockups<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">160</span></a><a class="nv" href="Evidence.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".5"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".5"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".5"/><rect x="9" y="9" width="4.5" height="4.5" rx=".5"/></svg>Evidence<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">50</span></a>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:24px 32px 48px;box-sizing:border-box">
+<div style="display:flex;flex-direction:column;gap:24px;max-width:1160px">
+<header style="display:flex;flex-direction:column;gap:12px">
+<nav aria-label="Breadcrumb" class="cap" style="display:flex;gap:4px;align-items:center;color:#606060"><a href="Main.dc.html" style="text-decoration:none">Atlas roadmap</a><span aria-hidden="true" style="display:flex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M6 4l4 4-4 4"/></svg></span><a href="Timeline.dc.html" style="text-decoration:none">Goal: teams plan in tables</a></nav>
+<div style="display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-between;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:8px;flex:1 1 520px;max-width:760px">
+<h1 class="d" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center">Table editor and board view <span class="b" style="color:#015DB9;background:#EBF2FA"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor"/></svg>Building</span></h1>
+<p style="margin:0;font-size:16px;line-height:24px" class="mu">People edit table rows in a grid, and see the same rows as a board grouped by any choice column.</p>
+<dl class="cap" style="margin:4px 0 0;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center">
+<div style="display:flex;gap:6px;align-items:center"><dt class="mu">Depends on</dt><dd style="margin:0;display:flex;gap:4px;align-items:center"><span style="color:#006C31;display:flex"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3.5 8.5l3 3 6-7"/></svg></span><a href="Timeline.dc.html">Formula columns</a></dd></div>
+<div style="display:flex;gap:6px;align-items:center"><dt class="mu">Blocks</dt><dd style="margin:0"><a href="Timeline.dc.html">Links between rows</a></dd></div>
+<div style="display:flex;gap:6px;align-items:center"><dt class="mu">Builders</dt><dd style="margin:0;display:flex;gap:4px;align-items:center"><span role="img" aria-label="Lead" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">LD</span><span role="img" aria-label="Agent A" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">A</span><span role="img" aria-label="Agent B" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">B</span><span style="margin-left:4px">Lead + 2 agents</span></dd></div>
+</dl>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+<button type="button" class="btn2" disabled><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>Retire item</button>
+<span class="cap" style="color:#B4460E;max-width:260px;text-align:right">Not yet: 2 built rows wait for you, 1 row is open</span>
+</div>
+</div>
+<div role="img" aria-label="8 of 11 milestones done: 7 accepted, 1 moved, 2 built, 1 open" style="display:flex;flex-direction:column;gap:8px;max-width:760px">
+<div aria-hidden="true" style="height:8px;border-radius:2px;background:#EBEBEB;display:flex;overflow:hidden;gap:2px"><span style="width:63.6%;background:#01873D"></span><span style="width:9.1%;background:#A3A3A3"></span><span style="width:18.2%;background:#E46B1C"></span></div>
+<div aria-hidden="true" class="cap num" style="display:flex;flex-wrap:wrap;gap:6px 20px">
+<span class="lg"><i style="background:#01873D"></i><strong>7</strong> accepted</span>
+<span class="lg"><i style="background:#A3A3A3"></i><strong>1</strong> moved, with a home</span>
+<span class="lg" style="color:#B4460E"><i style="background:#E46B1C"></i><strong>2</strong> built, need you</span>
+<span class="lg"><i style="background:#EBEBEB;border:1px solid #D9D9D9;box-sizing:border-box"></i><strong>1</strong> open</span>
+</div>
+</div>
+</header>
+
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section style="flex:999 1 600px;min-width:0;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px">
+<h2 class="h2">Milestones</h2>
+<span class="cap mu">Rows of the Milestones table, filtered to this item</span>
+</div>
+<div class="sheet" style="overflow-x:auto">
+<table class="t" style="min-width:600px">
+<thead><tr>
+<th scope="col" style="width:44%">Milestone</th>
+<th scope="col" style="width:18%">State</th>
+<th scope="col" style="width:20%">Evidence</th>
+<th scope="col" style="width:18%">Accepted</th>
+</tr></thead>
+<tbody>
+<tr><td>Grid edits cells, keeps undo</td><td><span class="b" style="color:#006C31;background:#E7F3EB"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3.5 8.5l3 3 6-7"/></svg>Accepted</span></td><td class="cap"><a href="Evidence.dc.html">2 screenshots</a></td><td><span class="cap" style="display:flex;gap:6px;align-items:center"><span role="img" aria-label="You" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">PM</span>You · 12 Dec</span></td></tr>
+<tr><td>Board groups rows by lane</td><td><span class="b" style="color:#006C31;background:#E7F3EB"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3.5 8.5l3 3 6-7"/></svg>Accepted</span></td><td class="cap mu">1 clip</td><td><span class="cap" style="display:flex;gap:6px;align-items:center"><span role="img" aria-label="You" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">PM</span>You · 16 Dec</span></td></tr>
+<tr><td>Agents write rows through the table tool</td><td><span class="b" style="color:#006C31;background:#E7F3EB"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3.5 8.5l3 3 6-7"/></svg>Accepted</span></td><td class="cap mu">Test run</td><td><span class="cap" style="display:flex;gap:6px;align-items:center"><span role="img" aria-label="Lead" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">LD</span>Lead · quick tier</span></td></tr>
+<tr><td><a href="Review.dc.html" style="color:#404040;font-weight:600">Board shows each lane's whole count</a></td><td><span class="b" style="color:#B4460E;background:#FCF0E6"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.25" fill="currentColor"/></svg>Built</span></td><td class="cap"><a href="Review.dc.html">3 screenshots · 1 thread</a></td><td><a class="btn" href="Review.dc.html" style="height:28px;padding:0 10px;font-size:13px">Review</a></td></tr>
+<tr><td><a href="Review.dc.html" style="color:#404040;font-weight:600">New view's name stays open after save</a></td><td><span class="b" style="color:#B4460E;background:#FCF0E6"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.25" fill="currentColor"/></svg>Built</span></td><td class="cap"><a href="Review.dc.html">1 screenshot</a></td><td><a class="btn" href="Review.dc.html" style="height:28px;padding:0 10px;font-size:13px">Review</a></td></tr>
+<tr><td>Calendar view</td><td><span class="b" style="color:#404040;background:#F2F2F2"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3 8h10M9 4l4 4-4 4"/></svg>Moved</span></td><td class="cap">Home: <a href="Timeline.dc.html">Table views v2</a></td><td class="cap mu">Decision 14 Dec</td></tr>
+<tr><td>Move a row with the keyboard</td><td><span class="b" style="color:#404040;background:#F2F2F2"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="8" cy="8" r="5.5"/></svg>Open</span></td><td class="cap mu">None yet</td><td class="cap mu"><span class="sr">Not accepted</span><span aria-hidden="true">–</span></td></tr>
+<tr><td class="cap mu"><a href="Item.dc.html" style="color:#606060">4 more accepted</a></td><td></td><td></td><td></td></tr>
+</tbody>
+</table>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
+<button type="button" class="btn2"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M8 3.5v9M3.5 8h9"/></svg>Add a milestone</button>
+<button type="button" class="btn2"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3 8h10M9 4l4 4-4 4"/></svg>Move one to another item</button>
+</div>
+</section>
+
+<aside class="sheet" style="flex:1 1 300px;min-width:280px">
+<section class="side">
+<h2 class="h3">Spec</h2>
+<a href="Spec.dc.html" style="display:flex;gap:8px;align-items:center"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>Table editor spec, v4</a>
+<span class="cap mu">Approved 9 Dec · 2 mockups attached · changed once since</span>
+</section>
+<section class="side">
+<h2 class="h3">Decisions</h2>
+<span style="display:flex;gap:8px;align-items:baseline">Calendar view moves to v2 <span class="cap mu">14 Dec, yours</span></span>
+<a href="Decision.dc.html" style="display:flex;gap:8px;align-items:center">Lane limit<span class="b" style="color:#B4460E;background:#FCF0E6">Open question</span></a>
+</section>
+<section class="side" style="gap:12px">
+<h2 class="h3">Activity</h2>
+<div class="act"><span role="img" aria-label="Lead" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">LD</span><span><strong>Lead</strong> marked "lane count" built with 3 screenshots <span class="mu">· 13:40</span></span></div>
+<div class="act"><span role="img" aria-label="Agent B" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">B</span><span><strong>Agent B</strong> answered your comment with a new screenshot <span class="mu">· 13:38</span></span></div>
+<div class="act"><span role="img" aria-label="You" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">PM</span><span><strong>You</strong> drew a comment on the board screenshot <span class="mu">· 11:05</span></span></div>
+<div class="act"><span role="img" aria-label="Agent A" style="width:20px;height:20px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">A</span><span><strong>Agent A</strong> started "keyboard row move" <span class="mu">· 09:12</span></span></div>
+</section>
+</aside>
+</div>
+</div>
+</main>
+</div>
+</div>
+
+
+</body>
+</html>

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New idea</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#F5F5F5}
+a{color:#015DB9;text-underline-offset:2px}a:hover{color:#01458A}
+::selection{background:#D6ECDD}
+:focus-visible{outline:2px solid #01873D;outline-offset:0}
+.b{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 6px;border-radius:2px;font-size:12px;font-weight:500;white-space:nowrap}
+.nv{position:relative;display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-radius:4px;color:#404040;text-decoration:none;font-size:14px}
+.nv:hover{background:#EBEBEB;color:#404040}
+.sr{position:absolute;left:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.num{font-variant-numeric:tabular-nums}
+.sheet{background:#fff;border:1px solid #EBEBEB;border-radius:4px}
+.t{border-collapse:separate;border-spacing:0;width:100%}
+.t th,.t td{padding:10px 12px;border-bottom:1px solid #EFEFEF;text-align:left;vertical-align:top;font-size:14px;line-height:20px}
+.t thead th{background:#F2F2F2;font-weight:600;font-size:13px;color:#404040;border-bottom:1px solid #D9D9D9;vertical-align:bottom}
+.t tbody tr:nth-child(even)>*{background:rgba(64,64,64,.02)}
+.t tbody tr:last-child>*{border-bottom:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 14px;border-radius:4px;border:1px solid #01873D;background:#01873D;color:#fff;font:inherit;font-size:14px;font-weight:600;text-decoration:none;cursor:pointer;box-sizing:border-box;white-space:nowrap}
+.btn:hover{background:#006C31;border-color:#006C31;color:#fff}
+.btn:active{background:#004C22}
+.btn2{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 14px;border-radius:4px;border:1px solid #D9D9D9;background:#F2F2F2;color:#404040;font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer;box-sizing:border-box;white-space:nowrap}
+.btn2:hover{background:#E6E6E6;color:#404040}
+.btn2[disabled]{color:#8F8F8F;cursor:not-allowed;background:#F5F5F5}
+.code{margin:0;background:#F7F7F7;border:1px solid #EBEBEB;border-radius:4px;padding:16px;font-family:'Source Code Pro',ui-monospace,monospace;font-size:13px;line-height:20px;white-space:pre;overflow-x:auto;color:#404040}
+.code i{font-style:normal;color:#808080}
+.d{margin:0;font-size:24px;line-height:32px;font-weight:600;color:#404040}
+.h2{margin:0;font-size:16px;line-height:24px;font-weight:600;color:#404040}
+.h3{margin:0;font-size:14px;line-height:20px;font-weight:600;color:#404040}
+.mu{color:#606060}
+.meta{font-size:12px;line-height:16px;font-weight:500;color:#606060}
+.cap{font-size:13px;line-height:18px}
+.th{display:block;height:120px;padding:8px;box-sizing:border-box;background:#F7F7F7;border-bottom:1px solid #EBEBEB;overflow:hidden}
+.th i{display:block}
+.th .tr{height:10px;border-radius:2px;background:#fff;border:1px solid #E6E6E6}
+.th .tl{flex:1;background:#EDEDED;border-radius:2px;padding:4px;display:flex;flex-direction:column;gap:4px}
+.th .tl i{height:14px;border-radius:2px;background:#fff;border:1px solid #E3E3E3}
+.tabs{display:flex;gap:24px;border-bottom:1px solid #D9D9D9;overflow-x:auto;scrollbar-width:none}
+.tab{flex:none;white-space:nowrap}
+.tab{appearance:none;border:0;background:transparent;font:inherit;font-size:14px;color:#606060;padding:8px 0;margin-bottom:-1px;border-bottom:2px solid transparent;cursor:pointer;display:inline-flex;gap:6px;align-items:center;text-decoration:none}
+.tab:hover{color:#404040}
+.tab[aria-selected="true"],.tab[aria-current="page"]{color:#404040;font-weight:600;border-bottom-color:#01873D}
+
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.ta{min-height:96px;padding:8px 10px;border:1px solid #898989;border-radius:4px;font:inherit;font-size:15px;line-height:22px;font-weight:400;color:#404040;resize:vertical}
+.seg{display:inline-flex;border:1px solid #D9D9D9;border-radius:4px;overflow:hidden}
+.seg button{appearance:none;border:0;font:inherit;font-size:14px;height:32px;padding:0 14px;cursor:pointer}
+.seg button + button{border-left:1px solid #D9D9D9}
+.step{display:flex;gap:12px;align-items:flex-start}
+.step .n{flex:none;width:24px;height:24px;border-radius:50%;background:#F2F2F2;border:1px solid #D9D9D9;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.rl{list-style:none;margin:0;padding:0}
+.rl li{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #EFEFEF;font-size:14px}
+.rl li:last-child{border-bottom:0}
+.sel{height:32px;padding:0 10px;border:1px solid #898989;border-radius:4px;font:inherit;font-size:14px;color:#404040;background:#fff;font-weight:400}
+</style>
+
+</head>
+<body>
+
+
+<div style="min-height:100vh;background:#F5F5F5;font-family:'Source Sans 3',Inter,system-ui,sans-serif;color:#404040;font-size:14px;line-height:20px">
+<header style="height:48px;background:#fff;border-bottom:1px solid #D9D9D9;display:flex;align-items:center;gap:16px;padding:0 16px;box-sizing:border-box">
+<span style="font-size:16px;font-weight:600;color:#404040">Atlas</span>
+<span aria-hidden="true" style="width:1px;height:20px;background:#D9D9D9"></span>
+<span style="display:flex;align-items:center;gap:4px;font-size:13px;color:#606060">Shared<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M6 4l4 4-4 4"/></svg><span style="color:#404040;font-weight:600">Atlas roadmap</span></span>
+<label style="margin-left:auto;display:flex;align-items:center;gap:8px;width:280px;max-width:40%;height:32px;padding:0 10px;border:1px solid #898989;border-radius:4px;box-sizing:border-box;color:#606060;font-size:14px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><span class="sr">Search</span><input type="search" placeholder="Search the plan" style="border:0;outline:0;font:inherit;color:#404040;width:100%;background:transparent"></label>
+<span role="img" aria-label="You" style="width:28px;height:28px;border-radius:50%;background:#E3E3E3;color:#404040;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;flex:none">PM</span>
+</header>
+<div style="display:flex;flex-wrap:wrap;align-items:stretch;min-height:calc(100vh - 48px)">
+<nav aria-label="Plan" style="flex:1 1 220px;max-width:260px;background:#F5F5F5;border-right:1px solid #D9D9D9;padding:16px 8px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px">
+<span style="padding:0 12px 8px;font-size:12px;font-weight:600;color:#606060">Atlas roadmap</span>
+<a class="nv" href="Main.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M2.5 6.5h11M6.5 6.5v7"/></svg>Overview</a><a class="nv" href="Today.dc.html" aria-current="page" style="background:#fff;font-weight:600;"><span aria-hidden="true" style="position:absolute;left:0;top:6px;bottom:6px;width:2px;border-radius:2px;background:#01873D"></span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 9.5h3l1 2h3l1-2h3"/><path d="M2.5 9.5L4 3.5h8l1.5 6v3.5h-11z"/></svg>Today<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">10</span></a><a class="nv" href="Review.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 11l3.5-3.5 3 3 2-2 2.5 2.5"/></svg>Review<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">7</span></a><a class="nv" href="Decisions.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M3.5 14V2.5h8l-1.5 3 1.5 3h-8"/></svg>Decisions<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">3</span></a><a class="nv" href="Timeline.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 4h7M5 8h8.5M3.5 12h6"/></svg>Timeline</a><a class="nv" href="Items.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M6 4h7.5M6 8h7.5M6 12h7.5"/><circle cx="3" cy="4" r=".6" fill="currentColor"/><circle cx="3" cy="8" r=".6" fill="currentColor"/><circle cx="3" cy="12" r=".6" fill="currentColor"/></svg>Items<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">46</span></a><a class="nv" href="LastBits.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 8h6"/><circle cx="12" cy="8" r="2.5"/></svg>Last bits<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">12</span></a>
+<span style="padding:16px 12px 8px;font-size:12px;font-weight:600;color:#606060">Folders</span>
+<a class="nv" href="Spec.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>Specs<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">46</span></a><a class="nv" href="Research.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M2.5 4.5h4l1.5 1.5h5.5v6.5h-11z"/></svg>Research<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">50</span></a><a class="nv" href="Research.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="3" width="11" height="10" rx="1"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 11.5l3.5-3 3 2.5 2-1.5 2.5 2"/></svg>Mockups<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">160</span></a><a class="nv" href="Evidence.dc.html" style=""><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".5"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".5"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".5"/><rect x="9" y="9" width="4.5" height="4.5" rx=".5"/></svg>Evidence<span style="margin-left:auto;font-size:12px;font-weight:500;color:#606060">50</span></a>
+</nav>
+<main style="flex:999 1 560px;min-width:0;padding:24px 32px 48px;box-sizing:border-box">
+<div style="display:flex;flex-direction:column;gap:20px;max-width:1160px">
+<header style="display:flex;flex-direction:column;gap:6px">
+<a href="Today.dc.html" class="cap" style="text-decoration:none;display:flex;gap:2px;align-items:center"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M10 4L6 8l4 4"/></svg>Today</a>
+<h1 class="d">New idea</h1>
+<span class="mu" style="font-size:16px;line-height:24px;max-width:720px">Say it however it comes: a sentence, a sketch, a marked-up screenshot or a voice note. The lead turns it into options for you to pick from.</span>
+</header>
+
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+<section class="sheet" style="flex:999 1 560px;min-width:0;padding:20px 24px;display:flex;flex-direction:column;gap:16px">
+<label class="fld">What should change?
+<textarea class="ta">Linking a column should also work the other way round: from Suppliers I want to see every point that names the supplier, without building a second column.</textarea></label>
+<div style="display:flex;flex-direction:column;gap:8px">
+<span class="fld">Attached</span>
+<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">
+<figure style="margin:0;position:relative;display:flex;flex-direction:column;gap:4px">
+<img src="img/links-03-add-up.jpg" alt="Your screenshot of the Suppliers table with the new column card, circled by hand" width="280" height="167" style="display:block;border:1px solid #E3E3E3;border-radius:2px">
+<svg aria-hidden="true" viewBox="0 0 280 167" width="280" height="167" style="position:absolute;left:0;top:0"><path d="M150 32c40-10 92-6 98 18s-40 40-86 34-54-40-12-52" fill="none" stroke="#E46B1C" stroke-width="2.5" stroke-linecap="round"/></svg>
+<figcaption class="meta">Screenshot, marked by you</figcaption>
+</figure>
+<span style="display:flex;flex-direction:column;gap:4px">
+<span style="width:200px;height:40px;border-radius:4px;background:#F2F2F2;border:1px solid #E3E3E3;display:flex;gap:8px;align-items:center;padding:0 10px;box-sizing:border-box;font-size:13px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="6" y="2.5" width="4" height="7" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/></svg>Voice note · 0:42</span>
+<span class="meta">Written out for the lead</span>
+</span>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
+<button type="button" class="btn2" style="height:28px;font-size:13px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/></svg>Draw a sketch</button>
+<button type="button" class="btn2" style="height:28px;font-size:13px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M8 10.5V3M5 6l3-3 3 3"/><path d="M3 10.5V13h10v-2.5"/></svg>Add a picture</button>
+<button type="button" class="btn2" style="height:28px;font-size:13px"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="6" y="2.5" width="4" height="7" rx="2"/><path d="M3.5 8a4.5 4.5 0 0 0 9 0M8 12.5V14"/></svg>Record</button>
+</div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:16px 32px;align-items:flex-end">
+<label class="fld">Goal <select class="sel"><option>Teams plan in tables</option><option>Brands run their own design</option><option>Fast on big workspaces</option><option>Not sure</option></select></label>
+<div class="fld">How much do you want it?
+<span class="seg" role="radiogroup" aria-label="How much do you want it?">
+<button type="button" role="radio" aria-checked="false" onClick="" style="background:#fff;color:#404040">Just an idea</button>
+<button type="button" role="radio" aria-checked="true" onClick="" style="background:#404040;color:#fff">I want this</button>
+<button type="button" role="radio" aria-checked="false" onClick="" style="background:#fff;color:#404040">Before the release</button>
+</span>
+</div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-top:1px solid #EFEFEF;padding-top:16px">
+<button type="button" class="btn" onClick="" style="height:40px;padding:0 20px">Send to the lead</button>
+<span class="cap mu">The lead prepares options within a day.</span>
+</div>
+
+
+</section>
+
+<aside style="flex:1 1 320px;min-width:280px;display:flex;flex-direction:column;gap:16px">
+<section class="sheet" style="padding:16px 20px;display:flex;flex-direction:column;gap:12px">
+<h2 class="h3">What happens next</h2>
+<div class="step"><span class="n">1</span><span class="cap">The lead reads it, checks what already exists, and asks you only if it is unclear.</span></div>
+<div class="step"><span class="n">2</span><span class="cap">It comes back as a decision card: two or three options, each with a sketch and what it would move.</span></div>
+<div class="step"><span class="n">3</span><span class="cap">Your pick becomes a draft item with milestones. Nothing is built before you approve its spec.</span></div>
+</section>
+<section class="sheet" style="padding:16px 20px;display:flex;flex-direction:column;gap:4px">
+<h2 class="h3">Your recent ideas</h2>
+<ul class="rl">
+<li><a href="Decision.dc.html">A row limit per board lane</a><span class="b" style="color:#B4460E;background:#FCF0E6"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.5l2 1.5"/></svg>Waiting on you</span></li>
+<li><span>Calendar view for tables</span><span class="cap mu">Draft item: Table views v2</span></li>
+<li><span>Edit tables offline for a week</span><span class="cap mu">Parked, by you</span></li>
+</ul>
+</section>
+</aside>
+</div>
+</div>
+</main>
+</div>
+</div>
+
+
+</body>
+</html>

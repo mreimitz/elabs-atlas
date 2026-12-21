@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-20T16:21:19Z"
+timestamp: "2026-12-21T17:17:45Z"
 status: "active"
 ---
 
@@ -706,6 +706,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-48-design-system-conformance](../Research/RS-48-design-system-conformance/topic.md) — Design-system conformance: type scale, colour roles, selection, contrast and layering · `active`
 * [RS-49-navigation-shared-surfaces](../Research/RS-49-navigation-shared-surfaces/topic.md) — Navigation and shared surfaces: routed pages, one action model, pickers, inspectors and comments · `active`
 * [RS-50-design-system-first-class](../Research/RS-50-design-system-first-class/topic.md) — Design area as a first-class design system · `active`
+* [RS-51-projects-with-templates](../Research/RS-51-projects-with-templates/topic.md) — Projects with templates: planning work in Atlas · `active`
 
 ## Documentation
 

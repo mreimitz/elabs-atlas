@@ -240,12 +240,14 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
 
   // DG-611 phase A, piece 1: a design system is started in a folder (createDesignDraft newPackage
   // with folderId), by whoever may create there, without owning a Design section.
+  // Ordered in full (kind, title, id): rows of one kind come back in no fixed order otherwise,
+  // so two reads of an unchanged folder could differ.
   const inFolder = (folderId) =>
     w.store.read(
       async (tx) =>
         (
           await tx.query(
-            "SELECT kind, title FROM documents WHERE folder_id=$1 AND deleted_at IS NULL AND kind IN ('design-package','theme','story-template','document-design') ORDER BY kind",
+            "SELECT kind, title FROM documents WHERE folder_id=$1 AND deleted_at IS NULL AND kind IN ('design-package','theme','story-template','document-design') ORDER BY kind, title, id",
             [folderId],
           )
         ).rows,

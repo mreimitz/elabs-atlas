@@ -16,15 +16,18 @@
  *   `resolvedSystem`, the rule usage counts by), null when that system's current publication is
  *   one `mayRead(publicationId)` refuses or the design belongs to no design system; `chosen`
  *   true when the asset names its own design (theme-resolution.mjs `followsFolder` false). Other
- *   kinds get `design: null`. A fixed number of statements for the page: the head texts (one),
- *   the folders' nearest settings (one) and the design index (`loadVisitedIndex`, cached
- *   across requests), plus one decision per distinct design publication.
+ *   kinds get `design: null`. A fixed number of statements for the page: in a read-only
+ *   transaction one (`designRecords.listingReads`: the head texts, the folders' nearest
+ *   settings and the design index `loadVisitedIndex` reads, RS-28), else the head texts (one),
+ *   the folders' nearest settings (one) and the design index (three); plus one decision per
+ *   distinct design publication.
  *
  * Neither changes what the listing holds; a store without folder design systems (a test double,
  * an older schema) leaves the items unchanged.
  */
 import { followsFolder } from "../../src/spec/theme-resolution.mjs";
 import {
+  MAX_DESIGN_PUBLICATIONS,
   RESOLVER_KIND,
   loadVisitedIndex,
   resolveSubject,
@@ -97,12 +100,24 @@ export async function documentDesigns(
   );
   for (const d of documents) d.design = null;
   if (!content.length) return;
-  const texts = await tx.designRecords.revisionTexts(
-    content.map((d) => d.headRevisionId),
-  );
-  const nearest = await tx.folderDesignSystems.nearest([
+  const heads = content.map((d) => d.headRevisionId);
+  const folderIds = [
     ...new Set(content.map((d) => d.folderId).filter(Boolean)),
-  ]);
+  ];
+  // RS-28: in a read transaction one statement loads the head texts, the folders' nearest
+  // settings and the design index together; the reads below then send none of their own.
+  const together =
+    typeof tx.designRecords.listingReads === "function"
+      ? await tx.designRecords.listingReads({
+          revisionIds: [...new Set(heads)],
+          folderIds,
+          limit: MAX_DESIGN_PUBLICATIONS,
+          tenantId: tenantId ?? null,
+        })
+      : null;
+  const texts =
+    together?.texts ?? (await tx.designRecords.revisionTexts(heads));
+  const nearest = await tx.folderDesignSystems.nearest(folderIds);
   const subjects = content.map((d) => {
     const found = nearest.get(d.folderId);
     return {

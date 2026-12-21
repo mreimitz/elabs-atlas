@@ -1,5 +1,11 @@
 import { StoreError } from "../store-errors.mjs";
 import { historySchema } from "./common.mjs";
+import {
+  MAX_FOLDER_DESIGN_DEPTH,
+  NEAREST_ROWS,
+  NEAREST_WALK,
+  primeNearest,
+} from "./folder-design-systems.mjs";
 
 /** Advisory lock class of one theme or document design name (DG-321; see `lockName`). */
 export const DESIGN_NAME_LOCK_CLASS = 742913037;
@@ -29,6 +35,43 @@ const bound = (limit) => {
 };
 const iso = (value) => new Date(value).toISOString();
 
+const DESIGN_PUBLICATION_ROW = (row) => ({
+  publicationId: row.publication_id,
+  number: Number(row.number),
+  documentId: row.document_id,
+  kind: row.kind,
+  revisionId: row.revision_id,
+  createdAt: iso(row.created_at),
+  current: row.current === true,
+});
+const PACKAGE_PUBLICATION_ROW = (row) => ({
+  publicationId: row.publication_id,
+  number: Number(row.number),
+  documentId: row.document_id,
+  revisionId: row.revision_id,
+  createdAt: iso(row.created_at),
+  current: row.current === true,
+  text: row.text ?? null,
+  members: Array.isArray(row.members) ? row.members : [],
+});
+const DESIGN_PUBLICATIONS_SQL = (kinds, limit) =>
+  `SELECT p.id AS publication_id,p.number,p.document_id,d.kind,p.revision_id,p.created_at,(d.publication_id=p.id) AS current FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind = ANY(${kinds}::text[]) AND d.deleted_at IS NULL ORDER BY p.created_at,p.id LIMIT ${limit}`;
+const DEFAULTS_SQL = (tenant) =>
+  `SELECT DISTINCT ON (f.kind) f.kind,f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=${tenant} ORDER BY f.kind,f.created_at DESC,f.id DESC`;
+const PACKAGE_MEMBERS_JSON = `COALESCE((SELECT json_agg(json_build_object('memberDocumentId',m.member_document_id,'memberPublicationId',m.member_publication_id,'kind',m.kind,'name',m.name,'version',m.version,'changed',m.changed) ORDER BY m.kind,m.name) FROM design_package_members m WHERE m.publication_id=p.id),'[]'::json)`;
+
+/**
+ * DG-611-c (RS-28 statement budget): the design index rows a read transaction already loaded
+ * inside a listing's one design statement (`listingReads`), by transaction: `{ limit,
+ * publications, tenantId, defaults, packages }`. `designPublications`, `defaults` and
+ * `packagePublications` (without texts) answer from them, without a statement, when asked for
+ * the same bound and tenant. Only a read-only transaction keeps them: nothing in it can change
+ * a publication, a default or a package.
+ */
+const PRIMED = new WeakMap();
+const readOnly = (tx) =>
+  typeof tx?.canWrite === "function" && tx.canWrite() === false;
+
 /**
  * DG-321 D2 (RS-27 concept §3.5): the batched reads and the as-approved writes of theme
  * resolution (server/managed/design-resolution.mjs). Every read takes a whole batch in one
@@ -50,20 +93,121 @@ export function designRecordRepositories(tx) {
        * reached): `{ publicationId, number, documentId, kind, revisionId, createdAt, current }`.
        */
       async designPublications({ limit }) {
+        const primed = PRIMED.get(tx);
+        if (primed?.limit === bound(limit))
+          return primed.publications.map((row) => ({ ...row }));
         return (
-          await tx.query(
-            "SELECT p.id AS publication_id,p.number,p.document_id,d.kind,p.revision_id,p.created_at,(d.publication_id=p.id) AS current FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind = ANY($1::text[]) AND d.deleted_at IS NULL ORDER BY p.created_at,p.id LIMIT $2",
-            [DESIGN_RECORD_KINDS, bound(limit) + 1],
-          )
-        ).rows.map((row) => ({
-          publicationId: row.publication_id,
-          number: Number(row.number),
-          documentId: row.document_id,
-          kind: row.kind,
-          revisionId: row.revision_id,
-          createdAt: iso(row.created_at),
-          current: row.current === true,
-        }));
+          await tx.query(DESIGN_PUBLICATIONS_SQL("$1", "$2"), [
+            DESIGN_RECORD_KINDS,
+            bound(limit) + 1,
+          ])
+        ).rows.map(DESIGN_PUBLICATION_ROW);
+      },
+      /**
+       * DG-611-c (RS-28: a document listing page stays within its statement target): what a
+       * page's design labels need, in one statement: the exact texts of `revisionIds` (the
+       * items' heads), the nearest folder design system of `folderIds`, and the design index
+       * (`designPublications` and `packagePublications` at bound `limit`, the `defaults` of
+       * `tenantId` when given). Returns `{ texts }`, a Map from revision id to text, and keeps
+       * the rest for this transaction, so the listing's `folderDesignSystems.nearest`,
+       * `designPublications`, `defaults` and `packagePublications` send no statement of their
+       * own. Answers null, reading nothing, in a transaction that may write: there the caller
+       * reads each part on its own, as before. Each part's answer is the one its own read gives.
+       */
+      async listingReads({ revisionIds, folderIds, limit, tenantId = null }) {
+        if (!readOnly(tx)) return null;
+        const heads = ids(revisionIds);
+        const folders = ids(folderIds);
+        const tenant = tenantId === null ? null : uuid(tenantId);
+        const schema = await historySchema(tx);
+        const params = [];
+        const param = (value) => `$${params.push(value)}`;
+        const nearestOn = folders.length > 0 && schema.folderDesignSystems;
+        let walk = "";
+        if (nearestOn) {
+          // NEAREST_WALK names its starts $1 and its depth bound $2.
+          param(folders);
+          param(MAX_FOLDER_DESIGN_DEPTH);
+          walk = `WITH RECURSIVE ${NEAREST_WALK}`;
+        }
+        const top = bound(limit) + 1;
+        const parts = [
+          `SELECT 'r' AS batch_kind,r.id AS a,NULL::uuid AS b,NULL::uuid AS c,NULL::uuid AS d,convert_from(r.source_bytes,'UTF8') AS t,NULL::bigint AS n,NULL::timestamptz AS at,NULL::boolean AS flag,NULL::json AS j,NULL::bigint AS ord FROM revisions r WHERE r.id = ANY(${param(heads)}::uuid[])`,
+          `SELECT 'p',x.publication_id,x.document_id,x.revision_id,NULL,x.kind,x.number,x.created_at,x.current,NULL,row_number() OVER (ORDER BY x.created_at,x.publication_id) FROM (${DESIGN_PUBLICATIONS_SQL(param(DESIGN_RECORD_KINDS), param(top))}) x`,
+        ];
+        if (nearestOn)
+          parts.push(
+            `SELECT 'n',w.start_id,w.folder_id,w.package_id,w.set_by,NULL,w.depth,w.set_at,NULL,NULL,NULL FROM (${NEAREST_ROWS}) w`,
+          );
+        if (tenant !== null)
+          parts.push(
+            `SELECT 'd',x.document_id,NULL,NULL,NULL,x.kind,NULL,NULL,NULL,NULL,NULL FROM (${DEFAULTS_SQL(param(tenant))}) x`,
+          );
+        if (schema.designPackages)
+          parts.push(
+            `SELECT 'k',x.publication_id,x.document_id,x.revision_id,NULL,NULL,x.number,x.created_at,x.current,x.members,row_number() OVER (ORDER BY x.created_at,x.publication_id) FROM (SELECT p.id AS publication_id,p.number,p.document_id,p.revision_id,p.created_at,(d.publication_id=p.id) AS current,${PACKAGE_MEMBERS_JSON} AS members FROM publications p JOIN documents d ON d.id=p.document_id WHERE d.kind='design-package' AND d.deleted_at IS NULL ORDER BY p.created_at,p.id LIMIT ${param(top)}) x`,
+          );
+        const { rows } = await tx.query(
+          `${walk} ${parts.join(" UNION ALL ")}`,
+          params,
+        );
+        const texts = new Map();
+        const publications = [];
+        const packages = [];
+        const nearest = [];
+        const defaults = {
+          theme: null,
+          "story-template": null,
+          "document-design": null,
+        };
+        for (const row of rows)
+          if (row.batch_kind === "r") texts.set(row.a, row.t);
+          else if (row.batch_kind === "p") publications.push(row);
+          else if (row.batch_kind === "k") packages.push(row);
+          else if (row.batch_kind === "d") defaults[row.t] = row.a;
+          else if (row.batch_kind === "n")
+            nearest.push({
+              start_id: row.a,
+              folder_id: row.b,
+              package_id: row.c,
+              set_by: row.d,
+              set_at: row.at,
+              depth: row.n,
+            });
+        const ordered = (list) =>
+          list.sort((x, y) => Number(x.ord) - Number(y.ord));
+        if (nearestOn) primeNearest(tx, folders, nearest);
+        PRIMED.set(tx, {
+          limit: bound(limit),
+          publications: ordered(publications).map((row) =>
+            DESIGN_PUBLICATION_ROW({
+              publication_id: row.a,
+              document_id: row.b,
+              revision_id: row.c,
+              kind: row.t,
+              number: row.n,
+              created_at: row.at,
+              current: row.flag,
+            }),
+          ),
+          tenantId: tenant,
+          defaults,
+          packages: schema.designPackages
+            ? ordered(packages).map((row) =>
+                PACKAGE_PUBLICATION_ROW({
+                  publication_id: row.a,
+                  document_id: row.b,
+                  revision_id: row.c,
+                  number: row.n,
+                  created_at: row.at,
+                  current: row.flag,
+                  text: null,
+                  members: row.j,
+                }),
+              )
+            : [],
+        });
+        return { texts };
       },
       /**
        * The publications `publicationIds` names, of any kind, with their document's kind and
@@ -210,17 +354,16 @@ export function designRecordRepositories(tx) {
        * document id or null.
        */
       async defaults(tenantId) {
+        const primed = PRIMED.get(tx);
+        if (primed && primed.tenantId !== null && primed.tenantId === tenantId)
+          return { ...primed.defaults };
         const out = {
           theme: null,
           "story-template": null,
           "document-design": null,
         };
-        for (const row of (
-          await tx.query(
-            "SELECT DISTINCT ON (f.kind) f.kind,f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=$1 ORDER BY f.kind,f.created_at DESC,f.id DESC",
-            [uuid(tenantId)],
-          )
-        ).rows)
+        for (const row of (await tx.query(DEFAULTS_SQL("$1"), [uuid(tenantId)]))
+          .rows)
           out[row.kind] = row.document_id;
         return out;
       },
@@ -637,21 +780,15 @@ export function designRecordRepositories(tx) {
       async packagePublications({ limit, texts = true }) {
         bound(limit);
         if (!(await packaged())) return [];
+        const primed = PRIMED.get(tx);
+        if (texts !== true && primed?.limit === limit)
+          return primed.packages.map((row) => ({ ...row }));
         return (
           await tx.query(
-            "SELECT p.id AS publication_id,p.number,p.document_id,p.revision_id,p.created_at,(d.publication_id=p.id) AS current,CASE WHEN $2::boolean THEN convert_from(r.source_bytes,'UTF8') END AS text,COALESCE((SELECT json_agg(json_build_object('memberDocumentId',m.member_document_id,'memberPublicationId',m.member_publication_id,'kind',m.kind,'name',m.name,'version',m.version,'changed',m.changed) ORDER BY m.kind,m.name) FROM design_package_members m WHERE m.publication_id=p.id),'[]'::json) AS members FROM publications p JOIN documents d ON d.id=p.document_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='design-package' AND d.deleted_at IS NULL ORDER BY p.created_at,p.id LIMIT $1",
+            `SELECT p.id AS publication_id,p.number,p.document_id,p.revision_id,p.created_at,(d.publication_id=p.id) AS current,CASE WHEN $2::boolean THEN convert_from(r.source_bytes,'UTF8') END AS text,${PACKAGE_MEMBERS_JSON} AS members FROM publications p JOIN documents d ON d.id=p.document_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='design-package' AND d.deleted_at IS NULL ORDER BY p.created_at,p.id LIMIT $1`,
             [bound(limit) + 1, texts === true],
           )
-        ).rows.map((row) => ({
-          publicationId: row.publication_id,
-          number: Number(row.number),
-          documentId: row.document_id,
-          revisionId: row.revision_id,
-          createdAt: iso(row.created_at),
-          current: row.current === true,
-          text: row.text ?? null,
-          members: Array.isArray(row.members) ? row.members : [],
-        }));
+        ).rows.map(PACKAGE_PUBLICATION_ROW);
       },
       /**
        * DG-547: the designs the package publications among `publicationIds` froze:

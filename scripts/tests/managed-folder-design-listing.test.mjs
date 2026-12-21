@@ -23,6 +23,7 @@ import {
 import { ownChoice } from "../../src/spec/theme-resolution.mjs";
 import { STORE_SCHEMA } from "../../server/managed/repositories/common.mjs";
 import { folderDesignSystemRepositories } from "../../server/managed/repositories/folder-design-systems.mjs";
+import { designRecordRepositories } from "../../server/managed/repositories/design-records.mjs";
 import { projectRepositories } from "../../server/managed/repositories/projects.mjs";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -513,14 +514,11 @@ test("DG-611-c (RS-28): a read transaction's folder read carries the nearest des
     setBy,
   });
   // The answer is the one it always was: profiles of both kinds and the tags.
-  assert.deepEqual(
-    await world.projects.profilesAndFolderTags([start, other]),
-    {
-      project: [],
-      product: [],
-      tags: { [start]: [], [other]: ["Blue"] },
-    },
-  );
+  assert.deepEqual(await world.projects.profilesAndFolderTags([start, other]), {
+    project: [],
+    product: [],
+    tags: { [start]: [], [other]: ["Blue"] },
+  });
   assert.equal(world.sent.length, 1);
   assert.match(world.sent[0], /folder_design_systems/);
   const nearest = await world.folderDesignSystems.nearest([other, start]);
@@ -560,4 +558,183 @@ test("DG-611-c (RS-28): a transaction that may write keeps the separate nearest 
   await world.folderDesignSystems.nearest([start, other]);
   assert.equal(world.sent.length, 2);
   assert.match(world.sent[1], /folder_design_systems/);
+});
+
+/**
+ * A read transaction double for the design records and folder design system repositories, on a
+ * schema with both tables: the listing's one design statement answers a head text, a nearest
+ * setting, two design publications (out of order, as a set operation may return them), a
+ * default and a package; every statement is recorded.
+ */
+function listingWorld({ canWrite }) {
+  const sent = [];
+  const at = (n) => new Date(Date.UTC(2026, 0, n));
+  const tx = {
+    [STORE_SCHEMA]: {
+      complete: Object.freeze({
+        folderDesignSystems: true,
+        designPackages: true,
+      }),
+    },
+    canWrite: () => canWrite,
+    async query(sql) {
+      sent.push(sql);
+      if (!sql.includes("batch_kind")) return { rows: [] };
+      const row = (fields) => ({
+        b: null,
+        c: null,
+        d: null,
+        t: null,
+        n: null,
+        at: null,
+        flag: null,
+        j: null,
+        ord: null,
+        ...fields,
+      });
+      return {
+        rows: [
+          row({ batch_kind: "r", a: id(40), t: FOLLOWS }),
+          row({
+            batch_kind: "p",
+            a: id(51),
+            b: id(61),
+            c: id(71),
+            t: "theme",
+            n: "2",
+            at: at(2),
+            flag: true,
+            ord: "2",
+          }),
+          row({
+            batch_kind: "p",
+            a: id(50),
+            b: id(60),
+            c: id(70),
+            t: "document-design",
+            n: "1",
+            at: at(1),
+            flag: false,
+            ord: "1",
+          }),
+          row({
+            batch_kind: "n",
+            a: id(30),
+            b: id(31),
+            c: id(32),
+            d: id(33),
+            at: at(3),
+            n: 1,
+          }),
+          row({ batch_kind: "d", a: id(61), t: "theme" }),
+          row({
+            batch_kind: "k",
+            a: id(80),
+            b: id(81),
+            c: id(82),
+            n: "1",
+            at: at(4),
+            flag: true,
+            j: [{ kind: "theme", name: "brand" }],
+            ord: "1",
+          }),
+        ],
+      };
+    },
+  };
+  return {
+    sent,
+    ...designRecordRepositories(tx),
+    ...folderDesignSystemRepositories(tx),
+  };
+}
+
+test("DG-611-c (RS-28): a read transaction's document page loads head texts, nearest settings and the design index in one statement", async () => {
+  const world = listingWorld({ canWrite: false });
+  const { texts } = await world.designRecords.listingReads({
+    revisionIds: [id(40)],
+    folderIds: [id(30)],
+    limit: 10,
+    tenantId: id(1),
+  });
+  assert.equal(world.sent.length, 1);
+  assert.deepEqual([...texts], [[id(40), FOLLOWS]]);
+  // Each part answers as its own read would, and sends nothing.
+  assert.deepEqual(
+    (await world.designRecords.designPublications({ limit: 10 })).map((p) => [
+      p.publicationId,
+      p.kind,
+      p.number,
+      p.current,
+    ]),
+    [
+      [id(50), "document-design", 1, false],
+      [id(51), "theme", 2, true],
+    ],
+  );
+  assert.deepEqual(await world.designRecords.defaults(id(1)), {
+    theme: id(61),
+    "story-template": null,
+    "document-design": null,
+  });
+  const [pkg] = await world.designRecords.packagePublications({
+    limit: 10,
+    texts: false,
+  });
+  assert.equal(pkg.publicationId, id(80));
+  assert.equal(pkg.text, null);
+  assert.deepEqual(pkg.members, [{ kind: "theme", name: "brand" }]);
+  assert.equal(pkg.createdAt, new Date(Date.UTC(2026, 0, 4)).toISOString());
+  const nearest = await world.folderDesignSystems.nearest([id(30)]);
+  assert.equal(nearest.get(id(30)).packageId, id(32));
+  assert.equal(nearest.get(id(30)).depth, 1);
+  assert.equal(world.sent.length, 1, "the parts sent no statement");
+  // Another bound, another tenant or package texts are read as before.
+  await world.designRecords.designPublications({ limit: 11 });
+  await world.designRecords.defaults(id(2));
+  await world.designRecords.packagePublications({ limit: 10, texts: true });
+  assert.equal(world.sent.length, 4);
+});
+
+test("DG-611-c (RS-28): a transaction that may write reads a document page's design parts on their own", async () => {
+  const world = listingWorld({ canWrite: true });
+  assert.equal(
+    await world.designRecords.listingReads({
+      revisionIds: [id(40)],
+      folderIds: [id(30)],
+      limit: 10,
+      tenantId: id(1),
+    }),
+    null,
+  );
+  assert.equal(world.sent.length, 0);
+  await world.designRecords.designPublications({ limit: 10 });
+  await world.folderDesignSystems.nearest([id(30)]);
+  assert.equal(world.sent.length, 2);
+});
+
+test("DG-611-c (RS-28): documentDesigns takes the head texts from the one listing statement when the store offers it", async () => {
+  const items = [
+    { id: id(1), folderId: id(30), kind: "doc", headRevisionId: id(40) },
+  ];
+  const { tx, count } = recording({
+    folderDesignSystems: { nearest: () => new Map() },
+    designRecords: {
+      listingReads: () => ({ texts: new Map([[id(40), FOLLOWS]]) }),
+      revisionTexts: () => new Map(),
+    },
+  });
+  await documentDesigns(tx, items, {
+    readable: async () => true,
+    mayRead: async () => true,
+    tenantId: id(9),
+    load: async (_tx, { subjects }) => {
+      assert.equal(subjects[0].data.title, "Follows");
+      return { packages: [] };
+    },
+    resolve: async () => null,
+  });
+  assert.equal(count("designRecords.listingReads"), 1);
+  assert.equal(count("designRecords.revisionTexts"), 0);
+  assert.deepEqual(items[0].design, { name: null, chosen: false });
 });

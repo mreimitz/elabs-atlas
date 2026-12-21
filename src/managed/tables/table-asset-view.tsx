@@ -86,6 +86,7 @@ import {
   DEFAULT_ROW_HEIGHT,
   browserStorage,
   filterParam,
+  followSaved,
   groupValue,
   MAX_CONDITIONS,
   queryDirty,
@@ -223,6 +224,19 @@ function TableReady({
   if (held.key !== viewKey) {
     look = loadView(browserStorage(), tableId, view, columns, saved);
     setHeld({ key: viewKey, state: look });
+  }
+  // The saved view changed under a look the person had not changed (a choice its conditions name
+  // was renamed): the look follows it, or it would ask for the old word, which the server refuses.
+  const [follows, setFollows] = useState({ saved, columns });
+  if (follows.saved !== saved) {
+    setFollows({ saved, columns });
+    if (held.key === viewKey) {
+      const next = followSaved(look, follows, saved, columns);
+      if (next !== look) {
+        look = next;
+        setHeld({ key: viewKey, state: next });
+      }
+    }
   }
   const dispatchLook = useCallback(
     (action: ViewAction) =>

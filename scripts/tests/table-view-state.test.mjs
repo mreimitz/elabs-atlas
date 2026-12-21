@@ -524,3 +524,47 @@ test("Find keeps the rows whose shown text holds the words, ignoring case, over 
   assert.equal(state.rowMatchesFind(cells, COLUMNS, "secret", text), true);
   assert.equal(state.rowMatchesFind(cells, shown, "", text), true);
 });
+
+test("a look the person did not change follows its saved view when a choice it names is renamed; a changed look stays", () => {
+  const read = (word) =>
+    client.readTableDefinition(`
+title: Tasks
+columns:
+  - { key: name, label: Task, type: text }
+  - { key: status, label: Status, type: choice, options: [Open, ${word}, Done] }
+views:
+  - id: doing
+    name: Doing
+    kind: grid
+    filters:
+      - { key: status, op: is, value: ${word} }
+`);
+  const before = read("Doing");
+  const after = read("Started");
+  const savedBefore = state.savedViewState(before.views[0], before.columns);
+  const savedAfter = state.savedViewState(after.views[0], after.columns);
+  const from = { saved: savedBefore, columns: before.columns };
+  // Unchanged by the person: it takes the new word, so it asks for the saved view's rows again
+  // (with "Doing" the server refuses the rows, and the page said the look no longer fits).
+  const followed = state.followSaved(
+    savedBefore,
+    from,
+    savedAfter,
+    after.columns,
+  );
+  assert.deepEqual(followed.filters, [
+    { key: "status", op: "is", value: "Started" },
+  ]);
+  assert.equal(state.queryDirty(followed, savedAfter, after.columns), false);
+  // Changed by the person (sorted): it stays as it is.
+  const sorted = { ...savedBefore, sort: { key: "name", desc: false } };
+  assert.equal(
+    state.followSaved(sorted, from, savedAfter, after.columns),
+    sorted,
+  );
+  // The saved view asks for the same rows as before: the same look comes back.
+  assert.equal(
+    state.followSaved(savedBefore, from, savedBefore, before.columns),
+    savedBefore,
+  );
+});

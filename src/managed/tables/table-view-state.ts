@@ -608,6 +608,32 @@ export const queryDirty = (
 export const isDirty = (current: ViewState, saved: ViewState): boolean =>
   !same(current, saved);
 
+/**
+ * DG-585: the look once the saved view changed under it (an editor renamed a choice that its
+ * conditions name, or saved the view again). A look that asked for the same rows as the saved
+ * view before takes the new saved view's conditions, sort and group, so it never asks for a value
+ * the table no longer holds ("Doing" once Doing is "Started"); a look the person changed stays as
+ * it is. `look` itself when nothing changes.
+ */
+export function followSaved(
+  look: ViewState,
+  before: {
+    readonly saved: ViewState;
+    readonly columns: readonly TableColumn[];
+  },
+  saved: ViewState,
+  columns: readonly TableColumn[],
+): ViewState {
+  if (queryDirty(look, before.saved, before.columns)) return look;
+  if (!queryDirty(look, saved, columns)) return look;
+  return {
+    ...look,
+    filters: saved.filters,
+    sort: saved.sort,
+    group: saved.group,
+  };
+}
+
 export interface ViewStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;

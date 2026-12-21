@@ -3405,22 +3405,6 @@ export async function tableEditorWalk(
       },
     );
     await shot(page, "table-editor-only-for-us");
-    // ----- W93: the "Only for us" eye in every theme -----
-    await themeChecks(
-      page,
-      "W93",
-      who,
-      'the "Only for us" eye',
-      "editor-only-for-us",
-      {
-        scope: '[data-slot="table-asset-view"]',
-        headers: '[data-slot="table-grid"] thead th',
-        apart: [
-          '[data-slot="table-header-internal"] > .truncate',
-          '[data-slot="table-header-internal"] [role="img"]',
-        ],
-      },
-    );
     const marked = await headYaml();
     check(
       `W26 ${who}: the saved head marks Hours (internal: true) and no other column`,
@@ -3449,6 +3433,24 @@ export async function tableEditorWalk(
     );
     await markHours();
     await expect(eye).toBeVisible({ timeout: 30000 });
+    // W93 runs on this second mark: its three theme captures outlast the toast, so they come
+    // after the first mark's Undo (W27), not between the toast and its Undo.
+    // ----- W93: the "Only for us" eye in every theme -----
+    await themeChecks(
+      page,
+      "W93",
+      who,
+      'the "Only for us" eye',
+      "editor-only-for-us",
+      {
+        scope: '[data-slot="table-asset-view"]',
+        headers: '[data-slot="table-grid"] thead th',
+        apart: [
+          '[data-slot="table-header-internal"] > .truncate',
+          '[data-slot="table-header-internal"] [role="img"]',
+        ],
+      },
+    );
     await openHoursMenu();
     await verify(
       `W28 ${who}: marked again, the menu offers "Show to customers again"`,

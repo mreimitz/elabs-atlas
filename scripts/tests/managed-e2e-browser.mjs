@@ -66619,6 +66619,14 @@ async function inviteWalk(browser, origin, { admin, adminName }) {
     ),
   );
   await bulkSuspendSteps(origin, admin, adminName, settings);
+  // Settings closes before the next step: it covers the account button, which the later steps
+  // open Settings from (DG-597 runs the new user's Home steps and the announcement after this).
+  // Escape first closes a person's open panel, then the dialog.
+  for (let tries = 0; tries < 3 && (await settings.isVisible()); tries += 1) {
+    await admin.keyboard.press("Escape");
+    await admin.waitForTimeout(300);
+  }
+  await expect(settings).toBeHidden();
   return eve;
 }
 

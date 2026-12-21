@@ -116,6 +116,30 @@ test("a filter and a sort reach the rows address as exact query text", () => {
   );
 });
 
+test("a board asks for the view's own sort, never its lanes' column; a grid grouped asks for the group column", () => {
+  const grouped = {
+    ...none,
+    group: "status",
+    sort: { key: "days", desc: true },
+  };
+  // A grid: the saved view sends its grouping, a changed look its own sort (the group first).
+  assert.equal(
+    state.rowsSort(grouped, { dirty: false, board: false }),
+    "status",
+  );
+  assert.equal(
+    state.rowsSort(grouped, { dirty: true, board: false }),
+    "status",
+  );
+  // A board by Status: sorting by Status would load only the first lanes (Doing, then Done).
+  assert.equal(state.rowsSort(grouped, { dirty: false, board: true }), null);
+  assert.equal(state.rowsSort(grouped, { dirty: true, board: true }), "-days");
+  assert.equal(
+    state.rowsSort({ ...grouped, sort: null }, { dirty: true, board: true }),
+    null,
+  );
+});
+
 test("grouping sorts the server's rows by the group column; the person's sort then orders inside groups", () => {
   const grouped = {
     ...none,

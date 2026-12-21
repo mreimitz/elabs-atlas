@@ -116,6 +116,53 @@ test("a choice board's lanes are the options in order, empty ones too, then no v
   );
 });
 
+test("a choice board asks the server for every option and the rows with no value, not only the first page's groups; a counted lane with none loaded still shows", () => {
+  // A first page sorted by Status can hold only Doing and Done rows.
+  assert.deepEqual(lanesOf.countedLaneValues(STATUS, ["Doing", "Done"]), [
+    "Open",
+    "Doing",
+    "Done",
+    null,
+  ]);
+  // A value the options no longer hold is still asked for; nothing is asked twice.
+  assert.deepEqual(lanesOf.countedLaneValues(STATUS, ["Gone", null, "Open"]), [
+    "Open",
+    "Doing",
+    "Done",
+    "Gone",
+    null,
+  ]);
+  // A person board asks for the people the first page holds.
+  assert.deepEqual(lanesOf.countedLaneValues(OWNER, [ANN, null]), [ANN, null]);
+  const doingOnly = [{ id: "r-9", version: 1, cells: { status: "Doing" } }];
+  const lanes = lanesOf.boardLanes(
+    doingOnly,
+    STATUS,
+    none,
+    new Map([
+      ["Open", 64],
+      ["Doing", 64],
+      ["Done", 68],
+      [null, 67],
+    ]),
+  );
+  assert.deepEqual(
+    lanes.map((l) => [l.value, l.label, l.count, l.rows.length]),
+    [
+      ["Open", "Open", 64, 0],
+      ["Doing", "Doing", 64, 1],
+      ["Done", "Done", 68, 0],
+      [null, "No status", 67, 0],
+    ],
+  );
+  // The server counting none: still no such lane.
+  assert.equal(
+    lanesOf.boardLanes(doingOnly, STATUS, none, new Map([[null, 0]])).at(-1)
+      .value,
+    "Done",
+  );
+});
+
 test("a person board's lanes are the people as they first appear, named; Left and Right stop at the ends", () => {
   const lanes = lanesOf.boardLanes(ROWS, OWNER, none, new Map(), personName);
   assert.deepEqual(

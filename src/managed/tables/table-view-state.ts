@@ -340,6 +340,21 @@ export function sortParam(state: ViewState): string | null {
   return state.sort.desc ? `-${state.sort.key}` : state.sort.key;
 }
 
+/**
+ * The sort the rows are asked for. The saved view as it is (`dirty` false) sends its grouping, so a
+ * grid's groups come in one piece, and the server applies the view's own sort; a changed look sends
+ * its own (`sortParam`). A board lays its rows out in lanes side by side: sorting by the lane's own
+ * column would fill the first page with the first lanes only (the rows of Doing, then of Done, and
+ * none of Open), so a board asks for the view's own sort, never its grouping.
+ */
+export function rowsSort(
+  state: ViewState,
+  { dirty, board }: { readonly dirty: boolean; readonly board: boolean },
+): string | null {
+  if (!board) return dirty ? sortParam(state) : state.group;
+  return dirty ? sortParam({ ...state, group: null }) : null;
+}
+
 /** What a reload of the rows depends on: the same text means the same request. */
 export function requestKey(
   state: ViewState,

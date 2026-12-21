@@ -52,6 +52,7 @@ import {
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
 import { TableBoard } from "./table-board";
+import { countedLaneValues } from "./table-board-lanes";
 import { activateCell, TableGrid, useTableEditing } from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowList } from "./table-row-list";
@@ -95,7 +96,7 @@ import {
   rowMatchesFind,
   savedViewState,
   shapeDiffers,
-  sortParam,
+  rowsSort,
   onlyWidthsChanged,
   storeView,
   toApiFilter,
@@ -376,7 +377,7 @@ function TableReady({
   const dirty = queryDirty(look, saved, columns);
   const sendView = dirty ? null : view;
   const filterText = dirty ? filterParam(look.filters, columns) : null;
-  const sortText = dirty ? sortParam(look) : look.group;
+  const sortText = rowsSort(look, { dirty, board: boardGroup !== null });
   const apiFilter = useMemo(
     () => (dirty ? toApiFilter(look.filters, columns) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -487,9 +488,10 @@ function TableReady({
   // Find), after a pause, for the groups the first page shows, and not at all above the cap.
   useEffect(() => {
     if (!firstPage || firstPage.key !== countsKey || groupKey === null) return;
-    const type = columns.find((c) => c.key === groupKey)?.type;
+    const column = columns.find((c) => c.key === groupKey);
+    const type = column?.type;
     // A choice or person column can be asked for by value; any other shows what is loaded.
-    if (type !== "choice" && type !== "person") {
+    if (!column || (type !== "choice" && type !== "person")) {
       setCounts({
         key: countsKey,
         result: { kind: "counts", totals: new Map() },
@@ -497,7 +499,11 @@ function TableReady({
       return;
     }
     return scheduleGroupCounts({
-      values: firstPage.values,
+      // A board's lanes are every option, loaded or not: each lane gets the whole view's count.
+      values:
+        viewKind === "board"
+          ? countedLaneValues(column, firstPage.values)
+          : firstPage.values,
       load: (values, signal) =>
         fetchGroupCounts(tableId, {
           view: sendView,

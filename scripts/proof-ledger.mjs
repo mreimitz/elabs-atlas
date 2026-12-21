@@ -23,10 +23,11 @@ import path from "node:path";
 export const REPEAT_HOURS = 12;
 
 /**
- * Paths that are not the app: tests and their helpers, docs, planning, instructions, CI and
- * the gate's own records. Everything else (src/, server/, schema/, pack/, catalog/, workspace/,
- * the build and its dependencies, the gate's own scripts) counts as the app, so an unknown
- * path always lets the run go.
+ * Paths that are not the app: tests and their helpers, docs, planning, instructions, CI, and
+ * the gate and test runners with their records (a change to how the proof runs is not a
+ * change the proof must cover). Everything else (src/, server/, schema/, pack/, catalog/,
+ * workspace/, the build and its dependencies) counts as the app, so an unknown path always
+ * lets the run go.
  */
 const NOT_APP_PREFIXES = [
   "scripts/tests/",
@@ -38,7 +39,21 @@ const NOT_APP_PREFIXES = [
   ".github/",
 ];
 const NOT_APP_FILES = new Set([
+  "scripts/db-suite-durations.json",
+  "scripts/db-suite-plan.mjs",
+  "scripts/db-suite-run.mjs",
+  "scripts/db-suites.mjs",
+  "scripts/gate-plan.mjs",
+  "scripts/gate-selection-replay.mjs",
+  "scripts/gate.mjs",
+  "scripts/heavy-lock.mjs",
+  "scripts/heavy-run.mjs",
+  "scripts/memory-guard.mjs",
+  "scripts/proof-ledger.mjs",
+  "scripts/register-css-test-loader.mjs",
+  "scripts/test-managed-db.mjs",
   "scripts/test-retry-register.json",
+  "scripts/test-retry-register.mjs",
   "scripts/walk-step-durations.json",
 ]);
 

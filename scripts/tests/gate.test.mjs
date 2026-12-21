@@ -1389,6 +1389,8 @@ test("owner decision 2026-12-21: a whole walk runs at most once a night and only
       ) + "// fixed\n",
     );
     fs.writeFileSync(path.join(dir, "docs.md"), "notes\n");
+    // A change to how the proof runs is not a change the proof must cover.
+    fs.appendFileSync(path.join(dir, "scripts/gate.mjs"), "// tuned\n");
     commit();
     hoursAgo(13);
     const testOnly = gate(0);

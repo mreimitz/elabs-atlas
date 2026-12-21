@@ -20,7 +20,7 @@ const ledger = (kind, hours) => ({
   [kind]: { head: "497cf479b0000", started: hoursBefore(hours), result: "red" },
 });
 
-test("tests, docs, planning, instructions and the gate's records are not the app; everything else is", () => {
+test("tests, docs, planning, instructions, the gate and the test runners are not the app; everything else is", () => {
   for (const file of [
     "scripts/tests/managed-e2e-browser.mjs",
     "scripts/tests/helpers/story-workflow-walk.mjs",
@@ -31,6 +31,10 @@ test("tests, docs, planning, instructions and the gate's records are not the app
     ".github/workflows/ci.yml",
     "scripts/test-retry-register.json",
     "scripts/walk-step-durations.json",
+    "scripts/gate.mjs",
+    "scripts/heavy-lock.mjs",
+    "scripts/proof-ledger.mjs",
+    "scripts/test-managed-db.mjs",
     "README.md",
   ])
     assert.equal(isAppPath(file), false, file);
@@ -40,8 +44,8 @@ test("tests, docs, planning, instructions and the gate's records are not the app
     "schema/v1.json",
     "package.json",
     "pnpm-lock.yaml",
-    "scripts/gate.mjs",
     "scripts/build-managed.mjs",
+    "scripts/ensure-managed-engine.mjs",
   ])
     assert.equal(isAppPath(file), true, file);
 });

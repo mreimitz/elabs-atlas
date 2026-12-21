@@ -171,6 +171,9 @@ function world(kind, yaml) {
           ),
       },
       documents: { lockIds: async () => {} },
+      // DG-610: the Public brand check reads the folder's design system before where the folder
+      // sits (a schema without folder slots must not be asked); this folder names none.
+      folderDesignSystems: { nearest: async () => new Map() },
       proposals: {
         lockId: async () => {},
         registersCatalog: async () => false,

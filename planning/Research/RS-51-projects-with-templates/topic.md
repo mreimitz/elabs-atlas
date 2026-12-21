@@ -35,6 +35,7 @@ The owner can decide to build or drop the concept from recorded choices, open qu
 
 Research only: nothing is planned or built from it until the owner decides (owner, 2026-12-21).
 
+- **[Draft roadmap structure](./outputs/2026-12-21-roadmap-structure.md)**: sixteen draft items in six levels, with needs, screens, proofs and sizes; waits for the owner's review before any item is created.
 - **[Fit analysis, market scan and concept log](./notes/2026-12-21-analysis.md)**: read this first. How the planning folder fits Atlas, the market, the Plan concept, templates, the redesign, the value props and the gaps, in the order they were worked out.
 - **Prototypes**, each a page that opens in a browser on its own, with [renders](./outputs/renders/) at 1440 and 390 pixels:
   - [Plan concept](./outputs/prototypes/1-plan-concept/): the first sketch of a Plan (Today, item, timeline, review, decisions, intake, last bits). Superseded.

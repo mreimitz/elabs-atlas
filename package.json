@@ -14,7 +14,7 @@
     "dev:managed": "node scripts/dev-managed.mjs",
     "dev:managed:reset": "node scripts/dev-managed.mjs --reset",
     "dev:managed:check": "node scripts/dev-managed-check.mjs",
-    "build": "node scripts/build-viewer.mjs && vite build && node scripts/check-live-build.mjs",
+    "build": "node scripts/build-viewer.mjs && node --max-old-space-size=8192 node_modules/vite/bin/vite.js build && node scripts/check-live-build.mjs",
     "release:manifest": "node scripts/release/manifest.mjs",
     "release": "node scripts/release/release.mjs",
     "release:build": "node scripts/release/build-images.mjs",

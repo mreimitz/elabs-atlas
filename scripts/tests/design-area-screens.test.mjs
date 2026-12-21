@@ -365,7 +365,11 @@ test("New theme (DG-327): an empty Themes page offers it, where no draft can sta
     canEdit: true,
     state: "empty",
   });
-  assert.match(markup, /data-create-theme=""/);
+  assert.equal(
+    markup.match(/data-create-theme=""/g)?.length,
+    1,
+    "New theme once: in the empty message, not again in the bar",
+  );
   assert.doesNotMatch(markup, /data-create-draft/);
 });
 
@@ -395,7 +399,11 @@ test("DG-548: Story designs and Document designs start a new one too, published 
       }),
       { canEdit: true, state: "empty" },
     );
-    assert.match(empty, new RegExp(`data-create-${mark}=""`));
+    assert.equal(
+      empty.match(new RegExp(`data-create-${mark}=""`, "g"))?.length,
+      1,
+      `${label} once on the empty page`,
+    );
     assert.doesNotMatch(empty, /data-create-draft/);
     for (const view of [{ canEdit: false }, { canEdit: true, phone: true }])
       assert.doesNotMatch(

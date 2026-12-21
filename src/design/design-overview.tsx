@@ -498,7 +498,11 @@ function SectionPage({
           { label: systemCrumb?.page ?? title },
         ]}
         actions={
-          (create || createNew) && state !== "loading" && state !== "error" ? (
+          // An empty page offers these in its empty message instead: one entry per action.
+          (create || createNew) &&
+          state !== "loading" &&
+          state !== "error" &&
+          state !== "empty" ? (
             <>
               {newDesign("sm")}
               {create ? (

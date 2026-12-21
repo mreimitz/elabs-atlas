@@ -112618,7 +112618,10 @@ async function designPickerWalk(origin, { admin, adminName }) {
       await expect(line).toContainText(/^Version \d+\.\d+ · Theme/, {
         timeout: 30000,
       });
-      await expect(line).not.toContainText(/Corporate \d/);
+      // The design is not named again; its theme may share its name ("Theme Corporate 1.0.2").
+      await expect(
+        line.locator('[data-slot="story-template-version"]'),
+      ).toHaveText(/^Version \d+\.\d+$/);
       await expect(line).toContainText(/Theme\s*corporate \d+\.\d+/i);
       await expect(line).toContainText("following latest");
       // The version controls (DG-611: the design cards above carry their own radios).

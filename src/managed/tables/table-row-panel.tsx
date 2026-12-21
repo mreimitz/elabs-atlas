@@ -342,8 +342,12 @@ export function TableRowPanel({
             if (
               active instanceof HTMLElement &&
               contentRef.current?.contains(active)
-            )
+            ) {
               active.blur();
+              // The blur left the focus on the page: it goes back to the panel, so the next
+              // Alt+Arrow (or plain arrow) still reaches this handler.
+              contentRef.current?.focus({ preventScroll: true });
+            }
             onRowChange(to);
           }}
           onCloseAutoFocus={(event) => {

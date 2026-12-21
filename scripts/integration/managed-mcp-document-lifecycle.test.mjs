@@ -576,7 +576,7 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
       assert.equal(byContributor.document.title, "By contributor");
       assert.deepEqual(
         byContributor.document,
-        (await httpDocument(owner, doc.id)).value,
+        asWritten((await httpDocument(owner, doc.id)).value),
       );
     },
   );

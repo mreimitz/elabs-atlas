@@ -46,12 +46,12 @@ Start with the narrowest check that covers your change. List every command you r
 | `node --test <file>`  | One unit test file, while you debug. Most unit tests live in `scripts/tests/`.                         |
 | `pnpm typecheck`      | TypeScript, no emit.                                                                                   |
 | `pnpm lint`           | ESLint.                                                                                                |
-| `pnpm test`           | The Node unit suite.                                                                                   |
-| `pnpm check`          | Typecheck, ESLint, the unit suite, the production build and the UI audit.                              |
 | `pnpm planning:check` | Validates the planning bundle, when your change touches `planning/`.                                   |
 | `pnpm lint:claude`    | Validates the agent instruction package, when you touch `.claude/`.                                    |
 
-GitHub Actions runs the quick CI jobs (`verify` and `compat-corpus`) on every push and pull request. The PostgreSQL and browser jobs run when a maintainer starts them. [How the checks are organized](docs/testing.md) explains the rest.
+`pnpm test` is the whole Node unit suite. `pnpm check` runs typecheck, ESLint, that suite, the production build and the UI audit. Locally those two commands are proof runs: they start only when the test supervisor runs them. Contributors run `pnpm gate` and focused `node --test` files. GitHub Actions runs `pnpm check` in the `verify` job.
+
+The full proof (`pnpm check`, `pnpm gate --full`, the database suites and the browser walk) is long and runs on the maintainers' side before a change lands. GitHub Actions also runs `compat-corpus` on every push and pull request. The PostgreSQL and browser jobs run when a maintainer starts them. [How the checks are organized](docs/testing.md) explains the rest.
 
 Every bug fix comes with a test that fails without the fix. A change to what users see needs a browser check, described in the pull request. If a check you cannot run locally is relevant, say so.
 

@@ -1,11 +1,14 @@
 /**
- * DG-585: the footer under the grid: the row count, what rows the totals line covers, the saving
+ * DG-585: the footer under the grid: the row count, the person's own look in words
+ * (`TableLookLine`), the columns' totals and what rows they cover, the saving
  * indicator that says "Saving" then "Saved" around real writes, and what is wrong with a later
  * page (the rows read stay).
  */
+import type { ReactNode } from "react";
 import { CircleCheck } from "lucide-react";
 import { Button } from "@elabs-ai/components-ui";
-import { TABLE_LABELS, rowCountLabel } from "./labels";
+import { COLUMN_LABELS, TABLE_LABELS, rowCountLabel } from "./labels";
+import type { FooterTotal } from "./table-totals";
 
 export type SavingState = "idle" | "saving" | "saved";
 
@@ -36,8 +39,12 @@ export interface TableFooterProps {
   /** A later page could not be read: the rows already read stay, and this offers a retry. */
   readonly moreFailed?: boolean;
   readonly onRetryMore?: () => void;
-  /** DG-585: what rows the line at the bottom of the grid totals (table-totals.ts); null: none. */
+  /** DG-585: the totalled columns' sums and averages (table-totals.ts). */
+  readonly totals?: readonly FooterTotal[];
+  /** What rows the totals are over, when that is not every row; null: nothing to say. */
   readonly totalsNote?: string | null;
+  /** The person's own look in words (`TableLookLine`), right of the row count. */
+  readonly children?: ReactNode;
 }
 
 export function TableFooter({
@@ -47,19 +54,20 @@ export function TableFooter({
   hasMore = false,
   moreFailed = false,
   onRetryMore,
+  totals = [],
   totalsNote = null,
+  children,
 }: TableFooterProps) {
   return (
     <footer
       data-slot="table-footer"
-      className="flex items-center justify-between gap-3 border-t border-border px-3 py-1.5 text-caption text-muted-foreground"
+      className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-card px-4 py-0.5 text-caption text-muted-foreground"
     >
       <span data-slot="table-row-count">
         {rowCountLabel(loaded, total, hasMore)}
       </span>
-      {totalsNote ? (
-        <span data-slot="table-totals-note">{totalsNote}</span>
-      ) : null}
+      <SavingIndicator state={saving} />
+      {children}
       {moreFailed ? (
         <span
           data-slot="table-more-failed"
@@ -74,7 +82,28 @@ export function TableFooter({
           ) : null}
         </span>
       ) : null}
-      <SavingIndicator state={saving} />
+      <span aria-hidden className="flex-1" />
+      {totalsNote ? (
+        <span data-slot="table-totals-note">{totalsNote}</span>
+      ) : null}
+      {totals.length > 0 ? (
+        <span
+          data-slot="table-totals"
+          className="inline-flex flex-wrap items-center gap-x-4"
+        >
+          {totals.map((t) => (
+            <span key={t.key} data-total={t.key} data-kind={t.kind}>
+              {t.label}
+              {t.kind === "average"
+                ? ` ${COLUMN_LABELS.totals.average.toLowerCase()}`
+                : ""}{" "}
+              <b className="font-semibold tabular-nums text-foreground">
+                {t.value}
+              </b>
+            </span>
+          ))}
+        </span>
+      ) : null}
     </footer>
   );
 }

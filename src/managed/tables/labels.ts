@@ -30,7 +30,7 @@ export const TABLE_LABELS = Object.freeze({
   redone: "Done again",
   nothingToUndo: "Nothing to undo",
   nothingToRedo: "Nothing to redo",
-  newRowPlaceholder: "Type here to add a row",
+  newRowPlaceholder: "New row",
   newRowLabel: "New row",
   rowsTicked: "ticked",
   clearTicks: "Clear ticks",
@@ -51,6 +51,9 @@ export const TABLE_LABELS = Object.freeze({
   group: "Group",
   showColumns: "Show columns",
   rowHeight: "Row height",
+  /** The one look control of the bar: its popover holds Sort, Group, Show columns and Row height. */
+  viewOptions: "View options",
+  backToOptions: "Back to View options",
   removeFilter: "Remove filter",
   turnAround: "Turn around",
   removeSorting: "Remove sorting",
@@ -113,10 +116,11 @@ export const ROW_HEIGHT_CHOICES = Object.freeze([
   { height: 52, label: "Tall" },
 ] as const);
 
-/** The chip of a table with hidden columns. */
+/** How many columns are hidden, beside Show columns in View options. */
 export const hiddenChipLabel = (count: number) => `${count} hidden`;
-/** The chip of a grouped table. */
-export const groupChipLabel = (column: string) => `By ${column}`;
+/** What the Filter button says of itself while conditions narrow the rows. */
+export const filterOnLabel = (count: number) =>
+  count === 1 ? "1 condition is on" : `${count} conditions are on`;
 
 /**
  * "Only for us" (owner decision 29, the prototype's words): the column menu entry, the header's
@@ -148,6 +152,10 @@ export const VIEW_LABELS = Object.freeze({
   newView: "New view",
   table: "Table",
   board: "Board",
+  /** The end of a board's lane: a new row with the lane's value. */
+  addCard: "Add",
+  addCardTo: (lane: string) => `Add to ${lane}`,
+  addCardHint: "Type a name, press Enter",
   boardNeedsColumn: "A board needs a choice or person column.",
   tooManyViews: "A table has at most 50 views.",
   renameView: "Rename this view",
@@ -180,6 +188,25 @@ export const internalToast = (column: string, internal: boolean) =>
  * DG-585: the column card (add and edit a column) and the questions before a type change or a
  * delete that stops something working. The prototype's words (RS-45).
  */
+/** A column menu's own words; Filter and Group are the tools' words. */
+export const COLUMN_MENU_LABELS = Object.freeze({
+  stopSorting: "Stop sorting",
+  stopGrouping: "Stop grouping",
+  moveLeft: "Move left",
+  moveRight: "Move right",
+  hide: "Hide",
+});
+
+/** Sorting up and down, in the words of a column's values. */
+export function sortWords(type: string): readonly [string, string] {
+  if (type === "number") return ["Smallest first", "Largest first"];
+  if (type === "date") return ["Earliest first", "Latest first"];
+  if (type === "check") return ["No first", "Yes first"];
+  // A formula's values may be of any kind.
+  if (type === "formula") return ["Sort up", "Sort down"];
+  return ["Sort A to Z", "Sort Z to A"];
+}
+
 export const COLUMN_LABELS = Object.freeze({
   edit: "Edit column",
   insert: "Add column after",

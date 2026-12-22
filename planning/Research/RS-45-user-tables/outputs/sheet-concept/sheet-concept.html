@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width" />
+<title>Table page, two concepts</title>
+<link rel="stylesheet" href="../../../../../pack/neutral/theme/light.css" />
+<link rel="stylesheet" href="../../../../../pack/neutral/theme/dark.css" />
+<style>
+/* Drawing only. Options in the address: #b,open,dark  (a|b, quiet|look|open|column|book, light|dark) */
+*{box-sizing:border-box;margin:0}
+body{font:14px/20px var(--font-sans,system-ui),system-ui,sans-serif;background:var(--card);color:var(--foreground);height:100vh;overflow:hidden;display:flex}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.rail{width:48px;background:var(--sidebar);color:var(--sidebar-foreground);display:flex;flex-direction:column;align-items:center;gap:20px;padding:18px 0;flex:none}
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+.tabs{height:48px;display:flex;align-items:flex-end;padding:0 16px;background:var(--surface-muted);border-bottom:1px solid var(--border);color:var(--muted-foreground);font-size:13px;flex:none}
+.tabs span{display:flex;gap:8px;align-items:center;height:36px;padding:0 14px}
+.tabs .on{background:var(--card);color:var(--foreground);border:1px solid var(--border);border-bottom:0;margin-bottom:-1px;height:37px;border-radius:4px 4px 0 0}
+.bar{height:48px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 12px 0 16px;border-bottom:1px solid var(--border);flex:none}
+.bar .loc{display:flex;gap:8px;color:var(--muted-foreground);white-space:nowrap}.loc b{color:var(--foreground);font-weight:600}
+.acts{display:flex;justify-content:flex-end;gap:2px;align-items:center}.i{width:32px;height:32px;display:grid;place-items:center;border-radius:4px}.i.on{background:var(--surface-muted)}
+.sep{width:1px;height:20px;background:var(--border);margin:0 6px}
+.views{display:flex;align-self:stretch}.views button{padding:0 12px;color:var(--muted-foreground);display:flex;align-items:center;gap:6px}.views .on{color:var(--foreground);font-weight:600;box-shadow:inset 0 -2px var(--line)}
+.tool{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 12px 0 4px;border-bottom:1px solid var(--border);flex:none}
+.plate{height:28px;padding:0 10px;border-radius:4px;background:var(--surface-muted);font-size:13px;display:inline-flex;align-items:center;gap:6px}
+.sheet{flex:1;min-height:0;position:relative;display:flex}
+.grid{flex:1;min-width:0;overflow:hidden}
+table{border-collapse:collapse;width:100%;min-width:1240px;table-layout:fixed}
+th{height:36px;font-size:13px;font-weight:400;color:var(--muted-foreground);text-align:start;padding:0 10px;border-bottom:1px solid var(--border)}
+th>div{display:flex;gap:7px;align-items:center;white-space:nowrap}th.num>div{justify-content:flex-end}th.hot{color:var(--foreground);background:var(--surface-muted)}
+td{height:36px;padding:0 10px;border-bottom:1px solid color-mix(in oklab,var(--border) 60%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+td.n svg,th>svg{margin:auto}td.n{color:var(--muted-foreground);font-size:12px;text-align:center;padding:0}td.name{font-weight:500}.num{text-align:end;font-variant-numeric:tabular-nums}
+tr.sel td{background:color-mix(in oklab,var(--surface-muted) 80%,transparent)}
+td.cell{box-shadow:inset 0 0 0 2px var(--line)}
+.chip{padding:1px 8px;border-radius:3px;font-size:13px;background:color-mix(in oklab,var(--c) 20%,var(--card))}
+.who{display:inline-flex;gap:7px;align-items:center}.av{width:20px;height:20px;border-radius:50%;background:var(--surface-muted);font-size:9px;font-weight:600;display:grid;place-items:center;color:var(--muted-foreground)}
+.new td{color:var(--muted-foreground)}.gh td{font-weight:600;height:40px;vertical-align:middle}.gh small{color:var(--muted-foreground);font-weight:400;font-size:13px;margin-inline-start:8px}
+.tick{color:var(--foreground)}:root{--line:var(--ring-contour)}:root[data-theme="dark"]{--line:var(--primary)}.no{display:inline-block;width:14px;height:14px;border:1px solid var(--border);border-radius:2px;vertical-align:middle}
+.foot{height:36px;border-top:1px solid var(--border);display:flex;align-items:center;gap:16px;padding:0 16px;font-size:13px;color:var(--muted-foreground);flex:none;white-space:nowrap}.foot b{color:var(--foreground);font-weight:600}.grow{flex:1}
+.book{display:flex;align-self:stretch;margin-inline-start:-12px}.book button{padding:0 12px}.book .on{color:var(--foreground);font-weight:600;box-shadow:inset 0 2px var(--line)}
+aside{width:400px;border-inline-start:1px solid var(--border);background:var(--card);flex:none;padding:8px 8px 16px}
+aside header{display:flex;align-items:center;gap:2px;padding-inline-start:8px;color:var(--muted-foreground)}aside h2{font-size:20px;line-height:26px;font-weight:600;padding:8px 8px 12px}
+.p{display:grid;grid-template-columns:120px 1fr;align-items:center;min-height:36px;padding:0 8px;border-radius:4px}.p>span:first-child{display:flex;gap:8px;align-items:center;color:var(--muted-foreground);font-size:13px}.p.f{box-shadow:inset 0 0 0 2px var(--line)}
+aside h3{font-size:13px;font-weight:600;padding:20px 8px 6px}.ch{padding:6px 8px;font-size:13px}.ch small{color:var(--muted-foreground);font-size:13px;display:block}
+.pop{position:absolute;top:40px;width:300px;background:var(--popover,var(--card));border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0/.14);padding:12px;z-index:5}
+.pop input{width:100%;height:32px;border:1px solid var(--border);border-radius:4px;padding:0 10px;font:inherit;font-weight:600;background:var(--card);color:inherit;margin-bottom:8px}
+.pop .r{display:flex;align-items:center;gap:10px;height:34px;padding:0 6px}.pop hr{border:0;border-top:1px solid var(--border);margin:8px -12px}.r .grow+*{color:var(--muted-foreground);font-size:13px}
+</style>
+</head>
+<body>
+<script>
+{
+const P={text:"M5 6V4h14v2M12 4v16M9 20h6",choice:"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M8.5 11l3.5 3.5 3.5-3.5",person:"M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M5 21a7 7 0 0 1 14 0",date:"M4 6h16v15H4zM4 10h16M8 3v4M16 3v4",number:"M5 9h15M4 15h15M10 4 8 20M16 4l-2 16",check:"M4 4h16v16H4zM8 12l3 3 5-6",tick:"M5 12l5 5L20 7",find:"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14M20 20l-4-4",filter:"M3 6h18M7 12h10M10 18h4",sort:"M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4",group:"M4 5h16M8 12h12M8 19h12M4 9v10",cols:"M3 4h18v16H3zM9 4v16M15 4v16",rows:"M3 4h18v16H3zM3 10h18M3 15h18",look:"M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6",note:"M4 4h16v12H9l-5 4z",share:"M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6",more:"M12 5h.01M12 12h.01M12 19h.01",plus:"M12 5v14M5 12h14",up:"M12 19V5M6 11l6-6 6 6",down:"M12 5v14M6 13l6 6 6-6",x:"M6 6l12 12M18 6 6 18",link:"M9 15l6-6M10 6l2-2a5 5 0 0 1 8 7l-2 2M14 18l-2 2a5 5 0 0 1-8-7l2-2",table:"M3 4h18v16H3zM3 10h18M9 10v10",home:"M4 11l8-7 8 7v9H4z",eye:"M3 3l18 18M10 5a10 10 0 0 1 11 7 13 13 0 0 1-2 3M6 7a13 13 0 0 0-3 5c2 5 6 7 9 7a9 9 0 0 0 4-1",trash:"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"};
+const ic=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const o=new Set(location.hash.slice(1).split(",")),has=x=>o.has(x),B=!has("a");
+if(has("dark")){document.documentElement.classList.add("dark");document.documentElement.dataset.theme="dark"}
+const C={Open:2,Doing:4,Done:3,Data:5,Rollout:8,Access:1};
+const chip=v=>v?`<span class="chip" style="--c:var(--chart-${C[v]})">${v}</span>`:"";
+const who=v=>v?`<span class="who"><i class="av" style="font-style:normal">${v.split(" ").map(s=>s[0]).join("")}</i>${v}</span>`:"";
+const rows=[["Agree on one customer number","Open","Data","Bea Novak","8 Jan",5,"Alder & Co",0],["Move the weekly export","Open","Rollout","Cyril Frei","12 Jan",8,"Brightline",0],["Decide who approves sources","Open","Access","Ada Lindt","14 Jan",2,"",1],["Test the restore from backup","Open","Rollout","Dan Rossi","15 Jan",3,"Cobalt Systems",0],["Connect the trade data","Doing","Data","Cyril Frei","22 Dec",5,"Brightline",1],["Write the access rules","Doing","Access","Ada Lindt","22 Dec",3,"Alder & Co",0],["Load two years of history","Doing","Data","Bea Novak","5 Jan",8,"Brightline",1],["Choose the table format","Done","Data","Bea Novak","3 Dec",3,"Delta Works",1],["Sign in with company accounts","Done","Access","Ada Lindt","8 Dec",4,"Alder & Co",1],["Pick the pilot team","Done","Rollout","Eva Brandt","10 Dec",1,"",1]];
+const look=has("look"),open=has("open"),col=has("column"),book=has("book");
+const heads=[["Point","text",""],["Status","choice",9],["Area","choice",9],["Owner","person",13],["Due","date",8],["Days","number",8],["Supplier",book?"link":"text",14],["Paid","check",7]];
+const tr=(r,i)=>`<tr class="${open&&i==1?"sel":""}"><td class="n">${i+1}</td><td class="name">${r[0]}</td><td class="${!look&&!open&&!col&&i==1?"cell":""}">${chip(r[1])}</td><td>${chip(r[2])}</td><td>${who(r[3])}</td><td>${r[4]}</td><td class="num">${r[5]}</td><td>${r[6]}</td><td>${r[7]?`<span class="tick">${ic("tick")}</span>`:`<i class="no"></i>`}</td><td></td></tr>`;
+const shown=look?rows.map((r,i)=>[r,i]).filter(([r])=>r[1]!="Done"):rows.map((r,i)=>[r,i]);
+const body=look?["Open","Doing"].map(g=>{const l=shown.filter(([r])=>r[1]==g).sort((a,b)=>b[0][5]-a[0][5]);return `<tr class="gh"><td></td><td colspan="9">${chip(g)}<small>${l.length} rows · ${l.reduce((s,[r])=>s+r[5],0)} days</small></td></tr>`+l.map(([r,i])=>tr(r,i)).join("")}).join(""):shown.map(([r,i])=>tr(r,i)).join("");
+const mark={Status:look&&B?ic("filter"):"",Days:look&&B?ic("down"):""};
+const views=`<div class="views"><button class="on">All points</button><button>Still open</button><button>Board</button><button aria-label="New view">${ic("plus")}</button></div>`;
+const I=(n,on)=>`<button class="i ${on?"on":""}" aria-label="${n}">${ic(n)}</button>`;
+const keep=`<span>Only you see this</span><button class="plate">Save for everyone</button><button class="i" style="width:28px;height:28px" aria-label="Back to the saved view">${ic("x")}</button>`;
+const sum=shown.reduce((s,[r])=>s+r[5],0);
+document.body.innerHTML=`<nav class="rail">${["home","find","table","note"].map(ic).join("")}</nav><main>
+<div class="tabs"><span>${ic("home")}Home</span><span class="on">${ic("table")}${book?"Purchasing 2027":"Rollout readiness"}</span></div>
+<header class="bar"><div class="loc">Personal<span>›</span><b>${book?"Purchasing 2027":"Rollout readiness"}</b></div>${B?views:"<div></div>"}<div class="acts">${B?I("find")+I("filter",look)+I("look",look)+'<span class="sep"></span>':""}${I("note")}${I("share")}${I("more")}</div></header>
+${B?"":`<div class="tool">${views}<div class="acts" style="gap:6px">${look?keep:""}${I("find")}${I("filter",look)}${look?'<button class="plate">Status is not Done</button>':""}${I("sort",look)}${look?`<button class="plate">${ic("down")}Days</button>`:""}${I("group",look)}${look?'<button class="plate">By Status</button>':""}${I("cols")}${I("rows")}</div></div>`}
+<div class="sheet"><div class="grid"><table><colgroup><col style="width:44px"><col>${heads.slice(1).map(h=>`<col style="width:${h[2]}%">`).join("")}<col style="width:44px"></colgroup><thead><tr><th></th>${heads.map(h=>`<th class="${h[0]=="Days"?"num":""} ${mark[h[0]]||(col&&h[0]=="Status")?"hot":""}"><div>${ic(h[1])}${h[0]}${mark[h[0]]||""}</div></th>`).join("")}<th aria-label="Add a column">${ic("plus")}</th></tr></thead><tbody>${body}<tr class="new"><td class="n">${ic("plus")}</td><td colspan="9">New point</td></tr></tbody></table></div>
+${open?`<aside><header>2 of 10<span class="grow"></span>${I("up")}${I("down")}${I("x")}</header><h2>${rows[1][0]}</h2>${[["choice","Status",chip("Open"),1],["choice","Area",chip("Rollout")],["person","Owner",who("Cyril Frei")],["date","Due","12 Jan"],["number","Days","8"],["text","Supplier","Brightline"],["check","Paid",'<i class="no"></i>']].map(p=>`<div class="p ${p[3]?"f":""}"><span>${ic(p[0])}${p[1]}</span><span>${p[2]}</span></div>`).join("")}<h3>Changes</h3><div class="ch">Days: 5 → 8<small>Cyril Frei, today 09:12</small></div><div class="ch">Status: Doing → Open<small>Bea Novak, yesterday</small></div></aside>`:""}
+${col?`<div class="pop" style="left:0"><input aria-label="Name of the column" value="Status"><div class="r">${ic("choice")}Choice<span class="grow"></span><span>Change</span></div><div class="r">${chip("Open")}</div><div class="r">${chip("Doing")}</div><div class="r">${chip("Done")}</div><div class="r" style="color:var(--muted-foreground)">${ic("plus")}Add a choice</div><hr><div class="r">${ic("up")}Sort</div><div class="r">${ic("filter")}Filter</div><div class="r">${ic("group")}Group</div><div class="r">${ic("eye")}Hide</div><hr><div class="r">${ic("trash")}Delete</div></div>`:""}</div>
+<footer class="foot">${book?`<div class="book"><button aria-label="How the tables connect">${ic("link")}</button><button>Orders</button><button class="on">Points</button><button>Suppliers</button><button aria-label="Add a table">${ic("plus")}</button></div>`:""}<span>${look?`${shown.length} of 10 rows`:"10 rows"}</span>${look&&B?keep:""}<span class="grow"></span><span>Days <b>${sum}</b></span></footer></main>`;
+const card=document.querySelector(".pop");if(card)card.style.left=document.querySelectorAll("th")[2].getBoundingClientRect().left-48+"px";
+}
+</script>
+</body>
+</html>

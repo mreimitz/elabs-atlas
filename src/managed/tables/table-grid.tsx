@@ -44,15 +44,16 @@ import {
   toast,
   useLocale,
 } from "@elabs-ai/components-ui";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { AddColumnButton } from "./table-add-column";
 import {
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type ClipboardEvent,
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
@@ -87,6 +88,7 @@ import {
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import { rowTitle, withOpenButton } from "./table-row-panel";
 import type { ColumnMenuItem } from "./table-column-card";
+import { columnMenuEntries } from "./table-column-menu";
 import { internalMenuItem, withInternalMark } from "./table-column-internal";
 import {
   buildHeadings,
@@ -123,12 +125,7 @@ import {
   storedCell,
   type BatchKind,
 } from "./table-paste";
-import {
-  totalledColumns,
-  totalsKindCss,
-  withTotal,
-  type TotalValue,
-} from "./table-totals";
+import { withTotal } from "./table-totals";
 import { NO_HELD, placeCells, type HeldCells } from "./table-row-hold";
 import {
   cellsOfSelection,
@@ -185,7 +182,9 @@ import {
 import {
   arrangedKeys,
   arrangeProps,
+  personOrder,
   columnSizeFor,
+  defaultWidth,
   NO_ORDER,
   NO_WIDTHS,
   RESIZE_GRIP_CLASS,
@@ -1219,7 +1218,11 @@ export function useTableEditing(options: TableEditingOptions) {
 
   /** The new-row line: text for the first text column, or a pasted grid across the columns. */
   const addRowFromText = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (
+      text: string,
+      // A board's lane: its value, in every row made.
+      given: Readonly<Record<string, unknown>> = {},
+    ): Promise<boolean> => {
       const editable = columnList.filter(isEditableColumn);
       const first = columnList.find((c) => c.type === "text") ?? editable[0];
       if (!first || text.trim() === "") return false;
@@ -1236,7 +1239,9 @@ export function useTableEditing(options: TableEditingOptions) {
               ),
             )
           : [{ [first.key]: parseCellText(first, text, "typed") }];
-      const rows = await makeRows(takeView(spread));
+      const rows = await makeRows(
+        takeView(spread).map((cells) => ({ ...cells, ...given })),
+      );
       if (!rows) return false;
       stack.current.record({
         kind: "rows",
@@ -1506,11 +1511,18 @@ export interface TableGridProps {
    * to someone who may change the table; without it the header has no menu.
    */
   readonly onToggleInternal?: (column: TableColumn, internal: boolean) => void;
+  /** An editor's column menu offers Filter (a condition on that column) and Group, as the tools do. */
+  readonly onFilterBy?: (column: TableColumn) => void;
+  readonly onGroupBy?: (key: string | null) => void;
+  /** Hides a column in the person's own look. */
+  readonly onHide?: (key: string) => void;
   /**
    * DG-585 column card: its header menu entries for a column ("Edit column", "Add column after",
    * "Delete"; `first` is the table's first column, which names the row). Given only to someone
    * who may change the table.
    */
+  /** DG-585: adds a column after `afterKey`: the plus at the end of the header; editors only. */
+  readonly onAddColumn?: (afterKey: string) => void;
   readonly columnCard?: (
     column: TableColumn,
     first: boolean,
@@ -1524,11 +1536,6 @@ export interface TableGridProps {
   readonly sort?: ViewSort | null;
   readonly onSort?: (sort: ViewSort | null) => void;
   readonly unsortable?: readonly string[];
-  /**
-   * DG-585: a totalled column's sum or average over the whole view, from the server; a totalled
-   * column missing from it shows the loaded rows' (table-totals.ts).
-   */
-  readonly totals?: ReadonlyMap<string, TotalValue>;
   /**
    * DG-585 (L27): the rows being worked in, by the cells they had before: each keeps its group
    * heading until the person leaves it (`table-row-hold.ts`).
@@ -1776,11 +1783,14 @@ export function TableGrid({
   addChoice,
   onOpenRow,
   onToggleInternal,
+  onFilterBy,
+  onGroupBy,
+  onHide,
   columnCard,
+  onAddColumn,
   sort = null,
   onSort,
   unsortable = NO_KEYS,
-  totals,
   held = NO_HELD,
   order = NO_ORDER,
   widths = NO_WIDTHS,
@@ -1843,8 +1853,8 @@ export function TableGrid({
         () => (gesture.current === "paste" ? "pasted" : "typed"),
         personName,
       ).map((def, at, all) => {
-        // The header menu carries only "Only for us" next to sorting: hiding, pinning and grouping
-        // stay with the tools bar, which keeps the person's look.
+        // Hiding and grouping are entries of Atlas's own in the header menu (table-column-menu.tsx),
+        // for the person's look is kept by the page, not by the library.
         const plain = withInternalMark(
           {
             ...def,
@@ -1865,7 +1875,6 @@ export function TableGrid({
         const shown = withTotal(
           withGroupHeading(plain, group, headings, held),
           columns.find((c) => c.key === def.id),
-          def.id === undefined ? undefined : totals?.get(def.id),
           hasMore,
         );
         // The open icon goes into the first column after the tick boxes.
@@ -1888,47 +1897,54 @@ export function TableGrid({
       onToggleInternal,
       columnCard,
       unsortable,
-      totals,
       hasMore,
       held,
     ],
   );
-  // The line at the bottom shows when a shown column carries a total; each total cell shows its
-  // kind before its value (table-totals.ts, totalsKindCss).
-  const totalsScope = useId();
-  const totalled = totalledColumns(
-    columns,
-    hidden.filter((k) => k !== group),
-  );
-  const showTotals = totalled.length > 0;
-  const kindCss = showTotals ? totalsKindCss(totalsScope, totalled) : "";
   const columnMenuItems = useMemo(
     () =>
       onToggleInternal || columnCard
         ? (column: { id: string }) => {
             const found = columns.find((c) => c.key === column.id);
             if (!found) return [];
-            // A column the server cannot sort here says so where sorting would be; then the
-            // column card's entries, then "Only for us".
-            return [
-              ...(unsortable.includes(found.key)
-                ? [
-                    {
-                      id: "cannot-sort",
-                      label: TABLE_LABELS.cannotSort,
-                      disabled: true,
-                      onSelect: () => {},
-                    },
-                  ]
-                : []),
-              ...(columnCard?.(found, columns[0]?.key === found.key) ?? []),
-              ...(onToggleInternal
-                ? [internalMenuItem(found, onToggleInternal)]
-                : []),
-            ];
+            return columnMenuEntries({
+              column: found,
+              shown: shownList.map((c) => c.key),
+              first: columns[0]?.key === found.key,
+              sort,
+              group,
+              unsortable: unsortable.includes(found.key),
+              filtersFull: showOnlyFull,
+              card: columnCard?.(found, columns[0]?.key === found.key) ?? [],
+              internal: onToggleInternal
+                ? internalMenuItem(found, onToggleInternal)
+                : null,
+              onSort,
+              onFilter: onFilterBy,
+              onGroup: onGroupBy,
+              onMove: onOrder
+                ? (next) => onOrder(personOrder(next, columns, order))
+                : undefined,
+              onHide,
+            });
           }
         : undefined,
-    [columns, onToggleInternal, columnCard, unsortable],
+    [
+      columns,
+      onToggleInternal,
+      onFilterBy,
+      onGroupBy,
+      onHide,
+      onSort,
+      onOrder,
+      order,
+      sort,
+      shownList,
+      showOnlyFull,
+      group,
+      columnCard,
+      unsortable,
+    ],
   );
   const sorting = useMemo(
     () => (sort ? [{ id: sort.key, desc: sort.desc }] : []),
@@ -2169,22 +2185,23 @@ export function TableGrid({
       ref={wrapper}
       data-slot="table-grid"
       // The footer (table-footer.tsx) already shows the row count, with the server total. Hide
-      // only the library status bar's own count (its first span); the selection count and the
-      // range stats stay. Requested from the library: an option to hide the count.
+      // the library status bar's own counts (the ticked bar says how many rows are ticked); a range's
+      // sum shows over the end of the footer (table-sheet.css).
       // Grouped, the library indents the first cell of each row to line it up under its heading;
       // with ticks that first cell is the tick column, so the box was pushed onto the name. The
       // tick cell keeps no indent (its inline padding needs the important mark).
-      // The library writes its word for the line at the bottom into the first cell, the narrow
-      // tick column, where it was cut off: a cell of that line without a total keeps the word for
-      // a screen reader only (no size), and each total cell names its kind instead (kindCss).
       // The resize grip stays inside the header's end padding (RESIZE_GRIP_CLASS).
-      data-totals-scope={totalsScope}
-      className={`flex min-h-0 min-w-0 flex-1 flex-col [&_[data-slot=data-table-status-bar]>div:first-child>span:first-child]:hidden [&_td[data-column=select]>div]:ps-0! [&_[data-slot=data-table-totals]_td:not([data-column])]:[font-size:0] ${RESIZE_GRIP_CLASS}`}
+      // The library's box draws a border and round corners of its own: the grid is the sheet, edge
+      // to edge, so both go (SHEET_CLASS).
+      data-grouped={group === null ? undefined : ""}
+      data-grip={movable ? "" : undefined}
+      // A cell reached by keyboard scrolls clear of the first column, which stays in view.
+      style={sheetFirstStyle(columns, shownList[0]?.key, widths)}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col [&_td[data-column=select]>div]:ps-0! ${RESIZE_GRIP_CLASS} ${SHEET_CLASS}`}
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}
     >
-      {kindCss ? <style>{kindCss}</style> : null}
       {canEdit && editing.ticked.size > 0 ? (
         <TickedBar editing={editing} columns={columns} />
       ) : null}
@@ -2217,11 +2234,13 @@ export function TableGrid({
             {...(group !== null
               ? { grouping: [group], expanded, onExpandedChange }
               : {})}
-            maxBodyHeight="calc(100dvh - 14rem)"
+            maxBodyHeight="100dvh"
+            zebra={false}
             // The grid takes the room left above the new-row line and the footer, and its body
             // scrolls within it: a body as tall as the cap would push the new-row line over the
             // footer on a short window.
-            className="flex min-h-0 flex-1 flex-col"
+            // Only as tall as its rows, so the new-row line sits right below the last one.
+            className="flex min-h-0 flex-initial flex-col"
             enablePagination={false}
             enableFilterUI={false}
             showFilterChips={false}
@@ -2274,7 +2293,6 @@ export function TableGrid({
             enableFind={false}
             // Selecting cells and reading their sum is not editing: a reader gets it too.
             showStatusBar
-            showTotals={showTotals}
             onCellSelectionChange={editing.onCellSelectionChange}
             emptyMessage={TABLE_LABELS.empty}
             {...(canEdit
@@ -2293,7 +2311,14 @@ export function TableGrid({
           {moveSaid}
         </p>
       ) : null}
+      {/* Once the library draws its table: while it loads there is no header to stand beside. */}
+      {canEdit && !loading && onAddColumn && shownList.length > 0 ? (
+        <AddColumnButton
+          onAdd={() => onAddColumn(shownList[shownList.length - 1]!.key)}
+        />
+      ) : null}
       {canEdit ? <NewRowLine editing={editing} /> : null}
+      <div aria-hidden className="flex-1" />
       {canEdit && editing.deleteAsk ? (
         <DeleteRowsAsk
           count={editing.deleteAsk.length}
@@ -2313,6 +2338,23 @@ export function TableGrid({
     </div>
   );
 }
+
+/** The width the first drawn column covers, for `table-sheet.css`. */
+function sheetFirstStyle(
+  columns: readonly TableColumn[],
+  key: string | undefined,
+  widths: ColumnWidths,
+): CSSProperties | undefined {
+  const at = columns.findIndex((c) => c.key === key);
+  const column = columns[at];
+  if (!column) return undefined;
+  const width = widths[column.key] ?? defaultWidth(column, at === 0);
+  return { "--sheet-first": `${width}px` } as CSSProperties;
+}
+
+/** Takes the library box's own border and corners off, in both of its layouts. */
+const SHEET_CLASS =
+  "[&_.rounded-lg.border.bg-card]:rounded-none! [&_.rounded-lg.border.bg-card]:border-0! [&_[data-slot=data-table-scroll-region]]:rounded-none!";
 
 /** The picker of the open cell, while its row and column are still on the page. */
 function PickerFor({
@@ -2378,7 +2420,7 @@ export function TickedBar({
       data-slot="table-ticked-bar"
       role="toolbar"
       aria-label={tickedLabel(editing.ticked.size)}
-      className="flex flex-wrap items-center gap-2 border-b border-border px-1 py-1.5 text-caption"
+      className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-1.5 text-caption"
     >
       <span data-slot="table-ticked-count">
         {tickedLabel(editing.ticked.size)}
@@ -2387,7 +2429,7 @@ export function TickedBar({
         aria-label={TABLE_LABELS.columnLabel}
         value={key}
         onChange={(event) => setKey(event.target.value)}
-        className="h-8 rounded-md border border-border bg-surface px-2 text-caption"
+        className="h-8 rounded-md bg-muted px-2 text-caption"
       >
         {editable.map((c) => (
           <option key={c.key} value={c.key}>
@@ -2399,7 +2441,7 @@ export function TickedBar({
         aria-label={TABLE_LABELS.valueLabel}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        className="h-8 min-w-0 rounded-md border border-border bg-surface px-2 text-caption"
+        className="h-8 min-w-0 rounded-md bg-muted px-2 text-caption"
       />
       <Button
         size="sm"
@@ -2490,8 +2532,12 @@ export function NewRowLine({
   return (
     <div
       data-slot="table-new-row"
-      className="shrink-0 border-t border-border px-1 py-1"
+      className="flex h-9 shrink-0 items-center border-b border-border/70 text-muted-foreground focus-within:text-foreground hover:text-foreground"
     >
+      {/* As wide as the row numbers (table-sheet.css), so the text starts under the row names. */}
+      <span data-slot="table-new-row-mark" className="grid place-items-center">
+        <Plus aria-hidden className="size-4" />
+      </span>
       <input
         aria-label={TABLE_LABELS.newRowLabel}
         placeholder={TABLE_LABELS.newRowPlaceholder}
@@ -2519,7 +2565,7 @@ export function NewRowLine({
             void commit(pasted);
           }
         }}
-        className="h-8 w-full rounded-md border border-transparent bg-transparent px-2 text-body placeholder:text-muted-foreground focus:border-border"
+        className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-body text-foreground outline-none placeholder:text-muted-foreground"
       />
     </div>
   );

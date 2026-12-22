@@ -13,7 +13,7 @@
  * the revision before it, the one Undo every definition change of the page shares (`undoBy`).
  */
 import { toast } from "@elabs-ai/components-ui";
-import { EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { useCallback } from "react";
 import { isMap, isSeq, parseDocument, type YAMLMap } from "yaml";
 import {
@@ -30,6 +30,7 @@ import {
   type ManagedEditing,
 } from "../editing/managed-editing";
 import { INTERNAL_LABELS, TABLE_LABELS, internalToast } from "./labels";
+import { ColumnLabel } from "./table-cell-editors";
 import type { TableColumn } from "./table-client";
 
 /**
@@ -257,13 +258,18 @@ export function internalMenuItem(
   return {
     id: "internal",
     label: column.internal ? INTERNAL_LABELS.unmark : INTERNAL_LABELS.mark,
-    icon: <EyeOff aria-hidden className="size-4" />,
+    icon: column.internal ? (
+      <Eye aria-hidden className="size-4" />
+    ) : (
+      <EyeOff aria-hidden className="size-4" />
+    ),
     onSelect: () => onToggle(column, !column.internal),
   };
 }
 
 /**
- * A marked column's header: its label, then the eye icon with the words as its name and title.
+ * A marked column's header: the eye icon with the words as its name and title, then its label.
+ * The eye comes first because the column's menu button lies over the end of the header.
  * `meta.label` keeps the label the library names the column by (its menu, find, the status bar).
  */
 export function withInternalMark<D extends { id?: string; meta?: object }>(
@@ -280,14 +286,17 @@ export function withInternalMark<D extends { id?: string; meta?: object }>(
         data-slot="table-header-internal"
         className="inline-flex min-w-0 items-center gap-1"
       >
-        <span className="truncate">{column.label}</span>
-        <span title={INTERNAL_LABELS.iconTitle} className="inline-flex">
+        <span
+          title={INTERNAL_LABELS.iconTitle}
+          className="inline-flex shrink-0"
+        >
           <EyeOff
             role="img"
             aria-label={INTERNAL_LABELS.icon}
             className="size-3.5 shrink-0 text-muted-foreground"
           />
         </span>
+        <ColumnLabel column={column} />
       </span>
     ),
   };

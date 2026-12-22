@@ -1,25 +1,30 @@
 /**
  * DG-585 (totals): the line at the bottom of the grid, without a browser: the loaded rows' sum and
  * average, the server's answer as the footer shows it, which columns the server is asked to sum,
- * the pause, cancel and cap of those requests, the footer's words, the grid column a total
- * becomes, and the kind each total cell names before its value. The grid itself is checked in the
- * browser walk.
+ * the pause, cancel and cap of those requests, the footer's words and totals, and the grid column a
+ * total becomes. The grid itself is checked in the browser walk.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-totals.test.mjs
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const totals = (
-  await runnerImport(`${root}src/managed/tables/table-totals.ts`, {
-    root,
-    configFile: false,
-    logLevel: "error",
-  })
-).module;
+const load = async (file) =>
+  (
+    await runnerImport(`${root}src/managed/tables/${file}`, {
+      root,
+      configFile: false,
+      logLevel: "error",
+    })
+  ).module;
+const totals = await load("table-totals.ts");
+const footer = await load("table-footer.tsx");
 
 const COLUMNS = [
   { key: "name", label: "Name", type: "text" },
@@ -202,7 +207,7 @@ test("scheduleColumnTotals asks for at most eight columns; none asks nothing", a
   assert.equal(called, false);
 });
 
-test("totalsNote says which rows the totals are over and how many cells they leave out", () => {
+test("totalsNote says which rows the totals are over when that is not every row, and how many cells they leave out", () => {
   const totalled = totals.totalledColumns(COLUMNS);
   const base = {
     rowCount: 1200,
@@ -213,10 +218,12 @@ test("totalsNote says which rows the totals are over and how many cells they lea
     skipped: 0,
   };
   assert.equal(totals.totalsNote({ ...base, totalled: [] }), null);
-  assert.equal(totals.totalsNote(base), "Totals over all 1,200 rows");
+  // Every row and every cell counted is what a total is taken to mean: nothing to say.
+  assert.equal(totals.totalsNote(base), null);
+  assert.equal(totals.totalsNote({ ...base, rowCount: null }), null);
   assert.equal(
-    totals.totalsNote({ ...base, rowCount: null }),
-    "Totals over all rows",
+    totals.totalsNote({ ...base, rowCount: null, skipped: 2 }),
+    "Totals over all rows, 2 cells not counted",
   );
   assert.equal(
     totals.totalsNote({ ...base, rowCount: 1, skipped: 1 }),
@@ -241,7 +248,7 @@ test("totalsNote says which rows the totals are over and how many cells they lea
       hasMore: true,
       summed: new Set(["amount", "rate", "code", "spent"]),
     }),
-    "Totals over all 1,200 rows",
+    null,
   );
   assert.equal(
     totals.totalsNote({ ...base, hasMore: true, found: true, loaded: 1 }),
@@ -255,23 +262,15 @@ test("totalsNote says which rows the totals are over and how many cells they lea
 
 const row = (cells) => ({ original: { id: "r", cells } });
 
-test("withTotal gives the grid column its total; a group row shows none while more rows wait", () => {
+test("withTotal gives the grid column its groups' total; a group row shows none while more rows wait", () => {
   const def = { id: "amount", header: "Amount", meta: { align: "end" } };
   const amount = COLUMNS[1];
-  assert.equal(totals.withTotal(def, COLUMNS[0], undefined, false), def);
-  assert.equal(
-    totals.withTotal({ id: "name" }, amount, undefined, false).id,
-    "name",
-  );
-  assert.equal(
-    "aggregationFn" in
-      totals.withTotal({ id: "name" }, amount, undefined, false),
-    false,
-  );
+  assert.equal(totals.withTotal(def, COLUMNS[0], false), def);
+  const other = { id: "name" };
+  assert.equal(totals.withTotal(other, amount, false), other);
 
-  const loaded = totals.withTotal(def, amount, undefined, false);
+  const loaded = totals.withTotal(def, amount, false);
   assert.deepEqual(loaded.meta, { align: "end", aggregate: "sum" });
-  assert.equal("getAggregationValue" in loaded, false);
   const rows = [row({ amount: 2 }), row({ amount: 3 }), row({ amount: "x" })];
   assert.equal(loaded.aggregationFn.aggregate({ rows }), 5);
   assert.equal(
@@ -279,25 +278,13 @@ test("withTotal gives the grid column its total; a group row shows none while mo
     5,
   );
 
-  const partial = totals.withTotal(
-    def,
-    amount,
-    { value: 90, n: 9, skipped: 0 },
-    true,
-  );
+  const partial = totals.withTotal(def, amount, true);
   assert.equal(
     partial.aggregationFn.aggregate({ rows, groupingRow: rows[0] }),
     undefined,
   );
-  assert.equal(partial.aggregationFn.aggregate({ rows }), 5);
-  assert.deepEqual(partial.getAggregationValue(), { value: 90 });
 
-  const average = totals.withTotal(
-    { id: "rate" },
-    COLUMNS[2],
-    undefined,
-    false,
-  );
+  const average = totals.withTotal({ id: "rate" }, COLUMNS[2], false);
   assert.equal(average.meta.aggregate, "mean");
   assert.equal(
     average.aggregationFn.aggregate({
@@ -307,50 +294,52 @@ test("withTotal gives the grid column its total; a group row shows none while mo
   );
 });
 
-test("totalsKindCss names each total's kind before its value, in one grid only; nothing without a total", () => {
-  const css = totals.totalsKindCss("«r1»", [
-    { key: "amount", total: "sum" },
-    { key: "rate", total: "average" },
-    { key: "name" },
-  ]);
-  const rules = css.split("\n");
-  assert.equal(rules.length, 2);
-  assert.ok(
-    rules[0].startsWith(
-      '[data-totals-scope="«r1»"] [data-slot="data-table-totals"] td[data-column="amount"]::before{content:"Sum";',
+test("footerTotals: each totalled column by its name, in order; no value, no total", () => {
+  const values = {
+    amount: { value: 1234.567, n: 3, skipped: 0 },
+    rate: { value: 2.4, n: 3, skipped: 0 },
+    code: { value: null, n: 0, skipped: 0 },
+  };
+  assert.deepEqual(
+    totals.footerTotals(
+      totals.totalledColumns(COLUMNS),
+      (column) => values[column.key],
     ),
-    rules[0],
+    [
+      { key: "amount", label: "Amount", kind: "sum", value: "1,234.57" },
+      { key: "rate", label: "Rate", kind: "average", value: "2.4" },
+    ],
   );
-  assert.ok(
-    rules[1].includes('td[data-column="rate"]::before{content:"Average";'),
-    rules[1],
+  // A sum over no values is 0, which is a total.
+  assert.equal(
+    totals.footerTotals([COLUMNS[1]], () => ({ value: 0, n: 0, skipped: 0 }))[0]
+      .value,
+    "0",
   );
-  // Muted, and not as heavy as the value it names.
-  assert.match(rules[0], /color:var\(--muted-foreground\)/);
-  assert.match(rules[0], /font-weight:400/);
-  assert.equal(totals.totalsKindCss("«r1»", [{ key: "name" }]), "");
-  // A quote or backslash in the scope or a key stays inside its CSS string.
-  const odd = totals.totalsKindCss('a"b', [{ key: 'x"\\y', total: "sum" }]);
-  assert.ok(odd.startsWith('[data-totals-scope="a\\"b"]'), odd);
-  assert.ok(odd.includes('td[data-column="x\\"\\\\y"]'), odd);
 });
 
-test("shownTotalsNote: the footer's totals line shows under the grid only, never on a board or a phone's list", () => {
-  const note = "Totals over all 40 rows";
-  assert.equal(
-    totals.shownTotalsNote(note, { narrow: false, grid: true }),
-    note,
+test("the footer names a sum by its column and says when a total is an average", () => {
+  const markup = renderToStaticMarkup(
+    createElement(footer.TableFooter, {
+      loaded: 3,
+      total: 3,
+      totals: [
+        { key: "amount", label: "Amount", kind: "sum", value: "6" },
+        { key: "rate", label: "Rate", kind: "average", value: "2.4" },
+      ],
+    }),
   );
-  assert.equal(
-    totals.shownTotalsNote(note, { narrow: false, grid: false }),
-    null,
-  );
-  assert.equal(
-    totals.shownTotalsNote(note, { narrow: true, grid: true }),
-    null,
-  );
-  assert.equal(
-    totals.shownTotalsNote(null, { narrow: false, grid: true }),
-    null,
-  );
+  const { document } = new JSDOM(markup).window;
+  const text = (key) =>
+    document.querySelector(`[data-slot="table-totals"] [data-total="${key}"]`)
+      ?.textContent;
+  assert.equal(text("amount"), "Amount 6");
+  assert.equal(text("rate"), "Rate average 2.4");
+  assert.equal(document.querySelector('[data-slot="table-totals-note"]'), null);
+});
+
+test("showsTotals: totals show under the grid only, never on a board or a phone's list", () => {
+  assert.equal(totals.showsTotals({ narrow: false, grid: true }), true);
+  assert.equal(totals.showsTotals({ narrow: false, grid: false }), false);
+  assert.equal(totals.showsTotals({ narrow: true, grid: true }), false);
 });

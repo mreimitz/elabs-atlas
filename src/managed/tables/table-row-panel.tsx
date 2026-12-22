@@ -45,6 +45,8 @@ import {
   History,
   Maximize2,
   RotateCcw,
+  Table2,
+  Trash2,
   Undo2,
 } from "lucide-react";
 import {
@@ -60,11 +62,18 @@ import {
   ROW_LABELS,
   TABLE_LABELS,
   VIA_LABELS,
+  deleteRowsLabel,
   moreRowsLabel,
   restoreCellLabel,
   restoreDeletedLabel,
 } from "./labels";
-import { cellText, type PersonName } from "./table-cell-editors";
+import {
+  cellText,
+  ColumnLabel,
+  dayText,
+  isEditableColumn,
+  type PersonName,
+} from "./table-cell-editors";
 import { RowField, type RowFieldEditing } from "./table-row-field";
 import {
   fetchRowChanges,
@@ -104,7 +113,7 @@ export function withOpenButton(
     cell: (context) => (
       <span
         data-slot="table-open-cell"
-        className="group/open flex min-w-0 items-center gap-1"
+        className="relative flex min-w-0 items-center"
       >
         <span className="min-w-0 flex-1 truncate">
           {typeof draw === "function"
@@ -119,7 +128,7 @@ export function withOpenButton(
           size="icon-sm"
           type="button"
           tabIndex={-1}
-          className="shrink-0 opacity-0 group-hover/open:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+          className="absolute end-0 size-6"
           // The grid selects a cell on the pointer going down; the icon opens the row instead.
           onPointerDown={(event) => event.stopPropagation()}
           onMouseDown={(event) => event.stopPropagation()}
@@ -158,6 +167,7 @@ export function valueText(
 ): string {
   if (column?.type === "person" && typeof value === "string" && value !== "")
     return personName(value) ?? ROW_LABELS.someone;
+  if (column?.type === "date") return dayText(value)?.short ?? cellText(value);
   return cellText(value);
 }
 
@@ -255,6 +265,10 @@ export interface TableRowPanelProps {
    * opened row (`table-row-field.tsx`); without it, or for a reader, the values are shown only.
    */
   readonly editing?: RowFieldEditing;
+  /** The page's own delete, which offers Undo; absent: no delete here. */
+  readonly onDelete?: (rowId: string) => void;
+  /** Where the panel starts, in pixels from the window's top; absent, it fills the height. */
+  readonly top?: number;
 }
 
 export function TableRowPanel({
@@ -269,6 +283,8 @@ export function TableRowPanel({
   onRestored,
   transport,
   editing,
+  onDelete,
+  top,
 }: TableRowPanelProps) {
   // The row as last seen: while the page reads its rows again (after a restore) the panel keeps
   // showing it instead of going blank.
@@ -285,6 +301,15 @@ export function TableRowPanel({
   const [reloads, setReloads] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
+
+  // The first column names the row: its text is the title and not listed a second time below it.
+  // Where it can be typed into, the title is where the name is edited.
+  const first = columns[0];
+  const titled =
+    canEdit && editing && first?.type === "text" && isEditableColumn(first)
+      ? first
+      : null;
+  const listed = first?.type === "text" ? columns.slice(1) : columns;
 
   const close = () => onRowChange(null);
   const restored = () => {
@@ -307,8 +332,9 @@ export function TableRowPanel({
           side="right"
           data-slot="table-row-panel"
           aria-describedby={descriptionId}
+          {...(top === undefined ? {} : { style: { top, height: "auto" } })}
           // On a phone its close button is a 44 px target too, in the header row's corner.
-          className="flex w-full flex-col gap-0 p-0 motion-reduce:animate-none sm:max-w-md max-md:[&>[data-slot=sheet-close]]:end-1 max-md:[&>[data-slot=sheet-close]]:top-0.5 max-md:[&>[data-slot=sheet-close]]:inline-flex max-md:[&>[data-slot=sheet-close]]:size-11 max-md:[&>[data-slot=sheet-close]]:items-center max-md:[&>[data-slot=sheet-close]]:justify-center"
+          className="flex w-full max-w-none flex-col gap-0 p-0 outline-none motion-reduce:animate-none [&>[data-slot=sheet-close]]:text-foreground [&>[data-slot=sheet-close]]:opacity-100 md:[&>[data-slot=sheet-close]]:top-3 sm:max-w-md max-md:[&>[data-slot=sheet-close]]:end-1 max-md:[&>[data-slot=sheet-close]]:top-0.5 max-md:[&>[data-slot=sheet-close]]:inline-flex max-md:[&>[data-slot=sheet-close]]:size-11 max-md:[&>[data-slot=sheet-close]]:items-center max-md:[&>[data-slot=sheet-close]]:justify-center"
           // A click in the grid, or in the restore window, leaves the row open.
           onInteractOutside={(event) => event.preventDefault()}
           // Escape closes it only from inside it: in the grid, Escape leaves a cell's editor. In a
@@ -349,6 +375,12 @@ export function TableRowPanel({
               contentRef.current?.focus({ preventScroll: true });
             }
             onRowChange(to);
+          }}
+          // The panel itself takes the focus, so the arrow keys step rows at once and no button
+          // opens its tooltip.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            contentRef.current?.focus({ preventScroll: true });
           }}
           onCloseAutoFocus={(event) => {
             // Back on the row's first cell, if the grid still draws it; on a phone, on the row in
@@ -394,28 +426,69 @@ export function TableRowPanel({
               disabled={next === null}
               onClick={() => next && onRowChange(next)}
             />
+            <span className="flex-1" />
+            {canEdit && onDelete && row ? (
+              <IconButton
+                data-slot="table-row-delete"
+                label={deleteRowsLabel(1)}
+                icon={<Trash2 />}
+                variant="ghost"
+                className="max-md:size-11"
+                type="button"
+                onClick={() => {
+                  close();
+                  onDelete(row.id);
+                }}
+              />
+            ) : null}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
-            <SheetHeader className="gap-1 pb-4">
-              <SheetDescription id={descriptionId}>
+            <SheetHeader className="gap-1 px-0 pb-3">
+              <SheetDescription
+                id={descriptionId}
+                className="flex items-center gap-1.5 text-[0.8125rem]"
+              >
+                <Table2 aria-hidden="true" className="size-4 shrink-0" />
                 {tableTitle}
               </SheetDescription>
-              <SheetTitle data-slot="table-row-title">
+              <SheetTitle
+                data-slot="table-row-title"
+                className={titled ? "sr-only" : "text-title font-semibold"}
+              >
                 {rowTitle(row, columns, personName)}
               </SheetTitle>
+              {titled && row ? (
+                <div data-slot="table-row-name" className="-mx-2">
+                  <RowField
+                    key={`${row.id}\u0000${titled.key}`}
+                    rowId={row.id}
+                    column={titled}
+                    raw={row.cells[titled.key] ?? null}
+                    personName={personName}
+                    editing={editing}
+                    asTitle
+                  />
+                </div>
+              ) : null}
             </SheetHeader>
             {row ? (
-              <dl data-slot="table-row-values" className="flex flex-col gap-3">
-                {columns.map((column) => (
+              <dl
+                data-slot="table-row-values"
+                className="flex flex-col gap-0.5"
+              >
+                {listed.map((column) => (
                   <div
                     key={column.key}
                     data-column={column.key}
-                    className="grid grid-cols-[minmax(6rem,2fr)_3fr] items-baseline gap-3"
+                    className="grid min-h-9 grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-2"
                   >
-                    <dt className="truncate text-caption text-muted-foreground">
-                      {column.label}
+                    <dt className="flex min-w-0 text-[0.8125rem] text-muted-foreground">
+                      <ColumnLabel column={column} />
                     </dt>
-                    <dd className="min-w-0 break-words text-body">
+                    <dd
+                      // A value shown only lines up with the ones in fields.
+                      className="min-w-0 break-words text-body [&:not(:has([data-slot=table-row-field]))]:px-[9px] [&:has([role=checkbox])]:px-[9px]"
+                    >
                       <RowField
                         key={`${row.id}\u0000${column.key}`}
                         rowId={row.id}

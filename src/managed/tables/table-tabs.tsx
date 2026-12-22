@@ -182,6 +182,11 @@ export function TableTabs({
         onDoubleClick={editing ? () => setRenaming(view.id) : undefined}
         onKeyDown={editing ? (event) => tabKeys(event, view) : undefined}
       >
+        {view.kind === "board" ? (
+          <SquareKanban aria-hidden className="me-1.5 size-4 shrink-0" />
+        ) : (
+          <Table2 aria-hidden className="me-1.5 size-4 shrink-0" />
+        )}
         {view.name}
       </TabsTrigger>
     );

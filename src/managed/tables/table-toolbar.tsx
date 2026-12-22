@@ -1,7 +1,6 @@
 /**
- * DG-585: the tools bar of the table page, built as a slot. Later slices put find, filter, sort,
- * group, columns, colour and density into it as children; this slice fills nothing, so it shows
- * no button that does not work, and the bar itself does not show while it holds nothing.
+ * DG-585: the group of the table's tools (Find, Filter, View options). It sits in the asset bar's
+ * actions, on a phone in the page; it draws nothing while it holds nothing.
  */
 import type { ReactNode } from "react";
 import { TABLE_LABELS } from "./labels";

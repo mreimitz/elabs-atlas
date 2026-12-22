@@ -15,7 +15,16 @@
  * opened row's changes name their authors wherever the page knows the name.
  */
 import { Button, StatePanel, toast } from "@elabs-ai/components-ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { useAssetBarSlot } from "../../shell/asset-bar-slot";
 import { cellText } from "./table-cell-editors";
 import {
   COUNTS_OFF_LABEL,
@@ -33,6 +42,7 @@ import {
   type TableDefinition,
   type TablePerson,
   type TableRow,
+  type TableColumn,
 } from "./table-client";
 import {
   scheduleGroupCounts,
@@ -43,7 +53,8 @@ import {
   scheduleColumnTotals,
   serverSummable,
   serverTotal,
-  shownTotalsNote,
+  footerTotals,
+  showsTotals,
   totalledColumns,
   totalsNote,
   type ColumnSum,
@@ -81,7 +92,7 @@ import {
 import { TableToolbar } from "./table-toolbar";
 import { createDeferredStore } from "./table-grid-arrange";
 import { rowMoveAllowed } from "./table-row-move";
-import { TableTools } from "./table-tools";
+import { TableLookLine, TableTools } from "./table-tools";
 import {
   applyRefusal,
   DEFAULT_ROW_HEIGHT,
@@ -173,6 +184,23 @@ function TableReady({
   const [savedChanges, setSavedChanges] = useState(0);
   const [find, setFind] = useState("");
   const narrow = useNarrow();
+  // The views and the tools sit in the page's one bar. A phone's bar has no room for them, and a
+  // page drawn without a bar has no slots: both draw them in a row of the page.
+  const viewsTarget = useAssetBarSlot("views");
+  const actionsTarget = useAssetBarSlot("actions");
+  const viewsSlot = narrow ? null : viewsTarget;
+  const actionsSlot = narrow ? null : actionsTarget;
+  // Where the page starts under the bar: the opened row slides over the sheet, never the bar.
+  const page = useRef<HTMLDivElement>(null);
+  const [pageTop, setPageTop] = useState(0);
+  useLayoutEffect(() => {
+    if (openRow === null) return;
+    const measure = () =>
+      setPageTop(page.current?.getBoundingClientRect().top ?? 0);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [openRow]);
   const viewKind = definition.views.find((v) => v.id === view)?.kind ?? "grid";
   const gridView = viewKind === "grid";
   const [unsortable, setUnsortable] = useState<readonly string[]>([]);
@@ -262,6 +290,19 @@ function TableReady({
   // hides the column in the person's own look only.
   const hideColumn = useCallback(
     (key: string) => dispatchLook({ type: "setHidden", key, hidden: true }),
+    [dispatchLook],
+  );
+  // The column menu's Filter and Group: the tools' own, started at that column.
+  const [filterAsked, setFilterAsked] = useState(0);
+  const filterBy = useCallback(
+    (column: TableColumn) => {
+      dispatchLook({ type: "addFilter", column });
+      setFilterAsked((n) => n + 1);
+    },
+    [dispatchLook],
+  );
+  const groupBy = useCallback(
+    (key: string | null) => dispatchLook({ type: "setGroup", key }),
     [dispatchLook],
   );
   // After Add the focus goes into the new column's first cell, once the grid has drawn it.
@@ -405,17 +446,54 @@ function TableReady({
   const [outOfView, setOutOfView] = useState<ReadonlySet<string>>(NO_IDS);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // DG-585 (L27): a row being worked in stays in place until the person leaves it. A change of
+  // tab, look or Find lets every row go (the rows are then read or arranged again); a change of a
+  // row's cells holds it by the cells it had (`table-row-hold.ts`).
+  const holdKey = JSON.stringify([
+    viewKey,
+    filterText,
+    sortText,
+    groupKey,
+    find,
+  ]);
+  const [hold, setHold] = useState<{
+    readonly key: string;
+    readonly rows: readonly TableRow[];
+    readonly workedIn: HeldCells;
+  }>(() => ({ key: holdKey, rows, workedIn: NO_HELD }));
+  // The question the rows on the page answer, and those rows as they are now (with every edit).
+  const answered = useRef<string | null>(null);
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
+
   // The first page of the shown view, again after a tab or a retry; the server counts the rows.
+  // The same question asked again (a column deleted, rows restored) keeps the sheet on screen
+  // until the answer comes; only another question empties it.
   useEffect(() => {
     const controller = new AbortController();
     inflight.current = controller;
-    setStatus("loading");
+    const question = JSON.stringify([
+      tableId,
+      sendView,
+      filterText,
+      sortText,
+      groupKey,
+    ]);
+    const kept =
+      answered.current === question && rowsNow.current.length > 0
+        ? rowsNow.current
+        : null;
     setMoreFailed(false);
-    setRows([]);
-    setCursor(null);
-    setTotal(null);
-    setUnsortable([]);
-    setOutOfView(NO_IDS);
+    if (kept) setStatus("ready");
+    else {
+      answered.current = null;
+      setStatus("loading");
+      setRows([]);
+      setCursor(null);
+      setTotal(null);
+      setUnsortable([]);
+      setOutOfView(NO_IDS);
+    }
     fetchRowsPage(tableId, {
       view: sendView,
       filter: filterText,
@@ -426,6 +504,18 @@ function TableReady({
       .then((page) => {
         if (controller.signal.aborted) return;
         learnPeople(page.people);
+        if (kept) {
+          // An edit made meanwhile may not be in this answer: it is asked for once more.
+          if (rowsNow.current !== kept) {
+            reload();
+            return;
+          }
+          // Rows read again are not a person's changes: none of them is held in place.
+          setHold({ key: holdKey, rows: page.rows, workedIn: NO_HELD });
+          setOutOfView(NO_IDS);
+          if (page.nextCursor === null) setTotal(null);
+        }
+        answered.current = question;
         setRows(page.rows);
         setCursor(page.nextCursor);
         setUnsortable(page.unsortableColumns);
@@ -477,6 +567,7 @@ function TableReady({
           setHeld({ key: viewKey, state: saved });
           return;
         }
+        answered.current = null;
         setStatus("failed");
       });
     return () => controller.abort();
@@ -683,21 +774,6 @@ function TableReady({
     onPersonPicked,
   };
 
-  // DG-585 (L27): a row being worked in stays in place until the person leaves it. A change of
-  // tab, look or Find lets every row go (the rows are then read or arranged again); a change of a
-  // row's cells holds it by the cells it had (`table-row-hold.ts`).
-  const holdKey = JSON.stringify([
-    viewKey,
-    filterText,
-    sortText,
-    groupKey,
-    find,
-  ]);
-  const [hold, setHold] = useState<{
-    readonly key: string;
-    readonly rows: readonly TableRow[];
-    readonly workedIn: HeldCells;
-  }>(() => ({ key: holdKey, rows, workedIn: NO_HELD }));
   const [movedOut, setMovedOut] = useState<string | null>(null);
   let workedIn = hold.workedIn;
   if (hold.key !== holdKey) {
@@ -859,79 +935,96 @@ function TableReady({
     return out;
   }, [cursor, finding, sums, totalsKey, totalled]);
   const totalsLine = useMemo(() => {
-    let skipped = 0;
+    const values = new Map<string, TotalValue>();
     for (const column of totalled) {
       if (!column.total) continue;
-      skipped +=
-        serverTotals.get(column.key)?.skipped ??
-        loadedTotal(
-          shown.map((r) => r.cells[column.key]),
-          column.total,
-        ).skipped;
+      values.set(
+        column.key,
+        serverTotals.get(column.key) ??
+          loadedTotal(
+            shown.map((r) => r.cells[column.key]),
+            column.total,
+          ),
+      );
     }
-    return totalsNote({
+    const note = totalsNote({
       rowCount: finding ? shown.length : cursor === null ? rows.length : total,
       loaded: shown.length,
       hasMore: cursor !== null && !finding,
       found: finding,
       totalled,
       summed: new Set(serverTotals.keys()),
-      skipped,
+      skipped: [...values.values()].reduce((n, v) => n + v.skipped, 0),
     });
+    return {
+      totals: footerTotals(totalled, (c) => values.get(c.key)),
+      totalsNote: note,
+    };
   }, [totalled, serverTotals, shown, finding, cursor, rows.length, total]);
 
   if (status === "failed")
     return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
 
+  const filterPeople = {
+    known: knownPeople,
+    nameOf: personName,
+    ...(me !== null ? { me: me.id } : {}),
+    // A reader has no person search (the server refuses it): the people the table shows are
+    // theirs to pick from.
+    ...(canEdit ? { search: editing.searchPeople } : {}),
+  };
+  const tabs = (
+    <TableTabs
+      views={definition.views}
+      selected={view ?? ""}
+      onSelect={setView}
+      editing={tabsEditing}
+    />
+  );
+  const tools = (
+    <TableToolbar>
+      <TableTools
+        columns={columns}
+        state={look}
+        dispatch={dispatchLook}
+        unsortable={unsortable}
+        find={find}
+        onFind={setFind}
+        showRowHeight={gridView && !narrow}
+        board={viewKind === "board"}
+        people={filterPeople}
+        filterAsked={filterAsked}
+      />
+    </TableToolbar>
+  );
+
   return (
     <div
+      ref={page}
       data-slot="table-asset-view"
       data-state="ready"
       data-can-edit={canEdit ? "true" : "false"}
       className="flex size-full min-h-0 min-w-0 flex-col bg-canvas"
     >
-      <header
-        // An opened row slides over the sheet at full height (28rem from sm up): the header
-        // makes room beside it, so the tools bar stays in view and usable (DG-585 W158).
-        className={`flex min-w-0 flex-col gap-2 px-4 pt-4${openRow !== null ? " sm:pe-[29rem]" : ""}`}
-      >
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <TableTabs
-            views={definition.views}
-            selected={view ?? ""}
-            onSelect={setView}
-            editing={tabsEditing}
-          />
-          <TableToolbar>
-            <TableTools
-              columns={columns}
-              state={look}
-              saved={saved}
-              dispatch={dispatchLook}
-              unsortable={unsortable}
-              find={find}
-              onFind={setFind}
-              loaded={rows.length}
-              hasMore={cursor !== null}
-              onLoadMore={fetchMore}
-              showRowHeight={gridView && !narrow}
-              board={viewKind === "board"}
-              onSaveForEveryone={offerSave}
-              movedOut={
-                movedOut === null ? null : { text: movedOut, onShow: showMoved }
-              }
-              people={{
-                known: knownPeople,
-                nameOf: personName,
-                ...(me !== null ? { me: me.id } : {}),
-                // A reader has no person search (the server refuses it): the people the table
-                // shows are theirs to pick from.
-                ...(canEdit ? { search: editing.searchPeople } : {}),
-              }}
-            />
-          </TableToolbar>
-        </div>
-      </header>
+      {viewsSlot
+        ? createPortal(
+            // Many views scroll inside the bar's middle; the name and the tools keep their room.
+            <div className="max-w-[min(32rem,34vw)] overflow-x-auto py-1">
+              {tabs}
+            </div>,
+            viewsSlot,
+          )
+        : null}
+      {actionsSlot ? createPortal(tools, actionsSlot) : null}
+      {viewsSlot && actionsSlot ? null : (
+        // A phone, whose bar holds the name and More only.
+        <header className="flex min-w-0 flex-col border-b border-border bg-card px-2 pt-1">
+          {viewsSlot ? null : (
+            <div className="min-w-0 overflow-x-auto py-1">{tabs}</div>
+          )}
+          {actionsSlot ? null : tools}
+        </header>
+      )}
       {countsOff ? (
         <p
           data-slot="table-counts-off"
@@ -943,7 +1036,8 @@ function TableReady({
       ) : null}
       <div
         ref={body}
-        className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-2"
+        // The rows are the sheet itself, edge to edge; a board's lanes bring their own margin.
+        className="flex min-h-0 min-w-0 flex-1 flex-col bg-card"
       >
         {narrow ? (
           // A phone shows the rows as a list; one tap opens the row full width (RS-45 phone).
@@ -973,6 +1067,12 @@ function TableReady({
             onMove={(rowId, value) =>
               tableEditing.setCell(rowId, boardGroup, value)
             }
+            onAdd={(name, value) =>
+              tableEditing.addRowFromText(
+                name,
+                value === null ? {} : { [boardGroup]: value },
+              )
+            }
             onUndo={tableEditing.undo}
             onRedo={tableEditing.redo}
             loading={status === "loading"}
@@ -1000,11 +1100,15 @@ function TableReady({
             onLoadMore={loadMore}
             onOpenRow={setOpenRow}
             onToggleInternal={toggleInternal}
-            {...(columnCard ? { columnCard: columnCard.items } : {})}
+            onFilterBy={filterBy}
+            onGroupBy={groupBy}
+            onHide={hideColumn}
+            {...(columnCard
+              ? { columnCard: columnCard.items, onAddColumn: columnCard.add }
+              : {})}
             sort={look.sort}
             onSort={setSort}
             unsortable={unsortable}
-            totals={serverTotals}
             order={look.order}
             widths={look.widths}
             onOrder={setOrder}
@@ -1026,6 +1130,8 @@ function TableReady({
         personName={personName}
         onRestored={reload}
         editing={rowFieldEditing}
+        onDelete={(id) => tableEditing.deleteRows([id])}
+        {...(narrow ? {} : { top: pageTop })}
       />
       {columnCard?.view}
       <TableFooter
@@ -1035,9 +1141,25 @@ function TableReady({
         moreFailed={moreFailed}
         onRetryMore={fetchMore}
         saving={saving}
-        // Only the grid has a line at the bottom: a phone's list and a board say nothing of it.
-        totalsNote={shownTotalsNote(totalsLine, { narrow, grid: gridView })}
-      />
+        // Only the grid's columns have totals: a phone's list and a board say nothing of them.
+        {...(showsTotals({ narrow, grid: gridView }) ? totalsLine : {})}
+      >
+        <TableLookLine
+          columns={columns}
+          state={look}
+          saved={saved}
+          dispatch={dispatchLook}
+          find={find}
+          loaded={rows.length}
+          hasMore={cursor !== null}
+          onLoadMore={fetchMore}
+          onSaveForEveryone={offerSave}
+          movedOut={
+            movedOut === null ? null : { text: movedOut, onShow: showMoved }
+          }
+          people={filterPeople}
+        />
+      </TableFooter>
     </div>
   );
 }

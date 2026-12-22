@@ -146,6 +146,7 @@ async function mountPanel({
   columns = COLUMNS,
   rows: startRows = ROWS,
   live = false,
+  onDelete,
 }) {
   const moves = [];
   const restored = [];
@@ -184,6 +185,7 @@ async function mountPanel({
       onRestored: () => restored.push(true),
       transport: server.transport,
       editing: given,
+      onDelete,
     });
   }
   const host = document.createElement("div");
@@ -395,10 +397,10 @@ test("the opened row shows every column, its changes, and goes to the previous a
   ]);
   assert.deepEqual(
     values.map(([label]) => label),
-    ["Order", "Status", "Paid"],
-    "every column, in the table's order",
+    ["Status", "Paid"],
+    "every column after the name, in the table's order",
   );
-  assert.equal(values[1][1], "Done");
+  assert.equal(values[0][1], "Done");
 
   const entries = qa("[data-slot='table-row-change']");
   assert.deepEqual(
@@ -1108,7 +1110,10 @@ test("the row's changes name a person the person picker found", async () => {
 async function type(input, text) {
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
+      (input.tagName === "TEXTAREA"
+        ? window.HTMLTextAreaElement
+        : window.HTMLInputElement
+      ).prototype,
       "value",
     ).set;
     setter.call(input, text);
@@ -1116,10 +1121,13 @@ async function type(input, text) {
   });
 }
 
+/** A value's field; the row's name is edited as the title at the head of the panel. */
 const field = (key) =>
-  q(
-    `[data-slot='table-row-values'] [data-column='${key}'] [data-slot='table-row-field']`,
-  );
+  key === "name"
+    ? q("[data-slot='table-row-name'] [data-slot='table-row-field']")
+    : q(
+        `[data-slot='table-row-values'] [data-column='${key}'] [data-slot='table-row-field']`,
+      );
 
 /** The one-cell write the opened row is given; every call is kept. */
 function recordingEditing() {
@@ -1144,7 +1152,12 @@ test("an editor edits the opened row in place by type: text on leaving or Enter,
   });
   try {
     const name = field("name");
-    assert.equal(name?.tagName, "INPUT", "a text column is a text field");
+    assert.equal(name?.tagName, "TEXTAREA", "the row's name is the title");
+    assert.equal(
+      q("[data-slot='table-row-values'] [data-column='name']"),
+      null,
+      "the name is not listed a second time",
+    );
     assert.equal(name.value, "First");
     assert.equal(name.getAttribute("aria-label"), "Order");
     // Leaving a field whose text did not change writes nothing.
@@ -1349,7 +1362,7 @@ test("a value written in its normalised form shows that form, is not left change
     assert.equal(
       field("due").value,
       "2026-12-20",
-      "the field shows what was written",
+      "the field in use shows what was written",
     );
     assert.equal(field("due").getAttribute("data-dirty"), null);
     const qty = field("qty");
@@ -1373,6 +1386,96 @@ test("a value written in its normalised form shows that form, is not left change
   }
 });
 
+test("a date at rest reads as a date and turns into the text one types when the field is entered", async () => {
+  const server = fakeServer();
+  const { calls, editing } = recordingEditing();
+  const opened = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+    columns: [...COLUMNS, { key: "due", label: "Due", type: "date" }],
+    rows: ROWS.map((row) => ({
+      ...row,
+      cells: { ...row.cells, due: "2027-01-14" },
+    })),
+  });
+  try {
+    assert.equal(field("due").value, "14 Jan 2027");
+    await act(async () => field("due").focus());
+    assert.equal(field("due").value, "2027-01-14");
+    await act(async () => field("due").blur());
+    assert.equal(field("due").value, "14 Jan 2027");
+    assert.deepEqual(calls, [], "looking at a date writes nothing");
+  } finally {
+    await opened.unmount();
+  }
+});
+
+test("the row's name as the title: an unnamed row says Untitled, and a table whose first column is not text lists it as before", async () => {
+  const server = fakeServer();
+  const { editing } = recordingEditing();
+  const unnamed = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+    rows: ROWS.map((row) => ({ ...row, cells: { ...row.cells, name: null } })),
+  });
+  try {
+    assert.equal(field("name").value, "");
+    assert.equal(field("name").getAttribute("placeholder"), "Untitled");
+  } finally {
+    await unnamed.unmount();
+  }
+  const numbered = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+    columns: [{ key: "no", label: "Number", type: "number" }, ...COLUMNS],
+  });
+  try {
+    assert.equal(q("[data-slot='table-row-name']"), null);
+    assert.ok(field("no"), "the number is listed");
+  } finally {
+    await numbered.unmount();
+  }
+});
+
+test("an editor deletes the opened row from its panel, which closes first; a reader has no delete", async () => {
+  const server = fakeServer();
+  const { editing } = recordingEditing();
+  const deleted = [];
+  const editor = await mountPanel({
+    canEdit: true,
+    start: "r-2",
+    server,
+    editing,
+    onDelete: (id) => deleted.push([id, editor.moves.at(-1)]),
+  });
+  try {
+    const button = q("[data-slot='table-row-delete']");
+    assert.equal(button?.getAttribute("aria-label"), "Delete row");
+    await click(button);
+    await settle();
+    assert.deepEqual(deleted, [["r-2", null]], "closed, then deleted, once");
+  } finally {
+    await editor.unmount();
+  }
+  const reader = await mountPanel({
+    canEdit: false,
+    server,
+    editing,
+    onDelete() {},
+  });
+  try {
+    assert.equal(q("[data-slot='table-row-delete']"), null);
+  } finally {
+    await reader.unmount();
+  }
+});
+
 test("a reader sees the values only, where an editor gets a field for each editable column", async () => {
   const server = fakeServer();
   const { editing } = recordingEditing();
@@ -1383,9 +1486,11 @@ test("a reader sees the values only, where an editor gets a field for each edita
       0,
       "a reader gets no field",
     );
+    assert.equal(q("[data-slot='table-row-title']")?.textContent, "Second");
     assert.equal(
-      q("[data-slot='table-row-values'] [data-column='name'] dd")?.textContent,
-      "Second",
+      q("[data-slot='table-row-values'] [data-column='name']"),
+      null,
+      "the name is the title, not said a second time",
     );
     assert.equal(qa("[data-slot='table-row-panel'] input").length, 0);
   } finally {
@@ -1397,11 +1502,41 @@ test("a reader sees the values only, where an editor gets a field for each edita
       qa("[data-slot='table-row-values'] [data-column]")
         .filter((c) => c.querySelector("[data-slot='table-row-field']"))
         .map((c) => c.getAttribute("data-column")),
-      ["name", "status", "paid"],
+      ["status", "paid"],
     );
+    assert.equal(field("name")?.value, "Second", "and the name as the title");
   } finally {
     await editor.unmount();
   }
+});
+
+test("a reader's date has its year, as an editor's field shows it; a date that does not fit stays as typed", async () => {
+  const columns = [...COLUMNS, { key: "due", label: "Due", type: "date" }];
+  // 40 days ahead: near enough that the grid leaves the year out.
+  const day = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const due = async (value) => {
+    const reader = await mountPanel({
+      canEdit: false,
+      server: fakeServer(),
+      columns,
+      rows: ROWS.map((row) => ({
+        ...row,
+        cells: { ...row.cells, due: value },
+      })),
+    });
+    try {
+      return q("[data-slot='table-row-values'] [data-column='due'] dd")
+        .innerHTML;
+    } finally {
+      await reader.unmount();
+    }
+  };
+  const shown = await due(day);
+  assert.match(shown, new RegExp(`dateTime="${day}"`, "i"));
+  assert.match(shown, new RegExp(`>\\d{1,2} \\w+ ${day.slice(0, 4)}<`));
+  assert.match(await due({ bad: true, v: "soon" }), /soon/);
 });
 
 test("on the page a value typed in the opened row is the grid's write: one PATCH with the row's version, and the grid shows it", async () => {

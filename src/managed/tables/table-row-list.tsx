@@ -23,6 +23,9 @@ export const LIST_VALUES = 3;
 /** More rows are read when the end of the list is this close (px). */
 const NEAR_END = 240;
 
+/** The types whose value is shown with its column's name in front. */
+const NAMED_VALUES = new Set(["number", "check", "formula", "rollup"]);
+
 const noNames: PersonName = () => null;
 
 /** Whether the end of the list is in view, or close to it. */
@@ -127,7 +130,7 @@ export function TableRowList({
       ) : (
         <ul
           aria-label={TABLE_LABELS.rowList}
-          className="flex flex-col rounded-md border border-border bg-card"
+          className="flex flex-col border-b border-border bg-card"
         >
           {rows.map((row) => (
             <li key={row.id} className="border-b border-border last:border-b-0">
@@ -136,7 +139,7 @@ export function TableRowList({
                 data-row-id={row.id}
                 aria-current={row.id === openRowId ? "true" : undefined}
                 onClick={() => onOpenRow(row.id)}
-                className="flex min-h-11 w-full flex-col items-start gap-1 px-3.5 py-2.5 text-start focus-ring hover:bg-muted aria-[current=true]:bg-muted"
+                className="flex min-h-11 w-full flex-col items-start gap-1.5 px-4 py-3 text-start focus-ring hover:bg-muted aria-[current=true]:bg-muted"
               >
                 <strong
                   data-slot="table-row-list-title"
@@ -184,19 +187,20 @@ export function RowValues({
   const shown = listColumns(row, columns, hidden, limit);
   if (shown.length === 0) return null;
   return (
-    <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+    <span className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-[0.8125rem] text-foreground">
       {shown.map((column) => (
         <span
           key={column.key}
           data-column={column.key}
-          // A choice is a filled chip (a badge has a fill, not a border); the rest plain text.
-          className={
-            column.type === "choice"
-              ? "rounded-sm bg-muted px-1.5 py-0.5 text-foreground"
-              : "min-w-0 truncate"
-          }
+          className="min-w-0 truncate"
         >
-          <span className="sr-only">{column.label}: </span>
+          {/* A bare number or tick says nothing without its column's name; a choice, a person and a
+              date do, so their name is only read out. */}
+          {NAMED_VALUES.has(column.type) ? (
+            <span className="text-muted-foreground">{column.label} </span>
+          ) : (
+            <span className="sr-only">{column.label}: </span>
+          )}
           <CellView
             column={column}
             raw={row.cells[column.key]}

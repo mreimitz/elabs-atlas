@@ -17,8 +17,10 @@
 * [User tables: the published view and downloads](2026-12-18-published-view-and-export.md) - How tables, workbooks and documents with tables leave Atlas: an interactive page, Excel, CSV and PDF, one rule for what goes in, what stays out for customers, and who may download.
 * [User tables: short concepts for the remaining areas](2026-12-18-remaining-areas.md) - Large tables, history and recovery, notifications, tables in stories and whiteboards, assistants and administration: what each needs, a proposal and the open questions, so the contract has no blind spots.
 * [User tables: teams working in one table](2026-12-18-teams-working-together.md) - Tables in Shared folders: who may change rows, seeing who else is there, changes of others that never jump under the pointer, two people in one cell, undo of one's own changes only.
+* [The table page as a sheet](2026-12-22-sheet-concept.md) - Why the built table looked plainer than the prototype, detail by detail, and the page concept that replaces it: one bar, a real sheet, sums in the footer, the row opened beside it, and a fixed place for every control the later table items bring.
 
 ## Sections
 
 * [Mockups](mockups/) - Browse mockups.
 * [Prototype](prototype/) - Browse prototype.
+* [Sheet Concept](sheet-concept/) - Browse sheet concept.

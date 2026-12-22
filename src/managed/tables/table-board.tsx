@@ -6,10 +6,11 @@
  * own; a click or Enter opens the row. An editor moves a card to another lane by dragging it or
  * with the Left and Right arrows: the move writes the row's cell through the grid's write path
  * (`useTableEditing().setCell`), one step of the person's history (Ctrl/Cmd+Z undoes it), and the
- * focus stays on the card. A reader's cards only open. More rows are read as the end comes into
+ * focus stays on the card. A reader's cards only open. Each lane ends with "Add", which makes a row with the lane's value. More rows are read as the end comes into
  * view, as the grid and the phone list do.
  */
-import { Skeleton } from "@elabs-ai/components-ui";
+import { Button, Input, Skeleton } from "@elabs-ai/components-ui";
+import { Plus } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -22,7 +23,7 @@ import {
 } from "react";
 import { noGroupLabel, TABLE_LABELS, VIEW_LABELS } from "./labels";
 import { boardLanes, laneBeside, laneOf } from "./table-board-lanes";
-import type { PersonName } from "./table-cell-editors";
+import { ChoicePill, type PersonName } from "./table-cell-editors";
 import type { TableColumn, TableRow } from "./table-client";
 import { gestureOfKey } from "./table-grid";
 import { rowTitle } from "./table-row-panel";
@@ -51,6 +52,8 @@ export interface TableBoardProps {
   readonly onOpenRow: (rowId: string) => void;
   /** V10: the row's cell in the board's column takes the lane's value (null: no value). */
   readonly onMove: (rowId: string, value: string | null) => void;
+  /** A new row named `name` with the lane's value; false when it was refused. */
+  readonly onAdd?: (name: string, value: string | null) => Promise<boolean>;
   readonly onUndo?: () => void;
   readonly onRedo?: () => void;
   readonly loading?: boolean;
@@ -70,6 +73,7 @@ export function TableBoard({
   openRowId = null,
   onOpenRow,
   onMove,
+  onAdd,
   onUndo,
   onRedo,
   loading = false,
@@ -177,10 +181,10 @@ export function TableBoard({
         data-slot="table-board"
         data-state="loading"
         aria-busy="true"
-        className="flex gap-3"
+        className="flex gap-4 p-4"
       >
         {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-72 w-64 shrink-0" />
+          <Skeleton key={i} className="h-72 w-80 shrink-0" />
         ))}
       </div>
     );
@@ -209,7 +213,7 @@ export function TableBoard({
       }}
       className="min-h-0 flex-1 overflow-auto"
     >
-      <div className="flex min-h-full items-start gap-3 pb-2">
+      <div className="flex min-h-full w-max min-w-full items-start gap-4 p-4">
         {lanes.map((lane) => {
           const laneId = `lane-${group}-${lane.value ?? ""}`;
           return (
@@ -233,27 +237,29 @@ export function TableBoard({
                   setOver(undefined);
               }}
               onDrop={(event) => dropOn(event, lane.value)}
-              className="flex w-64 shrink-0 flex-col gap-2 rounded-lg bg-surface-muted p-2 data-[over=true]:bg-muted"
+              className="flex max-w-[22.5rem] min-w-64 flex-1 basis-64 flex-col gap-2 rounded-md bg-surface-muted p-3 data-[over=true]:inset-ring-2 data-[over=true]:inset-ring-primary"
             >
               <h3
                 id={laneId}
                 data-slot="table-board-lane-heading"
-                className="flex min-w-0 items-center gap-2 px-1 text-body font-semibold"
+                className="flex min-h-6 min-w-0 items-center gap-2.5 text-body font-semibold"
               >
-                <span
-                  className={
-                    lane.value === null
-                      ? "min-w-0 truncate text-muted-foreground"
-                      : column.type === "choice"
-                        ? "min-w-0 truncate rounded-sm bg-muted px-1.5 py-0.5"
+                {lane.value !== null && column.type === "choice" ? (
+                  <ChoicePill column={column} value={lane.label} />
+                ) : (
+                  <span
+                    className={
+                      lane.value === null
+                        ? "min-w-0 truncate text-muted-foreground"
                         : "min-w-0 truncate"
-                  }
-                >
-                  {lane.label}
-                </span>
+                    }
+                  >
+                    {lane.label}
+                  </span>
+                )}
                 <span
                   data-slot="table-board-lane-count"
-                  className="text-caption tabular-nums text-muted-foreground"
+                  className="font-normal tabular-nums text-muted-foreground"
                 >
                   {lane.count.toLocaleString("en")}
                 </span>
@@ -281,7 +287,7 @@ export function TableBoard({
                         dragged.current = null;
                         setOver(undefined);
                       }}
-                      className="flex w-full flex-col items-start gap-1 rounded-md bg-card px-3 py-2 text-start shadow-xs focus-ring hover:bg-muted aria-[current=true]:bg-muted"
+                      className="flex w-full flex-col items-start gap-2 rounded-sm border border-border bg-card p-3 text-start focus-ring hover:border-border-strong aria-[current=true]:border-border-strong aria-[current=true]:bg-accent"
                     >
                       <strong
                         data-slot="table-board-card-title"
@@ -300,6 +306,12 @@ export function TableBoard({
                   </li>
                 ))}
               </ul>
+              {canEdit && onAdd ? (
+                <LaneAdd
+                  lane={lane.label}
+                  onAdd={(name) => onAdd(name, lane.value)}
+                />
+              ) : null}
             </section>
           );
         })}
@@ -313,5 +325,79 @@ export function TableBoard({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The end of a lane: "Add" opens a field for a new card's name (RS-45 prototype). Enter adds it with
+ * the lane's value and leaves the field open for the next; Escape, or leaving it empty, closes it.
+ * A refused name stays typed.
+ */
+function LaneAdd({
+  lane,
+  onAdd,
+}: {
+  readonly lane: string;
+  readonly onAdd: (name: string) => Promise<boolean>;
+}) {
+  const [name, setName] = useState<string | null>(null);
+  const busy = useRef(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const back = useRef(false);
+  useLayoutEffect(() => {
+    if (name !== null || !back.current) return;
+    back.current = false;
+    button.current?.focus();
+  }, [name]);
+  if (name === null)
+    return (
+      <Button
+        ref={button}
+        type="button"
+        variant="ghost"
+        size="sm"
+        data-slot="table-board-add"
+        aria-label={VIEW_LABELS.addCardTo(lane)}
+        className="self-start"
+        onClick={() => setName("")}
+      >
+        <Plus aria-hidden />
+        {VIEW_LABELS.addCard}
+      </Button>
+    );
+  const add = async () => {
+    const text = name.trim();
+    if (text === "" || busy.current) return;
+    busy.current = true;
+    const ok = await onAdd(text);
+    busy.current = false;
+    // Only what was sent is cleared: a name typed meanwhile stays.
+    if (ok) setName((now) => (now !== null && now.trim() === text ? "" : now));
+  };
+  return (
+    <Input
+      autoFocus
+      value={name}
+      data-slot="table-board-add-name"
+      aria-label={VIEW_LABELS.addCardTo(lane)}
+      placeholder={VIEW_LABELS.addCardHint}
+      className="bg-card"
+      onChange={(event) => setName(event.target.value)}
+      onBlur={() => {
+        if (name.trim() === "") setName(null);
+      }}
+      onKeyDown={(event) => {
+        // The board's own keys (undo, the arrows) stay in the field.
+        event.stopPropagation();
+        if (event.key === "Enter") {
+          event.preventDefault();
+          void add();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          back.current = true;
+          setName(null);
+        }
+      }}
+    />
   );
 }

@@ -76,8 +76,10 @@ test("Shift+click ticks a run: the tick column is the grid library's own, for ed
   const editors = read("src/managed/tables/table-cell-editors.tsx");
   assert.match(
     editors,
-    /return canEdit \? \[createSelectionColumn<TableRow>\(\), \.\.\.defs\] : defs;/,
+    /return canEdit \? \[numberedTicks\(\), \.\.\.defs\] : defs;/,
   );
+  // Its cell is the library's own, drawn over the row's number.
+  assert.match(editors, /const ticks = createSelectionColumn<TableRow>\(\)/);
   const library = read(
     "node_modules/@elabs-ai/components-data/src/data-table/data-table.tsx",
   );
@@ -306,9 +308,13 @@ test("the editing hook gives the view's values to typed, pasted and Shift+Enter 
   const source = read("src/managed/tables/table-grid.tsx");
   assert.match(source, /makeRows\(takeView\(overflow\.cellsList\)\)/);
   assert.match(source, /makeRows\(takeView\(found\.cellsList\)\)/);
-  assert.match(source, /makeRows\(takeView\(spread\)\)/);
+  // The new-row line, or a board lane's Add, whose lane wins over the view's own values.
+  assert.match(
+    source,
+    /makeRows\(\s*takeView\(spread\)\.map\(\(cells\) => \(\{ \.\.\.cells, \.\.\.given \}\)\),\s*\)/,
+  );
   assert.match(source, /makeRows\(takeView\(\[cells\]\), \[place\]\)/);
-  assert.equal(source.match(/makeRows\(takeView\(/g)?.length, 4);
+  assert.equal(source.match(/makeRows\(\s*takeView\(/g)?.length, 4);
   const view = read("src/managed/tables/table-asset-view.tsx");
   assert.match(view, /filters: look\.filters,/);
 });

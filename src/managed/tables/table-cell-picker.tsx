@@ -55,6 +55,7 @@ import {
   choiceCountLabel,
   peopleCountLabel,
 } from "./labels";
+import { ChoicePill } from "./table-cell-editors";
 import {
   isTableApiError,
   type TableColumn,
@@ -449,7 +450,9 @@ function ChoiceBody({
             onTake={() => take(index, 0)}
           >
             {entry.kind === "choice" ? (
-              <span className="min-w-0 flex-1 truncate">{entry.value}</span>
+              <span className="flex min-w-0 flex-1">
+                <ChoicePill column={column} value={entry.value} />
+              </span>
             ) : entry.kind === "add" ? (
               <>
                 <Plus aria-hidden="true" className="size-4 shrink-0" />

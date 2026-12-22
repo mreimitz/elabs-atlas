@@ -169,6 +169,8 @@ test("the menu entry names what it will do; the header of a marked column carrie
     onToggle,
   );
   assert.equal(marked.label, "Show to customers again");
+  // Showing wears the open eye; the crossed-out one stands right above it, on Hide.
+  assert.notEqual(marked.icon.type, plain.icon.type);
   marked.onSelect();
   assert.deepEqual(seen, [
     ["a", true],

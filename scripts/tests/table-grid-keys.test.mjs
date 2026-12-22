@@ -68,13 +68,13 @@ test("a reader gets no new-row line, no tick bar and no tick column", () => {
   const markup = render(false, ["r-1"]);
   assert.doesNotMatch(markup, /table-new-row/);
   assert.doesNotMatch(markup, /table-ticked-bar/);
-  assert.doesNotMatch(markup, /Type here to add a row/);
+  assert.doesNotMatch(markup, /placeholder="New row"/);
 });
 
 test("an editor gets the new-row line; ticking rows shows the bar with their count and the same change for all", () => {
   const plain = render(true);
   assert.match(plain, /data-slot="table-new-row"/);
-  assert.match(plain, /Type here to add a row/);
+  assert.match(plain, /placeholder="New row"/);
   assert.doesNotMatch(plain, /table-ticked-bar/);
   const ticked = render(true, ["r-1", "r-2"]);
   assert.match(ticked, /data-slot="table-ticked-bar"/);
@@ -135,46 +135,102 @@ test("a reader gets the status bar with the range sum too; selecting is not edit
   assert.match(source, /^\s*showStatusBar$/m);
 });
 
-test("the library status bar's own row count is hidden, so the footer shows the count once; selection count and stats stay", async () => {
+/** The sheet's own style rules, for a rule that no unit test of the markup can see. */
+const SHEET_CSS = read("src/managed/tables/table-sheet.css").replace(
+  /\/\*[\s\S]*?\*\//g,
+  "",
+);
+const sheetRules = [...SHEET_CSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+  (m) => ({
+    selector: m[1].trim(),
+    body: m[2],
+  }),
+);
+
+test("the library status bar's row counts are hidden, so the footer shows the count once; the sums of the selected cells stay", async () => {
   const { JSDOM } = await import("jsdom");
-  const wrapper = render(false).match(
-    /data-slot="table-grid"[^>]*? class="([^"]*)"/,
+  const rule = sheetRules.find(
+    (r) =>
+      r.selector.includes("data-table-status-bar") &&
+      /display:\s*none/.test(r.body),
   );
-  assert.ok(wrapper, "wrapper class found");
-  const token = wrapper[1]
-    .replaceAll("&gt;", ">")
-    .replaceAll("&amp;", "&")
-    .split(" ")
-    .find((t) => t.includes("data-table-status-bar"));
-  assert.ok(token, "the wrapper hides part of the status bar");
-  const m = token.match(/^\[&_(.*)\]:hidden$/);
-  assert.ok(m, "a descendant variant that sets hidden");
-  const selector = m[1];
-  const { document } = new JSDOM(
-    `<div data-slot="data-table-status-bar"><div class="flex items-center gap-3"><span id="count">2 rows</span><span id="sel">1 selected</span><dl id="stats"><dt>Sum</dt><dd>12</dd></dl></div></div>`,
-  ).window;
-  assert.equal(document.querySelector(selector)?.id, "count");
-  assert.equal(document.querySelectorAll(selector).length, 1);
-  assert.ok(!document.querySelector("#sel").matches(selector));
-  assert.ok(!document.querySelector("#stats").matches(selector));
+  assert.ok(rule, "a rule hides part of the status bar");
+  const bar = (stats) =>
+    new JSDOM(
+      `<div data-slot="table-grid"><div data-slot="data-table-status-bar"><div id="counts"><span>2 rows</span></div>${stats}</div></div>`,
+    ).window.document;
+  const withSums = bar('<dl id="stats"><dt>Sum</dt><dd>12</dd></dl>');
+  assert.deepEqual(
+    [...withSums.querySelectorAll(rule.selector)].map((e) => e.id),
+    ["counts"],
+    "only the counts are hidden while cells are summed",
+  );
+  const without = bar("");
+  assert.ok(
+    without
+      .querySelector('[data-slot="data-table-status-bar"]')
+      .matches(rule.selector),
+    "with nothing to sum the whole bar is hidden",
+  );
 });
 
-test("the grid fills the room above the new-row line and its body shrinks to fit, so the new-row line never lies over the footer", async () => {
+test("the grid is as tall as its rows and shrinks to fit, so the new-row line sits below the last row and never over the footer", async () => {
   const { JSDOM } = await import("jsdom");
   const { document } = new JSDOM(render(true)).window;
   const wrapper = document.querySelector('[data-slot="table-grid"]');
   const root = wrapper.querySelector('[data-slot="data-grid"]');
   assert.ok(root, "the library grid is drawn");
-  // A flex item of the wrapper that fills what is left and may shrink below its content.
-  for (const c of ["flex", "flex-col", "flex-1", "min-h-0"])
+  // A flex item of the wrapper that takes its rows' height and may shrink below it.
+  for (const c of ["flex", "flex-col", "flex-initial", "min-h-0"])
     assert.ok(root.classList.contains(c), `the grid has ${c}`);
+  assert.ok(!root.classList.contains("flex-1"));
   // Its scroll body is a flex item that scrolls (an overflow box shrinks to fit).
   const body = root.querySelector(':scope > [role="group"]');
   assert.ok(body, "the scroll body is the grid's own child");
   assert.ok(body.classList.contains("overflow-auto"));
-  // The new-row line keeps its own height.
+  // The new-row line keeps its own height, and the room left over is below it.
   const newRow = wrapper.querySelector('[data-slot="table-new-row"]');
   assert.ok(newRow.classList.contains("shrink-0"));
+  assert.ok(newRow.nextElementSibling?.classList.contains("flex-1"));
+});
+
+test("a short list drawn in full still scrolls on a low window: the box around its scroll region shrinks with it", async () => {
+  const { JSDOM } = await import("jsdom");
+  // A short list (movable rows) as the library draws it: the scroll region in a box of its own.
+  const { document } = new JSDOM(
+    '<div data-slot="table-grid"><div data-slot="data-grid"><div id="box"><div id="region" data-slot="data-table-scroll-region"><table></table></div></div></div></div>',
+  ).window;
+  const bodyOf = (id) =>
+    sheetRules
+      .filter((r) => document.getElementById(id).matches(r.selector))
+      .map((r) => r.body)
+      .join("");
+  assert.match(bodyOf("box"), /display:\s*flex/);
+  assert.match(bodyOf("box"), /flex-direction:\s*column/);
+  assert.match(bodyOf("box"), /min-height:\s*0/);
+  assert.match(bodyOf("region"), /min-height:\s*0/);
+});
+
+test("the header plus is an editor's, only once the grid is drawn; it adds after the last column shown", async () => {
+  const props = {
+    columns: COLUMNS,
+    rows: [{ id: "r-1", version: 1, cells: { no: "A", days: 5 } }],
+    editing: editing([]),
+    hasMore: false,
+    loadingMore: false,
+    onLoadMore() {},
+    onAddColumn() {},
+  };
+  const drawn = (more) =>
+    renderToStaticMarkup(h(grid.TableGrid, { ...props, ...more }));
+  const plus = /data-slot="table-add-column"/;
+  assert.match(drawn({ canEdit: true, loading: false }), plus);
+  assert.doesNotMatch(drawn({ canEdit: true, loading: true }), plus);
+  assert.doesNotMatch(drawn({ canEdit: false, loading: false }), plus);
+  assert.match(
+    read("src/managed/tables/table-grid.tsx"),
+    /onAddColumn\(shownList\[shownList\.length - 1\]!\.key\)/,
+  );
 });
 
 test("grouped, the tick cell keeps no indent, so the tick box stays in its column; the name cell's indent stays", async () => {

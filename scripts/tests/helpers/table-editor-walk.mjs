@@ -29,8 +29,8 @@
  *  W14 Filter opens from the keyboard; Escape closes it and gives the focus back
  *  W15 a reload brings back filter, sort, group, hidden column and row height
  *  W16 the reader: the tools, no editing affordance, and the server refuses POST, PATCH, DELETE
- *  W17 Space on a row opens it beside the grid: its title and every column; Next row, Previous
- *      row; Close gives the focus back to the row's cell
+ *  W17 Space on a row opens it beside the grid: its name as the field at the top and every other
+ *      column below; Next row, Previous row; Close gives the focus back to the row's cell
  *  W18 the open icon opens a row; its newest change is listed; a cell's restore lists what
  *      changes first (the server unchanged), and Restore writes it back
  *  W19 the opened row's foot restores the table to a moment (to the second): the list on screen
@@ -51,7 +51,7 @@
  *  W27 the toast's Undo takes the mark off: no icon, the saved head has no mark
  *  W28 marked again, the menu offers "Show to customers again"
  *  W29 the reader sees the eye icon on Hours and no column menu
- *  W30 the header menu's Sort descending sorts the view as the tools bar does (its chip, the
+ *  W30 the header menu's Largest first sorts the view as the tools bar does (its chip, the
  *      header's mark, rows in descending order); Clear sort takes it off again
  *  W31 a row deleted by API is listed first under the Restore table window's Deleted rows, with
  *      who deleted it; light and dark, each with a screenshot
@@ -96,11 +96,10 @@
  *      shows the row
  *  W59a the toast's Undo brings Doing back in the row, the options and the filter; the view
  *      still shows the row; the walk's view is then removed again
- *  W60 Hours saved with `total: sum`: the totals row under the grid shows the sum of every row
- *      the server holds (more rows wait, so the server sums it), named "Sum" in muted words before
- *      it; no word shows in the narrow tick column (the library's word stays for a screen reader
- *      only), every cell's words fit inside the cell, and the footer says "Totals over all N
- *      rows"; light and dark screenshots
+ *  W60 Hours saved with `total: sum`: the footer shows the sum of every row the server holds
+ *      (more rows wait, so the server sums it) as "Hours <sum>", with no note, as nothing is left
+ *      out; the footer stays one line and no part of it runs out of it or over another; light and
+ *      dark screenshots
  *  W61 Shift+arrows from walk-10's Hours down four rows: the status bar shows their sum once
  *  W62 a drag from walk-10's Hours to walk-14's: the same sum once
  *  W63 a range from walk-10's Status to walk-12's Hours (text, a person, dates and numbers): the
@@ -108,8 +107,8 @@
  *  W64 Edit Hours: the card has At the bottom, showing Sum
  *  W65 Average chosen and Done: the card closes and a toast says Hours changed
  *  W66 the saved head has Hours with total: average
- *  W67 the totals row shows the average of every row's Hours, named "Average" before it
- *  W68 the toast's Undo brings Sum back: the saved head has total: sum, the totals row the sum
+ *  W67 the footer shows the average of every row's Hours, as "Hours average <value>"
+ *  W68 the toast's Undo brings Sum back: the saved head has total: sum, the footer the sum
  *  W69 a Text column's card (Name) has no At the bottom
  *  W70 a drag of the Paid header onto Status puts Paid before Status: "Only you see this" offers
  *      the editor Save for everyone (design A), and the table text keeps its column order until it
@@ -143,11 +142,11 @@
  *  W100 grouped and Tall (after W13): every heading and row measures 52 px, no blank band while
  *      scrolling to the end, and arrow Down to the last row keeps it in view; at Short and Medium
  *      every heading is drawn 30 and 36 px with its words and count inside the row
- *  W110 to W115, the column card's screens and the totals row, checked as W91 to W98 (the same
+ *  W110 to W115, the column card's screens and the footer's totals, checked as W91 to W98 (the same
  *      three themes, contrast, crossing, no colour kept from light, screenshots, W99 after
  *      each): W110 the formula card with its first-row sample, W111 asking before a type change,
- *      W112 the refused delete, W113 the choice picker's Add, W114 the totals row with the
- *      footer's note, W115 the column card with At the bottom
+ *      W112 the refused delete, W113 the choice picker's Add, W114 the footer
+ *      with its totals, W115 the column card with At the bottom
  *  W120 a Status cell's right-click menu offers Show only “<value>”; choosing it adds the chip
  *      "Status is <value>" and the footer equals the server's raw count; removed again
  *  W121 Shift+Enter on a Name cell makes an empty row right below it (the server's order puts it
@@ -226,6 +225,12 @@
  *  W168 Ctrl/Cmd+Z in the empty new-row line is the person's undo ("Undone", focus stays in the
  *      line) and Ctrl/Cmd+Shift+Z redoes it ("Done again"); with text typed in the line the key
  *      is the field's own undo and the table is untouched
+ *  W169 the plus after the last header adds a column at the end (header and saved head)
+ *  W170 in a narrow window scrolled to the last column, the Name column stays in place
+ *  W171 a board lane's Add makes a row with that lane's value, its card in the lane
+ *  W172 the opened row's Delete closes the row and removes it, with a toast
+ *  W173 the column menu's Filter opens the conditions with one on that column; its Group groups by
+ *      the column and then offers Stop grouping
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -524,9 +529,10 @@ async function readScreen(
           bottom: Math.min(text.bottom, own.bottom),
         };
       };
+      // Anywhere on the page: the views and the tools are drawn in the page's bar, outside the scope.
       const parts = apart.map((selector) => [
         selector,
-        [...root.querySelectorAll(selector)].find(shown),
+        [...document.querySelectorAll(selector)].find(shown),
       ]);
       const missingParts = parts.filter(([, el]) => !el).map(([s]) => s);
       const placed = parts.filter(([, el]) => el);
@@ -613,8 +619,11 @@ const WORDS = {
   filter: "Filter",
   sort: "Sort",
   group: "Group",
+  stopGrouping: "Stop grouping",
   showColumns: "Show columns",
   rowHeight: "Row height",
+  viewOptions: "View options",
+  backToOptions: "Back to View options",
   removeFilter: "Remove filter",
   addCondition: "Condition",
   backToSaved: "Back to the saved view",
@@ -663,8 +672,8 @@ const WORDS = {
   renamedToast: (from, to) => `“${from}” is now “${to}”`,
   onlyForUs: "Only for us",
   showAgain: "Show to customers again",
-  sortDescending: "Sort descending",
-  clearSort: "Clear sort",
+  sortDescending: "Largest first",
+  clearSort: "Stop sorting",
   undo: "Undo",
   atBottom: "At the bottom",
   totals: { sum: "Sum", average: "Average" },
@@ -700,14 +709,7 @@ const WORDS = {
     `Moved \u201c${name}\u201d to place ${place} of ${total}`,
   rowMovedChange: "Moved the row",
 };
-const TOOLS = [
-  WORDS.find,
-  WORDS.filter,
-  WORDS.sort,
-  WORDS.group,
-  WORDS.showColumns,
-  WORDS.rowHeight,
-];
+const TOOLS = [WORDS.find, WORDS.filter, WORDS.viewOptions];
 const OPTIONS = ["Open", "Doing", "Done"];
 const ROWS = 260;
 /** The page asks for 100 rows at a time (ROWS_PAGE_SIZE in table-client.ts). */
@@ -890,6 +892,20 @@ export async function tableEditorWalk(
     page
       .locator('[data-slot="table-toolbar"]')
       .getByRole("button", { name, exact: true });
+  /** Opens View options, then its page (`sort`, `group` or `columns`) when one is named. */
+  const optionsList = (p = page) => p.locator('[data-slot="table-options"]');
+  const option = (name, p = page) => p.locator(`[data-option="${name}"]`);
+  const openOptions = async (name) => {
+    await tool(WORDS.viewOptions).click();
+    if (name) await option(name).click();
+  };
+  /** The columns the person hid, as View options says it ("1 hidden"); closes it again. */
+  const expectHidden = async (text) => {
+    await openOptions();
+    await expect(option("columns")).toContainText(text);
+    await page.keyboard.press("Escape");
+    await expect(optionsList()).toHaveCount(0);
+  };
   const chip = (text) =>
     page
       .locator('[data-slot="table-chip"]')
@@ -902,8 +918,9 @@ export async function tableEditorWalk(
     });
   const cell = (name, column) =>
     nameCell(name).locator(`td[data-column="${column}"]`);
+  /** The column header that shows the view's sort, descending. */
   const sortArrow = page.locator(
-    '[data-slot="table-chip"] [data-direction="descending"]',
+    '[data-slot="table-grid"] thead th[aria-sort="descending"]',
   );
   // The footer says "1 row" for one (rowCountLabel), "N rows" otherwise.
   const countLabel = (total) =>
@@ -1087,11 +1104,11 @@ export async function tableEditorWalk(
   const CARD_LAYOUT = (...body) => ({
     scope: '[data-slot="table-column-card"]',
     headers:
-      '[data-slot="dialog-title"], [data-slot="table-column-card"] label',
+      '[data-slot="table-column-card-header"] h2, [data-slot="table-column-card"] label',
     apart: [
-      '[data-slot="dialog-header"]',
+      '[data-slot="table-column-card-header"]',
       ...body,
-      '[data-slot="dialog-footer"]',
+      '[data-slot="table-column-card-footer"]',
     ],
   });
   // A question before a change (table-column-ask): its title and its words, apart from its buttons.
@@ -1532,9 +1549,10 @@ export async function tableEditorWalk(
         await expect(cell("w154-a", "hours")).toHaveText("5");
         const due = (await cell("w154-a", "due").innerText()).trim();
         expect(due).not.toBe("20.01.2027");
-        expect(due).toMatch(
-          /^(?:2027-01-20|20 Jan(?:uary)? 2027|Jan(?:uary)? 20, 2027)$/,
-        );
+        // The year is drawn only for a day far from today; the cell always carries the whole date.
+        expect(due).toMatch(/^20 Jan(?: 2027)?$/);
+        const day = cell("w154-a", "due").locator("time");
+        await expect(day).toHaveAttribute("datetime", "2027-01-20");
       },
     );
     await undoFromGrid();
@@ -2578,7 +2596,7 @@ export async function tableEditorWalk(
     );
 
     // ----- W10: Sort by Due, descending -----
-    await tool(WORDS.sort).click();
+    await openOptions("sort");
     const sortMenu = page
       .getByRole("dialog")
       .getByRole("button", { name: /^Due/ });
@@ -2616,13 +2634,19 @@ export async function tableEditorWalk(
       .toBe(true);
 
     // ----- W11: Group by Status -----
-    await tool(WORDS.group).click();
+    await openOptions("group");
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Status" })
       .click();
-    await verify(`W11 ${who}: the chip reads "By Status"`, () =>
-      expect(chip("By Status")).toBeVisible(),
+    await verify(
+      `W11 ${who}: View options says the view is grouped by Status`,
+      async () => {
+        await page.getByRole("button", { name: WORDS.backToOptions }).click();
+        await expect(option("group")).toContainText("Status");
+        await page.keyboard.press("Escape");
+        await expect(optionsList()).toHaveCount(0);
+      },
     );
     await loadAll(total0 + 3);
     const counts = {};
@@ -2765,20 +2789,21 @@ export async function tableEditorWalk(
     }
 
     // ----- W13: hide Hours, Row height Tall -----
-    await tool(WORDS.showColumns).click();
+    await openOptions("columns");
     await page.getByRole("switch", { name: "Hours" }).click();
     await page.keyboard.press("Escape");
     await verify(
-      `W13 ${who}: Hours is not drawn and the chip reads "1 hidden"`,
+      `W13 ${who}: Hours is not drawn and View options reads "1 hidden"`,
       async () => {
-        await expect(chip("1 hidden")).toBeVisible();
+        await expectHidden("1 hidden");
         await expect(
           page.locator('[data-slot="table-grid"] td[data-column="hours"]'),
         ).toHaveCount(0);
       },
     );
-    await tool(WORDS.rowHeight).click();
+    await openOptions();
     await page.getByRole("button", { name: "Tall", exact: true }).click();
+    await page.keyboard.press("Escape");
     await verify(`W13 ${who}: a row measures 52 px`, () =>
       expect
         .poll(() =>
@@ -2948,8 +2973,9 @@ export async function tableEditorWalk(
       ["Short", 30],
       ["Medium", 36],
     ]) {
-      await tool(WORDS.rowHeight).click();
+      await openOptions();
       await page.getByRole("button", { name: label, exact: true }).click();
+      await page.keyboard.press("Escape");
       await verify(
         `W100 ${who}: grouped and ${label}, every heading is drawn ${height} px and its words and count fit inside it`,
         async () => {
@@ -2971,8 +2997,9 @@ export async function tableEditorWalk(
       );
     }
     // W15 expects the Tall rows W13 set.
-    await tool(WORDS.rowHeight).click();
+    await openOptions();
     await page.getByRole("button", { name: "Tall", exact: true }).click();
+    await page.keyboard.press("Escape");
 
     // ----- W14: Filter from the keyboard, Escape gives the focus back -----
     await tool(WORDS.filter).focus();
@@ -2998,8 +3025,10 @@ export async function tableEditorWalk(
       `W15 ${who}: a reload brings the whole look back`,
       async () => {
         await expect(chip("Status is Open")).toBeVisible();
-        await expect(chip("By Status")).toBeVisible();
-        await expect(chip("1 hidden")).toBeVisible();
+        await expect(
+          page.locator('[data-slot="data-table-group-label"]').first(),
+        ).toBeVisible();
+        await expectHidden("1 hidden");
         await expect(sortArrow).toBeVisible();
         await expect
           .poll(() =>
@@ -3020,7 +3049,11 @@ export async function tableEditorWalk(
 
     // ----- W17: Space opens the row; Next, Previous, Close -----
     const rowPanel = page.locator('[data-slot="table-row-panel"]');
+    // An editor's panel names the row in the field at its top; the title is for a screen reader.
     const rowTitle = rowPanel.locator('[data-slot="table-row-title"]');
+    const rowName = rowPanel.locator(
+      '[data-slot="table-row-name"] [data-slot="table-row-field"]',
+    );
     await cell("walk-2", "hours").click();
     await page.keyboard.press("Space");
     await verify(
@@ -3028,12 +3061,20 @@ export async function tableEditorWalk(
       async () => {
         await expect(rowPanel).toBeVisible();
         await expect(rowTitle).toHaveText("walk-2");
-        for (const label of ["Name", "Status", "Owner", "Due", "Hours", "Paid"])
+        await expect(rowName).toBeVisible();
+        await expect(rowName).toHaveValue("walk-2");
+        for (const label of ["Status", "Owner", "Due", "Hours", "Paid"])
           await expect(
             rowPanel.locator('[data-slot="table-row-values"] dt', {
               hasText: new RegExp(`^${label}$`),
             }),
           ).toBeVisible();
+        // The name shows once: at the top, not again among the values.
+        await expect(
+          rowPanel.locator('[data-slot="table-row-values"] dt', {
+            hasText: /^Name$/,
+          }),
+        ).toHaveCount(0);
         await expect(grid).toBeVisible();
       },
     );
@@ -3042,8 +3083,9 @@ export async function tableEditorWalk(
     await themeChecks(page, "W92", who, "the opened row", "editor-row-open", {
       scope: '[data-slot="table-row-panel"]',
       headers:
-        '[data-slot="table-row-title"], [data-slot="table-row-values"] dt',
+        '[data-slot="table-row-name"] textarea, [data-slot="table-row-values"] dt',
       apart: [
+        '[data-slot="table-row-name"]',
         '[data-slot="sheet-close"]',
         '[data-slot="table-row-previous"]',
         '[data-slot="table-row-next"]',
@@ -3125,12 +3167,16 @@ export async function tableEditorWalk(
       .click();
     await expect(rowPanel).toBeHidden();
 
-    // ----- W158: the open icon opens a row over the sheet; the tools bar stays; the date reads
-    // as the grid shows it -----
+    // ----- W158: the open icon opens a row over the sheet; the tools bar stays; the date is
+    // the grid's day, always with its year -----
     const toolbar = page.locator('[data-slot="table-toolbar"]');
     const gridWidth = async () => (await grid.boundingBox())?.width ?? 0;
     const widthBefore = await gridWidth();
     const dueInGrid = (await cell("walk-2", "due").innerText()).trim();
+    const dueIso = await cell("walk-2", "due")
+      .locator("time")
+      .getAttribute("datetime");
+    const dueWithYear = `${dueInGrid.replace(/ \d{4}$/, "")} ${dueIso.slice(0, 4)}`;
     await cell("walk-2", "name").hover();
     await cell("walk-2", "name")
       .locator('[data-slot="table-open-row"]')
@@ -3178,11 +3224,11 @@ export async function tableEditorWalk(
           return (input ? input.value : dd.innerText).trim();
         });
     await verify(
-      `W158 ${who}: the opened row's Due reads as the grid shows it ("${dueInGrid}")`,
+      `W158 ${who}: the opened row's Due is the grid's day ("${dueInGrid}") with its year`,
       () =>
         expect
           .poll(dueInRow, { timeout: 30000, intervals: [300] })
-          .toBe(dueInGrid),
+          .toBe(dueWithYear),
     );
     await rowPanel
       .getByRole("button", { name: WORDS.close, exact: true })
@@ -3245,7 +3291,7 @@ export async function tableEditorWalk(
       expect(rowTitle).toHaveText("walk-2"),
     );
     // Focus on the panel, off every field: a plain arrow steps.
-    await rowTitle.click();
+    await rowPanel.getByText("Changes", { exact: true }).click();
     await page.keyboard.press("ArrowDown");
     await verify(
       `W167 ${who}: plain ArrowDown off a field goes to the next row (${order167[at167 + 1]})`,
@@ -3468,6 +3514,8 @@ export async function tableEditorWalk(
     // W93 runs on this second mark: its three theme captures outlast the toast, so they come
     // after the first mark's Undo (W27), not between the toast and its Undo.
     // ----- W93: the "Only for us" eye in every theme -----
+    // Off the header, whose menu button lies over the end of its name while pointed at.
+    await cell("walk-2", "name").hover();
     await themeChecks(
       page,
       "W93",
@@ -3478,7 +3526,7 @@ export async function tableEditorWalk(
         scope: '[data-slot="table-asset-view"]',
         headers: '[data-slot="table-grid"] thead th',
         apart: [
-          '[data-slot="table-header-internal"] > .truncate',
+          '[data-slot="table-header-internal"] .truncate',
           '[data-slot="table-header-internal"] [role="img"]',
         ],
       },
@@ -3511,7 +3559,7 @@ export async function tableEditorWalk(
       .getByRole("menuitem", { name: WORDS.sortDescending, exact: true })
       .click();
     await verify(
-      `W30 ${who}: Sort descending from the Hours menu shows the view's sort chip and the header's mark`,
+      `W30 ${who}: Largest first from the Hours menu shows on the header's mark`,
       async () => {
         await expect(sortArrow).toBeVisible({ timeout: 30000 });
         await expect(hoursHeader).toHaveAttribute("aria-sort", "descending");
@@ -3547,7 +3595,7 @@ export async function tableEditorWalk(
       .getByRole("menuitem", { name: WORDS.clearSort, exact: true })
       .click();
     await verify(
-      `W30 ${who}: Clear sort takes the view's sort off`,
+      `W30 ${who}: Stop sorting takes the view's sort off`,
       async () => {
         await expect(sortArrow).toHaveCount(0, { timeout: 30000 });
         await expect(hoursHeader).toHaveAttribute("aria-sort", "none");
@@ -3611,6 +3659,40 @@ export async function tableEditorWalk(
     );
     await page.keyboard.press("Escape");
     await expect(menuItem(WORDS.editColumn)).toHaveCount(0);
+
+    // W173: Filter and Group from the Status menu, then back to the saved view.
+    await openColumnMenu("Status");
+    await menuItem(WORDS.filter).click();
+    await verify(
+      `W173 ${who}: Filter in the Status menu opens the conditions with one on Status`,
+      async () => {
+        const conditions = page.locator('[data-slot="table-filter-menu"]');
+        await expect(conditions).toBeVisible();
+        await expect(conditions).toContainText("Status");
+        await expect(page.locator('[data-slot="table-chip"]')).toHaveCount(1);
+      },
+    );
+    await page.keyboard.press("Escape");
+    await openColumnMenu("Status");
+    await menuItem(WORDS.group).click();
+    await verify(
+      `W173 ${who}: Group in the Status menu groups the rows, and the menu then offers Stop grouping`,
+      async () => {
+        await expect(
+          page.locator('[data-slot="data-table-group-label"]').first(),
+        ).toBeVisible();
+        await openColumnMenu("Status");
+        await menuItem(WORDS.stopGrouping).click();
+        await expect(
+          page.locator('[data-slot="data-table-group-label"]'),
+        ).toHaveCount(0);
+      },
+    );
+    await page
+      .locator('[data-slot="table-only-you"]')
+      .getByRole("button", { name: WORDS.backToSaved })
+      .click();
+    await expect(page.locator('[data-slot="table-chip"]')).toHaveCount(0);
 
     // W51: Add column after Hours: Größe, Text.
     const keysBefore = keysOf(await headColumns());
@@ -4212,6 +4294,97 @@ export async function tableEditorWalk(
       !keysOf(await headColumns()).includes("due_date"),
     );
 
+    // ----- W169: the plus after the last header adds a column at the end -----
+    const headerPlus = page.locator('[data-slot="table-add-column"]');
+    await verify(
+      `W169 ${who}: the plus stands right after the last column's header, on its line`,
+      async () => {
+        await expect(headerPlus).toBeVisible();
+        const plus = await headerPlus.boundingBox();
+        const last = await page
+          .locator('[data-slot="table-grid"] thead th')
+          .last()
+          .boundingBox();
+        const gap = plus.x - (last.x + last.width);
+        expect(gap).toBeGreaterThanOrEqual(0);
+        expect(gap).toBeLessThanOrEqual(16);
+        expect(plus.y).toBeGreaterThanOrEqual(last.y);
+        expect(plus.y + plus.height).toBeLessThanOrEqual(
+          last.y + last.height + 0.5,
+        );
+      },
+    );
+    await headerPlus.click();
+    await expect(card).toBeVisible();
+    await card.getByLabel("Name", { exact: true }).fill("Remark");
+    await card
+      .getByRole("radio", { name: WORDS.typeLabel("text"), exact: true })
+      .click();
+    await cardButton(WORDS.addColumn).click();
+    await verify(
+      `W169 ${who}: Remark is added as the last column, in the header and the saved head`,
+      async () => {
+        await expect(card).toHaveCount(0);
+        await expect
+          .poll(async () => /^Remark/.test((await headerTexts()).at(-1)), {
+            timeout: 30000,
+          })
+          .toBe(true);
+        expect(keysOf(await headColumns()).at(-1)).toBe("remark");
+      },
+    );
+    await openColumnMenu("Remark");
+    await menuItem(WORDS.deleteColumn).click();
+    await expect(headerOf("Remark")).toHaveCount(0, { timeout: 30000 });
+
+    // ----- W170: scrolled sideways, the row numbers and the first column stay in view -----
+    const size170 = page.viewportSize();
+    try {
+      await page.setViewportSize({ width: 800, height: size170.height });
+      await verify(
+        `W170 ${who}: scrolled to the last column, Name stays where it was, over the others`,
+        async () => {
+          const at = () =>
+            page.evaluate(() => {
+              const box = document.querySelector(
+                '[data-slot="table-grid"] table',
+              ).parentElement;
+              const td = box.querySelector('tbody td[data-column="name"]');
+              const th = box.querySelector('thead th[data-column="name"]');
+              const seen = [td, th].map((el) => {
+                const r = el.getBoundingClientRect();
+                const hit = document.elementFromPoint(
+                  r.left + 20,
+                  r.top + r.height / 2,
+                );
+                return {
+                  left: Math.round(r.left),
+                  onTop: Boolean(hit && el.contains(hit)),
+                };
+              });
+              return { scrolled: box.scrollLeft, seen };
+            });
+          const before = await at();
+          await page.evaluate(() => {
+            const box = document.querySelector(
+              '[data-slot="table-grid"] table',
+            ).parentElement;
+            box.scrollLeft = box.scrollWidth;
+          });
+          await expect
+            .poll(async () => (await at()).scrolled)
+            .toBeGreaterThan(50);
+          const after = await at();
+          expect(after.seen.map((x) => x.left)).toEqual(
+            before.seen.map((x) => x.left),
+          );
+          expect(after.seen.every((x) => x.onTop)).toBe(true);
+        },
+      );
+    } finally {
+      await page.setViewportSize(size170);
+    }
+
     // ----- W58 to W59a: rename a choice keeps the rows (DG-585) -----
     // A saved view filtering on Doing, added by API so the rename has a filter to carry.
     const saveHead = async (yaml, summary) => {
@@ -4543,8 +4716,12 @@ export async function tableEditorWalk(
     await open();
 
     // ----- W60 to W63: totals at the bottom and the range sum -----
-    const totalsRow = page.locator('[data-slot="data-table-totals"]');
+    const hoursTotal = page.locator(
+      '[data-slot="table-footer"] [data-slot="table-totals"] [data-total="hours"]',
+    );
     const totalsNote = page.locator('[data-slot="table-totals-note"]');
+    const totalsHours = async () =>
+      numberOf(await hoursTotal.locator("b").innerText());
     const withTotal = defineTable(await headYaml(), [
       { op: "setColumn", key: "hours", set: { total: "sum" } },
     ]).yaml;
@@ -4592,107 +4769,76 @@ export async function tableEditorWalk(
         )
         .toBe(theme);
       await verify(
-        `W60 ${who} (${label}): the totals row shows the sum of all ${rowsNow.length} rows' Hours (${hoursSum})`,
+        `W60 ${who} (${label}): the footer shows the sum of all ${rowsNow.length} rows' Hours (${hoursSum}), named "Hours"`,
         async () => {
-          await expect(totalsRow).toBeVisible({ timeout: 30000 });
+          await expect(hoursTotal).toBeVisible({ timeout: 30000 });
+          await expect(hoursTotal).toHaveAttribute("data-kind", "sum");
           await expect
-            .poll(
-              async () =>
-                numberOf(
-                  await totalsRow
-                    .locator('td[data-column="hours"]')
-                    .innerText(),
-                ),
-              { timeout: 30000, intervals: [300] },
-            )
+            .poll(totalsHours, { timeout: 30000, intervals: [300] })
             .toBe(hoursSum);
+          await expect(hoursTotal).toHaveText(/^Hours [\d,.-]+$/);
         },
       );
       await verify(
-        `W60 ${who} (${label}): the footer says the totals are over all ${rowsNow.length} rows`,
-        () =>
-          expect(totalsNote).toHaveText(
-            new RegExp(
-              `^Totals over all (?:${rowsNow.length.toLocaleString("en")} rows|rows)$`,
-            ),
-            { timeout: 30000 },
-          ),
+        `W60 ${who} (${label}): the total counts every row, so the footer adds no note to it`,
+        () => expect(totalsNote).toHaveCount(0),
       );
       await shot(page, `table-editor-totals-${label}`);
     }
-    // Reviewer finding C1: the library wrote its word for the row into the first cell, the narrow
-    // tick column for an editor, where it was cut off, and a clipped word is still "visible" to
-    // Playwright. Each cell of the line is measured instead: its content (the kind word before a
-    // total included) does not overflow it, its words' own box (a Range over its letters) lies
-    // inside it, and they do not reach the next cell. The old word in the tick column fails this.
-    const footCells = await totalsRow.evaluate((row) =>
-      [...row.querySelectorAll("td")].map((td) => {
-        const box = td.getBoundingClientRect();
-        const range = document.createRange();
-        range.selectNodeContents(td);
-        const words = range.getBoundingClientRect();
-        const next = td.nextElementSibling?.getBoundingClientRect() ?? null;
-        return {
-          column: td.getAttribute("data-column"),
-          text: td.textContent.trim(),
-          kind: getComputedStyle(td, "::before").content,
-          fontSize: getComputedStyle(td).fontSize,
-          scrollWidth: td.scrollWidth,
-          clientWidth: td.clientWidth,
-          box: { left: box.left, right: box.right },
-          words:
-            words.width > 0 ? { left: words.left, right: words.right } : null,
-          next: next ? next.left : null,
+    // Reviewer finding C1: a total cut off is still "visible" to Playwright, so the footer's parts
+    // are measured: each lies inside the footer, holds its own words and reaches no other part,
+    // and all of them stand on one line.
+    const footParts = await page
+      .locator('[data-slot="table-footer"]')
+      .evaluate((footer) => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
         };
-      }),
-    );
-    const overflowing = footCells.filter(
-      (c) =>
-        c.scrollWidth > c.clientWidth ||
-        (c.words &&
-          (c.words.left < c.box.left - 0.5 ||
-            c.words.right > c.box.right + 0.5 ||
-            (c.next !== null && c.words.right > c.next + 0.5))),
-    );
+        return {
+          footer: box(footer),
+          parts: [
+            ...footer.querySelectorAll(
+              '[data-slot="table-row-count"], [data-slot="table-totals"] > [data-total]',
+            ),
+          ].map((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return {
+              text: el.textContent.trim(),
+              box: box(el),
+              words: box(range),
+            };
+          }),
+        };
+      });
+    const outside = (a, b) =>
+      a.left < b.left - 0.5 ||
+      a.right > b.right + 0.5 ||
+      a.top < b.top - 0.5 ||
+      a.bottom > b.bottom + 0.5;
     check(
-      `W60 ${who}: every cell of the totals row holds its words: none overflows its cell or reaches the next one`,
-      footCells.length > 0 && overflowing.length === 0,
-      JSON.stringify(overflowing.length ? overflowing : footCells),
+      `W60 ${who}: the row count and the total stand on one line in the footer, whole and apart`,
+      footParts.parts.length === 2 &&
+        footParts.parts.every(
+          (part, i) =>
+            !outside(part.box, footParts.footer) &&
+            part.words.left >= part.box.left - 0.5 &&
+            part.words.right <= part.box.right + 0.5 &&
+            (i === 0 ||
+              (part.box.left >= footParts.parts[i - 1].box.right &&
+                Math.abs(part.box.top - footParts.parts[i - 1].box.top) <= 4)),
+        ),
+      JSON.stringify(footParts),
     );
-    const hoursFoot = footCells.find((c) => c.column === "hours");
-    check(
-      `W60 ${who}: the Hours total is named "Sum" before its value`,
-      hoursFoot?.kind === '"Sum"' && numberOf(hoursFoot.text) === hoursSum,
-      JSON.stringify(hoursFoot),
-    );
-    const rowWord = footCells.find((c) => c.text === "Total");
-    check(
-      `W60 ${who}: no word shows in the tick column; the row's word stays for a screen reader only`,
-      footCells[0]?.column === null &&
-        rowWord?.column === null &&
-        rowWord.fontSize === "0px" &&
-        rowWord.words === null,
-      JSON.stringify(footCells.slice(0, 2)),
-    );
-    await verify(
-      `W60 ${who}: the totals row sits inside the grid, above the new-row line`,
-      async () => {
-        const foot = await totalsRow.boundingBox();
-        const newRow = await page
-          .locator('[data-slot="table-new-row"]')
-          .first()
-          .boundingBox();
-        expect(foot.y + foot.height).toBeLessThanOrEqual(newRow.y + 0.5);
-      },
-    );
-    // ----- W114: the totals row and the footer's note, in every theme -----
-    await themeChecks(page, "W114", who, "the totals row", "editor-totals", {
+    // ----- W114: the footer with its totals, in every theme -----
+    await themeChecks(page, "W114", who, "the totals", "editor-totals", {
       scope: '[data-slot="table-asset-view"]',
       headers:
-        '[data-slot="data-table-totals"] td, [data-slot="table-totals-note"]',
+        '[data-slot="table-row-count"], [data-slot="table-totals"] > [data-total]',
       apart: [
         '[data-slot="table-toolbar"]',
-        '[data-slot="data-table-totals"]',
+        '[data-slot="table-grid"] [data-slot="data-grid"]',
         '[data-slot="table-new-row"]',
         '[data-slot="table-footer"]',
       ],
@@ -4729,8 +4875,8 @@ export async function tableEditorWalk(
       showsOnce(fiveSum),
     );
     // W62: a drag over the same cells. The person drags over cells they can see: walk-14 is
-    // centred first, or it sits under the totals row and the new-row line, and the drag ends on
-    // the last row in view.
+    // centred first, or it can sit under the new-row line, and the drag ends on the last row in
+    // view.
     await page.keyboard.press("Escape");
     await cell("walk-14", "hours").evaluate((el) =>
       el.scrollIntoView({ block: "center" }),
@@ -4760,8 +4906,6 @@ export async function tableEditorWalk(
 
     // ----- W64 to W69: At the bottom in the column card -----
     const totalField = card.locator('[data-slot="table-column-total"]');
-    const totalsHours = async () =>
-      numberOf(await totalsRow.locator('td[data-column="hours"]').innerText());
     const hoursValues = rowsNow
       .map((r) => r.cells.hours)
       .filter((v) => typeof v === "number" && Number.isFinite(v));
@@ -4787,7 +4931,7 @@ export async function tableEditorWalk(
       "the column card",
       "column-card",
       CARD_LAYOUT(
-        '[data-slot="dialog-body"] input',
+        '[data-slot="table-column-card"] input',
         '[data-slot="table-column-total"] label',
         '[data-slot="table-column-total"] [role="combobox"]',
       ),
@@ -4816,15 +4960,13 @@ export async function tableEditorWalk(
       JSON.stringify(averaged),
     );
     await verify(
-      `W67 ${who}: the totals row shows the average of all ${rowsNow.length} rows' Hours (${hoursAverage.toFixed(2)})`,
+      `W67 ${who}: the footer shows the average of all ${rowsNow.length} rows' Hours (${hoursAverage.toFixed(2)})`,
       // Within the precision the cell shows: half a unit of its last digit.
       () =>
         expect
           .poll(
             async () => {
-              const text = await totalsRow
-                .locator('td[data-column="hours"]')
-                .innerText();
+              const text = await hoursTotal.locator("b").innerText();
               const digits = /[.](\d+)/.exec(text)?.[1]?.length ?? 0;
               return (
                 Math.abs(numberOf(text) - hoursAverage) <=
@@ -4835,13 +4977,9 @@ export async function tableEditorWalk(
           )
           .toBe(true),
     );
-    const averageKind = await totalsRow
-      .locator('td[data-column="hours"]')
-      .evaluate((td) => getComputedStyle(td, "::before").content);
-    check(
-      `W67 ${who}: the Hours total is named "Average" before its value`,
-      averageKind === '"Average"',
-      averageKind,
+    await verify(
+      `W67 ${who}: the total is named "Hours average" before its value`,
+      () => expect(hoursTotal).toHaveText(/^Hours average [\d,.-]+$/),
     );
     await columnToast(WORDS.changedToast("Hours"))
       .first()
@@ -4862,7 +5000,7 @@ export async function tableEditorWalk(
       JSON.stringify(backToSum),
     );
     await verify(
-      `W68 ${who}: the totals row shows the sum again (${hoursSum})`,
+      `W68 ${who}: the footer shows the sum again (${hoursSum})`,
       () =>
         expect
           .poll(totalsHours, { timeout: 30000, intervals: [300] })
@@ -5176,9 +5314,13 @@ export async function tableEditorWalk(
     await verify(
       `W41 ${who}: on the board Group reads "${WORDS.boardColumns}" and Row height is gone`,
       async () => {
-        await expect(tool(WORDS.boardColumns)).toBeVisible();
-        await expect(tool(WORDS.group)).toHaveCount(0);
-        await expect(tool(WORDS.rowHeight)).toHaveCount(0);
+        await openOptions();
+        await expect(option("group")).toContainText(WORDS.boardColumns);
+        await expect(
+          optionsList().getByRole("group", { name: WORDS.rowHeight }),
+        ).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect(optionsList()).toHaveCount(0);
       },
     );
     await shot(page, "table-editor-board");
@@ -5252,6 +5394,49 @@ export async function tableEditorWalk(
           .poll(serverStatus, { timeout: 30000, intervals: [300] })
           .toBe("Open");
       },
+    );
+
+    // ----- W171: a lane's Add makes a card there; W172: the opened row's Delete removes it -----
+    const lane171 = laneOf("Doing");
+    await lane171.locator('[data-slot="table-board-add"]').click();
+    const newCard = lane171.locator('[data-slot="table-board-add-name"]');
+    await expect(newCard).toBeFocused();
+    await newCard.fill("lane-added");
+    await newCard.press("Enter");
+    await expectRaw(
+      `W171 ${who}: a name typed in Doing's Add makes a row with Status Doing (raw)`,
+      async () => (await rawByName("lane-added"))?.cells.status ?? null,
+      "Doing",
+    );
+    const id171 = (await rawByName("lane-added"))?.id;
+    const card171 = lane171.locator(`[data-card-id="${id171}"]`);
+    await verify(`W171 ${who}: its card stands in the Doing lane`, () =>
+      expect(card171).toBeVisible({ timeout: 30000 }),
+    );
+    await newCard.press("Escape");
+    await expect(newCard).toHaveCount(0);
+    await card171.click();
+    await expect(rowPanel).toBeVisible({ timeout: 30000 });
+    await verify(
+      `W172 ${who}: the opened row offers "${WORDS.deleteRows(1)}"; it closes the row, removes the card and says so`,
+      async () => {
+        await rowPanel
+          .getByRole("button", { name: WORDS.deleteRows(1), exact: true })
+          .click();
+        await expect(rowPanel).toBeHidden();
+        await expect(card171).toHaveCount(0, { timeout: 30000 });
+        await expect(
+          page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: WORDS.rowsDeleted(1) })
+            .first(),
+        ).toBeVisible({ timeout: 30000 });
+      },
+    );
+    await expectRaw(
+      `W172 ${who}: the row is gone on the server`,
+      async () => (await rawRow(id171)) ?? null,
+      null,
     );
 
     // ----- W43: rename from the tab, delete, Undo -----
@@ -5406,7 +5591,7 @@ export async function tableEditorWalk(
         ).toBe("paid");
       },
     );
-    // W72: on the narrow Paid column (a yes/no column starts at 96 px) the resize grip lies
+    // W72: on the narrow Paid column (it starts just wide enough for its name and the menu button) the resize grip lies
     // over nothing of the header: not its text, its sort mark or its menu button.
     await headerAt(page, "Paid").hover();
     await verify(
@@ -5534,9 +5719,9 @@ export async function tableEditorWalk(
       reader.locator('[data-slot="table-asset-view"][data-state="ready"]'),
     ).toBeVisible({ timeout: 60000 });
     await verify(
-      `W75 ${readerWho}: Paid is drawn at its start (96 px) after Status, not as ${who} sized it`,
+      `W75 ${readerWho}: Paid is drawn at its start (101 px) after Status, not as ${who} sized it`,
       async () => {
-        await expect.poll(() => widthOf(reader, "Paid")).toBe(96);
+        await expect.poll(() => widthOf(reader, "Paid")).toBe(101);
         // The authored order is the table text's: Owner, Due and Hours stand between Status and
         // Paid there, so Paid is after Status, not beside it as the editor drew it.
         const drawn = await headerOrder(reader);
@@ -6036,9 +6221,14 @@ export async function tableEditorWalk(
           await expect(
             phonePanel.locator('[data-slot="table-row-title"]'),
           ).toHaveText("walk-7");
-          const box = await phonePanel.boundingBox();
-          if (!box || box.width < 380)
-            throw new Error(`panel width ${box?.width ?? "none"}`);
+          // Edge to edge once it has slid in: the library's own 384 px limit left a strip of the
+          // list beside it.
+          await expect
+            .poll(async () => {
+              const box = await phonePanel.boundingBox();
+              return box && [Math.round(box.x), Math.round(box.width)];
+            })
+            .toEqual([0, reader.viewportSize().width]);
         },
       );
       const targets = await phonePanel.evaluate((panel) =>
@@ -6435,7 +6625,7 @@ export async function tableEditorWalk(
       );
 
       // W136: sorted, no grip; the person's look goes back to the saved view after.
-      await tool(WORDS.sort).click();
+      await openOptions("sort");
       await page
         .getByRole("dialog")
         .getByRole("button", { name: /^Name/ })
@@ -6456,7 +6646,7 @@ export async function tableEditorWalk(
       await expect(grips(page)).toHaveCount(ORDER_NAMES.length);
 
       // W137: grouped, no grip.
-      await tool(WORDS.group).click();
+      await openOptions("group");
       await page
         .getByRole("dialog")
         .getByRole("button", { name: "Status" })
@@ -6465,7 +6655,9 @@ export async function tableEditorWalk(
       await verify(
         `W137 ${who}: grouped by Status, no row has a grip`,
         async () => {
-          await expect(chip("By Status")).toBeVisible({ timeout: 30000 });
+          await expect(
+            page.locator('[data-slot="data-table-group-label"]').first(),
+          ).toBeVisible({ timeout: 30000 });
           await expect(grips(page)).toHaveCount(0);
         },
       );

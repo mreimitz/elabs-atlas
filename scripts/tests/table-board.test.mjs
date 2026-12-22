@@ -19,7 +19,6 @@ import { installDom } from "./helpers/story-studio-dom.mjs";
 installDom();
 const { act, createElement: h } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { renderToStaticMarkup } = await import("react-dom/server");
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const load = async (file) =>
@@ -338,33 +337,131 @@ test("a dropped card moves to the lane it is dropped on", async () => {
   await page.unmount();
 });
 
+/** Types into a field as a person does. */
+async function typeText(input, text) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, text);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+}
+
+test("a number and a tick on a card carry their column's name; a choice, a person and a date speak for themselves", async () => {
+  const page = await mount({ canEdit: false });
+  const shown = (key) => {
+    const value = page
+      .card("r-1")
+      .querySelector(`[data-column="${key}"]`)
+      .cloneNode(true);
+    for (const el of value.querySelectorAll(".sr-only")) el.remove();
+    return value.textContent;
+  };
+  assert.equal(shown("hours"), "Hours 3");
+  assert.doesNotMatch(shown("owner"), /Owner/);
+  assert.doesNotMatch(shown("due"), /Due/);
+  await page.unmount();
+});
+
+test("an editor's lane ends with Add: Enter makes a row with the lane's value and stays open, a refused name stays, Escape closes; a reader has none", async () => {
+  const added = [];
+  let accept = true;
+  const onAdd = async (name, value) => {
+    added.push([name, value]);
+    return accept;
+  };
+  const reader = await mount({ canEdit: false, onAdd });
+  assert.equal(
+    reader.host.querySelector("[data-slot='table-board-add']"),
+    null,
+  );
+  await reader.unmount();
+
+  const page = await mount({ canEdit: true, onAdd });
+  const button = (lane) =>
+    page.lane(lane).querySelector("[data-slot='table-board-add']");
+  const input = () =>
+    page.host.querySelector("[data-slot='table-board-add-name']");
+  // The empty lane and the one with no value take new cards too.
+  assert.equal(button("Doing").textContent, "Add");
+  assert.equal(
+    button("Doing").getAttribute("aria-label"),
+    labels.VIEW_LABELS.addCardTo("Doing"),
+  );
+  await act(async () => button("Doing").click());
+  assert.ok(page.lane("Doing").contains(input()));
+  assert.equal(document.activeElement, input());
+  await key(input(), "Enter");
+  assert.deepEqual(added, [], "an empty name adds nothing");
+  await typeText(input(), "  New one ");
+  await key(input(), "Enter");
+  await settle();
+  assert.deepEqual(added, [["New one", "Doing"]]);
+  assert.equal(input().value, "", "ready for the next card");
+  accept = false;
+  await typeText(input(), "Refused");
+  await key(input(), "Enter");
+  await settle();
+  assert.equal(input().value, "Refused", "a refused name stays typed");
+  // The board's own keys stay in the field.
+  await key(input(), "z", { ctrlKey: true });
+  assert.equal(page.calls.undo, 0);
+  await key(input(), "Escape");
+  assert.equal(input(), null);
+  assert.equal(document.activeElement, button("Doing"));
+  accept = true;
+  await act(async () => button("").click());
+  await typeText(input(), "Loose");
+  await key(input(), "Enter");
+  await settle();
+  assert.deepEqual(added.at(-1), ["Loose", null], "no value is no value");
+  await page.unmount();
+});
+
 // --- The tools on a board ---------------------------------------------------------------------
 
-test('on a board Group reads "Board columns" and cannot be taken off', () => {
+test('on a board Group reads "Board columns" and cannot be taken off', async () => {
   const state = { ...vs.emptyViewState(), group: "status" };
-  const markup = (board_) =>
-    renderToStaticMarkup(
-      h(tools.TableTools, {
-        columns: COLUMNS,
-        state,
-        saved: state,
-        dispatch() {},
-        find: "",
-        onFind() {},
-        loaded: 4,
-        hasMore: false,
-        onLoadMore() {},
-        showRowHeight: !board_,
-        board: board_,
-      }),
+  /** Opens View options, reads its list, then presses the column that is on in its Group page. */
+  const pressCurrent = async (board_) => {
+    const sent = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const reactRoot = createRoot(host);
+    await act(async () =>
+      reactRoot.render(
+        h(tools.TableTools, {
+          columns: COLUMNS,
+          state,
+          dispatch: (action) => sent.push(action),
+          find: "",
+          onFind() {},
+          showRowHeight: !board_,
+          board: board_,
+        }),
+      ),
     );
-  const onBoard = markup(true);
-  assert.match(onBoard, /Board columns/);
-  assert.doesNotMatch(onBoard, /Remove grouping/);
-  assert.doesNotMatch(onBoard, /Row height/);
-  const onGrid = markup(false);
-  assert.match(onGrid, /Remove grouping/);
-  assert.doesNotMatch(onGrid, /Board columns/);
+    const click = (el) => act(async () => el.click());
+    await click(host.querySelector("button[aria-label='View options']"));
+    const list = document.querySelector(
+      "[data-slot='table-options']",
+    ).textContent;
+    await click(document.querySelector("[data-option='group']"));
+    await click(
+      document.querySelector("[data-slot='table-options'] [data-on='true']"),
+    );
+    await act(async () => reactRoot.unmount());
+    host.remove();
+    return { list, sent };
+  };
+  const onBoard = await pressCurrent(true);
+  assert.match(onBoard.list, /Board columns/);
+  assert.doesNotMatch(onBoard.list, /Row height/);
+  assert.deepEqual(onBoard.sent, []);
+  const onGrid = await pressCurrent(false);
+  assert.doesNotMatch(onGrid.list, /Board columns/);
+  assert.deepEqual(onGrid.sent, [{ type: "setGroup", key: null }]);
   assert.equal(labels.VIEW_LABELS.boardColumns, "Board columns");
   // A board whose look groups by a column a board cannot use shows the first choice column.
   assert.equal(vs.boardGroupFor("hours", COLUMNS), "status");

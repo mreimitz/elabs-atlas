@@ -1,0 +1,421 @@
+/*
+ * DG-585: the grid drawn as a sheet (RS-45 prototype, study 8). The grid library draws a boxed data
+ * table: tall padded rows, dark row lines, a gray header, and a grip and a tick box on every row.
+ * These rules draw its parts as the prototype does. Everything is under the table page's own wrapper,
+ * so no other grid in Atlas changes, and every colour is a theme token, so both themes follow.
+ */
+[data-slot="table-grid"] {
+  --sheet-line: color-mix(in oklab, var(--border) 70%, transparent);
+  --sheet-column-line: color-mix(in oklab, var(--border) 50%, transparent);
+}
+
+/* Rows: the height chosen is the height drawn (rowHeightProps), so cells carry no padding of their own. */
+[data-slot="table-grid"] table {
+  /* Lines belong to the cells, so they travel with the header and the first column. */
+  border-collapse: separate;
+  border-spacing: 0;
+}
+[data-slot="table-grid"] tbody tr:not([data-state="selected"]) {
+  background: var(--card);
+}
+[data-slot="table-grid"] tbody tr:not([aria-hidden="true"]) > td {
+  border-block-end: 1px solid var(--sheet-line);
+}
+[data-slot="table-grid"] tbody td {
+  padding: 0 10px;
+}
+[data-slot="table-grid"] :is(tbody td, thead th):not(:last-child) {
+  border-inline-end: 1px solid var(--sheet-column-line);
+}
+
+[data-slot="table-grid"] tbody tr:not([data-state="selected"]):hover {
+  background: color-mix(in oklab, var(--surface-muted) 70%, var(--card));
+}
+/* The sheet, its new-row line and the selection's sums touch: the library spaces them apart. */
+[data-slot="table-grid"] [data-slot="data-grid"] > * {
+  margin-block: 0;
+}
+
+/* On a low window the rows scroll inside the sheet. A short list is drawn in full, and the library's
+   box then cut its last rows off without a way to reach them. The box is known by the table in it:
+   the library names it only while it draws every row (not sorted, not grouped). */
+[data-slot="table-grid"] [data-slot="data-grid"] > div:has(> div > table) {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+[data-slot="table-grid"] div:has(> table) {
+  min-height: 0;
+}
+
+/* Header: white, one hairline below, names in the quiet ink until pointed at. */
+[data-slot="table-grid"] thead,
+[data-slot="table-grid"] thead th {
+  background: var(--card);
+}
+[data-slot="table-grid"] thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+}
+[data-slot="table-grid"] thead th {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  border-block-end: 1px solid var(--border);
+}
+[data-slot="table-grid"] thead th::before {
+  background: transparent;
+}
+[data-slot="table-grid"] thead th:is(:hover, :focus-within) {
+  color: var(--foreground);
+}
+/* An unsorted column shows no arrow; a sorted one keeps its own. */
+[data-slot="table-grid"] thead .lucide-arrow-up-down {
+  display: none;
+}
+/* A number's name ends at the right, over its numbers; it makes room while the menu shows. */
+[data-slot="table-grid"]
+  thead
+  th.text-end:is(:hover, :focus, :focus-within, :has([aria-expanded="true"]))
+  > div:has([aria-haspopup="menu"]) {
+  padding-inline-end: 28px;
+}
+/* The column's menu lies over the end of the header, clear of the resize grip. */
+[data-slot="table-grid"]
+  thead
+  th
+  > div:has([aria-haspopup="menu"])
+  > span:last-child {
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-end: 8px;
+  z-index: 11;
+  align-items: center;
+  background: var(--card);
+  /* A soft edge where it covers the end of a long name. */
+  box-shadow: -2px 0 3px var(--card);
+  opacity: 0;
+}
+/* A name longer than its column ends in an ellipsis; its marks (the eye, the sort arrow) stay. */
+[data-slot="table-grid"]
+  thead
+  button:has(
+    > :is([data-slot="table-header-label"], [data-slot="table-header-internal"])
+  ) {
+  max-width: 100%;
+}
+[data-slot="table-grid"]
+  thead
+  th:is(:hover, :focus, :focus-within)
+  > div
+  > span:last-child,
+[data-slot="table-grid"]
+  thead
+  th
+  > div
+  > span:last-child:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+/* The row's number and name stay in view while the sheet scrolls sideways. This is done here and
+   not with the library's pinned columns: those cannot trade places with the other columns, and any
+   column may be moved to the front. The grip is 18 px wide, the number 44 px. */
+[data-slot="table-grid"] {
+  --sheet-grip: 0px;
+  --sheet-number: 0px;
+}
+[data-slot="table-grid"][data-grip] {
+  --sheet-grip: 18px;
+}
+[data-slot="table-grid"]:has(th[data-column="select"]) {
+  --sheet-number: 44px;
+}
+[data-slot="table-grid"] div:has(> table) {
+  scroll-padding-inline-start: calc(
+    var(--sheet-grip) + var(--sheet-number) + var(--sheet-first, 0px)
+  );
+  scroll-padding-block-start: 34px;
+}
+[data-slot="table-grid"][data-grip] :is(td, th):first-child,
+[data-slot="table-grid"] :is(td, th)[data-column="select"],
+[data-slot="table-grid"] th[data-column="select"] + th,
+[data-slot="table-grid"]:not([data-grip]) th:first-child,
+[data-slot="table-grid"] td:has([data-slot="table-open-cell"]) {
+  position: sticky;
+  z-index: 3;
+  inset-inline-start: 0;
+}
+[data-slot="table-grid"] :is(td, th)[data-column="select"] {
+  inset-inline-start: var(--sheet-grip);
+}
+[data-slot="table-grid"] th[data-column="select"] + th,
+[data-slot="table-grid"] td:has([data-slot="table-open-cell"]) {
+  inset-inline-start: calc(var(--sheet-grip) + var(--sheet-number));
+}
+/* Covering what scrolls under them: the row's own colour, unless the cell is one of those selected. */
+[data-slot="table-grid"][data-grip] tbody tr > td:first-child,
+[data-slot="table-grid"] tbody td[data-column="select"],
+[data-slot="table-grid"]
+  tbody
+  td:has([data-slot="table-open-cell"]):not([aria-selected="true"]) {
+  background: inherit;
+}
+/* The seam between what stays and what scrolls. */
+[data-slot="table-grid"] th[data-column="select"] + th:not(:last-child),
+[data-slot="table-grid"]
+  td:has([data-slot="table-open-cell"]):not(:last-child) {
+  border-inline-end-color: var(--border);
+}
+/* Above the header's own parts (its menu lies at 11), and with no fade over what stays. */
+[data-slot="table-grid"][data-grip] thead th:first-child,
+[data-slot="table-grid"] thead th[data-column="select"],
+[data-slot="table-grid"] thead th[data-column="select"] + th,
+[data-slot="table-grid"]:not([data-grip]) thead th:first-child {
+  z-index: 12;
+}
+[data-slot="table-grid"] [data-slot="data-table-scroll-fade-left"] {
+  display: none;
+}
+
+/* The first column is the row's name. */
+[data-slot="table-grid"] [data-slot="table-open-cell"] {
+  font-weight: 500;
+}
+
+/* The grip: a narrow gutter that shows its handle on the row pointed at. */
+[data-slot="table-grid"]
+  tbody
+  td:has(> [data-slot="data-table-row-drag-handle"]),
+[data-slot="table-grid"]:has([data-slot="data-table-row-drag-handle"])
+  thead
+  th:first-child {
+  width: 18px;
+  min-width: 18px;
+  max-width: 18px;
+  padding: 0;
+  border-inline-end-color: transparent;
+}
+[data-slot="table-grid"] [data-slot="data-table-row-drag-handle"] {
+  width: 18px;
+  opacity: 0;
+}
+[data-slot="table-grid"]
+  tr:is(:hover, :focus-within)
+  [data-slot="data-table-row-drag-handle"] {
+  opacity: 1;
+}
+
+/* The row's number, which gives way to its tick box on the row pointed at and on a ticked row. */
+[data-slot="table-grid"] :is(td, th)[data-column="select"] {
+  padding: 0;
+  text-align: center;
+}
+[data-slot="table-row-number"] {
+  position: relative;
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+[data-slot="table-row-number"]::before {
+  content: attr(data-number);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+[data-slot="table-row-number"] > * {
+  position: absolute;
+  opacity: 0;
+}
+[data-slot="table-row-number"]:has(
+    [data-state="checked"],
+    [data-state="indeterminate"]
+  )
+  > *,
+tr:is(:hover, :focus-within) [data-slot="table-row-number"] > * {
+  opacity: 1;
+}
+[data-slot="table-row-number"]:has(
+    [data-state="checked"],
+    [data-state="indeterminate"]
+  )::before,
+tr:is(:hover, :focus-within) [data-slot="table-row-number"]::before {
+  content: "";
+}
+
+[data-slot="table-grid"][data-grouped] [data-slot="table-row-number"]::before {
+  content: "";
+}
+
+/* The tick boxes' own header: the box for every row, centred, shown when pointed at or in use. It
+   is no column to size or arrange, so it has no menu and no grip. */
+[data-slot="table-grid"] th[data-column="select"] > div {
+  justify-content: center;
+}
+[data-slot="table-grid"]
+  th[data-column="select"]
+  :is(
+    [data-slot="data-table-column-menu-trigger"],
+    [data-slot="data-table-resize-handle"]
+  ),
+[data-slot="table-grid"]
+  th[data-column="select"]
+  > [data-slot="data-table-resize-handle"],
+[data-slot="table-grid"] th[data-column="select"] > div > span:last-child {
+  display: none;
+}
+[data-slot="table-grid"] [data-slot="data-table-select-all"] {
+  display: block;
+  opacity: 0;
+  background: var(--card);
+}
+[data-slot="table-grid"]
+  [data-slot="data-table-select-all"][data-state="checked"] {
+  background: var(--primary);
+}
+[data-slot="table-grid"]
+  th:is(:hover, :focus, :focus-within)
+  [data-slot="data-table-select-all"],
+[data-slot="table-grid"]:has(
+    [data-slot="table-row-number"] [data-state="checked"]
+  )
+  [data-slot="data-table-select-all"],
+[data-slot="table-grid"]
+  [data-slot="data-table-select-all"]:is(
+    [data-state="checked"],
+    [data-state="indeterminate"]
+  ) {
+  opacity: 1;
+}
+
+/* A column's edge: the hairline already marks it; the accent shows while it is pointed at or held. */
+[data-slot="table-grid"] [data-slot="data-table-resize-handle"]::after {
+  background: transparent;
+}
+[data-slot="table-grid"]
+  [data-slot="data-table-resize-handle"]:is(
+    :hover,
+    :active,
+    :focus-visible
+  )::after {
+  width: 3px;
+  background: var(--primary);
+}
+
+/* The open icon lies over the end of the row's name, so a hidden icon takes no width from it. */
+[data-slot="table-grid"] [data-slot="table-open-row"] {
+  top: 50%;
+  translate: 0 -50%;
+  opacity: 0;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  color: var(--muted-foreground);
+}
+[data-slot="table-grid"] tr:hover [data-slot="table-open-row"],
+[data-slot="table-grid"]
+  td:is(:focus, :focus-within)
+  [data-slot="table-open-row"] {
+  opacity: 1;
+}
+[data-slot="table-grid"] [data-slot="table-open-row"]:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+/* Room after the last column for the plus, also when the sheet is wider than the page. */
+[data-slot="table-grid"]:has([data-slot="table-add-column"]) table {
+  margin-inline-end: 44px;
+}
+
+/* The new-row line's plus stands under the row numbers, its text under the row names. */
+[data-slot="table-new-row-mark"] {
+  width: 44px;
+}
+[data-slot="table-grid"][data-grip] [data-slot="table-new-row-mark"] {
+  margin-inline-start: 18px;
+}
+
+[data-slot="table-grid"] [data-slot="data-table-status-bar"] {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 16px;
+  z-index: 6;
+  height: 32px;
+}
+
+/* The sum of the cells selected, over the end of the footer in place of the columns' totals; the
+   library draws it as a strip of its own that pushed the new-row line down. Its row counts are
+   shown elsewhere (the footer, the bar over ticked rows). */
+[data-slot="table-asset-view"] {
+  position: relative;
+}
+[data-slot="table-grid"] [data-slot="data-table-status-bar"] > div:first-child,
+[data-slot="table-grid"] [data-slot="data-table-status-bar"]:not(:has(> dl)) {
+  display: none;
+}
+[data-slot="table-asset-view"]:has([data-slot="data-table-status-bar"] > dl)
+  :is([data-slot="table-totals"], [data-slot="table-totals-note"]) {
+  visibility: hidden;
+}
+
+/* A column's menu holds Atlas's own entries (table-column-menu.tsx); the library's go. */
+[role="menu"]:has([data-column-menu]) > :not(:has([data-column-menu])) {
+  display: none;
+}
+[role="menu"]
+  > [role="menuitem"]:has([data-column-menu="section"]):not(:first-child) {
+  margin-block-start: 9px;
+}
+[role="menu"] > [role="menuitem"]:has([data-column-menu="section"])::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline: -4px;
+  height: 1px;
+  background: var(--border);
+}
+
+/* No pointer to hover with: the menus, ticks and grips stay in view. */
+@media (hover: none) {
+  [data-slot="table-grid"] thead th > div > span:last-child,
+  [data-slot="table-grid"] [data-slot="data-table-row-drag-handle"],
+  [data-slot="table-grid"] [data-slot="data-table-select-all"],
+  [data-slot="table-grid"] [data-slot="table-open-row"],
+  [data-slot="table-row-number"] > * {
+    opacity: 1;
+  }
+  [data-slot="table-grid"] [data-slot="table-open-cell"] {
+    padding-inline-end: 28px;
+  }
+  [data-slot="table-row-number"]::before {
+    content: "";
+  }
+}
+
+/* A choice's colour follows its place among the column's options; the word always says it too. */
+[data-slot="table-choice"] {
+  background: var(--choice, var(--surface-muted));
+  color: var(--foreground);
+}
+[data-slot="table-choice"][data-n="1"] {
+  --choice: color-mix(in oklab, var(--chart-2) 20%, var(--card));
+}
+[data-slot="table-choice"][data-n="2"] {
+  --choice: color-mix(in oklab, var(--chart-4) 30%, var(--card));
+}
+[data-slot="table-choice"][data-n="3"] {
+  --choice: color-mix(in oklab, var(--chart-3) 20%, var(--card));
+}
+[data-slot="table-choice"][data-n="4"] {
+  --choice: color-mix(in oklab, var(--chart-8) 30%, var(--card));
+}
+[data-slot="table-choice"][data-n="5"] {
+  --choice: color-mix(in oklab, var(--chart-7) 38%, var(--card));
+}
+[data-slot="table-choice"][data-n="6"] {
+  --choice: color-mix(in oklab, var(--chart-11) 22%, var(--card));
+}

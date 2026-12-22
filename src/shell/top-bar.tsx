@@ -571,26 +571,32 @@ export function TopBar() {
   // The external-documents entry is set before the path flips; the shown document only after
   // the ready render, so it alone would leave diagram controls up for a frame.
   const externalKind = useExternalDocuments()[managedPath ?? ""]?.kind;
-  // DG-534: a whiteboard still loading is known from the library listing, as its page knows it
-  // (`document-view.tsx`): without it the bar showed a diagram's controls until the board came.
-  const loadingBoard = useManagedNav(
-    (s) =>
-      managedPath !== null &&
-      allDocuments(s.documents).find(
-        (d) => d.id === managedDocumentId(managedPath),
-      )?.kind === "whiteboard",
+  // DG-534, DG-585: a whiteboard or a table still loading is known from the library listing, as
+  // its page knows it (`document-view.tsx`): without it the bar showed a diagram's controls until
+  // the board or the table came.
+  const listedKind = useManagedNav((s) =>
+    managedPath === null
+      ? undefined
+      : allDocuments(s.documents).find(
+          (d) => d.id === managedDocumentId(managedPath),
+        )?.kind,
   );
   const documentKind =
     externalKind ??
     shownDocument?.document.kind ??
-    (loadingBoard ? "whiteboard" : undefined);
+    (listedKind === "whiteboard" || listedKind === "table"
+      ? listedKind
+      : undefined);
+  // DG-585: a table is changed in place by whoever may change it, so its bar offers no Edit: a
+  // mode that changes nothing. Its page puts its views and its tools in the bar's slots.
+  const tableBar = documentKind === "table";
   // DG-327: a theme or story design draft's page draws the Design area's editor as its Form.
   const designDraft = useDesignDraftPage(managedPath);
   // DG-327 (critic round 1): a phone reads a design draft only (its editors draw no control and
   // its Source is read only), so the bar offers no Edit there: a mode that changes nothing.
   const phone = useIsMobile();
   const draftOnPhone = designDraft && phone;
-  useEditKeyOff(Boolean(draftOnPhone));
+  useEditKeyOff(Boolean(draftOnPhone) || tableBar);
   const bar = barControls(documentKind, designDraft);
   // DG-260, DG-311: the document layout, editor and result-view choices do not apply to a profile
   // page (a Project's or a Product's, DG-327 a design draft's); its Form/Source switch takes
@@ -602,6 +608,8 @@ export function TopBar() {
     !profileKind &&
     documentKind !== "image" &&
     documentKind !== "whiteboard" &&
+    // DG-585: nor has a table: its own views are the choice.
+    !tableBar &&
     // DG-554: nor has a chart.
     documentKind !== "chart";
   // DG-141 step 7: a hosted Markdown document's own exports, in the same Export menu.
@@ -986,7 +994,8 @@ export function TopBar() {
               />
             ) : null}
             {/* DG-534 (D2c-2): a whiteboard's editor puts its tool row here (`AssetBarSlot`). */}
-            {onDoc && documentKind === "whiteboard" ? (
+            {/* DG-585: a table's page puts its view tabs here. */}
+            {onDoc && (documentKind === "whiteboard" || tableBar) ? (
               <AssetBarSlot name="views" />
             ) : null}
             {/* DG-164 S2 (owner decision 2026-12-19): Auto | Manual, Lay out again, direction,
@@ -1033,7 +1042,8 @@ export function TopBar() {
               <InspectorToggle open={inspectorOpen} />
             ) : null}
             {/* DG-534 (D2c-2): a whiteboard's Outline toggle, where a diagram's panel toggle sits. */}
-            {onDoc && documentKind === "whiteboard" ? (
+            {/* DG-585: a table's Find, Filter and View options. */}
+            {onDoc && (documentKind === "whiteboard" || tableBar) ? (
               <AssetBarSlot name="actions" />
             ) : null}
             {/* DG-110 step 3: one control; a hosted document reads the managed server. */}
@@ -1069,7 +1079,7 @@ export function TopBar() {
                   </a>
                 </Button>
               </WithTooltip>
-            ) : onDoc && !draftOnPhone ? (
+            ) : onDoc && !draftOnPhone && !tableBar ? (
               <>
                 {/* DG-411 (reviewer finding 6): the story page's Undo and Redo, on the Story view
                   only. The Slides view draws its own pair (`slides-pane.tsx`), the map its own
@@ -1225,7 +1235,7 @@ export function TopBar() {
                   <DocumentOptionsMenu
                     path={managedPath}
                     edit={edit}
-                    visualAvailable={documentKind !== "image"}
+                    visualAvailable={documentKind !== "image" && !tableBar}
                     viewChoices={viewChoices}
                     profileEditor={edit && profileKind}
                     phone={isMobile}

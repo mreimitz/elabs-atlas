@@ -31,21 +31,43 @@ export const clampWidth = (width: number): number =>
 
 /**
  * Where a column starts: its authored `width`, else a width by what it holds. The first column
- * (the row's name, with the open icon) is wider; a yes/no column is narrow.
+ * (the row's name, with the open icon) is the widest; every other one fits its name and the values
+ * its type draws, so a table of usual columns fits the window.
  */
 export function defaultWidth(column: TableColumn, first: boolean): number {
   if (typeof column.width === "number") return clampWidth(column.width);
-  if (first) return 240;
+  if (first) return 288;
+  // The name: its letters, the type's icon with its gap, the eye of "Only for us", the padding, and
+  // the menu button that shows at the end of the header pointed at, clear of the name.
+  const name = textWidth(column.label) + 72 + (column.internal ? 18 : 0);
   switch (column.type) {
     case "check":
-      return 96;
     case "number":
+      return Math.max(80, name);
     case "date":
-      return 128;
+      // The longest day with its year ("30 Sept 2026") on one line.
+      return Math.max(116, name);
+    case "person":
+      return Math.max(144, name);
+    case "choice": {
+      const longest = Math.max(
+        0,
+        ...(column.options ?? []).map((option) => textWidth(option)),
+      );
+      // A pill with its padding; a very long choice is cut, never the sheet pushed off the page.
+      return Math.max(name, Math.min(220, Math.max(96, longest + 38)));
+    }
+    case "formula":
+    case "rollup":
+      return Math.max(112, name);
     default:
-      return 176;
+      return Math.max(176, name);
   }
 }
+
+/** About how wide a text is at 13 px: enough for a start, which a person can drag. */
+const textWidth = (text: string): number =>
+  Math.min(220, Math.ceil(String(text ?? "").length * 7.2));
 
 /** What the grid's column gets: its start and the limits a drag cannot pass. */
 export function columnSizeProps(column: TableColumn, first: boolean) {

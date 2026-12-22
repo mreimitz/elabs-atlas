@@ -1,6 +1,6 @@
 /**
- * DG-585: the line at the bottom of the grid. A column with `total: sum | average` shows its sum
- * or average there, over the whole view when the server has summed it, else over the rows loaded
+ * DG-585: the totals in the footer under the grid. A column with `total: sum | average` shows its
+ * sum or average there, by its name, over the whole view when the server has summed it, else over the rows loaded
  * so far (and the footer says which). A number column, or a formula column whose result is a
  * number, is asked of the server once per change of the view, after a short pause, and again after
  * a saved change; a rollup column is summed over the loaded rows until the server sums rollups.
@@ -9,7 +9,6 @@
  */
 import { tableFormulaKinds } from "../../spec/table-formula.mjs";
 import type { TableColumn, TableRow } from "./table-client";
-import { COLUMN_LABELS } from "./labels";
 
 export type TotalKind = "sum" | "average";
 
@@ -152,10 +151,15 @@ const rows = (n: number) =>
 
 /**
  * The footer's one line about the totals: what rows they are over, and how many filled cells they
- * leave out. Null when no shown column has a total.
+ * leave out. Null when no shown column has a total, and when the totals count every row of the view
+ * and every filled cell, which is what a total is taken to mean.
  */
 export function totalsNote(input: TotalsNoteInput): string | null {
   if (input.totalled.length === 0) return null;
+  const everyRow =
+    !input.found &&
+    (!input.hasMore || input.totalled.every((c) => input.summed.has(c.key)));
+  if (everyRow && input.skipped === 0) return null;
   const counted = (head: string) =>
     input.skipped === 0
       ? head
@@ -185,26 +189,52 @@ export function totalsNote(input: TotalsNoteInput): string | null {
 }
 
 /**
- * The footer's totals line shows only under the grid, the one view with a line at the bottom: a
- * phone's list of rows and a board show neither the totals nor their note (orchestrator,
- * 2026-12-20).
+ * The footer shows totals only under the grid: a phone's list of rows and a board show neither the
+ * totals nor their note (orchestrator, 2026-12-20).
  */
-export function shownTotalsNote(
-  note: string | null,
-  view: { readonly narrow: boolean; readonly grid: boolean },
-): string | null {
-  return view.narrow || !view.grid ? null : note;
+export function showsTotals(view: {
+  readonly narrow: boolean;
+  readonly grid: boolean;
+}): boolean {
+  return !view.narrow && view.grid;
+}
+
+/** One total as the footer shows it: "Days 53", "Risk average 2.4". */
+export interface FooterTotal {
+  readonly key: string;
+  readonly label: string;
+  readonly kind: TotalKind;
+  readonly value: string;
+}
+
+const TOTAL_NUMBER = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+
+/** The totals of the totalled columns; an average of no values has nothing to show. */
+export function footerTotals(
+  totalled: readonly TableColumn[],
+  valueOf: (column: TableColumn) => TotalValue | undefined,
+): FooterTotal[] {
+  return totalled.flatMap((c) => {
+    const value = valueOf(c)?.value;
+    if (!c.total || value === null || value === undefined) return [];
+    return [
+      {
+        key: c.key,
+        label: c.label,
+        kind: c.total,
+        value: TOTAL_NUMBER.format(value),
+      },
+    ];
+  });
 }
 
 /**
- * A grid column with a total: the library's totals row shows the server's value when there is one
- * (`getAggregationValue`), else the loaded rows' sum or average; a group row shows its own, except
- * while more rows wait on the server.
+ * A grid column with a total: a group's heading row shows the group's own sum or average, except
+ * while more rows wait on the server (it would count only some of its rows).
  */
 export function withTotal<D extends { id?: string; meta?: object }>(
   def: D,
   column: TableColumn | undefined,
-  server: TotalValue | undefined,
   partial: boolean,
 ): D {
   if (!column?.total || def.id !== column.key) return def;
@@ -228,32 +258,5 @@ export function withTotal<D extends { id?: string; meta?: object }>(
               kind,
             ).value,
     },
-    ...(server ? { getAggregationValue: () => ({ value: server.value }) } : {}),
   };
-}
-
-/** A CSS string: quoted, with its quotes, backslashes and line ends escaped. */
-const cssString = (text: string) =>
-  `"${text.replace(/[\\"]/g, "\\$&").replace(/[\n\r\f]/g, " ")}"`;
-
-/**
- * The words of the line at the bottom (DG-585, reviewer finding C1). The library writes its word
- * for the row into the first cell, which for an editor is the narrow tick column: the word was cut
- * off. The grid hides that word from sight (it stays the row's name for a screen reader), and each
- * total cell shows its kind, muted, before its value ("Sum 4,545", "Average 3.2"). The library
- * marks a total cell only by its column (`td[data-column]`), so the kind comes from this rule set,
- * scoped to one grid by `data-totals-scope`. Empty when no shown column has a total.
- */
-export function totalsKindCss(
-  scope: string,
-  totalled: readonly Pick<TableColumn, "key" | "total">[],
-): string {
-  const at = `[data-totals-scope=${cssString(scope)}] [data-slot="data-table-totals"]`;
-  return totalled
-    .filter((c) => c.total === "sum" || c.total === "average")
-    .map(
-      (c) =>
-        `${at} td[data-column=${cssString(c.key)}]::before{content:${cssString(COLUMN_LABELS.totals[c.total as TotalKind])};margin-inline-end:0.375em;color:var(--muted-foreground);font-weight:400}`,
-    )
-    .join("\n");
 }

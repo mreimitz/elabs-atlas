@@ -33,16 +33,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
   IconButton,
   Input,
   Label,
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
   RadioGroup,
   RadioGroupItem,
   Select,
@@ -84,6 +80,7 @@ import {
   useLine,
 } from "./labels";
 import type { TableColumn, TableRow } from "./table-client";
+import { TypeIcon } from "./table-cell-editors";
 import {
   CARD_TYPES,
   addOperation,
@@ -271,6 +268,8 @@ export interface ColumnMenuItem {
 export interface ColumnCardControls {
   /** `first` is the table's first column, which names the row and cannot be deleted. */
   readonly items: (column: TableColumn, first: boolean) => ColumnMenuItem[];
+  /** Opens the card for a new column after `afterKey`. */
+  readonly add: (afterKey: string) => void;
   readonly view: ReactNode;
 }
 
@@ -486,6 +485,11 @@ export function useColumnCard(
     ],
   );
 
+  const add = useCallback(
+    (afterKey: string) => setTarget({ mode: "add", afterKey }),
+    [],
+  );
+
   const items = useCallback(
     (column: TableColumn, first: boolean): ColumnMenuItem[] => [
       {
@@ -498,7 +502,7 @@ export function useColumnCard(
         id: "add-column-after",
         label: COLUMN_LABELS.insert,
         icon: <Plus aria-hidden />,
-        onSelect: () => setTarget({ mode: "add", afterKey: column.key }),
+        onSelect: () => add(column.key),
       },
       {
         id: "delete-column",
@@ -508,7 +512,7 @@ export function useColumnCard(
         onSelect: () => askOrRemove(column),
       },
     ],
-    [askOrRemove],
+    [askOrRemove, add],
   );
 
   const view = (
@@ -528,7 +532,7 @@ export function useColumnCard(
       {ask ? <ColumnAskDialog ask={ask} onClose={() => setAsk(null)} /> : null}
     </>
   );
-  return canEdit ? { items, view } : undefined;
+  return canEdit ? { items, add, view } : undefined;
 }
 
 /** A formula's value for the first row, as the editor's sample line shows it. */
@@ -710,14 +714,39 @@ export function ColumnCardDialog({
         : {}),
     });
   };
+  // The card hangs from the header it is about: the column, or the one the new column follows.
+  const anchor = useRef<Element>(null);
+  if (anchor.current === null) {
+    const key =
+      editing?.key ?? (target.mode === "add" ? target.afterKey : null);
+    anchor.current =
+      (key === null
+        ? null
+        : document.querySelector(
+            `[data-slot="table-grid"] thead th[data-column="${CSS.escape(key)}"]`,
+          )) ??
+      document.querySelector('[data-slot="table-add-column"]') ??
+      document.body;
+  }
   const title = editing
     ? COLUMN_LABELS.editTitle(editing.label)
     : COLUMN_LABELS.addTitle;
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent
+    <Popover
+      // It holds the focus as a window does, and leaves the sheet beside it in view.
+      modal
+      open
+      onOpenChange={(open) => (open ? undefined : onClose())}
+    >
+      <PopoverAnchor virtualRef={anchor} />
+      <PopoverContent
         data-slot="table-column-card"
-        className="sm:max-w-md"
+        aria-labelledby={`${id}-title`}
+        aria-describedby={worked ? `${id}-about` : undefined}
+        align="start"
+        sideOffset={4}
+        collisionPadding={12}
+        className="flex max-h-[min(var(--radix-popover-content-available-height),42rem)] w-96 max-w-[calc(100vw-1.5rem)] flex-col gap-4 overflow-y-auto p-4"
         onCloseAutoFocus={(event) => {
           if (!keepFocus?.current) return;
           keepFocus.current = false;
@@ -730,17 +759,22 @@ export function ColumnCardDialog({
         }}
       >
         <form ref={form} onSubmit={onForm} noValidate className="contents">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
+          <div data-slot="table-column-card-header">
+            <h2 id={`${id}-title`} className="text-label font-semibold">
+              {title}
+            </h2>
             {worked ? (
-              <DialogDescription>
+              <p
+                id={`${id}-about`}
+                className="mt-1 text-caption text-muted-foreground"
+              >
                 {calculated
                   ? COLUMN_LABELS.calculated
                   : COLUMN_LABELS.keepsType}
-              </DialogDescription>
+              </p>
             ) : null}
-          </DialogHeader>
-          <DialogBody className="flex flex-col gap-4">
+          </div>
+          <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${id}-name`}>{COLUMN_LABELS.name}</Label>
               <Input
@@ -784,11 +818,21 @@ export function ColumnCardDialog({
                         : {}),
                     }));
                   }}
-                  className="grid grid-cols-2 gap-2"
+                  className="grid grid-cols-2 gap-1"
                 >
                   {CARD_TYPES.map((type) => (
-                    <div key={type} className="flex items-center gap-2">
-                      <RadioGroupItem id={`${id}-${type}`} value={type} />
+                    // The whole tile is the choice: the type's icon, as in the headers, and its name.
+                    <div
+                      key={type}
+                      data-slot="table-column-type"
+                      className="relative flex h-9 items-center gap-2.5 rounded-sm px-2.5 hover:bg-surface-muted has-[[data-state=checked]]:bg-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring"
+                    >
+                      <RadioGroupItem
+                        id={`${id}-${type}`}
+                        value={type}
+                        className="absolute inset-0 size-full rounded-sm opacity-0"
+                      />
+                      <TypeIcon type={type} className="size-4 shrink-0" />
                       <Label htmlFor={`${id}-${type}`} className="font-normal">
                         {COLUMN_TYPE_LABELS[type]}
                       </Label>
@@ -873,18 +917,21 @@ export function ColumnCardDialog({
                 onValue={(total) => setDraft((d) => ({ ...d, total }))}
               />
             ) : null}
-          </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={onClose}>
+          </div>
+          <div
+            data-slot="table-column-card-footer"
+            className="flex justify-end gap-2"
+          >
+            <Button type="button" variant="ghost" onClick={onClose}>
               {COLUMN_LABELS.cancel}
             </Button>
             <Button type="submit" disabled={busy}>
               {editing ? COLUMN_LABELS.done : COLUMN_LABELS.add}
             </Button>
-          </DialogFooter>
+          </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </PopoverContent>
+    </Popover>
   );
 }
 

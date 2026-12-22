@@ -14,15 +14,17 @@
  * stored text back (the opened row stays open: `data-dirty` tells the panel's Escape to wait). A
  * reader, and a column no one types into (worked out, links), shows the value only.
  */
-import { Checkbox, Input, cn } from "@elabs-ai/components-ui";
+import { Checkbox, Input, Textarea, cn } from "@elabs-ai/components-ui";
 import { useRef, useState, type KeyboardEvent } from "react";
 import {
   CellView,
   cellText,
+  dayText,
   isEditableColumn,
   pickerSeed,
   type PersonName,
 } from "./table-cell-editors";
+import { ROW_LABELS } from "./labels";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import type { TableColumn, TablePerson } from "./table-client";
 import { isMarkedCell, parseCellText } from "./table-paste";
@@ -46,6 +48,8 @@ export interface RowFieldProps {
   readonly personName: PersonName;
   /** Absent for a reader: the value only. */
   readonly editing?: RowFieldEditing;
+  /** The row's name at the head of the opened row: large, and as many lines as it needs. */
+  readonly asTitle?: boolean;
 }
 
 export function RowField({
@@ -54,9 +58,15 @@ export function RowField({
   raw,
   personName,
   editing,
+  asTitle = false,
 }: RowFieldProps) {
-  if (!editing || !isEditableColumn(column))
+  if (!editing || !isEditableColumn(column)) {
+    // The same date an editor's field reads: here there is room for the year.
+    const day =
+      column.type === "date" && !isMarkedCell(raw) ? dayText(raw) : null;
+    if (day) return <time dateTime={cellText(raw)}>{day.full}</time>;
     return <CellView column={column} raw={raw} personName={personName} />;
+  }
   if (column.type === "check")
     return (
       <Checkbox
@@ -80,7 +90,13 @@ export function RowField({
       />
     );
   return (
-    <TextField rowId={rowId} column={column} raw={raw} editing={editing} />
+    <TextField
+      rowId={rowId}
+      column={column}
+      raw={raw}
+      editing={editing}
+      asTitle={asTitle}
+    />
   );
 }
 
@@ -89,16 +105,18 @@ function TextField({
   column,
   raw,
   editing,
+  asTitle,
 }: {
   readonly rowId: string;
   readonly column: TableColumn;
   readonly raw: unknown;
   readonly editing: RowFieldEditing;
+  readonly asTitle: boolean;
 }) {
   const stored = cellText(raw);
   const [draft, setDraft] = useState(stored);
   const [shown, setShown] = useState(stored);
-  const focused = useRef(false);
+  const [focused, setFocused] = useState(false);
   // The text this field last wrote, until the stored value changes: leaving the field after Enter
   // wrote it is no second write while that write is on its way back.
   const sent = useRef<string | null>(null);
@@ -107,7 +125,7 @@ function TextField({
   if (stored !== shown) {
     setShown(stored);
     sent.current = null;
-    if (!focused.current) setDraft(stored);
+    if (!focused) setDraft(stored);
   }
   const write = () => {
     if (draft === stored || draft === sent.current) return;
@@ -118,7 +136,7 @@ function TextField({
     sent.current = cellText(parsed);
     setDraft(sent.current);
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
       write();
@@ -126,6 +144,26 @@ function TextField({
       setDraft(stored);
     }
   };
+  if (asTitle)
+    return (
+      <Textarea
+        data-slot="table-row-field"
+        data-dirty={draft !== stored ? "" : undefined}
+        aria-label={column.label}
+        aria-invalid={isMarkedCell(raw) || undefined}
+        rows={1}
+        placeholder={ROW_LABELS.untitledRow}
+        className="field-sizing-content min-h-0 resize-none border-transparent bg-transparent px-2 py-1 text-title font-semibold shadow-none hover:bg-surface-muted focus-visible:bg-card"
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          write();
+        }}
+        onKeyDown={onKeyDown}
+      />
+    );
   return (
     <Input
       data-slot="table-row-field"
@@ -135,14 +173,22 @@ function TextField({
       inputMode={column.type === "number" ? "decimal" : undefined}
       // A date is typed as the grid takes it: 2026-12-20 or 20.12.2026.
       placeholder={column.type === "date" ? "YYYY-MM-DD" : undefined}
-      className={cn(column.type === "number" && "tabular-nums")}
-      value={draft}
+      className={cn(
+        "border-transparent bg-transparent px-2 shadow-none hover:bg-surface-muted focus-visible:bg-card",
+        column.type === "number" && "tabular-nums",
+      )}
+      // At rest a date reads as a date ("14 Jan 2027"); in use it is the text one types.
+      value={
+        !focused && column.type === "date" && !isMarkedCell(raw)
+          ? (dayText(draft)?.full ?? draft)
+          : draft
+      }
       onChange={(event) => setDraft(event.target.value)}
       onFocus={() => {
-        focused.current = true;
+        setFocused(true);
       }}
       onBlur={() => {
-        focused.current = false;
+        setFocused(false);
         write();
       }}
       onKeyDown={onKeyDown}
@@ -186,8 +232,8 @@ function PickerField({
             ? (personName(raw) ?? cellText(raw))
             : cellText(raw)
         }`}
-        // A field, not a button (ui-controls: fields keep their own style).
-        className="flex h-9 w-full min-w-0 items-center rounded-md border border-input bg-transparent px-3 text-start text-body outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        // A field, not a button: like the text fields it shows its box when pointed at or in use.
+        className="flex h-9 w-full min-w-0 items-center rounded-md border border-transparent bg-transparent px-2 text-start text-body outline-none hover:bg-surface-muted aria-expanded:bg-surface-muted focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
         onClick={() => setSeed("")}
         onKeyDown={(event) => {
           const opened = pickerSeed(event);

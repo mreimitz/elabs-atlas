@@ -73,6 +73,8 @@ export function barControls(
     kind === "whiteboard" ||
     // DG-554: nor to a chart, which draws its own sheet.
     kind === "chart" ||
+    // DG-585: nor to a table, whose page puts its views and tools in the bar itself.
+    kind === "table" ||
     // DG-547: nor to a theme package, which lists its designs.
     kind === "design-package"
     ? DOCUMENT

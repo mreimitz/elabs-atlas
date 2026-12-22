@@ -441,7 +441,8 @@ test("chips say what is on: 'Status is Open', 'Owner is empty', a missing value 
   );
   assert.equal(chip({ key: "paid", op: "is", value: "true" }), "Paid is Yes");
   assert.equal(chip({ key: "gone", op: "is", value: "x" }), null);
-  assert.equal(labels.groupChipLabel("Status"), "By Status");
+  assert.equal(labels.filterOnLabel(1), "1 condition is on");
+  assert.equal(labels.filterOnLabel(3), "3 conditions are on");
   assert.equal(labels.hiddenChipLabel(2), "2 hidden");
   assert.equal(labels.foundInFirstRows(1200), "Found in the first 1,200 rows.");
 });

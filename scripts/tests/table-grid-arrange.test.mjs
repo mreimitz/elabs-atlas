@@ -47,12 +47,35 @@ test("a width is whole and within the format's 40 to 1200; a column starts at it
   assert.equal(arrange.clampWidth(12), 40);
   assert.equal(arrange.clampWidth(5000), 1200);
   assert.equal(arrange.clampWidth(150.6), 151);
-  assert.equal(arrange.defaultWidth(COLUMNS[0], true), 240);
-  assert.equal(arrange.defaultWidth(COLUMNS[1], false), 176);
-  assert.equal(arrange.defaultWidth(COLUMNS[2], false), 128);
+  assert.equal(arrange.defaultWidth(COLUMNS[0], true), 288);
+  // A choice fits its name and its longest option, and a very long option is cut.
+  assert.equal(arrange.defaultWidth(COLUMNS[1], false), 116);
+  const choice = (options) =>
+    arrange.defaultWidth({ ...COLUMNS[1], options }, false);
+  assert.ok(choice(["Waiting for approval"]) > 150);
+  assert.equal(choice(["x".repeat(300)]), 220);
+  // A number is narrow, unless its name needs more. The start leaves room beside the name for the
+  // menu button of the header pointed at.
+  assert.equal(arrange.defaultWidth(COLUMNS[2], false), 101);
+  assert.ok(
+    arrange.defaultWidth(
+      { ...COLUMNS[2], label: "Days until go-live" },
+      false,
+    ) > 160,
+  );
   assert.equal(arrange.defaultWidth(COLUMNS[3], false), 300);
+  // The eye of "Only for us" gets its own room, so a short name does not push it out of the header.
+  assert.equal(
+    arrange.defaultWidth({ ...COLUMNS[2], internal: true }, false),
+    119,
+  );
+  // A day with its year ("30 Sept 2026": 89 px and the padding) stays on one line.
+  assert.ok(
+    arrange.defaultWidth({ key: "due", label: "Due", type: "date" }, false) >=
+      110,
+  );
   assert.deepEqual(arrange.columnSizeFor("days", COLUMNS), {
-    size: 128,
+    size: 101,
     minSize: 40,
     maxSize: 1200,
   });
@@ -62,13 +85,13 @@ test("a width is whole and within the format's 40 to 1200; a column starts at it
 test("only widths that differ from the column's start are kept: never the tick boxes, a gone column or a start width", () => {
   assert.deepEqual(
     arrange.widthOverrides(
-      { select: 60, name: 240, days: 90.4, gone: 300, paid: 3000 },
+      { select: 60, name: 288, days: 90.4, gone: 300, paid: 3000 },
       COLUMNS,
     ),
     { days: 90, paid: 1200 },
   );
   assert.equal(
-    arrange.widthOverrides({ name: 240, paid: 300 }, COLUMNS),
+    arrange.widthOverrides({ name: 288, paid: 300 }, COLUMNS),
     arrange.NO_WIDTHS,
   );
   // The grid's updater is a function of the widths now.
@@ -221,7 +244,7 @@ test("the look holds the order and widths: the reducer, a reload from this brows
   assert.equal("order" in saved, false);
   let look = state.reduceView(
     saved,
-    { type: "setWidths", widths: { days: 90, name: 240 } },
+    { type: "setWidths", widths: { days: 90, name: 288 } },
     COLUMNS,
   );
   look = state.reduceView(
@@ -509,7 +532,7 @@ test("the grid draws the person's order and widths; a column the person did not 
     ["days", "name", "status", "paid"],
   );
   assert.match(headerOf(markup, "days"), /width:90px/);
-  assert.match(headerOf(markup, "status"), /width:176px/);
+  assert.match(headerOf(markup, "status"), /width:116px/);
   assert.match(headerOf(markup, "paid"), /width:300px/);
   assert.match(markup, /data-slot="data-table-resize-handle"/);
 });

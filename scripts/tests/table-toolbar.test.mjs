@@ -1,6 +1,6 @@
 /**
- * DG-585 (tools bar): what a person sees and does in the bar, under jsdom: the order of the tools,
- * the chips, Find, the popovers' words, the sort arrows, the switches, the row heights, "Only you
+ * DG-585 (tools bar): what a person sees and does in the bar and in the footer's look line, under
+ * jsdom: the order of the tools, the chips, Find, the popovers' words, View options and its pages, the sort arrows, the switches, the row heights, "Only you
  * see this", the loaded-rows note, a reader's tools, the keyboard, and the requests a filter or sort
  * sends. Nothing is written to disk; the server is a scripted fetch.
  *
@@ -62,19 +62,25 @@ async function mount(extra = {}, initial = SAVED) {
     const [find, setFind] = useState("");
     box.state = state;
     box.find = find;
+    const shared = { columns: COLUMNS, state, dispatch, find };
     return h(
-      toolbar.TableToolbar,
+      "div",
       null,
-      h(tools.TableTools, {
-        columns: COLUMNS,
-        state,
+      h(
+        toolbar.TableToolbar,
+        null,
+        h(tools.TableTools, {
+          ...shared,
+          onFind: (text) => {
+            box.finds.push(text);
+            setFind(text);
+          },
+          ...extra,
+        }),
+      ),
+      h(tools.TableLookLine, {
+        ...shared,
         saved: SAVED,
-        dispatch,
-        find,
-        onFind: (text) => {
-          box.finds.push(text);
-          setFind(text);
-        },
         loaded: 100,
         hasMore: false,
         onLoadMore() {},
@@ -99,6 +105,13 @@ const named = (name) =>
       b.getAttribute("aria-label") === name || b.textContent?.trim() === name,
   );
 const click = (el) => act(async () => el.click());
+const entry = (page) => document.querySelector(`[data-option="${page}"]`);
+/** Opens View options, and its page `sort`, `group` or `columns` when one is named. */
+async function openOptions(page) {
+  if (!document.querySelector("[data-slot='table-options']"))
+    await click(named("View options"));
+  if (page) await click(entry(page));
+}
 const toolNames = (host) =>
   [...host.querySelectorAll("[data-slot='table-toolbar'] > *")].map((el) =>
     el.getAttribute("data-slot") === "table-tool-colour"
@@ -107,7 +120,7 @@ const toolNames = (host) =>
         el.querySelector("button")?.getAttribute("aria-label")),
   );
 
-test("the bar holds Find, the colour slot, Filter, Sort, Group, Show columns, Row height, in that order, each named", async () => {
+test("the bar holds Find, the colour slot, Filter and View options, in that order; View options lists Sort, Group, Show columns and Row height", async () => {
   const v = await mount({
     colourSlot: h("button", { "aria-label": "Colour" }),
   });
@@ -115,11 +128,18 @@ test("the bar holds Find, the colour slot, Filter, Sort, Group, Show columns, Ro
     "Find",
     "colour",
     "Filter",
-    "Sort",
-    "Group",
-    "Show columns",
-    "Row height",
+    "View options",
   ]);
+  await openOptions();
+  const list = document.querySelector("[data-slot='table-options']");
+  assert.deepEqual(
+    [...list.querySelectorAll("[data-option]")].map((b) =>
+      b.textContent.trim(),
+    ),
+    ["Sort", "Group", "Show columns"],
+  );
+  assert.ok(list.querySelector("[role='group']"));
+  assert.match(list.textContent, /Row height/);
   await v.unmount();
 });
 
@@ -137,11 +157,13 @@ test("Group is offered only with a choice, person or connection column; a yes/no
     ["who", "link"],
   );
   const v = await mount({ columns: noChoice });
-  assert.equal(named("Group"), undefined);
+  await openOptions();
+  assert.ok(entry("sort"));
+  assert.equal(entry("group"), null);
   await v.unmount();
 });
 
-test("a tool that is on shows its state: filter, sort, group and hidden chips, each removable", async () => {
+test("what is on is said in words: a condition as a chip with its own remove, sort, group and hidden columns in View options", async () => {
   const v = await mount(
     {},
     {
@@ -152,23 +174,43 @@ test("a tool that is on shows its state: filter, sort, group and hidden chips, e
       hidden: ["notes", "paid"],
     },
   );
-  const text = v.host.textContent;
-  assert.match(text, /Status is Open/);
-  assert.match(text, /Days/);
-  assert.match(text, /By Status/);
-  assert.match(text, /2 hidden/);
-  const turn = v.host.querySelector("[title='Turn around']");
-  assert.ok(turn);
-  assert.ok(turn.querySelector("[data-direction='descending']"));
-  await click(turn);
-  assert.deepEqual(v.box.state.sort, { key: "days", desc: false });
+  const chips = [...v.host.querySelectorAll("[data-slot='table-chip']")];
+  assert.deepEqual(
+    chips.map((c) => c.textContent.trim()),
+    ["Status is Open"],
+  );
+  // The two tools that hide something carry a dot, and its meaning in words for a screen reader.
+  const said = (name) => named(name).getAttribute("aria-description");
+  assert.equal(said("Filter"), "1 condition is on");
+  assert.equal(said("View options"), "2 hidden");
+  assert.equal(
+    v.host.querySelectorAll("[data-slot='table-tool-dot']").length,
+    2,
+  );
   await click(named("Remove filter"));
   assert.equal(v.box.state.filters.length, 0);
-  await click(named("Remove sorting"));
-  assert.equal(v.box.state.sort, null);
-  await click(named("Remove grouping"));
-  assert.equal(v.box.state.group, null);
   assert.equal(named("Remove filter"), undefined);
+  assert.equal(said("Filter"), null);
+
+  await openOptions();
+  assert.match(entry("sort").textContent, /Days/);
+  assert.ok(entry("sort").querySelector("[aria-label='descending']"));
+  assert.match(entry("group").textContent, /Status/);
+  assert.match(entry("columns").textContent, /2 hidden/);
+  // Each page takes off what is on, and going back puts the focus on the entry it came from.
+  const inPage = (label) =>
+    [...document.querySelectorAll("[data-slot='table-options'] button")].find(
+      (b) => b.textContent.trim() === label,
+    );
+  await openOptions("group");
+  assert.ok(document.activeElement?.matches("h2[data-option-title]"));
+  await click(inPage("Status"));
+  assert.equal(v.box.state.group, null);
+  await click(named("Back to View options"));
+  assert.ok(document.activeElement === entry("group"));
+  await openOptions("sort");
+  await click(inPage("Days"));
+  assert.equal(v.box.state.sort, null);
   await v.unmount();
 });
 
@@ -289,7 +331,7 @@ test("the filter popover has Column, Condition and Value rows in the prototype's
 
 test("the sort list offers the columns, the sorted one shows an arrow instead of a tick and cycles up, down, off; an unsortable column is disabled", async () => {
   const v = await mount({ unsortable: ["notes"] });
-  await click(named("Sort"));
+  await openOptions("sort");
   const option = (label) =>
     [
       ...document.querySelectorAll(
@@ -315,45 +357,51 @@ test("the sort list offers the columns, the sorted one shows an arrow instead of
 
 test("Show columns has a switch per column, the first column's is on and cannot be changed", async () => {
   const v = await mount();
-  await click(named("Show columns"));
+  await openOptions("columns");
   const switches = [...document.querySelectorAll("[role='switch']")];
   assert.equal(switches.length, COLUMNS.length);
   assert.equal(switches[0].disabled, true);
   assert.equal(switches[0].getAttribute("aria-checked"), "true");
   await click(switches[4]);
   assert.deepEqual(v.box.state.hidden, ["notes"]);
-  assert.match(v.host.textContent, /1 hidden/);
+  await click(named("Back to View options"));
+  assert.match(entry("columns").textContent, /1 hidden/);
   await v.unmount();
 });
 
-test("Row height offers Short, Medium and Tall with the current ticked, and is absent when narrow or not a grid view", async () => {
+test("Row height offers Short, Medium and Tall with the current pressed, and is absent when narrow or not a grid view", async () => {
   const v = await mount();
-  await click(named("Row height"));
-  const options = [...document.querySelectorAll("[role='dialog'] button")].map(
-    (b) => b.textContent.trim(),
+  await openOptions();
+  const heights = () => [
+    ...document.querySelectorAll(
+      "[data-slot='table-options'] [role='group'] button",
+    ),
+  ];
+  const pressed = () =>
+    heights()
+      .filter((b) => b.getAttribute("aria-pressed") === "true")
+      .map((b) => b.textContent.trim());
+  assert.deepEqual(
+    heights().map((b) => b.textContent.trim()),
+    ["Short", "Medium", "Tall"],
   );
-  assert.deepEqual(options, ["Short", "Medium", "Tall"]);
-  const medium = [...document.querySelectorAll("[role='dialog'] button")].find(
-    (b) => b.textContent.trim() === "Medium",
-  );
-  assert.equal(medium.getAttribute("aria-pressed"), "true");
-  const tall = [...document.querySelectorAll("[role='dialog'] button")].find(
-    (b) => b.textContent.trim() === "Tall",
-  );
-  await click(tall);
+  assert.deepEqual(pressed(), ["Medium"]);
+  await click(heights()[2]);
   assert.equal(v.box.state.rowHeight, 52);
+  assert.deepEqual(pressed(), ["Tall"]);
   await v.unmount();
   document.body.innerHTML = "";
   const narrow = await mount({ showRowHeight: false });
-  assert.equal(named("Row height"), undefined);
-  assert.ok(named("Show columns"));
+  await openOptions();
+  assert.equal(heights().length, 0);
+  assert.ok(entry("columns"));
   await narrow.unmount();
 });
 
 test("a changed look says 'Only you see this' with a way back; back restores the saved view", async () => {
   const v = await mount();
   assert.doesNotMatch(v.host.textContent, /Only you see this/);
-  await click(named("Show columns"));
+  await openOptions("columns");
   await click([...document.querySelectorAll("[role='switch']")][2]);
   assert.match(v.host.textContent, /Only you see this/);
   await click(named("Back to the saved view"));
@@ -497,11 +545,13 @@ test("a reader has every tool, and a sort reloads from the first page with the s
     page.host.querySelector("[data-slot='table-asset-view']").dataset.canEdit,
     "false",
   );
-  for (const name of ["Find", "Filter", "Sort", "Show columns", "Row height"])
+  for (const name of ["Find", "Filter", "View options"])
     assert.ok(named(name), name);
-  assert.equal(named("Group"), undefined);
   assert.equal(page.calls[0], "/api/v1/tables/t-1/rows?limit=100&view=all");
-  await click(named("Sort"));
+  await openOptions();
+  assert.ok(entry("columns"));
+  assert.equal(entry("group"), null);
+  await openOptions("sort");
   const days = [...document.querySelectorAll("[role='dialog'] button")].find(
     (b) => b.textContent.trim() === "Days",
   );
@@ -954,7 +1004,7 @@ test("a collapsed group stays collapsed when counts change its heading and when 
 test("the grouped column's switch is off-limits with its reason, and the group stays", async () => {
   const grouped = { ...SAVED, group: "status" };
   const v = await mount({}, grouped);
-  await click(named("Show columns"));
+  await openOptions("columns");
   const switches = [...document.querySelectorAll("[role='switch']")];
   const status = switches[1];
   assert.equal(
@@ -1413,36 +1463,36 @@ test("F4: hiding a column or changing the row height asks the route nothing new;
   const page = await mountOnRoute(null);
   assert.deepEqual(page.gets, ["/api/v1/tables/t-1/rows?limit=100&view=all"]);
   assert.equal(page.host.querySelector("[data-slot='table-only-you']"), null);
-  await click(named("Show columns"));
+  await openOptions("columns");
   // One switch per column, in the columns' order: Order, Owner, Due.
   const switches = [...document.querySelectorAll("[role='switch']")];
   assert.equal(switches.length, ROUTE_COLUMNS.length);
   const dueSwitch = switches[2];
   await click(dueSwitch);
   await settle();
-  // Escape closes the columns popover before the next one opens, as from the keyboard.
+  // Escape closes View options before it opens again, as from the keyboard.
   await act(async () => {
     document.activeElement?.dispatchEvent(
       new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
   });
-  // Focus goes back to the columns button after the close; wait for it, as the popover test does, so
+  // Focus goes back to its button after the close; wait for it, as the popover test does, so
   // that late focus does not dismiss the next popover as "focus outside".
   await settle();
-  assert.equal(
-    document.querySelector("[role='dialog']"),
-    null,
-    "the columns popover closed",
+  // Not assert.equal: printing a DOM node of a failed check runs out of memory.
+  assert.ok(
+    !document.querySelector("[role='dialog']"),
+    "one Escape closes View options",
   );
-  await click(named("Row height"));
+  await openOptions();
+  assert.match(entry("columns").textContent, /1 hidden/);
   await click(named("Tall"));
   await settle();
-  // Both are kept as the person's look, so the bar says so (the prototype's view holds them too)…
+  // Both are kept as the person's look, so the footer says so (the prototype's view holds them too)…
   assert.ok(
     page.host.querySelector("[data-slot='table-only-you']"),
     "Only you see this",
   );
-  assert.match(page.host.textContent, /1 hidden/);
   // …but the rows asked for are the saved view's, so nothing is asked again.
   assert.deepEqual(page.gets, ["/api/v1/tables/t-1/rows?limit=100&view=all"]);
   showsTable(page);

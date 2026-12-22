@@ -6,6 +6,10 @@ allowed-tools: Bash(pnpm gate), Bash(pnpm gate --full), Bash(pnpm format:check),
 
 Run the definition-of-done gates and report what actually happened.
 
+The full run below belongs to the test supervisor, at night (`.claude/CLAUDE.md`, "Checks"). In any
+other session run `pnpm gate`, as with `fast`, and report the full run as not run. Never add the
+proof mark yourself.
+
 ```bash
 pnpm gate --full        # in order, stopping at the first failure:
                         #   format:check, lint:claude, planning:check, hooks:test,

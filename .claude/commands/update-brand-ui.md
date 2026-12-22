@@ -53,7 +53,8 @@ Check `package.json` shows exact versions and that `pnpm install --frozen-lockfi
 
 ## 4. Verify
 
-- `pnpm check` (includes `pnpm audit:ui`).
+- `pnpm gate` and `pnpm audit:ui`. `pnpm check` runs in the test supervisor's nightly proof; report
+  it as not run until then.
 - Each `src/compat/` module and patch compared with the new package; record keep or remove, with
   the reason.
 - Affected screens inspected in light and dark and at phone width, in an isolated checkout if

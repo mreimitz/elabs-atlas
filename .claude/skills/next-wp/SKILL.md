@@ -1,6 +1,6 @@
 ---
 name: next-wp
-description: Advance the Atlas roadmap by driving the next reviewed batch of DG work packages to done. Use when the user wants to run, continue or ship the next roadmap item(s), says "next-wp", "/next-wp", "pick up the next tasks", or wants subagents to implement roadmap items in parallel git worktrees with a validate-and-complete review loop. Reads the OKF planning bundle as the ledger, selects dependency-ready or in-progress items in delivery order, dispatches one worktree implementer per bounded deliverable, has a separate read-only reviewer check every branch (criteria met, no test weakened, new tests fail without the fix), merges passing branches to main one at a time, parks items that fail three fix rounds, and writes a run log.
+description: Advance the Atlas roadmap by driving the next reviewed batch of DG work packages to done. Use when the user wants to run, continue or ship the next roadmap item(s), says "next-wp", "/next-wp", "pick up the next tasks", or wants subagents to implement roadmap items in parallel git worktrees with a validate-and-complete review loop. Reads the OKF planning bundle as the ledger, selects dependency-ready or in-progress items in delivery order, dispatches one worktree implementer per bounded deliverable, has a separate read-only reviewer check every branch (criteria met, no test weakened, new tests fail without the fix), checks the merged batch once and lands it on main with one commit per item, parks items that fail three fix rounds, and writes a run log.
 metadata:
   version: "2.0.0-atlas"
   origin: adapted from a sibling project's .claude/skills/next-wp 1.0.0 (STATUS-ledger model replaced by the OKF bundle); 2.0.0 adds the reviewer loop, serial merges to main and the run log
@@ -130,7 +130,7 @@ base SHA, branch, worktree path, the files the implementer owns, the round numbe
 rounds 2–3 the previous findings to recheck. The reviewer checks, per
 `.claude/agents/wp-reviewer.md`:
 
-- (a) every acceptance criterion is met, with its own `pnpm gate` run in the worktree;
+- (a) every acceptance criterion is met, with its own run of the branch's added and changed test files;
 - (b) no test was weakened — `scripts/test-audit.mjs` (removed assertions, new
   `.skip`/`.only`/`todo`, wider timeouts, tolerances or retries, deleted test files, including
   the walk) plus a read of the test diff;
@@ -148,7 +148,7 @@ rounds 2–3 the previous findings to recheck. The reviewer checks, per
   `ATLAS_REVIEW_RUN=1`.
 - (d) MCP disposition honoured: the item's `mcp:` field matches the diff (see `.claude/agents/wp-reviewer.md`, check 5);
 
-Read the verdict yourself; a reviewer's `PASS` is a claim too, so spot-check its gate exit code.
+Read the verdict yourself; a reviewer's `PASS` is a claim too, so spot-check its test results.
 
 - **PASS** → the branch joins the merge queue (step 6) in delivery order. Non-blocking findings
   go into the next deliverable's brief as a carry-over; they never start a fix round.
@@ -159,7 +159,7 @@ Read the verdict yourself; a reviewer's `PASS` is a claim too, so spot-check its
   - **small fix** — literals, comments, docs, extra test rows, no behaviour change: the lead
     verifies it without a new reviewer. Read the fix diff, run the rule scans the item names
     (for example company-name and colour greps), the focused tests, the browser test where the
-    fix touches one, and check the implementer's green `pnpm gate` exit code. Then merge;
+    fix touches one, and check that the implementer's own test files pass. Then merge;
   - **substantive fix** — behaviour, a new code path, a changed contract or test logic: a fresh
     reviewer again, as above.
 - **FIX after round 3** → **park**: remove the worktree, keep the branch `wp/DG-NN-x` for
@@ -168,28 +168,29 @@ Read the verdict yourself; a reviewer's `PASS` is a claim too, so spot-check its
   Copy the blocker into the run log. Parking one deliverable parks its item; other branches of
   the same item that already merged stay merged.
 
-### 6. Merge passing branches to main, one at a time
+### 6. Merge passing branches as one batch
 
-For each `PASS` branch in turn (never two at once):
+Nobody gates a branch on its own: one combined check covers the batch (owner decision 2026-12-22).
+Create `wp/batch-<YYYY-MM-DD>-<n>` from main in its own worktree and run `pnpm install` there.
 
-1. **Rebase**: in its worktree, `git rebase main`. Other sessions merge into main mid-batch, so
-   main may have moved. A conflict → `git rebase --abort` and send the branch back as a fix
-   round (it counts toward the 3).
-2. **Gate the item's changes only**: `pnpm gate` in the worktree (it compares against the merge
-   base with main, which after the rebase is exactly this branch's changes). Write the `after Ns`
-   total it prints into the run log. Red → back to the implementer as a fix round. If the rebase
-   touched any file the branch changed, run the reviewer again before merging.
-3. **One commit per item on main** (owner decision 2026-10-25: branch-level steps, test-only,
-   formatting and bookkeeping commits made main unreadable, 311 commits in two days). An item
-   with several deliverables collects them on its item branch `wp/DG-NN` (fast-forward each
-   passing deliverable there) and lands once, when its last deliverable passes. Write the item's
-   `log.md` entry (what landed, gate result) on the branch first, then in the main checkout:
+1. **Collect, one commit per item** (owner decision 2026-10-25: branch-level steps, test-only,
+   formatting and bookkeeping commits made main unreadable, 311 commits in two days). For each
+   `PASS` branch in turn: `git rebase wp/batch-…` in its worktree. A conflict →
+   `git rebase --abort` and send the branch back as a fix round (it counts toward the 3). If the
+   rebase touched any file the branch changed, run the reviewer again. An item with several
+   deliverables collects them on its item branch `wp/DG-NN` and joins a batch once, when its last
+   deliverable passes. Write the item's `log.md` entry on the branch, then in the batch worktree:
    `git merge --squash wp/DG-NN && git commit` with one message: `<type>(DG-NN): <what the
 software now does>`, a short body listing the changes, and the reviewer verdict. Check
-   `git diff HEAD wp/DG-NN` is empty. If the squash conflicts (main moved again, or uncommitted
-   owner files overlap), `git reset --merge` and go back to 1; never force, never stash the
-   owner's files.
-4. **Clean up**: `git worktree remove .claude/worktrees/DG-NN-x`, `git branch -D wp/DG-NN-x`
+   `git diff HEAD wp/DG-NN` is empty.
+2. **Run the combined check once**, in the batch worktree: `pnpm gate`, then the DB suites and walk
+   steps the branches named (`.claude/CLAUDE.md`, "Checks"). Write the times into the run log.
+   Red → find the item that caused it and send it back as a fix round, or drop its commit from the
+   batch; then rerun only what failed.
+3. **Land**: in the main checkout, `git merge --ff-only wp/batch-…`, unpiped, and confirm `HEAD`.
+   If main moved, rebase the batch branch on it, run `pnpm gate` again and retry. If uncommitted
+   owner files overlap, stop and report; never force, never stash the owner's files.
+4. **Clean up** (the batch worktree and branch too): `git worktree remove .claude/worktrees/DG-NN-x`, `git branch -D wp/DG-NN-x`
    (a squashed branch is not an ancestor of main, so `-d` refuses; the empty diff above is the
    check),
    `git worktree prune`, and prune stale gate stamps:
@@ -202,10 +203,10 @@ software now does>`, a short body listing the changes, and the reviewer verdict.
 
 ### 7. Prove merged main once, then retire
 
-- **After the last merge**, prove main once: `pnpm gate --full` (background), then
-  `pnpm gate --db all` and `pnpm gate --walk` when the batch touched storage or the hosted UI. Add
-  their times to the run log. A red result goes back to the branch that caused it as a follow-up
-  fix on main; re-run after the fix, not before.
+- **After the last merge**, hand main to the test supervisor for the nightly proof and name the DB
+  suites and walk steps the batch touched. The full run, `--db all` and the whole walk are the
+  supervisor's (`.claude/CLAUDE.md`, "Checks"). Add their times to the run log. A red result goes back to the branch that caused it as a follow-up
+  fix on main; rerun only what failed, after the fix.
 - **Item complete** (every check met, gates green) → retire it in the same run:
   `python3 .claude/okf/okf.py complete-roadmap --tag DG-NN --docu DC-NN --shipped "..." --no-task-board --docu-status current`
   and apply the stale-reference report it prints. Never set `done` by hand. Do not leave a
@@ -249,7 +250,7 @@ Per branch and round: the verdict and each finding, and how it was resolved.
 
 ## Gate time
 
-Every gate run (per-branch `pnpm gate`, `--full`, `--db`, `--walk`) with its seconds, and the total.
+Every gate run (the combined check: `pnpm gate`, `--db`, `--walk`; the nightly proof) with its seconds, and the total.
 
 ## MCP telemetry
 

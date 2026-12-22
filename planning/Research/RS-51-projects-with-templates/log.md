@@ -1,5 +1,9 @@
 # Projects with templates: planning work in Atlas Update Log
 
+## 2026-12-22
+
+* **Decision**: The owner asked for the roadmap items; the drafts became DG-630 to DG-645 with a [delivery plan](/Roadmap/plans/2026-12-22-projects-with-templates-plan.md).
+
 ## 2026-12-21
 
 * **Initialization**: Created research topic [topic.md](topic.md).

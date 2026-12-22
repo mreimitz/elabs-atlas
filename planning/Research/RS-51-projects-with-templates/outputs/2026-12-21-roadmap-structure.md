@@ -3,13 +3,13 @@ type: "Research Output"
 title: "Projects with templates: draft roadmap structure"
 description: "How the concept splits into roadmap items: sixteen draft items in six levels, what each delivers and needs, how each is proven, which screens it builds, and what waits for the user tables track."
 tags: ["research", "output", "RS-51"]
-timestamp: "2026-12-21T20:30:00Z"
-status: "draft"
+timestamp: "2026-12-22T08:21:25Z"
+status: "final"
 ---
 
 # Projects with templates: draft roadmap structure
 
-**Status: a draft for the owner.** No roadmap item exists yet. The names below are working titles; the planning tool allocates the numbers when the owner decides to create the items. Nothing here changes a current contract.
+**Status: carried out on 2026-12-22.** The owner asked for the items, and drafts A to P became DG-630 to DG-645 in the same order. The items and the [delivery plan](/Roadmap/plans/2026-12-22-projects-with-templates-plan.md) are binding from now on; this page stays as the reasoning behind them. Nothing here changes a current contract.
 
 ## Principles
 

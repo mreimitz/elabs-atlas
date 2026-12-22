@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Projects with templates: planning work in Atlas"
 description: "Decide whether research, plans, specs, mockups and the roadmap can live in Atlas as projects made from templates, with coding agents reading and writing them over MCP, and what the project area would look like."
 tags: ["research", "RS-51"]
-timestamp: "2026-12-21T17:17:45Z"
+timestamp: "2026-12-22T08:32:44Z"
 status: "active"
 ---
 
@@ -33,9 +33,9 @@ The owner can decide to build or drop the concept from recorded choices, open qu
 
 ## Outputs
 
-Research only: nothing is planned or built from it until the owner decides (owner, 2026-12-21).
+The owner asked for the roadmap items on 2026-12-22: DG-630 to DG-645, in the [delivery plan](/Roadmap/plans/2026-12-22-projects-with-templates-plan.md). Nothing is built yet.
 
-- **[Draft roadmap structure](./outputs/2026-12-21-roadmap-structure.md)**: sixteen draft items in six levels, with needs, screens, proofs and sizes; waits for the owner's review before any item is created.
+- **[Roadmap structure](./outputs/2026-12-21-roadmap-structure.md)**: sixteen items with needs, screens, proofs and sizes; the source of DG-630 to DG-645.
 - **[Fit analysis, market scan and concept log](./notes/2026-12-21-analysis.md)**: read this first. How the planning folder fits Atlas, the market, the Plan concept, templates, the redesign, the value props and the gaps, in the order they were worked out.
 - **Prototypes**, each a page that opens in a browser on its own, with [renders](./outputs/renders/) at 1440 and 390 pixels:
   - [Plan concept](./outputs/prototypes/1-plan-concept/): the first sketch of a Plan (Today, item, timeline, review, decisions, intake, last bits). Superseded.
@@ -55,6 +55,13 @@ Research only: nothing is planned or built from it until the owner decides (owne
 7. An export covers everything the person can read.
 8. Atlas leads with two value props: reusable assets inside all other assets, and assets kept apart from models (no model inside, open text, self-hosted, any agent through MCP). Having no model inside is a strength, not a gap.
 
+### Owner decisions, 2026-12-22
+
+1. Create the roadmap items from the draft structure.
+2. An agent may start an open export over MCP as its person and receives a short-lived download link; this relaxes the exclusion of 2026-11-12 for the open export only.
+
 ### Open questions
+
+Each question is now listed in the item it affects, under "To settle at the start".
 
 Who re-approves a spec when a pinned part changes; whether decisions referenced from specs stay documents until table rows have versions; whether agents may read unapproved parts as context; whether permissions leave with an export; whether human numbers such as DG-12 become a project feature; whether clickable prototypes become Atlas content or stay links; whether to adopt the OKF v0.3 envelope before it has a release; whether the repository mirror carries comments and approvals; and renaming stage labels per template, which touches the shipped stage contract.

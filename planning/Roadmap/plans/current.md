@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-20T07:50:27Z"
+timestamp: "2026-12-22T08:21:25Z"
 status: "active"
 ---
 
@@ -216,6 +216,10 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 ## External authoring package and focused skills (2026-11-01)
 
 [DG-302–DG-307 delivery plan](2026-11-01-external-authoring-skills-plan.md): canonical distribution and capabilities first, focused skills and shared toolkit next, then hosted illustration builds and cross-client evaluation. This is planned authoring work and does not alter existing platform priority or release holds. Story authoring and illustration playback remain with their existing items.
+
+## Projects with templates (2026-12-22)
+
+[DG-630 to DG-645 delivery plan](2026-12-22-projects-with-templates-plan.md): projects made from templates, first without rules (Research, Empty and people's own templates), then software plans with rules, Plan and Review, then agents and the repository. Unscheduled; DG-630 to DG-635 have no dependency. The software plan waits for the user tables track. Open owner questions are listed in the plan.
 
 ## Whiteboards (2026-12-05)
 

@@ -49,4 +49,20 @@
 * [Design system export formats](DG-628-design-system-export-formats/) - Browse design system export formats.
 * [Design system copy source](DG-629-design-system-copy-source/) - Browse design system copy source.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
+* [Project contract, version two](DG-630-project-contract-v2/) - Browse project contract, version two.
+* [Folder copy with relinking](DG-631-folder-copy-relinking/) - Browse folder copy with relinking.
+* [Pins on every reference](DG-632-reference-pins/) - Browse pins on every reference.
+* [Open export of a folder, project or workspace](DG-633-open-export/) - Browse open export of a folder, project or workspace.
+* [Import a planning bundle](DG-634-import-planning-bundle/) - Browse import a planning bundle.
+* [Agent identity on keys](DG-635-agent-identity-keys/) - Browse agent identity on keys.
+* [One project page: Home and margin](DG-636-project-page-home/) - Browse one project page: home and margin.
+* [Project templates: Research and Empty](DG-637-project-templates-research-empty/) - Browse project templates: research and empty.
+* [Your projects in the sidebar](DG-638-your-projects-sidebar/) - Browse your projects in the sidebar.
+* [Template updates as one proposal](DG-639-template-updates-proposal/) - Browse template updates as one proposal.
+* [Plan rules and the Software delivery template](DG-640-plan-rules-software-delivery/) - Browse plan rules and the software delivery template.
+* [Plan view and item page](DG-641-plan-view-item-page/) - Browse plan view and item page.
+* [Review view](DG-642-project-review-view/) - Browse review view.
+* [Agent brief and agent actions over MCP](DG-643-agent-brief-actions/) - Browse agent brief and agent actions over mcp.
+* [Repository link and plan mirror](DG-644-repository-link-plan-mirror/) - Browse repository link and plan mirror.
+* [Projects launch acceptance](DG-645-projects-launch-acceptance/) - Browse projects launch acceptance.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-21T17:17:45Z"
+timestamp: "2026-12-22T08:21:25Z"
 status: "active"
 ---
 
@@ -35,6 +35,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-11-30-search-plan](plans/2026-11-30-search-plan.md) — Search: order and how one orchestrator runs it · `planned`
 * [2026-12-05-whiteboards-plan](plans/2026-12-05-whiteboards-plan.md) — Whiteboards: delivery order, dependencies and launch gates · `planned`
 * [2026-12-18-user-tables-plan](plans/2026-12-18-user-tables-plan.md) — User tables: delivery order, dependencies, mockups and the prototype · `planned`
+* [2026-12-22-projects-with-templates-plan](plans/2026-12-22-projects-with-templates-plan.md) — Projects with templates: delivery order, dependencies and release points · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
 * [item-index](plans/item-index.md) — Atlas roadmap — organization internal platform first · `active`
@@ -84,6 +85,22 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-628-design-system-export-formats](DG-628-design-system-export-formats/item.md) — Design system export formats · `planned`
 * [DG-629-design-system-copy-source](DG-629-design-system-copy-source/item.md) — Design system copy source · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
+* [DG-630-project-contract-v2](DG-630-project-contract-v2/item.md) — Project contract, version two · `planned`
+* [DG-631-folder-copy-relinking](DG-631-folder-copy-relinking/item.md) — Folder copy with relinking · `planned`
+* [DG-632-reference-pins](DG-632-reference-pins/item.md) — Pins on every reference · `planned`
+* [DG-633-open-export](DG-633-open-export/item.md) — Open export of a folder, project or workspace · `planned`
+* [DG-634-import-planning-bundle](DG-634-import-planning-bundle/item.md) — Import a planning bundle · `planned`
+* [DG-635-agent-identity-keys](DG-635-agent-identity-keys/item.md) — Agent identity on keys · `planned`
+* [DG-636-project-page-home](DG-636-project-page-home/item.md) — One project page: Home and margin · `planned`
+* [DG-637-project-templates-research-empty](DG-637-project-templates-research-empty/item.md) — Project templates: Research and Empty · `planned`
+* [DG-638-your-projects-sidebar](DG-638-your-projects-sidebar/item.md) — Your projects in the sidebar · `planned`
+* [DG-639-template-updates-proposal](DG-639-template-updates-proposal/item.md) — Template updates as one proposal · `planned`
+* [DG-640-plan-rules-software-delivery](DG-640-plan-rules-software-delivery/item.md) — Plan rules and the Software delivery template · `planned`
+* [DG-641-plan-view-item-page](DG-641-plan-view-item-page/item.md) — Plan view and item page · `planned`
+* [DG-642-project-review-view](DG-642-project-review-view/item.md) — Review view · `planned`
+* [DG-643-agent-brief-actions](DG-643-agent-brief-actions/item.md) — Agent brief and agent actions over MCP · `planned`
+* [DG-644-repository-link-plan-mirror](DG-644-repository-link-plan-mirror/item.md) — Repository link and plan mirror · `planned`
+* [DG-645-projects-launch-acceptance](DG-645-projects-launch-acceptance/item.md) — Projects launch acceptance · `planned`
 
 ## Completed Roadmap Items
 

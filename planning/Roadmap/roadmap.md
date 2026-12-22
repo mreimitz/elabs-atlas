@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-22T14:29:45Z"
+timestamp: "2026-12-22T16:36:10Z"
 status: "active"
 ---
 
@@ -61,7 +61,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
-* [DG-586-table-links-and-colour](DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `planned`
 * [DG-587-table-workbooks-and-create](DG-587-table-workbooks-and-create/item.md) — Workbooks, templates and the Create window · `planned`
 * [DG-588-table-publishing](DG-588-table-publishing/item.md) — Publishing tables and workbooks · `planned`
 * [DG-590-table-forms-and-polls](DG-590-table-forms-and-polls/item.md) — Forms and polls · `planned`
@@ -612,6 +611,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-583-table-formula-module](completed/DG-583-table-formula-module/item.md) — Formula columns in tables · `done`
 * [DG-584-table-row-store](completed/DG-584-table-row-store/item.md) — Table row store and table kind · `done`
 * [DG-585-table-editor](completed/DG-585-table-editor/item.md) — Table editor · `done`
+* [DG-586-table-links-and-colour](completed/DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `done`
 * [DG-589-table-live-changes](completed/DG-589-table-live-changes/item.md) — Live changes and presence in tables · `done`
 * [DG-594-table-history-and-erasure](completed/DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `done`
 * [DG-596-formula-language](completed/DG-596-formula-language/item.md) — One formula language for all Atlas assets · `done`

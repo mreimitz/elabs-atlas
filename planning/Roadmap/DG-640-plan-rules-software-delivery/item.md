@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Plan rules and the Software delivery template"
 description: "A project can carry a plan (goals, items, milestones, decisions and evidence in one workbook) whose rules the server enforces on every write, and Software delivery is a built-in template that starts with one."
 tags: ["roadmap", "DG-640"]
-timestamp: "2026-12-22T14:29:45Z"
+timestamp: "2026-12-22T16:36:09Z"
 status: "planned"
 depends_on: ["DG-637", "DG-586", "DG-587", "DG-589"]
 mcp: "in-item"
@@ -35,7 +35,7 @@ In: the workbook, the rules, the guards, the template. Out: the Plan view and it
 
 **Size:** L: more than two weeks. Split it at the start if a part can ship on its own.
 
-**Needs:** [DG-637](/Roadmap/DG-637-project-templates-research-empty/item.md) Project templates: Research and Empty; [DG-586](/Roadmap/DG-586-table-links-and-colour/item.md) Links, lookups, rollups and colour rules; [DG-587](/Roadmap/DG-587-table-workbooks-and-create/item.md) Workbooks, templates and the Create window; [DG-589](/Roadmap/completed/DG-589-table-live-changes/item.md) Live changes and presence in tables.
+**Needs:** [DG-637](/Roadmap/DG-637-project-templates-research-empty/item.md) Project templates: Research and Empty; [DG-586](/Roadmap/completed/DG-586-table-links-and-colour/item.md) Links, lookups, rollups and colour rules; [DG-587](/Roadmap/DG-587-table-workbooks-and-create/item.md) Workbooks, templates and the Create window; [DG-589](/Roadmap/completed/DG-589-table-live-changes/item.md) Live changes and presence in tables.
 
 **Needed by:** [DG-641](/Roadmap/DG-641-plan-view-item-page/item.md) Plan view and item page; [DG-642](/Roadmap/DG-642-project-review-view/item.md) Review view; [DG-643](/Roadmap/DG-643-agent-brief-actions/item.md) Agent brief and agent actions over MCP.
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-22T14:29:44Z"
+timestamp: "2026-12-22T16:36:09Z"
 status: "current"
 ---
 
@@ -3655,6 +3655,23 @@ Completed 2026-12-22. Roadmap item: [DG-585](/Roadmap/completed/DG-585-table-edi
 - `src/managed/tables/`
 - `server/managed/table-define.mjs`
 - `server/managed/mcp/table-tools.mjs`
+
+### DG-586 — Links, lookups, rollups and colour rules
+
+Completed 2026-12-22. Roadmap item: [DG-586](/Roadmap/completed/DG-586-table-links-and-colour/item.md).
+
+**Shipped:** Tables connect. Atlas offers once to connect a text column whose names are in another table; a connected column can show more from there, the other table can add up in return, one cell can hold several links, and up to five colour rules mark rows or cells. Values are worked out when read, in the database, and a value from a table the reader cannot open is absent from the answer. Over MCP: the offers, all of the column and colour operations, and table query across tables.
+
+**Planned vs delivered:** Offers need at least five different names, 80 % found once and 98 % unique in the other table, so tiny tables are not offered. A sort by a value two links away is refused; one link away works at 1,000,000 rows (1,079 ms on an Apple M4 Max, not the owner's reference machine).
+
+**Known gaps:** The fresh assistant session with only MCP and the served skill moved to DG-456. Not proven by a test of their own: restoring a linked table from Trash, undoing a cell whose earlier value linked to a deleted row, typing several names into one cell over MCP, and an MCP define against a real database. The images were not built or smoke tested.
+
+**Where the code lives:**
+
+- `server/managed/table-offers.mjs`
+- `server/managed/table-linked-from.mjs`
+- `src/spec/table-define.mjs`
+- `src/managed/tables/table-column-define.ts`
 
 ### DG-589 — Live changes and presence in tables
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Links, lookups, rollups and colour rules"
 description: "Tables connect: Atlas offers to connect a column whose names are in another table, shows values from there, adds up in the other direction, allows several links in one cell, and colours rows by condition, never widening what anyone may see."
 tags: ["roadmap", "DG-586"]
-timestamp: "2026-12-22T16:10:00Z"
-status: "planned"
+timestamp: "2026-12-22T16:36:09Z"
+status: "done"
 depends_on: ["DG-585", "DG-583"]
 mcp: "in-item"
 ---
@@ -30,7 +30,7 @@ Connected tables are where Atlas competes with Airtable and beats a spreadsheet 
 - [x] Rights: a lookup, rollup, formula or link name from a table the reader cannot open is absent for that reader (`hiddenColumns`); a circle across tables is refused (`circle`) with the path named
 - [x] MCP `table query` (filter, group, add up over links, conditions on results, in the database) and `describe` names links and their gaps
 
-- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (connects Orders to Suppliers, shows Day rate, adds up Days per supplier with the proof value, and colours overdue rows) needs a live hosted server and moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md)
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (connects Orders to Suppliers, shows Day rate, adds up Days per supplier with the proof value, and colours overdue rows) needs a live hosted server and moved to pilot acceptance, [DG-456](../../DG-456-pilot-acceptance/item.md)
 
 ## Scope
 

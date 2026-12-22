@@ -12,7 +12,7 @@
   * MCP `define`, `describe`, `query`: `server/managed/mcp/table-tools.mjs`; tests `managed-mcp-table-define`, `managed-mcp-table`; `docs/managed-mcp.md` 5.35.0 paragraph and the `tables.md` skill reference.
   * Targets at 1,000,000 rows: the filter answered in 433 ms (finding 2026-12-19) and the sorted first page in 1421 ms after sort-once (A/B above), both within 1.5 s. The count re-measure on a quiet machine is not a target of this item.
 * **Closed by decision**:
-  * Lists from a cell with several links and from a lookup, and the acceptance rows that need them (`SUM` over a two-link list; Eva's `hidden-source` through a lookup into Suppliers), come with the link columns of [DG-586](../../DG-586-table-links-and-colour/item.md), which also holds sorting and grouping by a list-kind formula (moved 2026-12-19).
+  * Lists from a cell with several links and from a lookup, and the acceptance rows that need them (`SUM` over a two-link list; Eva's `hidden-source` through a lookup into Suppliers), come with the link columns of [DG-586](../DG-586-table-links-and-colour/item.md), which also holds sorting and grouping by a list-kind formula (moved 2026-12-19).
   * The column menu's words for a table too large to sort, and the formula card with the first row's result, are the table editor's: [DG-585](../DG-585-table-editor/item.md) (its column card milestone names this item). The server answers the words; the browser part is DG-585's by this item's Scope.
   * The fresh assistant session over MCP needs a live hosted server and a new assistant session: moved to [DG-456](../../DG-456-pilot-acceptance/item.md).
 * **Retired** into DC-08 (managed platform) with these deviations and gaps.
@@ -39,7 +39,7 @@
   * `ROUND` beyond ±300 digits answers `#NUM!` in the database and a number in JavaScript: a documented known difference.
   * `TODAY()` is the server's date; Atlas has no organization time zone yet. Recorded gap.
   * `define` on a Public table needs `editLive` and makes no Personal copy; a person who may only read is refused `not-found`. `define` scope here is `addColumn` and `setColumn`; views, colours and `removeColumn` go to [DG-585](../DG-585-table-editor/item.md).
-  * Sorting, filtering and grouping by a list-kind formula moved to [DG-586](../../DG-586-table-links-and-colour/item.md).
+  * Sorting, filtering and grouping by a list-kind formula moved to [DG-586](../DG-586-table-links-and-colour/item.md).
   * Gap: the 55 s hold assumes the 5 s statement timeout; a timeout configured higher (up to 60 s) can still outlast it. `hiddenColumns` has no route; a route added later needs its own rights test.
   * A person who may only read a table and saves a broken formula for real is answered `validation-failed` with diagnostics, while a dry run answers `not-found`: inconsistent, leaks nothing (the diagnostics come from text that person may read). Recorded, not changed.
   * Open risk, outside this item: `columnRows` reads up to 100,001 rows to learn that a table is too large.

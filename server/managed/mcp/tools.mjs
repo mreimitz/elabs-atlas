@@ -2,6 +2,7 @@ import { storyTools } from "./story-tools.mjs";
 import { whiteboardTools } from "./whiteboard-tools.mjs";
 import { chartTools } from "./chart-tools.mjs";
 import { tableTools } from "./table-tools.mjs";
+import { workbookTools } from "./workbook-tools.mjs";
 import { withRetryKey } from "./retry-keys.mjs";
 import { createIllustrationBuildServices } from "../illustration-build-services.mjs";
 import { illustrationTools } from "./illustration-tools.mjs";
@@ -600,7 +601,7 @@ export const TREE_BUDGET_MS = 8000;
 // structure their curators like; the former Diagrams, Documents and
 // Components sections are ordinary folders below Assets.
 // DG-533: a whiteboard too, as the browser's Publish to Public offers it;
-// DG-554: and a chart.
+// DG-554: and a chart. A table follows with its publishing (DG-588).
 const DOCUMENT_LIKE = [
   "diagram",
   DOCUMENT_KIND,
@@ -608,6 +609,8 @@ const DOCUMENT_LIKE = [
   STORY_KIND,
   "whiteboard",
   "chart",
+  // DG-587: a table template is a workbook, suggested for Public › Templates.
+  "workbook",
 ];
 const OPEN_KINDS = [...DOCUMENT_LIKE, "component"];
 /** What a refused proposal_submit names: the kind's text and its write tool (else diagram_write). */
@@ -616,6 +619,7 @@ const SAVED_WITH = new Map([
   [STORY_KIND, ["story", "story (verb write)"]],
   ["whiteboard", ["whiteboard", "whiteboard (verb write)"]],
   ["chart", ["chart", "chart (verb write)"]],
+  ["workbook", ["workbook", "workbook (verbs set and set-list)"]],
 ]);
 export const PROPOSAL_KINDS = Object.freeze({
   "public-assets": OPEN_KINDS,
@@ -2051,7 +2055,7 @@ export function createManagedTools({
         // a new id is never one it had; a stale one fails the save anyway.
         // DG-584: a table's text is no diagram; it is saved as sent.
         const stored =
-          kind === "table"
+          kind === "table" || kind === "workbook"
             ? { yaml: args.yaml }
             : kind === "catalog-entry"
               ? await convertFlow(flow, args.yaml)
@@ -4617,6 +4621,17 @@ export function createManagedTools({
       tableRows,
       tableHistory,
       tableLive,
+      addresses,
+    }),
+    // DG-587: tables made together, and their templates.
+    ...workbookTools({
+      reads,
+      writes,
+      proposals,
+      tableRows,
+      deletions,
+      publicArea,
+      personalRootId,
       addresses,
     }),
   );

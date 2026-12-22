@@ -1,5 +1,5 @@
 /**
- * DG-580: what the Create window's five live previews share. A preview draws the text Create
+ * DG-580: what the Create window's live previews share. A preview draws the text Create
  * would send, so it needs no saved asset. It is a picture: inert, filling its positioned parent,
  * with `data-settled` once what it shows is drawn and `data-failed` when it cannot be.
  */
@@ -17,6 +17,8 @@ export interface PreviewProps {
   /** The text Create would send, with a name in it. */
   text: string;
   name: string;
+  /** Of several tables, the one to show; null for how they connect. */
+  look?: string | null;
   /** Called each time a new text is drawn, with the time that took. */
   onSettled?: (ms: number) => void;
 }

@@ -200,6 +200,42 @@ columns: [{key, label}], answers: [{rowId, answeredAt, private, cells}]}], nextC
 - The download of your answers (`GET /api/v1/me/answers/export`) and the administrator's
   erase of one person's answers are browser only.
 
+## Several tables: the `workbook` tool
+
+A workbook (kind `workbook`) holds up to 20 tables that connect to each other, with a purpose and
+shared choice lists. The tool is in the `tables` group, like `table`.
+
+1. Understand: `describe {workbook}` answers every table with its columns, row count and
+   connections, the connections in words, the purpose and the shared lists. A document, story or
+   whiteboard that holds tables works too. Then read rows with the `table` tool.
+2. Create: look at `templates` first. Run `create` with `dryRun: true`, show the person the tables
+   and connections, then run it again without it:
+
+   ```json
+   {
+     "verb": "create",
+     "title": "Orders 2027",
+     "template": "orders",
+     "leaveOut": ["suppliers"],
+     "dryRun": true
+   }
+   ```
+
+   Exactly one start: `blank: true`, `template`, `paste` (tab-separated cells) or `csv` (a file's
+   text), the last two with column names in the first line and at most 10,000 rows. One table
+   stands alone; several make a workbook. When `rows` answers `refused`, the table is there with
+   `added` rows: fix the rest and add it with the `table` tool, never create again.
+
+3. Change: `add-table` (same starts; on a table that stands alone it makes a workbook around it),
+   `rename-table`, `detach-table` (it stands alone, rows kept), `remove-table` (to the Trash; ask
+   first), `set {purpose}`.
+4. Shared choices: `set-list` takes the whole new `options`. To rename one, name it in
+   `rename: [{from, to}]`; without that it is a removed choice and a new one.
+5. Reuse: `save-template {title, rows}` keeps a copy in the Personal area. With
+   `audience: "everyone"` call `proposal_submit` with the answered `next`, if the person agrees.
+
+Columns, views and links between the tables are changed table by table with `table` verb `define`.
+
 ## Trash and links
 
 A table in the Trash keeps its rows. Link cells of other tables that point into it show the linked
@@ -221,7 +257,7 @@ exists; after the permanent purge they stay text.
 - Limits (an operator may set others): 1,000,000 rows a table, 200 columns, 32 KiB a row,
   10,000 characters a cell. Past one, `write` answers `limit-reached` with `limit` and `max`; waiting
   does not help: write fewer or smaller rows, or delete rows first.
-- Not yet: publishing a table.
+- Not yet: publishing a table, or a workbook with its tables.
 
 ## Views and columns
 

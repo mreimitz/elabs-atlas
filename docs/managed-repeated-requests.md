@@ -15,7 +15,9 @@ listed below exactly once, so a new write cannot be added without saying what it
   Home announcement), `approveProposal`, `approveFolderPublication` and `promoteImage` require
   it; `sendShareEmail`, `sendDocumentShareEmail` and `sendInvitationEmail` take it optionally
   (DG-504 milestone 1, contract 1.47.0), and so do `createCommentThread`, `replyToCommentThread`,
-  `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below), and
+  `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below),
+  `createWorkbook` (DG-587: the same key and body answer the first workbook again),
+  `saveTableTemplate` (DG-587: the same key and body answer the first template again), and
   `saveRevision` (DG-534, contract 1.72.0: the same key and body answer the first revision again,
   looked up before the `If-Match` check, so a retry after a lost answer is never a stale save),
   `addTableRows` (DG-584: the same key and rows answer the first rows again, under
@@ -308,6 +310,8 @@ Emails a person receives twice:
 
 Records others see:
 
+- `addTables`: adds another set of tables to the workbook or document on each request, up to
+  20 in all.
 - `makeLocalCopy`: creates another independent chart in the parent on each request.
 - `uploadCommentPicture`: a second picture.
 - `createProject`: a second project below the caller's Personal root; a Public slug is refused

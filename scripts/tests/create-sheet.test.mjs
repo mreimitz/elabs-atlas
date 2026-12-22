@@ -147,6 +147,7 @@ const ready = {
   ]),
   whiteboardTemplates: [],
   chartTemplates: [],
+  tableTemplates: [],
 };
 
 const fresh = (type, more = {}) => ({
@@ -277,6 +278,71 @@ async function choose(host, cellName, option) {
   assert.ok(found, `${option} is not in: ${options().map(labelOf)}`);
   await click(found);
 }
+
+// ── A table (DG-587) ─────────────────────────────────────────────────────────────────────
+
+const tableOf = (startId, part = {}) => withPart("table", { startId, ...part });
+const looks = (host) => [
+  ...host.querySelectorAll('[data-slot="create-table-looks"] [role="tab"]'),
+];
+const lookOf = (tab) => tab.getAttribute("aria-label") ?? tab.textContent;
+
+test("a table asks for its rows only where the start has some, and for its tables only where it has several", async () => {
+  for (const [start, names] of [
+    ["blank", []],
+    ["tasks", ["rows"]],
+    ["orders", ["rows", "tables"]],
+    ["sheet", ["data"]],
+  ]) {
+    const { host } = await sheet(tableOf(start));
+    assert.deepEqual(
+      cells(host).map((node) => node.dataset.cell),
+      names,
+      start,
+    );
+    assert.equal(looks(host).length > 0, start === "orders", start);
+    await unmount();
+  }
+});
+
+test("several tables are looked at one by one, by click and by arrow key", async () => {
+  const { host } = await sheet(tableOf("orders"));
+  assert.equal(looks(host).length, 4);
+  assert.equal(lookOf(looks(host)[0]), "How they connect");
+  const chosen = () =>
+    looks(host).findIndex(
+      (tab) => tab.getAttribute("aria-selected") === "true",
+    );
+  assert.equal(chosen(), 0);
+  await click(looks(host)[2]);
+  assert.equal(chosen(), 2);
+  await act(async () => looks(host)[2].focus());
+  await press("ArrowRight");
+  assert.equal(chosen(), 3);
+  focused(looks(host)[3]);
+  await press("ArrowRight");
+  assert.equal(chosen(), 0);
+});
+
+test("a table left out is gone from the looks, and the last one stays", async () => {
+  const { host, log } = await sheet(tableOf("orders"));
+  await click(cell(host, "tables"));
+  const pick = async (i) => click(options()[i]);
+  await pick(0);
+  assert.equal(looks(host).length, 3, "how they connect and two tables");
+  await pick(1);
+  assert.equal(looks(host).length, 0, "one table has nothing to connect to");
+  await pick(2);
+  assert.equal(log.draft.table.leaveOut.length, 2, "one table always stays");
+});
+
+test("rows from a spreadsheet are pasted where the table will be", async () => {
+  const { host, log } = await sheet(tableOf("sheet"));
+  const field = host.querySelector("textarea");
+  assert.ok(field);
+  await type(field, "Name\tDays\nAda\t3", "insertFromPaste");
+  assert.deepEqual(log.pastes, ["Name\tDays\nAda\t3"]);
+});
 
 // ── The cells ───────────────────────────────────────────────────────────────────────────
 

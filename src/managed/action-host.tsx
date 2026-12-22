@@ -64,6 +64,7 @@ import { CreateProductDialog } from "./product/create-product-dialog";
 import { createProductFromEntry } from "./product/create-from-catalog";
 import { PRODUCT_CREATE_LABELS } from "./product/product-create";
 import { PublishFolderDialog } from "./publish-folder-dialog";
+import { SaveTemplateDialog } from "./tables/save-template-dialog";
 import { applyManagedDocumentRename } from "./rename-effects";
 import { ImportFolderDialog } from "./import-folder-dialog";
 import { REPLACE_MARKDOWN_LABELS } from "./markdown-import";
@@ -100,7 +101,7 @@ export type ActionClosed = (done: boolean) => void;
 export type ActionRequest = (
   | {
       kind: "create";
-      folder: ManagedFolder;
+      folder: Pick<ManagedFolder, "id">;
       initial?: CreateDialogProps["initial"];
     }
   | {
@@ -164,6 +165,14 @@ export type ActionRequest = (
     }
   /** DG-552: what a design draft looks like on real work, and the version it needs. */
   | { kind: "design-preview"; document: ManagedDocument }
+  /** DG-587: a table, or a workbook with its tables, as a template of one's own or for all. */
+  | {
+      kind: "save-template";
+      document: Pick<
+        ManagedDocument,
+        "id" | "title" | "kind" | "parentDocumentId"
+      >;
+    }
   /** DG-201: a dropped folder or a .zip of Markdown files, reviewed, into `folder`. */
   | { kind: "import-folder"; folder: ManagedFolder; folderLabel: string }
   /**
@@ -595,6 +604,14 @@ export function actionDialog(
           folderLabel={request.folderLabel}
           onImported={() => succeeded.add(request)}
           onOpenChange={close}
+        />
+      );
+    case "save-template":
+      return (
+        <SaveTemplateDialog
+          document={request.document}
+          open={open}
+          onClose={() => finish(request)}
         />
       );
     case "submit":

@@ -129,7 +129,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.51.0 (API contract 1.145.0): table write op undelete (deleted rows back by id with the same ids, cells and positions, all or none, not-deleted with a reason per refused id).
 // 5.52.0 (API contract 1.147.0): DG-610 (design verb brand-settings reads the workspace brand settings; changing them stays in the browser, owner decision 2026-12-20).
 // 5.53.0 (API contract 1.148.0): DG-589 (table verb changes: what changed since a read and who is in the table; describe answers here and rowsRight).
-export const MCP_CONTRACT_VERSION = "5.54.0";
+export const MCP_CONTRACT_VERSION = "5.55.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

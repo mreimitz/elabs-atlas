@@ -780,6 +780,25 @@ export const modeActions = {
   },
 
   /**
+   * DG-587: show `to` in the tab that shows `from`, as the tables of one workbook take turns in its
+   * tab: no tab more, and no step more for Back. A pending autosave is written first. False when
+   * an edit cannot be saved: nothing moves.
+   */
+  replaceTab(from: string, to: string): boolean {
+    if (from === to) return true;
+    if (!flushAuthoring()) return false;
+    if (isManagedPath(from)) externalActionsFor(from)?.saveNow();
+    const { openPaths } = modeStore.get();
+    setTabs(
+      openPaths.includes(to)
+        ? openPaths.filter((path) => path !== from)
+        : openPaths.map((path) => (path === from ? to : path)),
+    );
+    navigate({ kind: "doc", path: to }, { replace: true });
+    return true;
+  },
+
+  /**
    * Drop a tab `syncDocRoute` (`app.tsx`) added speculatively for an open attempt that failed
    * before anything loaded — unlike `closeTab`, this never saves or navigates: the tab was
    * never shown, so there is nothing on screen to keep and no reason to move the route.

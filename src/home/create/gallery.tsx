@@ -34,11 +34,15 @@ interface Place {
   tile: Tile;
 }
 
-function placesOf(groups: readonly TileGroup[], perRow: number): Place[] {
+/** A group's tiles a row: two where its tiles are drawn wide; null on the phone's one row. */
+const rowOf = (group: TileGroup, perRow: 2 | 3 | null): 2 | 3 | null =>
+  perRow !== null && group.wide ? 2 : perRow;
+
+function placesOf(groups: readonly TileGroup[], perRow: 2 | 3 | null): Place[] {
   let row = -1;
   return groups.flatMap((group) =>
     group.tiles.map((tile, i) => {
-      const column = i % perRow;
+      const column = i % (rowOf(group, perRow) ?? Infinity);
       if (column === 0) row += 1;
       return {
         at: `${group.id}/${tile.key}`,
@@ -97,10 +101,7 @@ export function Gallery({
   const count = groups.reduce((sum, group) => sum + group.tiles.length, 0);
   const perRow =
     tilesPerRow !== null && !searching && count < FEW ? 2 : tilesPerRow;
-  const places = useMemo(
-    () => placesOf(groups, perRow ?? Infinity),
-    [groups, perRow],
-  );
+  const places = useMemo(() => placesOf(groups, perRow), [groups, perRow]);
 
   // The place last chosen, and the place the focus is in (a refused tile is never chosen).
   const [chosenAt, setChosenAt] = useState<string | null>(null);
@@ -147,6 +148,14 @@ export function Gallery({
     // Only a new set of tiles moves the scroll, never a choice in it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown]);
+  // DG-587: a start the window opened with may only be among the tiles once they are read.
+  const found = checked !== undefined;
+  useLayoutEffect(() => {
+    if (!found || !checkedAt.current) return;
+    nodes.current
+      .get(checkedAt.current)
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [found]);
 
   // Escape clears the search before it closes the window. The dialog listens on the document in
   // the capture phase, so this stands one step before it.
@@ -249,8 +258,8 @@ export function Gallery({
               <div
                 className={cn(
                   perRow === null ? "flex gap-2.5" : "grid gap-x-3 gap-y-4",
-                  perRow === 2 && "grid-cols-2",
-                  perRow === 3 && "grid-cols-3",
+                  rowOf(group, perRow) === 2 && "grid-cols-2",
+                  rowOf(group, perRow) === 3 && "grid-cols-3",
                   !group.label && (perRow === null ? "pt-3" : "pt-5"),
                 )}
               >

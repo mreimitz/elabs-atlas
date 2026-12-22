@@ -188,14 +188,19 @@ export const AUDIENCE_MENU_WAIT_MS = 2000;
 
 /**
  * Whether a document's own grants matter to its menus: a shareable item (not a private copy) of
- * the person's own Personal tree, where Publish… depends on who else reads it.
+ * the person's own Personal tree, where Publish… depends on who else reads it. A chart or table
+ * that belongs to a document has no grants of its own.
  */
 export function asksDocumentGrants(
-  document: Pick<ManagedDocument, "folderId" | "visibility"> | null,
+  document: Pick<
+    ManagedDocument,
+    "folderId" | "visibility" | "parentDocumentId"
+  > | null,
 ): boolean {
   return (
     document !== null &&
     document.visibility !== "private" &&
+    !document.parentDocumentId &&
     inPersonalTree(managedNavStore.get(), document.folderId)
   );
 }
@@ -207,7 +212,10 @@ export function asksDocumentGrants(
  */
 export function documentAudienceBeforeOpen(
   document:
-    (Pick<ManagedDocument, "folderId" | "visibility"> & { id: string }) | null,
+    | (Pick<ManagedDocument, "folderId" | "visibility" | "parentDocumentId"> & {
+        id: string;
+      })
+    | null,
   wait = AUDIENCE_MENU_WAIT_MS,
 ): Promise<void> | null {
   if (!document || !asksDocumentGrants(document)) return null;

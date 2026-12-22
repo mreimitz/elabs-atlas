@@ -80,7 +80,9 @@ const BEFORE_PACKAGE = [...BEFORE_CHART, "chart"];
 const BEFORE_TABLE = [...BEFORE_PACKAGE, "design-package"];
 // DG-584: the table kind, last in registry order. Its migration (the database's
 // kind checks) belongs to the row store's slice of the item.
-const KNOWN = [...BEFORE_TABLE, "table"];
+const BEFORE_WORKBOOK = [...BEFORE_TABLE, "table"];
+// DG-587: the workbook kind (migration 173), which owns the tables it holds.
+const KNOWN = [...BEFORE_WORKBOOK, "workbook"];
 const UNKNOWN = [
   "document",
   "markdown",
@@ -111,10 +113,11 @@ const UNKNOWN = [
   // DG-554: only the exact chart kind id resolves.
   "Chart",
   "charts",
-  // DG-584: only the exact table kind id resolves; a workbook is no stored kind.
+  // DG-584: only the exact table kind id resolves; DG-587: and the workbook's.
   "Table",
   "tables",
-  "workbook",
+  "Workbook",
+  "workbooks",
   "document-designs",
   "document_design",
   "design",
@@ -659,6 +662,7 @@ test("an unknown kind id, including prototype keys and non-strings, resolves to 
     chart: "charts",
     "design-package": "design-packages",
     table: "tables",
+    workbook: "workbooks",
   });
 });
 
@@ -673,16 +677,19 @@ test("the proposal slots agree with the Public folders MCP offers each kind", ()
       .sort();
   // DG-584: a table is published to Public (a copy is made from its publication), but
   // proposal_submit learns the kind in the item's MCP slice; until then MCP offers it nowhere.
-  // This fails once MCP offers it: then the table joins the loop.
+  // This fails once MCP offers it: then the table joins the loop (DG-588). DG-587: a workbook
+  // is offered, as a table template is one.
   const mcpLater = new Set(["table"]);
   for (const id of ASSET_KIND_IDS.filter((kind) => !mcpLater.has(kind)))
     assert.deepEqual([...assetKind(id).proposalSlots].sort(), offered(id), id);
-  assert.deepEqual(offered("table"), []);
-  assert.deepEqual([...assetKind("table").proposalSlots].sort(), [
-    "public-assets",
-    "public-examples",
-    "public-templates",
-  ]);
+  for (const id of mcpLater) {
+    assert.deepEqual(offered(id), [], id);
+    assert.deepEqual(
+      [...assetKind(id).proposalSlots].sort(),
+      ["public-assets", "public-examples", "public-templates"],
+      id,
+    );
+  }
 });
 
 test("export roots and history paths are the former literals, and nothing sorts the Personal top", () => {
@@ -702,6 +709,7 @@ test("export roots and history paths are the former literals, and nothing sorts 
     chart: "charts",
     "design-package": "design-packages",
     table: "tables",
+    workbook: "workbooks",
   });
   assert.ok(Object.isFrozen(KIND_ROOTS));
   // DG-297: an item created at the Personal top stays there; nothing sorts
@@ -750,6 +758,7 @@ test("export paths name each kind's root and extension; an unknown kind is refus
       ["table", "p/tables/Team/Same title.yaml"],
       ["theme", "p/themes/Team/Same title.yaml"],
       ["whiteboard", "p/whiteboards/Team/Same title.yaml"],
+      ["workbook", "p/workbooks/Team/Same title.yaml"],
     ],
   );
   const deep = randomUUID(),
@@ -1691,10 +1700,8 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     sql138,
     /_dependencies_kind_check|DROP COLUMN|UPDATE public/,
   );
-  // DG-584: migration 150, the newest kind CHECK, widens the same four lists
-  // by `table` alone and adds no column (a table's rows live in the row
-  // store of migration 149). The set keeps the expectation right once the
-  // registry lists the table kind too.
+  // DG-584: migration 150 widens the same four lists by `table` alone and adds
+  // no column (a table's rows live in the row store of migration 149).
   const sql150 = readFileSync(
     new URL(
       "../../server/managed/migrations/150-table-kind.sql",
@@ -1714,19 +1721,58 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
         .sort(),
     ]),
   );
-  const withTable = [...new Set([...KNOWN, "table"])];
   assert.deepEqual(lists150, {
-    documents_kind_check: [...withTable].sort(),
-    proposal_display_metadata_submitted_kind_check: [...withTable].sort(),
-    publication_display_metadata_kind_check: [...withTable].sort(),
-    reference_edges_kind_check: withTable
-      .filter((k) => k !== "component" && k !== "catalog")
-      .sort(),
+    documents_kind_check: [...BEFORE_WORKBOOK].sort(),
+    proposal_display_metadata_submitted_kind_check: [...BEFORE_WORKBOOK].sort(),
+    publication_display_metadata_kind_check: [...BEFORE_WORKBOOK].sort(),
+    reference_edges_kind_check: BEFORE_WORKBOOK.filter(
+      (k) => k !== "component" && k !== "catalog",
+    ).sort(),
   });
   assert.doesNotMatch(
     sql150,
     /_dependencies_kind_check|ADD COLUMN|PRIMARY KEY|DROP COLUMN|UPDATE public/,
   );
+  // DG-587: migration 173, the newest kind CHECK, widens the same four lists by
+  // `workbook` alone, lets a table have a parent and adds the order of a
+  // parent's tables.
+  const sql173 = readFileSync(
+    new URL(
+      "../../server/managed/migrations/173-workbooks.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql173, /^-- rollback: add-only\n/);
+  const lists173 = Object.fromEntries(
+    [
+      ...sql173.matchAll(/ADD CONSTRAINT (\w+) CHECK \(\w+ IN \(([^)]*)\)\)/g),
+    ].map((m) => [
+      m[1],
+      m[2]
+        .split(",")
+        .map((v) => v.trim().replace(/^'|'$/g, ""))
+        .sort(),
+    ]),
+  );
+  assert.deepEqual(lists173, {
+    documents_kind_check: [...KNOWN].sort(),
+    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
+    publication_display_metadata_kind_check: [...KNOWN].sort(),
+    reference_edges_kind_check: KNOWN.filter(
+      (k) => k !== "component" && k !== "catalog",
+    ).sort(),
+  });
+  assert.deepEqual(sql173.match(/ADD COLUMN [^,;]*/g), [
+    "ADD COLUMN position integer",
+    "ADD COLUMN trashed_alone boolean NOT NULL DEFAULT false",
+  ]);
+  assert.doesNotMatch(sql173, /_dependencies_kind_check|DROP COLUMN/);
+  // Its one update clears a derived value of the search index, so that it is
+  // worked out again: no document, revision or right is touched.
+  assert.deepEqual(sql173.match(/^ *(UPDATE|DELETE FROM|TRUNCATE) .*$/gm), [
+    "UPDATE public.document_search_text s SET closure_revision_id = NULL",
+  ]);
 });
 
 // DG-554: the registry's byte limit for a chart is the chart format's own, so a chart the
@@ -1761,6 +1807,18 @@ test("a table is a stored definition with its own format and compare mode", () =
     kind: "table",
   });
   assert.notEqual(compared.semanticStatus, "unavailable");
+});
+
+// DG-587: a workbook holds its purpose and its shared choices only; its tables are documents.
+test("a workbook is a stored definition read as a table's is", () => {
+  const workbook = assetKind("workbook");
+  assert.equal(workbook.format, "workbook");
+  assert.equal(workbook.compare, "yaml");
+  assert.equal(workbook.dependencies, false);
+  assert.equal(workbook.references, "none");
+  assert.equal(workbook.catalog, false);
+  assert.equal(workbook.exportRoot, "workbooks");
+  assert.equal(workbook.schemaVersion, "1");
 });
 
 test("compareExactTexts reads the compare mode and limit from the registry", () => {

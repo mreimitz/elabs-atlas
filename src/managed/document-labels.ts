@@ -104,6 +104,36 @@ export const CHART_DOCUMENT_LABELS = {
     "Your latest changes are not saved: a chart is saved only while it has no problems. If you leave editing now they will be lost. Keep editing to fix the problems and save them.",
 } as const;
 
+/** DG-587: the strings that name a table, where they differ. */
+export const TABLE_DOCUMENT_LABELS = {
+  ...DOCUMENT_LABELS,
+  loading: "Opening the table…",
+  failed: "This table could not be opened",
+  missing: "This table is not available",
+  denied: "You no longer have access to this table",
+  blockedDetail: (status: string) =>
+    `${status} Go back to keep working on them, or discard them and open this table.`,
+  conflict:
+    "Someone else saved this table meanwhile. Keep your version or take theirs first.",
+  leaveDescription:
+    "Your latest changes are not saved. If you leave now they will be lost. Keep editing to save them.",
+} as const;
+
+/** DG-587: the strings that name a workbook, where they differ. */
+export const WORKBOOK_DOCUMENT_LABELS = {
+  ...DOCUMENT_LABELS,
+  loading: "Opening the workbook…",
+  failed: "This workbook could not be opened",
+  missing: "This workbook is not available",
+  denied: "You no longer have access to this workbook",
+  blockedDetail: (status: string) =>
+    `${status} Go back to keep working on them, or discard them and open this workbook.`,
+  conflict:
+    "Someone else saved this workbook meanwhile. Keep your version or take theirs first.",
+  leaveDescription:
+    "Your latest changes are not saved. If you leave now they will be lost. Keep editing to save them.",
+} as const;
+
 /** DG-534: the strings that name a whiteboard, where they differ. */
 export const WHITEBOARD_DOCUMENT_LABELS = {
   ...DOCUMENT_LABELS,
@@ -214,6 +244,8 @@ export function documentLabels(
   if (kind === "story") return STORY_DOCUMENT_LABELS;
   if (kind === "chart") return CHART_DOCUMENT_LABELS;
   if (kind === "whiteboard") return WHITEBOARD_DOCUMENT_LABELS;
+  if (kind === "table") return TABLE_DOCUMENT_LABELS;
+  if (kind === "workbook") return WORKBOOK_DOCUMENT_LABELS;
   return kind && workspaceFor(kind) === "markdown"
     ? MARKDOWN_DOCUMENT_LABELS
     : DOCUMENT_LABELS;

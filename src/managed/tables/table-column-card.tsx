@@ -33,7 +33,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   Button,
-  IconButton,
   Input,
   Label,
   Popover,
@@ -47,7 +46,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@elabs-ai/components-ui";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import {
   useCallback,
   useId,
@@ -126,6 +125,8 @@ import {
   type UseElsewhere,
 } from "./table-linked-tables";
 import { linkedTableId } from "./table-links";
+import { ChoiceInputs } from "./table-choice-inputs";
+import { saveSharedChoices, sharedChoicesOf } from "./table-shared-choices";
 
 /** Types whose cells are read again after a save: their values are worked out by the server. */
 const READ_AGAIN = new Set(["formula", "link", "lookup", "rollup"]);
@@ -458,8 +459,40 @@ export function useColumnCard(
       if (!operations.length) return void setTarget(null);
       const typeChanged = draft.type !== column.type;
       const renames = renamesOf(operations);
+      const shared = typeChanged ? null : sharedChoicesOf(tableId, column);
       const save = () => {
         setTarget(null);
+        if (
+          shared &&
+          operations.some((o) => o.op !== "setColumn" || "options" in o.set)
+        ) {
+          // DG-587: the choices are the workbook's; what else the card changed is this table's.
+          void saveSharedChoices(
+            shared,
+            {
+              before: column.options ?? [],
+              after: draft.options ?? [],
+              label,
+            },
+            deps,
+            notify,
+            onRowsChanged,
+            async () => {
+              if (label === column.label) return null;
+              const named = (to: string, summary: string) =>
+                saveOperations(
+                  tableId,
+                  [{ op: "setColumn", key: column.key, set: { label: to } }],
+                  summary,
+                  deps,
+                );
+              await named(label, COLUMN_LABELS.summarySet(label));
+              return () =>
+                named(column.label, COLUMN_LABELS.summaryBack(column.label));
+            },
+          ).catch(failed);
+          return;
+        }
         if (renames.length) {
           // DG-585: the rows hold the new words now; the Undo renames them back.
           void saveOperations(
@@ -779,12 +812,6 @@ export function ColumnCardDialog({
       ? columns.find((c) => c.key === editing.via)
       : undefined;
   const from = via ? tables.get(linkedTableId(via.table))?.title : undefined;
-  const options = draft.options ?? [];
-  const setOption = (index: number, value: string) =>
-    setDraft((d) => ({
-      ...d,
-      options: (d.options ?? []).map((o, i) => (i === index ? value : o)),
-    }));
   const onForm = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
@@ -949,60 +976,13 @@ export function ColumnCardDialog({
               </div>
             )}
             {draft.type === "choice" ? (
-              <fieldset className="flex flex-col gap-1.5">
-                <legend className="text-label">{COLUMN_LABELS.choices}</legend>
-                {options.map((option, index) => (
-                  <div key={index} className="flex items-center gap-1">
-                    <Input
-                      value={option}
-                      aria-label={COLUMN_LABELS.choice(index + 1)}
-                      onChange={(event) => setOption(index, event.target.value)}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key === "Enter" &&
-                          index === options.length - 1
-                        ) {
-                          event.preventDefault();
-                          setDraft((d) => ({
-                            ...d,
-                            options: [...(d.options ?? []), ""],
-                          }));
-                        }
-                      }}
-                    />
-                    <IconButton
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      label={COLUMN_LABELS.removeChoice}
-                      icon={<X />}
-                      onClick={() =>
-                        setDraft((d) => ({
-                          ...d,
-                          options: (d.options ?? []).filter(
-                            (_, i) => i !== index,
-                          ),
-                        }))
-                      }
-                    />
-                  </div>
-                ))}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="self-start"
-                  onClick={() =>
-                    setDraft((d) => ({
-                      ...d,
-                      options: [...(d.options ?? []), ""],
-                    }))
-                  }
-                >
-                  <Plus aria-hidden />
-                  {COLUMN_LABELS.addChoice}
-                </Button>
-              </fieldset>
+              <ChoiceInputs
+                options={draft.options ?? []}
+                onOptions={(options) => setDraft((d) => ({ ...d, options }))}
+                {...(editing && sharedChoicesOf(tableId ?? "", editing)
+                  ? { hint: COLUMN_LABELS.sharedHint }
+                  : {})}
+              />
             ) : null}
             {draft.type === "formula" ? (
               <ColumnFormula

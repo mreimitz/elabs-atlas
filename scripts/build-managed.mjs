@@ -421,6 +421,10 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-585: a table definition's change (MCP table define; the table page's column card and
   // views); imports the table source, its formulas, the formula language above and yaml only.
   "src/spec/table-define.mjs",
+  "src/spec/delimited.mjs",
+  "src/spec/table-start.mjs",
+  "src/spec/table-templates.mjs",
+  "src/spec/table-workbook.mjs",
   "src/spec/table-json-schema.mjs",
   // DG-562: the chart editor's pure edits server/managed/chart-operations.mjs applies for the MCP
   // chart facade's verb write (SHARED_SPEC_RUNTIME; they import each other, the chart modules
@@ -1404,6 +1408,10 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-585: a table definition's change (MCP table define; the table page's column card and
   // views); imports the table source, its formulas, the formula language above and yaml only.
   "src/spec/table-define.mjs",
+  "src/spec/delimited.mjs",
+  "src/spec/table-start.mjs",
+  "src/spec/table-templates.mjs",
+  "src/spec/table-workbook.mjs",
   "src/spec/table-json-schema.mjs",
   // DG-562: the chart editor's pure edits the MCP chart facade's operations apply, and the
   // resolved values they read (each other, the chart modules above and yaml only).
@@ -1874,6 +1882,10 @@ export function opsImportAllowed(file) {
       // DG-585: a table definition's change (MCP table define; the table page's column card and
       // views); imports the table source, its formulas, the formula language above and yaml only.
       "src/spec/table-define.mjs",
+      "src/spec/delimited.mjs",
+      "src/spec/table-start.mjs",
+      "src/spec/table-templates.mjs",
+      "src/spec/table-workbook.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every
       // chart save with, and the constants it imports (and the runtime dependency yaml only),
       // with the key-figure card reader and constants it reaches in turn (DG-562).

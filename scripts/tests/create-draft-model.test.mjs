@@ -128,6 +128,7 @@ before(async () => {
     ]),
     whiteboardTemplates: [],
     chartTemplates: [],
+    tableTemplates: [],
   };
 });
 

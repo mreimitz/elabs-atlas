@@ -427,6 +427,8 @@ test("guards pin each object's exact key set to the contract", () => {
     Document: [
       "publishedAs",
       "parentDocumentId",
+      // DG-587: the place of a table among the tables it belongs with.
+      "position",
       // DG-629: the publication a copied design draft came from (its single read).
       "copiedFromPublicationId",
       // DG-610: the brand mode on the single read of a story, document or diagram.

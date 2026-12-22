@@ -4,6 +4,7 @@
  * in a second header row). The File menu's entries, the save state and the Shared / Private
  * draft badges.
  */
+import { templateParts } from "../spec/table-workbook.mjs";
 import { useChosenLabel } from "./design-choice-panel";
 import { chosenBadge, type ChoiceKey } from "./folder-design-model";
 import { useHeldText } from "./editing/use-managed-editing";
@@ -92,6 +93,7 @@ import {
 } from "./store";
 import { findPlaceholders } from "./document-placeholders";
 import { approvesOwnProposal } from "./self-approval";
+import { heldFamily } from "./tables/table-family"; // DG-587
 import { PUBLISH_COPY, proposeCopy } from "../shell/copy";
 
 // DG-153: the File menu's gating lives beside it, pure, for the tree and the explorer.
@@ -360,7 +362,9 @@ export function managedFileMenuEntries(
   // DG-164 S1 (owner decision 2026-12-19): on a template, Use this template takes the copy
   // entry's place in More instead of a gray plate in the bar; it makes the private copy in
   // Personal at once, as the plate did (owner walk-through 2026-10-19).
-  if (place.template)
+  // DG-587: a saved table template is used from its own page.
+  const saved = kind === "workbook" && templateParts(head.yaml) !== null;
+  if (place.template && !saved)
     offers.copy = {
       label: MANAGED_FILE_LABELS.useTemplate,
       run: () => void makeCopy(full.document),
@@ -371,12 +375,37 @@ export function managedFileMenuEntries(
       run: () => openAction({ kind: "copy", document: full.document }),
     };
   if (watch !== null) Object.assign(offers, watchOffers(full.document, watch));
-  if (shown.document.parentDocumentId && permissions.edit)
+  // DG-587: a table leaves its workbook from the tab strip ("Let it stand alone").
+  if (kind === "chart" && shown.document.parentDocumentId && permissions.edit)
     offers["move-to-library"] = {
       run: () =>
         void moveChartToLibrary(full.document.id).finally(() =>
           focusFileMenu(),
         ),
+    };
+  // As the server decides it (`grow`, workbook-services.mjs): one's own standing, folder table.
+  if (
+    kind === "table" &&
+    !shown.document.parentDocumentId &&
+    permissions.edit &&
+    permissions.move
+  )
+    offers["table-beside"] = {
+      run: () =>
+        openAction({
+          kind: "create",
+          folder: { id: full.document.folderId },
+          initial: {
+            kind: "table",
+            folder: full.document.folderId,
+            into: { beside: full.document.id, name: full.document.title },
+          },
+        }),
+    };
+  if ((kind === "table" || kind === "workbook") && permissions.create && !saved)
+    offers["save-template"] = {
+      run: () => openAction({ kind: "save-template", document: full.document }),
+      ...draftReason,
     };
   if (permissions.move)
     offers.move = { run: () => managedDocumentActions.openDialog("move") };
@@ -798,7 +827,10 @@ export function ManagedDocumentBadges({
   );
 }
 
-/** Folder names from the top of the document's tree down to its own folder, as far as known. */
+/**
+ * Folder names from the top of the document's tree down to its own folder, as far as known. A
+ * table of a workbook or document has that one's name after them (DG-587).
+ */
 export function useManagedFolderTrail(path: string): string[] {
   const shown = useShownManagedDocument(path);
   const folders = useKnownFolders();
@@ -809,6 +841,10 @@ export function useManagedFolderTrail(path: string): string[] {
   for (let depth = 0; current && depth < 16; depth += 1) {
     trail.unshift(current.name);
     current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  if (shown.document.kind === "table" && shown.document.parentDocumentId) {
+    const parent = heldFamily(shown.document.parentDocumentId)?.parent;
+    if (parent) trail.push(parent.title);
   }
   return trail;
 }

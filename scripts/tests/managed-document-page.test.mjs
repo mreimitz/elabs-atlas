@@ -812,6 +812,8 @@ test("the client's source format and size limit follow the server's kind registr
       "design-package",
       // DG-584: a table keeps its rows in a row store and is its own asset kind.
       "table",
+      // DG-587: a workbook holds tables that belong together; its text is plain text too.
+      "workbook",
     ].sort(),
   );
   // DG-326: both design kinds are held as plain text, so a draft saves exactly what was typed
@@ -831,7 +833,8 @@ test("the client's source format and size limit follow the server's kind registr
             kind.id === "document-design" ||
             kind.id === "whiteboard" ||
             kind.id === "chart" ||
-            kind.id === "design-package"
+            kind.id === "design-package" ||
+            kind.id === "workbook"
           ? "descriptor"
           : "yaml",
       kind.id,

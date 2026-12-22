@@ -9,7 +9,7 @@ import {
 import { assetKind } from "./asset-kinds.mjs";
 import { themeArtworkFormat } from "../../src/spec/theme-artwork-rules.mjs";
 import { themeFontFormat } from "../../src/spec/theme-font-rules.mjs";
-import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
+import { mayOwn } from "./owned-charts.mjs";
 import {
   BACKUP_PAGE,
   CONTENT_HASH,
@@ -272,11 +272,7 @@ export function planBackup({
     const id = d.parentDocumentId ?? null;
     if (id === null) return null;
     const parent = byId.get(id);
-    if (
-      d.kind !== OWNED_KIND ||
-      !mayOwnCharts(parent?.kind) ||
-      parent.folderId !== d.folderId
-    )
+    if (!mayOwn(parent?.kind, d.kind) || parent.folderId !== d.folderId)
       throw inconsistent();
     return id;
   };
@@ -315,6 +311,7 @@ export function planBackup({
       fullFolderPath: chain.map((f) => ({ id: f.id, name: f.name })),
       catalogSource: catalog,
       parentDocumentId: parentOf(d),
+      position: d.position ?? null,
       basePublicationId: d.basePublicationId ?? null,
       createdAt: d.createdAt ?? null,
     };
@@ -360,6 +357,10 @@ export function planBackup({
         // such charts keeps its bytes.
         ...(allocated.parentDocumentId
           ? { parentDocumentId: allocated.parentDocumentId }
+          : {}),
+        // The place of a table among the tables it belongs with (DG-587).
+        ...(allocated.position !== null
+          ? { position: allocated.position }
           : {}),
         // The publication its current text started from (DG-572): a draft
         // that was behind its published version stays behind after a restore.
@@ -2066,7 +2067,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
   for (let after = null; ;) {
     const rows = (
       await tx.query(
-        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, d.parent_document_id, d.created_at, r.review_base_publication_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
+        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, d.parent_document_id, d.position, d.created_at, r.review_base_publication_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
         [after, BACKUP_PAGE.metadataRows],
       )
     ).rows;
@@ -2092,6 +2093,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
         headRevisionId: asId(r.head_revision_id),
         parentDocumentId:
           r.parent_document_id === null ? null : asId(r.parent_document_id),
+        position: (r.position ?? null) === null ? null : Number(r.position),
         basePublicationId: asIdOrNull(r.review_base_publication_id),
         createdAt: createdAt.toISOString(),
         contentHash: r.content_hash,

@@ -83,7 +83,27 @@ const load = async (file) =>
 
 const labels = await load("src/managed/tables/labels.ts");
 const define = await load("src/managed/tables/table-column-define.ts");
-const card = await load("src/managed/tables/table-column-card.tsx");
+// The card together with the page cache it reads: a module loaded by itself has a cache of its own.
+const ENTRY = "\0card-and-cache";
+const card = (
+  await runnerImport("card-and-cache", {
+    root,
+    configFile: false,
+    logLevel: "error",
+    plugins: [
+      {
+        name: "card-and-cache",
+        enforce: "pre",
+        resolveId: (id) => (id === "card-and-cache" ? ENTRY : null),
+        load: (id) =>
+          id === ENTRY
+            ? `export * from ${JSON.stringify(`${root}src/managed/tables/table-column-card.tsx`)};
+export { pageCache } from ${JSON.stringify(`${root}src/managed/page-cache.ts`)};`
+            : null,
+      },
+    ],
+  })
+).module;
 const internal = await load("src/managed/tables/table-column-internal.tsx");
 const { ManagedApiError } = await load("src/managed/client.ts");
 const React = await import("react");
@@ -933,6 +953,111 @@ test("editing a second column does not take over the first form", async () => {
     await settle();
     assert.equal(nameInput().value, "Days");
     assert.equal(live.calls.saves.length, 0);
+  } finally {
+    page.unmount();
+  }
+});
+
+// Revert note: make `sharedChoicesOf` answer null (src/managed/tables/table-shared-choices.ts) and
+// the card saves the table itself, not the workbook.
+test("shared choices are saved in the workbook, then the table's own change; the Undo takes both back", async () => {
+  card.pageCache().setQueryData(["table-family", "book"], {
+    value: {
+      parent: { id: "book", title: "Work", kind: "workbook", folderId: "f" },
+      tables: [{ id: "t-1", title: "Tasks", columns: [], links: [] }],
+    },
+  });
+  const heads = new Map([
+    [
+      "book",
+      {
+        id: "b-1",
+        yaml: "workbook: 1\ntitle: Work\nlists:\n  stages: { options: [Open, Done] }\n",
+      },
+    ],
+    ["t-1", { id: "t-1a", yaml: TABLE }],
+  ]);
+  const saves = [];
+  let open = { documentId: "t-1", loaded: null };
+  const loadedOf = (id) => ({
+    document: { id, headRevisionId: heads.get(id).id },
+    etag: `"${heads.get(id).id}"`,
+    head: heads.get(id),
+  });
+  open.loaded = loadedOf("t-1");
+  const editing = {
+    settle: async () => null,
+    store: { get: () => open },
+    reviewBase: () => undefined,
+    open: (loaded) => {
+      open = { documentId: loaded.document.id, loaded };
+    },
+  };
+  const api = {
+    getDocument: async (id) => ({
+      value: loadedOf(id).document,
+      etag: loadedOf(id).etag,
+    }),
+    getRevision: async (id) => heads.get(id),
+    saveRevision: async (id, input, etag) => {
+      assert.equal(etag, `"${heads.get(id).id}"`, "saved on the newest head");
+      saves.push({ id, ...input });
+      const head = { id: `${id}-${saves.length}`, yaml: input.yaml };
+      heads.set(id, head);
+      // The server writes the workbook's choices into the table.
+      if (id === "book")
+        heads.set("t-1", {
+          id: `t-1-with-${saves.length}`,
+          yaml: heads.get("t-1").yaml,
+        });
+      return { value: head, etag: `"${head.id}"` };
+    },
+  };
+  const page = mount(
+    { client: () => api, editing: () => editing },
+    { columns: COLUMNS },
+  );
+  try {
+    const shared = { ...COLUMNS[2], list: "stages" };
+    const edit = page.got.controls
+      .items(shared, false)
+      .find((i) => i.id === "edit-column");
+    React.act(() => edit.onSelect());
+    const dialog = slot("table-column-card");
+    assert.ok(dialog.querySelector('[data-slot="table-choices-shared"]'));
+    typeInto(
+      dialog.querySelector(
+        `input[aria-label="${labels.COLUMN_LABELS.choice(1)}"]`,
+      ),
+      "New",
+    );
+    typeInto(dialog.querySelector("input"), "Phase");
+    React.act(() => dialog.querySelector("form").requestSubmit());
+    await settle();
+    await settle();
+    assert.deepEqual(page.said.failed, []);
+    assert.deepEqual(
+      saves.map(({ id }) => id),
+      ["book", "t-1"],
+    );
+    assert.match(saves[0].yaml, /options: \[ ?New, Done ?\]/);
+    assert.deepEqual(saves[0].renameOptions, [
+      { key: "stages", from: "Open", to: "New" },
+    ]);
+    assert.match(saves[1].yaml, /Phase/);
+    assert.equal(open.loaded.head.id, heads.get("t-1").id);
+    page.said.done.at(-1).undo();
+    await settle();
+    await settle();
+    assert.deepEqual(page.said.failed, []);
+    assert.deepEqual(
+      saves.slice(2).map(({ id }) => id),
+      ["book", "t-1"],
+    );
+    assert.deepEqual(saves[2].renameOptions, [
+      { key: "stages", from: "New", to: "Open" },
+    ]);
+    assert.ok(!saves[3].yaml.includes("Phase"));
   } finally {
     page.unmount();
   }

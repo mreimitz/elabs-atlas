@@ -89,6 +89,8 @@ const MAX_BYTES: Readonly<Record<DocumentKind, number>> = Object.freeze({
   "design-package": 64_000,
   // DG-584: a table's definition (server registry maxBytes).
   table: 1_000_000,
+  // DG-587: a workbook's own text, without its tables (the same).
+  workbook: 1_000_000,
 });
 
 export function maxSourceBytes(kind: DocumentKind): number {
@@ -117,7 +119,9 @@ export function sourceFormat(kind: DocumentKind): SourceFormat {
     // DG-554: a chart's source too: the chart view reads it.
     kind === "chart" ||
     // DG-547: a theme package's YAML too: nothing of the diagram pipeline reads it.
-    kind === "design-package"
+    kind === "design-package" ||
+    // DG-587: a workbook's too: its page reads it.
+    kind === "workbook"
   )
     return "descriptor";
   // DG-221: a story's slides and a story template's manifest are held as plain text, so
@@ -641,7 +645,9 @@ export function saveCodec(kind: DocumentKind): SaveCodec {
     // DG-554: a chart's source too.
     kind === "chart" ||
     // DG-547: a theme package's file too.
-    kind === "design-package"
+    kind === "design-package" ||
+    // DG-587: a workbook's too.
+    kind === "workbook"
   )
     return IMAGE_CODEC;
   // DG-225: a story takes its own id passes, never a Markdown document's heading ids: its title

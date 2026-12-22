@@ -144,7 +144,13 @@ import {
   type RangePick,
 } from "./table-grid-actions";
 import {
-  createUndoStack,
+  createUndoHome,
+  nextHome,
+  openUndoHome,
+  type TableBeside,
+  type UndoHome,
+} from "./table-undo-home";
+import {
   entryOf,
   groupOf,
   remapEntry,
@@ -246,6 +252,22 @@ export interface TableEditingOptions {
   ) => void;
   /** DG-589: who last changed a cell while this page was open, when someone did. */
   readonly authorOf?: (rowId: string, key: string) => string | null | undefined;
+  /**
+   * DG-587: the tables that belong together with this one, by id and name. Undo and redo then reach
+   * across them; without it they stay within this table.
+   */
+  readonly beside?: () => readonly TableBeside[];
+  /** A table that is not on the page: its history, and its name for the message (`UndoBeside`). */
+  readonly away?: { readonly home: UndoHome; readonly title: string };
+}
+
+/** One undo or redo in a table beside the open one, under way. */
+export interface AwayStep {
+  readonly id: number;
+  readonly home: UndoHome;
+  readonly title: string;
+  readonly entry: UndoEntry;
+  readonly direction: "undo" | "redo";
 }
 
 /** A made row as its undo entry keeps it: with its place, so a redo puts it back there. */
@@ -374,6 +396,60 @@ export function newRowUndoKey(
   return action === "undo" || action === "redo" ? action : null;
 }
 
+let awayCount = 0;
+const NO_ROWS: readonly TableRow[] = [];
+const ignore = () => {};
+
+/**
+ * DG-587: carries out undo and redo steps in tables beside the open one, one after the other. Each
+ * runs through that table's own editing with no rows on the page, so versions, refusals and rows
+ * made again behave as they do where the change was made.
+ */
+export function UndoBeside({
+  steps,
+  onDone,
+  ...page
+}: AwayPage & {
+  readonly steps: readonly AwayStep[];
+  readonly onDone: (id: number) => void;
+}) {
+  const next = steps[0];
+  return next ? (
+    <AwayUndo key={next.id} step={next} onDone={onDone} {...page} />
+  ) : null;
+}
+
+type AwayPage = Pick<
+  TableEditingOptions,
+  "me" | "onSaving" | "transport" | "notify"
+>;
+
+function AwayUndo({
+  step,
+  onDone,
+  ...page
+}: AwayPage & {
+  readonly step: AwayStep;
+  readonly onDone: (id: number) => void;
+}) {
+  const { reverse } = useTableEditing({
+    ...page,
+    tableId: step.home.tableId,
+    columns: step.home.columns,
+    rows: NO_ROWS,
+    setRows: ignore,
+    canEdit: true,
+    away: { home: step.home, title: step.title },
+  });
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void reverse(step.entry, step.direction).finally(() => onDone(step.id));
+  });
+  return null;
+}
+
 export function useTableEditing(options: TableEditingOptions) {
   const { tableId, columns, canEdit } = options;
   const transport = options.transport ?? tableTransport();
@@ -382,11 +458,17 @@ export function useTableEditing(options: TableEditingOptions) {
   const me = options.me ?? null;
   const rowsRef = useRef(options.rows);
   rowsRef.current = options.rows;
-  const stack = useRef(createUndoStack());
-  // The version each row had right after this page last wrote it. Undo and redo write under it,
+  const homeRef = useRef<UndoHome | null>(options.away?.home ?? null);
+  if (homeRef.current?.tableId !== tableId)
+    homeRef.current = options.beside
+      ? openUndoHome(tableId, options.beside())
+      : createUndoHome(tableId);
+  const home = homeRef.current;
+  if (!options.away) home.columns = columns;
+  const [awaySteps, setAwaySteps] = useState<readonly AwayStep[]>([]);
+  // `written`: the version each row had right after this page last wrote it. Undo and redo write under it,
   // never under a later read: a colleague's change since then is a clash the server refuses, even
   // when a re-read already shows it, and a row that is not loaded now is still found.
-  const written = useRef(new Map<string, number>());
   const gesture = useRef<BatchKind>("edit");
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   // Edits typed offline: shown, marked as not saved, sent when the browser is back or with the
@@ -511,7 +593,7 @@ export function useTableEditing(options: TableEditingOptions) {
         const done = await writeEdits({
           edits,
           rowOf: (id) => {
-            const version = undoing ? written.current.get(id) : undefined;
+            const version = undoing ? home.written.get(id) : undefined;
             return version === undefined ? index.get(id) : { version };
           },
           send: (rows) => patchRows(tableId, rows, transport),
@@ -519,7 +601,7 @@ export function useTableEditing(options: TableEditingOptions) {
         // Recorded inside the job: the queue starts the next write before this caller resumes,
         // and a second quick undo (deleting the row this write changed) reads these versions.
         for (const [id, version] of done.versions)
-          written.current.set(id, version);
+          home.written.set(id, version);
         optionsRef.current.onLanded?.(done.applied, done.versions);
         return done;
       });
@@ -551,7 +633,18 @@ export function useTableEditing(options: TableEditingOptions) {
       }
       return { outcome, kind };
     },
-    [clash, columnList, hold, me, notify, reread, tableId, transport, update],
+    [
+      clash,
+      columnList,
+      hold,
+      home,
+      me,
+      notify,
+      reread,
+      tableId,
+      transport,
+      update,
+    ],
   );
 
   // The held edits go as one write of their own with their own undo entry. `writeEdits` does not
@@ -567,7 +660,7 @@ export function useTableEditing(options: TableEditingOptions) {
       const result = await perform(held, "edit");
       if (!result) return;
       const entry = entryOf(result.outcome.applied);
-      if (entry) stack.current.record(entry);
+      if (entry) home.stack.record(entry);
       if (result.outcome.failed.length > 0) {
         update(showEdits(rowsRef.current, result.outcome.failed, columnList));
         hold(result.outcome.failed);
@@ -611,7 +704,10 @@ export function useTableEditing(options: TableEditingOptions) {
     after: string | null,
     undoing: boolean,
   ): Promise<boolean> {
-    if (!rowsRef.current.some((r) => r.id === rowId)) {
+    if (
+      !rowsRef.current.some((r) => r.id === rowId) &&
+      !(undoing && home.written.has(rowId))
+    ) {
       notify(TABLE_LABELS.rowGone);
       return false;
     }
@@ -642,7 +738,7 @@ export function useTableEditing(options: TableEditingOptions) {
         if (mine.refused) return { landed: false, error: "refused-before" };
         const row = rowsRef.current.find((r) => r.id === rowId);
         const version =
-          (undoing ? written.current.get(rowId) : undefined) ?? row?.version;
+          (undoing ? home.written.get(rowId) : undefined) ?? row?.version;
         if (version === undefined) {
           notify(TABLE_LABELS.rowGone);
           return { landed: false, error: "gone" };
@@ -656,7 +752,7 @@ export function useTableEditing(options: TableEditingOptions) {
           mine.settled = after;
           const next = versions.get(rowId);
           if (next !== undefined) {
-            written.current.set(rowId, next);
+            home.written.set(rowId, next);
             update(
               rowsRef.current.map((r) =>
                 r.id === rowId ? { ...r, version: next } : r,
@@ -682,22 +778,37 @@ export function useTableEditing(options: TableEditingOptions) {
 
   const reverseRef = useRef(reverse);
   reverseRef.current = reverse;
-  const undo = useCallback(async () => {
-    const entry = stack.current.takeUndo();
-    if (!entry) {
-      (optionsRef.current.notify ?? defaultNotify)(TABLE_LABELS.nothingToUndo);
+  const step = useCallback(async (direction: "undo" | "redo") => {
+    const own = homeRef.current as UndoHome;
+    const tables = optionsRef.current.beside?.() ?? [];
+    const there = nextHome(own, tables, direction);
+    const entry =
+      direction === "undo" ? there?.stack.takeUndo() : there?.stack.takeRedo();
+    if (!there || !entry) {
+      (optionsRef.current.notify ?? defaultNotify)(
+        direction === "undo"
+          ? TABLE_LABELS.nothingToUndo
+          : TABLE_LABELS.nothingToRedo,
+      );
       return;
     }
-    await reverseRef.current(entry, "undo");
-  }, []);
-  const redo = useCallback(async () => {
-    const entry = stack.current.takeRedo();
-    if (!entry) {
-      (optionsRef.current.notify ?? defaultNotify)(TABLE_LABELS.nothingToRedo);
+    if (there === own) {
+      await reverseRef.current(entry, direction);
       return;
     }
-    await reverseRef.current(entry, "redo");
+    const title = tables.find(({ id }) => id === there.tableId)?.title ?? "";
+    const id = ++awayCount;
+    setAwaySteps((steps) => [
+      ...steps,
+      { id, home: there, title, entry, direction },
+    ]);
   }, []);
+  const undo = useCallback(() => step("undo"), [step]);
+  const redo = useCallback(() => step("redo"), [step]);
+  const awayDone = useCallback(
+    (id: number) => setAwaySteps((steps) => steps.filter((s) => s.id !== id)),
+    [],
+  );
 
   /**
    * Reverses or reapplies one part of an entry. `kept` is what the opposite stack keeps (null
@@ -749,7 +860,7 @@ export function useTableEditing(options: TableEditingOptions) {
         // Each row goes under the version this page last wrote: a row someone changed since
         // stays (the server refuses the whole delete and names it), and the rest go once more.
         const versionOf = (id: string) =>
-          written.current.get(id) ??
+          home.written.get(id) ??
           rowsRef.current.find((r) => r.id === id)?.version;
         // At most 500 rows go per request (DG-585: a long delete or paste goes in several).
         let done: Awaited<ReturnType<typeof deleteInChunks>>;
@@ -769,7 +880,7 @@ export function useTableEditing(options: TableEditingOptions) {
         if (done.error !== null && done.gone.length === 0)
           return { kept: null, held: true, said: [], failed: true };
         const gone = new Set(done.gone);
-        for (const id of gone) written.current.delete(id);
+        for (const id of gone) home.written.delete(id);
         if (gone.size > 0) {
           update(rowsRef.current.filter((r) => !gone.has(r.id)));
           optionsRef.current.onRowCount?.(-gone.size);
@@ -805,7 +916,7 @@ export function useTableEditing(options: TableEditingOptions) {
         const was = entry.rows[i]?.rowId;
         if (was !== undefined && was !== row.id) renamed.set(was, row.id);
       });
-      stack.current.remap(renamed);
+      home.stack.remap(renamed);
       return {
         renamed,
         kept: made
@@ -889,7 +1000,7 @@ export function useTableEditing(options: TableEditingOptions) {
                 cells: row.cells ?? r.cells,
               };
             });
-            for (const row of shown) written.current.set(row.id, row.version);
+            for (const row of shown) home.written.set(row.id, row.version);
             update(placeRows(rowsRef.current, shown, asked.map(placeOf)));
             optionsRef.current.onRowCount?.(shown.length);
             // Formula cells are the server's: every column of a row back counts as written.
@@ -954,14 +1065,19 @@ export function useTableEditing(options: TableEditingOptions) {
   async function reverse(entry: UndoEntry, direction: "undo" | "redo") {
     const keepSame = (e: UndoEntry) =>
       direction === "undo"
-        ? stack.current.keepForUndo(e)
-        : stack.current.keepForRedo(e);
+        ? home.stack.keepForUndo(e)
+        : home.stack.keepForRedo(e);
     const keepOther = (e: UndoEntry) =>
       direction === "undo"
-        ? stack.current.keepForRedo(e)
-        : stack.current.keepForUndo(e);
-    const label =
+        ? home.stack.keepForRedo(e)
+        : home.stack.keepForUndo(e);
+    const did =
       direction === "undo" ? TABLE_LABELS.undone : TABLE_LABELS.redone;
+    // In a table that is not on the page the message says which one it was.
+    const away = optionsRef.current.away;
+    const label = away
+      ? `${did} in ${away.title || TABLE_LABELS.untitled}`
+      : did;
     // A group is one gesture: undo takes its parts newest first, redo oldest first.
     const parts = entry.kind === "group" ? entry.parts : [entry];
     const order = direction === "undo" ? [...parts].reverse() : [...parts];
@@ -998,8 +1114,8 @@ export function useTableEditing(options: TableEditingOptions) {
     if (kept) keepOther(kept);
     if (stoppedAt >= 0 && done.length === 0) return;
     // Redoing rows alone has always been silent.
-    if (entry.kind === "rows" && direction === "redo") return;
-    notify([label, ...said].join(" "));
+    if (entry.kind === "rows" && direction === "redo" && !away) return;
+    notify([away && said.length > 0 ? `${label}.` : label, ...said].join(" "));
   }
 
   /** What the library hands over: one batch from a typed value, a paste, a fill or a clear. */
@@ -1070,7 +1186,7 @@ export function useTableEditing(options: TableEditingOptions) {
             ? overflow
             : null;
         if (!result) {
-          if (madeEntry) stack.current.record(madeEntry);
+          if (madeEntry) home.stack.record(madeEntry);
           // A paste that only made rows still says what it pasted.
           const only = extra
             ? batchMessage("paste", extra.cells, extra.marked)
@@ -1084,7 +1200,7 @@ export function useTableEditing(options: TableEditingOptions) {
         const entry = entryOf(result.outcome.applied);
         // One gesture, one entry: the cells and the rows the paste made undo together.
         const whole = groupOf([entry, madeEntry]);
-        if (whole) stack.current.record(whole);
+        if (whole) home.stack.record(whole);
         const said = outcomeMessages(
           result.outcome,
           columnList,
@@ -1141,7 +1257,7 @@ export function useTableEditing(options: TableEditingOptions) {
         pasteExtra.current = null;
         void makeRows(takeView(found.cellsList)).then((made) => {
           if (!made) return;
-          stack.current.record({
+          home.stack.record({
             kind: "rows",
             rows: made.map((r) => ({ rowId: r.id, cells: r.cells })),
           });
@@ -1229,7 +1345,7 @@ export function useTableEditing(options: TableEditingOptions) {
             .filter(([, value]) => value !== null),
         ),
       }));
-      for (const row of rows) written.current.set(row.id, row.version);
+      for (const row of rows) home.written.set(row.id, row.version);
       if (rows.length > 0) {
         // A row with a place is shown right after its row (or at the top); the rest at the end.
         update(placeRows(rowsRef.current, rows, places));
@@ -1282,7 +1398,7 @@ export function useTableEditing(options: TableEditingOptions) {
         takeView(spread).map((cells) => ({ ...cells, ...given })),
       );
       if (!rows) return false;
-      stack.current.record({
+      home.stack.record({
         kind: "rows",
         rows: rows.map((r) => ({ rowId: r.id, cells: r.cells })),
       });
@@ -1316,7 +1432,7 @@ export function useTableEditing(options: TableEditingOptions) {
       const made = await makeRows(takeView([cells]), [place]);
       const row = made?.[0];
       if (!row) return null;
-      stack.current.record({ kind: "rows", rows: [undoRow(row, place)] });
+      home.stack.record({ kind: "rows", rows: [undoRow(row, place)] });
       return row.id;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1338,7 +1454,7 @@ export function useTableEditing(options: TableEditingOptions) {
         places,
       );
       if (!made || made.length === 0) return;
-      stack.current.record({
+      home.stack.record({
         kind: "rows",
         rows: made.map((row, i) => undoRow(row, places[i])),
       });
@@ -1367,7 +1483,7 @@ export function useTableEditing(options: TableEditingOptions) {
         Object.fromEntries(Object.entries(was).filter(([id]) => !out.has(id))),
       );
     if (part.kept?.kind === "rows") {
-      stack.current.record({ kind: "deleted", rows: part.kept.rows });
+      home.stack.record({ kind: "deleted", rows: part.kept.rows });
       notify(
         rowsDeleted(part.kept.rows.length, part.linked),
         () => void undo(),
@@ -1402,6 +1518,10 @@ export function useTableEditing(options: TableEditingOptions) {
     unsaved,
     undo,
     redo,
+    /** Undo and redo steps in the tables beside this one, for `UndoBeside`. */
+    awaySteps,
+    awayDone,
+    reverse,
     gesture,
     rowSelection,
     setRowSelection,
@@ -1421,7 +1541,7 @@ export function useTableEditing(options: TableEditingOptions) {
       void perform(edits, "edit").then((result) => {
         if (!result) return;
         const entry = entryOf(result.outcome.applied);
-        if (entry) stack.current.record(entry);
+        if (entry) home.stack.record(entry);
         for (const m of outcomeMessages(
           result.outcome,
           columnList,
@@ -1445,7 +1565,7 @@ export function useTableEditing(options: TableEditingOptions) {
       void perform([{ rowId, key, value, previous }], "edit").then((result) => {
         if (!result) return;
         const entry = entryOf(result.outcome.applied);
-        if (entry) stack.current.record(entry);
+        if (entry) home.stack.record(entry);
         for (const m of outcomeMessages(
           result.outcome,
           columnList,
@@ -1478,8 +1598,7 @@ export function useTableEditing(options: TableEditingOptions) {
       const from = aboveOf(rowsRef.current, rowId);
       if (from === undefined || from === after || after === rowId) return false;
       const landed = await sendMove(rowId, after, false);
-      if (landed)
-        stack.current.record({ kind: "move", rowId, from, to: after });
+      if (landed) home.stack.record({ kind: "move", rowId, from, to: after });
       return landed;
     },
     /**

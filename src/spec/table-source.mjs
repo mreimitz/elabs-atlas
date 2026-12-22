@@ -381,7 +381,7 @@ function checkWorkbook(src, out) {
     out,
     src,
     "",
-    ["workbook", "title", "about", "lists"],
+    ["workbook", "title", "about", "lists", "tables"],
     ["workbook", "title"],
   );
   if (src.workbook !== TABLE_VERSION)
@@ -406,6 +406,77 @@ function checkWorkbook(src, out) {
       )
         l.options.forEach((o, i) => label(out, o, `${p}.options[${i}]`, name));
     }
+  }
+  if (src.tables !== undefined) checkTemplateTables(src.tables, out);
+}
+
+/** How a template's table names another of the same template: `ws/<orders>`. */
+const TEMPLATE_KEY = /^[a-z]{1,40}$/;
+
+/**
+ * DG-587: the tables a template holds (`tables: { <key>: a table }`), each a whole definition
+ * with its example rows. They connect only to each other: a table that exists has no place in a
+ * template, so what is made from one is never tied to where it came from.
+ */
+function checkTemplateTables(tables, out) {
+  if (!isMap(tables))
+    return out.push(
+      shape("wrong-type", "tables", "", "tables must be a mapping."),
+    );
+  const names = Object.keys(tables);
+  if (names.length < 1 || names.length > L.tablesPerWorkbook)
+    out.push(
+      shape(
+        "too-many",
+        "tables",
+        "",
+        `A template has 1 to ${L.tablesPerWorkbook} tables.`,
+      ),
+    );
+  for (const name of names) {
+    const p = `tables.${name}`;
+    const own = tables[name];
+    if (!TEMPLATE_KEY.test(name))
+      out.push(
+        shape(
+          "bad-value",
+          p,
+          name,
+          `${p} must be 1 to 40 small letters a to z.`,
+        ),
+      );
+    if (!isMap(own)) {
+      out.push(shape("wrong-type", p, name, `${p} must be a mapping.`));
+      continue;
+    }
+    const found = [];
+    checkTable(own, found);
+    if (!found.length) tableRules(own, found);
+    for (const d of found)
+      out.push({ ...d, path: d.path ? `${p}.${d.path}` : p });
+    (Array.isArray(own.columns) ? own.columns : []).forEach((c, i) => {
+      const to = isMap(c) ? c.table : undefined;
+      if (typeof to !== "string") return;
+      const key = /^ws\/<([a-z]+)>$/.exec(to)?.[1];
+      if (key === undefined || !Object.hasOwn(tables, key))
+        out.push(
+          shape(
+            "template-link",
+            `${p}.columns[${i}].table`,
+            c.key ?? "",
+            "A template's table connects only to a table of the same template, written ws/<its key>.",
+          ),
+        );
+    });
+    if (own.rows !== undefined)
+      out.push(
+        shape(
+          "unknown-prop",
+          `${p}.rows`,
+          name,
+          "A template does not say who may change rows.",
+        ),
+      );
   }
 }
 

@@ -236,6 +236,91 @@ const moveToLibrary = protectedWrite(
   },
 );
 
+/**
+ * POST /api/v1/workbooks: createWorkbook (DG-587), a workbook and its tables
+ * together. 201 `{ document, tables }`, no ETag, as createDocument; an optional
+ * Idempotency-Key is the content create's. Audited as `document.create`.
+ */
+const createWorkbook = protectedWrite(
+  { status: 201, idempotency: "optional", mapError: keyedWriteError },
+  async ({ actor, body, requestId, writes, idempotencyKey }) => {
+    const { value } = await writes.createWorkbook({
+      actor,
+      input: body,
+      requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    });
+    return { body: value };
+  },
+);
+
+/** GET /api/v1/documents/{documentId}/tables: describeTables (DG-587). */
+const describeTables = protectedRead(
+  { services: ["writes"], mapError: writeError },
+  async ({ actor, params, writes }) => ({
+    body: await writes.describeTables({
+      actor,
+      documentId: params.documentId,
+    }),
+  }),
+);
+
+/** POST /api/v1/documents/{documentId}/tables: addTables (DG-587), 201. */
+const addTables = protectedWrite(
+  { status: 201 },
+  async ({ actor, params, body, requestId, writes }) => {
+    const { value } = await writes.addTables({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+
+/**
+ * POST /api/v1/documents/{documentId}/template: saveTableTemplate (DG-587), a table or a
+ * workbook saved as a template in the caller's Personal folder. 201 Document, as createDocument.
+ */
+const saveTableTemplate = protectedWrite(
+  { status: 201, idempotency: "optional", mapError: keyedWriteError },
+  async ({ actor, params, body, requestId, writes, idempotencyKey }) => {
+    const { value } = await writes.saveTableTemplate({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    });
+    return { body: value };
+  },
+);
+
+/** GET /api/v1/table-templates: ownTableTemplates (DG-587), the caller's own templates. */
+const ownTableTemplates = protectedRead(
+  { services: ["writes"], mapError: writeError },
+  async ({ actor, writes }) => ({
+    body: await writes.ownTableTemplates({ actor }),
+  }),
+);
+
+/** A command on one table under its If-Match (DG-587); the answer's ETag is of what it answers. */
+const tableCommand = (name) =>
+  protectedWrite(
+    { ifMatch: "required" },
+    async ({ actor, params, body, ifMatch, requestId, writes }) => {
+      const { value, etag } = await writes[name]({
+        actor,
+        documentId: params.tableId,
+        input: body,
+        ifMatch,
+        requestId,
+      });
+      return { body: value, etag };
+    },
+  );
+
 /** PUT /api/v1/documents/{id}/owner carries only {owner}: 16 KiB. */
 export const DOCUMENT_OWNER_BODY_BYTES = 16 * 1024;
 
@@ -337,6 +422,53 @@ export const documentRoutes = defineRoutes([
     path: "/api/v1/documents/{documentId}/move-to-library",
     maxBodyBytes: OWNED_CHART_BODY_BYTES,
     handler: moveToLibrary,
+  },
+  {
+    name: "workbooks-create",
+    method: "POST",
+    path: "/api/v1/workbooks",
+    maxBodyBytes: DOCUMENT_BODY_BYTES,
+    handler: createWorkbook,
+  },
+  {
+    name: "table-templates",
+    method: "GET",
+    path: "/api/v1/table-templates",
+    handler: ownTableTemplates,
+  },
+  {
+    name: "documents-template",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/template",
+    maxBodyBytes: OWNED_CHART_BODY_BYTES,
+    handler: saveTableTemplate,
+  },
+  {
+    name: "documents-tables",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/tables",
+    handler: describeTables,
+  },
+  {
+    name: "documents-tables-add",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/tables",
+    maxBodyBytes: DOCUMENT_BODY_BYTES,
+    handler: addTables,
+  },
+  {
+    name: "tables-workbook",
+    method: "POST",
+    path: "/api/v1/tables/{tableId}/workbook",
+    maxBodyBytes: DOCUMENT_BODY_BYTES,
+    handler: tableCommand("workbookAroundTable"),
+  },
+  {
+    name: "tables-stand-alone",
+    method: "POST",
+    path: "/api/v1/tables/{tableId}/stand-alone",
+    maxBodyBytes: OWNED_CHART_BODY_BYTES,
+    handler: tableCommand("tableStandAlone"),
   },
   {
     name: "documents-create",

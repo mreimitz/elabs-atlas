@@ -71,16 +71,27 @@ const full = () =>
               remove() {},
               hiddenColumns() {},
             }
-          : key === "flow"
+          : key === "writes"
             ? {
-                placeholders() {},
-                fillPlaceholder() {},
-                outline() {},
-                blankDocument() {},
+                // DG-587: the workbook tool needs these seven.
+                createWorkbook() {},
+                addTables() {},
+                workbookAroundTable() {},
+                tableStandAlone() {},
+                describeTables() {},
+                saveTableTemplate() {},
+                ownTableTemplates() {},
               }
-            : key === "stories"
-              ? { contract() {}, manifest() {}, createStory() {} }
-              : {},
+            : key === "flow"
+              ? {
+                  placeholders() {},
+                  fillPlaceholder() {},
+                  outline() {},
+                  blankDocument() {},
+                }
+              : key === "stories"
+                ? { contract() {}, manifest() {}, createStory() {} }
+                : {},
       ]),
     ),
   );

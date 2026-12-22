@@ -24,7 +24,11 @@ import {
   MAX_OWNED_MEDIA_BYTES,
   PERSONAL_ROOT_MARK,
 } from "../asset-kinds.mjs";
-import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
+import {
+  OWNED_IDS_SQL,
+  inLibrarySql,
+  trashEntrySql,
+} from "../owned-charts.mjs";
 import {
   CATALOG_ROOT_SLOT,
   DESIGN_ROOT_SLOT,
@@ -208,10 +212,10 @@ function answerRenderPreflight(answer, doc, rev, measures, children) {
 // `board_scope_edges_of()`: all are store-internal and stripped from revision
 // values there, so these reads leave them out.
 export const DOCUMENT_COLUMNS =
-    "id,folder_id,owner_id,title,kind,visibility,head_revision_id,publication_id,version,deleted_at,created_at,creation_xid,published_as,updated_at,deleted_with_folder_id,parent_document_id",
+    "id,folder_id,owner_id,title,kind,visibility,head_revision_id,publication_id,version,deleted_at,created_at,creation_xid,published_as,updated_at,deleted_with_folder_id,parent_document_id,position,trashed_alone",
   REVISION_COLUMNS =
     "id,document_id,parent_revision_id,restored_from_revision_id,actor_id,created_at,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,creation_xid,revision_kind";
-// The document columns later migrations added (021, 031, 073, 136) are read through
+// The document columns later migrations added (021, 031, 073, 136, 173) are read through
 // the row's JSON, as the proposal read does, so a document reads the same on
 // the older schemas the upgrade suites seed (absent there, hence NULL).
 const LATER_DOCUMENT_COLUMNS = {
@@ -219,6 +223,8 @@ const LATER_DOCUMENT_COLUMNS = {
   updated_at: "timestamptz",
   deleted_with_folder_id: "uuid",
   parent_document_id: "uuid",
+  position: "integer",
+  trashed_alone: "boolean",
 };
 // The revision column migration 042 added is absent on the older schemas the
 // upgrade suites seed. Revision reads name it unqualified inside a query
@@ -3530,8 +3536,8 @@ export function readModelRepositories(
           )
         ).rows.map((r) => r.id);
       },
-      /** DG-574: the IDs of the charts that belong to a document, in order. */
-      async listOwnedChartIds({ tenantId, documentId, maxNodes }) {
+      /** DG-574, DG-587: the IDs of the charts and tables that belong to a document. */
+      async listOwnedIds({ tenantId, documentId, maxNodes }) {
         integer(maxNodes, 10000);
         uuid(tenantId);
         uuid(documentId);
@@ -3839,8 +3845,9 @@ export function readModelRepositories(
           (tenant, id) => document(tenant, id, true),
           // GitHub #16: a document deleted with its folder is in the Trash
           // as part of that folder's entry, not as one of its own; DG-574:
-          // an owned chart is part of its parent's.
-          `deleted_at IS NOT NULL AND deleted_with_folder_id IS NULL AND ${inLibrarySql("documents")}`,
+          // an owned chart is part of its parent's; DG-587: so is an owned
+          // table, unless it went to the Trash on its own.
+          `deleted_at IS NOT NULL AND deleted_with_folder_id IS NULL AND (${inLibrarySql("documents")} OR ${trashEntrySql("documents")})`,
         );
       },
     },

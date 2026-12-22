@@ -74,7 +74,18 @@ import {
   type WriteInput,
 } from "../starters";
 import type { GalleryData, Tile, TileGroup } from "./gallery-model";
-import { CREATE_LABELS, TYPE_LABELS } from "./labels";
+import { CREATE_LABELS, TABLE_START_LABELS, TYPE_LABELS } from "./labels";
+import {
+  hasExamples,
+  initialTable,
+  keptTables,
+  makesWorkbook,
+  noSheet,
+  SHEET_START,
+  tableStart,
+  tableText,
+  type TableDraft,
+} from "./table-draft";
 import type { AssetType } from "./types";
 
 export interface ChartData {
@@ -91,6 +102,8 @@ export interface Draft {
   type: AssetType;
   name: string;
   description: string;
+  /** The workbook made around the table a new one stands beside; "" elsewhere. */
+  workbook: string;
   pickedFolder: string | null;
   diagram: { kind: DiagramKind; startId: string };
   document: {
@@ -111,6 +124,7 @@ export interface Draft {
     templateId: string | null;
     data: ChartData;
   };
+  table: TableDraft;
 }
 
 export type Part<T> = "loading" | "failed" | T;
@@ -127,6 +141,7 @@ export interface Loaded {
   designs: Part<HostedDesign> | null;
   whiteboardTemplates: Part<readonly DocumentTemplate[]>;
   chartTemplates: Part<readonly ChartTemplate[]>;
+  tableTemplates: Part<readonly DocumentTemplate[]>;
 }
 
 export interface Missing {
@@ -156,6 +171,7 @@ export function offeredTypes(target: CreateTarget): AssetType[] {
     ...(target.stories ? (["story"] as const) : []),
     ...(target.whiteboards ? (["whiteboard"] as const) : []),
     ...(target.charts ? (["chart"] as const) : []),
+    ...(target.tables ? (["table"] as const) : []),
   ];
 }
 
@@ -168,6 +184,10 @@ export function initialDraft(
     type: asked && offeredTypes(target).includes(asked) ? asked : "diagram",
     name: initial?.name ?? "",
     description: initial?.description ?? "",
+    workbook:
+      initial?.into && "beside" in initial.into
+        ? `${initial.into.name} and more`
+        : "",
     pickedFolder: null,
     diagram: { kind: DEFAULT_DIAGRAM_KIND, startId: BLANK_STARTER },
     document: {
@@ -190,6 +210,11 @@ export function initialDraft(
         source: "",
       },
     },
+    table: initialTable(
+      initial?.template === undefined
+        ? undefined
+        : templateStartId(initial.template),
+    ),
   };
 }
 
@@ -434,7 +459,29 @@ const TEXTS: Record<
           ...added,
         });
   },
+  table: (draft, loaded, name) =>
+    tableText(draft.table, listOf(loaded.tableTemplates), name),
 };
+
+/** Whether Create makes a workbook: a start of which two or more tables come along. */
+export const makesTables = (draft: Draft, loaded: Loaded): boolean =>
+  draft.type === "table" &&
+  makesWorkbook(draft.table, listOf(loaded.tableTemplates));
+
+/** Whether no name is asked for: several tables go into something that has one. */
+export const tablesKeepNames = (draft: Draft, loaded: Loaded): boolean =>
+  loaded.initial?.into !== undefined && makesTables(draft, loaded);
+
+/** The start's tables with those that come along; none for a person's own rows. */
+export function tableChoices(draft: Draft, loaded: Loaded) {
+  if (draft.table.startId === SHEET_START) return { all: [], kept: [] };
+  const start = tableStart(draft.table, listOf(loaded.tableTemplates));
+  return { all: start.tables, kept: keptTables(start, draft.table) };
+}
+
+/** Whether the start has example rows to take along. */
+export const offersExamples = (draft: Draft, loaded: Loaded): boolean =>
+  hasExamples(draft.table, listOf(loaded.tableTemplates));
 
 /** The exact text Create sends for the draft named `name`; "" with the reason when there is none. */
 export const draftText = (draft: Draft, loaded: Loaded, name: string): Made =>
@@ -460,6 +507,10 @@ export function missingThing(draft: Draft, loaded: Loaded): Missing | null {
   const file = fromFile(draft, loaded);
   const waits =
     loaded.sources === "loading" ||
+    // A template asked for by name is waited for, or a blank table would be made.
+    (draft.type === "table" &&
+      loaded.tableTemplates === "loading" &&
+      draft.table.startId.startsWith(templateStartId(""))) ||
     (draft.type === "story" && loaded.stories === "loading") ||
     ((draft.type === "story" || (draft.type === "document" && !file)) &&
       loaded.designs === "loading");
@@ -471,9 +522,21 @@ export function missingThing(draft: Draft, loaded: Loaded): Missing | null {
   const { data } = draft.chart;
   if (usesOwnData(draft) && !isCardForm(draft) && (data.error || !data.table))
     return { what: "data", reason: data.error || CREATE_LABELS.dataMissing };
+  const sheet = draft.table.data;
+  if (
+    draft.type === "table" &&
+    draft.table.startId === SHEET_START &&
+    sheet.yaml === null
+  )
+    return { what: "data", reason: sheet.error || CREATE_LABELS.dataMissing };
   const design = missingDesign(draft, loaded);
   if (design !== null) return { what: "design", reason: design };
-  const name = draft.name.trim();
+  const { into } = loaded.initial ?? {};
+  if (into && "beside" in into && draft.workbook.trim() === "")
+    return { what: "name", reason: CREATE_LABELS.togetherMissing };
+  const name = tablesKeepNames(draft, loaded)
+    ? CREATE_LABELS.untitled
+    : draft.name.trim();
   const { error } = draftText(draft, loaded, name || CREATE_LABELS.untitled);
   if (error) return { what: "text", reason: error };
   return name ? null : { what: "name", reason: CREATE_LABELS.nameMissing };
@@ -510,6 +573,11 @@ const CHOSEN: Record<
     const form = loadChart(template.text).chart?.form ?? draft.chart.form;
     return { chart: { ...draft.chart, form, templateId: template.id } };
   },
+  // Which tables stay out belongs to one start; the rows' choice goes along.
+  table: (draft, tile) =>
+    tile.id === draft.table.startId
+      ? {}
+      : { table: { ...draft.table, startId: tile.id, leaveOut: [] } },
 };
 
 /** The draft after choosing a tile, and what to tell someone who cannot see it. */
@@ -595,9 +663,42 @@ export function chooseData(draft: Draft, id: string): Draft {
   return { ...draft, chart: { ...draft.chart, data: next } };
 }
 
-/** What the picture's place asks for before there is a picture: a file, or a chart's data. */
+/** Where a table's own rows come from: those read, copied rows, or a CSV file. */
+export function sheetChoices(draft: Draft) {
+  const { from, yaml, rows, source } = draft.table.data;
+  const own = yaml !== null && {
+    id: "own",
+    label: source || CREATE_LABELS.pasted(rows.length),
+  };
+  return {
+    current: own ? "own" : from,
+    choices: [
+      ...(own ? [own] : []),
+      { id: "paste", label: CREATE_LABELS.copiedRows },
+      { id: "file", label: CREATE_LABELS.csvFile },
+    ],
+  };
+}
+
+/** The draft with other rows of its own; choosing a way to add some starts over. */
+export const chooseSheet = (draft: Draft, id: string): Draft =>
+  id === "own"
+    ? draft
+    : {
+        ...draft,
+        table: {
+          ...draft.table,
+          data: noSheet(id === "file" ? "file" : "paste"),
+        },
+      };
+
+/** What the picture's place asks for before there is a picture: a file, or the data for it. */
 export function asksFor(draft: Draft, loaded: Loaded): "file" | "paste" | null {
   if (fromFile(draft, loaded)) return "file";
+  if (draft.type === "table")
+    return draft.table.startId === SHEET_START && draft.table.data.yaml === null
+      ? draft.table.data.from
+      : null;
   const { data } = draft.chart;
   if (data.from === "sample" || !usesOwnData(draft) || isCardForm(draft))
     return null;
@@ -611,6 +712,7 @@ const PLACES = {
   story: "stories",
   whiteboard: "whiteboards",
   chart: "charts",
+  table: "tables",
 } as const;
 
 /** What the target says about where this type is kept; none for a diagram, kept anywhere. */
@@ -628,7 +730,14 @@ export function folderFor(draft: Draft, loaded: Loaded): string {
 }
 
 /** The one line at the picture's foot, when the result may surprise. */
-export function previewNote(draft: Draft): string | null {
+export function previewNote(draft: Draft, loaded: Loaded): string | null {
+  if (draft.type === "table") {
+    if (draft.table.rows === "examples" || !offersExamples(draft, loaded))
+      return null;
+    return makesTables(draft, loaded)
+      ? CREATE_LABELS.allStartEmpty
+      : CREATE_LABELS.startsEmpty;
+  }
   const { form, data } = draft.chart;
   if (!usesOwnData(draft) || !data.table) return null;
   if (isCardForm(draft)) return CREATE_LABELS.cardKeepsExample;
@@ -664,7 +773,13 @@ export function failureText(
       ? CHART_LABELS.createFailed
       : type === "whiteboard"
         ? WHITEBOARD_LABELS.createFailed
-        : CREATE_LABELS.notCreated(type === "diagram" ? role : type);
+        : CREATE_LABELS.notCreated(
+            type === "diagram"
+              ? role
+              : makesTables(draft, loaded)
+                ? "workbook"
+                : type,
+          );
   return `${lead} ${reason}`.trim();
 }
 
@@ -677,6 +792,7 @@ export function galleryData(draft: Draft, loaded: Loaded): GalleryData {
     starts: allStarts(loaded),
     whiteboardTemplates: listOf(loaded.whiteboardTemplates),
     chartTemplates: listOf(loaded.chartTemplates),
+    tableTemplates: listOf(loaded.tableTemplates),
     profile: data.from === "sample" ? null : data.profile,
     // Until the starters are read, none is refused.
     storyRefusal: (id) =>
@@ -727,6 +843,21 @@ const PARTS: Record<
       isCardForm(draft) ? null : CHART_STARTER_LABELS[draft.chart.arrangement],
     ];
   },
+  table: (draft, loaded) => {
+    if (draft.table.startId === SHEET_START) return [TABLE_START_LABELS.sheet];
+    const { all, kept } = tableChoices(draft, loaded);
+    return [
+      tableStart(draft.table, listOf(loaded.tableTemplates)).name,
+      ...(all.length > 1
+        ? all.filter(({ key }) => kept.includes(key)).map(({ title }) => title)
+        : []),
+      offersExamples(draft, loaded)
+        ? draft.table.rows === "examples"
+          ? CREATE_LABELS.rowsExamples
+          : CREATE_LABELS.rowsEmpty
+        : null,
+    ];
+  },
 };
 
 /** The draft in a few words: "Story: Linear deck, Customer pitch, Corporate". */
@@ -766,5 +897,7 @@ export function chosenKey(
       return draft.chart.templateId === null
         ? `chart:${draft.chart.form}`
         : `chart:${templateStartId(draft.chart.templateId)}`;
+    case "table":
+      return `table:${draft.table.startId}`;
   }
 }

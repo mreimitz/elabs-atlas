@@ -13,6 +13,7 @@
 import { diagramRefsOf, refFileOf } from "../spec/dialect/ids";
 import { normalizeArch } from "../spec/dialect/normalize";
 import { parseArchYaml } from "../spec/dialect/parse";
+import { loadsAs, templateParts } from "../spec/table-workbook.mjs";
 import type { DiagramDependencySelection, ManagedClient } from "./client";
 import type {
   DocumentKind,
@@ -108,7 +109,7 @@ async function slotFolder(
 }
 
 /** The Templates folder among the Public root's fixed children; null when there is none. */
-function templatesFolder(
+export function templatesFolder(
   client: TemplateReader,
   known: readonly ManagedFolder[],
 ): Promise<string | null> {
@@ -117,6 +118,19 @@ function templatesFolder(
     known,
     "public-templates",
   );
+}
+
+/** `templatesFolder`, null too where there is no Public area to look in (404). */
+export async function templatesFolderIfAny(
+  client: TemplateReader,
+  known: readonly ManagedFolder[],
+): Promise<string | null> {
+  try {
+    return await templatesFolder(client, known);
+  } catch (error) {
+    if ((error as { status?: unknown } | null)?.status === 404) return null;
+    throw error;
+  }
 }
 
 /**
@@ -176,6 +190,28 @@ export function loadChartTemplates(
 }
 
 /**
+ * DG-587: the templates new tables start from: the person's own (`own`), then the readable
+ * tables and saved templates of the Templates folder. One's own that everybody has too is
+ * offered once. Either half is offered when the other cannot be read.
+ */
+export async function loadTableTemplates(
+  client: TemplateReader,
+  known: readonly ManagedFolder[] = [],
+  own: () => Promise<readonly DocumentTemplate[]> = async () => [],
+): Promise<DocumentTemplate[]> {
+  const [mine, shared] = await Promise.all([
+    own().catch(() => []),
+    loadTemplates(client, known, ["table", "workbook"], (template) =>
+      loadsAs(template.text, "workbook") && !templateParts(template.text)
+        ? null
+        : template,
+    ).catch(() => []),
+  ]);
+  const texts = new Set(shared.map(({ text }) => text));
+  return [...mine.filter(({ text }) => !texts.has(text)), ...shared];
+}
+
+/**
  * DG-228 D2: the readable `story` documents of the Templates folder (the narrative starters)
  * and its `story-template` documents (the brand templates `from: outline` reads), as
  * `loadDocumentTemplates` reads `doc` ones.
@@ -212,8 +248,8 @@ export async function loadStoryDesigns(
 async function loadTemplates<T extends DocumentTemplate>(
   client: TemplateReader,
   known: readonly ManagedFolder[],
-  kind: DocumentKind,
-  shape: (template: DocumentTemplate, snapshot: RenderSnapshot) => T,
+  kind: DocumentKind | readonly DocumentKind[],
+  shape: (template: DocumentTemplate, snapshot: RenderSnapshot) => T | null,
 ): Promise<T[]> {
   const folderId = await templatesFolder(client, known);
   if (!folderId) return [];
@@ -223,14 +259,15 @@ async function loadTemplates<T extends DocumentTemplate>(
 async function loadTemplatesIn<T extends DocumentTemplate>(
   client: TemplateReader,
   folderId: string,
-  kind: DocumentKind,
-  shape: (template: DocumentTemplate, snapshot: RenderSnapshot) => T,
+  kind: DocumentKind | readonly DocumentKind[],
+  shape: (template: DocumentTemplate, snapshot: RenderSnapshot) => T | null,
 ): Promise<T[]> {
+  const kinds = [kind].flat();
   const items: PublishedDocumentItem[] = [];
   let cursor: string | null = null;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const result = await client.listLibrary({ folderId, cursor, limit: PAGE });
-    items.push(...result.items.filter((item) => item.kind === kind));
+    items.push(...result.items.filter((item) => kinds.includes(item.kind)));
     cursor = result.nextCursor;
     if (!cursor) break;
   }

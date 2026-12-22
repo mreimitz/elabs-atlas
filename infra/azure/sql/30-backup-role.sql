@@ -23,8 +23,8 @@ GRANT SELECT (version) ON public.schema_migrations TO atlas_backup;
 -- in the Trash (GitHub #16) are left out.
 GRANT SELECT (id, parent_id, name, personal_owner_id, deleted_at) ON public.folders TO atlas_backup;
 -- Live documents and their current head revision, and the document a chart
--- belongs to (DG-574).
-GRANT SELECT (id, folder_id, owner_id, title, kind, visibility, head_revision_id, deleted_at, parent_document_id) ON public.documents TO atlas_backup;
+-- or table belongs to, with a table's place in it (DG-574, DG-587).
+GRANT SELECT (id, folder_id, owner_id, title, kind, visibility, head_revision_id, deleted_at, parent_document_id, position) ON public.documents TO atlas_backup;
 -- Exact bytes and hash of the head, of every published or proposed revision
 -- and of every revision one of those pins; root author (first revision's
 -- actor).

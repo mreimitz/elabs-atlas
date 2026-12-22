@@ -392,6 +392,8 @@ export const YAML_SOURCE_FORMATS = Object.freeze([
   "design-package",
   // DG-584: a table's definition is YAML; its rows live in the row store.
   "table",
+  // DG-587: a workbook's whole source is YAML.
+  "workbook",
 ]);
 /**
  * DG-64: the contract diagnostics of YAML source `yaml` of kind `kind` past a bound of its

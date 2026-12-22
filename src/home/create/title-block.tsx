@@ -14,6 +14,7 @@ import {
   asksFor,
   chooseData,
   chooseDesign,
+  chooseSheet,
   dataChoices,
   describeDraft,
   designInForce,
@@ -24,10 +25,15 @@ import {
   documentStarts,
   fromFile,
   isCardForm,
+  makesTables,
+  offersExamples,
+  sheetChoices,
   slideKindLabel,
   storySlideKind,
   storySlideKinds,
   storyStarter,
+  tableChoices,
+  tablesKeepNames,
   type Draft,
   type Loaded,
 } from "./draft-model";
@@ -38,7 +44,8 @@ import {
   type CellName,
   type Choice,
 } from "./choice-cell";
-import { CREATE_LABELS, NAME_PLACEHOLDERS } from "./labels";
+import { CREATE_LABELS, NAME_PLACEHOLDERS, NAME_WORKBOOK } from "./labels";
+import { SHEET_START, toggleTable } from "./table-draft";
 
 export interface TitleBlockProps {
   draft: Draft;
@@ -59,6 +66,8 @@ interface Cell {
   value: string;
   current: string | null;
   choices: Choice[];
+  /** Any number of the choices may be on; choosing one turns it on or off. */
+  chosen?: readonly string[];
   state?: "loading" | "failed";
   pick: (id: string) => { draft: Draft; say: string };
 }
@@ -175,7 +184,78 @@ function cellsOf(draft: Draft, loaded: Loaded): Cell[] {
         },
       ];
     }
+    case "table":
+      return tableCells(draft, loaded, said);
   }
+}
+
+/** A table's cells: where its own rows come from, or the start's rows and tables. */
+function tableCells(
+  draft: Draft,
+  loaded: Loaded,
+  said: (next: Draft) => { draft: Draft; say: string },
+): Cell[] {
+  if (draft.table.startId === SHEET_START) {
+    const { current, choices } = sheetChoices(draft);
+    return [
+      {
+        cell: "data",
+        label: CREATE_LABELS.data,
+        value: choices.find(({ id }) => id === current)?.label ?? "",
+        current,
+        choices,
+        pick: (id) => said(chooseSheet(draft, id)),
+      },
+    ];
+  }
+  const cells: Cell[] = [];
+  if (offersExamples(draft, loaded)) {
+    const { rows } = draft.table;
+    cells.push({
+      cell: "rows",
+      label: CREATE_LABELS.rows,
+      value:
+        rows === "examples"
+          ? CREATE_LABELS.rowsExamples
+          : CREATE_LABELS.rowsEmpty,
+      current: rows,
+      choices: [
+        {
+          id: "empty",
+          label: CREATE_LABELS.rowsEmpty,
+          line: CREATE_LABELS.rowsEmptyLine,
+        },
+        {
+          id: "examples",
+          label: CREATE_LABELS.rowsExamples,
+          line: CREATE_LABELS.rowsExamplesLine,
+        },
+      ],
+      pick: (id) =>
+        said({
+          ...draft,
+          table: {
+            ...draft.table,
+            rows: id === "examples" ? "examples" : "empty",
+          },
+        }),
+    });
+  }
+  const { all, kept } = tableChoices(draft, loaded);
+  if (all.length > 1)
+    cells.push({
+      cell: "tables",
+      label: CREATE_LABELS.tables,
+      value: CREATE_LABELS.tablesKept(kept.length, all.length),
+      current: null,
+      chosen: kept,
+      choices: all.map(({ key, title }) => ({ id: key, label: title })),
+      pick: (key) =>
+        kept.length === 1 && kept[0] === key
+          ? { draft, say: CREATE_LABELS.keepOne }
+          : said({ ...draft, table: toggleTable(draft.table, all, kept, key) }),
+    });
+  return cells;
 }
 
 function designCell(
@@ -219,6 +299,8 @@ export function TitleBlock({
   onRetryDesigns,
 }: TitleBlockProps) {
   const file = fromFile(draft, loaded);
+  const unnamed = file || tablesKeepNames(draft, loaded);
+  const { into } = loaded.initial ?? {};
   const row: ReactNode[] = cellsOf(draft, loaded).map(({ pick, ...cell }) => (
     <ChoiceCell
       key={`${draft.type}/${cell.cell}`}
@@ -236,37 +318,36 @@ export function TitleBlock({
       onRetry={onRetryDesigns}
     />
   ));
+  if (into && "beside" in into)
+    row.push(
+      <TextCell
+        key="workbook"
+        cell="workbook"
+        label={CREATE_LABELS.together}
+        value={draft.workbook}
+        placeholder={NAME_WORKBOOK}
+        locked={locked}
+        onChange={(workbook) => onChange({ ...draft, workbook })}
+      />,
+    );
   if (draft.type === "diagram")
     row.push(
-      <label
+      <TextCell
         key="description"
-        data-slot="create-cell"
-        data-cell="description"
-        className={cn(
-          CELL,
-          "cursor-text has-[input:focus-visible]:focus-ring-static-inset",
-        )}
-      >
-        <span className={CELL_LABEL}>{CREATE_LABELS.description}</span>
-        <input
-          type="text"
-          autoComplete="off"
-          placeholder={CREATE_LABELS.optional}
-          value={draft.description}
-          readOnly={locked}
-          onChange={(event) =>
-            onChange({ ...draft, description: event.currentTarget.value })
-          }
-          className="w-full min-w-0 text-ellipsis bg-transparent text-sm leading-5 outline-none placeholder:text-muted-foreground max-[860px]:text-base max-[860px]:leading-5"
-        />
-      </label>,
+        cell="description"
+        label={CREATE_LABELS.description}
+        value={draft.description}
+        placeholder={CREATE_LABELS.optional}
+        locked={locked}
+        onChange={(description) => onChange({ ...draft, description })}
+      />,
     );
   return (
     <div className="flex h-28 shrink-0 flex-col border-t border-border">
       <label
         className={cn(
           "flex min-h-0 flex-1 flex-col justify-center px-3 has-[input:focus-visible]:focus-ring-static-inset",
-          file ? "cursor-default" : "cursor-text",
+          unnamed ? "cursor-default" : "cursor-text",
         )}
       >
         <span className={CELL_LABEL}>{CREATE_LABELS.name}</span>
@@ -275,14 +356,20 @@ export function TitleBlock({
           type="text"
           data-slot="create-name"
           autoComplete="off"
-          aria-required={!file}
-          disabled={file}
+          aria-required={!unnamed}
+          disabled={unnamed}
           readOnly={locked}
           placeholder={
-            file ? CREATE_LABELS.nameFromFile : NAME_PLACEHOLDERS[draft.type]
+            file
+              ? CREATE_LABELS.nameFromFile
+              : unnamed
+                ? CREATE_LABELS.namesStay
+                : makesTables(draft, loaded)
+                  ? NAME_WORKBOOK
+                  : NAME_PLACEHOLDERS[draft.type]
           }
           // A typed name is kept for when another start is chosen.
-          value={file ? "" : draft.name}
+          value={unnamed ? "" : draft.name}
           onChange={(event) =>
             onChange({ ...draft, name: event.currentTarget.value })
           }
@@ -299,5 +386,44 @@ export function TitleBlock({
         {row}
       </div>
     </div>
+  );
+}
+
+/** A cell a person types in. */
+function TextCell({
+  cell,
+  label,
+  value,
+  placeholder,
+  locked,
+  onChange,
+}: {
+  cell: string;
+  label: string;
+  value: string;
+  placeholder: string;
+  locked: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label
+      data-slot="create-cell"
+      data-cell={cell}
+      className={cn(
+        CELL,
+        "cursor-text has-[input:focus-visible]:focus-ring-static-inset",
+      )}
+    >
+      <span className={CELL_LABEL}>{label}</span>
+      <input
+        type="text"
+        autoComplete="off"
+        placeholder={placeholder}
+        value={value}
+        readOnly={locked}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        className="w-full min-w-0 text-ellipsis bg-transparent text-sm leading-5 outline-none placeholder:text-muted-foreground max-[860px]:text-base max-[860px]:leading-5"
+      />
+    </label>
   );
 }

@@ -1111,6 +1111,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       "documents.kind",
       "documents.owner_id",
       "documents.parent_document_id",
+      "documents.position",
       "documents.publication_id",
       "documents.published_as",
       "documents.title",

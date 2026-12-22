@@ -41,6 +41,7 @@ import {
   Hash,
   ImageIcon,
   LayoutTemplate,
+  NotebookTabs,
   NotebookText,
   ChartLine,
   Package,
@@ -240,13 +241,26 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
   }),
   // DG-584: a table, one YAML definition of its columns and views, its rows in the row store
   // (RS-45). The server stores and checks it; its page is `src/managed/tables/` (DG-585, mounted by
-  // `document-view.tsx` as the chart's is), so nothing creates one here yet.
+  // `document-view.tsx` as the chart's is). The Create window makes one, or several at once (DG-587).
   table: Object.freeze({
     id: "table",
     label: "Table",
     plural: "Tables",
     icon: Table,
     listIcon: Table,
+    catalog: false,
+    creatable: true,
+    opensInDiagramEditor: false,
+    ownedMedia: false,
+  }),
+  // DG-587 (RS-45): a workbook, whose page is the map of its tables. Made by the Create window's
+  // Table type when several tables are chosen, so it is no type of its own there.
+  workbook: Object.freeze({
+    id: "workbook",
+    label: "Workbook",
+    plural: "Workbooks",
+    icon: NotebookTabs,
+    listIcon: NotebookTabs,
     catalog: false,
     creatable: false,
     opensInDiagramEditor: false,

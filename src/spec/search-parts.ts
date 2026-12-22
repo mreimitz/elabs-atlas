@@ -44,6 +44,8 @@ import {
   searchIndexTextOfFields,
   TABLE_KIND,
   tableSearchFields,
+  WORKBOOK_KIND,
+  workbookSearchFields,
   WHITEBOARD_KIND,
   whiteboardTextItems,
   type IndexedBox,
@@ -393,7 +395,12 @@ function yamlParts(parsed: unknown, kind: string | undefined): RawPart[] {
   const root = asMap(parsed);
   if (!root) return [];
   if (kind === WHITEBOARD_KIND) return whiteboardParts(root);
-  if (kind === "image" || kind === CHART_KIND || kind === TABLE_KIND)
+  if (
+    kind === "image" ||
+    kind === CHART_KIND ||
+    kind === TABLE_KIND ||
+    kind === WORKBOOK_KIND
+  )
     return [
       {
         type: "card",
@@ -404,7 +411,9 @@ function yamlParts(parsed: unknown, kind: string | undefined): RawPart[] {
           ? imageSearchFields
           : kind === TABLE_KIND
             ? tableSearchFields
-            : chartSearchFields)(root).map((field) => field.trim()),
+            : kind === WORKBOOK_KIND
+              ? workbookSearchFields
+              : chartSearchFields)(root).map((field) => field.trim()),
       },
     ];
   const card =

@@ -5,7 +5,7 @@ import { canonicalMetadata, hashMetadata } from "./content-compatibility.mjs";
 import { POLICY_ACTIONS, ADMINISTRATION_ACTIONS } from "./policy.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { curatedRootSlot } from "./area-slots.mjs";
-import { mayOwnCharts } from "./owned-charts.mjs";
+import { mayOwnDocuments } from "./owned-charts.mjs";
 
 const uuidPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -1497,9 +1497,9 @@ export function createFactsLoader(config) {
           facts.subtrees = {
             [resource.id]: { complete: true, folderIds, documentIds },
           };
-        } else if (mayOwnCharts(facts.documents[resource.id].kind)) {
+        } else if (mayOwnDocuments(facts.documents[resource.id].kind)) {
           // DG-574: the charts of the moved document move with it.
-          const owned = await reads.documents.listOwnedChartIds({
+          const owned = await reads.documents.listOwnedIds({
             tenantId: facts.tenantId,
             documentId: resource.id,
             maxNodes: settings.limits.maxClosureNodes - 1,

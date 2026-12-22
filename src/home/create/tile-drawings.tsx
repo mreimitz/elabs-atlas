@@ -30,6 +30,7 @@ const INKS = {
     strokeDasharray: "3 3",
   },
   open: { className: "fill-card stroke-current", ...line },
+  paper: { className: "fill-card stroke-none" },
   light: { className: "fill-current/15 stroke-none" },
   mid: { className: "fill-current/35 stroke-none" },
   dark: { className: "fill-current/60 stroke-none" },
@@ -547,6 +548,100 @@ const BOARDS: Readonly<Record<string, Drawing>> = {
   ),
 };
 
+/** A small table: its first row is the accent. `at`: where its column lines stand, in shares. */
+const sheetOf = (
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  lines: number,
+  at: readonly number[] = [0.45],
+): Shape[] => {
+  const row = h / (lines + 1);
+  return [
+    ["paper", box(x, y, w, h)],
+    ["full", box(x, y, w, row)],
+    [
+      "soft",
+      range(lines)
+        .map((i) => `M${round(x)} ${round(y + row * (i + 1))}h${round(w)}`)
+        .join("") +
+        at.map((share) => `M${round(x + w * share)} ${y}v${h}`).join(""),
+    ],
+    ["ink", box(x, y, w, h)],
+  ];
+};
+
+const BLANK_TABLE_DRAWING = draw(
+  ["full", box(14, 26, 28, 13)],
+  ["soft", "M14 26h92M14 39h92M14 52h92M42 13v54M74 13v54"],
+  ["ink", box(14, 13, 92, 54) + box(14, 26, 28, 13)],
+);
+const TABLES: Record<string, Drawing> = {
+  sheet: draw(
+    ["open", "M38 10h30l14 14v46H38z"],
+    ["ink", "M68 10v14h14"],
+    ["full", box(45, 36, 30, 7)],
+    ["soft", "M45 43h30M45 50h30M45 57h30M57 36v26"],
+    ["ink", box(45, 36, 30, 26)],
+  ),
+  tasks: draw(
+    ["full", box(20, 13, 9, 9) + box(20, 28, 9, 9)],
+    [
+      "ink",
+      range(4)
+        .map(
+          (i) =>
+            box(20, 13 + i * 15, 9, 9) +
+            `M37 ${17.5 + i * 15}h${[44, 56, 38, 50][i]}`,
+        )
+        .join(""),
+    ],
+    [
+      "soft",
+      range(4)
+        .map((i) => dot(102, 17.5 + i * 15, 4))
+        .join(""),
+    ],
+  ),
+  risks: draw(
+    ["light", box(33, 31, 18, 18) + box(33, 49, 36, 18)],
+    ["mid", box(33, 13, 18, 18) + box(51, 31, 18, 18) + box(69, 49, 18, 18)],
+    ["full", box(51, 13, 36, 18) + box(69, 31, 18, 18)],
+    ["soft", "M51 13v54M69 13v54M33 31h54M33 49h54"],
+    ["ink", box(33, 13, 54, 54)],
+  ),
+  decisions: draw(
+    ["soft", "M26 23v12M26 45v12M42 22h36M42 44h36M42 66h36"],
+    ["full", dot(26, 18, 5) + dot(26, 40, 5)],
+    [
+      "ink",
+      dot(26, 18, 5) +
+        dot(26, 40, 5) +
+        dot(26, 62, 5) +
+        "M42 15h52M42 37h52M42 59h52",
+    ],
+  ),
+  orders: draw(
+    ["ink", "M52 34h14M52 46h8v16h6"],
+    ...sheetOf(10, 16, 42, 48, 4, [0.4]),
+    ...sheetOf(66, 10, 44, 28, 2),
+    ...sheetOf(66, 46, 44, 26, 2),
+  ),
+  plan: draw(
+    ["ink", "M50 24h18M50 60h9V30h9"],
+    ...sheetOf(10, 10, 40, 28, 2),
+    ...sheetOf(10, 46, 40, 26, 2),
+    ...sheetOf(68, 18, 42, 44, 4, [0.5]),
+  ),
+  landscape: draw(
+    ["ink", "M42 40h10M78 40h10"],
+    ...sheetOf(8, 20, 34, 40, 3),
+    ...sheetOf(52, 20, 26, 40, 3, []),
+    ...sheetOf(88, 26, 24, 28, 2, []),
+  ),
+};
+
 /** Templates whose form was read, by their text: a search redraws the tiles on every letter. */
 const templateForms = new Map<string, string | null>();
 function templateForm(text: string): string | null {
@@ -560,6 +655,7 @@ function templateForm(text: string): string | null {
 function drawingOf({ type, id, template }: Tile): Drawing {
   if (type === "story") return STORIES[id as StoryStarterId];
   if (type === "whiteboard") return BOARDS[id] ?? BLANK_BOARD;
+  if (type === "table") return TABLES[id] ?? BLANK_TABLE_DRAWING;
   const form = template ? templateForm(template.text) : id;
   // An empty sheet: a template whose form has no drawing yet, or that cannot be read.
   return (form && CHARTS[form]) || draw(AXES);

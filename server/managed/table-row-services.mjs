@@ -1083,11 +1083,37 @@ export function createTableRowServices(config) {
         !(isLink(old) && isLink(column) && points(old) === points(column))
       );
     });
-    if (!pointed.length && !turned.length) return;
+    const listed = [...next.columns.entries()].filter(([, column]) => {
+      const old = was.get(column.key);
+      return (
+        column.type === "choice" &&
+        column.list !== undefined &&
+        (old?.list !== column.list ||
+          JSON.stringify(old.options) !== JSON.stringify(column.options))
+      );
+    });
+    if (!pointed.length && !turned.length && !listed.length) return;
     try {
       const state = await c.authenticate(tx, given);
       const actor = state.actor ?? given;
       const { f, d } = await readable(tx, actor, state, documentId);
+      if (listed.length && d.visibility === "shared") {
+        const lists = (await workbookOf(tx, f, d))?.lists ?? {};
+        const wrong = listed.filter(
+          ([, { list, options }]) =>
+            JSON.stringify(lists[list]?.options) !== JSON.stringify(options),
+        );
+        if (wrong.length)
+          throw tableProblems(
+            wrong.map(([index, { label, list }]) => ({
+              code: "shared-choices",
+              path: `columns[${index}].options`,
+              message: lists[list]
+                ? `The choices of ${label} are shared by the tables of the workbook. Change them there.`
+                : `The choices of ${label} name the list ${list}, which this table's workbook does not have.`,
+            })),
+          );
+      }
       const graph = createTableGraph({
         tx,
         today: formulaToday(state.now),
@@ -1143,6 +1169,130 @@ export function createTableRowServices(config) {
     }
   }
 
+  /** The definition of the workbook table `d` belongs to (`{ title, lists?, about? }`), or null. */
+  async function workbookOf(tx, f, d) {
+    const parent = f.documents?.[d.parentDocumentId ?? ""];
+    if (parent?.kind !== "workbook") return null;
+    const { rows } = await tx.query(
+      "SELECT source_bytes FROM revisions WHERE id=$1::uuid AND document_id=$2::uuid",
+      [parent.headRevisionId, parent.id],
+    );
+    if (!rows.length) return null;
+    const loaded = loadTable(UTF8.decode(rows[0].source_bytes));
+    return loaded?.kind === "workbook" ? (loaded.source ?? null) : null;
+  }
+
+  /**
+   * DG-587: the first rows of a table made in this same transaction: the
+   * example rows of a template (`rows`: `[{ column: value }]`, a link by its
+   * row's name, "@me" the person who creates). The same path and rights as
+   * any added row.
+   */
+  async function seedRows(tx, { actor: given, documentId, rows }) {
+    if (!rows?.length) return 0;
+    try {
+      const state = await c.authenticate(tx, given);
+      const actor = state.actor ?? given;
+      const { f, d, table, columns } = await readable(
+        tx,
+        actor,
+        state,
+        documentId,
+      );
+      decideWrite(f, actor, state, d, table);
+      const store =
+        (await storeOf(tx, documentId))?.id ??
+        (await createStore(tx, { tenantId, documentId })).storeId;
+      const people = new Set(
+        columns.filter(({ type }) => type === "person").map(({ key }) => key),
+      );
+      const links = await linkWrite(
+        tx,
+        {
+          table,
+          columns,
+          store,
+          graph: () => graphOf(tx, actor, state, { d, table }, store),
+        },
+        rows.map((cells) => ({
+          cells: Object.fromEntries(
+            Object.entries(cells).map(([key, value]) => [
+              key,
+              people.has(key) && value === "@me" ? actor.id : value,
+            ]),
+          ),
+        })),
+      );
+      const added = await addRows(tx, {
+        storeId: store,
+        guard: guardOf(tx, actor),
+        columns: links.columns,
+        rows: links.rows,
+        via: viaOf(actor),
+        limits,
+      });
+      return added.rows.length;
+    } catch (error) {
+      throw saveRefusal(error);
+    }
+  }
+
+  /**
+   * DG-587: one table of a workbook or document as its map shows it: `{ id,
+   * title, about?, rows, columns, links }`. `links` are its connections, each
+   * with the names that are no row yet (`unmatched`); a table this person may
+   * not open has no title (`closed`). The caller decided nothing;
+   * `document.read` on the table is decided here.
+   */
+  async function overview(tx, { actor, state, documentId }) {
+    const { d, table } = await readable(tx, actor, state, documentId);
+    const store = await storeOf(tx, documentId);
+    const { graph } = await graphOf(
+      tx,
+      actor,
+      state,
+      { d, table },
+      store?.id ?? null,
+    );
+    const { rows: counted } = store
+      ? await tx.query("SELECT row_count FROM table_stores WHERE id=$1::uuid", [
+          store.id,
+        ])
+      : { rows: [] };
+    const linked = table.columns.filter(({ type }) => type === "link");
+    const left = store
+      ? await unmatchedNames(tx, {
+          storeId: store.id,
+          keys: linked.map(({ key }) => key),
+          max: 1,
+        })
+      : {};
+    const links = [];
+    for (const column of linked) {
+      const target = await graph.nodeAt(tableRef(column));
+      links.push({
+        key: column.key,
+        table: target
+          ? { id: target.documentId, title: target.title }
+          : { closed: true },
+        unmatched: target ? (left[column.key]?.count ?? 0) : 0,
+      });
+    }
+    return {
+      id: documentId,
+      title: d.title,
+      ...(table.about ? { about: table.about } : {}),
+      rows: Number(counted[0]?.row_count ?? 0),
+      columns: table.columns.map(({ key, label, type, list }) => ({
+        key,
+        label: label ?? key,
+        type,
+        ...(list === undefined ? {} : { list }),
+      })),
+      links,
+    };
+  }
+
   /**
    * DG-586: a save's refused circle (table-graph.mjs) in words that name the
    * tables this person can open, and no other. Any other error as it is.
@@ -1168,6 +1318,9 @@ export function createTableRowServices(config) {
   return Object.freeze({
     applyDefinition,
     nameCircle,
+    // DG-587: what a workbook asks of its tables, in its own transaction.
+    seedRows,
+    overview,
     /** DG-585: a choice rename's rows in the caller's transaction (`renameChoiceCells`). */
     renameChoiceCells,
     /**

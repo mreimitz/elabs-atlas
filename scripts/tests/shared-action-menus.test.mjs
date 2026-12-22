@@ -73,6 +73,10 @@ const ITEM_ORDER = [
   "move",
   // DG-574: a chart that belongs to a document.
   "move-to-library",
+  // DG-587: a table standing alone gets a second table and a workbook around both.
+  "table-beside",
+  // DG-587: a table or workbook kept as a template for later ones.
+  "save-template",
   // DG-543: a whiteboard merges into another (page menus only).
   "merge",
   "history",

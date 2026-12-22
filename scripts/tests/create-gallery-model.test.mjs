@@ -19,7 +19,7 @@ const load = async (file) =>
     })
   ).module;
 
-const TYPES = ["diagram", "document", "story", "whiteboard", "chart"];
+const TYPES = ["diagram", "document", "story", "whiteboard", "chart", "table"];
 const start = (id, label, more = {}) => ({
   id,
   label,
@@ -54,6 +54,7 @@ before(async () => {
     },
     whiteboardTemplates: [],
     chartTemplates: [],
+    tableTemplates: [],
     profile: null,
     storyRefusal: () => null,
   };
@@ -213,4 +214,28 @@ test("a type the target does not offer is in neither the gallery nor search", ()
   const without = { ...data, types: ["diagram", "document"] };
   assert.deepEqual(galleryGroups("chart", without), []);
   assert.deepEqual(searchGallery("waterfall", without), []);
+});
+
+test("table: a blank one or a sheet drawn wide, then one table, then several, then house templates", () => {
+  const template = { id: "t1", title: "Stock list", text: "table: 1" };
+  const groups = galleryGroups("table", {
+    ...data,
+    tableTemplates: [template],
+  });
+  assert.deepEqual(keys(groups), [
+    "table:blank",
+    "table:sheet",
+    "table:tasks",
+    "table:risks",
+    "table:decisions",
+    "table:orders",
+    "table:plan",
+    "table:landscape",
+    "table:template:t1",
+  ]);
+  assert.deepEqual(
+    groups.map(({ wide }) => wide === true),
+    [true, false, false, false],
+  );
+  assert.ok(tiles(groups.slice(0, 3)).every((tile) => tile.line));
 });

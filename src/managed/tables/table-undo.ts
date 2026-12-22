@@ -162,38 +162,57 @@ export interface UndoStack {
   /** Renames row ids in every entry of both stacks (`remapEntry`). */
   remap(ids: ReadonlyMap<string, string>): void;
   readonly size: { readonly undo: number; readonly redo: number };
+  /**
+   * When the next undo and redo step came in and when the last change was recorded, counted over
+   * every stack of the page (0: none), so steps of several tables have one order (DG-587).
+   */
+  readonly newest: {
+    readonly undo: number;
+    readonly redo: number;
+    readonly record: number;
+  };
 }
 
+interface Step {
+  readonly entry: UndoEntry;
+  readonly at: number;
+}
+let clock = 0;
+
 export function createUndoStack(): UndoStack {
-  const past: UndoEntry[] = [];
-  const future: UndoEntry[] = [];
-  const cap = (list: UndoEntry[]) => {
+  const past: Step[] = [];
+  const future: Step[] = [];
+  let recorded = 0;
+  const keep = (list: Step[], entry: UndoEntry) => {
+    list.push({ entry, at: ++clock });
     while (list.length > UNDO_LIMIT) list.shift();
   };
   return {
     record(entry) {
-      past.push(entry);
-      cap(past);
+      keep(past, entry);
+      recorded = clock;
       future.length = 0;
     },
-    takeUndo: () => past.pop() ?? null,
-    takeRedo: () => future.pop() ?? null,
-    keepForRedo(entry) {
-      future.push(entry);
-      cap(future);
-    },
-    keepForUndo(entry) {
-      past.push(entry);
-      cap(past);
-    },
+    takeUndo: () => past.pop()?.entry ?? null,
+    takeRedo: () => future.pop()?.entry ?? null,
+    keepForRedo: (entry) => keep(future, entry),
+    keepForUndo: (entry) => keep(past, entry),
     remap(ids) {
       if (ids.size === 0) return;
       for (const list of [past, future])
-        for (let i = 0; i < list.length; i++)
-          list[i] = remapEntry(list[i] as UndoEntry, ids);
+        list.forEach(({ entry, at }, i) => {
+          list[i] = { entry: remapEntry(entry, ids), at };
+        });
     },
     get size() {
       return { undo: past.length, redo: future.length };
+    },
+    get newest() {
+      return {
+        undo: past.at(-1)?.at ?? 0,
+        redo: future.at(-1)?.at ?? 0,
+        record: recorded,
+      };
     },
   };
 }

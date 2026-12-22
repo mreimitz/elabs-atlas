@@ -183,6 +183,7 @@ export function restoreHistoryRepositories(tx) {
         headRevisionId,
         parentDocumentId,
         catalogSource,
+        position = null,
         createdAt = null,
       }) {
         tx.write();
@@ -199,6 +200,7 @@ export function restoreHistoryRepositories(tx) {
           visibility,
           headRevisionId,
           parentDocumentId,
+          position,
           createdAt,
         });
         if (catalogSource)

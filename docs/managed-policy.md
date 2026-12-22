@@ -432,6 +432,15 @@ A chart can belong to one document, story or whiteboard (`documents.parentDocume
 - **Moves.** `resource.move` of a document, story or whiteboard needs `complete.ownedCharts` and `ownedCharts[documentId]`, the IDs of its charts. They count as moved documents, so someone else's unpublished chart draft blocks a widening move as the document's own draft does.
 - **In and out.** Creating a chart in a parent is `document.write` on the parent, not `document.create` on its folder, so a person with only the document's own sharing can do it. A local copy also needs `document.read` of the copied revision. Moving a chart to the library needs `document.write` on the chart and `document.create` on its folder. It is a policy mutation: whoever reached the chart only through the parent's own sharing no longer does.
 
+## Tables in a workbook or document (DG-587)
+
+A table can belong to a workbook, document, story or whiteboard. It is decided as its parent, as an owned chart is, with these differences:
+
+- **Trash.** A table may go to the Trash and come back alone while its parent is live. Move, owner change, sharing, copy and proposal of the table itself stay refused with `owned-by-parent`.
+- **Publishing.** It is not published with its parent yet (DG-588), so a reader of a publication alone does not read its rows.
+- **In and out.** Adding a table is `document.write` on the parent. Making a workbook around a table, and letting a table stand alone, need `document.write` on the table and `document.create` on its folder; both are policy mutations.
+- **Shared choices.** `document.write` on the workbook is enough to change the tables that share the list, since their rights are the workbook's.
+
 ## Render grant (DG-226)
 
 Owner decision of 2026-11-06: the renderer runs as a private service with no identity of its own. For each render job the web server mints a short-lived grant for one job and one requesting person, and the service's browser presents it in the header `X-Atlas-Render-Grant` when it loads the story's print page. Every read then happens with that person's rights. Code: `server/managed/render-grant.mjs`; the service call is `server/managed/render-service-client.mjs`.

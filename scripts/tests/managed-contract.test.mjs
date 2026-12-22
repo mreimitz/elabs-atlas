@@ -726,6 +726,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_HISTORY_ROUTES[route] &&
       !TABLE_PEOPLE_ROUTES[route] &&
       !TABLE_OFFER_ROUTES[route] &&
+      !WORKBOOK_ROUTES[route] &&
       !TABLE_ERASURE_ROUTES[route] &&
       !TABLE_UNDELETE_ROUTES[route] &&
       !TABLE_ANSWER_ROUTES[route] &&
@@ -2652,6 +2653,17 @@ const TABLE_OFFER_ROUTES = {
   "POST /api/v1/tables/{tableId}/offers/dismiss": "table-offer-dismiss",
 };
 
+// DG-587: a workbook and the tables that belong together.
+const WORKBOOK_ROUTES = {
+  "POST /api/v1/workbooks": "workbooks-create",
+  "GET /api/v1/table-templates": "table-templates",
+  "POST /api/v1/documents/{documentId}/template": "documents-template",
+  "GET /api/v1/documents/{documentId}/tables": "documents-tables",
+  "POST /api/v1/documents/{documentId}/tables": "documents-tables-add",
+  "POST /api/v1/tables/{tableId}/workbook": "tables-workbook",
+  "POST /api/v1/tables/{tableId}/stand-alone": "tables-stand-alone",
+};
+
 // DG-615: erasing rows for good (asserted in its own test below).
 const TABLE_ERASURE_ROUTES = {
   "POST /api/v1/tables/{tableId}/rows/erase": "table-rows-erase",
@@ -2750,6 +2762,51 @@ test("DG-586 table offers: mounted, session or one API key, read by document.rea
   );
 });
 
+test("DG-587 workbooks: mounted, session only as for every document, at most 20 tables, If-Match on what moves a table", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter(
+    (op) => WORKBOOK_ROUTES[`${op.method.toUpperCase()} ${op.path}`],
+  );
+  assert.equal(ops.length, Object.keys(WORKBOOK_ROUTES).length);
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(
+      managedRoute(
+        op.path.replace(/\{[^}]+\}/g, sample),
+        op.method.toUpperCase(),
+      )?.name,
+      WORKBOOK_ROUTES[key],
+      key,
+    );
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-587", key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    // A table that enters or leaves a workbook does so in the state its person saw.
+    assert.equal(
+      (op.parameters ?? []).some((p) => p.$ref?.endsWith("/IfMatch")),
+      op.path.startsWith("/api/v1/tables/"),
+      key,
+    );
+  }
+  const table = { key: "a", yaml: "table: 1\n" };
+  const make = (tables, extra = {}) => ({
+    folderId: sample,
+    yaml: "workbook: 1\n",
+    rows: "empty",
+    tables,
+    ...extra,
+  });
+  validateManagedModel("CreateWorkbook", make([table]));
+  for (const bad of [
+    make([]),
+    make(Array.from({ length: 21 }, (_, n) => ({ ...table, key: `t${n}` }))),
+    make([{ ...table, key: "a b" }]),
+    make([table], { rows: "some" }),
+    make([table], { ownerId: sample }),
+  ])
+    assert.throws(() => validateManagedModel("CreateWorkbook", bad));
+});
+
 test("DG-585 table people: mounted, session or one API key, table.rows.write, at most 20 of exactly three keys", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const ops = operations.filter((op) =>
@@ -2823,6 +2880,8 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
       !TABLE_HISTORY_OPERATIONS.includes(op.operationId) &&
       !TABLE_PEOPLE_OPERATIONS.includes(op.operationId) &&
       !TABLE_OFFER_OPERATIONS.includes(op.operationId) &&
+      // DG-587: what a table belongs to has its own test.
+      !WORKBOOK_ROUTES[`${op.method.toUpperCase()} ${op.path}`] &&
       !TABLE_ERASURE_OPERATIONS.includes(op.operationId) &&
       // DG-585: undelete has its own test, with its own refusals.
       !TABLE_UNDELETE_OPERATIONS.includes(op.operationId),
@@ -3825,7 +3884,16 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
   const stub = {};
   const offeredTools = createManagedTools({
     reads: stub,
-    writes: stub,
+    writes: {
+      // DG-587: the workbook tool needs these seven.
+      createWorkbook() {},
+      addTables() {},
+      workbookAroundTable() {},
+      tableStandAlone() {},
+      describeTables() {},
+      saveTableTemplate() {},
+      ownTableTemplates() {},
+    },
     history: stub,
     deletions: stub,
     // DG-299: catalog_area_get needs the personal adapter's catalogArea.
@@ -4056,6 +4124,7 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     "chart",
     // DG-584: the table facade (group tables).
     "table",
+    "workbook",
   ]);
   // DG-227 folded the six story tools into the story facade: the major bump to 4.
   // DG-596 refuses chart formulas in the old chart language: the major bump to 5.
@@ -5137,6 +5206,8 @@ test("DG-136: doc is a stored document kind only; its create takes exact Markdow
     "design-package",
     // DG-584: the table, which the generic create makes (its own branch, in a folder).
     "table",
+    // DG-587: the workbook, which the workbook create makes with its tables.
+    "workbook",
   ];
   assert.ok(!JSON.stringify(schemas.CreateDocument).includes('"image"'));
   assert.ok(
@@ -7381,8 +7452,12 @@ test("DG-504: the optional Idempotency-Key is declared on exactly the emails, th
     "createDocument",
     "createFolder",
     "createStory",
+    // DG-587: a workbook and its tables, one create.
+    "createWorkbook",
     "replyToCommentThread",
     "saveRevision",
+    // DG-587: a table or workbook saved as a template.
+    "saveTableTemplate",
     "sendDocumentShareEmail",
     "sendInvitationEmail",
     "sendShareEmail",

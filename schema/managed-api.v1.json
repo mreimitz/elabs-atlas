@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.149.0",
+    "version": "1.150.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -11165,6 +11165,599 @@
           "503": { "$ref": "#/components/responses/Error503" }
         },
         "description": "DG-542 (1.97.0): the PNG or PDF one whiteboard (verb render or export) call made, for the person who asked only. The token is sealed (the deployment's cursor keyring under its own HKDF info, bound to the tenant and the asking person) and binds the purpose whiteboard-export, the person, the board, the drawn revision or publication, the format, the kept file and an expiry of 5 minutes, the kept file's own. It is bound to the person, not the credential. Exactly one credential is accepted, as for getChartRenderImage: the session cookie, or one 'Authorization: Bearer <personal API key>' checked exactly as /mcp checks it and counted against the same per-key, per-person and process limits (429 with Retry-After). A cookie and a key together are 400 invalid-request; a missing, malformed, unknown, expired or revoked key is 401 with 'WWW-Authenticate: Bearer realm=\"atlas\"'; a key request carrying an Origin header is 403 csrf-invalid, and no CORS headers are sent, so no web page can use a key. Without hosted MCP no key is accepted (401). At request time the board's read runs again as the caller: getDocument and getRevision of the sealed revision while the caller still reads the board's head, or getPublishedDocument, whose publication must still be the sealed one. A token that does not open for the caller (another person, tampered, another kind of seal or a public cursor), another purpose, an expired token, another board than the path's, a board the caller may no longer read, a publication that is no longer the current one and a file no longer kept are all the same 404 not-found; the reason goes only to the server's structured log. Never renders: a dropped file stays 404 until the verb is called again. Cache-Control no-store; X-Content-Type-Options nosniff, a sandboxing Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, Referrer-Policy no-referrer and an inline Content-Disposition. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382). Reads only: no audit or ETag."
+      }
+    },
+    "/api/v1/workbooks": {
+      "post": {
+        "operationId": "createWorkbook",
+        "summary": "create a workbook with its tables",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.create",
+        "x-work-item": "DG-587",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkbook"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedWorkbook"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Since contract 1.150.0 (DG-587). A workbook and its first tables, made together or not at all, in folderId. yaml is the workbook's text; each table is given with a key, and a link column names another of them as ws/<key>. Every table gets a new id and nothing keeps a tie to a template or file. A choice column that names one of the workbook's lists gets that list's choices; one that names none of them keeps its own. A link to a key that is not among the tables becomes a text column, and a column worked out from it is left out. rows examples stores each table's example rows (at most 50) as its first rows; empty stores none. No table keeps its examples. Every text is checked first; a problem is 422 with each problem named after its table. Audited as document.create, once for each. A repeat with the same Idempotency-Key and body answers the first workbook, read again as the caller. In the Public area the workbook is published once this has committed; its tables are not yet (DG-588)."
+      }
+    },
+    "/api/v1/table-templates": {
+      "get": {
+        "operationId": "ownTableTemplates",
+        "summary": "the caller's own table templates",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-587",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TableTemplates" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "Since contract 1.150.0 (DG-587). The templates the caller owns outside the Trash, the newest 50 first, each with its text: a workbook's text that holds its tables itself (tables). Templates of the organization are the published workbooks and tables of Public, Templates."
+      }
+    },
+    "/api/v1/documents/{documentId}/template": {
+      "post": {
+        "operationId": "saveTableTemplate",
+        "summary": "save a table or workbook as a template",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.create",
+        "x-work-item": "DG-587",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          },
+          { "$ref": "#/components/parameters/Csrf" },
+          { "$ref": "#/components/parameters/Origin" },
+          { "$ref": "#/components/parameters/OptionalIdempotencyKey" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SaveTableTemplate" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Document" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "413": { "$ref": "#/components/responses/Error413" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "Since contract 1.150.0 (DG-587). A copy of a table, or of a workbook and its tables, as one template in the caller's Personal folder. It holds columns, connections among its own tables, views, units and shared choices, and with rows examples at most 50 rows of each table as the caller sees them. It never holds comments, history, people, values of internal columns or a connection to a table outside it (that column becomes text). A document that is neither a table nor a workbook is invalid-input; a template, and a workbook without tables, are 422 invalid-content."
+      }
+    },
+    "/api/v1/documents/{documentId}/tables": {
+      "get": {
+        "operationId": "describeTables",
+        "summary": "the tables of a workbook or document",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-587",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TablesOfDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Since contract 1.150.0 (DG-587). The tables of one workbook, document, story or whiteboard in their order, as its map shows them: rows, columns and connections, each connection with how many of its names are no row yet (unmatched). A connected table the caller may not open is closed, without a name or a count. Any other kind, and one the caller may not read, is 404."
+      },
+      "post": {
+        "operationId": "addTables",
+        "summary": "add tables to a workbook or document",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-587",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTables"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedTables"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Since contract 1.150.0 (DG-587). New tables in a workbook, document, story or whiteboard, after those it has, made together or not at all, with its folder, owner and sharing. The tables are given as in createWorkbook. A choice column shares a list of the workbook only when its choices are the very same; otherwise they are its own. At most 20 tables in one parent, else 409 with a sentence that says what to do. The parent's own version does not change. Audited as document.create, once for each."
+      }
+    },
+    "/api/v1/tables/{tableId}/workbook": {
+      "post": {
+        "operationId": "workbookAroundTable",
+        "summary": "make a workbook around a table",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-587",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkbookAroundTable"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The workbook's strong opaque aggregate revision ETag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedWorkbook"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-precondition-resource": "document",
+        "description": "Since contract 1.150.0 (DG-587). A workbook made around a table of the library, under the table's If-Match, with new tables beside it if any are given. The table keeps its id, rows, history and every connection to it. The workbook gets the table's folder, owner and own sharing; title defaults to the table's name followed by 'and more'. The caller may change the table and add to its folder (document.create). 409 conflict, each with a sentence that says what to do: the table is in a workbook or document already, is a private copy, is published or under review by itself, or the caller may not add to the folder. Answers the workbook and its ETag. Audited as document.create and document.workbook.enter; the policy epoch advances."
+      }
+    },
+    "/api/v1/tables/{tableId}/stand-alone": {
+      "post": {
+        "operationId": "tableStandAlone",
+        "summary": "let a table stand alone",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-587",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandAlone"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The table's new strong opaque aggregate revision ETag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-precondition-resource": "document",
+        "description": "Since contract 1.150.0 (DG-587). A table leaves the workbook, document, story or whiteboard it is in, under its If-Match, and is a table of the library in the same folder; the body is {}. It keeps its id, rows, history and connections. Choices it shared become its own, in one more revision when its text changes. The caller may change the table and add to the folder. 409 conflict, each with a sentence that says what to do: it stands alone already, belongs to a private copy, is published together with its document, or the caller may not add to the folder. Afterwards the parent's own sharing no longer reaches it. In the Public area it is published once this has committed. Audited as document.library.move; the policy epoch advances."
       }
     },
     "/api/v1/documents/{documentId}/move-to-library": {
@@ -30206,7 +30799,8 @@
                 "document-design",
                 "whiteboard",
                 "chart",
-                "table"
+                "table",
+                "workbook"
               ],
               "maxLength": 32
             }
@@ -42825,6 +43419,341 @@
         "required": ["parentDocumentId", "revisionId"],
         "additionalProperties": false
       },
+      "NewTable": {
+        "type": "object",
+        "description": "DG-587: a table to make. key is how the other tables given with it name it (ws/<key>).",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "yaml": {
+            "type": "string",
+            "maxLength": 2000000
+          }
+        },
+        "required": ["key", "yaml"],
+        "additionalProperties": false
+      },
+      "TableMade": {
+        "type": "object",
+        "description": "DG-587: a table made, under the key it was given with (a table that existed: its id).",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          }
+        },
+        "required": ["key", "id", "title"],
+        "additionalProperties": false
+      },
+      "CreateWorkbook": {
+        "type": "object",
+        "description": "DG-587: yaml is the workbook's text (docs/table-format.md).",
+        "properties": {
+          "folderId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "yaml": {
+            "type": "string",
+            "maxLength": 2000000
+          },
+          "tables": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/NewTable"
+            }
+          },
+          "rows": {
+            "type": "string",
+            "enum": ["empty", "examples"],
+            "maxLength": 8
+          }
+        },
+        "required": ["folderId", "yaml", "tables", "rows"],
+        "additionalProperties": false
+      },
+      "AddTables": {
+        "type": "object",
+        "properties": {
+          "tables": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/NewTable"
+            }
+          },
+          "rows": {
+            "type": "string",
+            "enum": ["empty", "examples"],
+            "maxLength": 8
+          }
+        },
+        "required": ["tables", "rows"],
+        "additionalProperties": false
+      },
+      "WorkbookAroundTable": {
+        "type": "object",
+        "description": "DG-587: at most 19 tables beside the one it is made around.",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          },
+          "tables": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 19,
+            "items": {
+              "$ref": "#/components/schemas/NewTable"
+            }
+          },
+          "rows": {
+            "type": "string",
+            "enum": ["empty", "examples"],
+            "maxLength": 8
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "StandAlone": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "SaveTableTemplate": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "rows": { "enum": ["none", "examples"] }
+        },
+        "required": ["title", "rows"],
+        "additionalProperties": false
+      },
+      "TableTemplates": {
+        "type": "object",
+        "properties": {
+          "templates": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 50,
+            "items": { "$ref": "#/components/schemas/TableTemplate" }
+          }
+        },
+        "required": ["templates"],
+        "additionalProperties": false
+      },
+      "TableTemplate": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "title": { "type": "string", "minLength": 1, "maxLength": 4096 },
+          "yaml": { "type": "string", "minLength": 1, "maxLength": 1000000 }
+        },
+        "required": ["documentId", "title", "yaml"],
+        "additionalProperties": false
+      },
+      "CreatedWorkbook": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "$ref": "#/components/schemas/Document"
+          },
+          "tables": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/TableMade"
+            }
+          }
+        },
+        "required": ["document", "tables"],
+        "additionalProperties": false
+      },
+      "AddedTables": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "tables": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/TableMade"
+            }
+          }
+        },
+        "required": ["documentId", "tables"],
+        "additionalProperties": false
+      },
+      "TablesOfDocument": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "tables": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/TableOnMap"
+            }
+          }
+        },
+        "required": ["documentId", "tables"],
+        "additionalProperties": false
+      },
+      "TableOnMap": {
+        "type": "object",
+        "description": "DG-587: one table as the map of its workbook or document shows it.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          },
+          "about": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "columns": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 4096
+                },
+                "type": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "list": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "The shared list its choices come from."
+                }
+              },
+              "required": ["key", "label", "type"],
+              "additionalProperties": false
+            }
+          },
+          "links": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "table": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "format": "uuid",
+                          "maxLength": 4096
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+                        }
+                      },
+                      "required": ["id", "title"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "closed": {
+                          "const": true
+                        }
+                      },
+                      "required": ["closed"],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "unmatched": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "Different names that are no row of that table."
+                }
+              },
+              "required": ["key", "table", "unmatched"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["id", "title", "rows", "columns", "links"],
+        "additionalProperties": false
+      },
       "MoveToLibrary": {
         "type": "object",
         "properties": {},
@@ -43098,7 +44027,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -43159,7 +44089,13 @@
             "minLength": 1,
             "format": "uuid",
             "maxLength": 4096,
-            "description": "The document, story or whiteboard this chart belongs to (DG-574). Absent for a chart of the library and for every other kind."
+            "description": "The document, story or whiteboard this chart belongs to (DG-574), or the workbook, document, story or whiteboard this table belongs to (DG-587). Absent for a chart or table of the library and for every other kind."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000,
+            "description": "DG-587: a table's place among the tables of the workbook, document, story or whiteboard it belongs to; absent for every other document. Places need not be consecutive."
           },
           "copiedFromPublicationId": {
             "type": "string",
@@ -43836,10 +44772,14 @@
               "lookup-needs-link",
               "many-only-on-link",
               "names-not-asked",
+              "no-tables",
               "order-function",
               "required-not-asked",
+              "shared-choices",
               "syntax",
               "table-not-found",
+              "template-link",
+              "template-tables",
               "too-many-formulas",
               "too-many-links",
               "too-many-tables",
@@ -48698,7 +49638,8 @@
                     "whiteboard",
                     "chart",
                     "design-package",
-                    "table"
+                    "table",
+                    "workbook"
                   ],
                   "maxLength": 4096
                 },
@@ -49285,7 +50226,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -49381,7 +50323,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -49472,7 +50415,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -49729,7 +50673,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -49818,7 +50763,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -49902,7 +50848,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -50017,7 +50964,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -50120,7 +51068,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -50220,7 +51169,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -50528,7 +51478,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -50718,7 +51669,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -50911,7 +51863,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ],
                 "maxLength": 4096
               },
@@ -52161,7 +53114,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -52330,7 +53284,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -52739,7 +53694,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ]
           },
           "folderId": {
@@ -55662,7 +56618,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ]
               },
               "summary": {
@@ -55700,7 +56657,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ]
               },
               "summary": {
@@ -55741,7 +56699,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ]
               },
               "createdAt": {
@@ -60573,7 +61532,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 4096
           },
@@ -60651,7 +61611,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ]
               },
               {
@@ -60740,7 +61701,8 @@
                   "whiteboard",
                   "chart",
                   "design-package",
-                  "table"
+                  "table",
+                  "workbook"
                 ]
               },
               {
@@ -64241,7 +65203,8 @@
               "document-design",
               "whiteboard",
               "chart",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 32
           },
@@ -64329,7 +65292,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ],
             "maxLength": 32
           },
@@ -64812,7 +65776,8 @@
               "whiteboard",
               "chart",
               "design-package",
-              "table"
+              "table",
+              "workbook"
             ]
           },
           "title": {
@@ -67917,7 +68882,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.54.0"
+      "version": "5.55.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -68822,6 +69787,44 @@
         "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; DG-585: deleted (listDeletedTableRows under document.read: the table's deleted rows of 90 days, newest delete first, paged by before and limit up to 100, never a private answer) lists the rows a restore with scope row and the delete's seq minus 1 brings back alone, under rows.own only a row the person added (forbidden otherwise); too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp. DG-615 (slice S5, MCP 5.32.0): erase (eraseTableRows under table.rows.write, the same check as deleteTableRows: rows.own allows only one's own rows and one other row refuses the whole call) calls the same row services' erase as that route, as the key's person: rows for good with their changes, link entries and comments, a receipt without content per row and one audit event; dryRun answers the counts (rows, changes, links, threads, pictures) and writes nothing. Off unless the operator set ATLAS_TABLE_ERASURE=on: then it is erasure-off before the table is resolved, dryRun included. DG-615 (milestone 3, MCP 5.39.0): my_answers (listMyAnswers) pages the key's person's own form answers in the tables they may open, decided as listTableRows; erase_my_answers (eraseMyAnswers) erases named answers or all of them (2000 a call, remaining) under its own check (own answer in a table they may open; one other row refuses the whole call with not-own-answer), dryRun answering the counts; off it is erasure-off before anything is read. Undelete rows by id (placeholder, API 1.145.0, MCP 5.51.0): write op undelete (undeleteTableRows under table.rows.write, the same check as deleteTableRows; rows.own allows only rows the key's person added, checked before any limit or reason) calls the same table history service as that route, as the key's person: deleted rows back from the change log with the same ids, cells and places, all or nothing; a row that cannot come back is not-deleted with per-row reasons (live, expired, unknown); too many rows or bytes is limit-reached with limit rowsPerRestore or bytesPerRestore and max; dryRun writes nothing. DG-586 (API 1.149.0, MCP 5.54.0): describe answers offers (listTableOffers under document.read; none for a person without document.write on the table, and only of tables the person can open), and define op dismissOffer (dismissTableOffer under document.write on the table and document.read on the offered one) declines one for everyone; it saves no revision, dryRun writes nothing. DG-589 (MCP 5.53.0): changes (listTableChanges under document.read: the changes after change number after, oldest first, only cells of columns the person may read, never a private answer's; too old is changes-expired) and describe's here (who has the table open, only to someone who may edit it) and rowsRight (all, own or none, by the check of table.rows.write). Working through a key never shows its person as here."
       },
       {
+        "name": "workbook",
+        "group": "tables",
+        "operations": [
+          "getDocument",
+          "getRevision",
+          "searchDocuments",
+          "getPersonalArea",
+          "getPublicArea",
+          "getFolder",
+          "listLibrary",
+          "getPublishedDocument",
+          "createDocument",
+          "createWorkbook",
+          "addTableRows",
+          "ownTableTemplates",
+          "saveTableTemplate",
+          "describeTables",
+          "addTables",
+          "workbookAroundTable",
+          "tableStandAlone",
+          "renameDocument",
+          "softDeleteDocument",
+          "saveRevision"
+        ],
+        "actions": [
+          "mcp.connect",
+          "document.read",
+          "history.read",
+          "folder.read",
+          "publication.read",
+          "document.create",
+          "table.rows.write",
+          "document.write",
+          "document.delete"
+        ],
+        "authorization": "DG-587 facade (contract 5.55.0), opt-in group tables. Each verb calls the same services as the hosted workbook, document and row routes, as the key's person, with the same checks; nothing in the tool decides. workbook and table name a document by ID, or by its exact title through searchDocuments (only documents the person may open; two of one title are invalid-request naming both). describe: getDocument and describeTables under document.read; a table connected from elsewhere that the person may not open is closed, never named. templates: the built-in ones, ownTableTemplates (the caller's own) and the publications of tables and workbooks directly in Public › Templates as listLibrary and getPublishedDocument answer them. create: createDocument (one table) or createWorkbook (several) under document.create in folderId (default the caller's Personal top), then addTableRows for one table's rows. add-table: addTables, or workbookAroundTable for a table that stands alone, under document.write of what grows. rename-table, detach-table and remove-table: renameDocument, tableStandAlone and softDeleteDocument with the table's current ETag. set and set-list: saveRevision of the workbook under document.write; a choice renamed there needs the right on every table that uses it. save-template: saveTableTemplate, a copy in the caller's Personal area that names nothing of the original; audience everyone also answers the proposal_submit that suggests it, and submits nothing itself. In Public, create goes to the Personal top and every other write is refused, unless editLive is true and the person is an author there. dryRun writes nothing."
+      },
+      {
         "name": "asset_stats",
         "group": "documents",
         "operations": ["getDocumentViews"],
@@ -69474,7 +70477,8 @@
         "product",
         "whiteboard",
         "chart",
-        "table"
+        "table",
+        "workbook"
       ]
     },
     "deprecation": {

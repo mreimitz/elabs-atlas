@@ -1440,6 +1440,16 @@ Migration `136-chart-parents.sql` (DG-574, add-only) adds `documents.parent_docu
 
 `server/managed/owned-chart-cascade.mjs` carries the charts along when their parent is moved, trashed, restored or given a new owner, each with its own audit row whose details name the parent (`withDocumentId`); who wrote a chart's revisions and publications never changes. A folder's move and Trash cover them as they cover every document inside. Lists, search, tags, the Trash and the Home queries that look for documents leave owned charts out (`inLibrarySql` in `server/managed/owned-charts.mjs`); Home pins, and the watched and shared rows of "since", name a document somebody chose and have no such filter, and the permanent purge removes them with their parent. Application code from before 136 runs on this schema, and while no chart has a parent it behaves as before. Once charts have parents, going back to such code has a cost: a move, trash, restore or owner change of a parent that owns charts is refused by the check, and that code treats an owned chart as a library chart. It lists and finds it, honours a grant on the chart and not the parent's own sharing, and can publish or copy the chart alone. Its permanent purge refuses to run on schema 136.
 
+## Workbooks (schema 173)
+
+Migration `173-workbooks.sql` (DG-587, add-only) admits the kind `workbook` and lets a table have a parent: a workbook, document, story or whiteboard. It uses the column and the check at commit of schema 136. A chart never belongs to a workbook. Three things differ from a chart:
+
+- `documents.position` orders the tables of one parent (then `id`); it is null for everything without a parent and is in the nightly backup.
+- `documents.trashed_alone` marks a table that went to the Trash while its parent stayed. It keeps its parent's folder, owner and visibility there, and the purge treats it as an entry of its own.
+- A table of the library may enter a workbook made in the same transaction ("Add a table beside it"). No other document gets a parent after it was made.
+
+Code from before 173 runs on this schema; what it does to a parent of tables alone is refused by the check, never half done.
+
 ## Chart conversions (schema 148)
 
 Migration `148-chart-conversions.sql` (DG-557, add-only) records what the one-time conversion of old charts made. `revision_conversions` has one row for every revision the conversion wrote; such a revision is stored as an ordinary `edit` by the author of the version it converts, because a revision names a person, the server has no account of its own, and only a draft's author may propose it. `authored_revision_id` names the last revision a person made (the converted one; null for a chart's first revision). The history marks such an entry `converted`, "mine" leaves it out, Recents, Home's "since" and the statistics pass over it, and "has unpublished changes" compares authored revisions, so a conversion never reads as a person's work. `chart_conversions` has one row for every chart made: its document, the revision whose text held it, its place there (block, name, title, hash of the text and its number among equal texts) and `changed_from_publication`, whether it already differed from the published version it is compared with.

@@ -455,7 +455,16 @@ test("DG-334, DG-333: the server instructions stay within the 8,000-character bu
   const stub = {};
   const tools = createManagedTools({
     reads: stub,
-    writes: stub,
+    writes: {
+      // DG-587: the workbook tool needs these seven.
+      createWorkbook() {},
+      addTables() {},
+      workbookAroundTable() {},
+      tableStandAlone() {},
+      describeTables() {},
+      saveTableTemplate() {},
+      ownTableTemplates() {},
+    },
     history: stub,
     deletions: stub,
     personal: { catalogArea() {} },

@@ -41,6 +41,8 @@ export const KIND_COVERAGE = Object.freeze({
   // DG-594: the definition comes back with its rows from the nightly row
   // dump (scripts/restore-managed.mjs --table-rows, runbook 8c).
   table: { restore: "restored" },
+  // DG-587: its text comes back first, then its tables in their order.
+  workbook: { restore: "restored" },
 });
 
 /** The kinds the operator restore writes back. */
@@ -119,6 +121,7 @@ export const TABLE_COVERAGE = Object.freeze({
       [WHEN]: ["updated_at"],
       "Trash state; the backup holds live documents only": [
         "deleted_with_folder_id",
+        "trashed_alone",
       ],
     },
   },

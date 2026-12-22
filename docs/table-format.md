@@ -13,7 +13,9 @@ cross keys (references between columns, formulas, a limit by count) are checked 
 validator. Their tests are `scripts/tests/table-json-schema.test.mjs`, which holds the fixtures
 of the RS-45 draft contract. The table as a hosted asset (storing, saving, the rows API) is the
 work of roadmap item DG-584; formulas are served since DG-583, and links and columns worked out
-from other tables (`link`, `lookup`, `rollup`) since DG-586. The hosted contract is
+from other tables (`link`, `lookup`, `rollup`) since DG-586, and workbooks and templates since
+DG-587 (`src/spec/table-workbook.mjs` and `src/spec/table-templates.mjs`). Forms are checked by the
+format only; nothing stores one yet (DG-590). The hosted contract is
 [managed-platform-contract.md](managed-platform-contract.md).
 
 The source is YAML. Every key not listed here is refused (`unknown-prop`), as in the
@@ -85,7 +87,7 @@ A column has a `key`, a `label` and a `type`.
 | `number`  | a finite number                                                   | `unit`, `total` (`sum` or `average`)                                                                                                              |
 | `date`    | `YYYY-MM-DD`                                                      |                                                                                                                                                   |
 | `check`   | yes or no                                                         |                                                                                                                                                   |
-| `choice`  | one of `options` (1 to 200)                                       | `options`, or `list` naming a shared list of the workbook; one of the two is required                                                             |
+| `choice`  | one of `options` (1 to 200)                                       | `options`, or `list` naming a shared list of the workbook; one of the two is required. A stored table carries both                                |
 | `person`  | a directory subject id, shown by name                             |                                                                                                                                                   |
 | `link`    | one row of another table, or several with `many: true`            | `table` (`ws/<id>`) is required                                                                                                                   |
 | `lookup`  | worked out: a value of the linked row                             | `via` (a `link` column of this table) and `column` (of the linked table), both required                                                           |
@@ -180,6 +182,49 @@ lists:
 A list's key is a key; each list has 1 to 200 `options`. A `choice` column names a list with
 `list`. A shared list is renamed in one write that changes every column naming it, its rows,
 filters and colour rules.
+
+A stored table never depends on another text to be read: a column that names a `list` also carries
+that list's choices in its own `options`, and Atlas keeps the two equal. Saving the workbook with a
+changed list writes one new revision of each table that shares it, with its rows, filters and
+colour rules, all in one transaction. The other way round, a save of the table alone that would
+make its `options` differ from the list is refused (`shared-choices`): change the list in the
+workbook. A table that leaves its workbook keeps the choices and drops the `list`.
+
+### Templates
+
+A template is one workbook text that holds its tables itself, under `tables`:
+
+```yaml
+workbook: 1
+title: Suppliers and orders
+lists:
+  status: { options: [Open, Delivered] }
+tables:
+  suppliers:
+    table: 1
+    title: Suppliers
+    one: supplier
+    columns: [{ key: name, label: Supplier, type: text }]
+    views: [{ id: all, name: All suppliers, kind: grid }]
+    examples: [{ name: Alder }]
+  orders:
+    table: 1
+    title: Orders
+    one: order
+    columns:
+      - { key: no, label: Order, type: text }
+      - { key: supplier, label: Supplier, type: link, table: ws/<suppliers> }
+      - { key: status, label: Status, type: choice, list: status }
+    views: [{ id: all, name: All orders, kind: grid }]
+```
+
+- A key under `tables` is 1 to 40 small letters; there are 1 to 20 tables.
+- A table connects only to a table of the same template, written `ws/<its key>`; anything else is
+  refused (`template-link`), so what is made from a template is never tied to where it came from.
+- A table in a template has no `rows` setting (`unknown-prop`). It may carry `examples`.
+- A workbook with tables of its own never also holds `tables` (`template-tables`).
+
+Creating from a template gives every table a new id and stores its example rows only when asked.
 
 ## Form
 

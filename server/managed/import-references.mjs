@@ -7,7 +7,7 @@
  */
 import { StoreError } from "./store-errors.mjs";
 import { closedInput } from "./facts.mjs";
-import { mayOwnCharts, OWNED_KIND } from "./owned-charts.mjs";
+import { OWNED_KIND, OWNED_KINDS, mayOwn } from "./owned-charts.mjs";
 import { referencedIds, restoreUnits } from "./restore-order.mjs";
 import { rewritePlacements } from "./whiteboard-placement-index.mjs";
 
@@ -43,7 +43,11 @@ export function exportedParents(locals) {
     if (!l.exported) return;
     if (at.has(l.exported.documentId)) throw new StoreError("invalid-input");
     at.set(l.exported.documentId, i);
-    if (l.ok && l.exported.parentDocumentId !== null && l.kind !== OWNED_KIND)
+    if (
+      l.ok &&
+      l.exported.parentDocumentId !== null &&
+      !OWNED_KINDS.includes(l.kind)
+    )
       throw new StoreError("invalid-input");
   });
   return locals.map((l) => at.get(l.exported?.parentDocumentId) ?? null);
@@ -58,7 +62,7 @@ export function ownedChartRefusal({ local, owner, parent }) {
   if (owner) return "owner-follows-parent";
   if (!parent) return "parent-missing";
   if (parent.receipt) return "parent-already-imported";
-  return parent.creates && mayOwnCharts(parent.local.kind)
+  return parent.creates && mayOwn(parent.local.kind, local.kind)
     ? null
     : "parent-not-imported";
 }

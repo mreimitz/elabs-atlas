@@ -75,6 +75,8 @@ export function barControls(
     kind === "chart" ||
     // DG-585: nor to a table, whose page puts its views and tools in the bar itself.
     kind === "table" ||
+    // DG-587: nor to a workbook, whose page is the map of its tables.
+    kind === "workbook" ||
     // DG-547: nor to a theme package, which lists its designs.
     kind === "design-package"
     ? DOCUMENT

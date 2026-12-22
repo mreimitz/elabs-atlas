@@ -159,6 +159,7 @@ function fakeTarget(answer = () => ({ open() {} }), more = {}) {
     stories: { ...kept("story"), load: async () => STORIES },
     whiteboards: kept("whiteboard"),
     charts: kept("chart"),
+    tables: kept("table"),
     ...more,
   };
 }
@@ -259,7 +260,7 @@ async function choose(cellName, option) {
   assert.ok(found, `${option} is not in: ${options().map(labelOf)}`);
   await click(found);
 }
-const TYPES = ["diagram", "document", "story", "whiteboard", "chart"];
+const TYPES = ["diagram", "document", "story", "whiteboard", "chart", "table"];
 /** What an entry point calls each type. */
 const kindOf = (asset) => (asset === "document" ? "doc" : asset);
 const named = (asset, name = "Quarterly review") => ({
@@ -579,10 +580,10 @@ test("what cannot be read leaves the built-in starts", async () => {
     throw new Error("offline");
   };
   const target = fakeTarget(undefined, { load: refused, designs: refused });
-  for (const place of ["documents", "whiteboards", "charts"])
+  for (const place of ["documents", "whiteboards", "charts", "tables"])
     target[place].templates = refused;
   target.documents.files.available = refused;
-  for (const asset of ["diagram", "document", "whiteboard", "chart"]) {
+  for (const asset of ["diagram", "document", "whiteboard", "chart", "table"]) {
     await openWindow({ target, ...named(asset) });
     assert.deepEqual(alerts(), []);
     await click(create());
@@ -612,6 +613,8 @@ test("every built-in start is saved exactly as the picture showed it", async () 
     );
     await unmount();
     for (const key of new Set(keys)) {
+      // It has no picture before there are rows; the next test brings some.
+      if (key === "table:sheet") continue;
       let starts = [null];
       if (asset === "diagram") {
         await openWindow({ target, ...named(asset) });
@@ -632,7 +635,32 @@ test("every built-in start is saved exactly as the picture showed it", async () 
       }
     }
   }
-  assert.ok(checked >= 22 + 6 + 3 + 3 + 38, `${checked} starts`);
+  assert.ok(checked >= 22 + 6 + 3 + 3 + 38 + 7, `${checked} starts`);
+});
+
+test("a table from a spreadsheet asks for rows first and is saved as the picture showed it", async () => {
+  const { target } = await openWindow(named("table"));
+  await click(tile("table:sheet"));
+  await click(create());
+  assert.equal(target.made.length, 0);
+  assert.equal(saidWhy(), "Add your data first");
+  const field = inDialog("textarea");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(field),
+      "value",
+    ).set.call(field, "Name\tDays\nAda\t3");
+    field.dispatchEvent(
+      new window.InputEvent("input", {
+        bubbles: true,
+        inputType: "insertFromPaste",
+      }),
+    );
+  });
+  const shown = drawn();
+  assert.match(shown, /Ada/);
+  await click(create());
+  assert.equal(target.made[0].input.text, shown);
 });
 
 test("Escape after looking at another start creates the one that was chosen", async () => {
@@ -864,6 +892,7 @@ const NOT_CREATED = {
   story: "Could not create the story.",
   whiteboard: "The whiteboard was not created. Try again.",
   chart: "The chart was not created. Try again.",
+  table: "Could not create the table.",
 };
 
 for (const asset of TYPES)

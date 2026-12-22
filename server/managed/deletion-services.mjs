@@ -26,6 +26,7 @@ import {
   restoreOwned,
   trashOwned,
 } from "./owned-chart-cascade.mjs";
+import { MAX_WORKBOOK_TABLES, ownedChartRefused } from "./owned-charts.mjs";
 import {
   catalogPlace,
   claimCatalogSlot,
@@ -262,6 +263,9 @@ export function createDeletionServices(config) {
             id: documentId,
             expectedVersion,
             audit,
+            // DG-587: a table leaves; the workbook or document it is in stays.
+            alone:
+              (facts.documents[documentId].parentDocumentId ?? null) !== null,
           });
           await trashOwned(tx, { parentId: documentId, ids: owned, audit });
           await recordPartWithdrawn(tx, {
@@ -422,6 +426,14 @@ export function createDeletionServices(config) {
             facts.documents[documentId].folderId,
             [facts.documents[documentId].kind],
           );
+          // DG-587: a table coming back to its workbook needs a free place there.
+          const parentId = facts.documents[documentId].parentDocumentId ?? null;
+          if (
+            parentId !== null &&
+            (await tx.documents.ownedTables(parentId)).length >=
+              MAX_WORKBOOK_TABLES
+          )
+            throw ownedChartRefused("full-of-tables");
           const value = await tx.documents.restoreDeleted({
             id: documentId,
             expectedVersion,

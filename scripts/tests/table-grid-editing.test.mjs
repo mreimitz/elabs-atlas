@@ -2155,3 +2155,77 @@ test("undelete (e): a yes whose answer cannot be read reads the rows back by id 
     await view.unmount();
   }
 });
+
+test("DG-587: undo and redo reach the change made in the table beside this one, and say where", async () => {
+  const family = [
+    { id: "t-1", title: "Suppliers" },
+    { id: "t-2", title: "Orders" },
+  ];
+  const server = fakeServer();
+  const toasts = [];
+  const box = {};
+  const rowsOf = { "t-1": ORDERS(), "t-2": [] };
+  function Page({ id }) {
+    const [rows, setRows] = useState(rowsOf[id]);
+    const page = {
+      me: null,
+      onSaving: () => {},
+      transport: server.transport,
+      notify: (message) => toasts.push(message),
+    };
+    const api = grid.useTableEditing({
+      ...page,
+      tableId: id,
+      columns: COLUMNS,
+      rows,
+      setRows,
+      canEdit: true,
+      beside: () => family,
+    });
+    box.api = api;
+    return h(grid.UndoBeside, {
+      ...page,
+      steps: api.awaySteps,
+      onDone: api.awayDone,
+    });
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reactRoot = createRoot(host);
+  const show = (id) =>
+    act(async () => reactRoot.render(h(Page, { key: id, id })));
+  const sent = () => {
+    const { path, body } = server.calls
+      .filter((c) => c.method === "PATCH")
+      .at(-1);
+    return [path.includes("t-1"), body.rows];
+  };
+  try {
+    await show("t-1");
+    await act(async () => box.api.onCellEdit(typed("r-1", "New")));
+    await settle();
+    await show("t-2");
+    await act(async () => box.api.undo());
+    await settle();
+    assert.deepEqual(sent(), [
+      true,
+      [{ rowId: "r-1", version: 2, cells: { no: "Old" } }],
+    ]);
+    assert.equal(toasts.at(-1), "Undone in Suppliers");
+    await act(async () => box.api.redo());
+    await settle();
+    assert.deepEqual(sent()[1], [
+      { rowId: "r-1", version: 3, cells: { no: "New" } },
+    ]);
+    assert.equal(toasts.at(-1), "Done again in Suppliers");
+    // Back where the change was made, it is said as any other.
+    await show("t-1");
+    await act(async () => box.api.undo());
+    await settle();
+    assert.equal(toasts.at(-1), labels.TABLE_LABELS.undone);
+    await act(async () => box.api.undo());
+    assert.equal(toasts.at(-1), labels.TABLE_LABELS.nothingToUndo);
+  } finally {
+    await act(async () => reactRoot.unmount());
+  }
+});

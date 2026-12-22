@@ -861,7 +861,11 @@ const ROLLUP_SQL = Object.freeze({
 
 /** The condition "the cell `c` of `column` is `value`" of a rollup's `where`. */
 function whereIs(c, column, value, bind) {
-  const stored = fitCell(column, value);
+  // A choice is compared by its word: the column's list of choices is not known here.
+  const stored =
+    column.type === "choice" && typeof value === "string"
+      ? value
+      : fitCell(column, value);
   // A value the column cannot hold is held by no row.
   if (stored === undefined || typeof stored === "object") return "false";
   const t = typedCell(c, column.type);

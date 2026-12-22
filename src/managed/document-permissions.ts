@@ -30,6 +30,7 @@ const KIND_NOUNS: Readonly<Record<DocumentKind, string>> = {
   chart: "chart",
   "design-package": "theme package",
   table: "table",
+  workbook: "workbook",
 };
 
 export const MANAGED_FILE_LABELS = {

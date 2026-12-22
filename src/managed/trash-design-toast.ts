@@ -37,9 +37,12 @@ export function trashUndoAction({
   show,
   showError,
   errorMessage,
+  failed = TRASH_UNDO_LABELS.failed,
 }: {
   client: () => ManagedClient;
   documentId: string;
+  /** What a refused restore says; a design system's words when left out. */
+  failed?: string;
   /** After the restore: refresh the folder it came back to. */
   restored: (folderId: string) => void;
   show: (message: string) => unknown;
@@ -56,7 +59,7 @@ export function trashUndoAction({
           restored(document.folderId);
           show(TRASH_UNDO_LABELS.restored(document.title));
         } catch (error) {
-          showError(TRASH_UNDO_LABELS.failed, errorMessage(error));
+          showError(failed, errorMessage(error));
         }
       })();
     },

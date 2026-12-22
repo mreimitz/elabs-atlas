@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Workbooks, templates and the Create window"
 description: "Several tables become one workbook with tabs, a map of how they connect and shared choices; the Create window gets Table as its sixth type with six templates, your own templates, and a start that is empty unless people ask for examples."
 tags: ["roadmap", "DG-587"]
-timestamp: "2026-12-18T11:00:00Z"
+timestamp: "2026-12-22T20:31:00Z"
 status: "planned"
 depends_on: ["DG-586"]
 mcp: "in-item"
@@ -21,17 +21,17 @@ Decided on 2026-12-17 (decisions 17 to 20): the workbook is the package for peop
 
 ## Milestones
 
-- [ ] Kind `workbook` (format of the contract, section 3.2) with owned tables through `parent_document_id` (migration extends `document_parent_shape` and `check_document_parent()` to `table` under `workbook`, `doc`, `story`, `whiteboard`) and `documents.position`
-- [ ] Create window: type Table in `src/home/create/type-list.tsx`; groups Blank table, From a spreadsheet, One table (Task list, Risk register, Decision log), Several that work together (Suppliers and orders, Project plan, Application landscape), Your templates; the preview is the real result; Rows: Empty (default) or Examples, with the example rows shown faded and "Example rows. Your table starts empty."
-- [ ] Several tables: the preview shows the map; tabs below it show each table; Tables: All 3 or 2 of 3 to leave one out; a left-out table's links become text
-- [ ] Workbook page: tab strip at the bottom (map icon, tables, plus); tab menu: rename, let it stand alone, move to Trash (names stay as text where linked, with Undo); a table standing alone grows into a workbook by "Add a table beside it"
-- [ ] Map page: one sentence "What is this workbook for?", tables as cards with their columns, connections drawn and written as sentences, names not found counted; dragging a text column onto a table connects them
-- [ ] Shared choice lists (`lists` in the workbook): renaming a choice renames it in every table, row, filter and colour rule in one transaction
-- [ ] Save as a template: without rows (default) or with rows as examples; only me or everyone after a review (decision 18); a template never links back
-- [ ] The same tab strip and map appear in a document that holds two or more tables
-- [ ] MCP `workbook` `describe` (all tables and connections in one call), `create` (blank, template; `dryRun`), `add_table`
+- [x] Kind `workbook` (format of the contract, section 3.2) with owned tables through `parent_document_id` (migration extends `document_parent_shape` and `check_document_parent()` to `table` under `workbook`, `doc`, `story`, `whiteboard`) and `documents.position`
+- [x] Create window: type Table in `src/home/create/type-list.tsx`; groups Blank table, From a spreadsheet, One table (Task list, Risk register, Decision log), Several that work together (Suppliers and orders, Project plan, Application landscape), Your templates; the preview is the real result; Rows: Empty (default) or Examples, with the example rows shown faded and "Example rows. Your table starts empty."
+- [x] Several tables: the preview shows the map; tabs below it show each table; Tables: All 3 or 2 of 3 to leave one out; a left-out table's links become text
+- [x] Workbook page: tab strip at the bottom (map icon, tables, plus); tab menu: rename, let it stand alone, move to Trash (names stay as text where linked, with Undo); a table standing alone grows into a workbook by "Add a table beside it"
+- [x] Map page: one sentence "What is this workbook for?", tables as cards with their columns, connections drawn and written as sentences, names not found counted; dragging a text column onto a table connects them
+- [x] Shared choice lists (`lists` in the workbook): renaming a choice renames it in every table, row, filter and colour rule in one transaction
+- [x] Save as a template: without rows (default) or with rows as examples; only me or everyone after a review (decision 18); a template never links back
+- [x] The same tab strip and map appear in a document that holds two or more tables
+- [x] MCP `workbook` `describe` (all tables and connections in one call), `create` (blank, template; `dryRun`), `add_table`
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill creates a workbook from the Suppliers and orders template without one table, renames a tab, and saves it as a template for itself, recorded in the item's log
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (creates a workbook from the Suppliers and orders template without one table, renames a tab, saves it as a template for itself) needs a live hosted server and moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md)
 ## Scope
 
 In: the above. Out: Excel import (DG-592; "From a spreadsheet" reads a paste and a CSV here, the Excel reader comes there), publishing a workbook (DG-588), forms in the Create window (DG-590).

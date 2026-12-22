@@ -16,7 +16,11 @@ import {
 } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
-import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
+import {
+  OWNED_CHART_IDS_SQL,
+  OWNED_IDS_SQL,
+  inLibrarySql,
+} from "../owned-charts.mjs";
 import {
   retiredWhiteboardIds,
   reusedWhiteboardIdProblems,
@@ -474,6 +478,21 @@ export function contentRepositories(tx) {
     return row ? found : (found?.id ?? null);
   }
   /**
+   * DG-587: the tables of `id` that are in the Trash on their own follow its
+   * folder and owner, so that they can still come back.
+   */
+  async function trashedAloneFollow({ id, trashedAlone }, audit) {
+    // Before migration 173 there is no such column, and no such table.
+    if (trashedAlone === undefined) return;
+    const { rows } = await tx.query(
+      "UPDATE documents d SET folder_id=p.folder_id,owner_id=p.owner_id,version=d.version+1 FROM documents p WHERE p.id=$1 AND d.parent_document_id=p.id AND d.trashed_alone RETURNING d.id",
+      [id],
+    );
+    // Every changed document is recorded, as the charts and tables that move along are.
+    for (const followed of rows)
+      await audited(await document(followed.id), audit);
+  }
+  /**
    * DG-339 carry-over: trashing a design document that is a default, or
    * restoring one that becomes the default again, changes the tenant's
    * design state without a new design_defaults row (the default is the
@@ -525,6 +544,8 @@ export function contentRepositories(tx) {
     // DG-574: the document, story or whiteboard a chart belongs to. Written
     // here or never (migration 136); the caller holds the parent's row.
     parentDocumentId = null,
+    // DG-587: a table's place among its parent's tables; null puts it last.
+    position = null,
     catalogSource = null,
     // DG-572: only an operator restore passes the date its backup recorded.
     createdAt = null,
@@ -552,6 +573,7 @@ export function contentRepositories(tx) {
       visibility,
       headRevisionId: revisionId,
       parentDocumentId,
+      position,
       createdAt,
     });
     if (origin)
@@ -753,7 +775,100 @@ export function contentRepositories(tx) {
       /** DG-574: the IDs of the charts that belong to document `id`, in order. */
       async ownedChartIds(id) {
         requireUuid(id);
+        return (await tx.query(OWNED_CHART_IDS_SQL, [id])).rows.map(
+          (r) => r.id,
+        );
+      },
+      /** DG-587: the IDs of everything that belongs to document `id`, in lock order. */
+      async ownedIds(id) {
+        requireUuid(id);
         return (await tx.query(OWNED_IDS_SQL, [id])).rows.map((r) => r.id);
+      },
+      /** DG-587: the live tables of parent `id` in their order: a workbook's tabs. */
+      async ownedTables(id) {
+        requireUuid(id);
+        return (
+          await tx.query(
+            "SELECT id,title,head_revision_id,version,position FROM documents WHERE parent_document_id=$1 AND kind='table' AND deleted_at IS NULL ORDER BY position NULLS LAST,id",
+            [id],
+          )
+        ).rows.map(row);
+      },
+      /**
+       * DG-587: the newest templates of `ownerId` outside the Trash: workbooks whose text
+       * holds its tables itself (`tables:`), `[{ id, title, headRevisionId }]`.
+       */
+      async ownTemplates({ ownerId, limit }) {
+        requireUuid(ownerId);
+        return (
+          await tx.query(
+            "SELECT d.id,d.title,d.head_revision_id FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.owner_id=$1 AND d.kind='workbook' AND d.visibility='shared' AND d.deleted_at IS NULL AND position(convert_to(E'\\ntables:','UTF8') IN r.source_bytes)>0 ORDER BY d.updated_at DESC,d.id LIMIT $2",
+            [ownerId, limit],
+          )
+        ).rows.map(row);
+      },
+      /** DG-587: sets the order of the tables of parent `parentId` to `ids`, all of them. */
+      async orderOwnedTables({ parentId, ids }) {
+        tx.write();
+        requireUuid(parentId);
+        await tx.query(
+          "UPDATE documents d SET position=o.n-1 FROM unnest($2::uuid[]) WITH ORDINALITY o(id,n) WHERE d.id=o.id AND d.parent_document_id=$1 AND d.position IS DISTINCT FROM o.n-1",
+          [parentId, ids],
+        );
+      },
+      /**
+       * DG-587: a table of the library enters workbook `parentId`, which this same
+       * transaction made (migration 173 refuses any other).
+       */
+      async enterWorkbook({ id, parentId, position, expectedVersion, audit }) {
+        tx.policyWrite();
+        requireUuid(parentId);
+        const d = await document(id, true);
+        precondition(d, expectedVersion);
+        if (d.deletedAt !== null || (d.parentDocumentId ?? null) !== null)
+          throw new StoreError("not-found");
+        await tx.query(
+          "UPDATE documents SET parent_document_id=$2,position=$3,version=version+1 WHERE id=$1",
+          [id, parentId, position],
+        );
+        return audited(await document(id), audit);
+      },
+      /**
+       * DG-587: whether document `id` is published, or suggested for it, by
+       * itself; a workbook made around it could not take that over.
+       */
+      async reviewedAlone(id) {
+        requireUuid(id);
+        const { rows } = await tx.query(
+          `SELECT 1 FROM documents WHERE id=$1 AND (publication_id IS NOT NULL OR published_as IS NOT NULL)
+           UNION ALL SELECT 1 FROM proposals WHERE (target_document_id=$1 OR submitted_document_id=$1) AND status IN ('submitted','changes-requested') LIMIT 1`,
+          [id],
+        );
+        return rows.length > 0;
+      },
+      /**
+       * DG-587: the sharing of `fromId` itself becomes that of `toId`, the
+       * workbook made around it. The grants keep their ids, which is what a
+       * shared item's place in a person's own arrangement names (065).
+       */
+      async carryGrants({ fromId, toId, tenantId }) {
+        tx.policyWrite();
+        [fromId, toId, tenantId].forEach(requireUuid);
+        const { rows } = await tx.query(
+          "DELETE FROM asset_grants WHERE document_id=$1 RETURNING id,tenant_id,principal_type,object_id,role",
+          [fromId],
+        );
+        if (!rows.length) return;
+        // The same ids: a person's placement of it names the grant it rests on.
+        for (const g of rows)
+          await tx.query(
+            "INSERT INTO asset_grants (id,document_id,tenant_id,principal_type,object_id,role) VALUES ($1,$2,$3,$4,$5,$6)",
+            [g.id, toId, g.tenant_id, g.principal_type, g.object_id, g.role],
+          );
+        await tx.query(
+          "INSERT INTO asset_access (document_id,tenant_id,version) SELECT id,$2,2 FROM unnest($1::uuid[]) id ON CONFLICT (document_id) DO UPDATE SET version=asset_access.version+1, updated_at=clock_timestamp()",
+          [[fromId, toId], tenantId],
+        );
       },
       /**
        * DG-574: whether a published chart and the chart it came from are kept
@@ -780,7 +895,7 @@ export function contentRepositories(tx) {
         if (d.deletedAt !== null || (d.parentDocumentId ?? null) === null)
           throw new StoreError("not-found");
         await tx.query(
-          "UPDATE documents SET parent_document_id=NULL,version=version+1 WHERE id=$1",
+          "UPDATE documents SET parent_document_id=NULL,position=NULL,version=version+1 WHERE id=$1",
           [id],
         );
         return audited(await document(id), audit);
@@ -802,6 +917,7 @@ export function contentRepositories(tx) {
           "UPDATE documents SET owner_id=$2,version=version+1 WHERE id=$1",
           [id, ownerId],
         );
+        await trashedAloneFollow(d, audit);
         return audited(await document(id), audit);
       },
       /**
@@ -828,14 +944,22 @@ export function contentRepositories(tx) {
           "UPDATE documents SET folder_id=$2,version=version+1 WHERE id=$1",
           [id, folderId],
         );
+        await trashedAloneFollow(d, audit);
         return audited(await document(id), audit);
       },
       /**
        * Moves a live document to the Trash. `withFolderId` (GitHub #16)
        * names the Trash entry of the folder it goes with: such a document
-       * is restored with that folder, never as its own entry.
+       * is restored with that folder, never as its own entry. `alone`
+       * (DG-587): an owned table goes, and its parent stays.
        */
-      async softDelete({ id, expectedVersion, audit, withFolderId = null }) {
+      async softDelete({
+        id,
+        expectedVersion,
+        audit,
+        withFolderId = null,
+        alone = false,
+      }) {
         tx.policyWrite();
         const d = await document(id, true);
         precondition(d, expectedVersion);
@@ -843,7 +967,12 @@ export function contentRepositories(tx) {
         // A live document's `deleted_with_folder_id` is always null (the
         // document_trash_folder check), so a document deleted on its own
         // leaves the column alone, as it did before migration 073.
-        if (withFolderId === null)
+        if (alone)
+          await tx.query(
+            "UPDATE documents SET deleted_at=clock_timestamp(),trashed_alone=true,version=version+1 WHERE id=$1",
+            [id],
+          );
+        else if (withFolderId === null)
           await tx.query(
             "UPDATE documents SET deleted_at=clock_timestamp(),version=version+1 WHERE id=$1",
             [id],
@@ -863,7 +992,7 @@ export function contentRepositories(tx) {
         precondition(d, expectedVersion);
         if (d.deletedAt === null) throw new StoreError("not-found");
         await tx.query(
-          "UPDATE documents SET deleted_at=NULL,deleted_with_folder_id=NULL,version=version+1 WHERE id=$1",
+          `UPDATE documents SET deleted_at=NULL,deleted_with_folder_id=NULL,${d.trashedAlone === true ? "trashed_alone=false," : ""}version=version+1 WHERE id=$1`,
           [id],
         );
         const restored = await audited(await document(id), audit);

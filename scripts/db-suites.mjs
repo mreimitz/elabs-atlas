@@ -279,6 +279,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-formula-query.test.mjs",
   // DG-586: its own database; links, lookups and rollups between tables, and their rights.
   "scripts/integration/managed-table-links.test.mjs",
+  // DG-587: its own database; workbooks, their tables, shared choices and Trash.
+  "scripts/integration/managed-workbooks.test.mjs",
 ];
 
 /**

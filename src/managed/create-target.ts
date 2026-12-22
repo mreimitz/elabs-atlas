@@ -13,10 +13,13 @@ import type {
   StoryCreation,
   WhiteboardCreation,
   ChartCreation,
+  TableCreation,
   DocumentCreation,
   CreateSources,
   CreateTarget,
 } from "../home/create-dialog";
+import { toast } from "@elabs-ai/components-ui";
+import { readTableMake, storedTable } from "../home/create/table-draft";
 import { textFor, type FolderNode, type StarterSource } from "../home/starters";
 import { assetKind } from "./asset-kinds";
 import { loadStoryStartSet } from "./story-starters";
@@ -35,6 +38,7 @@ import {
   loadDiagramTemplates,
   loadDocumentTemplates,
   loadChartTemplates,
+  loadTableTemplates,
   loadWhiteboardTemplates,
   type DiagramTemplate,
 } from "./document-create-templates";
@@ -43,6 +47,17 @@ import { newDocumentSource } from "./markdown-source";
 import { importFileAsDraft } from "./file-import-flow";
 import { FILE_IMPORT_LABELS, importOneFileByType } from "./file-import";
 import { importYamlFileAsDocument } from "./import-yaml";
+import { getSession } from "./session-api";
+import { typedExamples } from "../spec/table-start.mjs";
+import { refreshFamily } from "./tables/table-family";
+import { openAmong } from "./tables/table-family-actions";
+import {
+  addTables,
+  createWorkbook,
+  fetchOwnTemplates,
+  fillTable,
+  workbookAround,
+} from "./tables/workbook-client";
 import {
   knownFolders,
   managedClient,
@@ -323,6 +338,98 @@ const managedCharts: ChartCreation = {
   },
 };
 
+/** Puts the rows in a new table; it stands even when some of them do not. */
+async function fillRows(
+  id: string,
+  rows: Parameters<typeof fillTable>[1],
+): Promise<void> {
+  const added = await fillTable(
+    id,
+    rows,
+    async () => (await getSession()).subject.id,
+  );
+  if (added < rows.length)
+    toast.error(
+      `${(rows.length - added).toLocaleString("en")} of ${rows.length.toLocaleString("en")} rows were not added`,
+      { description: "The table is there. Paste the missing rows into it." },
+    );
+}
+
+/**
+ * DG-587: the Table step. One table is an ordinary document whose rows follow it; several are made
+ * together with their workbook, by the server, so that they can name each other.
+ */
+const managedTables: TableCreation = {
+  allowed: managedDocuments.allowed,
+  initialFolder: managedDocuments.initialFolder,
+  folders: managedDocuments.folders,
+  templates: () =>
+    loadTableTemplates(
+      managedClient(),
+      knownFolders(managedNavStore.get()),
+      fetchOwnTemplates,
+    ),
+  async create({ name, folder, text }): Promise<CreateResult> {
+    if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
+      throw new Error(
+        "A table cannot be saved under Catalog; choose another folder.",
+      );
+    const make = readTableMake(text);
+    if (make.workbook !== null)
+      return afterCreate(
+        folder,
+        await createWorkbook({
+          folderId: folder,
+          yaml: make.workbook,
+          tables: make.tables,
+          rows: make.withRows ? "examples" : "empty",
+        }),
+        "view",
+      );
+    const yaml = make.tables[0]!.yaml;
+    const { id } = await managedClient().createDocument({
+      folderId: folder,
+      title: name,
+      kind: "table",
+      yaml: storedTable(yaml),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    const rows = make.rows ?? (make.withRows ? typedExamples(yaml) : []);
+    await fillRows(id, rows);
+    return afterCreate(folder, id, "view");
+  },
+  async addTo({ into, workbook, text }): Promise<CreateResult> {
+    const make = readTableMake(text);
+    const rows = make.rows ? "empty" : make.withRows ? "examples" : "empty";
+    const tables = make.tables.map(({ key, yaml }) => ({ key, yaml }));
+    let ids: string[];
+    let parentId: string;
+    if ("parent" in into) {
+      parentId = into.parent;
+      ids = await addTables(parentId, { tables, rows });
+    } else {
+      const { etag } = await managedClient().getDocument(into.beside);
+      const made = await workbookAround(into.beside, etag, {
+        title: workbook,
+        tables,
+        rows,
+      });
+      parentId = made.workbookId;
+      // The table that was there comes first.
+      ids = made.tables.filter((id) => id !== into.beside);
+      void managedNavActions.refreshAll();
+    }
+    const first = ids[0]!;
+    if (make.rows) await fillRows(first, make.rows);
+    await refreshFamily(parentId);
+    return {
+      open: () =>
+        openAmong(parentId, first, "beside" in into ? into.beside : null),
+    };
+  },
+};
+
 /** Expand and refresh the folder, then open the new document for editing (DG-311: also a product's New…). */
 export function afterCreate(
   folderId: string,
@@ -441,4 +548,5 @@ export const managedCreateTarget: CreateTarget = {
     ? managedWhiteboards
     : undefined,
   charts: assetKind("chart").creatable ? managedCharts : undefined,
+  tables: assetKind("table").creatable ? managedTables : undefined,
 };

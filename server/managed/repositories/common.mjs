@@ -28,6 +28,7 @@ export async function insertDocumentRow(
     visibility,
     headRevisionId,
     parentDocumentId = null,
+    position = null,
     createdAt = null,
   },
 ) {
@@ -44,6 +45,19 @@ export async function insertDocumentRow(
   if (parentDocumentId !== null) {
     columns.push("parent_document_id");
     values.push(parentDocumentId);
+    // DG-587: the parent's row is held, so two tables never get one place.
+    if (kind === "table") {
+      columns.push("position");
+      values.push(
+        position ??
+          (
+            await tx.query(
+              "SELECT COALESCE(max(position)+1,0)::int AS n FROM documents WHERE parent_document_id=$1",
+              [parentDocumentId],
+            )
+          ).rows[0].n,
+      );
+    }
   }
   if (createdAt !== null) {
     const date = typeof createdAt === "string" ? new Date(createdAt) : null;

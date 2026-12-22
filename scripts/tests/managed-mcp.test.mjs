@@ -807,6 +807,14 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       ),
     },
     writes: {
+      // DG-587: the workbook facade registers only with all of these.
+      createWorkbook: method("createWorkbook", undefined),
+      addTables: method("addTables", undefined),
+      workbookAroundTable: method("workbookAroundTable", undefined),
+      tableStandAlone: method("tableStandAlone", undefined),
+      describeTables: method("describeTables", { tables: [] }),
+      saveTableTemplate: method("saveTableTemplate", undefined),
+      ownTableTemplates: method("ownTableTemplates", { templates: [] }),
       // DG-335: the sharing picker's search the people facade calls.
       searchPrincipals: method("searchPrincipals", {
         items: [],
@@ -1539,6 +1547,8 @@ const VALID = {
   },
   // DG-584: describe reads the table, then its rows.
   table: { verb: "describe", table: ID(84) },
+  // DG-587: templates reads the person's own and the Public ones.
+  workbook: { verb: "templates" },
   // DG-554: create reaches the content service (contract is static).
   chart: {
     verb: "create",
@@ -2448,6 +2458,8 @@ test("tools/list matches the documented tools, arguments and hints", async (t) =
       entry.name !== "chart" &&
       // DG-584: so has the table facade (its write verb).
       entry.name !== "table" &&
+      // DG-587: and the workbook facade.
+      entry.name !== "workbook" &&
       // DG-494: reads without publicationIds, replaces the list with them.
       entry.name !== "admin_home_featured" &&
       // DG-388 milestone 5: file_import creates a draft (in its job).
@@ -5351,13 +5363,31 @@ test("workspace_tree assembles the Personal, Public and Shared areas from the ro
   for (const id of [ID(26), ID(27)])
     assert.deepEqual(
       byId.get(id).proposalKinds,
-      ["diagram", "doc", "image", "story", "whiteboard", "chart", "component"],
+      [
+        "diagram",
+        "doc",
+        "image",
+        "story",
+        "whiteboard",
+        "chart",
+        "workbook",
+        "component",
+      ],
       id,
     );
   for (const id of [ID(29), ID(35)])
     assert.deepEqual(
       byId.get(id).proposalKinds,
-      ["diagram", "doc", "image", "story", "whiteboard", "chart", "component"],
+      [
+        "diagram",
+        "doc",
+        "image",
+        "story",
+        "whiteboard",
+        "chart",
+        "workbook",
+        "component",
+      ],
       id,
     );
   assert.equal(byId.get(ID(35)).path, "Public/Assets/Components");

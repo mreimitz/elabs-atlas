@@ -27,7 +27,7 @@ import {
 } from "./image-descriptor.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
 import { themeFontDiagnostics } from "./theme-font-services.mjs";
-import { MAX_OWNED_CHARTS, OWNED_KIND } from "./owned-charts.mjs";
+import { MAX_OWNED_CHARTS, OWNED_KINDS } from "./owned-charts.mjs";
 import { referencedIds, restoreUnits } from "./restore-order.mjs";
 import { RESTORABLE_KINDS } from "./content-coverage.mjs";
 import { createByteStore } from "./byte-store.mjs";
@@ -492,9 +492,17 @@ function localItem({ entry, bytes }, areas) {
     !(entry.folderId === null || isUuid(entry.folderId)) ||
     !(
       entry.parentDocumentId === undefined ||
-      (entry.kind === OWNED_KIND &&
+      (OWNED_KINDS.includes(entry.kind) &&
         isUuid(entry.parentDocumentId) &&
         entry.parentDocumentId !== entry.documentId)
+    ) ||
+    !(
+      entry.position === undefined ||
+      (entry.kind === "table" &&
+        entry.parentDocumentId !== undefined &&
+        Number.isInteger(entry.position) &&
+        entry.position >= 0 &&
+        entry.position <= 1000000)
     ) ||
     !(
       entry.basePublicationId === undefined || isUuid(entry.basePublicationId)
@@ -526,6 +534,7 @@ function localItem({ entry, bytes }, areas) {
     originalFolderId: entry.folderId,
     originalVisibility: entry.visibility,
     parentDocumentId: entry.parentDocumentId ?? null,
+    position: entry.position ?? null,
     basePublicationId: entry.basePublicationId ?? null,
     createdAt: entry.createdAt ?? null,
     catalogSource: null,
@@ -2271,7 +2280,7 @@ export function createRestoreServices(config) {
       }
       for (const id of liveParents)
         if (
-          (await tx.documents.ownedChartIds(id)).length +
+          (await tx.documents.ownedIds(id)).length +
             ordered.filter((r) => r.parent?.documentId === id).length >
           MAX_OWNED_CHARTS
         )
@@ -2297,6 +2306,8 @@ export function createRestoreServices(config) {
         visibility: run.report.visibility,
         catalogSource: run.local.catalogSource,
         parentDocumentId: parentIdOf(run),
+        // Its place among the tables it belongs with; an older backup has none (last).
+        position: run.local.position,
         // The date its backup recorded; a backup of an older release has none (now).
         createdAt: run.local.createdAt,
       });

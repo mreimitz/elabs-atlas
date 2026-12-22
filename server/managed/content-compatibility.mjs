@@ -526,6 +526,23 @@ function inspectTable(yamlText, previousText) {
   return found.map((d) => ({ stage: "dialect", severity: "error", ...d }));
 }
 
+/** DG-587: a workbook's diagnostics: the format's own, and that the source is a workbook. */
+function inspectWorkbook(yamlText) {
+  const { kind, diagnostics } = loadTable(yamlText);
+  const found = diagnostics.map((d) => ({
+    code: d.code,
+    path: d.path ?? "",
+    message: d.message,
+  }));
+  if (kind !== null && kind !== "workbook")
+    found.push({
+      code: "wrong-kind",
+      path: "",
+      message: `This source is a ${kind}; a workbook starts with workbook: 1.`,
+    });
+  return found.map((d) => ({ stage: "dialect", severity: "error", ...d }));
+}
+
 function inspectDesign(format, yamlText) {
   const { diagnostics } =
     format === "theme"
@@ -855,6 +872,11 @@ export function createContentCompatibility({
     if (format === "table") {
       noDependencies(yamlText, dependencies);
       return inspected(kind, yamlText, inspectTable(yamlText, previousText));
+    }
+    // DG-587: a workbook.
+    if (format === "workbook") {
+      noDependencies(yamlText, dependencies);
+      return inspected(kind, yamlText, inspectWorkbook(yamlText));
     }
     if (format === "story") {
       noDependencies(yamlText, dependencies);

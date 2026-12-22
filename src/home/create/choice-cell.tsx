@@ -20,11 +20,20 @@ export interface Choice {
   group?: string;
   /** A word beside the label, such as which design is the organization's default. */
   mark?: string;
+  /** What choosing it means, under the label. */
+  line?: string;
 }
 
 /** The title block's cells, named for the walks and for moving the focus to one. */
 export type CellName =
-  "start" | "description" | "design" | "slides" | "data" | "arrangement";
+  | "start"
+  | "description"
+  | "design"
+  | "slides"
+  | "data"
+  | "arrangement"
+  | "rows"
+  | "tables";
 
 /** A menu with more options than this has a search field. */
 const MANY = 10;
@@ -45,6 +54,7 @@ export function ChoiceCell({
   value,
   current,
   choices,
+  chosen,
   state,
   disabled,
   onChoose,
@@ -58,6 +68,8 @@ export function ChoiceCell({
   /** The chosen option; null when none is chosen yet. */
   current: string | null;
   choices: readonly Choice[];
+  /** Any number of the choices may be on: choosing turns one on or off, and the menu stays. */
+  chosen?: readonly string[];
   state?: "loading" | "failed";
   disabled?: boolean;
   onChoose: (id: string) => void;
@@ -147,10 +159,11 @@ export function ChoiceCell({
           label={label}
           choices={choices}
           current={current}
-          onPeek={onPeek}
+          chosen={chosen}
+          onPeek={chosen ? undefined : onPeek}
           onChoose={(id) => {
             onChoose(id);
-            close();
+            if (!chosen) close();
           }}
         />
       </PopoverContent>
@@ -179,16 +192,20 @@ function Menu({
   label,
   choices,
   current,
+  chosen,
   onPeek,
   onChoose,
 }: {
   label: string;
   choices: readonly Choice[];
   current: string | null;
-  onPeek: (id: string) => void;
+  chosen?: readonly string[];
+  onPeek?: (id: string) => void;
   onChoose: (id: string) => void;
 }) {
   const id = useId();
+  const isOn = (choice: Choice) =>
+    chosen ? chosen.includes(choice.id) : choice.id === current;
   const searches = choices.length > MANY;
   const [query, setQuery] = useState("");
   const [at, setAt] = useState<string | null>(current);
@@ -204,7 +221,7 @@ function Menu({
   const optionId = (choice: Choice) => `${id}-${choices.indexOf(choice)}`;
   const go = (choice: Choice) => {
     setAt(choice.id);
-    if (choice.id !== at) onPeek(choice.id);
+    if (choice.id !== at) onPeek?.(choice.id);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposingKey(event.nativeEvent)) return;
@@ -263,6 +280,7 @@ function Menu({
         id={`${id}-list`}
         role="listbox"
         aria-label={label}
+        aria-multiselectable={chosen ? true : undefined}
         tabIndex={searches ? -1 : 0}
         aria-activedescendant={searches ? undefined : active}
         onKeyDown={searches ? undefined : onKeyDown}
@@ -281,7 +299,7 @@ function Menu({
             <div
               id={optionId(choice)}
               role="option"
-              aria-selected={choice.id === current}
+              aria-selected={isOn(choice)}
               data-at={i === index || undefined}
               onPointerMove={(event) => {
                 // A finger that scrolls the list is not looking at an option.
@@ -295,11 +313,16 @@ function Menu({
                 aria-hidden="true"
                 className={cn(
                   "mt-0.5 size-4 shrink-0",
-                  choice.id !== current && "invisible",
+                  !isOn(choice) && "invisible",
                 )}
               />
               <span data-option-label="" className="min-w-0 wrap-break-word">
                 {choice.label}
+                {choice.line ? (
+                  <span className="block text-xs leading-4 text-muted-foreground">
+                    {choice.line}
+                  </span>
+                ) : null}
               </span>
               {choice.mark ? (
                 <span

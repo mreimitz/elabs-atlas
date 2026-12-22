@@ -61,6 +61,7 @@ export const PUBLISH_LABELS = {
     chart: "chart",
     "design-package": "theme package",
     table: "table",
+    workbook: "workbook",
   } satisfies Record<DocumentKind, string>,
 } as const;
 
@@ -185,6 +186,8 @@ export const PUBLIC_SLOTS: Record<DocumentKind, readonly FolderSlot[]> = {
   "design-package": ["design-themes"],
   // DG-584: a table goes where a chart goes (the server's `proposalSlots`).
   table: ANY_KIND,
+  // DG-587: a workbook too.
+  workbook: ANY_KIND,
 };
 
 /**

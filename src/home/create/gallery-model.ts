@@ -32,7 +32,10 @@ import {
   STORY_LINES,
   TYPE_LABELS,
   WHITEBOARD_LINES,
+  TABLE_START_LABELS,
 } from "./labels";
+import { SHEET_START } from "./table-draft";
+import { BLANK_TABLE, TABLE_TEMPLATES } from "../../spec/table-templates.mjs";
 import type { AssetType } from "./types";
 
 export interface Tile {
@@ -52,6 +55,8 @@ export interface Tile {
 export interface TileGroup {
   id: string;
   label: string | null;
+  /** Two tiles a row, also where the others stand three across (DG-587). */
+  wide?: boolean;
   tiles: Tile[];
 }
 
@@ -61,6 +66,7 @@ export interface GalleryData {
   starts: Readonly<Partial<Record<DiagramKind, readonly StarterEntry[]>>>;
   whiteboardTemplates: readonly DocumentTemplate[];
   chartTemplates: readonly DocumentTemplate[];
+  tableTemplates: readonly DocumentTemplate[];
   /** The person's own chart data, once added. */
   profile: TableProfile | null;
   storyRefusal(id: StoryStarterId): string | null;
@@ -161,6 +167,34 @@ const GROUPS: Record<AssetType, (data: GalleryData) => TileGroup[]> = {
     })),
     templateGroup("chart", chartTemplates),
   ],
+  table: ({ tableTemplates }) => {
+    const starts = (several: boolean) =>
+      TABLE_TEMPLATES.filter(({ tables }) => tables.length > 1 === several).map(
+        ({ id, name, line }) => tile("table", id, name, line),
+      );
+    return [
+      {
+        id: "starters",
+        label: null,
+        wide: true,
+        tiles: [
+          tile("table", BLANK_TABLE.id, BLANK_TABLE.name, BLANK_TABLE.line),
+          tile(
+            "table",
+            SHEET_START,
+            TABLE_START_LABELS.sheet,
+            TABLE_START_LABELS.sheetLine,
+          ),
+        ],
+      },
+      { id: "one", label: TABLE_START_LABELS.one, tiles: starts(false) },
+      { id: "several", label: TABLE_START_LABELS.several, tiles: starts(true) },
+      {
+        ...templateGroup("table", tableTemplates),
+        label: TABLE_START_LABELS.yours,
+      },
+    ];
+  },
 };
 
 /** The gallery of `type`, in reading order; a group without tiles is left out. */

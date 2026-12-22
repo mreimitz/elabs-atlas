@@ -170,6 +170,17 @@ const FACADE_VERBS = Object.freeze({
   table: Object.freeze({
     define: { kind: "live", documents: (args) => [args.table] },
   }),
+  // DG-587: a workbook owns its tables and their rows, which a Personal copy
+  // does not carry: a change in Public only with editLive.
+  workbook: Object.freeze({
+    create: { kind: "create", field: "folderId" },
+    "add-table": { kind: "live", documents: (args) => [args.workbook] },
+    "rename-table": { kind: "live", documents: (args) => [args.table] },
+    "detach-table": { kind: "live", documents: (args) => [args.table] },
+    "remove-table": { kind: "live", documents: (args) => [args.table] },
+    set: { kind: "live", documents: (args) => [args.workbook] },
+    "set-list": { kind: "live", documents: (args) => [args.workbook] },
+  }),
   story: Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },

@@ -70,9 +70,16 @@ import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
 import { TableBoard } from "./table-board";
 import { countedLaneValues } from "./table-board-lanes";
-import { activateCell, TableGrid, useTableEditing } from "./table-grid";
+import { heldFamily } from "./table-family";
+import {
+  activateCell,
+  TableGrid,
+  UndoBeside,
+  useTableEditing,
+} from "./table-grid";
 import { TableTabs } from "./table-tabs";
 import { TableRowList } from "./table-row-list";
+import { createReadGuard } from "./table-read-guard";
 import { TableRowPanel } from "./table-row-panel";
 import { useColumnCard } from "./table-column-card";
 import { useInternalToggle } from "./table-column-internal";
@@ -208,12 +215,6 @@ function TableReady({
   // A view that is gone (the definition changed under the page) falls back to the first one.
   const view = resolveView(definition.views, picked);
   const [rows, setRows] = useState<readonly TableRow[]>([]);
-  // DG-589: counts what this person did to the rows, apart from what others changed.
-  const touched = useRef(0);
-  const setOwnRows = useCallback((next: readonly TableRow[]) => {
-    touched.current += 1;
-    setRows(next);
-  }, []);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [status, setStatus] = useState<"loading" | "more" | "ready" | "failed">(
@@ -224,6 +225,16 @@ function TableReady({
   // The opened row (Space on it, or its open icon); it stays open while the rows reload.
   const [openRow, setOpenRow] = useState<string | null>(null);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  // DG-589: keeps what this person did to the rows apart from what others changed, so rows read
+  // again never put an older value over an edit.
+  const [readGuard] = useState(() => createReadGuard(reload));
+  const setOwnRows = useCallback(
+    (next: readonly TableRow[]) => {
+      readGuard.edited();
+      setRows(next);
+    },
+    [readGuard],
+  );
   const [saving, setSaving] = useState<SavingState>("idle");
   // DG-585: counts the saved changes, so the server's totals are asked again after each.
   const [savedChanges, setSavedChanges] = useState(0);
@@ -610,7 +621,7 @@ function TableReady({
       answered.current === question && rowsNow.current.length > 0
         ? rowsNow.current
         : null;
-    const touchedThen = touched.current;
+    const holdsEdits = readGuard.begin();
     setMoreFailed(false);
     if (kept) setStatus("ready");
     else {
@@ -633,12 +644,11 @@ function TableReady({
       .then((page) => {
         if (controller.signal.aborted) return;
         learnPeople(page.people);
+        // An edit made meanwhile may not be in this answer: it is asked for once more. Rows on
+        // the page stay until then; an empty sheet shows this answer first.
+        const whole = holdsEdits();
         if (kept) {
-          // An edit made meanwhile may not be in this answer: it is asked for once more.
-          if (touched.current !== touchedThen) {
-            reload();
-            return;
-          }
+          if (!whole) return;
           // Rows read again are not a person's changes: none of them is held in place.
           setHold({ key: holdKey, rows: page.rows, workedIn: NO_HELD });
           setOutOfView(NO_IDS);
@@ -845,13 +855,14 @@ function TableReady({
   const onSaving = useCallback(
     (phase: SavingState) => {
       setBusy(phase === "saving");
+      readGuard.saving(phase === "saving");
       if (savedTimer.current) clearTimeout(savedTimer.current);
       setSaving(phase);
       if (phase === "saved") setSavedChanges((n) => n + 1);
       if (phase === "saved")
         savedTimer.current = setTimeout(() => setSaving("idle"), 2000);
     },
-    [setBusy],
+    [readGuard, setBusy],
   );
   useEffect(
     () => () => {
@@ -876,6 +887,7 @@ function TableReady({
     filters: look.filters,
     // Paste fills the columns in the order the person sees them (their own column order).
     order: look.order,
+    beside: () => heldFamily(tableId)?.tables ?? [],
   });
   editingNow.current = tableEditing;
   // DG-585 (row move), owner rule: a row grip only on a small, plain list an editor sees whole.
@@ -1365,6 +1377,12 @@ function TableReady({
       />
       {columnCard?.view}
       {connect?.view}
+      <UndoBeside
+        steps={tableEditing.awaySteps}
+        onDone={tableEditing.awayDone}
+        me={me?.id ?? null}
+        onSaving={onSaving}
+      />
       {tableEditing.clash.open.map((clash) => {
         // The opened row asks under the value itself.
         const column = columns.find((c) => c.key === clash.key);

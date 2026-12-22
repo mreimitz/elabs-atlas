@@ -413,6 +413,17 @@
               }
             }
           }
+        },
+        "tables": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 20,
+          "propertyNames": {
+            "pattern": "^[a-z]{1,40}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/table"
+          }
         }
       }
     },

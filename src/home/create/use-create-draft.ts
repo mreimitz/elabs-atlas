@@ -33,6 +33,8 @@ import {
   type Missing,
 } from "./draft-model";
 import type { Tile } from "./gallery-model";
+import { CREATE_LABELS } from "./labels";
+import { fileSheet, noSheet, pastedSheet, type SheetData } from "./table-draft";
 import type { AssetType } from "./types";
 
 type Parts = Omit<Loaded, "target" | "initial">;
@@ -45,6 +47,7 @@ const unread = (target: CreateTarget): Parts => ({
   designs: target.designs ? "loading" : null,
   whiteboardTemplates: "loading",
   chartTemplates: "loading",
+  tableTemplates: "loading",
 });
 
 /** One create, as the target of its type takes it. Whatever goes wrong is a rejection. */
@@ -64,6 +67,16 @@ async function send(draft: Draft, loaded: Loaded): Promise<CreateResult> {
   if (!place) return target.create(writeInput(draft, loaded, name));
   const { text, error } = draftText(draft, loaded, name);
   if (text === null) throw new Error(error ?? "");
+  const { into } = loaded.initial ?? {};
+  if (into) {
+    if (!target.tables?.addTo) throw new Error(CREATE_LABELS.cannotAdd);
+    return target.tables.addTo({
+      into,
+      name,
+      workbook: draft.workbook.trim(),
+      text,
+    });
+  }
   return place.create({ name, folder, text });
 }
 
@@ -148,6 +161,13 @@ function useLoaded(
           () => put({ chartTemplates: [] }),
         );
       });
+    if (type === "table" || searching)
+      once("tables", () => {
+        (target.tables?.templates?.() ?? Promise.resolve([])).then(
+          (tableTemplates) => put({ tableTemplates }),
+          () => put({ tableTemplates: [] }),
+        );
+      });
   }, [target, type, searching, put, readDesigns]);
 
   const loaded = useMemo(
@@ -199,6 +219,8 @@ export function useCreateDraft({
       { ...latest.current, chart: { ...latest.current.chart, data } },
       say,
     );
+  const setSheet = (data: SheetData) =>
+    change({ ...latest.current, table: { ...latest.current.table, data } });
 
   return {
     draft,
@@ -226,12 +248,30 @@ export function useCreateDraft({
       if (!lock.current) setPeeked(next);
     },
     addRows: (text: string) =>
-      setData({ from: "paste", ...readPasted(text), source: PASTED_SOURCE }),
+      latest.current.type === "table"
+        ? setSheet(pastedSheet(text))
+        : setData({
+            from: "paste",
+            ...readPasted(text),
+            source: PASTED_SOURCE,
+          }),
     addFile: (file: File) => {
       if (lock.current) return;
       if (latest.current.type === "document") {
         const { document } = latest.current;
         change({ ...latest.current, document: { ...document, file } });
+        return;
+      }
+      if (latest.current.type === "table") {
+        const reading = noSheet("file", file.name);
+        setSheet(reading);
+        const put = (data: SheetData) => {
+          // Another file or copied rows were chosen meanwhile.
+          if (latest.current.table.data === reading) setSheet(data);
+        };
+        fileSheet(file).then(put, () =>
+          put({ ...reading, error: "Atlas could not read this file." }),
+        );
         return;
       }
       const waiting: ChartData = {

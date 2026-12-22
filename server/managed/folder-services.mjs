@@ -36,6 +36,7 @@ import {
   validateRequest,
   requireDecision,
 } from "./service-context.mjs";
+import { ownedRefusal } from "./owned-charts.mjs";
 import * as tags from "./preconditions.mjs";
 import {
   PRINCIPAL_SEARCH,
@@ -2469,6 +2470,7 @@ export function createFolderServices(config) {
     // DG-276: a folder owner, or the document's own owner who can still read the folder.
     requireDecision(
       authorizeOwnerChange({ actor, documentId, facts, now: state.now }),
+      { refusal: () => ownedRefusal(facts, "document.access", documentId) },
     );
     return { state, facts };
   }
@@ -2672,7 +2674,9 @@ export function createFolderServices(config) {
     }
     if (decision.code === "invalid-scope")
       throw new StoreError("invalid-input");
-    requireDecision(decision);
+    requireDecision(decision, {
+      refusal: () => ownedRefusal(facts, "document.access", documentId),
+    });
     return { state, facts, d, manages: decision.manages };
   }
   /**

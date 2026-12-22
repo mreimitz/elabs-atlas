@@ -385,13 +385,16 @@ test("migration 037: folder publications on an upgraded PostgreSQL", async (t) =
       );
       assert.deepEqual(after.publications, before.publications);
       // 073 (GitHub #16) adds documents.deleted_with_folder_id and 136
-      // (DG-574) documents.parent_document_id, both empty here.
+      // (DG-574) documents.parent_document_id, both empty here; 173 (DG-587)
+      // adds documents.position and documents.trashed_alone.
       assert.deepEqual(
         after.documents,
         before.documents.map((d) => ({
           ...d,
           deleted_with_folder_id: null,
           parent_document_id: null,
+          position: null,
+          trashed_alone: false,
         })),
       );
       // The audit rows later migrations write: 056 (DG-256) creates the

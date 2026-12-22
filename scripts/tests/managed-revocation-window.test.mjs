@@ -1481,6 +1481,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // stage, the references stage (two sites) and check-and-retire; each
     // authenticates with c.authenticate(tx, actor) first.
     "whiteboard-merge-services.mjs": 7,
+    // DG-587: make a workbook, add tables, a workbook around a table, stand
+    // alone, describe, and the two reads of templates. Each authenticates with c.authenticate(tx, actor) first.
+    "workbook-services.mjs": 7,
     // Sign-in start, attempt consumption, authentication on fresh evidence
     // (session recheck and due idle extension in one transaction), the touch
     // after a live or background directory check, logout.

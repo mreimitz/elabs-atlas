@@ -37,6 +37,8 @@ import {
   Pin,
   PinOff,
   Plus,
+  LayoutTemplate,
+  NotebookTabs,
   Replace,
   Send,
   Share2,
@@ -67,6 +69,7 @@ import { kindListIcon } from "./asset-kinds";
 import { COPY_LABELS, copyMenuLabel } from "./copy-document";
 import { copyDocumentLink } from "./copy-document-link";
 import { MANAGED_FILE_LABELS } from "./document-permissions";
+import { TEMPLATE_LABELS, WORKBOOK_LABELS } from "./tables/labels";
 import {
   rememberMenuTrigger,
   treeFocusReturn,
@@ -190,6 +193,8 @@ export type ItemActionId =
   | "mute"
   | "move"
   | "move-to-library"
+  | "table-beside"
+  | "save-template"
   | "merge"
   | "history"
   | "used-in"
@@ -391,6 +396,24 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     dialog: false,
     kinds: ["chart"],
   },
+  // DG-587: a table standing alone gets company: a workbook around it, with one more table.
+  {
+    id: "table-beside",
+    group: "place",
+    label: WORKBOOK_LABELS.addBeside,
+    Icon: NotebookTabs,
+    dialog: true,
+    kinds: ["table"],
+  },
+  // DG-587: later tables start from it; a table of a workbook takes the whole workbook along.
+  {
+    id: "save-template",
+    group: "place",
+    label: TEMPLATE_LABELS.menu,
+    Icon: LayoutTemplate,
+    dialog: true,
+    kinds: ["table", "workbook"],
+  },
   // DG-543: the board moves into another whiteboard, its uses follow, and it goes to Trash.
   {
     id: "merge",
@@ -443,6 +466,8 @@ const PAGE_ONLY: readonly ItemActionId[] = [
   "replace-markdown",
   "publications",
   "move-to-library",
+  "table-beside",
+  "save-template",
   "merge",
 ];
 

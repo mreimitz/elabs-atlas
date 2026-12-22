@@ -77,6 +77,8 @@ export function documentFields(row, facts = null) {
     ...((row.parentDocumentId ?? null) === null
       ? {}
       : { parentDocumentId: row.parentDocumentId }),
+    // DG-587: a table's place among the tables of what it belongs to.
+    ...((row.position ?? null) === null ? {} : { position: row.position }),
     ...itemTimes(row),
     ...ownerField(row.ownerId, row.owner, facts),
   };

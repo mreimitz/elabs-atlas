@@ -9,6 +9,7 @@ export const TYPE_LABELS: Readonly<Record<AssetType, string>> = {
   story: "Story",
   whiteboard: "Whiteboard",
   chart: "Chart",
+  table: "Table",
 };
 
 export const NAME_PLACEHOLDERS: Readonly<Record<AssetType, string>> = {
@@ -17,7 +18,10 @@ export const NAME_PLACEHOLDERS: Readonly<Record<AssetType, string>> = {
   story: "Name this story",
   whiteboard: "Name this board",
   chart: "Name this chart",
+  table: "Name this table",
 };
+/** Two or more tables are made as a workbook. */
+export const NAME_WORKBOOK = "Name this workbook";
 
 export const CREATE_LABELS = {
   title: "New asset",
@@ -65,6 +69,8 @@ export const CREATE_LABELS = {
   slides: "Slides for",
   data: "Data",
   arrangement: "Arrangement",
+  rows: "Rows",
+  tables: "Tables",
   searchMenu: (cell: string) => `Search ${cell.toLowerCase()}`,
   // The groups of "Start from".
   examples: "Examples",
@@ -76,6 +82,28 @@ export const CREATE_LABELS = {
   pasteHint: "Paste rows from a spreadsheet, first row as column names",
   dataFileHint: "Atlas draws the chart from a CSV or Excel file",
   chooseOther: "Choose another file",
+  // A table: what it starts from, its rows and its tables.
+  copiedRows: "Copied rows",
+  csvFile: "A CSV file",
+  tablePasteHint: "Paste rows here, first row as column names",
+  tableFileHint: "Atlas makes a table of a CSV file",
+  rowsEmpty: "Empty",
+  rowsEmptyLine: "Columns, views and connections, ready for your rows",
+  rowsExamples: "Examples",
+  rowsExamplesLine: "With the rows shown here, to see how it works",
+  startsEmpty: "Example rows. Your table starts empty.",
+  allStartEmpty: "Example rows. Your tables start empty.",
+  keepOne: "Keep at least one table",
+  looks: "Look at",
+  howConnected: "How they connect",
+  tablesKept: (kept: number, all: number) =>
+    all === 1 ? "1" : kept === all ? `All ${all}` : `${kept} of ${all}`,
+  into: (name: string) => `Into ${name}`,
+  /** Tables that go into something keep the names they have. */
+  namesStay: "The tables keep their names",
+  together: "Together in a workbook",
+  cannotAdd: "A table cannot be added here.",
+  togetherMissing: "Name the workbook",
   // Where it is kept.
   folders: "Folders",
   folderAt: (trail: readonly string[]) => `Folder: ${trail.join(" / ")}`,
@@ -105,3 +133,12 @@ export const WHITEBOARD_LINES: Readonly<Record<string, string>> = {
   "architecture-review": "Context, risks and decisions",
   "decision-board": "Options, criteria and outcome",
 };
+
+/** The two starts of a table that are no template, and the groups of the rest. */
+export const TABLE_START_LABELS = {
+  sheet: "From a spreadsheet",
+  sheetLine: "Copied rows or a CSV file",
+  one: "One table",
+  several: "Several that work together",
+  yours: "Your templates",
+} as const;

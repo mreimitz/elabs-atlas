@@ -829,7 +829,7 @@ export interface DiagramDependencySelection {
 export interface CreateDocumentInput {
   folderId: string;
   title: string;
-  kind: "diagram" | "component" | "doc" | "whiteboard" | "chart";
+  kind: "diagram" | "component" | "doc" | "whiteboard" | "chart" | "table";
   yaml: string;
   schemaVersion: string;
   dependencySelections: DiagramDependencySelection[];

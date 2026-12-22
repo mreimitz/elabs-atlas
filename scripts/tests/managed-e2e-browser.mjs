@@ -488,6 +488,7 @@ import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { tableEditorWalk as runTableEditorWalk } from "./helpers/table-editor-walk.mjs";
 import { tablesLiveWalk as runTablesLiveWalk } from "./helpers/tables-live-walk.mjs";
 import { tablesLinksWalk as runTablesLinksWalk } from "./helpers/tables-links-walk.mjs";
+import { tablesWorkbooksWalk as runTablesWorkbooksWalk } from "./helpers/tables-workbooks-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
@@ -55250,6 +55251,23 @@ async function tablesLinksWalk(origin, people) {
   });
 }
 
+/**
+ * DG-587: workbooks: the Create window with its templates, the strip and the map, connecting by
+ * dragging, shared choices, undo across tables, and templates of one's own and for everyone.
+ */
+async function tablesWorkbooksWalk(origin, people) {
+  await runTablesWorkbooksWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Step 21w: layout grids, page breaks and task items (owner report 2026-10-18).
 // ---------------------------------------------------------------------------
@@ -109894,6 +109912,8 @@ function walkSteps(origin) {
     // Step 21t2e (DG-589): two people in one table see each other and each other's changes.
     adminAndReader(tablesLiveWalk),
     adminAndReader(tablesLinksWalk),
+    // DG-587: its template for everyone goes to the Public area's Templates folder.
+    adminAndReader(tablesWorkbooksWalk, starter),
     // Step 21t2d (DG-615): My answers lists, downloads and erases a person's own form answers;
     // the administrator's Users panel shows counts only and erases one person's answers.
     adminAndReader(myAnswersWalk),

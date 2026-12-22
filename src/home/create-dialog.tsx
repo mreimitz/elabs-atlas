@@ -19,6 +19,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Dialog, toast, TooltipProvider } from "@elabs-ai/components-ui";
+import { NotebookTabs } from "lucide-react";
 import type { ChartTemplate } from "../chart/chart-create";
 import type { HostedDesign } from "../design/design-source";
 import type { DocumentTemplate } from "../managed/document-kinds";
@@ -98,6 +99,8 @@ export interface CreateTarget {
   whiteboards?: WhiteboardCreation;
   /** The Chart step (DG-554). Absent where the target creates no charts. */
   charts?: ChartCreation;
+  /** What makes tables (DG-587). Absent where the target creates none. */
+  tables?: TableCreation;
   /**
    * DG-329: the designs the Story and Document steps offer, read once per opening. Absent where
    * the target has none: the story or document then names what its starter names.
@@ -165,6 +168,38 @@ export interface ChartCreation {
   }): Promise<CreateResult>;
 }
 
+/**
+ * DG-587: what new tables go into: a workbook or document that exists (`parent`), or a workbook
+ * made around the table `beside`, which stands alone until then. `name` is that asset's own.
+ */
+export type TablesInto =
+  { parent: string; name: string } | { beside: string; name: string };
+
+/** What a target that creates tables adds to the dialog (DG-587). */
+export interface TableCreation {
+  /** Whether a table may be saved in this folder. */
+  allowed(folder: string): boolean;
+  /** The folder a new table starts in: the entry point's when allowed, else the default. */
+  initialFolder(initial: CreateDialogProps["initial"]): string;
+  /** The folders a table may be saved in, keeping `selected` when it is one of them. */
+  folders(selected: string): readonly FolderNode[];
+  /** The tables of Public › Templates; a failure leaves only the built-in ones. */
+  templates?(): Promise<DocumentTemplate[]>;
+  /** Create what `text` holds (`TableMake`): one table, or a workbook. Throws on failure. */
+  create(input: {
+    name: string;
+    folder: string;
+    text: string;
+  }): Promise<CreateResult>;
+  /** Create them inside `into`; `workbook` names the workbook a table comes into. */
+  addTo?(input: {
+    into: TablesInto;
+    name: string;
+    workbook: string;
+    text: string;
+  }): Promise<CreateResult>;
+}
+
 /** What a target that stores Markdown documents adds to the dialog. */
 export interface DocumentCreation {
   /** Whether a document may be saved in this folder. */
@@ -224,12 +259,16 @@ export interface CreateDialogProps {
     role?: CreateRole;
     folder?: string;
     /** Preserve the asset kind named by the entry command. */
-    kind?: "diagram" | "doc" | "story" | "whiteboard" | "chart";
+    kind?: "diagram" | "doc" | "story" | "whiteboard" | "chart" | "table";
     /** Prefilled Name and Description (Catalog's "Create component": the entry's own). */
     name?: string;
     description?: string;
     /** The catalog entry a new component links to; written only while saving a component. */
     link?: CatalogLink & { label: string };
+    /** DG-587: the new tables belong to this; nothing else can be made then. */
+    into?: TablesInto;
+    /** DG-587: the document id of the template new tables start from. */
+    template?: string;
   };
   /** Where focus goes back to when the dialog closes without creating. */
   returnFocus?: () => HTMLElement | null;
@@ -317,7 +356,10 @@ function CreateWindow({
       ? searchGallery(query, data)
       : galleryGroups(draft.type, data);
   }, [draft, loaded, query]);
-  const types = useMemo(() => offeredTypes(target), [target]);
+  const types = useMemo(
+    () => (initial?.into ? (["table"] as const) : offeredTypes(target)),
+    [initial?.into, target],
+  );
 
   const folder = folderFor(draft, loaded);
   const place = placeOf(draft.type, target);
@@ -390,20 +432,33 @@ function CreateWindow({
         />
       }
       actionsStart={
-        <TooltipProvider>
-          <FolderPicker
-            plate={CREATE_LABELS.folderAt}
-            label={CREATE_LABELS.folders}
-            folders={folders}
-            value={folder}
-            onChange={(pickedFolder) =>
-              create.change({ ...draft, pickedFolder })
-            }
-            trail={target.trail}
-            ancestors={target.ancestors}
-            disabled={pending}
-          />
-        </TooltipProvider>
+        // The sheet's own cell names the workbook that is made around a table.
+        initial?.into && "beside" in initial.into ? null : initial?.into ? (
+          <span
+            data-slot="create-into"
+            className="flex h-8 min-w-0 items-center gap-2 rounded-md bg-secondary px-2.5 text-sm"
+          >
+            <NotebookTabs aria-hidden className="size-4 shrink-0" />
+            <span className="truncate">
+              {CREATE_LABELS.into(initial.into.name)}
+            </span>
+          </span>
+        ) : (
+          <TooltipProvider>
+            <FolderPicker
+              plate={CREATE_LABELS.folderAt}
+              label={CREATE_LABELS.folders}
+              folders={folders}
+              value={folder}
+              onChange={(pickedFolder) =>
+                create.change({ ...draft, pickedFolder })
+              }
+              trail={target.trail}
+              ancestors={target.ancestors}
+              disabled={pending}
+            />
+          </TooltipProvider>
+        )
       }
       error={create.failure}
       primary={{

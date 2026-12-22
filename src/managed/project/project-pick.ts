@@ -36,8 +36,9 @@ export const PROJECT_PICK_KINDS: Readonly<
       kind !== "whiteboard" &&
       // DG-554: nor a chart, for the same reason.
       kind !== "chart" &&
-      // DG-584: nor a table, for the same reason.
-      kind !== "table",
+      // DG-584, DG-587: nor a table or a workbook, for the same reason.
+      kind !== "table" &&
+      kind !== "workbook",
   ),
 };
 

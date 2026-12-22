@@ -231,6 +231,9 @@ import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
 import { TableAssetView } from "./tables/table-asset-view"; // DG-585
 import { tableCanEdit } from "./tables/table-client"; // DG-585
+import { heldTableKind } from "./tables/table-family"; // DG-587
+import { openAddTables } from "./tables/table-family-actions"; // DG-587
+import { TableFamilyFrame } from "./tables/table-family-frame"; // DG-587
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
  * picture; DG-208: and a Markdown document, in its visual editor; DG-541: and a whiteboard;
  * DG-229: and a story, on its slides and its map (never in its reader or presentation). */
@@ -946,9 +949,11 @@ export function ManagedDocumentPage({
   // DG-547: a packaged design's draft is submitted from its theme package's draft.
   const packaged = usePackagedDraft(document, Boolean(permissions?.edit));
   // The kind is known from the library listing before the document has loaded.
-  const listedKind = useManagedNav(
-    (s) => allDocuments(s.documents).find((d) => d.id === id)?.kind,
-  );
+  // A table inside a workbook or document is in no listing: the strip it was opened from knows it.
+  const listedKind =
+    useManagedNav(
+      (s) => allDocuments(s.documents).find((d) => d.id === id)?.kind,
+    ) ?? heldTableKind(id);
   const labels = documentLabels(document?.kind ?? listedKind);
   const heldMarkdown = useHeldMarkdown();
   const readOnlyReason = permissions?.readOnlyReason ?? null;
@@ -1103,6 +1108,12 @@ export function ManagedDocumentPage({
 
   // DG-534: a phone only reads (a whiteboard is edited on a larger screen).
   const phone = useIsMobile();
+  const mayEditTables = tableCanEdit({
+    permissions,
+    readOnlyReason,
+    published: Boolean(published),
+    phone: Boolean(phone),
+  });
   // Not editable: held in view mode, the reason in place of Edit. A conflict waits for a
   // decision that only the edit view offers.
   useEffect(() => {
@@ -1601,33 +1612,53 @@ export function ManagedDocumentPage({
           </div>
         ) : (document?.kind ?? listedKind) === "table" ? (
           // DG-585: the table page's body; a reader without access gets the ordinary page.
+          <TableFamilyFrame
+            documentId={id}
+            document={shownHere ? document : null}
+            canEdit={mayEditTables}
+            plain={presentation || Boolean(canvasOnly)}
+            onAddFrom={openAddTables}
+          >
+            <div
+              data-slot="table-page"
+              className="relative flex min-h-0 min-w-0 flex-1"
+            >
+              {shownHere && head && document ? (
+                <TableAssetView
+                  state={{ status: "ready", text: head.yaml }}
+                  tableId={document.id}
+                  revisionId={head.id}
+                  canEdit={mayEditTables}
+                  onRetry={() => setAttempt((n) => n + 1)}
+                />
+              ) : state.kind === "error" && state.failure === "failed" ? (
+                <TableAssetView
+                  state={{ status: "failed" }}
+                  onRetry={() => setAttempt((n) => n + 1)}
+                />
+              ) : state.kind === "error" || state.kind === "blocked" ? (
+                overlay
+              ) : (
+                <TableAssetView state={{ status: "loading" }} />
+              )}
+            </div>
+          </TableFamilyFrame>
+        ) : (document?.kind ?? listedKind) === "workbook" &&
+          state.kind !== "error" &&
+          state.kind !== "blocked" ? (
+          // DG-587: a workbook is the page of how its tables connect; it holds no rows itself.
           <div
-            data-slot="table-page"
+            data-slot="workbook-page"
             className="relative flex min-h-0 min-w-0 flex-1"
           >
-            {shownHere && head && document ? (
-              <TableAssetView
-                state={{ status: "ready", text: head.yaml }}
-                tableId={document.id}
-                revisionId={head.id}
-                canEdit={tableCanEdit({
-                  permissions,
-                  readOnlyReason,
-                  published: Boolean(published),
-                  phone: Boolean(phone),
-                })}
-                onRetry={() => setAttempt((n) => n + 1)}
-              />
-            ) : state.kind === "error" && state.failure === "failed" ? (
-              <TableAssetView
-                state={{ status: "failed" }}
-                onRetry={() => setAttempt((n) => n + 1)}
-              />
-            ) : state.kind === "error" || state.kind === "blocked" ? (
-              overlay
-            ) : (
-              <TableAssetView state={{ status: "loading" }} />
-            )}
+            <TableFamilyFrame
+              documentId={id}
+              document={shownHere ? document : null}
+              canEdit={mayEditTables}
+              plain={presentation || Boolean(canvasOnly)}
+              workbookText={shownHere && head ? head.yaml : null}
+              onAddFrom={openAddTables}
+            />
           </div>
         ) : document && head && workspaceFor(document.kind) === "markdown" ? (
           // DG-218: an Image asset's picture draws and takes its comments.

@@ -15,4 +15,5 @@ export const PREVIEWS: Record<
   story: lazy(() => import("./story-preview")),
   whiteboard: lazy(() => import("./whiteboard-preview")),
   chart: lazy(() => import("./chart-preview")),
+  table: lazy(() => import("./table-preview")),
 };

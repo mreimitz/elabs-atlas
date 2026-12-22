@@ -19,8 +19,10 @@ import {
   describeDraft,
   designOptions,
   draftText,
+  makesTables,
   missingThing,
   previewNote,
+  tableChoices,
   type Draft,
   type Loaded,
 } from "./draft-model";
@@ -28,6 +30,7 @@ import { CREATE_LABELS } from "./labels";
 import { OwnStart } from "./own-start";
 import { PREVIEWS } from "./preview";
 import { NO_PICTURE, PreviewNote } from "./preview/picture";
+import { TableLooks } from "./table-looks";
 import { TitleBlock, type TitleBlockProps } from "./title-block";
 import type { AssetType } from "./types";
 
@@ -90,16 +93,18 @@ const Picture = memo(function Picture({
   type,
   text,
   name,
+  look,
 }: {
   type: AssetType;
   text: string;
   name: string;
+  look: string | null;
 }) {
   const Preview = PREVIEWS[type];
   return (
     <Boundary key={type} text={text} failed={noPicture}>
       <Suspense fallback={<PreviewNote>{CREATE_LABELS.loading}</PreviewNote>}>
-        <Preview text={text} name={name} />
+        <Preview text={text} name={name} look={look} />
       </Suspense>
     </Boundary>
   );
@@ -149,8 +154,19 @@ export function Sheet({
   const drawn: Draft = { ...shown, name: typed, description: described };
   const asks = asksFor(shown, loaded);
   const instead = asks ? null : insteadOfPicture(drawn, loaded);
-  const note = asks || instead ? null : previewNote(shown);
+  const note = asks || instead ? null : previewNote(shown, loaded);
   const words = describeDraft(shown, loaded);
+  // Of several tables: how they connect, until a person looks at one of them.
+  const several = !asks && !instead && makesTables(shown, loaded);
+  const [looked, setLooked] = useState({ start: "", key: "" });
+  const tables = several
+    ? tableChoices(shown, loaded)
+    : { all: [], kept: [] as string[] };
+  const made = tables.all.filter(({ key }) => tables.kept.includes(key));
+  const look =
+    several && looked.start === shown.table.startId
+      ? (made.find(({ key }) => key === looked.key)?.key ?? null)
+      : null;
 
   // A new picture fades in; the old one is never taken away first.
   const picture = useRef<HTMLDivElement>(null);
@@ -174,6 +190,7 @@ export function Sheet({
     if (
       asksFor(next, loaded) &&
       (next.chart.data !== draft.chart.data ||
+        next.table.data !== draft.table.data ||
         next.document.startId !== draft.document.startId)
     ) {
       started.current = true;
@@ -234,16 +251,26 @@ export function Sheet({
               type={shown.type}
               text={draftText(drawn, loaded, name).text}
               name={name}
+              look={look}
             />
           </div>
         )}
-        {note ? (
+        {note && (!several || look) ? (
           <p
             data-slot="create-note"
             className="shrink-0 px-3 pt-1 pb-2 text-xs leading-4 text-muted-foreground"
           >
             {note}
           </p>
+        ) : null}
+        {several ? (
+          <TableLooks
+            tables={made}
+            look={look}
+            onLook={(key) =>
+              setLooked({ start: shown.table.startId, key: key ?? "" })
+            }
+          />
         ) : null}
       </div>
       <TitleBlock {...block} onChange={change} />

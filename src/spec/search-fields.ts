@@ -297,6 +297,15 @@ export function tableSearchFields(root: Record<string, unknown>): string[] {
   return fields;
 }
 
+/** DG-587: the stored kind of a workbook (server/managed/asset-kinds.mjs). */
+export const WORKBOOK_KIND = "workbook";
+
+/** DG-587: a workbook is found by its title and by what it is for; its tables are found alone. */
+export function workbookSearchFields(root: Record<string, unknown>): string[] {
+  const about = asString(root.about);
+  return about === undefined ? [] : [about];
+}
+
 /** DG-533: the stored kind of a whiteboard (server/managed/asset-kinds.mjs). */
 export const WHITEBOARD_KIND = "whiteboard";
 
@@ -397,6 +406,7 @@ const PROFILE_SEARCH_FIELDS: Record<
   image: imageSearchFields,
   chart: chartSearchFields,
   table: tableSearchFields,
+  workbook: workbookSearchFields,
 };
 
 /**

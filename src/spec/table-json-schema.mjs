@@ -194,6 +194,14 @@ const schema = {
             },
           },
         },
+        // DG-587: a template's tables, each whole; they connect only to each other.
+        tables: {
+          type: "object",
+          minProperties: 1,
+          maxProperties: L.tablesPerWorkbook,
+          propertyNames: { pattern: "^[a-z]{1,40}$" },
+          additionalProperties: ref("table"),
+        },
       },
     },
     form: {

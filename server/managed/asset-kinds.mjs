@@ -34,6 +34,9 @@
  *   head it replaces, by content-compatibility.mjs `tableKeyChanges` (a
  *   column's key never changes); its rows live in the row store, never in a
  *   revision;
+ *   `workbook` (DG-587) is a workbook's name, purpose and shared choice
+ *   lists, YAML (`workbook: 1`), checked on every save by the same
+ *   `loadTable`; its tables are documents that belong to it;
  *   `design-package` (DG-547) is a theme package's small YAML (its name,
  *   label, version, theme and member designs), checked by
  *   server/managed/design-packages.mjs `validatePackage`.
@@ -57,7 +60,7 @@
  *   `story-template`, is the other `none` kind). The generic create
  *   refuses every `none` kind but a whiteboard (DG-533: a board carries no
  *   pins and is created by the generic create), a chart (DG-554, the
- *   same) and a table (DG-584, the same), and the story kind by its format (it
+ *   same), a table (DG-584, the same) and a workbook (DG-587, the same), and the story kind by its format (it
  *   follows its references, DG-288): a story is created only by
  *   content-services `createStory` (DG-227: POST /api/v1/stories and the
  *   MCP `story` (verb create)), a brand template by DG-222's create.
@@ -541,9 +544,8 @@ const ENTRIES = [
     // pins and cannot be pinned yet (a chart or document naming a table is a
     // later item). `maxBytes`: a definition at its limits (200 columns, 50
     // views, 200 options a choice) stays well below it. It goes where a chart
-    // goes: anywhere but the Catalog area. Owned tables (a parent document or
-    // a workbook) need the parent migration of the contract, §4.1, and are
-    // not admitted yet.
+    // goes: anywhere but the Catalog area. DG-587: it may also belong to a
+    // document, story, whiteboard or workbook (owned-charts.mjs `mayOwn`).
     id: "table",
     mediaType: "application/yaml",
     maxBytes: 1000000,
@@ -555,6 +557,29 @@ const ENTRIES = [
     schemaVersion: "1",
     compare: "table",
     exportRoot: "tables",
+    exportExtension: ".yaml",
+    proposalSlots: OPEN_PROPOSAL_SLOTS,
+    refusedSlots: CATALOG_ONLY,
+    refusedOwnSlots: PROJECTS_TOP,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-587 (RS-45 contract §2, §3.2): a workbook's name, purpose and shared
+    // choice lists, one small YAML source (src/spec/table-source.mjs). Its
+    // tables are not in it: they are the tables that belong to it
+    // (`documents.parent_document_id`), in the order of `documents.position`.
+    id: "workbook",
+    mediaType: "application/yaml",
+    maxBytes: 1000000,
+    format: "workbook",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "workbooks",
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: CATALOG_ONLY,

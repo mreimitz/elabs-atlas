@@ -101,6 +101,7 @@ const KIND_LABELS: Readonly<Record<DocumentKind, string>> = {
   chart: "Chart",
   "design-package": "Theme package",
   table: "Table",
+  workbook: "Workbook",
 };
 
 /** The kind as the completion's muted detail says it. */

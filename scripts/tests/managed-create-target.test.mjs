@@ -501,3 +501,132 @@ test("templateStarterSources: each template is a source named by its ID, found u
   );
   assert.deepEqual(inGroup(entries, "example"), []);
 });
+
+// ── DG-587: tables ───────────────────────────────────────────────────────────────────────
+
+const madeTable = (yaml, more = {}) =>
+  JSON.stringify({
+    workbook: null,
+    tables: [{ key: "table", yaml }],
+    withRows: false,
+    rows: null,
+    ...more,
+  });
+const TASKS = [
+  "table: 1",
+  "title: Tasks",
+  "one: task",
+  "columns:",
+  "  - { key: name, label: Task, type: text }",
+  "  - { key: who, label: Who, type: person }",
+  "views:",
+  "  - { id: all, name: All, kind: grid }",
+  "examples:",
+  '  - { name: Plan, who: "@me" }',
+  "",
+].join("\n");
+
+/** Every write with its body; `answer(path, body)` may refuse one. */
+async function writes(text, answer = () => null) {
+  const sent = [];
+  const created = documentBody({ folderId: designs.id, title: "Tasks" });
+  const fetcher = async (input, init = {}) => {
+    const path = new URL(String(input), "http://x").pathname;
+    if (path === "/api/auth/csrf") return respond(200, { token: CSRF });
+    if (path === "/api/session")
+      return respond(200, {
+        version: 2,
+        mode: "managed",
+        userAuthorizationEnforced: true,
+        deploymentRole: "employee",
+        subject: { id: SUBJECT, tenantId: SUBJECT, displayName: "Dana" },
+        capabilities: {},
+      });
+    if (init.method !== "POST")
+      return respond(200, { items: [], nextCursor: null });
+    const body = JSON.parse(init.body);
+    sent.push([path, body]);
+    const refused = answer(path, body);
+    if (refused) return refused;
+    if (path.endsWith("/rows"))
+      return respond(201, {
+        rows: body.rows.map((_, i) => ({ id: `r${i}`, version: 1 })),
+      });
+    return path === "/api/v1/workbooks"
+      ? respond(201, { document: created, tables: [] })
+      : respond(201, created, { ETag: '"1"' });
+  };
+  prepare(fetcher);
+  globalThis.fetch = fetcher;
+  const result = await ui.managedCreateTarget.tables.create({
+    name: "Tasks",
+    folder: designs.id,
+    text,
+  });
+  assert.ok("open" in result);
+  return sent;
+}
+
+test("an empty table is stored without its example rows", async () => {
+  const sent = await writes(madeTable(TASKS));
+  assert.deepEqual(
+    sent.map(([path]) => path),
+    ["/api/v1/documents"],
+  );
+  assert.equal(sent[0][1].kind, "table");
+  assert.doesNotMatch(sent[0][1].yaml, /examples/);
+});
+
+test("a person's own rows follow the new table, at most 500 a request, in order", async () => {
+  const rows = Array.from({ length: 501 }, (_, i) => ({ name: `Task ${i}` }));
+  const sent = await writes(madeTable(TASKS, { withRows: true, rows }));
+  assert.deepEqual(
+    sent.slice(1).map(([, body]) => body.rows.length),
+    [500, 1],
+  );
+  assert.deepEqual(sent[2][1].rows, [{ cells: { name: "Task 500" } }]);
+});
+
+test("an example's person is whoever creates the table", async () => {
+  const sent = await writes(madeTable(TASKS, { withRows: true }));
+  assert.deepEqual(sent[1][1].rows, [
+    { cells: { name: "Plan", who: SUBJECT } },
+  ]);
+});
+
+test("a table whose rows are refused is still opened", async () => {
+  const rows = [{ name: "A" }];
+  const sent = await writes(
+    madeTable(TASKS, { withRows: true, rows }),
+    (path) =>
+      path.endsWith("/rows")
+        ? respond(400, { error: "invalid-request" })
+        : null,
+  );
+  assert.equal(sent.length, 2);
+});
+
+test("several tables are made in one request", async () => {
+  const tables = [
+    { key: "a", yaml: TASKS },
+    { key: "b", yaml: TASKS },
+  ];
+  const sent = await writes(
+    madeTable(TASKS, {
+      workbook: "workbook: 1\ntitle: Plan\n",
+      tables,
+      withRows: true,
+    }),
+  );
+  assert.deepEqual(sent, [
+    [
+      "/api/v1/workbooks",
+      {
+        folderId: designs.id,
+        yaml: "workbook: 1\ntitle: Plan\n",
+        tables,
+        rows: "examples",
+      },
+    ],
+  ]);
+});

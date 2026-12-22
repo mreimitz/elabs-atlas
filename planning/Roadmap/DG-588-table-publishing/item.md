@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Publishing tables and workbooks"
 description: "Tables, workbooks and documents with tables go to Public under one rule: private data becomes visible only after one explicit question, nothing preselected, shown as a fixed copy of today; a personal table moves, a shared one goes as a fixed copy, a workbook goes as one."
 tags: ["roadmap", "DG-588"]
-timestamp: "2026-12-22T16:10:00Z"
+timestamp: "2026-12-22T20:31:00Z"
 status: "planned"
 depends_on: ["DG-587"]
 mcp: "in-item"
@@ -32,6 +32,7 @@ Ten simulated testers found four ways for private data to reach Public; all were
 - [ ] Deleting a row removes its details from every fixed copy, chart and published copy at once
 - [ ] A table that holds private form answers cannot go to Public (`holds-private-answers`), also when the answer arrives while the request waits (forms come in DG-590; the check and test are here)
 - [ ] The prototype steps `link.mjs` 9 to 14, the questions about a private source of a connected column when a table is published, pass against the hosted build (from DG-586)
+- [ ] The publish steps of the prototype check `books.mjs` pass against the hosted build, and "Save as a template" is offered only to a person the server lets save one, also for a published table or workbook (from DG-587)
 - [ ] MCP: `table` and `workbook` publish through the existing proposal tools with the same questions as arguments; a call without an answer for a private source is refused naming the source
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill publishes a document with a table, answers "leave out" for one private source, and is refused when it omits an answer, recorded in the item's log

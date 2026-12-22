@@ -85,7 +85,13 @@ import {
   namespaceChanged,
 } from "./source-selection.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
-import { MAX_OWNED_CHARTS, OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
+import {
+  MAX_OWNED_CHARTS,
+  MAX_WORKBOOK_TABLES,
+  OWNED_KIND,
+  mayOwn,
+  ownedChartRefused,
+} from "./owned-charts.mjs";
 import { lockDocument, ownedChartsOf } from "./owned-chart-cascade.mjs";
 import { readChecks } from "./used-in-services.mjs";
 import { rebindAssets } from "../../src/spec/whiteboard-remap.mjs";
@@ -103,6 +109,15 @@ import {
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
 import { curatedRootSlot } from "./area-slots.mjs";
 import { renamesFit } from "./table-define.mjs";
+import { tableProblems } from "./table-graph.mjs";
+import { createWorkbookServices, templateMixed } from "./workbook-services.mjs";
+import {
+  listRenamesFit,
+  listsLeft,
+  listsOf,
+  templateParts,
+  withLists,
+} from "../../src/spec/table-workbook.mjs";
 import { requireYamlBounds } from "./safe-yaml.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { applyProfileSave, planProfileSave } from "./profile-save.mjs";
@@ -151,9 +166,6 @@ class DryRunRollback extends StoreError {
     super("dry-run");
   }
 }
-/** DG-574: one of owned-charts.mjs `OWNED_CHART_REFUSALS`. */
-const ownedChartRefused = (refusal) =>
-  Object.assign(new StoreError("owned-chart-refused"), { refusal });
 const documentDto = (d, facts = null) =>
   projectAuthoringDocument(documentFields(d, facts));
 /**
@@ -571,7 +583,12 @@ export function createContentServices(config) {
     // diagnostic names its limit), the place it is at first.
     // DG-554: a chart's refusal too, each problem at its field (`marks[2].value: …`).
     // DG-584: a table's too, each problem at its field (`columns[2].key: …`).
-    if (["whiteboard", "chart", "table"].includes(assetKind(kind)?.format)) {
+    // DG-587: and a workbook's.
+    if (
+      ["whiteboard", "chart", "table", "workbook"].includes(
+        assetKind(kind)?.format,
+      )
+    ) {
       const problems = (data.inspection?.issues ?? [])
         .filter((issue) => issue.severity === "error")
         .map((issue) => whiteboardProblem(issue));
@@ -633,7 +650,7 @@ export function createContentServices(config) {
         parentId,
       };
     const { f, d } = await head(tx, actor, state, parentId);
-    if (!mayOwnCharts(d.kind)) throw new StoreError("invalid-input");
+    if (!mayOwn(d.kind, input.kind)) throw new StoreError("invalid-input");
     return {
       f,
       folderId: d.folderId,
@@ -659,21 +676,26 @@ export function createContentServices(config) {
     const storyKind = assetKind(request?.kind)?.format === "story";
     if (!story && storyKind) throw new StoreError("story-create-elsewhere");
     if (story !== storyKind) throw new StoreError("invalid-input");
+    const template = options.tableTemplate === true;
+    if (template && request?.kind !== "workbook")
+      throw new StoreError("invalid-input");
     // DG-533: a whiteboard carries no pins yet is created here, from a blank or starter board.
     // DG-554: a chart too, from a starter or a given source. DG-584: a table too, from its
-    // given definition; it starts without rows (decision 19).
+    // given definition; it starts without rows (decision 19). DG-587: a workbook too.
     if (
       (assetKind(request?.kind)?.references === "none" &&
-        !["whiteboard", "chart", "table"].includes(
+        !["whiteboard", "chart", "table", "workbook"].includes(
           assetKind(request?.kind)?.format,
         )) ||
       assetKind(request?.kind)?.format === "profile-descriptor"
     )
       throw new StoreError("invalid-input");
     requireSourceSize(request);
-    // A story's input was validated as CreateStory and completed by createStory.
+    // A story's input was validated as CreateStory and completed by createStory; a table
+    // template's was built by the server itself (workbook-services.mjs `saveTemplate`). The
+    // public create takes no workbook: POST /api/v1/workbooks makes one with its tables.
     const input = structuredClone(
-      story ? request : validateRequest("CreateDocument", request),
+      story || template ? request : validateRequest("CreateDocument", request),
     );
     exactSource(input.yaml);
     // DG-317: a create through the public command stores every heading with its id.
@@ -1142,6 +1164,17 @@ export function createContentServices(config) {
           revisionId: options.restoreId,
         });
         inherited = { f, r: f.revisions[options.restoreId] };
+        // DG-587: an older version of a table in a workbook comes back with the shared
+        // choices as they are now; one that names a list which is gone keeps its own.
+        const parentId = h.d.parentDocumentId ?? null;
+        if (h.d.kind === "table") {
+          const parent =
+            parentId === null ? null : await head(tx, actor, state, parentId);
+          input.yaml = withLists(
+            input.yaml,
+            parent?.d.kind === "workbook" ? listsOf(parent.r.yaml) : {},
+          );
+        }
       }
       // DG-137: a document's pins follow its references on every save, a restore included:
       // they are derived again from the restored text. A reference its saver cannot read keeps
@@ -1354,14 +1387,47 @@ export function createContentServices(config) {
       // rows in its own transaction (execute). Refused before anything is written on any
       // other kind, on a restore, without the row store's hook (unit wiring), and when a
       // rename does not fit the head or the saved text (renamesFit, the define engine's rules).
-      if (input.renameOptions !== undefined)
+      // DG-587: a workbook's renames name its shared lists, and reach every table that uses them.
+      if (input.renameOptions !== undefined) {
+        const fits = { table: renamesFit, workbook: listRenamesFit }[h.d.kind];
         if (
-          assetKind(h.d.kind)?.format !== "table" ||
+          !fits ||
           options.restoreId ||
           typeof config.renameTableOptions !== "function" ||
-          renamesFit(h.r.yaml, input.yaml, input.renameOptions) !== null
+          fits(h.r.yaml, input.yaml, input.renameOptions) !== null
         )
           throw new StoreError("invalid-input");
+      }
+      // DG-587: a workbook owns its tables or, as a template, holds copies of them; never both.
+      if (
+        h.d.kind === "workbook" &&
+        h.r.yaml !== input.yaml &&
+        !templateParts(h.r.yaml) &&
+        templateParts(input.yaml)
+      )
+        throw templateMixed();
+      // DG-587: a table of a workbook does not change the choices it shares: the workbook's
+      // save does, for every table that uses them.
+      if (
+        h.d.kind === "table" &&
+        h.d.parentDocumentId &&
+        !options.restoreId &&
+        h.r.yaml !== input.yaml
+      ) {
+        const parent = await head(tx, actor, state, h.d.parentDocumentId);
+        const left =
+          parent.d.kind === "workbook"
+            ? listsLeft(h.r.yaml, input.yaml, listsOf(parent.r.yaml))
+            : [];
+        if (left.length)
+          throw tableProblems(
+            left.map(({ index, label }) => ({
+              code: "shared-choices",
+              path: `columns[${index}]`,
+              message: `The choices of ${label} are shared by the tables of this workbook. Change them in the workbook, not in one table.`,
+            })),
+          );
+      }
       return {
         profile,
         h: { d: h.d, r: h.r },
@@ -1379,6 +1445,11 @@ export function createContentServices(config) {
         assetDocumentIds,
         retiredIds: retiredIds.filter((id) => !returnedIds.includes(id)),
         returnedIds,
+        // DG-587: the tables whose shared choices this save may change, locked with it.
+        listTableIds:
+          h.d.kind === "workbook" && h.r.yaml !== input.yaml
+            ? (await tx.documents.ownedTables(documentId)).map(({ id }) => id)
+            : [],
         // DG-584: a restore too: the rows name the head's keys, so a restored revision whose
         // column carries a head column's label under another key is the same key change.
         ...(assetKind(h.d.kind)?.format === "table"
@@ -1403,12 +1474,15 @@ export function createContentServices(config) {
     // DG-554: a chart is refused whenever it is invalid, a private one included: no reader
     // draws a source `validateChart` refuses, so an invalid chart is never stored.
     // DG-584: so is a table: the row store and its readers rely on a valid definition.
+    // DG-587: so is a workbook: its tables read their shared choices from it.
     // DG-536: so is a whiteboard naming a picture it does not own, with one sentence whether
     // or not that picture exists elsewhere.
     if (
       (initial.h.d.visibility === "shared" ||
         initial.imagesRefused ||
-        ["chart", "table"].includes(assetKind(initial.h.d.kind)?.format) ||
+        ["chart", "table", "workbook"].includes(
+          assetKind(initial.h.d.kind)?.format,
+        ) ||
         inspection.inspection?.issues?.some((issue) =>
           ["capacity-exceeded", "reused-id"].includes(issue.code),
         )) &&
@@ -1660,7 +1734,12 @@ export function createContentServices(config) {
       documentId = p.type === "create" ? out.value?.id : p.documentId;
     // DG-585: a choice rename's rows, in this transaction, after the new head is written: the
     // definition and the rows commit together or not at all (prepareSave checked the renames).
-    if (p.type === "save" && p.input.renameOptions?.length)
+    const savedKind = p.type === "save" ? p.initial.h.d.kind : p.input.kind;
+    if (
+      p.type === "save" &&
+      savedKind === "table" &&
+      p.input.renameOptions?.length
+    )
       try {
         await config.renameTableOptions(tx, {
           actor: args.actor,
@@ -1672,11 +1751,29 @@ export function createContentServices(config) {
         // Its `forbidden` (rows this saver may not move) is the save's 403 (routes/domain.mjs).
         throw asChoiceRenameRefusal(error);
       }
+    // DG-587: a workbook's shared choices, in the tables that use them.
+    if (
+      p.type === "save" &&
+      savedKind === "workbook" &&
+      p.initial.h.r.yaml !== p.input.yaml
+    )
+      try {
+        await workbooks.spreadLists(tx, {
+          actor: args.actor,
+          documentId,
+          yaml: p.input.yaml,
+          renames: p.input.renameOptions,
+          lockedIds: p.initial.listTableIds,
+          kind: p.revisionKind,
+          requestId: p.requestId,
+        });
+      } catch (error) {
+        throw asChoiceRenameRefusal(error);
+      }
     // DG-586: the links of a new table version, and the cells of a column that became a link or
     // stopped being one, in this transaction too.
     if (
-      assetKind(p.type === "save" ? p.initial.h.d.kind : p.input.kind)
-        ?.format === "table" &&
+      assetKind(savedKind)?.format === "table" &&
       typeof config.applyTableDefinition === "function"
     )
       try {
@@ -1767,9 +1864,15 @@ export function createContentServices(config) {
       } = await createPlace(tx, actor, state, p.input, data.valid);
       if (
         parentId !== null &&
-        (await tx.documents.ownedChartIds(parentId)).length >= MAX_OWNED_CHARTS
+        (p.input.kind === "table"
+          ? (await tx.documents.ownedTables(parentId)).length >=
+            MAX_WORKBOOK_TABLES
+          : (await tx.documents.ownedChartIds(parentId)).length >=
+            MAX_OWNED_CHARTS)
       )
-        throw ownedChartRefused("full");
+        throw ownedChartRefused(
+          p.input.kind === "table" ? "full-of-tables" : "full",
+        );
       await sources.recheck(tx, { actor, state, prepared: p.source });
       // DG-129, DG-299: a catalog entry claims its slot anywhere in the
       // Catalog area and has no place in the Public area.
@@ -1867,6 +1970,7 @@ export function createContentServices(config) {
         ...(p.initial.h.d.parentDocumentId
           ? [p.initial.h.d.parentDocumentId]
           : []),
+        ...p.initial.listTableIds,
       ],
       actor,
       state,
@@ -2337,6 +2441,43 @@ export function createContentServices(config) {
     });
     chargeMetadata(state, written.metadataBytes);
   }
+  /** DG-587: workbooks, decided as every other create, save and move here is. */
+  const workbooks = createWorkbookServices({
+    c,
+    config,
+    tags,
+    preconditions,
+    rendererVersion: CONTENT_RENDERER,
+    authorized,
+    head,
+    lock,
+    prove,
+    publishAfter,
+    mayBePublic,
+    requireKindsPlaceable,
+    retryFor,
+    storedBinding,
+    storeBinding,
+    toDocument: async (tx, d) =>
+      documentDto(await withOwner(tx, c.settings.tenantId, d)),
+    // A dry run: every step runs and its answer is taken out before all of it is rolled back.
+    rehearsed: async (dryRun, run) => {
+      if (dryRun !== true) return run((_tx, answer) => answer());
+      let planned;
+      try {
+        await run(async (tx, answer) => {
+          planned = await answer();
+          await tx.checkDeferredConstraints();
+          throw new DryRunRollback();
+        });
+      } catch (error) {
+        if (!(error instanceof DryRunRollback)) throw error;
+        return planned;
+      }
+      throw new StoreError("unavailable");
+    },
+    createTemplate: (args) => createTableTemplate(args),
+  });
   /**
    * The first answer for a key, read again as the caller under current authority: a create's
    * document (`document.read`) or a save's revision (`history.read` on that revision), with the
@@ -4216,13 +4357,50 @@ export function createContentServices(config) {
     );
     return (await execute(tx, { actor, prepared: handle })).value;
   }
-  return {
+  /** DG-587: a create in every respect, of the one workbook text the server wrote itself. */
+  async function createTableTemplate({
+    revisionKind,
+    idempotencyKey,
+    idempotencyRequest,
+    ...args
+  }) {
+    const options = {
+      revisionKind: callerKind(revisionKind),
+      tableTemplate: true,
+    };
+    const retry = retryFor(
+      args.actor,
+      CONTENT_CREATE_OPERATION,
+      idempotencyKey,
+      false,
+      {
+        entry: "table-template",
+        ...retried(args.input, idempotencyRequest),
+        revisionKind: options.revisionKind ?? null,
+      },
+    );
+    const earlier = await earlierResult(args.actor, retry);
+    if (earlier) return earlier;
+    return settled(args.actor, () => prepareCreate(args, options), {
+      dryRun: false,
+      retry,
+    });
+  }
+  const services = {
     designDraft,
     // DG-609: a design system from an imported file, and the confirm of its marks.
     importDesignSystem,
     confirmDesignChecks,
     localCopy,
     moveToLibrary,
+    // DG-587: tables that belong together (workbook-services.mjs).
+    createWorkbook: workbooks.createWorkbook,
+    addTables: workbooks.addTables,
+    aroundTable: workbooks.aroundTable,
+    standAlone: workbooks.standAlone,
+    describeTables: workbooks.describe,
+    saveTableTemplate: workbooks.saveTemplate,
+    ownTableTemplates: workbooks.ownTemplates,
     // `revisionKind` (DG-212) is set by trusted server callers only (the
     // hosted MCP passes "mcp"); no route forwards it.
     // `idempotencyKey` (DG-343): optional; see retryFor. The same key with the same request
@@ -4570,4 +4748,5 @@ export function createContentServices(config) {
       return run(actor, handle);
     },
   };
+  return services;
 }

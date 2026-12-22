@@ -2,6 +2,9 @@
  * DG-585: every word the table page shows, in one place. The words are the prototype's (RS-45).
  * Never "relation", "lookup", "rollup" or "field" in anything a person reads.
  */
+import { TRASH_COPY } from "../../shell/copy";
+import { MAP_WORDS } from "../../spec/table-start.mjs";
+
 /** After a pasted set of rows was refused part way: how many were added before that. */
 export const rowsAddedBeforeRefusal = (count: number) =>
   count === 1
@@ -380,6 +383,10 @@ export const COLUMN_LABELS = Object.freeze({
   renamed: (from: string, to: string) => `“${from}” is now “${to}”`,
   summaryRename: (column: string) => `Choices of ${column} renamed`,
   summaryRenameBack: (column: string) => `Choices of ${column} renamed back`,
+  /** DG-587: choices the tables of a workbook share. */
+  sharedHint: "Shared in this workbook: a change reaches every table.",
+  summaryShared: (column: string) => `Choices of ${column} changed`,
+  summarySharedBack: (column: string) => `Choices of ${column} brought back`,
 });
 /** The card's type choices, in the prototype's order and words. */
 export const COLUMN_TYPE_LABELS = Object.freeze({
@@ -715,3 +722,93 @@ export const CHOICE_ADD_LABELS = Object.freeze({
   summary: (word: string, column: string) =>
     `Choice “${word}” added to ${column}`,
 } as const);
+
+/** DG-587: the tables of one workbook or document: their strip, and the page of how they connect. */
+export const WORKBOOK_LABELS = Object.freeze({
+  tablesOf: (owner: string) => `Tables of ${owner}`,
+  map: "How the tables connect",
+  actionsFor: (table: string) => `Actions for ${table}`,
+  tableName: "Name of the table",
+  rename: "Rename",
+  standAlone: "Let it stand alone",
+  toTrash: TRASH_COPY.confirm,
+  lastTable: "A workbook keeps at least one table",
+  addTable: "Add a table",
+  addBeside: "Add a table beside it",
+  blankTable: "Blank table",
+  fromTemplate: "From a template or a file",
+  newTable: (taken: ReadonlySet<string>) => {
+    let n = taken.size + 1;
+    while (taken.has(`Table ${n}`)) n += 1;
+    return `Table ${n}`;
+  },
+  trashed: (table: string) => `“${table}” is in the Trash`,
+  /** The tables that named the trashed one keep the names. */
+  keepsNames: (tables: string, one: boolean) =>
+    `${tables} ${one ? "keeps" : "keep"} its names as text`,
+  trashFailed: "The table was not moved",
+  restoreFailed: "The table was not restored",
+  stoodAlone: (table: string) => `“${table}” now stands alone`,
+  stoodAloneDetail: "It is in the same folder, and its connections stay.",
+  standAloneFailed: "The table was not moved out",
+  addFailed: "The table was not added",
+  renameFailed: "The table was not renamed",
+  failed: "The tables could not be loaded.",
+  empty: "No tables yet. Add the first one below.",
+  purpose: "What is this workbook for",
+  purposeHint:
+    "What is this workbook for? One sentence helps people and assistants",
+  purposeSummary: "What the workbook is for",
+  purposeFailed: "The sentence was not saved",
+  openTable: "Open the table",
+  drag: "Drag onto a table to connect",
+  connections: "Connections",
+  noConnections:
+    "None yet. Drag a text column onto the table its names come from.",
+  noConnectionsRead: "None yet.",
+  outside: MAP_WORDS.outside,
+  outsideDocument: MAP_WORDS.outsideDocument,
+  closedTable: MAP_WORDS.closedTable,
+  notFound: MAP_WORDS.notFound,
+  fits: (found: number, of: number) =>
+    `${found.toLocaleString("en")} of ${of.toLocaleString("en")} names fit`,
+  sharedChoices: "Shared choices",
+  editChoices: (column: string) => `Edit the choices of ${column}`,
+} as const);
+
+/** DG-587: Save as a template, and the page of a saved one. */
+export const TEMPLATE_LABELS = Object.freeze({
+  menu: "Save as a template",
+  title: "Save as a template",
+  description:
+    "New tables can then start from it. Later changes here or there do not touch each other.",
+  name: "Name",
+  keeps: (several: boolean) =>
+    `With ${several ? "their columns, connections" : "its columns"}, views and units. Never with comments, history or who may open it.`,
+  rows: "Rows in the template",
+  rowsChoice: { none: "Without rows", examples: "With these rows as examples" },
+  rowsHint: {
+    none: "Nothing from your data goes into the template",
+    examples: "Everyone who can use the template sees them",
+  },
+  usedBy: "Can be used by",
+  audience: { me: "only you", everyone: "everyone, after a review" },
+  cancel: "Cancel",
+  save: "Save",
+  send: "Send for review",
+  saved: (name: string) => `“${name}” is a template now`,
+  savedDetail: "You find it under Your templates when you make a table.",
+  sent: (name: string) => `“${name}” is sent for review`,
+  sentDetail: "Until it is approved, only you can use it.",
+  notSent: "The template was not sent for review",
+  notSentDetail: "It is saved, and only you can use it.",
+  noFolder: "There is no Templates folder you can send it to.",
+  summary: (name: string) => `New table template: ${name}`,
+  use: "Use template",
+} as const);
+
+/** "Tasks", "Tasks and Milestones", "Tasks, Milestones and People". */
+export const joinNames = (names: readonly string[]): string =>
+  names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;

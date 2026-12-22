@@ -22,6 +22,8 @@ export interface TableColumn {
   readonly type: string;
   /** The choices of a choice column. */
   readonly options?: readonly string[];
+  /** DG-587: the workbook's list its choices come from. */
+  readonly list?: string;
   /** "Only for us" (`internal: true`): left out of everything made for a customer. */
   readonly internal?: boolean;
   /** A number column's line at the bottom. */
@@ -186,6 +188,7 @@ export function readTableDefinition(text: string): TableDefinition | null {
       label: asText(c?.label) || key,
       type: asText(c?.type) || "text",
       ...(options ? { options } : {}),
+      ...(typeof c?.list === "string" ? { list: c.list } : {}),
       ...(c?.internal === true ? { internal: true } : {}),
       ...(c?.total === "sum" || c?.total === "average"
         ? { total: c.total }
@@ -444,12 +447,16 @@ function readConflicts(body: unknown): ConflictRow[] {
 export interface TableTransport {
   /** A read: the parsed JSON body, or a `TableApiError`. */
   read(path: string, signal?: AbortSignal): Promise<unknown>;
-  /** A write with the CSRF token: the parsed JSON body, or a `TableApiError`. */
+  /**
+   * A write with the CSRF token: the parsed JSON body, or a `TableApiError`. `etag`: the version
+   * of the document it changes (`If-Match`), for the writes that ask for one.
+   */
   command(
     method: "POST" | "PATCH" | "DELETE",
     path: string,
     body: unknown,
     signal?: AbortSignal,
+    etag?: string,
   ): Promise<unknown>;
 }
 
@@ -511,13 +518,14 @@ export function createTableTransport(
 
   return {
     read: (path, signal) => send(path, { signal }),
-    async command(method, path, body, signal) {
+    async command(method, path, body, signal, etag) {
       const attempt = async () =>
         send(path, {
           method,
           headers: {
             "Content-Type": "application/json",
             "X-CSRF-Token": await token(),
+            ...(etag === undefined ? {} : { "If-Match": etag }),
           },
           body: JSON.stringify(body),
           signal,

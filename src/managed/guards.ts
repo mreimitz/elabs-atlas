@@ -60,7 +60,9 @@ export type DocumentKind =
   // DG-547: the theme package (RS-41): made by the server, changed through a draft of it.
   | "design-package"
   // DG-584: the table (RS-45): its definition stored here, its rows in the row store.
-  | "table";
+  | "table"
+  // DG-587: the workbook: its name, purpose and shared choices; its tables belong to it.
+  | "workbook";
 export type Visibility = "shared" | "private";
 
 /**
@@ -258,8 +260,13 @@ export interface ManagedDocument {
    * proposals target that document. Absent from servers before DG-128.
    */
   publishedAs?: string | null;
-  /** The document, story or whiteboard a chart belongs to (DG-574); absent in the library. */
+  /**
+   * The document, story or whiteboard a chart belongs to (DG-574), or the workbook as well for a
+   * table (DG-587); absent in the library.
+   */
   parentDocumentId?: string;
+  /** A table's place among the tables of what it belongs to (DG-587); absent for every other. */
+  position?: number;
   /**
    * DG-629: on the single read of a design draft copied as a new design and never published, the
    * publication it was copied from. Absent everywhere else.
@@ -525,6 +532,8 @@ export const DOCUMENT_KINDS = [
   "design-package",
   // DG-584: the contract lists it; without it no list holding a table could be read here.
   "table",
+  // DG-587: the contract lists it; without it no workbook could be opened here.
+  "workbook",
 ] as const;
 export const VISIBILITIES = ["shared", "private"] as const;
 export const ACCESS_MODES = ["inherited", "restricted"] as const;
@@ -677,10 +686,14 @@ export const DIAGNOSTIC_CODES = [
   "lookup-needs-link",
   "many-only-on-link",
   "names-not-asked",
+  "no-tables",
   "order-function",
   "required-not-asked",
+  "shared-choices",
   "syntax",
   "table-not-found",
+  "template-link",
+  "template-tables",
   "too-many-formulas",
   "too-many-links",
   "too-many-tables",
@@ -831,6 +844,8 @@ export const PLANNED_OPTIONAL = {
     "publishedAs",
     // DG-574: the document, story or whiteboard an owned chart belongs to.
     "parentDocumentId",
+    // DG-587: a table's place among the tables of what it belongs to.
+    "position",
     // DG-629: the publication a copied design draft came from.
     "copiedFromPublicationId",
     // DG-610: the brand mode on the single read of a story, document or diagram.
@@ -1302,6 +1317,8 @@ export function parseDocument(
       v.parentDocumentId,
       `${where}.parentDocumentId`,
     );
+  if ("position" in v)
+    document.position = integer(v.position, `${where}.position`, 0, 1_000_000);
   if ("copiedFromPublicationId" in v)
     document.copiedFromPublicationId = uuid(
       v.copiedFromPublicationId,

@@ -106,6 +106,8 @@ export const WANTS = Object.freeze([
   "chart",
   // DG-584: tables, found with their link (no directive places one yet).
   "table",
+  // DG-587: workbooks, found with their link.
+  "workbook",
   // DG-546: the designs (read and written with design), found by name; no
   // directive inserts one.
   ...DESIGN_WANTS,
@@ -142,6 +144,8 @@ export function documentKindsFor(want) {
       return ["chart"];
     case "table":
       return ["table"];
+    case "workbook":
+      return ["workbook"];
     case "theme":
     case "story-template":
     case "document-design":
@@ -159,6 +163,7 @@ export function documentKindsFor(want) {
         // DG-554: and charts; DG-584: and tables.
         "chart",
         "table",
+        "workbook",
       ];
   }
 }
@@ -167,8 +172,11 @@ export function documentKindsFor(want) {
 export function referenceKindsFor(want) {
   // DG-554: a chart is placed by ::chart-asset, so a reference search finds
   // it; DG-540: a whiteboard by ::whiteboard.
-  // DG-584: no directive places a table yet, so no reference finds one.
-  return documentKindsFor(want).filter((kind) => kind !== "table");
+  // DG-584, DG-587: no directive places a table or a workbook yet, so no
+  // reference finds one.
+  return documentKindsFor(want).filter(
+    (kind) => kind !== "table" && kind !== "workbook",
+  );
 }
 
 /** Text safe to return as a title or label: control characters become spaces, bounded (items.ts plainLabel). */
@@ -318,8 +326,9 @@ function itemDirective(kind, documentId, want, title) {
   // with its link).
   if (kind === "whiteboard") return wsDirective("whiteboard", documentId);
   // DG-546: nor a design (a document names its design by name); DG-584:
-  // nor a table yet (it is found with its link).
-  if (DESIGN_WANTS.includes(kind) || kind === "table") return undefined;
+  // nor a table or workbook yet (each is found with its link).
+  if (DESIGN_WANTS.includes(kind) || kind === "table" || kind === "workbook")
+    return undefined;
   if (want === "element") return undefined;
   if (want === "story") return wsDirective("story", documentId);
   return wsDirective("diagram", documentId);
@@ -1574,7 +1583,7 @@ function readTools({
       reference: `ws/${id}`,
       ...(directive ? { directive } : {}),
       // DG-533: a board's link is where it opens (DG-540: beside its line).
-      ...((kind === "whiteboard" || kind === "chart" || kind === "table") &&
+      ...(["whiteboard", "chart", "table", "workbook"].includes(kind) &&
       addresses?.(id, kind)?.viewUrl
         ? { viewUrl: addresses(id, kind).viewUrl }
         : {}),

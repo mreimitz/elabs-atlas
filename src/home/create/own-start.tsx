@@ -12,6 +12,7 @@ import {
 } from "../../managed/file-import";
 import type { Draft, Loaded } from "./draft-model";
 import { CREATE_LABELS } from "./labels";
+import { SHEET_ACCEPT } from "./table-draft";
 
 interface OwnStartProps {
   draft: Draft;
@@ -39,7 +40,12 @@ function FilePlace({ draft, loaded, locked, onFile }: OwnStartProps) {
   const document_ = draft.type === "document";
   const file = document_ ? draft.document.file : null;
   const converts = loaded.files === "available";
-  const error = document_ ? "" : draft.chart.data.error;
+  const table = draft.type === "table";
+  const error = document_
+    ? ""
+    : table
+      ? draft.table.data.error
+      : draft.chart.data.error;
   const take = (files: FileList | null | undefined) => {
     if (files?.[0] && !locked) onFile(files[0]);
   };
@@ -73,11 +79,13 @@ function FilePlace({ draft, loaded, locked, onFile }: OwnStartProps) {
         </p>
       ) : null}
       <p id={hintId} className="max-w-72 text-sm text-muted-foreground">
-        {!document_
-          ? CREATE_LABELS.dataFileHint
-          : converts
-            ? CREATE_LABELS.fileDraft
-            : FILE_IMPORT_LABELS.yamlOnly}
+        {table
+          ? CREATE_LABELS.tableFileHint
+          : !document_
+            ? CREATE_LABELS.dataFileHint
+            : converts
+              ? CREATE_LABELS.fileDraft
+              : FILE_IMPORT_LABELS.yamlOnly}
       </p>
       {error ? (
         <p role="alert" className="max-w-72 text-sm text-destructive-text">
@@ -100,11 +108,13 @@ function FilePlace({ draft, loaded, locked, onFile }: OwnStartProps) {
         type="file"
         hidden
         accept={
-          !document_
-            ? UPLOAD_ACCEPT
-            : converts
-              ? IMPORT_FILE_ACCEPT
-              : YAML_IMPORT_EXTENSIONS.join(",")
+          table
+            ? SHEET_ACCEPT
+            : !document_
+              ? UPLOAD_ACCEPT
+              : converts
+                ? IMPORT_FILE_ACCEPT
+                : YAML_IMPORT_EXTENSIONS.join(",")
         }
         onChange={(event) => {
           take(event.currentTarget.files);
@@ -118,7 +128,8 @@ function FilePlace({ draft, loaded, locked, onFile }: OwnStartProps) {
 
 function PastePlace({ draft, locked, rows, onRows, onPaste }: OwnStartProps) {
   const errorId = useId();
-  const { error } = draft.chart.data;
+  const table = draft.type === "table";
+  const { error } = table ? draft.table.data : draft.chart.data;
   return (
     <div
       data-slot="create-own-start"
@@ -126,7 +137,7 @@ function PastePlace({ draft, locked, rows, onRows, onPaste }: OwnStartProps) {
     >
       <label className="flex min-h-0 flex-1 flex-col gap-1.5">
         <span className="text-xs leading-4 text-muted-foreground">
-          {CREATE_LABELS.pasteHint}
+          {table ? CREATE_LABELS.tablePasteHint : CREATE_LABELS.pasteHint}
         </span>
         <textarea
           value={rows}
@@ -135,7 +146,11 @@ function PastePlace({ draft, locked, rows, onRows, onPaste }: OwnStartProps) {
           data-own-start-action=""
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
-          placeholder={"Month\tRevenue\nJan\t120\nFeb\t148"}
+          placeholder={
+            table
+              ? "Supplier\tDay rate\nAlder & Co\t1450\nFernbrook\t1280"
+              : "Month\tRevenue\nJan\t120\nFeb\t148"
+          }
           onChange={(event) => {
             const { value } = event.currentTarget;
             onRows(value);

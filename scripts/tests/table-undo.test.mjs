@@ -131,3 +131,41 @@ test("review A2: rows made again under new ids are renamed in every entry of bot
   assert.equal(stack.takeUndo().cells[0].rowId, "n-1");
   assert.equal(stack.takeRedo().rows[0].rowId, "n-1");
 });
+
+test("DG-587: steps of tables that belong together have one order; a new change ends redo in all of them", async () => {
+  const homes = (
+    await runnerImport(`${root}src/managed/tables/table-undo-home.ts`, {
+      root,
+      configFile: false,
+      logLevel: "error",
+    })
+  ).module;
+  const family = [
+    { id: "a", title: "Suppliers" },
+    { id: "b", title: "Orders" },
+  ];
+  const step = (rowId) => ({ kind: "cells", cells: [{ rowId, key: "k" }] });
+  const a = homes.openUndoHome("a", family);
+  a.stack.record(step("a1"));
+  const b = homes.openUndoHome("b", family);
+  assert.equal(homes.nextHome(b, family, "undo"), a);
+  b.stack.record(step("b1"));
+  a.stack.record(step("a2"));
+  const seen = [];
+  for (;;) {
+    const at = homes.nextHome(b, family, "undo");
+    if (!at) break;
+    const entry = at.stack.takeUndo();
+    at.stack.keepForRedo(entry);
+    seen.push(entry.cells[0].rowId);
+  }
+  assert.deepEqual(seen, ["a2", "b1", "a1"]);
+  // Redo starts with what was undone last.
+  assert.equal(homes.nextHome(b, family, "redo"), a);
+  b.stack.record(step("b2"));
+  assert.equal(homes.nextHome(b, family, "redo"), null);
+  // A table out of the family is not reached, and one of another family is forgotten.
+  assert.equal(homes.nextHome(b, [family[1]], "undo"), b);
+  homes.openUndoHome("elsewhere", []);
+  assert.notEqual(homes.openUndoHome("a", family), a);
+});

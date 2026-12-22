@@ -182,6 +182,11 @@ test("a restore brings back every kind of content, readable by the same people",
         text: (t) =>
           `table: 1\ntitle: ${t}\none: order\ncolumns:\n  - { key: no, label: Order, type: text }\n  - { key: days, label: Days, type: number }\nrows: { change: contributors }\nviews:\n  - { id: all, name: All orders, kind: grid }\n`,
       },
+      // DG-587: its own text; one with tables is below.
+      workbook: {
+        text: (t) =>
+          `workbook: 1\ntitle: ${t}\nabout: Who delivers what\nlists:\n  status: { options: [Open, Paid] }\n`,
+      },
       project: { text: (t) => project(t), personalOnly: true },
       product: { text: (t) => profile(t), personalOnly: true },
     };
@@ -285,6 +290,27 @@ test("a restore brings back every kind of content, readable by the same people",
     );
     await withChart("whiteboard", "board", bob, platform, TEAM, boardText);
 
+    // DG-587: a workbook's tables come back in it, in their order.
+    const book = await put(
+      "book",
+      TEAM,
+      bob,
+      platform,
+      "Orders and suppliers",
+      KINDS.workbook.text("Orders and suppliers"),
+      { kind: "workbook" },
+    );
+    for (const title of ["Zulu", "Alpha", "Mike"])
+      await put(
+        `table: ${title} in the book`,
+        TEAM,
+        bob,
+        platform,
+        title,
+        KINDS.table.text(title),
+        { kind: "table", parentDocumentId: book.id },
+      );
+
     // Two projects that name each other, and the pages one of them names.
     const alpha = randomUUID(),
       beta = randomUUID();
@@ -350,7 +376,7 @@ test("a restore brings back every kind of content, readable by the same people",
       Object.fromEntries(
         (
           await client.query(
-            `SELECT d.id, d.kind, d.title, d.folder_id, d.owner_id, d.visibility, d.parent_document_id,
+            `SELECT d.id, d.kind, d.title, d.folder_id, d.owner_id, d.visibility, d.parent_document_id, d.position,
                r.content_hash, r.valid, r.whiteboard_placements, f.actor_id AS author_id,
                (SELECT json_agg(json_build_array(e.role, e.target_document_id, e.kind, e.source_object_id) ORDER BY e.target_document_id, e.source_object_id)
                   FROM reference_edges e WHERE e.source_document_id=d.id) AS used_in,
@@ -364,6 +390,12 @@ test("a restore brings back every kind of content, readable by the same people",
         ).rows.map(({ id, ...row }) => [id, row]),
       );
     const before = await state();
+    assert.deepEqual(
+      ["Zulu", "Alpha", "Mike"].map(
+        (t) => before[docs[`table: ${t} in the book`].id].position,
+      ),
+      [0, 1, 2],
+    );
     const backup = await exportBackup("backup");
 
     // DG-594: the team table has rows, a link and a change log in the row

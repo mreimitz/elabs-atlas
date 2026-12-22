@@ -20,6 +20,7 @@ import {
   type InternalSaveDeps,
 } from "./table-column-internal";
 import type { TableColumn } from "./table-client";
+import { saveSharedChoices, sharedChoicesOf } from "./table-shared-choices";
 
 /**
  * The table text with `word` added at the end of the options of the column `key`; every other
@@ -67,6 +68,18 @@ export async function addChoice(
   notify: InternalNotify,
 ): Promise<void> {
   try {
+    // DG-587: shared choices grow in the workbook, for every table that uses them.
+    const shared = sharedChoicesOf(tableId, column);
+    if (shared) {
+      const before = column.options ?? [];
+      await saveSharedChoices(
+        shared,
+        { before, after: [...before, word], label: column.label },
+        deps,
+        notify,
+      );
+      return setCell(rowId, column.key, word);
+    }
     await saveTableText(
       tableId,
       (yaml) => addChoiceToText(yaml, column.key, word),

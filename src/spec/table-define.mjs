@@ -437,7 +437,8 @@ export function defineTable(yaml, operations) {
           operation.to,
         );
         changed.add(operation.key);
-        for (const id of rewriteMentions(doc, operation)) changedViews.add(id);
+        for (const id of rewriteMentions(doc, operation).views)
+          changedViews.add(id);
         renamed.push({
           key: operation.key,
           from: operation.from,
@@ -575,9 +576,10 @@ function renameRefusal(item, { key, from, to }) {
  * DG-585: the views' filters and the colour rules on `key` whose value is
  * exactly `from` now say `to`. A filter holding only part of the word (a
  * `has` on a few letters) is left as it was: it still finds what its letters
- * find. Answers the ids of the views changed.
+ * find. Answers `{ views, any }`: the ids of the views changed, and whether
+ * anything was.
  */
-function rewriteMentions(doc, { key, from, to }) {
+export function rewriteMentions(doc, { key, from, to }) {
   const changed = [];
   const rewrite = (rules) => {
     let any = false;
@@ -598,8 +600,8 @@ function rewriteMentions(doc, { key, from, to }) {
     for (const view of views.items)
       if (isMap(view) && rewrite(view.get("filters", true)))
         changed.push(view.get("id"));
-  rewrite(doc.get("colours", true));
-  return changed;
+  const colours = rewrite(doc.get("colours", true));
+  return { views: changed, any: colours || changed.length > 0 };
 }
 
 /**

@@ -210,6 +210,11 @@ export function definitionErrorMessage(error: unknown): string {
     ? error.problems.find((problem) => problem.code === "circle")
     : undefined;
   if (circle?.message) return circle.message;
+  // DG-587: choices shared in a workbook, changed at one table before its workbook was known here.
+  const shared = isManagedApiError(error)
+    ? error.problems.find((problem) => problem.code === "shared-choices")
+    : undefined;
+  if (shared?.message) return shared.message;
   if (error instanceof DefineError) return INTERNAL_LABELS.changedSince;
   if (error instanceof Error && error.message === INTERNAL_LABELS.changedSince)
     return INTERNAL_LABELS.changedSince;

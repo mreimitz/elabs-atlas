@@ -61,6 +61,7 @@ const data = {
   starts: {},
   whiteboardTemplates: [],
   chartTemplates: [],
+  tableTemplates: [],
   profile: null,
   storyRefusal: () => null,
 };

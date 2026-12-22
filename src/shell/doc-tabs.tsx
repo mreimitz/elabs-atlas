@@ -118,7 +118,9 @@ function DocumentIcon({ path }: { path: string }) {
     managedKind === "doc" ||
     managedKind === "image" ||
     managedKind === "project" ||
-    managedKind === "product"
+    managedKind === "product" ||
+    managedKind === "table" ||
+    managedKind === "workbook"
   ) {
     const Icon = kindListIcon(managedKind);
     return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;

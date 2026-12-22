@@ -1,6 +1,6 @@
 /**
- * DG-574: what happens to a document, story or whiteboard happens to the
- * charts that belong to it. Each helper runs inside the caller's exclusive
+ * DG-574, DG-587: what happens to a document, story, whiteboard or workbook
+ * happens to the charts and tables that belong to it ("charts" below). Each helper runs inside the caller's exclusive
  * policy transaction (no chart can be created or saved meanwhile), after the
  * caller decided the parent. Every chart gets its own audit row and event,
  * naming the parent it went with. A cascade that forgets a chart is refused
@@ -8,12 +8,12 @@
  */
 import { evaluatePolicy } from "./policy.mjs";
 import { requireDecision } from "./service-context.mjs";
-import { mayOwnCharts } from "./owned-charts.mjs";
+import { mayOwnDocuments } from "./owned-charts.mjs";
 
 /** The IDs of the charts that belong to `document` (none for other kinds). */
 export async function ownedChartsOf(tx, document) {
-  return mayOwnCharts(document.kind)
-    ? tx.documents.ownedChartIds(document.id)
+  return mayOwnDocuments(document.kind)
+    ? tx.documents.ownedIds(document.id)
     : [];
 }
 

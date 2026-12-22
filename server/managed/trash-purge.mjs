@@ -765,13 +765,21 @@ async function audit(client, { actorId, runId, action, entryId, details }) {
   );
 }
 
+/**
+ * SQL: whether the trashed `documents` row is an entry by itself. One that
+ * belongs to a document goes with that document, except a table that was
+ * trashed alone while its parent is live (DG-587).
+ */
+const ownEntry = (alias) =>
+  `(${alias}.parent_document_id IS NULL OR (${alias}.trashed_alone AND EXISTS(SELECT 1 FROM public.documents p WHERE p.id=${alias}.parent_document_id AND p.deleted_at IS NULL)))`;
+
 /** Lock the entry's documents and folders; null when it left the Trash or is not due. */
 async function lockEntry(client, entry, cutoff) {
   if (entry.kind === "document") {
     const row = (
       await client.query(
         `SELECT id::text FROM public.documents WHERE id=$1 AND deleted_at IS NOT NULL
-          AND deleted_with_folder_id IS NULL AND parent_document_id IS NULL
+          AND deleted_with_folder_id IS NULL AND ${ownEntry("documents")}
           AND deleted_at<=$2::timestamptz FOR UPDATE`,
         [entry.id, cutoff],
       )
@@ -801,7 +809,10 @@ async function lockEntry(client, entry, cutoff) {
   ).rows.map((row) => row.id);
   const documentIds = (
     await client.query(
-      `SELECT id::text FROM public.documents WHERE deleted_with_folder_id=$1 ORDER BY id FOR UPDATE`,
+      // A table that went to the Trash before its parent did goes with it.
+      `SELECT id::text FROM public.documents WHERE deleted_with_folder_id=$1
+        OR parent_document_id IN (SELECT p.id FROM public.documents p WHERE p.deleted_with_folder_id=$1)
+        ORDER BY id FOR UPDATE`,
       [entry.id],
     )
   ).rows.map((row) => row.id);
@@ -905,7 +916,7 @@ export async function runTrashPurge({
     await client.query(
       `SELECT 'document' AS kind, id::text, deleted_at::text AS deleted_at, 0 AS rank, deleted_at AS at
         FROM public.documents WHERE deleted_at IS NOT NULL AND deleted_with_folder_id IS NULL
-         AND parent_document_id IS NULL AND deleted_at<=$1::timestamptz
+         AND ${ownEntry("documents")} AND deleted_at<=$1::timestamptz
        UNION ALL
        SELECT 'folder', id::text, deleted_at::text, 1, deleted_at
         FROM public.folders WHERE deleted_root_id=id AND deleted_at<=$1::timestamptz

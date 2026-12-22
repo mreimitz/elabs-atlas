@@ -7,7 +7,7 @@ import {
 import { hashMetadata } from "./content-compatibility.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { stackSite } from "./error-chain.mjs";
-import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
+import { mayOwn, mayOwnDocuments } from "./owned-charts.mjs";
 import { validateCatalogSourceDescriptor } from "./catalog-compatibility.mjs";
 import {
   DESIGN_ROOT_SLOT,
@@ -968,8 +968,7 @@ function ownedAsParent(ctx, doc) {
   const parent = record(ctx, "documents", parentOf(doc));
   requireFact(parent.deletedAt === null, "not-found");
   requireFact(
-    doc.kind === OWNED_KIND &&
-      mayOwnCharts(parent.kind) &&
+    mayOwn(parent.kind, doc.kind) &&
       parentOf(parent) === null &&
       parent.folderId === doc.folderId &&
       parent.visibility === doc.visibility &&
@@ -982,7 +981,8 @@ function ownedAsParent(ctx, doc) {
  * sharing, copy, proposal) is done to an owned chart only through its parent.
  * Asked after the caller's authority, so nobody else learns that the chart
  * is owned. `withParent` is trusted service evidence: the command acts on the
- * parent in the same transaction.
+ * parent in the same transaction. The one exception (DG-587): an owned table
+ * goes to the Trash and comes back by itself while its parent is live.
  */
 function notOwned(doc, operation) {
   requireFact(
@@ -2618,7 +2618,7 @@ export function evaluatePolicy({
             : current.role === "folder-owner" || tombstone.ownerId === actor.id,
           "forbidden",
         );
-        notOwned(tombstone, operation);
+        if (tombstone.kind !== "table") notOwned(tombstone, operation);
         const prospective = {
           ...facts,
           documents: {
@@ -2891,7 +2891,8 @@ export function evaluatePolicy({
             : value.role === "folder-owner" || doc.ownerId === actor.id,
           "forbidden",
         );
-        notOwned(doc, operation);
+        // DG-587: a table may leave its workbook or document for the Trash.
+        if (doc.kind !== "table") notOwned(doc, operation);
         traverse(ctx, doc.id, doc.headRevisionId, {
           kind: "mutation",
           id: doc.id,
@@ -3290,7 +3291,7 @@ export function evaluatePolicy({
           docs.push(moved);
           // DG-574: its charts move with it, so their unpublished drafts
           // count as the document's own do.
-          if (mayOwnCharts(moved.kind)) {
+          if (mayOwnDocuments(moved.kind)) {
             const owned = collection(ctx, "ownedCharts")[moved.id];
             requireFact(
               Array.isArray(owned) && owned.length < ctx.limits.maxClosureNodes,

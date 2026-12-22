@@ -646,6 +646,14 @@ export function domainWriteAdapter({
         ifMatch,
         requestId,
       }),
+    // DG-587: tables that belong together (workbook-services.mjs).
+    createWorkbook: (args) => contentServices.createWorkbook(args),
+    addTables: (args) => contentServices.addTables(args),
+    workbookAroundTable: (args) => contentServices.aroundTable(args),
+    tableStandAlone: (args) => contentServices.standAlone(args),
+    describeTables: (args) => contentServices.describeTables(args),
+    saveTableTemplate: (args) => contentServices.saveTableTemplate(args),
+    ownTableTemplates: (args) => contentServices.ownTableTemplates(args),
     // DG-276: who owns a shared document now and its ETag, for whoever may change it.
     getDocumentOwner: ({ actor, documentId }) =>
       folderServices.getDocumentOwner({ actor, documentId }),
@@ -1539,6 +1547,17 @@ function composeWith({
         },
         applyTableDefinition,
         nameTableCircle,
+        // DG-587: example rows of new tables, and one table as a workbook's map shows it.
+        seedTableRows: async (tx, args) =>
+          tableRowsOfSaves?.seedRows?.(tx, args),
+        tableOverview: async (tx, args) => {
+          if (!tableRowsOfSaves) throw new StoreError("unavailable");
+          return tableRowsOfSaves.overview(tx, args);
+        },
+        tableRowsPage: async (args) => {
+          if (!tableRowsOfSaves) throw new StoreError("unavailable");
+          return tableRowsOfSaves.list(args);
+        },
         // DG-331: a document save checks its ::catalog lines against the saver's catalog.
         catalogEntries: async ({ actor }) =>
           typeof dependencies.catalog?.readEntries === "function"

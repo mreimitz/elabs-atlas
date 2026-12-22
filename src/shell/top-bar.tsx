@@ -12,6 +12,7 @@ import {
 import { allDocuments } from "../managed/library-collections";
 import { useDesignDraftPage } from "../managed/profile/design-draft-place";
 import { useManagedNav } from "../managed/store";
+import { heldTableKind } from "../managed/tables/table-family"; // DG-587
 import { useEditKeyOff } from "./keymap";
 import { barComments, barControls, documentExports } from "./bar-controls";
 import {
@@ -577,19 +578,22 @@ export function TopBar() {
   const listedKind = useManagedNav((s) =>
     managedPath === null
       ? undefined
-      : allDocuments(s.documents).find(
+      : (allDocuments(s.documents).find(
           (d) => d.id === managedDocumentId(managedPath),
-        )?.kind,
+        )?.kind ?? heldTableKind(managedDocumentId(managedPath) ?? "")),
   );
   const documentKind =
     externalKind ??
     shownDocument?.document.kind ??
-    (listedKind === "whiteboard" || listedKind === "table"
+    (listedKind === "whiteboard" ||
+    listedKind === "table" ||
+    listedKind === "workbook"
       ? listedKind
       : undefined);
   // DG-585: a table is changed in place by whoever may change it, so its bar offers no Edit: a
   // mode that changes nothing. Its page puts its views and its tools in the bar's slots.
-  const tableBar = documentKind === "table";
+  // DG-587: a workbook's page too.
+  const tableBar = documentKind === "table" || documentKind === "workbook";
   // DG-327: a theme or story design draft's page draws the Design area's editor as its Form.
   const designDraft = useDesignDraftPage(managedPath);
   // DG-327 (critic round 1): a phone reads a design draft only (its editors draw no control and

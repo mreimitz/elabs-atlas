@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "User tables: delivery order, dependencies, mockups and the prototype"
 description: "Delivery order of DG-583 to DG-596 after DG-582 (one formula language for all assets, formula columns, row store and table kind, editor, links and colour, workbooks and Create, publishing, live changes, forms and polls, downloads, Excel import, tables in other assets, history and erasure, launch acceptance), with the mockup index, how to use the prototype and its checks, and the decisions still open."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-22T16:36:10Z"
+timestamp: "2026-12-22T21:22:05Z"
 status: "planned"
 ---
 
@@ -25,7 +25,7 @@ Research: [RS-45](../../Research/RS-45-user-tables/topic.md), above all the [dra
 | 3 | [DG-585](../completed/DG-585-table-editor/item.md) Table editor | DG-584, DG-583 | Edit in place, views, opened row, undo, phone, elabs grid options | in-item |
 | 4 | [DG-586](../completed/DG-586-table-links-and-colour/item.md) Links, lookups, rollups, colour | DG-585, DG-583 | Connected tables, several links, colour rules | in-item |
 | 4 | [DG-589](../completed/DG-589-table-live-changes/item.md) Live changes and presence | DG-585 | Others' changes, who is here, clash, Shared folder roles | n/a |
-| 5 | [DG-587](../DG-587-table-workbooks-and-create/item.md) Workbooks, templates, Create | DG-586 | Workbook kind, map, shared choices, Create window type Table, templates | in-item |
+| 5 | [DG-587](../completed/DG-587-table-workbooks-and-create/item.md) Workbooks, templates, Create | DG-586 | Workbook kind, map, shared choices, Create window type Table, templates | in-item |
 | 6 | [DG-588](../DG-588-table-publishing/item.md) Publishing | DG-587 | Move or fixed copy, one question always, workbook as one | in-item |
 | 6 | [DG-592](../DG-592-table-excel-import/item.md) Excel import | DG-587, DG-583 | Any-shape Excel into workbooks, compared with the file | in-item |
 | 7 | [DG-590](../DG-590-table-forms-and-polls/item.md) Forms and polls | DG-588 | Form kind, answers, totals, hidden names | in-item |

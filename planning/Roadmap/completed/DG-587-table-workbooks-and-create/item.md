@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Workbooks, templates and the Create window"
 description: "Several tables become one workbook with tabs, a map of how they connect and shared choices; the Create window gets Table as its sixth type with six templates, your own templates, and a start that is empty unless people ask for examples."
 tags: ["roadmap", "DG-587"]
-timestamp: "2026-12-22T20:31:00Z"
-status: "planned"
+timestamp: "2026-12-22T21:22:04Z"
+status: "done"
 depends_on: ["DG-586"]
 mcp: "in-item"
 ---
@@ -31,7 +31,7 @@ Decided on 2026-12-17 (decisions 17 to 20): the workbook is the package for peop
 - [x] The same tab strip and map appear in a document that holds two or more tables
 - [x] MCP `workbook` `describe` (all tables and connections in one call), `create` (blank, template; `dryRun`), `add_table`
 
-- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (creates a workbook from the Suppliers and orders template without one table, renames a tab, saves it as a template for itself) needs a live hosted server and moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md)
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (creates a workbook from the Suppliers and orders template without one table, renames a tab, saves it as a template for itself) needs a live hosted server and moved to pilot acceptance, [DG-456](../../DG-456-pilot-acceptance/item.md)
 ## Scope
 
 In: the above. Out: Excel import (DG-592; "From a spreadsheet" reads a paste and a CSV here, the Excel reader comes there), publishing a workbook (DG-588), forms in the Create window (DG-590).

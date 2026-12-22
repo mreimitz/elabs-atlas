@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-22T16:36:09Z"
+timestamp: "2026-12-22T21:22:04Z"
 status: "current"
 ---
 
@@ -3672,6 +3672,21 @@ Completed 2026-12-22. Roadmap item: [DG-586](/Roadmap/completed/DG-586-table-lin
 - `server/managed/table-linked-from.mjs`
 - `src/spec/table-define.mjs`
 - `src/managed/tables/table-column-define.ts`
+
+### DG-587 — Workbooks, templates and the Create window
+
+Completed 2026-12-22. Roadmap item: [DG-587](/Roadmap/completed/DG-587-table-workbooks-and-create/item.md).
+
+**Shipped:** Fixed on the way: a table edit still being saved is no longer replaced on screen by an older re-read.
+
+**Planned vs delivered:** The fresh assistant session moved to DG-456; the publish steps of the prototype check books.mjs and the rights of Save as a template moved to DG-588.
+
+**Known gaps:** Until DG-588, a workbook created in Public or approved from a proposal publishes only its own text, not its tables' rows. A choice renamed in a standalone table does not reach other tables' filters. Undo across tables is lost on reload. Shared choices were not checked at phone width or read-only. The images and their smoke tests were not run.
+
+**Where the code lives:**
+
+- `server/managed/workbook-services.mjs`
+- `src/managed/tables/table-read-guard.ts`
 
 ### DG-589 — Live changes and presence in tables
 

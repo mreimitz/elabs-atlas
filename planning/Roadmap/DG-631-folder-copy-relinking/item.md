@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Folder copy with relinking"
 description: "A person can copy a whole folder tree, and references between the copied assets point to the copies while references to anything outside stay as they were."
 tags: ["roadmap", "DG-631"]
-timestamp: "2026-12-22T18:31:00Z"
+timestamp: "2026-12-22T21:22:04Z"
 status: "planned"
 depends_on: ["DG-647"]
 mcp: "in-item"
@@ -30,7 +30,7 @@ Atlas copies single documents only today. A project template is a folder, so pro
 
 ## Scope
 
-In: the server copy, relinking, provenance, rights, MCP. Out: copying table rows (a follow-up once [DG-587](/Roadmap/DG-587-table-workbooks-and-create/item.md) has landed), the Create window ([DG-637](/Roadmap/DG-637-project-templates-research-empty/item.md)).
+In: the server copy, relinking, provenance, rights, MCP. Out: copying table rows (a follow-up once [DG-587](/Roadmap/completed/DG-587-table-workbooks-and-create/item.md) has landed), the Create window ([DG-637](/Roadmap/DG-637-project-templates-research-empty/item.md)).
 
 **Size:** L: more than two weeks. Split it at the start if a part can ship on its own.
 

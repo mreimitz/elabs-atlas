@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Projects with templates: delivery order, dependencies and release points"
 description: "Delivery order of DG-630 to DG-647: a small read-only project picture and its trial first, then, if the owner decides so, project contract, folder copy, pins, open export and import, agent identity, the project page, templates, plan rules, Plan and Review, the agent brief, the repository link and launch acceptance, with four release points and the questions still open."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-22T18:31:00Z"
+timestamp: "2026-12-22T21:22:05Z"
 status: "planned"
 ---
 
@@ -60,7 +60,7 @@ DG-639 ships when DG-632 and DG-637 are in. DG-633 and DG-635 are useful on thei
 ## Why this order
 
 - The small version comes first because nobody outside the project has used a project picture; two weeks of use can redirect or stop the larger items.
-- Projects without rules come first (owner, 2026-12-21): they need no tables, and the plan rules wait for table links ([DG-586](../completed/DG-586-table-links-and-colour/item.md)), workbooks ([DG-587](../DG-587-table-workbooks-and-create/item.md)) and live changes ([DG-589](../completed/DG-589-table-live-changes/item.md)).
+- Projects without rules come first (owner, 2026-12-21): they need no tables, and the plan rules wait for table links ([DG-586](../completed/DG-586-table-links-and-colour/item.md)), workbooks ([DG-587](../completed/DG-587-table-workbooks-and-create/item.md)) and live changes ([DG-589](../completed/DG-589-table-live-changes/item.md)).
 - DG-630 to DG-633 and DG-635 need only the decision of DG-647 and touch different areas, so they can run side by side. DG-630 and DG-631 come first because the first release point waits for them.
 - Agent and repository items come last but stay in this plan (owner, 2026-12-21).
 - Export and import start in this plan (owner, 2026-12-21): people can leave, and our own planning folder can come in for the launch run.

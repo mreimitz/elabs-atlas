@@ -6,7 +6,7 @@ paths:
 
 # One hosted UI
 
-- Owner decision 2026-10-10: the file-based local mode is gone (removed by DG-113; owner decisions 2026-10-10 and 2026-11-24); hosted is the one product. Build and check every user-visible change in hosted mode (`pnpm dev`, also `pnpm dev:managed`, the default debug run). No feature may work outside the hosted server.
+- Owner decision 2026-10-10: hosted is the one product; there is no file-based local mode (confirmed 2026-11-24). Build and check every user-visible change in hosted mode (`pnpm dev`, also `pnpm dev:managed`, the default debug run). No feature may work outside the hosted server.
 - One component per screen (owner rule 2026-10-07). Never build a hosted look-alike page, dialog or menu.
 - In shared UI, a mode check (`version === 2`, `useManagedSession`, `isManagedPath`) may choose a data source or follow a server capability. It must never hide a feature. If the server cannot support something yet, say so in the item's log and track it; do not gate it silently.
 - Every new user-visible hosted feature adds a check to `scripts/tests/managed-e2e-browser.mjs`. A failing check there is a product bug: fix the product, never weaken or skip the check.

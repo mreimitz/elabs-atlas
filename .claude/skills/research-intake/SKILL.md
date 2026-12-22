@@ -11,7 +11,7 @@ status: "active"
 # Research Intake
 
 Turns a vague "I want to look into X" into a properly scoped, properly filed research topic.
-It asks a short sequence of questions, then creates the topic folder and seeds its README.
+It asks a short sequence of questions, then creates the topic folder and seeds its `topic.md`.
 
 ## When to run
 
@@ -37,15 +37,13 @@ Guidance while interviewing:
 
 ## After the interview — scaffold the topic
 
-1. **Pick the next free tag.** List `planning/Research/` and find the highest existing `RS-NN`; the new one
-   is the next integer, zero-padded. Never reuse a retired number. (`RS-00` is the template — skip it.)
-2. Pass the completed answers to `python3 .claude/okf/okf.py new-research`; never allocate a tag
+1. Pass the completed answers to `python3 .claude/okf/okf.py new-research`; never allocate a tag
    manually.
-3. The generator creates `topic.md`, `index.md`, `log.md`, and indexed `sources/`, `notes/`, and
+2. The generator creates `topic.md`, `index.md`, `log.md`, and indexed `sources/`, `notes/`, and
    `outputs/` directories in one transaction.
-4. It synchronizes the master roadmap and managed indexes, then validates official OKF and the
+3. It synchronizes the master roadmap and managed indexes, then validates official OKF and the
    strict project profile.
-5. **Confirm** the tag, path, objective, and validation result. Begin work only inside the generated
+4. **Confirm** the tag, path, objective, and validation result. Begin work only inside the generated
    topic folder.
 
 ## Hard rules (also enforced by the PreToolUse hook)

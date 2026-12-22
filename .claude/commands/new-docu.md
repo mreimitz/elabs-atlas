@@ -10,8 +10,8 @@ argument-hint: "[the part of the system this documents]"
 
 Create a new documentation subject.
 
-`Docu/` is organized by **subject** — one folder per part of the system (the connector SDK, the
-write connector, the sync engine), not one per roadmap item. A single roadmap item usually
+`Docu/` is organized by **subject** — one folder per part of the system (the dialect,
+canvas and layout, the managed platform), not one per roadmap item. A single roadmap item usually
 delivers into several subjects, and a subject accumulates increments over many roadmap items.
 
 Before creating one, check whether an existing subject already covers the area:
@@ -29,7 +29,7 @@ python3 .claude/okf/okf.py new-docu \
   --subject "<one line: what this part of the system is>" \
   --scope-in "<what this subject documents>" \
   --scope-out "<what it does not>" \
-  --code-location "packages/<package>/"
+  --code-location "src/<area>/"
 ```
 
 Repeat `--code-location` as needed. Do not allocate tags or create the folder manually.

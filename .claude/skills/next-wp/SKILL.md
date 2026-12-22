@@ -85,8 +85,7 @@ runs on `opus` for security-sensitive branches and `sonnet` otherwise. **Never a
 ### 4. Dispatch implementers in worktrees
 
 Each implementer gets its own worktree on its own branch:
-`git worktree add .claude/worktrees/DG-NN-x -b wp/DG-NN-x <base SHA>` (or worktree isolation
-when the Agent tool offers it). Use the specialist agents where they fit (`platform-engineer`,
+`git worktree add .claude/worktrees/DG-NN-x -b wp/DG-NN-x <base SHA>`. Use the specialist agents where they fit (`platform-engineer`,
 `dialect-engineer`, `experience-engineer`). Brief each implementer exactly:
 
 1. Your worktree, branch and **base SHA**. Confirm `git rev-parse HEAD` equals the base SHA

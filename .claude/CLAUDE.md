@@ -5,7 +5,7 @@
 - Atlas is a workspace for architecture diagrams, run as one hosted server. YAML is the source of truth; users compose reusable diagrams and catalog parts, switch between technical and visual lenses, tell stories, and publish a self-contained interactive HTML view.
 - Read `PRODUCT.md` for product policy and release gates, `README.md` for current commands, and `docs/dialect-v0.md` plus `docs/dialect-v1.md` for the file format. Read the relevant roadmap item (`planning/Roadmap/DG-NN-*/item.md`) and its findings before changing a feature.
 - This checkout is a standalone Vite app. Older documents (`docs/testing.md` among them) use monorepo paths and `pnpm --filter @elabs-ai/diagram`; keep their test intent but translate them to `src/`, `server/`, `workspace/` and root `pnpm` scripts, and verify a command in `package.json` before running it.
-- Atlas has one runtime: the hosted server (owner decision 2026-10-10, DG-113). `pnpm dev` runs it locally with test sign-in and Docker PostgreSQL. The file-based local mode is gone: DG-113 removed its server, scripts, session and UI branches (owner decisions 2026-10-10 and 2026-11-24), and no feature may work outside the hosted server (`.claude/rules/one-hosted-ui.md`). Never describe a planned feature as shipped.
+- Atlas has one runtime: the hosted server (owner decision 2026-10-10, DG-113). `pnpm dev` runs it locally with test sign-in and Docker PostgreSQL. There is no file-based local mode, and no feature may work outside the hosted server (owner decisions 2026-10-10 and 2026-11-24; `.claude/rules/one-hosted-ui.md`). Never describe a planned feature as shipped.
 
 ## Where documents live
 
@@ -44,7 +44,7 @@ Path-scoped rules in `.claude/rules/` carry each area's detail. They load when y
 - Start any run longer than about a minute (a gate, CI, a background agent) with `run_in_background`. Post one line: what runs and how long it usually takes (`pnpm gate` prints that). Then stay quiet until its completion notice: no status turns, no reading its output file, no `Monitor` polling. Each extra turn re-sends the whole context (about 0.9B tokens over three weeks, measured 2026-10-24).
 - This Mac has no `timeout` or `gtimeout`, and a foreground `sleep` is blocked: bound a command with the Bash tool's `timeout` parameter.
 - Before assigning a roadmap item, confirm every item in its `depends_on` is retired (in `planning/Roadmap/completed/`), from the tree on `main`, not from memory. Never start a dependent item early.
-- A message to another session can be held for approval or never arrive. After every handoff (READY, merged, blocked, an owner decision relayed), also print one line the owner can paste into that session by hand.
+- A message to another session can be held for approval or never arrive. When a handoff (READY, merged, blocked, an owner decision relayed) is held or refused, print one line the owner can paste into that session by hand.
 - After a UI or server change lands, say whether the owner's running server on port 6181 needs a restart, or restart it yourself. A release always ships with release notes (`/release`, step 1a).
 
 ## Checks

@@ -12,7 +12,8 @@ proof mark yourself.
 
 ```bash
 pnpm gate --full        # in order, stopping at the first failure:
-                        #   format:check, lint:claude, planning:check, hooks:test,
+                        #   words:check, fork:check, format:check, lint:claude,
+                        #   planning:check, hooks:test,
                         #   check (typecheck, ESLint, Node tests, production build, brand-ui audit)
 ```
 

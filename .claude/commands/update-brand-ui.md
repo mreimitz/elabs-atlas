@@ -1,5 +1,5 @@
 ---
-description: Check for a new brand-ui release, read what changed, plan the six-package pin bump, execute it, and verify it honestly
+description: Check for a new brand-ui release, read what changed, plan the nine-package pin bump, execute it, and verify it honestly
 argument-hint: "[version, e.g. 6.1.0 — omit to take the newest published version]"
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash(pnpm:*), Bash(node:*), Bash(npm view:*), Bash(git status:*), Bash(git diff:*), Bash(git log:*), Bash(git show:*), mcp__brand-ui__*
 ---
@@ -11,8 +11,8 @@ section for this version when you finish.
 
 ## Standing rules
 
-- **Six packages, one exact version, no caret:** `components-editor`, `-flow`, `-icons`, `-tokens`,
-  `-ui` in `dependencies` and `components-cli` in `devDependencies`. The CLI must match so its
+- **Nine packages, one exact version, no caret:** `components-ai`, `-charts`, `-data`, `-editor`,
+  `-flow`, `-icons`, `-tokens`, `-ui` in `dependencies` and `components-cli` in `devDependencies`. The CLI must match so its
   `search`, `docs` and `audit` use the same manifest.
 - **The library repository is read-only from here.** A needed library change is a flagged follow-up
   (an issue in that repository), never a fork, a `node_modules` edit, or a new override.
@@ -29,7 +29,7 @@ npm view @elabs-ai/components-ui versions --json
 grep -n '@elabs-ai/components-' package.json
 ```
 
-Confirm all six packages exist at the target version (`npm view @elabs-ai/components-<name>@X.Y.Z
+Confirm all nine packages exist at the target version (`npm view @elabs-ai/components-<name>@X.Y.Z
 version`). If one is missing, stop and report.
 
 ## 2. Read what changed
@@ -43,7 +43,8 @@ editing when it includes any breaking change.
 ## 3. Bump
 
 ```bash
-pnpm up @elabs-ai/components-cli@X.Y.Z @elabs-ai/components-editor@X.Y.Z \
+pnpm up @elabs-ai/components-cli@X.Y.Z @elabs-ai/components-ai@X.Y.Z \
+  @elabs-ai/components-charts@X.Y.Z @elabs-ai/components-data@X.Y.Z @elabs-ai/components-editor@X.Y.Z \
   @elabs-ai/components-flow@X.Y.Z @elabs-ai/components-icons@X.Y.Z \
   @elabs-ai/components-tokens@X.Y.Z @elabs-ai/components-ui@X.Y.Z
 pnpm exec brand-ui info

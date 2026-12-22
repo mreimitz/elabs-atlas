@@ -35,8 +35,14 @@
  * Headless Chromium's frame timing is an approximation (no display, no compositor vsync of its
  * own). The night run on the reference machine should use `--headed`.
  *
+ * `--build <folder>`: a finished managed build (`buildManaged({ outDir })`) whose page files the
+ * browser gets in place of the development server's. The development server hands out React's
+ * development build, several times slower per draw than what a release ships; with this option the
+ * released page is measured, against the same server and under the same limits. The summary's
+ * `client` says which of the two a reading is of ("development" or "released").
+ *
  * Usage: node scripts/table-scroll-measure.mjs --ephemeral [--rows 100000] [--speed 3000]
- *   [--seconds 20] [--headed] [--json <file>]
+ *   [--seconds 20] [--headed] [--build <folder>] [--json <file>]
  *
  * Night run: node scripts/table-scroll-measure.mjs --ephemeral --headed --json .local/scroll-100k.json
  *
@@ -45,7 +51,8 @@
  * `verdict`) load without Playwright or a server and are tested by
  * scripts/tests/table-scroll-measure.test.mjs.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -60,7 +67,7 @@ import {
 } from "./table-api-bench.mjs";
 
 const USAGE =
-  "usage: node scripts/table-scroll-measure.mjs --ephemeral [--rows 100000] [--speed 3000] [--seconds 20] [--headed] [--json <file>]";
+  "usage: node scripts/table-scroll-measure.mjs --ephemeral [--rows 100000] [--speed 3000] [--seconds 20] [--headed] [--build <folder>] [--json <file>]";
 
 /** The pass rule: median fps, p95 frame time and the share of long frames. */
 export const LIMITS = Object.freeze({
@@ -148,6 +155,7 @@ function options(argv) {
       seconds: { type: "string", default: "20" },
       headed: { type: "boolean", default: false },
       json: { type: "string" },
+      build: { type: "string" },
     },
     strict: true,
   });
@@ -155,6 +163,9 @@ function options(argv) {
     throw new Error(
       "--ephemeral is required: the measurement starts its own throwaway server and never writes into a running one",
     );
+  const build = values.build === undefined ? undefined : resolve(values.build);
+  if (build && !existsSync(resolve(build, ".atlas-managed-build.json")))
+    throw new Error(`--build: ${values.build} holds no finished managed build`);
   const int = (name, min, max) => {
     const n = Number(values[name]);
     if (!Number.isInteger(n) || n < min || n > max)
@@ -167,7 +178,21 @@ function options(argv) {
     seconds: int("seconds", 2, 600),
     headed: values.headed,
     json: values.json,
+    build,
   };
+}
+
+/**
+ * The file of the finished build in `build` that answers `url`, or null when the server answers it:
+ * another origin, the API, a sign-in page, or a path the build has no file for.
+ */
+export function builtFile(build, origin, url) {
+  const at = new URL(url);
+  if (at.origin !== origin || at.pathname.startsWith("/api/")) return null;
+  const path = at.pathname === "/" ? "/index.html" : at.pathname;
+  const file = resolve(build, `.${decodeURIComponent(path)}`);
+  if (!file.startsWith(build + sep)) return null;
+  return existsSync(file) && statSync(file).isFile() ? file : null;
 }
 
 /** Signs the browser in through the development sign-in page as the person `name`. */
@@ -315,7 +340,18 @@ async function run(o, server, summary) {
     const page = await context.newPage();
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
+    if (o.build)
+      await page.route(
+        (url) => builtFile(o.build, origin, url.href) !== null,
+        (route) =>
+          route.fulfill({
+            path: builtFile(o.build, origin, route.request().url()),
+          }),
+      );
     await browserSignIn(page, origin, "bea");
+    // The sign-in's redirect is answered by the server itself, so its page is not the build's, and
+    // the next address differs only after the "#", which loads nothing: leave the page first.
+    await page.goto("about:blank");
     await page.goto(`${origin}/#m/doc/${tableId}`, {
       waitUntil: "domcontentloaded",
     });
@@ -329,6 +365,14 @@ async function run(o, server, summary) {
       .waitFor({
         timeout: 60_000,
       });
+    const development = await page.evaluate(
+      () => document.querySelector('script[src^="/@vite/"]') !== null,
+    );
+    if (development !== !o.build)
+      throw new SetupError(
+        "the page did not come from the build asked for: nothing measured",
+      );
+    summary.client = development ? "development" : "released";
     // Let the first page settle before the clock starts.
     await sleep(1500);
     console.error(

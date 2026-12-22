@@ -650,7 +650,11 @@ test("&rehearse opens the presenter view without an audience window, reads only 
   }
 });
 
-/** Waits in real time (autoplay's timer runs on the real clock here). */
+/**
+ * Waits in real time (autoplay's timer runs on the real clock here). It returns
+ * as soon as `ready` holds, so a long limit costs nothing: on a busy machine a
+ * one-second scene can take several.
+ */
 async function within(ms, ready, what) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -705,12 +709,12 @@ test("DG-371: &autoplay plays the story by itself, reads the explore manifest, p
     // Space resumes; the timer moves on to scene B, then stops there: the last stop.
     await key(" ");
     await within(
-      3000,
+      20_000,
       () => $('[data-slot="autoplay"][data-scene="s-b"]'),
       "autoplay on scene B",
     );
     await within(
-      3000,
+      20_000,
       () =>
         $(
           '[data-slot="autoplay"][data-autoplay-status="ended"][data-scene="s-b"]',

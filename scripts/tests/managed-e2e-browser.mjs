@@ -67620,6 +67620,13 @@ async function findingShown(page) {
       others: all ? all.size : 0,
       current: current ? current.size : 0,
       text: range ? range.toString() : "",
+      // The marks' own style applies to the marked words (src/index.css), not only their registry.
+      painted: range
+        ? getComputedStyle(
+            range.startContainer.parentElement,
+            "::highlight(atlas-find-current)",
+          ).backgroundColor
+        : "",
       inView: Boolean(
         rect &&
         box &&
@@ -67728,7 +67735,8 @@ async function searchOpenFindingWalk(browser, origin, { name }) {
         shown.current === 1 &&
         shown.others === 1 &&
         shown.text.toLowerCase() === lower &&
-        shown.inView,
+        shown.inView &&
+        !["", "rgba(0, 0, 0, 0)"].includes(shown.painted),
       JSON.stringify(shown),
     );
     await shot(page, `search-open-finding-${theme}`);

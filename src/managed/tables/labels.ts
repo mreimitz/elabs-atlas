@@ -111,9 +111,9 @@ export const CONDITION_WORDS = Object.freeze({
 
 /** The row heights: Short, Medium and Tall, in pixels. */
 export const ROW_HEIGHT_CHOICES = Object.freeze([
-  { height: 30, label: "Short" },
-  { height: 36, label: "Medium" },
-  { height: 52, label: "Tall" },
+  { height: 24, label: "Short" },
+  { height: 28, label: "Medium" },
+  { height: 44, label: "Tall" },
 ] as const);
 
 /** How many columns are hidden, beside Show columns in View options. */

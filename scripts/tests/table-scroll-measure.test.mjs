@@ -3,9 +3,13 @@
  * the pass rule). No browser and no server. Each assertion fails if `verdict` always passed.
  */
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   LIMITS,
+  builtFile,
   frameIntervals,
   frameStats,
   verdict,
@@ -85,4 +89,27 @@ test("an empty or one-frame stream is refused, not passed", () => {
   // Too short to prove anything, though every frame is fast.
   assert.equal(verdict(stream(LIMITS.minFrames - 1, 16.7)).pass, false);
   assert.equal(verdict(stream(LIMITS.minFrames, 16.7)).pass, true);
+});
+
+test("builtFile answers the page's own files from the build, never the API, another site or a file outside it", () => {
+  const base = mkdtempSync(join(tmpdir(), "atlas-built-file-"));
+  try {
+    const build = join(base, "build");
+    mkdirSync(join(build, "assets"), { recursive: true });
+    writeFileSync(join(build, "index.html"), "page");
+    writeFileSync(join(build, "assets", "a.js"), "script");
+    writeFileSync(join(base, "secret.txt"), "outside");
+    const at = "http://localhost:4000";
+    const file = (path, site = at) => builtFile(build, at, `${site}${path}`);
+    assert.equal(file("/"), join(build, "index.html"));
+    assert.equal(file("/#m/doc/1"), join(build, "index.html"));
+    assert.equal(file("/assets/a.js?v=1"), join(build, "assets", "a.js"));
+    assert.equal(file("/assets"), null, "a folder is no file");
+    assert.equal(file("/assets/none.js"), null);
+    assert.equal(file("/api/v1/personal"), null);
+    assert.equal(file("/assets/a.js", "http://localhost:4001"), null);
+    assert.equal(file("/%2e%2e%2fsecret.txt"), null);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });

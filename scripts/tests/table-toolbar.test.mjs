@@ -387,7 +387,7 @@ test("Row height offers Short, Medium and Tall with the current pressed, and is 
   );
   assert.deepEqual(pressed(), ["Medium"]);
   await click(heights()[2]);
-  assert.equal(v.box.state.rowHeight, 52);
+  assert.equal(v.box.state.rowHeight, 44);
   assert.deepEqual(pressed(), ["Tall"]);
   await v.unmount();
   document.body.innerHTML = "";
@@ -1034,7 +1034,7 @@ test("a half-typed date or a hidden column never changes what is asked of the se
   assert.equal(vs.queryDirty(filterOf("2026-12-01"), SAVED, cols), true);
   // Hiding a column or changing the row height keeps the saved view in the request.
   assert.equal(
-    vs.queryDirty({ ...SAVED, hidden: ["notes"], rowHeight: 52 }, SAVED, cols),
+    vs.queryDirty({ ...SAVED, hidden: ["notes"], rowHeight: 44 }, SAVED, cols),
     false,
   );
   assert.equal(vs.queryDirty({ ...SAVED, group: "status" }, SAVED, cols), true);

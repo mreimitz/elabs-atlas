@@ -139,9 +139,9 @@
  *      table, W92 the opened row, W93 the "Only for us" eye, W94 the column menu, W95 Save for
  *      everyone, W96 the board, W97 the phone list, W98 the opened row on a phone.
  *  W99 after each screen's captures the page is back in its own theme
- *  W100 grouped and Tall (after W13): every heading and row measures 52 px, no blank band while
+ *  W100 grouped and Tall (after W13): every heading and row measures 44 px, no blank band while
  *      scrolling to the end, and arrow Down to the last row keeps it in view; at Short and Medium
- *      every heading is drawn 30 and 36 px with its words and count inside the row
+ *      every heading is drawn 24 and 28 px with its words and count inside the row
  *  W110 to W115, the column card's screens and the footer's totals, checked as W91 to W98 (the same
  *      three themes, contrast, crossing, no colour kept from light, screenshots, W99 after
  *      each): W110 the formula card with its first-row sample, W111 asking before a type change,
@@ -231,6 +231,8 @@
  *  W172 the opened row's Delete closes the row and removes it, with a toast
  *  W173 the column menu's Filter opens the conditions with one on that column; its Group groups by
  *      the column and then offers Stop grouping
+ *  W174 (before W41) rows open 28 px high with 13 px words; Short, Tall and Medium draw 24, 44 and
+ *      28 px, no cell taller than its row, words and numbers on one line, the plus level with the header
  *
  * The words on screen are the ones in src/managed/tables/labels.ts, copied below as literals.
  */
@@ -2615,9 +2617,8 @@ export async function tableEditorWalk(
       ).toHaveAttribute("aria-sort", "descending");
     });
     await page.keyboard.press("Escape");
-    const raw10 = (await readAll(admin, "&sort=-due"))
-      .map((r) => r.cells.due)
-      .filter(Boolean);
+    const sorted10 = await readAll(admin, "&sort=-due");
+    const raw10 = sorted10.map((r) => r.cells.due).filter(Boolean);
     check(
       `W10 ${who}: the raw page is in descending Due order`,
       raw10.length >= ROWS &&
@@ -2625,11 +2626,10 @@ export async function tableEditorWalk(
     );
     await expect
       .poll(async () => {
-        const dues = (await bodyOrder()).map((e) => e.due).filter(Boolean);
-        return (
-          dues.length > 1 &&
-          dues.every((due, i) => i === 0 || dues[i - 1] >= due)
-        );
+        // By row, against the raw page: the dates' words ("9 Jun", "10 Jun") do not sort as dates.
+        const drawn = (await bodyOrder()).map((e) => e.name);
+        const names = sorted10.map((r) => r.cells.name ?? "");
+        return drawn.length > 1 && drawn.every((name, i) => name === names[i]);
       })
       .toBe(true);
 
@@ -2804,7 +2804,7 @@ export async function tableEditorWalk(
     await openOptions();
     await page.getByRole("button", { name: "Tall", exact: true }).click();
     await page.keyboard.press("Escape");
-    await verify(`W13 ${who}: a row measures 52 px`, () =>
+    await verify(`W13 ${who}: a row measures 44 px`, () =>
       expect
         .poll(() =>
           page.evaluate(
@@ -2817,7 +2817,7 @@ export async function tableEditorWalk(
                 ?.getBoundingClientRect().height,
           ),
         )
-        .toBe(52),
+        .toBe(44),
     );
 
     // ----- W100: grouped and Tall, the headings keep the rows' height (DG-585 carry-over) -----
@@ -2872,7 +2872,7 @@ export async function tableEditorWalk(
         };
       });
     await verify(
-      `W100 ${who}: grouped and Tall, every heading and row drawn measures 52 px, and no blank band shows while scrolling to the end`,
+      `W100 ${who}: grouped and Tall, every heading and row drawn measures 44 px, and no blank band shows while scrolling to the end`,
       async () => {
         await scrollGrid("top");
         await page.waitForTimeout(200);
@@ -2882,7 +2882,7 @@ export async function tableEditorWalk(
           expect(view).not.toBeNull();
           for (const row of view.rows) {
             if (row.heading) headings += 1;
-            expect(row.height, `row ${row.index}`).toBe(52);
+            expect(row.height, `row ${row.index}`).toBe(44);
           }
           expect(view.blank, `blank band at scroll step ${step}`).toBe(false);
           if (view.end) break;
@@ -2970,8 +2970,8 @@ export async function tableEditorWalk(
         }),
       );
     for (const [label, height] of [
-      ["Short", 30],
-      ["Medium", 36],
+      ["Short", 24],
+      ["Medium", 28],
     ]) {
       await openOptions();
       await page.getByRole("button", { name: label, exact: true }).click();
@@ -3042,7 +3042,7 @@ export async function tableEditorWalk(
                   ?.getBoundingClientRect().height,
             ),
           )
-          .toBe(52);
+          .toBe(44);
       },
     );
     await page.getByRole("button", { name: WORDS.backToSaved }).click();
@@ -5237,6 +5237,70 @@ export async function tableEditorWalk(
       !/filters:/.test(putBackView),
       viewLines(putBackView, /filters/),
     );
+
+    // ----- W174: rows as low and words as small as a sheet's, and the three heights as drawn -----
+    const rowBox = () =>
+      page.evaluate(() => {
+        const row = document.querySelector(
+          '[data-slot="table-grid"] .table-sheet-row',
+        );
+        const cells = [...(row?.querySelectorAll("td") ?? [])];
+        const wordsTop = (key) => {
+          // The letters, not the boxes around them: one cell's box is higher than another's.
+          const words = document.createRange();
+          words.selectNodeContents(
+            document
+              .createTreeWalker(
+                row?.querySelector(`td[data-column="${key}"]`) ?? document.body,
+                NodeFilter.SHOW_TEXT,
+              )
+              .nextNode() ?? document.body,
+          );
+          return words.getBoundingClientRect().top;
+        };
+        const middle = (element) => {
+          const box = element?.getBoundingClientRect();
+          return box ? box.top + box.height / 2 : NaN;
+        };
+        const plus = document.querySelector('[data-slot="table-add-column"]');
+        const head = document.querySelector(
+          '[data-slot="table-grid"] thead th',
+        );
+        return {
+          height: Math.round(row?.getBoundingClientRect().height ?? 0),
+          font: cells.length ? getComputedStyle(cells[1]).fontSize : "",
+          fits: cells.every((c) => c.scrollHeight <= c.clientHeight + 1),
+          level:
+            Math.abs(wordsTop("name") - wordsTop("hours")) < 0.5 &&
+            Math.abs(middle(plus) - middle(head)) <= 1,
+        };
+      });
+    const drawnAs = (height) =>
+      expect
+        .poll(rowBox, { timeout: 15000, intervals: [100] })
+        .toEqual({ height, font: "13px", fits: true, level: true });
+    await verify(
+      `W174 ${who}: a table opens with rows 28 px high and 13 px words`,
+      () => drawnAs(28),
+    );
+    for (const [label, height] of [
+      ["Short", 24],
+      ["Tall", 44],
+      ["Medium", 28],
+    ])
+      await verify(
+        `W174 ${who}: Row height ${label} draws rows ${height} px high, every cell inside its row`,
+        async () => {
+          await openOptions();
+          await optionsList()
+            .getByRole("group", { name: WORDS.rowHeight })
+            .getByRole("button", { name: label, exact: true })
+            .click();
+          await page.keyboard.press("Escape");
+          await expect(optionsList()).toHaveCount(0);
+          await drawnAs(height);
+        },
+      );
 
     // ----- W41: a new board view, named, with lanes by Status -----
     const tabNamed = (name) =>

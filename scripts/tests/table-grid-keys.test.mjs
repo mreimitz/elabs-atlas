@@ -295,15 +295,19 @@ test("a group heading row is as tall as every row at each row height, and fits i
   // The library hands rowClassName each row, the heading included.
   const body = { getIsGrouped: () => false };
   const heading = { getIsGrouped: () => true };
-  const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };
-  for (const height of [30, 36, 52]) {
+  const expected = { 24: "h-6", 28: "h-7", 44: "h-11" };
+  for (const height of [24, 28, 44]) {
     const props = grid.rowHeightProps(height);
     assert.equal(
       props.rowHeight,
       height,
       `the scroll estimate stays ${height}`,
     );
-    assert.equal(props.rowClassName(body), expected[height], `body ${height}`);
+    assert.equal(
+      props.rowClassName(body),
+      `${expected[height]} table-sheet-row`,
+      `body ${height}`,
+    );
     const classes = props.rowClassName(heading).split(" ");
     assert.equal(
       classes[0],
@@ -316,34 +320,30 @@ test("a group heading row is as tall as every row at each row height, and fits i
       `heading ${height} carries one height`,
     );
   }
-  // Short: no cell padding, a 20 px expander and caption words (4 + 24 + 4 px overflowed 30).
-  const short = grid.rowHeightProps(30).rowClassName(heading).split(" ");
-  assert.ok(short.includes("[&>td]:py-0"), "Short drops the cell padding");
-  assert.ok(
-    short.includes("[&_[data-slot=data-table-row-expander]]:size-5"),
-    "Short expander",
-  );
-  assert.ok(
-    short.includes("[&_[data-slot=data-table-group-label]]:text-caption"),
-    "Short words",
-  );
-  // Medium: 4 px padding (8 + 24 + 8 px overflowed 36).
-  assert.ok(
-    grid
-      .rowHeightProps(36)
-      .rowClassName(heading)
-      .split(" ")
-      .includes("[&>td]:py-1"),
-  );
+  // Short and Medium: no cell padding, a 20 px expander and caption words (24 px fills them).
+  for (const height of [24, 28])
+    for (const fit of [
+      "[&>td]:py-0",
+      "[&_[data-slot=data-table-row-expander]]:size-5",
+      "[&_[data-slot=data-table-group-label]]:text-caption",
+    ])
+      assert.ok(
+        grid
+          .rowHeightProps(height)
+          .rowClassName(heading)
+          .split(" ")
+          .includes(fit),
+        `${fit} at ${height}`,
+      );
   // Tall fits as drawn: only the height.
-  assert.equal(grid.rowHeightProps(52).rowClassName(heading), "h-13");
+  assert.equal(grid.rowHeightProps(44).rowClassName(heading), "h-11");
   // The heading's own height is gone.
   assert.equal(grid.GROUP_HEADING_CLASS, undefined);
 });
 
-test("Row height sizes the drawn rows: Short, Medium and Tall each set their height class (and Short the compact cells), not only the scroll estimate", async () => {
+test("Row height sizes the drawn rows: Short, Medium and Tall each set their height class (and the two lower ones the compact cells), not only the scroll estimate", async () => {
   const labels = await load("src/managed/tables/labels.ts");
-  const expected = { 30: "h-7.5", 36: "h-9", 52: "h-13" };
+  const expected = { 24: "h-6", 28: "h-7", 44: "h-11" };
   // The grid passes the props to the library, not just the estimate.
   assert.match(
     read("src/managed/tables/table-grid.tsx"),
@@ -351,13 +351,13 @@ test("Row height sizes the drawn rows: Short, Medium and Tall each set their hei
   );
   assert.deepEqual(
     labels.ROW_HEIGHT_CHOICES.map((c) => c.height),
-    [30, 36, 52],
+    [24, 28, 44],
   );
   for (const { height } of labels.ROW_HEIGHT_CHOICES) {
     const props = grid.rowHeightProps(height);
     assert.equal(props.rowHeight, height, "the scroll estimate matches");
-    assert.equal(props.rowClassName({}), expected[height]);
-    assert.equal(props.density, height === 30 ? "compact" : "default");
+    assert.equal(props.rowClassName({}), `${expected[height]} table-sheet-row`);
+    assert.equal(props.density, height === 44 ? "default" : "compact");
     // The library draws a body row with these props: its <tr> and the cell padding carry them. (The
     // virtualized grid draws no rows without a measured viewport, so the unvirtualized grid shows it.)
     const { DataGrid } = await import("@elabs-ai/components-data");
@@ -380,8 +380,117 @@ test("Row height sizes the drawn rows: Short, Medium and Tall each set their hei
     );
     assert.equal(
       /\bpy-1\b/.test(markup),
-      height === 30,
-      "Short draws compact cells",
+      height !== 44,
+      "Short and Medium draw compact cells",
     );
+  }
+});
+
+test("nothing overrides the row class, so a drawn row is as high as the grid scrolls by", () => {
+  const source = read("src/managed/tables/table-grid.tsx");
+  assert.equal(source.match(/\browClassName[=:]/g)?.length, 1);
+});
+
+/** A rule's selectors, split at the commas that stand in no bracket. */
+const alternatives = (selector) => {
+  let depth = 0;
+  const out = [""];
+  for (const c of selector) {
+    if (c === "(") depth++;
+    if (c === ")") depth--;
+    if (c === "," && depth === 0) out.push("");
+    else out[out.length - 1] += c;
+  }
+  return out;
+};
+
+test("no style rule asks what a row, a cell or the rows hold: each row drawn while scrolling would test it again", () => {
+  // Where `:has` may stand: the box around the table, the header, the status bar and the menus.
+  const allowed =
+    /div:has\(> table\)|div:has\(> div > table\)|thead|data-table-status-bar|role="menu"/;
+  for (const { selector } of sheetRules)
+    for (const one of alternatives(selector))
+      if (one.includes(":has(")) assert.match(one, allowed);
+});
+
+test("the grid says with attributes what its style rules need: tick boxes, a ticked row, the plus", () => {
+  assert.match(render(true), /data-ticks/);
+  assert.doesNotMatch(render(true), /data-ticked/);
+  assert.match(render(true, ["r-1"]), /data-ticked/);
+  assert.doesNotMatch(render(false), /data-ticks/);
+});
+
+test("scrolling the rows down never measures the page for the plus; scrolling sideways places it once", async () => {
+  const { JSDOM } = await import("jsdom");
+  const { createRoot } = await import("react-dom/client");
+  const { act } = await import("react");
+  const { AddColumnButton } = await load(
+    "src/managed/tables/table-add-column.tsx",
+  );
+  const { window } = new JSDOM('<div id="root"></div>', {
+    pretendToBeVisual: true,
+  });
+  const frames = [];
+  const before = {};
+  const globals = {
+    window,
+    document: window.document,
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+    requestAnimationFrame: (f) => frames.push(f),
+    cancelAnimationFrame() {},
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    before[key] = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, {
+      value,
+      configurable: true,
+      writable: true,
+    });
+  }
+  const host = window.document.getElementById("root");
+  const app = createRoot(host);
+  try {
+    await act(async () =>
+      app.render(
+        h(
+          "div",
+          { "data-slot": "table-grid" },
+          h("div", { id: "region" }, h("table")),
+          h(AddColumnButton, { onAdd() {} }),
+        ),
+      ),
+    );
+    const region = window.document.getElementById("region");
+    let measured = 0;
+    let left = 0;
+    let reads = 0;
+    Object.defineProperty(region, "scrollLeft", {
+      get: () => (reads++, left),
+    });
+    window.HTMLElement.prototype.getBoundingClientRect = () => {
+      measured++;
+      return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 };
+    };
+    const scroll = () => region.dispatchEvent(new window.Event("scroll"));
+    const frame = () => frames.splice(0).forEach((f) => f());
+    scroll();
+    scroll();
+    assert.equal(reads, 0, "nothing is read inside the scroll event");
+    assert.equal(frames.length, 1, "one look per frame");
+    frame();
+    assert.equal(measured, 0, "down: nothing measured");
+    left = 40;
+    scroll();
+    frame();
+    assert.ok(measured > 0, "sideways: the plus is placed again");
+  } finally {
+    await act(async () => app.unmount());
+    for (const [key, was] of Object.entries(before))
+      if (was) Object.defineProperty(globalThis, key, was);
+      else delete globalThis[key];
   }
 });

@@ -91,6 +91,7 @@ import type { ColumnMenuItem } from "./table-column-card";
 import { columnMenuEntries } from "./table-column-menu";
 import { internalMenuItem, withInternalMark } from "./table-column-internal";
 import {
+  DEFAULT_ROW_HEIGHT,
   buildHeadings,
   collapsedFrom,
   expandedRecord,
@@ -1727,41 +1728,39 @@ export function withGroupHeading<D extends { id?: string }>(
 
 /**
  * What draws a row at the chosen height. The library's `rowHeight` is only the scroll estimate, so
- * the drawn row gets a fixed class (static, so Tailwind finds it) and Short uses compact cells,
- * whose padding fits 30 px. Medium is the library's own default look.
+ * the drawn row gets a fixed class (static, so Tailwind finds it). Cells carry no padding of their
+ * own (table-sheet.css), so the height chosen is the height drawn.
  */
 const ROW_HEIGHT_CLASS: Readonly<Record<number, string>> = Object.freeze({
-  30: "h-7.5",
-  36: "h-9",
-  52: "h-13",
+  24: "h-6",
+  28: "h-7",
+  44: "h-11",
 });
 
 /**
  * A group heading row is as tall as every other row: the grid scrolls by the fixed `rowHeight`
  * and never measures a row (measuring costs the 100k-row path), so a heading of another height
- * would shift every row below it. The heading's contents fit that height instead (DG-585 walk
- * carry-over): the library pads its cells like body cells and draws a 24 px expander, which
- * overflows Short (4 + 24 + 4 px) and Medium (8 + 24 + 8 px). Short drops the cells' padding and
- * draws a 20 px expander and caption-size words; Medium pads 4 px; Tall fits as drawn, the label
- * centred. Static strings, so Tailwind finds them.
+ * would shift every row below it. The library draws a 24 px expander, which overflows Short and
+ * fills Medium edge to edge: both draw a 20 px one and caption-size words. Tall fits as drawn.
+ * Static strings, so Tailwind finds them.
  */
+const SMALL_HEADING =
+  "[&>td]:py-0 [&_[data-slot=data-table-row-expander]]:size-5 [&_[data-slot=data-table-group-label]]:text-caption";
 export const GROUP_HEADING_FIT: Readonly<Record<number, string>> =
-  Object.freeze({
-    30: "[&>td]:py-0 [&_[data-slot=data-table-row-expander]]:size-5 [&_[data-slot=data-table-group-label]]:text-caption",
-    36: "[&>td]:py-1",
-    52: "",
-  });
+  Object.freeze({ 24: SMALL_HEADING, 28: SMALL_HEADING, 44: "" });
 
+/** Every row but a group's heading is a `table-sheet-row`: its number and name stay in view. */
 export function rowHeightProps(height: number) {
-  const rowClass = ROW_HEIGHT_CLASS[height] ?? "h-9";
+  const rowClass = ROW_HEIGHT_CLASS[height] ?? "h-7";
   const headingClass = [rowClass, GROUP_HEADING_FIT[height] ?? ""]
     .join(" ")
     .trim();
+  const sheetClass = `${rowClass} table-sheet-row`;
   return {
     rowHeight: height,
-    density: height <= 30 ? ("compact" as const) : ("default" as const),
+    density: height <= 28 ? ("compact" as const) : ("default" as const),
     rowClassName: (row?: { getIsGrouped?: () => boolean }): string =>
-      row?.getIsGrouped?.() === true ? headingClass : rowClass,
+      row?.getIsGrouped?.() === true ? headingClass : sheetClass,
   };
 }
 
@@ -1776,7 +1775,7 @@ export function TableGrid({
   onLoadMore,
   hidden = [],
   group = null,
-  rowHeight = 36,
+  rowHeight = DEFAULT_ROW_HEIGHT,
   groupTotals,
   personName,
   onPersonPicked,
@@ -2180,6 +2179,8 @@ export function TableGrid({
     }
   };
 
+  const plus = canEdit && !loading && !!onAddColumn && shownList.length > 0;
+
   return (
     <div
       ref={wrapper}
@@ -2195,6 +2196,10 @@ export function TableGrid({
       // to edge, so both go (SHEET_CLASS).
       data-grouped={group === null ? undefined : ""}
       data-grip={movable ? "" : undefined}
+      // What table-sheet.css goes by; it must not search the rows for it (see its header).
+      data-ticks={canEdit ? "" : undefined}
+      data-ticked={canEdit && editing.ticked.size > 0 ? "" : undefined}
+      data-plus={plus ? "" : undefined}
       // A cell reached by keyboard scrolls clear of the first column, which stays in view.
       style={sheetFirstStyle(columns, shownList[0]?.key, widths)}
       className={`flex min-h-0 min-w-0 flex-1 flex-col [&_td[data-column=select]>div]:ps-0! ${RESIZE_GRIP_CLASS} ${SHEET_CLASS}`}
@@ -2312,7 +2317,7 @@ export function TableGrid({
         </p>
       ) : null}
       {/* Once the library draws its table: while it loads there is no header to stand beside. */}
-      {canEdit && !loading && onAddColumn && shownList.length > 0 ? (
+      {plus && onAddColumn ? (
         <AddColumnButton
           onAdd={() => onAddColumn(shownList[shownList.length - 1]!.key)}
         />
@@ -2532,11 +2537,11 @@ export function NewRowLine({
   return (
     <div
       data-slot="table-new-row"
-      className="flex h-9 shrink-0 items-center border-b border-border/70 text-muted-foreground focus-within:text-foreground hover:text-foreground"
+      className="flex h-7 shrink-0 items-center border-b border-border/70 text-muted-foreground focus-within:text-foreground hover:text-foreground"
     >
       {/* As wide as the row numbers (table-sheet.css), so the text starts under the row names. */}
       <span data-slot="table-new-row-mark" className="grid place-items-center">
-        <Plus aria-hidden className="size-4" />
+        <Plus aria-hidden className="size-3.5" />
       </span>
       <input
         aria-label={TABLE_LABELS.newRowLabel}
@@ -2565,7 +2570,7 @@ export function NewRowLine({
             void commit(pasted);
           }
         }}
-        className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-body text-foreground outline-none placeholder:text-muted-foreground"
+        className="h-full min-w-0 flex-1 bg-transparent px-2 text-caption text-foreground outline-none placeholder:text-muted-foreground"
       />
     </div>
   );

@@ -35,13 +35,26 @@ export function AddColumnButton({ onAdd }: { readonly onAdd: () => void }) {
           : "";
     };
     place();
+    // Only sideways, and read in the frame, once the rows are drawn: any reading inside the scroll
+    // event made the browser lay the page out twice a frame, and the sheet scrolled at half speed.
+    let across = region.scrollLeft;
+    let frame = 0;
+    const scrolled = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        if (region.scrollLeft === across) return;
+        across = region.scrollLeft;
+        place();
+      });
+    };
     const sizes = new ResizeObserver(place);
     sizes.observe(table);
     sizes.observe(region);
-    region.addEventListener("scroll", place, { passive: true });
+    region.addEventListener("scroll", scrolled, { passive: true });
     return () => {
+      cancelAnimationFrame(frame);
       sizes.disconnect();
-      region.removeEventListener("scroll", place);
+      region.removeEventListener("scroll", scrolled);
     };
   });
   return (
@@ -53,7 +66,8 @@ export function AddColumnButton({ onAdd }: { readonly onAdd: () => void }) {
       variant="ghost"
       size="icon-sm"
       type="button"
-      className="absolute z-20 text-muted-foreground"
+      // Lower than the header's line (28 px), so it stands on its middle.
+      className="absolute z-20 size-6 text-muted-foreground"
       onClick={onAdd}
     />
   );

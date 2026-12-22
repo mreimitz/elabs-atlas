@@ -42,7 +42,13 @@ export interface ViewState {
   readonly widths?: ColumnWidths;
 }
 
-export const DEFAULT_ROW_HEIGHT = 36;
+export const DEFAULT_ROW_HEIGHT = 28;
+/** The heights before 2026-12-22 (30, 36, 52), kept in a person's stored look: the same choice today. */
+const EARLIER_HEIGHTS: Readonly<Record<number, number>> = Object.freeze({
+  30: 24,
+  36: DEFAULT_ROW_HEIGHT,
+  52: 44,
+});
 /** A person may hold this many conditions; with the value limit it keeps `filter` under 4 KiB. */
 export const MAX_CONDITIONS = 10;
 export const MAX_VALUE_LENGTH = 200;
@@ -156,10 +162,10 @@ export function sanitize(
   const hidden = (Array.isArray(input?.hidden) ? input.hidden : []).filter(
     (k, i, all) => known.has(k) && k !== first && all.indexOf(k) === i,
   );
-  const rowHeight = ROW_HEIGHT_CHOICES.some(
-    (c) => c.height === input?.rowHeight,
-  )
-    ? (input?.rowHeight as number)
+  const stored = Number(input?.rowHeight);
+  const wanted = EARLIER_HEIGHTS[stored] ?? stored;
+  const rowHeight = ROW_HEIGHT_CHOICES.some((c) => c.height === wanted)
+    ? wanted
     : DEFAULT_ROW_HEIGHT;
   return withArrangement(
     { filters, sort, group, hidden, rowHeight },

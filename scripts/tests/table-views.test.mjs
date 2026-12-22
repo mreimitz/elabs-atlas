@@ -320,8 +320,8 @@ test("an editor whose look differs sees Only you see this, then Save for everyon
 });
 
 test("row height alone shows Only you see this but offers no Save; a reader gets no Save", async () => {
-  // 52 is Tall, one of the row heights the kept look takes (30, 36, 52).
-  const tall = await mountWithKept({ ...SAVED, rowHeight: 52 }, true);
+  // 44 is Tall, one of the row heights the kept look takes (24, 28, 44).
+  const tall = await mountWithKept({ ...SAVED, rowHeight: 44 }, true);
   try {
     assert.ok(tall.host.querySelector("[data-slot='table-only-you']"));
     assert.equal(tall.saveButton(), undefined);

@@ -3,6 +3,13 @@
  * table: tall padded rows, dark row lines, a gray header, and a grip and a tick box on every row.
  * These rules draw its parts as the prototype does. Everything is under the table page's own wrapper,
  * so no other grid in Atlas changes, and every colour is a theme token, so both themes follow.
+ *
+ * Never write `:has(...)` on the rows, their cells or anything around them. A row drawn while
+ * scrolling makes the browser test every such rule again on everything around it, and that alone
+ * took the sheet under 60 frames a second (scripts/table-scroll-measure.mjs). The grid says what it
+ * knows with attributes instead: `data-ticks` (rows have tick boxes), `data-ticked` (one is ticked),
+ * `data-plus` (the new-column plus shows), and the class `table-sheet-row` on every row that is no
+ * group's heading.
  */
 [data-slot="table-grid"] {
   --sheet-line: color-mix(in oklab, var(--border) 70%, transparent);
@@ -21,8 +28,35 @@
 [data-slot="table-grid"] tbody tr:not([aria-hidden="true"]) > td {
   border-block-end: 1px solid var(--sheet-line);
 }
+/* A sheet is read many rows at a time: its words are 13 px, one step under Atlas's running text, and
+   what stands in a cell (a pill, a person's mark, a value being typed) fits a 24 px row. */
 [data-slot="table-grid"] tbody td {
-  padding: 0 10px;
+  padding: 0 8px;
+  font-size: 13px;
+  line-height: 18px;
+}
+[data-slot="table-grid"] tbody [data-slot="table-choice"] {
+  padding-inline: 7px;
+  font-size: 12px;
+  line-height: 18px;
+}
+/* On the line's top, not its middle: the middle set a number one pixel under the words beside it. A
+   tick box is lower than the line and keeps its own place in the middle. */
+[data-slot="table-grid"] tbody td > span:not(.align-middle),
+[data-slot="table-grid"] tbody [data-slot="table-marked-cell"] {
+  vertical-align: top;
+}
+[data-slot="table-grid"] tbody [data-initials] {
+  width: 18px;
+  height: 18px;
+}
+[data-slot="table-grid"] tbody td svg {
+  max-width: 14px;
+  max-height: 14px;
+}
+[data-slot="table-grid"] tbody td :is(input, textarea) {
+  font-size: inherit;
+  line-height: inherit;
 }
 [data-slot="table-grid"] :is(tbody td, thead th):not(:last-child) {
   border-inline-end: 1px solid var(--sheet-column-line);
@@ -59,9 +93,9 @@
   z-index: 5;
 }
 [data-slot="table-grid"] thead th {
-  height: 34px;
-  padding: 0 10px;
-  font-size: 13px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--muted-foreground);
   border-block-end: 1px solid var(--border);
@@ -90,7 +124,7 @@
   > div:has([aria-haspopup="menu"])
   > span:last-child {
   position: absolute;
-  inset-block: 4px;
+  inset-block: 2px;
   inset-inline-end: 8px;
   z-index: 11;
   align-items: center;
@@ -130,20 +164,24 @@
 [data-slot="table-grid"][data-grip] {
   --sheet-grip: 18px;
 }
-[data-slot="table-grid"]:has(th[data-column="select"]) {
+[data-slot="table-grid"][data-ticks] {
   --sheet-number: 44px;
 }
 [data-slot="table-grid"] div:has(> table) {
   scroll-padding-inline-start: calc(
     var(--sheet-grip) + var(--sheet-number) + var(--sheet-first, 0px)
   );
-  scroll-padding-block-start: 34px;
+  scroll-padding-block-start: 28px;
 }
 [data-slot="table-grid"][data-grip] :is(td, th):first-child,
 [data-slot="table-grid"] :is(td, th)[data-column="select"],
 [data-slot="table-grid"] th[data-column="select"] + th,
 [data-slot="table-grid"]:not([data-grip]) th:first-child,
-[data-slot="table-grid"] td:has([data-slot="table-open-cell"]) {
+[data-slot="table-grid"][data-ticks]
+  .table-sheet-row
+  > td[data-column="select"]
+  + td,
+[data-slot="table-grid"]:not([data-ticks]) .table-sheet-row > td:first-child {
   position: sticky;
   z-index: 3;
   inset-inline-start: 0;
@@ -152,21 +190,33 @@
   inset-inline-start: var(--sheet-grip);
 }
 [data-slot="table-grid"] th[data-column="select"] + th,
-[data-slot="table-grid"] td:has([data-slot="table-open-cell"]) {
+[data-slot="table-grid"][data-ticks]
+  .table-sheet-row
+  > td[data-column="select"]
+  + td {
   inset-inline-start: calc(var(--sheet-grip) + var(--sheet-number));
 }
 /* Covering what scrolls under them: the row's own colour, unless the cell is one of those selected. */
 [data-slot="table-grid"][data-grip] tbody tr > td:first-child,
 [data-slot="table-grid"] tbody td[data-column="select"],
-[data-slot="table-grid"]
-  tbody
-  td:has([data-slot="table-open-cell"]):not([aria-selected="true"]) {
+[data-slot="table-grid"][data-ticks]
+  .table-sheet-row
+  > td[data-column="select"]
+  + td:not([aria-selected="true"]),
+[data-slot="table-grid"]:not([data-ticks])
+  .table-sheet-row
+  > td:first-child:not([aria-selected="true"]) {
   background: inherit;
 }
 /* The seam between what stays and what scrolls. */
 [data-slot="table-grid"] th[data-column="select"] + th:not(:last-child),
-[data-slot="table-grid"]
-  td:has([data-slot="table-open-cell"]):not(:last-child) {
+[data-slot="table-grid"][data-ticks]
+  .table-sheet-row
+  > td[data-column="select"]
+  + td:not(:last-child),
+[data-slot="table-grid"]:not([data-ticks])
+  .table-sheet-row
+  > td:first-child:not(:last-child) {
   border-inline-end-color: var(--border);
 }
 /* Above the header's own parts (its menu lies at 11), and with no fade over what stays. */
@@ -186,12 +236,8 @@
 }
 
 /* The grip: a narrow gutter that shows its handle on the row pointed at. */
-[data-slot="table-grid"]
-  tbody
-  td:has(> [data-slot="data-table-row-drag-handle"]),
-[data-slot="table-grid"]:has([data-slot="data-table-row-drag-handle"])
-  thead
-  th:first-child {
+[data-slot="table-grid"][data-grip] .table-sheet-row > td:first-child,
+[data-slot="table-grid"][data-grip] thead th:first-child {
   width: 18px;
   min-width: 18px;
   max-width: 18px;
@@ -230,19 +276,13 @@
   position: absolute;
   opacity: 0;
 }
-[data-slot="table-row-number"]:has(
-    [data-state="checked"],
-    [data-state="indeterminate"]
-  )
-  > *,
-tr:is(:hover, :focus-within) [data-slot="table-row-number"] > * {
+tr:is(:hover, :focus-within, [data-state="selected"])
+  [data-slot="table-row-number"]
+  > * {
   opacity: 1;
 }
-[data-slot="table-row-number"]:has(
-    [data-state="checked"],
-    [data-state="indeterminate"]
-  )::before,
-tr:is(:hover, :focus-within) [data-slot="table-row-number"]::before {
+tr:is(:hover, :focus-within, [data-state="selected"])
+  [data-slot="table-row-number"]::before {
   content: "";
 }
 
@@ -279,10 +319,7 @@ tr:is(:hover, :focus-within) [data-slot="table-row-number"]::before {
 [data-slot="table-grid"]
   th:is(:hover, :focus, :focus-within)
   [data-slot="data-table-select-all"],
-[data-slot="table-grid"]:has(
-    [data-slot="table-row-number"] [data-state="checked"]
-  )
-  [data-slot="data-table-select-all"],
+[data-slot="table-grid"][data-ticked] [data-slot="data-table-select-all"],
 [data-slot="table-grid"]
   [data-slot="data-table-select-all"]:is(
     [data-state="checked"],
@@ -327,7 +364,7 @@ tr:is(:hover, :focus-within) [data-slot="table-row-number"]::before {
 }
 
 /* Room after the last column for the plus, also when the sheet is wider than the page. */
-[data-slot="table-grid"]:has([data-slot="table-add-column"]) table {
+[data-slot="table-grid"][data-plus] table {
   margin-inline-end: 44px;
 }
 

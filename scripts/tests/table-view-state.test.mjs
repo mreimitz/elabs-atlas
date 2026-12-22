@@ -306,8 +306,8 @@ test("the reducer: the sort cycles up, down, off; the first column cannot be hid
     step(none, { type: "setHidden", key: "due", hidden: true }).hidden,
     ["due"],
   );
-  assert.equal(step(none, { type: "setRowHeight", height: 52 }).rowHeight, 52);
-  assert.equal(step(none, { type: "setRowHeight", height: 41 }).rowHeight, 36);
+  assert.equal(step(none, { type: "setRowHeight", height: 44 }).rowHeight, 44);
+  assert.equal(step(none, { type: "setRowHeight", height: 41 }).rowHeight, 28);
   const added = step(none, { type: "addFilter", column: COLUMNS[1] });
   assert.deepEqual(added.filters, [{ key: "status", op: "is", value: "Open" }]);
   // Picking another column starts that column's own first condition.
@@ -463,7 +463,7 @@ test("the person's look is kept per table and view, differs from the saved one o
     ...saved,
     filters: [{ key: "status", op: "is", value: "Open" }],
     hidden: ["due"],
-    rowHeight: 52,
+    rowHeight: 44,
   };
   assert.equal(state.isDirty(mine, saved), true);
   state.storeView(storage, "t-1", "open", mine, saved);
@@ -592,4 +592,21 @@ views:
     state.followSaved(savedBefore, from, savedBefore, before.columns),
     savedBefore,
   );
+});
+
+test("a look kept from before the rows were lowered opens at the same choice: Short, Medium, Tall", () => {
+  const opened = (rowHeight) => {
+    const store = new Map();
+    const storage = {
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => void store.set(k, v),
+      removeItem: (k) => void store.delete(k),
+    };
+    const mine = { ...none, hidden: ["due"], rowHeight };
+    state.storeView(storage, "t-1", "open", mine, none);
+    return state.loadView(storage, "t-1", "open", COLUMNS, none).rowHeight;
+  };
+  assert.deepEqual([30, 36, 52].map(opened), [24, 28, 44]);
+  assert.deepEqual([24, 28, 44].map(opened), [24, 28, 44]);
+  assert.equal(opened(41), state.DEFAULT_ROW_HEIGHT);
 });

@@ -1,8 +1,9 @@
 /**
  * DG-484 step 6 (RS-38 contract 4 section 6a): draws a tab's finding. Every occurrence of the
  * words in the shown asset is registered as the `atlas-find` highlight and the current one as
- * `atlas-find-current` (CSS Custom Highlight API; styled in `src/index.css`). Nothing is written
- * into the DOM or the source, so saving, undo and the editors' content models are untouched.
+ * `atlas-find-current` (CSS Custom Highlight API; styled in `src/index.css`, under
+ * `data-find-marks` on the page's root, set while marks show). Nothing is written into the asset's
+ * DOM or the source, so saving, undo and the editors' content models are untouched.
  * Where `CSS.highlights` is missing the asset still lands on the finding, without marks.
  *
  * The ranges are recomputed when the asset's DOM changes, at most once per frame. The landing
@@ -27,6 +28,8 @@ import { findActions, findStore, type FindSession } from "./find-store";
 
 export const FIND_HIGHLIGHT = "atlas-find";
 export const FIND_CURRENT_HIGHLIGHT = "atlas-find-current";
+/** On the page's root while marks show: the marks' styles in `src/index.css` apply under it. */
+const FIND_MARKS_ATTRIBUTE = "data-find-marks";
 
 /** The asset is still for this long before the landing picks the current finding. */
 const LAND_QUIET_MS = 200;
@@ -57,6 +60,7 @@ function clearHighlights(): void {
   const api = highlightApi();
   api?.registry.delete(FIND_HIGHLIGHT);
   api?.registry.delete(FIND_CURRENT_HIGHLIGHT);
+  document.documentElement.removeAttribute(FIND_MARKS_ATTRIBUTE);
 }
 
 function paint(ranges: readonly Range[], current: number): void {
@@ -66,6 +70,7 @@ function paint(ranges: readonly Range[], current: number): void {
     clearHighlights();
     return;
   }
+  document.documentElement.setAttribute(FIND_MARKS_ATTRIBUTE, "");
   const others = ranges.filter((_, index) => index !== current);
   api.registry.set(FIND_HIGHLIGHT, new api.Highlight(...others));
   const currentRange = ranges[current];

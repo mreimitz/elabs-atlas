@@ -414,3 +414,20 @@ test("the hook gives no toggle to someone who may not change the table", async (
   assert.equal(live.calls.saves.length, 1);
   assert.equal(said.done.length, 1);
 });
+
+test("DG-586: a definition refused as a circle shows the way round the server names", async () => {
+  const { ManagedApiError } = await load("src/managed/client.ts");
+  const message =
+    "The column Days would work itself out: Days, then another table, then Days.";
+  const problem = (code, text) => ({
+    code,
+    message: text,
+    sceneId: null,
+    line: null,
+  });
+  const refused = new ManagedApiError(422, "invalid-content", "refused", null, [
+    problem("other", "first"),
+    problem("circle", message),
+  ]);
+  assert.equal(internal.definitionErrorMessage(refused), message);
+});

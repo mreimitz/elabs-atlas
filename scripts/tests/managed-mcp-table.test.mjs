@@ -64,13 +64,14 @@ function tableWorld({
   rows: rowOverrides = {},
   history: historyOverrides = {},
   live: liveOverrides,
+  yaml = TABLE_YAML,
 } = {}) {
   const author = actorFor(ID(100));
   const stranger = actorFor(ID(101));
   // DG-594: reads the table, may not change its rows.
   const reader = actorFor(ID(102));
   const docs = new Map([
-    [TABLE, { kind: "table", title: "Suppliers", yaml: TABLE_YAML }],
+    [TABLE, { kind: "table", title: "Suppliers", yaml }],
     [TWIN, { kind: "table", title: "Twins", yaml: TABLE_YAML }],
     [ID(603), { kind: "table", title: "Twins", yaml: TABLE_YAML }],
     [CHART, { kind: "chart", title: "Chart", yaml: CHART_YAML }],
@@ -97,12 +98,27 @@ function tableWorld({
       : { changeSeq: 1, rows: [] };
   };
   const tableRows = {
+    offers: async (input) => ({
+      documentId: input.documentId,
+      offers: rowOverrides.offers?.(input) ?? [],
+    }),
+    linkedFrom: async (input) => ({
+      documentId: input.documentId,
+      links: rowOverrides.linkedFrom?.(input) ?? [],
+    }),
+    linkGaps: async (input) => ({
+      documentId: input.documentId,
+      unmatched: rowOverrides.linkGaps?.(input) ?? {},
+    }),
     // DG-583: describe's hidden columns, from the service that reads no row.
     hiddenColumns: async (input) => {
       calls.push(["hiddenColumns", input]);
       return {
         documentId: input.documentId,
         hiddenColumns: (await rowOverrides.list?.(input))?.hiddenColumns ?? [],
+        ...(rowOverrides.linkedColumns
+          ? { linkedColumns: rowOverrides.linkedColumns }
+          : {}),
       };
     },
     list: async (input) => {
@@ -687,6 +703,60 @@ test("describe asks for the ranges once and puts each on its column", async () =
   assert.equal(byKey.name.range, undefined);
   assert.equal(answer.value.count, 3);
   assert.ok(!answer.value.leftOut.some((text) => /range/.test(text)));
+});
+
+test("DG-586 describe names what links hold, the table they point to, and the names not found there", async () => {
+  const linkedYaml = TABLE_YAML.replace(
+    "views:",
+    `  - { key: firm, label: Firm, type: link, table: ws/${TWIN}, many: true }
+  - { key: phone, label: Phone, type: lookup, via: firm, column: name }
+views:`,
+  );
+  const gap = { count: 3, names: [{ name: "Brightlne", count: 3 }] };
+  const w = tableWorld({
+    yaml: linkedYaml,
+    rows: {
+      linkedColumns: {
+        firm: { type: "link", many: true, table: { id: TWIN, title: "Twins" } },
+        phone: { type: "text", many: true },
+      },
+      linkGaps: () => ({ firm: gap }),
+    },
+  });
+  const answer = await w.call("table", { verb: "describe", table: TABLE });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  const byKey = Object.fromEntries(
+    answer.value.columns.map((column) => [column.key, column]),
+  );
+  assert.deepEqual(byKey.firm.linksTo, { id: TWIN, title: "Twins" });
+  assert.equal(byKey.phone.holds, "text");
+  assert.equal(byKey.phone.many, true);
+  assert.equal("holds" in byKey.name, false);
+  assert.deepEqual(answer.value.weaknesses, [
+    { kind: "unmatched", column: "firm", ...gap },
+  ]);
+});
+
+test("DG-586 query passes conditions on results and answers the groups", async () => {
+  const groups = [{ value: "Open", count: 4 }];
+  const w = tableWorld({
+    rows: { query: () => ({ count: 5, marked: 0, groups }) },
+  });
+  const having = [{ of: "count", op: "isNot", value: 1 }];
+  const ask = (args) =>
+    w.call("table", { verb: "query", table: TABLE, ...args });
+  const answer = await ask({ groupBy: "status", having });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(answer.value.groups, groups);
+  assert.deepEqual(w.rowCalls("query")[0].having, [
+    { of: "count", op: "is-not", value: 1 },
+  ]);
+  for (const args of [
+    { having },
+    { groupBy: "status", having: [{ of: "total", op: "gt", value: 1 }] },
+  ])
+    assert.equal((await ask(args)).ok, false);
+  assert.equal(w.rowCalls("query").length, 1);
 });
 
 test("find kind table returns found rows as row parts with the table's link", async () => {

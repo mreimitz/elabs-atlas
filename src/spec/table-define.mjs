@@ -26,7 +26,7 @@ import {
  * (`{day_rate} * 2`), DG-596's label reader. The save itself, its rights,
  * revision and conflict check are the content services', as diagram_write's.
  * DG-585 adds removing and hiding a column, "Only for us" (`internal`) and
- * the views (add, set, remove; grid or board). Colour rules are DG-586's.
+ * the views (add, set, remove; grid or board). DG-586 adds the colour rules (setColours).
  * DG-585 moved it here from server/managed/ (which re-exports it), so the
  * table page's column card and views make the same change by the same rules.
  * DG-585 ("Save for everyone" of the layout, design A) adds a column's
@@ -59,6 +59,23 @@ export const DEFINE_FIELDS = Object.freeze([
   "internal",
   "total",
   "width",
+  // DG-586: a link, a lookup ("Show from") and a rollup ("Add up").
+  "table",
+  "many",
+  "via",
+  "column",
+  "link",
+  "agg",
+  "where",
+]);
+/** DG-586: the fields only these types take; a change of type drops the others. */
+const TYPE_FIELDS = Object.freeze({
+  link: ["table", "many"],
+  lookup: ["via", "column"],
+  rollup: ["table", "link", "column", "agg", "where"],
+});
+const LINKED_FIELDS = Object.freeze([
+  ...new Set(Object.values(TYPE_FIELDS).flat()),
 ]);
 /** Fields setColumn may clear with null (internal: false clears it too). */
 const CLEARABLE = new Set([
@@ -69,6 +86,10 @@ const CLEARABLE = new Set([
   "internal",
   "total",
   "width",
+  "many",
+  // A rollup that counts reads no column.
+  "column",
+  "where",
 ]);
 /** DG-585: the fields a view operation may set (id is a view's identity). */
 export const VIEW_FIELDS = Object.freeze([
@@ -94,9 +115,12 @@ export const DEFINE_OPS = Object.freeze([
   "setView",
   "removeView",
   "renameOption",
+  "setColours",
 ]);
 /** DG-585: the longest word a choice option may be renamed to (a label's bound). */
 export const OPTION_CHARS = 200;
+/** DG-586: the fields of a colour rule, in the order they are written. */
+const COLOUR_FIELDS = Object.freeze(["key", "op", "value", "tone", "scope"]);
 /** The formula diagnostics' codes (DG-596) a save names under the column's key. */
 const FORMULA_CODES = new Set([
   "bad-formula",
@@ -220,6 +244,7 @@ export function defineTable(yaml, operations) {
           );
         const value = given(column, ["key", ...DEFINE_FIELDS]);
         if (value.internal === false) delete value.internal;
+        if (value.many === false) delete value.many;
         pushItem(doc, seq, value, anchor);
         touched.set(column.key, index);
         changed.add(column.key);
@@ -238,7 +263,10 @@ export function defineTable(yaml, operations) {
         for (const field of DEFINE_FIELDS) {
           if (!Object.hasOwn(set, field)) continue;
           const value = set[field];
-          if (value === null || (field === "internal" && value === false)) {
+          if (
+            value === null ||
+            (["internal", "many"].includes(field) && value === false)
+          ) {
             if (!CLEARABLE.has(field))
               throw new DefineError(index, `${field} cannot be cleared.`);
             item.delete(field);
@@ -262,6 +290,14 @@ export function defineTable(yaml, operations) {
           !Object.hasOwn(set, "total")
         )
           item.delete("total");
+        // DG-586: what only another type takes goes with that type.
+        if (Object.hasOwn(set, "type"))
+          for (const field of LINKED_FIELDS)
+            if (
+              !(TYPE_FIELDS[set.type] ?? []).includes(field) &&
+              !Object.hasOwn(set, field)
+            )
+              item.delete(field);
         touched.set(operation.key, index);
         changed.add(operation.key);
         return;
@@ -409,6 +445,12 @@ export function defineTable(yaml, operations) {
         });
         return;
       }
+      case "setColours": {
+        // DG-586: the whole list, in order (the first rule that holds decides). A rule that
+        // stays keeps its place in the text with its comments; no rules take the key away.
+        writeColours(doc, operation.colours ?? []);
+        return;
+      }
       default:
         throw new DefineError(index, `unknown operation ${operation.op}.`);
     }
@@ -449,11 +491,57 @@ export function defineTable(yaml, operations) {
     yaml: text,
     columns: js.columns,
     views: Array.isArray(js.views) ? js.views : [],
+    colours: Array.isArray(js.colours) ? js.colours : [],
     changed: [...changed],
     changedViews: [...changedViews],
     stops,
     renamed,
   };
+}
+
+/**
+ * DG-586: the table's colour rules become `rules`. A rule equal to one already there is that
+ * one, comments and all; one that takes a changed rule's place is written into it.
+ */
+function writeColours(doc, rules) {
+  const seq = doc.get("colours", true);
+  const old = isSeq(seq) ? seq.items.filter((item) => isMap(item)) : [];
+  if (rules.length === 0) {
+    doc.delete("colours");
+    return;
+  }
+  const next = rules.map((rule) => given(rule, COLOUR_FIELDS));
+  const same = (item, rule) =>
+    COLOUR_FIELDS.every((field) => item.get(field) === rule[field]);
+  const free = new Set(old);
+  const kept = next.map((rule) => {
+    const item = [...free].find((each) => same(each, rule)) ?? null;
+    if (item) free.delete(item);
+    return item;
+  });
+  const nodes = next.map((rule, i) => {
+    if (kept[i]) return kept[i];
+    const item = old[i];
+    if (!item || !free.delete(item)) {
+      const node = doc.createNode(rule);
+      if (old.at(-1)?.flow) node.flow = true;
+      return node;
+    }
+    for (const field of COLOUR_FIELDS)
+      if (rule[field] === undefined) item.delete(field);
+      else if (item.get(field) !== rule[field])
+        item.set(
+          field,
+          replacing(item.get(field, true), doc.createNode(rule[field])),
+        );
+    return item;
+  });
+  if (isSeq(seq)) seq.items = nodes;
+  else {
+    const made = doc.createNode([]);
+    made.items = nodes;
+    doc.set("colours", made);
+  }
 }
 
 /**
@@ -631,7 +719,9 @@ export function formulaColumns(columns) {
 export function sampleValues({ columns, keys, row, hidden = [], today }) {
   const byKey = new Map(columns.map((c) => [c.key, c]));
   const closed = new Set(hidden);
-  // Columns a define cannot work out for one row: links, lookups and rollups (DG-586).
+  // Columns a define cannot work out for one row: links, lookups and rollups
+  // (DG-586), whose values come from other tables' rows.
+  const elsewhere = new Set();
   for (const c of columns)
     if (
       ![
@@ -644,10 +734,10 @@ export function sampleValues({ columns, keys, row, hidden = [], today }) {
         "person",
       ].includes(c.type)
     )
-      closed.add(c.key);
+      elsewhere.add(c.key);
   const plan = tableFormulaPlan(columns);
   const kinds = tableFormulaKinds(columns);
-  const touches = (key, seen = new Set()) => {
+  const touches = (key, closed, seen = new Set()) => {
     if (seen.has(key)) return false;
     seen.add(key);
     const column = byKey.get(key);
@@ -659,19 +749,26 @@ export function sampleValues({ columns, keys, row, hidden = [], today }) {
     } catch {
       return false;
     }
-    return ast ? formulaReads(ast).some((read) => touches(read, seen)) : false;
+    return ast
+      ? formulaReads(ast).some((read) => touches(read, closed, seen))
+      : false;
   };
   const wanted = keys.filter((key) => byKey.get(key)?.type === "formula");
   const [worked = {}] = evaluateTableFormulas({
     columns,
     rows: [{ cells: row?.cells ?? {} }],
-    hidden: closed,
+    hidden: new Set([...closed, ...elsewhere]),
     only: wanted,
     today,
   });
   return Object.fromEntries(
     wanted.map((key) => {
-      if (touches(key)) return [key, { ...HIDDEN_SOURCE }];
+      if (touches(key, closed)) return [key, { ...HIDDEN_SOURCE }];
+      if (touches(key, elsewhere))
+        return [
+          key,
+          { note: "Reads another table's rows. Save, then read the row." },
+        ];
       if (plan.wholeTable.has(key))
         return [
           key,

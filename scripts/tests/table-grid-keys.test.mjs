@@ -347,7 +347,7 @@ test("Row height sizes the drawn rows: Short, Medium and Tall each set their hei
   // The grid passes the props to the library, not just the estimate.
   assert.match(
     read("src/managed/tables/table-grid.tsx"),
-    /\{\.\.\.rowHeightProps\(rowHeight\)\}/,
+    /\{\.\.\.rowHeightProps\(rowHeight, colourOf\)\}/,
   );
   assert.deepEqual(
     labels.ROW_HEIGHT_CHOICES.map((c) => c.height),

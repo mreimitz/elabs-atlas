@@ -3,7 +3,9 @@ import { createServiceContext } from "./service-context.mjs";
 import { requireUuid } from "./facts.mjs";
 import { draftAccess, effectiveDocumentAccess } from "./policy.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
+import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { lru } from "./lru.mjs";
+import { createTableGraph, opener } from "./table-links.mjs";
 import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
@@ -28,7 +30,8 @@ import {
  * Rights: `document.read` on the table's head, as the rows API reads rows
  * (table-row-services.mjs `readable`): someone who may not read the rows gets
  * `not-found`. A history never shows a value the reader may not read: only
- * the cells of the head definition's plain columns (`visibleKeys`), so a
+ * the cells of the head definition's plain and link columns (`cellsOf`; a
+ * link into a table the reader cannot open shows only typed text), so a
  * removed column's cells, which removing it keeps in the log
  * (`removeColumnCells`), never show; and a private form answer has no
  * history at all (`not-found`, as the rows API answers it: a row that does
@@ -65,7 +68,7 @@ import {
  * Deleted rows (DG-585). The rows of a table that do not exist now and
  * whose last change is a delete within the 90 days, newest delete first, in
  * pages by the delete's change number, each with the plain cells it had
- * (`visibleKeys`). Rights as a history (`document.read`); a private form
+ * (`cellsOf`). Rights as a history (`document.read`); a private form
  * answer is never listed (a mark on any of its changes). Only deletes a row
  * restore can still reach are listed: the last `changesPerRestore` changes,
  * a range of the log's primary key `(store_id, seq)`, never a scan of the
@@ -107,8 +110,8 @@ import {
  * learns whether another person's row is live, expired or unknown. Limits: at most `rowsPerRestore` ids and `bytesPerRestore` bytes of the
  * deletes' recorded cells (summed in the database before any is read), and
  * the table's own capacity (`restoreRows`). Not brought back: cells of
- * columns removed since, the row's form origin, and its own outgoing links
- * (link columns are not plain columns yet).
+ * columns removed since and the row's form origin. Its links come back with
+ * it (DG-586); one to a row deleted since shows as deleted.
  */
 
 export const HISTORY_DAYS = 90;
@@ -222,7 +225,7 @@ export function rowsThen(changes, current) {
 /**
  * What restoring the rows of `ids` to `then` changes, in the row store's
  * words, and the list a person is shown. `current` as in `rowsThen` (plus
- * `version` and `private`), `keys` the plain columns' keys of the head
+ * `version` and `private`), `keys` the plain and link columns' keys of the head
  * definition, `position` whether positions are restored too. A private
  * answer (one now, one in `privateIds`, or one whose state then says so) is
  * never touched, listed or added back. Answers `{ list, change, remove, add
@@ -547,11 +550,71 @@ export function createTableHistoryServices(config) {
   }
 
   /**
-   * The column keys whose values this person may read: the plain columns of
-   * the head definition. (Columns hidden by rights come with DG-586; they
-   * leave this list.)
+   * The cells a history shows and a restore writes: the plain columns of the
+   * head definition and, DG-586, its link columns. `{ keys, columns, shown,
+   * closed }`: `columns` as the row store writes them, `shown(list)` stored
+   * cells as this person may read them (a link by its rows' names now; into a
+   * table they cannot open, only the words someone typed), `closed` the link
+   * columns into such a table. A table without a link opens no other table.
+   */
+  async function cellsOf(tx, actor, state, { d, table, columns }, storeId) {
+    const keys = columns.map((column) => column.key);
+    const links = table.columns.filter((column) => column.type === "link");
+    if (!links.length)
+      return { keys, columns, closed: [], shown: async (list) => list };
+    const graph = createTableGraph({
+      tx,
+      today: todaySerial(new Date(state.now)),
+      limits,
+      icuReady: async () => false,
+      open: opener(
+        (documentId) => readable(tx, actor, state, documentId),
+        (documentId) => storeOf(tx, documentId),
+      ),
+    });
+    const node = graph.top({
+      documentId: d.id,
+      table,
+      storeId,
+      title: d.title,
+    });
+    const access = await graph.access(node);
+    return {
+      keys: [...keys, ...links.map((column) => column.key)],
+      columns: graph.writable(access),
+      closed: access.closedLinks,
+      shown: (list) => graph.shownLinks(access, list),
+    };
+  }
+
+  /**
+   * The keys whose stored values may be sent as they are: the plain columns.
+   * A link's stored cell names rows the reader may not see, so a live change
+   * only says that it changed and the page reads the row again.
    */
   const visibleKeys = (columns) => columns.map((column) => column.key);
+
+  /** A restore's list with its link cells as `shown` answers them. */
+  async function shownList(list, shown) {
+    const sides = await shown(
+      list.flatMap(({ cells }) =>
+        ["now", "then"].map((side) =>
+          Object.fromEntries(
+            Object.entries(cells).map(([key, pair]) => [key, pair[side]]),
+          ),
+        ),
+      ),
+    );
+    return list.map((row, i) => ({
+      ...row,
+      cells: Object.fromEntries(
+        Object.keys(row.cells).map((key) => [
+          key,
+          { now: sides[2 * i][key], then: sides[2 * i + 1][key] },
+        ]),
+      ),
+    }));
+  }
 
   /** `table.rows.write` on the facts `readable` loaded: `{ ownOnly }`. */
   function decideWrite(f, actor, state, d, table) {
@@ -668,7 +731,7 @@ export function createTableHistoryServices(config) {
       try {
         return await c.store.read(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
-          const { columns } = await readable(tx, actor, state, documentId);
+          const found = await readable(tx, actor, state, documentId);
           const store = await storeOf(tx, documentId);
           if (!store) throw notFound();
           const now = await rowsNow(tx, store, [rowId]);
@@ -676,7 +739,13 @@ export function createTableHistoryServices(config) {
           // history to show (the rows API answers neither).
           const row = now.get(rowId);
           if (!row || row.private) throw notFound();
-          const keys = visibleKeys(columns);
+          const { keys, closed, shown } = await cellsOf(
+            tx,
+            actor,
+            state,
+            found,
+            store,
+          );
           const { rows } = await tx.query(
             `SELECT seq, actor, via, before, after, at FROM table_row_changes
               WHERE store_id=$1::uuid AND row_id=$2::uuid
@@ -687,11 +756,20 @@ export function createTableHistoryServices(config) {
             [store, rowId, HISTORY_DAYS, before, keys, limit + 1],
           );
           const page = rows.slice(0, limit);
+          const changes = page.map((r) => shownChange(r, keys));
+          const sides = await shown(
+            changes.flatMap((r) => [r.before, r.after]),
+          );
           return {
             documentId,
             rowId,
             hiddenColumns: [],
-            changes: page.map((r) => shownChange(r, keys)),
+            ...(closed.length ? { closedLinks: closed } : {}),
+            changes: changes.map((r, i) => ({
+              ...r,
+              before: sides[2 * i],
+              after: sides[2 * i + 1],
+            })),
             nextBefore:
               rows.length > limit ? Number(page[page.length - 1].seq) : null,
           };
@@ -722,7 +800,7 @@ export function createTableHistoryServices(config) {
       try {
         return await c.store.read(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
-          const { columns } = await readable(tx, actor, state, documentId);
+          const found = await readable(tx, actor, state, documentId);
           const empty = { documentId, rows: [], nextBefore: null };
           const { rows: stores } = await tx.query(
             "SELECT id, change_seq FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
@@ -754,20 +832,20 @@ export function createTableHistoryServices(config) {
             [store, from, before, HISTORY_DAYS, PRIVATE_MARK, limit + 1],
           );
           const page = rows.slice(0, limit);
-          const keys = visibleKeys(columns);
+          const { keys, shown } = await cellsOf(tx, actor, state, found, store);
+          // The query's mark check, again on what it read.
+          const open = page.filter((r) => r.before?.[PRIVATE_KEY] !== true);
+          const cells = await shown(open.map((r) => only(r.before, keys)));
           return {
             documentId,
-            rows: page
-              // The query's mark check, again on what it read.
-              .filter((r) => r.before?.[PRIVATE_KEY] !== true)
-              .map((r) => ({
-                rowId: r.row_id,
-                seq: Number(r.seq),
-                at: new Date(r.at).toISOString(),
-                actor: r.actor,
-                via: r.via,
-                cells: only(r.before, keys),
-              })),
+            rows: open.map((r, i) => ({
+              rowId: r.row_id,
+              seq: Number(r.seq),
+              at: new Date(r.at).toISOString(),
+              actor: r.actor,
+              via: r.via,
+              cells: only(cells[i], keys),
+            })),
             nextBefore:
               rows.length > limit ? Number(page[page.length - 1].seq) : null,
           };
@@ -820,20 +898,26 @@ export function createTableHistoryServices(config) {
       try {
         return await c.store.transaction(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
-          const { f, d, table, columns } = await readable(
-            tx,
-            actor,
-            state,
-            documentId,
-          );
+          const opened = await readable(tx, actor, state, documentId);
+          const { f, d, table } = opened;
           const { ownOnly } = decideWrite(f, actor, state, d, table);
           // A table restore touches anyone's rows: not for someone limited
           // to their own.
           if (scope === "table" && ownOnly) throw new StoreError("forbidden");
-          const keys = visibleKeys(columns);
+          const store = await storeOf(tx, documentId);
+          const { keys, columns, closed, shown } = await cellsOf(
+            tx,
+            actor,
+            state,
+            opened,
+            store,
+          );
           if (scope === "cell" && !keys.includes(key))
             throw new TableRowsError("unknown-column", { key });
-          const store = await storeOf(tx, documentId);
+          // Putting back one cell of links into a table they cannot open
+          // would choose rows they may not see.
+          if (scope === "cell" && closed.includes(key))
+            throw new TableRowsError("hidden-source", { key });
           // The store is locked first (after the transaction's policy lock,
           // the guarded statements' own order): the list and the writes see
           // one state, and no other write lands between them.
@@ -985,6 +1069,7 @@ export function createTableHistoryServices(config) {
                   via,
                   limits,
                   ownOnly,
+                  relink: true,
                 })
               ).seq,
             );
@@ -1010,7 +1095,7 @@ export function createTableHistoryServices(config) {
             toSeq: seq,
             basedOn: changeSeq,
             changeSeq: last,
-            rows: plan.list,
+            rows: await shownList(plan.list, shown),
           };
           if (dryRun) {
             await tx.checkDeferredConstraints?.();
@@ -1039,12 +1124,8 @@ export function createTableHistoryServices(config) {
       try {
         return await c.store.transaction(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
-          const { f, d, table, columns } = await readable(
-            tx,
-            actor,
-            state,
-            documentId,
-          );
+          const opened = await readable(tx, actor, state, documentId);
+          const { f, d, table } = opened;
           // Rights come before every limit and every reason: a reader is
           // refused whatever they send, and someone limited to their own
           // rows learns nothing about anyone else's (live, expired or
@@ -1127,7 +1208,13 @@ export function createTableHistoryServices(config) {
             [store, ids.map((id) => last.get(id).seq)],
           );
           const recorded = new Map(deletes.map((r) => [r.row_id, r.before]));
-          const keys = visibleKeys(columns);
+          const { keys, columns } = await cellsOf(
+            tx,
+            actor,
+            state,
+            opened,
+            store,
+          );
           const back = ids.map((id) => {
             const before = recorded.get(id);
             return {

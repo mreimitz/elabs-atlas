@@ -526,3 +526,30 @@ test("moveColumn of a missing column, after itself, after a missing one or one t
     "changes[1]: the table has no column amount to move after.",
   );
 });
+
+test("DG-586: an added-up column turned into a count drops its column; another type drops all it added up with", () => {
+  const added = defineTable(TABLE_YAML, [
+    {
+      op: "addColumn",
+      column: {
+        key: "days",
+        label: "Days",
+        type: "rollup",
+        table: "ws/t-1",
+        link: "supplier",
+        column: "days",
+        agg: "sum",
+      },
+    },
+  ]).yaml;
+  const counted = defineTable(added, [
+    { op: "setColumn", key: "days", set: { agg: "count", column: null } },
+  ]).columns.find((c) => c.key === "days");
+  assert.equal(counted.agg, "count");
+  assert.equal("column" in counted, false);
+  assert.equal(counted.link, "supplier");
+  const plain = defineTable(added, [
+    { op: "setColumn", key: "days", set: { type: "number" } },
+  ]).columns.find((c) => c.key === "days");
+  assert.deepEqual(plain, { key: "days", label: "Days", type: "number" });
+});

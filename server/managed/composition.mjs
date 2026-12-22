@@ -122,6 +122,7 @@ import { locksAdapter } from "./routes/locks.mjs";
 import { tableRowsAdapter } from "./routes/table-rows.mjs";
 import { createTableRowServices } from "./table-row-services.mjs";
 import { tableHistoryAdapter } from "./routes/table-history.mjs";
+import { configureTableGraph } from "./table-graph.mjs";
 import { createTableHistoryServices } from "./table-history.mjs";
 import { tableLiveAdapter } from "./routes/table-live.mjs";
 import { createTableLiveServices } from "./table-live-services.mjs";
@@ -1517,6 +1518,14 @@ function composeWith({
       // are made further down; until then (and in a wiring without them) a save naming
       // `renameOptions` is refused before anything is written.
       let renameChoiceCells = null;
+      // DG-586: the same services apply a table's new version to its links and cells, for a
+      // save and for an approval, and name a refused circle.
+      let tableRowsOfSaves = null;
+      const applyTableDefinition = async (tx, args) =>
+        tableRowsOfSaves?.applyDefinition?.(tx, args);
+      const nameTableCircle = async (tx, actor, error) =>
+        tableRowsOfSaves?.nameCircle?.(tx, actor, error) ?? error;
+      configureTableGraph(services?.tableLimits);
       const contentServices = (
         seams.createContentServices ?? createContentServices
       )({
@@ -1528,6 +1537,8 @@ function composeWith({
             throw new StoreError("invalid-input");
           return renameChoiceCells(tx, args);
         },
+        applyTableDefinition,
+        nameTableCircle,
         // DG-331: a document save checks its ::catalog lines against the saver's catalog.
         catalogEntries: async ({ actor }) =>
           typeof dependencies.catalog?.readEntries === "function"
@@ -1924,6 +1935,8 @@ function composeWith({
         shippedIcon,
         contentServices,
         partNotices,
+        // DG-586: an approval into a table moves its rows' links as a save of it does.
+        applyTableDefinition,
       });
       if (typeof reviewServices.publishPublicHead === "function")
         publishPublicHead = reviewServices.publishPublicHead;
@@ -2268,6 +2281,7 @@ function composeWith({
       });
       if (typeof tableRowServices.renameChoiceCells === "function")
         renameChoiceCells = tableRowServices.renameChoiceCells;
+      tableRowsOfSaves = tableRowServices;
       dependencies.tableRows = tableRowsAdapter({
         // DG-589: a write here reaches this process's open tables at once.
         tableRows: wakingOn(

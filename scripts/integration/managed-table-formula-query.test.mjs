@@ -197,11 +197,8 @@ test("DG-583 formula query: sort, filter, group and add up by a formula column",
     { no: "J-6", rate: 4, days: 8, due: "2020-01-02", name: "éclair" },
     { no: "J-7", rate: 7, days: 1, due: "2022-01-01", name: "a b" },
   ].map((row) => ({ ...row, lname: row.name.toLowerCase() }));
-  const ids = await add(owner, work, rows);
-  await w.db.query(
-    "INSERT INTO table_links (store_id,row_id,column_key,target_store_id,target_row_id) VALUES ($1,$2,'sup',$3,$4)",
-    [await storeOf(work), ids[0], await storeOf(suppliers), north],
-  );
+  rows[0].sup = [{ id: north }];
+  await add(owner, work, rows);
   await assetReader(work, eva);
 
   await t.test(
@@ -425,6 +422,11 @@ test("DG-583 formula query: sort, filter, group and add up by a formula column",
                 jsonb_build_object('no', 'B-' || g, 'rate', g % 50, 'days', 1), $2::uuid, $2::uuid
            FROM generate_series(1, 100000) AS g`,
         [await storeOf(big), owner.actor.id],
+      );
+      // As every real write does: the first page asks the counter, not the rows.
+      await w.db.query(
+        "UPDATE table_stores SET row_count = row_count + 100000 WHERE id = $1",
+        [await storeOf(big)],
       );
       await w.db.query("ANALYZE table_rows");
       const first = await page(owner, big, { limit: 1 });

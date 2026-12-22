@@ -17,7 +17,7 @@ import {
 import { totalChoices } from "../../spec/table-source.mjs";
 import type { TableColumn } from "./table-client";
 
-/** The types the card offers; a worked-out column of another kind (lookup, rollup) keeps its own. */
+/** The types the card offers; a shown column (lookup) keeps its own. */
 export const CARD_TYPES = Object.freeze([
   "text",
   "number",
@@ -26,6 +26,8 @@ export const CARD_TYPES = Object.freeze([
   "date",
   "check",
   "formula",
+  "link",
+  "rollup",
 ] as const);
 export type CardType = (typeof CARD_TYPES)[number];
 
@@ -147,7 +149,43 @@ export interface ColumnDraft {
   readonly formula?: string;
   /** "At the bottom": the total the grid shows under the column; null or absent for none. */
   readonly total?: ColumnTotal | null;
+  /** DG-586: the other table (`ws/<id>`) a link points to or a rollup adds up. */
+  readonly table?: string;
+  /** A link that holds several rows in one cell. */
+  readonly many?: boolean;
+  /** A lookup, from a suggested name: the link here and the column there. */
+  readonly via?: string;
+  /** What a lookup shows, or a rollup adds up (none when it counts). */
+  readonly column?: string;
+  /** A rollup: that table's column that links here, what it does, and which rows. */
+  readonly link?: string;
+  readonly agg?: string;
+  readonly where?: { readonly key: string; readonly value: string } | null;
 }
+
+/** DG-586: what a link, a lookup and a rollup say beyond name and type. */
+function linkFields(draft: ColumnDraft): Record<string, unknown> {
+  if (draft.type === "link")
+    return { table: draft.table, ...(draft.many ? { many: true } : {}) };
+  if (draft.type === "lookup") return { via: draft.via, column: draft.column };
+  if (draft.type !== "rollup") return {};
+  return {
+    table: draft.table,
+    link: draft.link,
+    ...(draft.agg === "count" ? {} : { column: draft.column }),
+    agg: draft.agg,
+    ...(draft.where ? { where: draft.where } : {}),
+  };
+}
+const LINK_FIELDS = [
+  "table",
+  "many",
+  "via",
+  "column",
+  "link",
+  "agg",
+  "where",
+] as const;
 
 /** What a column can show at the bottom of the grid. */
 export type ColumnTotal = "sum" | "average";
@@ -238,6 +276,7 @@ export function addOperation(
         ? { options: cleanOptions(draft.options ?? []) }
         : {}),
       ...(draft.type === "formula" ? { formula: draft.formula ?? "" } : {}),
+      ...linkFields(draft),
       ...(draftTotal(draft) ? { total: draftTotal(draft) } : {}),
     },
     ...(after ? { after } : {}),
@@ -281,6 +320,16 @@ export function setOperations(
     (draft.type !== column.type || (draft.formula ?? "") !== shownFormula)
   )
     set.formula = draft.formula ?? "";
+  // DG-586: only what differs; a field the draft no longer has is cleared (a type's own fields go
+  // with the type, by the define's rules).
+  if (["link", "lookup", "rollup"].includes(draft.type)) {
+    const fields = linkFields(draft);
+    for (const field of LINK_FIELDS) {
+      const before = draft.type === column.type ? column[field] : undefined;
+      if (JSON.stringify(fields[field]) !== JSON.stringify(before))
+        set[field] = fields[field] ?? null;
+    }
+  }
   if (totalChoices(draft.type).length) {
     const total = draftTotal(draft);
     if (total !== (column.total ?? null)) set.total = total;

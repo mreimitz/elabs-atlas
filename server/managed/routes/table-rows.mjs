@@ -44,8 +44,9 @@ import {
  *   would leave out a named row for a reason other than access. An id the
  *   person may not see, or the table does not hold, is left out silently.
  * - `POST /api/v1/tables/{tableId}/rows/query`: `{view?, filter?, sum?,
- *   groupBy?, ranges?}`; count, sum and `marked`, all calculated in the
- *   database; `ranges: true` (never with `sum` or `groupBy`) adds the lowest
+ *   groupBy?, having?, ranges?}`; count, sum and `marked`, all calculated
+ *   in the database; DG-586: `groupBy` alone answers `groups` (rows a value),
+ *   `having` (with groupBy) keeps the groups whose total or count fits; `ranges: true` (never with `sum` or `groupBy`) adds the lowest
  *   and highest value of each number and date column. DG-583: the filter,
  *   `sum` and `groupBy` (and the page's `filter` and `sort`) may name a
  *   formula column; the database works it out through its SQL form, or,
@@ -57,6 +58,10 @@ import {
  *   id, null for the top) moves the row in the table's own order (DG-585).
  * - `DELETE /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version?}],
  *   dryRun?}`.
+ * - `GET /api/v1/tables/{tableId}/offers` (DG-586): the text columns whose
+ *   names are in another table the person can open, `{documentId, offers}`;
+ *   empty for someone who may not change the table. `POST …/offers/dismiss`
+ *   `{key, table}` keeps one from being offered again.
  * - `GET /api/v1/tables/{tableId}/people?q=` (DG-585): the people a person
  *   cell can name, `{people: [{id, displayName, email}]}`, for those who may
  *   change rows; `q` is 2 to 100 characters after trimming, at most 20
@@ -100,7 +105,7 @@ import {
  * request under the same key 409 `idempotency-conflict`; a tampered or
  * foreign cursor 400 `invalid-cursor`; then `writeError`.
  */
-// `findRows` and `hiddenColumns` have no route: the MCP slice reaches them
+// `findRows`, `hiddenColumns` and `linkGaps` have no route: the MCP slice reaches them
 // through the adapter (DG-583: hiddenColumns names, for the table tool's
 // describe, the columns a person may not read).
 const ADAPTER_METHODS = Object.freeze([
@@ -111,6 +116,10 @@ const ADAPTER_METHODS = Object.freeze([
   "change",
   "remove",
   "people",
+  "offers",
+  "dismissOffer",
+  "linkedFrom",
+  "linkGaps",
   "hiddenColumns",
 ]);
 // DG-615 (slice S5): the erase route's methods. Optional in the adapter
@@ -455,6 +464,14 @@ const rowId = (value) => {
   return id;
 };
 
+/** DG-586: nothing, or a column with the table it would name (`key` and `table` together). */
+export function offersQuery(target) {
+  const query = parseQuery(target, { key: columnKey, table: rowId });
+  if ((query.key === undefined) !== (query.table === undefined))
+    throw invalid();
+  return query;
+}
+
 /** `[{key, op, value?}]`, at most 20; the row store checks ops and values. */
 export function filterOf(value) {
   if (value === undefined || value === null) return null;
@@ -548,10 +565,34 @@ function rowsOf(value, shape) {
   return value.map(shape);
 }
 
+/** DG-586: the conditions on a group's total or count, 1 to 5. */
+function havingOf(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length < 1 || value.length > 5)
+    throw invalid();
+  return value.map((item) => {
+    closed(item, ["of", "op", "value"], ["of", "op", "value"]);
+    if (
+      !["total", "count"].includes(item.of) ||
+      !["is", "is-not", "lt", "lte", "gt", "gte"].includes(item.op) ||
+      !Number.isFinite(item.value)
+    )
+      throw invalid();
+    return { of: item.of, op: item.op, value: item.value };
+  });
+}
+
 /** Request bodies (see the module comment). */
 export const BODIES = Object.freeze({
+  /** DG-586: the offer someone does not want again. */
+  dismissOffer(body) {
+    closed(body, ["key", "table"]);
+    if (typeof body.table !== "string" || !UUID.test(body.table))
+      throw invalid();
+    return { key: columnKey(body.key), table: body.table.toLowerCase() };
+  },
   query(body) {
-    closed(body, ["view", "filter", "sum", "groupBy", "ranges"]);
+    closed(body, ["view", "filter", "sum", "groupBy", "having", "ranges"]);
     // DG-584: `ranges` alone, never with a sum or its groups.
     if (
       optionalBoolean(body.ranges) === true &&
@@ -563,12 +604,19 @@ export const BODIES = Object.freeze({
       (typeof body.view !== "string" || !KEY.test(body.view))
     )
       throw invalid();
-    if (body.groupBy !== undefined && body.sum === undefined) throw invalid();
+    const having = havingOf(body.having);
+    if (
+      having.length &&
+      (body.groupBy === undefined ||
+        (body.sum === undefined && having.some((h) => h.of === "total")))
+    )
+      throw invalid();
     return {
       view: body.view ?? null,
       filter: filterOf(body.filter),
       sum: body.sum === undefined ? null : columnKey(body.sum),
       groupBy: body.groupBy === undefined ? null : columnKey(body.groupBy),
+      ...(having.length ? { having } : {}),
       ...(body.ranges === true ? { ranges: true } : {}),
     };
   },
@@ -859,6 +907,62 @@ export const tableRowRoutes = defineRoutes([
           actor,
           documentId: tableId,
           q: query.q,
+        }),
+      }),
+    ),
+  },
+  {
+    // DG-586: the text columns that could be connected to another table.
+    name: "table-offers",
+    method: "GET",
+    path: "/api/v1/tables/{tableId}/offers",
+    handler: rowsRoute(
+      { query: offersQuery, holdMs: TABLE_ROWS_WAIT_MS },
+      async ({ actor, tableId, query, tableRows }) => ({
+        status: 200,
+        body: await tableRows.offers({
+          actor,
+          documentId: tableId,
+          ...query,
+        }),
+      }),
+    ),
+  },
+  {
+    // DG-586: the link columns naming this table, and the rows linking to one row.
+    name: "table-linking-columns",
+    method: "GET",
+    path: "/api/v1/tables/{tableId}/linking-columns",
+    handler: rowsRoute(
+      {
+        query: (target) =>
+          parseQuery(target, { row: (value) => rowId(value.toLowerCase()) }),
+        holdMs: TABLE_ROWS_WAIT_MS,
+      },
+      async ({ actor, tableId, query, tableRows }) => ({
+        status: 200,
+        body: await tableRows.linkedFrom({
+          actor,
+          documentId: tableId,
+          rowId: query.row,
+        }),
+      }),
+    ),
+  },
+  {
+    // DG-586: "Don't ask again".
+    name: "table-offer-dismiss",
+    method: "POST",
+    path: "/api/v1/tables/{tableId}/offers/dismiss",
+    maxBodyBytes: QUERY_BODY_BYTES,
+    handler: rowsRoute(
+      { unsafe: true, body: "dismissOffer" },
+      async ({ actor, tableId, body, tableRows }) => ({
+        status: 200,
+        body: await tableRows.dismissOffer({
+          actor,
+          documentId: tableId,
+          ...body,
         }),
       }),
     ),

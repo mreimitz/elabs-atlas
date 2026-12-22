@@ -710,8 +710,23 @@ test("the row store of tables", async (t) => {
           "d2",
           "d4",
         ]);
-        const via = { storeId: people, key: "Title", type: "text" };
-        assert.deepEqual(await all({ key: "Contact", via }), [
+        const formulas = new Map([
+          [
+            "Contact",
+            {
+              key: "Contact",
+              kind: "text",
+              many: true,
+              via: {
+                type: "lookup",
+                linkKey: "Contact",
+                targetStoreId: people,
+                column: { key: "Title", type: "text" },
+              },
+            },
+          ],
+        ]);
+        assert.deepEqual(await all({ key: "Contact" }, { formulas }), [
           "d2",
           "d3",
           "d1",
@@ -722,14 +737,14 @@ test("the row store of tables", async (t) => {
           "UPDATE table_rows SET private_answer=true WHERE store_id=$1 AND id=$2",
           [deals, rows[1].id],
         );
-        assert.deepEqual(await all({ key: "Contact", via }), [
+        assert.deepEqual(await all({ key: "Contact" }, { formulas }), [
           "d3",
           "d1",
           "d4",
           "d5",
         ]);
         assert.deepEqual(
-          await all({ key: "Contact", via }, { includePrivate: true }),
+          await all({ key: "Contact" }, { formulas, includePrivate: true }),
           ["d2", "d3", "d1", "d4", "d5"],
         );
       },

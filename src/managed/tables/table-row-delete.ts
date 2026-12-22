@@ -117,21 +117,28 @@ export function placeRows(
 /**
  * Deletes rows under the version given for each, at most `size` per request. A request refused
  * because rows changed since (409 `cell-changed`) goes once more without them; they stay. Another
- * refusal stops: the rows of the requests before it are gone, the rest stay.
+ * refusal stops: the rows of the requests before it are gone, the rest stay. `linked` adds up what
+ * `send` answers: the rows elsewhere that still name a deleted one.
  */
 export async function deleteInChunks(
   ids: readonly string[],
   versionOf: (id: string) => number | undefined,
-  send: (rows: { rowId: string; version?: number }[]) => Promise<unknown>,
+  send: (rows: { rowId: string; version?: number }[]) => Promise<number>,
   size: number = MAX_ROWS_PER_REQUEST,
-): Promise<{ gone: string[]; stayed: ConflictRow[]; error: unknown }> {
+): Promise<{
+  gone: string[];
+  stayed: ConflictRow[];
+  linked: number;
+  error: unknown;
+}> {
   const gone: string[] = [];
   const stayed: ConflictRow[] = [];
+  let linked = 0;
   for (let start = 0; start < ids.length; start += size) {
     let chunk = ids.slice(start, start + size);
     for (let tries = 0; chunk.length > 0; tries++) {
       try {
-        await send(
+        linked += await send(
           chunk.map((rowId) => {
             const version = versionOf(rowId);
             return version === undefined ? { rowId } : { rowId, version };
@@ -144,14 +151,15 @@ export async function deleteInChunks(
           isTableApiError(error) && error.code === "cell-changed"
             ? error.rows.filter((r) => r.found)
             : [];
-        if (tries > 0 || clashed.length === 0) return { gone, stayed, error };
+        if (tries > 0 || clashed.length === 0)
+          return { gone, stayed, linked, error };
         const out = new Set(clashed.map((r) => r.id));
         stayed.push(...clashed);
         chunk = chunk.filter((id) => !out.has(id));
       }
     }
   }
-  return { gone, stayed, error: null };
+  return { gone, stayed, linked, error: null };
 }
 
 /** Column types whose "is" condition a new row takes as its value. */

@@ -119,6 +119,32 @@ test("a copy takes the editable cells that hold a value; a value marked as not f
   );
 });
 
+// Revert note: copy a link cell as it is held and the deleted row's id goes along, which the
+// server refuses for a cell that did not hold it.
+test("a copy links the rows the source links, and keeps a deleted one as its name", () => {
+  const links = [{ key: "sup", label: "Supplier", type: "link", many: true }];
+  assert.deepEqual(
+    actions.copiedCells(
+      row("a", "1", {
+        sup: [
+          { id: "s1", text: "Alder & Co" },
+          { id: "s2", text: "Delta Works", deleted: true },
+          { text: "Brightlne" },
+        ],
+      }),
+      links,
+    ),
+    {
+      sup: [
+        { id: "s1", text: "Alder & Co" },
+        { text: "Delta Works" },
+        { text: "Brightlne" },
+      ],
+    },
+  );
+  assert.deepEqual(actions.copiedCells(row("b", "2", {}), links), {});
+});
+
 test("Show only is offered on a text or choice cell that holds a value, with the condition 'is'", () => {
   const [name, status, days, weight] = COLUMNS;
   assert.deepEqual(actions.filterToValue(status, "Open"), {

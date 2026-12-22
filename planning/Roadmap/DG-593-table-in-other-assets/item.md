@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Tables in documents, stories and charts"
 description: "Tables appear where Atlas content is: a list placed in a document, a table's view on a story slide fixed at publishing, every chart reading a table, its own rows moved there automatically, and a whiteboard card that opens a table."
 tags: ["roadmap", "DG-593"]
-timestamp: "2026-12-18T11:00:00Z"
+timestamp: "2026-12-22T16:10:00Z"
 status: "planned"
 depends_on: ["DG-588"]
 mcp: "in-item"
@@ -32,6 +32,7 @@ The reason to keep data in Atlas rather than Excel is that one change reaches ev
 - [ ] Calculations reading a table (DG-596's `:calc` gains `ref=ws/<table id>` and optional `view=<view id>`): in a document, story slide or whiteboard text, `{Column}` is that column of the view as a list (`SUM({cost})`, `COUNTIF({status}, "Done")`); a reader who may not open the table sees "—" and the raw answer holds no number (test fails when the check is removed); the publication keeps the result as published
 - [ ] Used in: the table's Used in panel lists every document, story, chart and board that reads it
 - [ ] Deleting or taking back a table that others read shows the list first
+- [ ] Links, values shown from another table, add-ups and colour rules work in a table placed in a document, story or whiteboard as they do on the table's own page (from DG-586)
 - [ ] MCP: the document, story and whiteboard tools accept the table directive and placement
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill places a table's view in a document with a sum over it, and points a chart at the table, recorded in the item's log

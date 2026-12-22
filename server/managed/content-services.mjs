@@ -1647,7 +1647,15 @@ export function createContentServices(config) {
    * after it: the save and the publication succeed or fail together.
    */
   async function execute(tx, args) {
-    const out = await executeCommand(tx, args);
+    let out;
+    try {
+      out = await executeCommand(tx, args);
+    } catch (error) {
+      // DG-586: a table that would work itself out names the tables this person can open.
+      throw typeof config.nameTableCircle === "function"
+        ? await config.nameTableCircle(tx, args.actor, error)
+        : error;
+    }
     const p = prepared.get(args.prepared),
       documentId = p.type === "create" ? out.value?.id : p.documentId;
     // DG-585: a choice rename's rows, in this transaction, after the new head is written: the
@@ -1662,6 +1670,23 @@ export function createContentServices(config) {
         });
       } catch (error) {
         // Its `forbidden` (rows this saver may not move) is the save's 403 (routes/domain.mjs).
+        throw asChoiceRenameRefusal(error);
+      }
+    // DG-586: the links of a new table version, and the cells of a column that became a link or
+    // stopped being one, in this transaction too.
+    if (
+      assetKind(p.type === "save" ? p.initial.h.d.kind : p.input.kind)
+        ?.format === "table" &&
+      typeof config.applyTableDefinition === "function"
+    )
+      try {
+        await config.applyTableDefinition(tx, {
+          actor: args.actor,
+          documentId,
+          before: p.type === "save" ? p.initial.previousText : null,
+          yaml: p.input.yaml,
+        });
+      } catch (error) {
         throw asChoiceRenameRefusal(error);
       }
     if (ownedSaves.has(out)) {
@@ -4054,7 +4079,16 @@ export function createContentServices(config) {
             text: ided.text,
             diagnostics: diagnosticsInStored(r.diagnostics, ided.insertions),
           };
+      // DG-586: a table that points to itself points to the copy in the copy.
+      const copyId =
+        assetKind(target.kind)?.format === "table" ? randomUUID() : undefined;
+      if (copyId)
+        first.text = first.text.replace(
+          new RegExp(`(\\btable:\\s*["']?ws/)${p.documentId}\\b`, "gi"),
+          `$1${copyId}`,
+        );
       const d = await tx.documents.createWithRevision({
+        ...(copyId ? { id: copyId } : {}),
         folderId: destinationFolderId,
         ownerId: actor.id,
         title:

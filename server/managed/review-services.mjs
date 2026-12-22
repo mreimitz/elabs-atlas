@@ -6096,6 +6096,20 @@ export function createReviewServices(config) {
         },
         audit: commandAudit(actor, "publication.approve", requestId),
       });
+      // DG-586: the target's rows follow its new definition, as after a save of it (a link
+      // column made, dropped or pointed elsewhere).
+      if (
+        assetKind(target.kind)?.format === "table" &&
+        typeof config.applyTableDefinition === "function"
+      )
+        await config.applyTableDefinition(tx, {
+          actor,
+          documentId: target.id,
+          before: Buffer.from(
+            (await tx.revisions.get(saved.headRevisionId)).sourceBytes,
+          ).toString("utf8"),
+          yaml: Buffer.from(published.sourceBytes).toString("utf8"),
+        });
       merged = {
         headRevisionId: d.headRevisionId,
         version: d.version,

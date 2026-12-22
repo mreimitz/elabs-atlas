@@ -1,0 +1,651 @@
+/**
+ * DG-586: the parts of the column card that reach into another table: "Another table" (which one,
+ * and whether a cell takes several), "Add up" (a sentence over the rows of a table that links
+ * here, with the first row's result), and the columns of linked tables named like the name typed.
+ */
+import {
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Switch,
+} from "@elabs-ai/components-ui";
+import { CornerDownRight } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
+import { isAbort } from "../client";
+import { LINK_LABELS } from "./labels";
+import { cellText } from "./table-cell-editors";
+import {
+  fetchLinkingColumns,
+  fetchRowsByIds,
+  fetchTableFit,
+  type LinkingColumn,
+  type TableColumn,
+  type TableOffer,
+  type TableRow,
+} from "./table-client";
+import type { ColumnDraft } from "./table-column-define";
+import type { InternalSaveDeps } from "./table-column-internal";
+import {
+  nameSuggestions,
+  type LinkedTables,
+  type NameSuggestion,
+} from "./table-linked-tables";
+import { linkedTableId } from "./table-links";
+import {
+  PickerOption,
+  PickerStatus,
+  SEARCH_PAUSE_MS,
+} from "./table-picker-option";
+
+/** The most tables listed at once. */
+const TABLES_MAX = 20;
+
+export interface TableChoice {
+  readonly id: string;
+  readonly title: string;
+}
+
+/**
+ * Tables to link to: the ones `q` finds, or for an empty `q` those already linked here and those
+ * in this table's folder. This table itself is never among them.
+ */
+export async function findTables(
+  tableId: string,
+  q: string,
+  tables: LinkedTables,
+  deps: InternalSaveDeps,
+  signal: AbortSignal,
+): Promise<TableChoice[]> {
+  const others = (list: readonly TableChoice[]) =>
+    list
+      .filter(
+        (table, i) =>
+          table.id !== tableId &&
+          list.findIndex((t) => t.id === table.id) === i,
+      )
+      .slice(0, TABLES_MAX);
+  if (q !== "") {
+    const page = await deps.client().searchReferences({
+      query: q,
+      typing: true,
+      partTypes: ["asset"],
+      kinds: ["table"],
+      limit: TABLES_MAX,
+      signal,
+    });
+    return others(
+      page.items
+        .filter((item) => !item.part)
+        .map(({ id, title }) => ({ id, title })),
+    );
+  }
+  const linked = [...tables.values()].map(({ id, title }) => ({ id, title }));
+  const held = deps.editing().store.get();
+  const folderId =
+    held.documentId === tableId ? held.loaded?.document.folderId : null;
+  const near = await deps
+    .client()
+    .listDocuments(
+      folderId
+        ? { view: "shared-drafts", folderId, limit: 100, signal }
+        : { view: "mine", limit: 100, signal },
+    );
+  return others([
+    ...linked,
+    ...near.items
+      .filter((document) => document.kind === "table")
+      .map(({ id, title }) => ({ id, title })),
+  ]);
+}
+
+/** The table a link column points to: a field that finds tables by name. */
+function TableField({
+  tableId,
+  chosen,
+  tables,
+  deps,
+  onChoose,
+}: {
+  readonly tableId: string;
+  readonly chosen: string | undefined;
+  readonly tables: LinkedTables;
+  readonly deps: InternalSaveDeps;
+  readonly onChoose: (table: TableChoice | null) => void;
+}) {
+  const id = useId();
+  const chosenId = linkedTableId(chosen);
+  const [text, setText] = useState(() => tables.get(chosenId)?.title ?? "");
+  const [answer, setAnswer] = useState<{
+    readonly query: string;
+    readonly found: readonly TableChoice[] | null;
+  } | null>(null);
+  const [at, setAt] = useState(0);
+  const query = text.trim();
+  const open = chosenId === "";
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () =>
+        findTables(tableId, query, tables, deps, controller.signal).then(
+          (found) => {
+            if (!controller.signal.aborted) setAnswer({ query, found });
+          },
+          (error: unknown) => {
+            if (!controller.signal.aborted && !isAbort(error))
+              setAnswer({ query, found: null });
+          },
+        ),
+      query === "" ? 0 : SEARCH_PAUSE_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query, tableId, tables, deps]);
+
+  const ready = answer?.query === query;
+  const found = (open && ready && answer.found) || [];
+  const active = Math.min(at, found.length - 1);
+  const status = !open
+    ? ""
+    : !ready
+      ? LINK_LABELS.pickLoading
+      : answer.found === null
+        ? LINK_LABELS.tableFailed
+        : found.length === 0
+          ? LINK_LABELS.tableNone
+          : "";
+  const choose = (table: TableChoice | undefined) => {
+    if (!table) return;
+    setText(table.title);
+    onChoose(table);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (!open) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setAt(Math.max(0, Math.min(found.length - 1, active + step)));
+    } else if (event.key === "Enter") {
+      // The field's Enter takes a table; with one taken it saves the card.
+      event.preventDefault();
+      choose(found[active]);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1.5" data-slot="table-column-link-table">
+      <Label htmlFor={id}>{LINK_LABELS.table}</Label>
+      <Input
+        id={id}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={found.length > 0}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={
+          found.length > 0 ? `${id}-option-${active}` : undefined
+        }
+        aria-describedby={`${id}-status`}
+        placeholder={LINK_LABELS.tableFind}
+        autoComplete="off"
+        spellCheck={false}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+          setAt(0);
+          if (!open) onChoose(null);
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {open ? (
+        <>
+          <ul
+            id={`${id}-list`}
+            role="listbox"
+            aria-label={LINK_LABELS.table}
+            onMouseDown={(event) => event.preventDefault()}
+            className="m-0 max-h-40 list-none overflow-y-auto overscroll-contain p-0"
+          >
+            {found.map((table, index) => (
+              <PickerOption
+                key={table.id}
+                id={`${id}-option-${index}`}
+                kind="table"
+                selected={index === active}
+                current={false}
+                onHover={() => {
+                  if (index !== active) setAt(index);
+                }}
+                onTake={() => choose(table)}
+              >
+                <span className="min-w-0 flex-1 truncate">{table.title}</span>
+              </PickerOption>
+            ))}
+          </ul>
+          <PickerStatus id={`${id}-status`}>{status}</PickerStatus>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+export type ReadFit = (
+  tableId: string,
+  key: string,
+  table: string,
+  options: { readonly signal?: AbortSignal },
+) => Promise<TableOffer | null>;
+
+/** The words of the column `key` that name no row of the table `chosen`; null for nothing to say. */
+function useNamesLeft(
+  tableId: string,
+  key: string | undefined,
+  chosen: string,
+  read: ReadFit,
+): string | null {
+  const [left, setLeft] = useState<string | null>(null);
+  useEffect(() => {
+    setLeft(null);
+    if (key === undefined || chosen === "") return;
+    const controller = new AbortController();
+    read(tableId, key, chosen, { signal: controller.signal }).then(
+      (fit) => {
+        if (!controller.signal.aborted && fit && fit.leftCount > 0)
+          setLeft(LINK_LABELS.willStay(fit.leftCount, fit.table.title));
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [tableId, key, chosen, read]);
+  return left;
+}
+
+/**
+ * "Another table": which one, and "Several in one cell". For a column that holds words
+ * (`from`), also how many of them are not found there.
+ */
+export function ColumnLinkFields({
+  tableId,
+  from,
+  draft,
+  tables,
+  deps,
+  onDraft,
+  readFit = fetchTableFit,
+}: {
+  readonly tableId: string;
+  readonly from?: string;
+  readonly draft: ColumnDraft;
+  readonly tables: LinkedTables;
+  readonly deps: InternalSaveDeps;
+  readonly onDraft: (change: Partial<ColumnDraft>) => void;
+  readonly readFit?: ReadFit;
+}) {
+  const id = useId();
+  const left = useNamesLeft(tableId, from, linkedTableId(draft.table), readFit);
+  return (
+    <>
+      <TableField
+        tableId={tableId}
+        chosen={draft.table}
+        tables={tables}
+        deps={deps}
+        onChoose={(table) =>
+          onDraft({ table: table ? `ws/${table.id}` : undefined })
+        }
+      />
+      <p
+        role="status"
+        data-slot="table-column-link-left"
+        className="text-caption text-muted-foreground empty:hidden"
+      >
+        {left}
+      </p>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor={id}>{LINK_LABELS.many}</Label>
+          <Switch
+            id={id}
+            checked={draft.many === true}
+            onCheckedChange={(many) => onDraft({ many })}
+          />
+        </div>
+        {draft.many ? (
+          <p className="text-caption text-muted-foreground">
+            {LINK_LABELS.manyAbout}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** The columns of other tables that link here; null until they are read, [] when that failed. */
+export function useLinkingColumns(
+  tableId: string | undefined,
+  rowId: string | undefined,
+): readonly LinkingColumn[] | null {
+  const [found, setFound] = useState<readonly LinkingColumn[] | null>(null);
+  useEffect(() => {
+    if (tableId === undefined) return;
+    const controller = new AbortController();
+    fetchLinkingColumns(tableId, {
+      ...(rowId === undefined ? {} : { rowId }),
+      signal: controller.signal,
+    }).then(
+      (links) => {
+        if (!controller.signal.aborted) setFound(links);
+      },
+      () => {
+        if (!controller.signal.aborted) setFound([]);
+      },
+    );
+    return () => controller.abort();
+  }, [tableId, rowId]);
+  return found;
+}
+
+const NUMBERS = new Set(["number", "formula", "rollup"]);
+/** What `agg` can take from that table: figures, and days for the largest and the smallest. */
+export const addableColumns = (
+  source: LinkingColumn,
+  agg: string,
+): readonly TableColumn[] =>
+  source.columns.filter(
+    (column) =>
+      NUMBERS.has(column.type) ||
+      (column.type === "date" && (agg === "largest" || agg === "smallest")),
+  );
+
+const named = (columns: readonly TableColumn[], label: string): boolean =>
+  columns.some((c) => c.label.toLowerCase() === label.toLowerCase());
+
+/**
+ * A first "Add up" over `source`: its first figure, or a count when it has none. A figure named
+ * as a column `here` comes last: it is most often this table's own, shown over there.
+ */
+export function firstAddUp(
+  source: LinkingColumn,
+  here: readonly TableColumn[] = [],
+): Partial<ColumnDraft> {
+  const figures = addableColumns(source, "sum");
+  const column = figures.find((c) => !named(here, c.label)) ?? figures[0];
+  return {
+    table: `ws/${source.table.id}`,
+    link: source.key,
+    agg: column ? "sum" : "count",
+    column: column?.key,
+    where: null,
+  };
+}
+
+/** The name an "Add up" column takes when none is typed; "" when a column `here` has it. */
+export function addUpName(
+  draft: ColumnDraft,
+  links: readonly LinkingColumn[],
+  here: readonly TableColumn[],
+): string {
+  const source = draft.type === "rollup" ? sourceOf(draft, links) : undefined;
+  const name =
+    draft.agg === "count"
+      ? source?.table.title
+      : source?.columns.find((c) => c.key === draft.column)?.label;
+  return name && !named(here, name) ? name : "";
+}
+
+const sourceOf = (
+  draft: ColumnDraft,
+  links: readonly LinkingColumn[],
+): LinkingColumn | undefined =>
+  links.find(
+    (link) =>
+      link.key === draft.link && link.table.id === linkedTableId(draft.table),
+  );
+
+/** What the draft adds up to over `rows`; null for nothing to say. */
+export function addUpValue(
+  draft: ColumnDraft,
+  rows: readonly TableRow[],
+): string | null {
+  const where = draft.where;
+  const taken = rows.filter(
+    (row) => !where || cellText(row.cells[where.key]) === where.value,
+  );
+  if (draft.agg === "count") return taken.length.toLocaleString("en");
+  const held = taken
+    .map((row) => row.cells[draft.column ?? ""])
+    .filter((value) => typeof value === "number" || typeof value === "string");
+  const numbers = held.filter((v): v is number => typeof v === "number");
+  if (draft.agg === "sum" || draft.agg === "average") {
+    if (numbers.length === 0) return null;
+    const sum = numbers.reduce((a, b) => a + b, 0);
+    const value = draft.agg === "sum" ? sum : sum / numbers.length;
+    return value.toLocaleString("en", { maximumFractionDigits: 2 });
+  }
+  const sorted = [...held].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const one = draft.agg === "largest" ? sorted.at(-1) : sorted[0];
+  return one === undefined
+    ? null
+    : typeof one === "number"
+      ? one.toLocaleString("en", { maximumFractionDigits: 2 })
+      : one;
+}
+
+/** The rows of `source` that link to the first row here, for the sample; null while unknown. */
+function useSourceRows(
+  source: LinkingColumn | undefined,
+): readonly TableRow[] | null {
+  const [read, setRead] = useState<{
+    readonly of: LinkingColumn;
+    readonly rows: readonly TableRow[];
+  } | null>(null);
+  useEffect(() => {
+    // Not every linking row is named here: the sample would be wrong.
+    if (!source || source.count > source.rows.length) return;
+    if (source.rows.length === 0) return setRead({ of: source, rows: [] });
+    const controller = new AbortController();
+    fetchRowsByIds(
+      source.table.id,
+      source.rows.map((row) => row.id),
+      { signal: controller.signal },
+    ).then(
+      (page) => {
+        if (!controller.signal.aborted)
+          setRead({ of: source, rows: page.rows });
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [source]);
+  return read && read.of === source ? read.rows : null;
+}
+
+const ALL = "all";
+
+/** A choice inside the sentence, as wide as its words. */
+function Word({
+  label,
+  value,
+  options,
+  onValue,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly options: readonly {
+    readonly value: string;
+    readonly text: string;
+  }[];
+  readonly onValue: (value: string) => void;
+}) {
+  return (
+    <Select value={value} onValueChange={onValue}>
+      <SelectTrigger
+        aria-label={label}
+        className="h-8 w-auto max-w-full gap-1 px-2"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.text}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** "Add up": one sentence, and what it gives for the first row. */
+export function ColumnAddUpFields({
+  draft,
+  links,
+  here,
+  firstName,
+  onDraft,
+}: {
+  readonly draft: ColumnDraft;
+  readonly links: readonly LinkingColumn[];
+  /** The columns of the table the card belongs to. */
+  readonly here: readonly TableColumn[];
+  /** The first row's name; null when the table has no row. */
+  readonly firstName: string | null;
+  readonly onDraft: (change: Partial<ColumnDraft>) => void;
+}) {
+  const source = sourceOf(draft, links);
+  const rows = useSourceRows(firstName === null ? undefined : source);
+  if (!source) return null;
+  const agg = draft.agg ?? "sum";
+  const columns = addableColumns(source, agg);
+  const wheres = source.columns.flatMap((column) =>
+    (column.type === "choice" ? (column.options ?? []) : []).map((option) => ({
+      key: column.key,
+      value: option,
+    })),
+  );
+  const whereAt = wheres.findIndex(
+    (w) => w.key === draft.where?.key && w.value === draft.where.value,
+  );
+  const sample = rows ? addUpValue(draft, rows) : null;
+  const tables = links.map((link) => link.table.id);
+  return (
+    <div className="flex flex-col gap-2" data-slot="table-column-add-up">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-body">
+        <span>{LINK_LABELS.addUpFor(source.label)}</span>
+        <Word
+          label={LINK_LABELS.addUpHow}
+          value={agg}
+          options={Object.entries(LINK_LABELS.aggregates)
+            .filter(
+              ([key]) =>
+                key === "count" || addableColumns(source, key).length > 0,
+            )
+            .map(([value, text]) => ({ value, text }))}
+          onValue={(next) => {
+            const fits = addableColumns(source, next);
+            onDraft({
+              agg: next,
+              column:
+                next === "count"
+                  ? undefined
+                  : (fits.find((c) => c.key === draft.column) ?? fits[0])?.key,
+            });
+          }}
+        />
+        {agg === "count" ? null : (
+          <Word
+            label={LINK_LABELS.addUpWhat}
+            value={draft.column ?? ""}
+            options={columns.map((c) => ({ value: c.key, text: c.label }))}
+            onValue={(column) => onDraft({ column })}
+          />
+        )}
+        {links.length > 1 ? (
+          <Word
+            label={LINK_LABELS.addUpFrom}
+            value={String(links.indexOf(source))}
+            options={links.map((link, i) => ({
+              value: String(i),
+              text:
+                LINK_LABELS.addUpOf(link.table.title).replace(/,$/, "") +
+                // Two columns of one table link here: which of them.
+                (tables.filter((id) => id === link.table.id).length > 1
+                  ? ` (${link.label})`
+                  : ""),
+            }))}
+            onValue={(i) => onDraft(firstAddUp(links[Number(i)]!, here))}
+          />
+        ) : (
+          <span>{LINK_LABELS.addUpOf(source.table.title)}</span>
+        )}
+        {wheres.length > 0 ? (
+          <Word
+            label={LINK_LABELS.addUpWhere}
+            value={whereAt < 0 ? ALL : String(whereAt)}
+            options={[
+              { value: ALL, text: LINK_LABELS.addUpAll },
+              ...wheres.map((where, i) => ({
+                value: String(i),
+                text: LINK_LABELS.addUpOnly(where.value),
+              })),
+            ]}
+            onValue={(i) =>
+              onDraft({ where: i === ALL ? null : wheres[Number(i)]! })
+            }
+          />
+        ) : (
+          <span>{LINK_LABELS.addUpAll}</span>
+        )}
+      </div>
+      {firstName !== null && sample !== null ? (
+        <p className="text-caption text-muted-foreground">
+          {LINK_LABELS.firstRow(firstName, sample)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Columns of linked tables named like the name typed: one click shows that one here. */
+export function ColumnNameSuggestions({
+  typed,
+  columns,
+  tables,
+  disabled,
+  onTake,
+}: {
+  readonly typed: string;
+  readonly columns: readonly TableColumn[];
+  readonly tables: LinkedTables;
+  readonly disabled: boolean;
+  readonly onTake: (suggestion: NameSuggestion) => void;
+}) {
+  const found = useMemo(
+    () => nameSuggestions(typed, columns, tables),
+    [typed, columns, tables],
+  );
+  return found.map((suggestion) => (
+    <button
+      key={`${suggestion.link.key}:${suggestion.column.key}`}
+      type="button"
+      data-slot="table-column-suggestion"
+      disabled={disabled}
+      onClick={() => onTake(suggestion)}
+      className="flex min-h-8 min-w-0 items-center gap-2 rounded-sm px-2 text-start text-body outline-none hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <CornerDownRight
+        aria-hidden
+        className="size-4 shrink-0 text-muted-foreground"
+      />
+      <span className="truncate">
+        <b className="font-medium">{suggestion.column.label}</b>
+        {LINK_LABELS.suggested(suggestion.table.title)}
+      </span>
+    </button>
+  ));
+}

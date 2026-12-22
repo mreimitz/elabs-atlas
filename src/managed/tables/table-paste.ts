@@ -7,6 +7,7 @@
  * skip such a cell, so every editable column uses `parseCellText` instead.
  */
 import type { TableColumn } from "./table-client";
+import { parseLinkText } from "./table-links";
 
 /** A cell whose value does not fit its column, as the rows API stores and answers it. */
 export interface MarkedCell {
@@ -99,6 +100,9 @@ export function parseCellText(
         options.find((option) => option.toLowerCase().includes(wanted));
       return found ?? text;
     }
+    // The server finds the row of that name; a name with no row stays as typed (DG-586).
+    case "link":
+      return parseLinkText(column, text);
     default:
       return text;
   }
@@ -123,6 +127,8 @@ export function cellFits(column: TableColumn, value: unknown): boolean {
       );
     case "person":
       return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
+    case "link":
+      return typeof value === "string" || Array.isArray(value);
     default:
       return typeof value === "string" || typeof value === "number";
   }

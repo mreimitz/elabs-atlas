@@ -8,6 +8,13 @@
 import { CONDITION_WORDS, ROW_HEIGHT_CHOICES } from "./labels";
 import type { ApiCondition, TableColumn, TableViewTab } from "./table-client";
 import {
+  cellProblem,
+  drawnColumn,
+  isLinkList,
+  isShownFrom,
+  linkText,
+} from "./table-links";
+import {
   personOrder,
   sanitizeOrder,
   sanitizeWidths,
@@ -72,7 +79,7 @@ export const API_OPS: Readonly<Record<ViewOp, string>> = Object.freeze({
 
 /** The conditions a column type offers, in the prototype's order. */
 export function opsFor(column: TableColumn): readonly ViewOp[] {
-  switch (column.type) {
+  switch (drawnColumn(column).type) {
     case "choice":
       return ["is", "isNot", "empty"];
     case "person":
@@ -97,6 +104,9 @@ const FILTERABLE = new Set([
   "check",
   "number",
   "date",
+  "link",
+  "lookup",
+  "rollup",
 ]);
 /** The columns the rows API can filter by. */
 export const filterableColumns = (columns: readonly TableColumn[]) =>
@@ -132,6 +142,21 @@ export function savedViewState(
   );
 }
 
+/**
+ * A lookup or a rollup before the first page has said what it shows: its conditions are kept as
+ * they are saved, for they cannot be judged yet.
+ */
+const unread = (column: TableColumn): boolean =>
+  isShownFrom(column) && column.shows === undefined;
+
+/** The type a condition's value is sent as; before the first page, the condition itself tells. */
+function comparedType(column: TableColumn, { op, value }: ViewFilter): string {
+  if (!unread(column)) return drawnColumn(column).type;
+  if (op === "above" || op === "below") return "number";
+  if (op === "is" && (value === "true" || value === "false")) return "check";
+  return op === "before" || op === "after" ? "date" : "text";
+}
+
 /** Drops everything that names a column that is gone, an op the column cannot take, or is not a value. */
 export function sanitize(
   input: Partial<ViewState> | null,
@@ -145,7 +170,7 @@ export function sanitize(
       return (
         column !== undefined &&
         isOp(f.op) &&
-        opsFor(column).includes(f.op) &&
+        (unread(column) || opsFor(column).includes(f.op)) &&
         typeof f.value === "string"
       );
     })
@@ -217,7 +242,8 @@ export function boardGroupFor(
   );
 }
 
-export function newFilter(column: TableColumn): ViewFilter {
+export function newFilter(of: TableColumn): ViewFilter {
+  const column = drawnColumn(of);
   const op = opsFor(column)[0] ?? "is";
   const value =
     column.type === "check"
@@ -309,17 +335,18 @@ export function toApiFilter(
       out.push({ key: f.key, op });
       continue;
     }
-    if (column.type === "number") {
+    const type = comparedType(column, f);
+    if (type === "number") {
       const n = Number(f.value);
       if (!Number.isFinite(n)) continue;
       out.push({ key: f.key, op, value: n });
-    } else if (column.type === "date") {
+    } else if (type === "date") {
       // Half a date is not sent: the table keeps what it shows until the date is whole.
       if (!isValidDate(f.value)) continue;
       out.push({ key: f.key, op, value: f.value });
-    } else if (column.type === "check") {
+    } else if (type === "check") {
       out.push({ key: f.key, op, value: f.value === "true" });
-    } else if (column.type === "person") {
+    } else if (type === "person") {
       // Only a picked person, or "Me", is sent: anything else would make the server refuse the
       // table.
       if (f.value === FILTER_ME) out.push({ key: f.key, op, value: FILTER_ME });
@@ -392,16 +419,17 @@ export function filterChipText(
   const column = columns.find((c) => c.key === filter.key);
   if (!column) return null;
   const op = CONDITION_WORDS[filter.op];
+  const { type } = drawnColumn(column);
   if (filter.op === "empty" || filter.op === "notEmpty")
     return `${column.label} ${op}`;
   const value =
     filter.value === ""
       ? "…"
-      : column.type === "check"
+      : type === "check"
         ? filter.value === "true"
           ? words.yes
           : words.no
-        : column.type === "person"
+        : type === "person"
           ? filter.value === FILTER_ME
             ? (words.me ?? "me")
             : (nameOf(filter.value) ?? words.unknownPerson ?? "…")
@@ -763,6 +791,7 @@ export function groupValue(cell: unknown): string | null {
   if (cell === null || cell === undefined || cell === "") return null;
   if (typeof cell === "object" && !Array.isArray(cell) && "v" in cell)
     return groupValue((cell as { v: unknown }).v);
+  if (isLinkList(cell)) return linkText(cell);
   if (Array.isArray(cell))
     return cell.length === 0 ? null : cell.map((c) => String(c)).join(", ");
   if (typeof cell === "object") return null;
@@ -924,13 +953,16 @@ export function compareWithin(
   b: { readonly cells: Readonly<Record<string, unknown>> },
 ) => number {
   const sort = state.sort;
-  const sortColumn = sort ? columns.find((c) => c.key === sort.key) : undefined;
+  const sorted = sort ? columns.find((c) => c.key === sort.key) : undefined;
+  const sortColumn = sorted ? drawnColumn(sorted) : undefined;
   const rank = (v: unknown): number | string | null => {
     if (v === null || v === undefined || v === "") return null;
     if (sortColumn?.type === "choice")
       return (sortColumn.options?.indexOf(String(v)) ?? -1) + 1 || 99;
     if (typeof v === "number") return v;
     if (typeof v === "boolean") return v ? 1 : 0;
+    if (cellProblem(v)) return null;
+    if (Array.isArray(v)) return groupValue(v)?.toLowerCase() ?? null;
     return String(v).toLowerCase();
   };
   return (a, b) => {

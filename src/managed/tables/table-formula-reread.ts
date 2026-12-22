@@ -7,10 +7,14 @@
  * as reading every link column, since the browser does not know which link a lookup goes through.
  * A formula that calls ALLROWS (itself or through another formula) reads every row, so rows that
  * were not written change too: `wholeTable` says so. React free.
+ *
+ * DG-586: a written link is read again too: the write sent a name, and only the server knows which
+ * row has it. The columns shown through that link, and the added-up ones, come with it.
  */
 import { parse, tokenize } from "../../spec/formula/index.mjs";
 import { formulaReads } from "../../spec/table-formula.mjs";
 import type { TableColumn, TableRow } from "./table-client";
+import { answersLinks } from "./table-links";
 
 /** One written cell: the row and the column. */
 export interface WrittenCell {
@@ -21,8 +25,10 @@ export interface WrittenCell {
 export interface FormulaReread {
   /** The written rows to read again, each once, in the order they were first written. */
   readonly rowIds: readonly string[];
-  /** The formula columns the write changes, in the table's column order. */
+  /** The columns the write changes besides the ones typed into, in the table's column order. */
   readonly formulas: readonly string[];
+  /** The written link columns: their cells take the server's answer unless typed over since. */
+  readonly links: readonly string[];
   /** A changed formula calls ALLROWS: rows that were not written change too. */
   readonly wholeTable: boolean;
 }
@@ -75,22 +81,32 @@ function formulaSources(
 }
 
 /**
- * The re-read a write of `written` needs in a table of `columns`, or null when no formula column
- * reads a written column (then the write's answer is all the grid needs).
+ * The re-read a write of `written` needs in a table of `columns`, or null when no link was written
+ * and no formula reads a written column (then the write's answer is all the grid needs).
  */
 export function formulaReread(
   columns: readonly TableColumn[],
   written: readonly WrittenCell[],
 ): FormulaReread | null {
   if (written.length === 0) return null;
-  if (!columns.some((c) => c.type === "formula")) return null;
   const typeOf = new Map(columns.map((c) => [c.key, c.type]));
   const sources = formulaSources(columns);
   const keys = new Set(written.map((w) => w.key));
-  const writesLink = [...keys].some((k) => typeOf.get(k) === "link");
+  const links = columns
+    .filter((c) => c.type === "link" && keys.has(c.key))
+    .map((c) => c.key);
+  const writesLink = links.length > 0;
+  if (!writesLink && sources.size === 0) return null;
   const formulas: string[] = [];
   let wholeTable = false;
   for (const column of columns) {
+    if (
+      (column.type === "lookup" && links.includes(column.via ?? "")) ||
+      (column.type === "rollup" && writesLink)
+    ) {
+      formulas.push(column.key);
+      continue;
+    }
     const source = sources.get(column.key);
     if (!source) continue;
     const reads = [...source.reads];
@@ -101,10 +117,11 @@ export function formulaReread(
     formulas.push(column.key);
     if (source.allRows) wholeTable = true;
   }
-  if (formulas.length === 0) return null;
+  if (formulas.length === 0 && !writesLink) return null;
   return {
     rowIds: [...new Set(written.map((w) => w.rowId))],
     formulas,
+    links,
     wholeTable,
   };
 }
@@ -114,12 +131,14 @@ export function formulaReread(
  * `formulas` are taken: a formula cell is never typed, so an edit still on its way or held offline
  * is never overwritten. A re-read row older than the loaded one (a later write already settled it)
  * is passed over, never older over newer; a row the re-read left out, or one no longer loaded, stays
- * as it is. The loaded rows themselves when nothing changes.
+ * as it is. The loaded rows themselves when nothing changes. A cell of `links` can be typed into:
+ * it takes the answer only while it still shows what that answer is about.
  */
 export function mergeReread(
   loaded: readonly TableRow[],
   reread: readonly TableRow[],
   formulas: readonly string[],
+  links: readonly string[] = [],
 ): readonly TableRow[] {
   const fresh = new Map(reread.map((r) => [r.id, r]));
   let changed = false;
@@ -128,7 +147,10 @@ export function mergeReread(
     if (!read || read.version < row.version) return row;
     const cells: Record<string, unknown> = { ...row.cells };
     let differs = false;
-    for (const key of formulas) {
+    const answered = links.filter((key) =>
+      answersLinks(row.cells[key], read.cells[key]),
+    );
+    for (const key of [...formulas, ...answered]) {
       const had = Object.hasOwn(row.cells, key);
       const has = Object.hasOwn(read.cells, key);
       if (has) {

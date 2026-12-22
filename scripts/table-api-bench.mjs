@@ -643,7 +643,7 @@ function ownContainer(name) {
   return info;
 }
 
-function limitDatabase(name, cpus, memory) {
+export function limitDatabase(name, cpus, memory) {
   ownContainer(name);
   if (cpus > 0 || memory !== "0") {
     const args = ["update"];
@@ -669,7 +669,7 @@ function limitDatabase(name, cpus, memory) {
 }
 
 /** A pg client on the run's own database with its own credential (from its container). */
-async function databaseClient(name, port) {
+export async function databaseClient(name, port) {
   const env = Object.fromEntries(
     (ownContainer(name).Config.Env ?? []).map((e) => [
       e.slice(0, e.indexOf("=")),
@@ -979,7 +979,7 @@ function count(map, status) {
 }
 
 /** Warms `run` twice and times it 5 times; `run` resolves `{status, ms, json}`. */
-async function measure(run, check = (r) => r.status === 200) {
+export async function measure(run, check = (r) => r.status === 200) {
   const errors = {};
   let last = null;
   for (let i = 0; i < WARM; i++) await run();

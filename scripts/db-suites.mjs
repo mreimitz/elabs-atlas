@@ -277,6 +277,8 @@ export const DB_SUITES = [
   "scripts/integration/formula-to-sql-conformance.test.mjs",
   // DG-583: its own database; sorting, filtering and adding up by formula columns.
   "scripts/integration/managed-table-formula-query.test.mjs",
+  // DG-586: its own database; links, lookups and rollups between tables, and their rights.
+  "scripts/integration/managed-table-links.test.mjs",
 ];
 
 /**

@@ -86,21 +86,32 @@ test("a stored table holds no examples: a new table starts empty", async () => {
   );
 });
 
-test("the column types of later items are refused by name", async () => {
-  for (const type of ["link", "lookup", "rollup"]) {
-    const text = TABLE.replace(
+test("DG-586: link, lookup and rollup columns are stored; a lookup needs a link of its own table", async () => {
+  const withColumns = (lines) =>
+    TABLE.replace(
       "  - { key: days, label: Days, type: number }\n",
-      `  - { key: days, label: Days, type: number }\n  - { key: later, label: Later, type: ${type} }\n`,
+      `  - { key: days, label: Days, type: number }\n${lines.map((line) => `  - ${line}\n`).join("")}`,
     );
-    const result = await inspect(text);
-    assert.ok(
-      result.issues.some(
-        (i) => i.code === "column-type-later" && i.path === "columns[2].type",
-      ),
-      `${type}: ${JSON.stringify(result.issues)}`,
-    );
-    assert.equal(result.status, "invalid", type);
-  }
+  const other = "ws/6a0f7a52-6f0e-4f0a-9d5e-2f4f3b1a7c11";
+  const link = `{ key: sup, label: Supplier, type: link, table: ${other} }`;
+  const sound = await inspect(
+    withColumns([
+      link,
+      "{ key: rate, label: Rate, type: lookup, via: sup, column: rate }",
+      `{ key: spent, label: Spent, type: rollup, table: ${other}, link: order, column: amount, agg: sum }`,
+    ]),
+  );
+  assert.equal(sound.status, "valid", JSON.stringify(sound.issues));
+  const loose = await inspect(
+    withColumns([
+      "{ key: rate, label: Rate, type: lookup, via: days, column: rate }",
+    ]),
+  );
+  assert.equal(loose.status, "invalid");
+  assert.ok(
+    codes(loose).includes("lookup-needs-link"),
+    JSON.stringify(loose.issues),
+  );
 });
 
 test("DG-583: a formula column is stored; its formula is checked by the formula language", async () => {

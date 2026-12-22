@@ -699,7 +699,7 @@ export function totalChoices(type) {
 /**
  * DG-585: what stops working when the column `key` goes or changes its type, as the column card
  * lists it ("This uses it and stops working") and MCP `table define` answers it (`stops`): each
- * formula column reading it, each view filtering, sorting or grouping by it, and each colour rule
+ * formula column reading it, each lookup through it (DG-586), each view filtering, sorting or grouping by it, and each colour rule
  * on it. A view that only hides it is not listed. `source` is the table as plain data (a parsed
  * source). `{column, what: "column"|"view"|"colour", id, name, how}`.
  */
@@ -718,6 +718,15 @@ export function columnUses(source, key) {
         id: c.key,
         name: c.label ?? c.key,
         how: "reads it",
+      });
+    // DG-586: a column showing something from the table this one points to.
+    else if (c?.key !== key && c?.type === "lookup" && c.via === key)
+      out.push({
+        column: key,
+        what: "column",
+        id: c.key,
+        name: c.label ?? c.key,
+        how: "shows a value through it",
       });
   for (const v of Array.isArray(js.views) ? js.views : []) {
     const at = { column: key, what: "view", id: v?.id, name: v?.name ?? v?.id };

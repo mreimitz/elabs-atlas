@@ -454,25 +454,6 @@ function inspectChart(yamlText) {
 }
 
 /**
- * DG-584: the column types a stored table may have in this release (the item's scope: the
- * plain columns), and DG-583's formula columns (checked by the formula language on every save,
- * src/spec/table-formula.mjs). Links, lookups and rollups are named by the format already
- * (docs/table-format.md) and arrive with their own item (DG-586); until then a stored table
- * naming one is refused, so no stored definition depends on rules not built yet.
- */
-export const SERVED_TABLE_COLUMN_TYPES = Object.freeze([
-  "text",
-  "number",
-  "date",
-  "check",
-  "choice",
-  "person",
-  "formula",
-]);
-/** DG-584: the column types of the format that later items serve (DG-586). */
-const LATER_TABLE_COLUMN_TYPES = Object.freeze(["link", "lookup", "rollup"]);
-
-/**
  * DG-584 (item rule "Keys never change. Renaming a column changes its label only."): the
  * diagnostics of a table save that changed a column's key, checked against the definition it
  * replaces (`previousText`, the head's source: of the document saved or restored, or of the target an
@@ -515,8 +496,9 @@ export function tableKeyChanges(previousText, source) {
  * `validateTable`), every one an error at the dialect stage with its own code, path and
  * message. Besides the format's own: the source is a table (a workbook or a form is another
  * kind), it carries no `examples` (only a template does; a stored table never does and a new
- * one starts empty, decision 19), its columns are of the types served today
- * (`SERVED_TABLE_COLUMN_TYPES`), and no column's key changed since `previousText`.
+ * one starts empty, decision 19), and no column's key changed since `previousText`. What a
+ * link, lookup or rollup needs from the other tables is checked with the save (DG-586,
+ * table-graph.mjs and table-row-services.mjs `applyDefinition`): this check reads one text.
  */
 function inspectTable(yamlText, previousText) {
   const { source, kind, diagnostics } = loadTable(yamlText);
@@ -531,20 +513,6 @@ function inspectTable(yamlText, previousText) {
       path: "",
       message: `This source is a ${kind}; a table starts with table: 1.`,
     });
-  // A column of a later item's type is named as such even when the format refuses it for
-  // another reason too (a formula column without its formula), so the reason is plain.
-  const columns = kind === "table" ? parseTable(yamlText).value?.columns : null;
-  (Array.isArray(columns) ? columns : []).forEach((c, i) => {
-    if (
-      typeof c?.type === "string" &&
-      LATER_TABLE_COLUMN_TYPES.includes(c.type)
-    )
-      found.push({
-        code: "column-type-later",
-        path: `columns[${i}].type`,
-        message: `The column ${typeof c.label === "string" ? c.label : (c.key ?? i + 1)} is of type ${c.type}, which Atlas does not store yet. Use ${SERVED_TABLE_COLUMN_TYPES.join(", ")}.`,
-      });
-  });
   if (source && kind === "table") {
     if (source.examples !== undefined)
       found.push({

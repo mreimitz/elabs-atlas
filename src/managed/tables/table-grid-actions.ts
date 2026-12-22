@@ -6,6 +6,7 @@
  */
 import { isEditableColumn } from "./table-cell-editors";
 import type { TableColumn, TableRow } from "./table-client";
+import { linkEntries } from "./table-links";
 import { isMarkedCell } from "./table-paste";
 import {
   MAX_VALUE_LENGTH,
@@ -119,6 +120,17 @@ export function positionBelow(
 }
 
 /**
+ * What a copy takes of a link cell: the linked rows, and a deleted row's name as text only, since
+ * nothing new may link to a row that is gone.
+ */
+const copiedLinks = (held: unknown): unknown => {
+  const links = linkEntries(held).map(({ id, text, deleted }) =>
+    id === undefined || deleted ? { text } : { id, text },
+  );
+  return links.length > 0 ? links : null;
+};
+
+/**
  * The cells a copy of `row` takes: every editable column that holds a value (a formula is worked
  * out again for the copy). A value marked as not fitting goes as it was typed, and is marked again.
  */
@@ -129,7 +141,12 @@ export function copiedCells(
   return Object.fromEntries(
     columns.filter(isEditableColumn).flatMap((c) => {
       const held = row.cells[c.key];
-      const value = isMarkedCell(held) ? held.v : held;
+      const value =
+        c.type === "link"
+          ? copiedLinks(held)
+          : isMarkedCell(held)
+            ? held.v
+            : held;
       return value === undefined || value === null || value === ""
         ? []
         : [[c.key, value] as const];

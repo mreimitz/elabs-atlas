@@ -16,6 +16,7 @@
  * no restore offer; the server refuses a reader's restore anyway.
  */
 import type { ColumnDef } from "@elabs-ai/components-data";
+import { tonedPart, type ColourOf } from "./table-colour";
 import {
   Button,
   Dialog,
@@ -47,6 +48,7 @@ import {
   RotateCcw,
   Table2,
   Trash2,
+  ArrowLeft,
   Undo2,
 } from "lucide-react";
 import {
@@ -58,7 +60,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { OpenLinked, RowLinkedFrom } from "./table-row-visit";
 import {
+  LINK_LABELS,
   ROW_LABELS,
   TABLE_LABELS,
   VIA_LABELS,
@@ -74,6 +78,7 @@ import {
   isEditableColumn,
   type PersonName,
 } from "./table-cell-editors";
+import { drawnColumn } from "./table-links";
 import { RowField, type RowFieldEditing } from "./table-row-field";
 import {
   fetchRowChanges,
@@ -165,9 +170,10 @@ export function valueText(
   value: unknown,
   personName: PersonName = noNames,
 ): string {
-  if (column?.type === "person" && typeof value === "string" && value !== "")
+  const type = column ? drawnColumn(column).type : undefined;
+  if (type === "person" && typeof value === "string" && value !== "")
     return personName(value) ?? ROW_LABELS.someone;
-  if (column?.type === "date") return dayText(value)?.short ?? cellText(value);
+  if (type === "date") return dayText(value)?.short ?? cellText(value);
   return cellText(value);
 }
 
@@ -245,6 +251,8 @@ function localInput(time: Date): string {
 }
 
 export interface TableRowPanelProps {
+  /** DG-586: the colour rule that holds for a row; without it no row has a colour. */
+  readonly colourOf?: ColourOf | undefined;
   readonly tableId: string;
   /** The table's name, said above the row's title. */
   readonly tableTitle: string;
@@ -267,11 +275,18 @@ export interface TableRowPanelProps {
   readonly editing?: RowFieldEditing;
   /** The page's own delete, which offers Undo; absent: no delete here. */
   readonly onDelete?: (rowId: string) => void;
+  /** DG-586: the opened row when `rows` does not hold it: shown, but not edited here. */
+  readonly visited?: TableRow | null;
+  /** DG-586: back to the row this one was opened from. */
+  readonly onBack?: () => void;
+  /** DG-586: opens a linked row; without it, links are shown only. */
+  readonly onVisit?: (tableId: string, rowId: string) => void;
   /** Where the panel starts, in pixels from the window's top; absent, it fills the height. */
   readonly top?: number;
 }
 
 export function TableRowPanel({
+  colourOf,
   tableId,
   tableTitle,
   columns,
@@ -284,15 +299,20 @@ export function TableRowPanel({
   transport,
   editing,
   onDelete,
+  visited = null,
+  onBack,
+  onVisit,
   top,
 }: TableRowPanelProps) {
   // The row as last seen: while the page reads its rows again (after a restore) the panel keeps
   // showing it instead of going blank.
   const found =
     rowId === null ? null : (rows.find((r) => r.id === rowId) ?? null);
+  // The grid's write goes through the rows the page holds; any other row is shown only.
+  const outside = found === null && visited !== null && visited.id === rowId;
   const [kept, setKept] = useState<TableRow | null>(null);
   if (found && found !== kept) setKept(found);
-  const row = found ?? (kept?.id === rowId ? kept : null);
+  const row = found ?? (outside ? visited : kept?.id === rowId ? kept : null);
   const { previous, next } =
     rowId === null ? { previous: null, next: null } : neighbours(rows, rowId);
   const [restoring, setRestoring] = useState<RestoreTarget | null>(null);
@@ -306,10 +326,16 @@ export function TableRowPanel({
   // Where it can be typed into, the title is where the name is edited.
   const first = columns[0];
   const titled =
-    canEdit && editing && first?.type === "text" && isEditableColumn(first)
+    canEdit &&
+    !outside &&
+    editing &&
+    first?.type === "text" &&
+    isEditableColumn(first)
       ? first
       : null;
   const listed = first?.type === "text" ? columns.slice(1) : columns;
+  // What gives the row its colour in the sheet stands out here as well.
+  const rule = row ? colourOf?.(row) : null;
 
   const close = () => onRowChange(null);
   const restored = () => {
@@ -426,8 +452,19 @@ export function TableRowPanel({
               disabled={next === null}
               onClick={() => next && onRowChange(next)}
             />
+            {onBack ? (
+              <IconButton
+                data-slot="table-row-back"
+                label={LINK_LABELS.back}
+                icon={<ArrowLeft />}
+                variant="ghost"
+                className="max-md:size-11"
+                type="button"
+                onClick={onBack}
+              />
+            ) : null}
             <span className="flex-1" />
-            {canEdit && onDelete && row ? (
+            {canEdit && onDelete && row && !outside ? (
               <IconButton
                 data-slot="table-row-delete"
                 label={deleteRowsLabel(1)}
@@ -480,7 +517,7 @@ export function TableRowPanel({
                   <div
                     key={column.key}
                     data-column={column.key}
-                    className="grid min-h-9 grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-2"
+                    className={`grid min-h-9 grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-2 ${rule?.key === column.key ? `-mx-2 rounded-sm px-2 ${tonedPart(rule.tone)}` : ""}`}
                   >
                     <dt className="flex min-w-0 text-[0.8125rem] text-muted-foreground">
                       <ColumnLabel column={column} />
@@ -489,18 +526,38 @@ export function TableRowPanel({
                       // A value shown only lines up with the ones in fields.
                       className="min-w-0 break-words text-body [&:not(:has([data-slot=table-row-field]))]:px-[9px] [&:has([role=checkbox])]:px-[9px]"
                     >
-                      <RowField
-                        key={`${row.id}\u0000${column.key}`}
-                        rowId={row.id}
-                        column={column}
-                        raw={row.cells[column.key] ?? null}
-                        personName={personName}
-                        editing={canEdit ? editing : undefined}
-                      />
+                      <div className="flex items-center gap-1">
+                        <div className="min-w-0 flex-1">
+                          <RowField
+                            key={`${row.id}\u0000${column.key}`}
+                            rowId={row.id}
+                            column={column}
+                            raw={row.cells[column.key] ?? null}
+                            personName={personName}
+                            editing={canEdit && !outside ? editing : undefined}
+                          />
+                        </div>
+                        {onVisit ? (
+                          <OpenLinked
+                            column={column}
+                            raw={row.cells[column.key]}
+                            onVisit={onVisit}
+                          />
+                        ) : null}
+                      </div>
                     </dd>
                   </div>
                 ))}
               </dl>
+            ) : null}
+            {rowId !== null && onVisit ? (
+              <RowLinkedFrom
+                key={`${rowId}\u0000${reloads}`}
+                tableId={tableId}
+                rowId={rowId}
+                transport={transport}
+                onVisit={onVisit}
+              />
             ) : null}
             {rowId !== null ? (
               <RowChanges

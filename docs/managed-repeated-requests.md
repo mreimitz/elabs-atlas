@@ -211,6 +211,8 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `dismissHomeAnnouncement`: the dismissal is stored once per person and announcement (its primary
   key); a repeat answers 204 and changes nothing.
 - `unfollowProject`: an unfollowed project stays unfollowed.
+- `dismissTableOffer`: the refusal is stored once per column and other table (its primary key), so
+  the repeat changes nothing.
 - `queryTableRows`: writes nothing; a POST only because its filter is a body.
 - `deleteTableRows`: the rows are already gone; a gone row is skipped, so the repeat deletes
   nothing and writes no change.

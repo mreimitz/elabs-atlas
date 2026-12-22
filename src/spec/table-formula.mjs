@@ -115,13 +115,18 @@ function parsedOf(columns) {
 /**
  * The kind a formula reads from a column that is not a formula. A lookup's own kind is its
  * linked column's, which the definition does not hold: a list when its link holds several rows,
- * else `lookupKind(column)` when given, else text.
+ * else `lookupKind(column)` when given, else text. A rollup's is `lookupKind(column)` too (the
+ * largest of a date column is a date), else a number.
  */
 function inputKind(column, byKey, lookupKind) {
   switch (column.type) {
     case "number":
-    case "rollup":
       return "number";
+    case "rollup": {
+      // The largest or smallest of a date column is a date; the rest are numbers.
+      const kind = lookupKind?.(column);
+      return FORMULA_KINDS.includes(kind) ? kind : "number";
+    }
     case "date":
       return "date";
     case "check":
@@ -247,6 +252,33 @@ export function tableFormulaKinds(columns, options = {}) {
   const out = {};
   for (const key of parsed.keys()) out[key] = kindOfKey(key);
   return out;
+}
+
+/**
+ * What one entry of a list formula is ("number", "date", "boolean" or "text"), for sorting and
+ * filtering by it: the kind its list columns hold. Lists of different kinds mix as text.
+ * @param {object[]} columns
+ * @param {string} key  a formula column of kind "list"
+ * @param {(key: string) => string|undefined} entryKind  the kind of one entry of a list column that
+ *   is not a formula, undefined for a column holding one value
+ */
+export function tableFormulaEntryKind(columns, key, entryKind) {
+  const parsed = parsedOf(columns);
+  const busy = new Set();
+  const kindOfKey = (name) => {
+    if (!parsed.has(name)) {
+      const kind = entryKind(name);
+      return kind ? `list ${kind}` : "text";
+    }
+    if (busy.has(name)) return "text";
+    busy.add(name);
+    const ast = parsed.get(name).ast;
+    const kind = ast ? kindOfNode(ast, kindOfKey) : "text";
+    busy.delete(name);
+    return kind;
+  };
+  const kind = kindOfKey(key);
+  return kind.startsWith("list ") ? kind.slice(5) : "text";
 }
 
 /**
@@ -387,6 +419,7 @@ export function tableFormulaPlan(columns) {
  *   hidden?: Iterable<string>,
  *   only?: Iterable<string>,
  *   today?: number,
+ *   lookupKind?: (column: object) => string|undefined,
  * }} args
  *   `columns`: the table's columns. `rows`: the stored cells of each row. `inputs`: values of
  *   columns the store does not hold in `cells` (a link's linked rows, a lookup's values), one
@@ -394,7 +427,8 @@ export function tableFormulaPlan(columns) {
  *   not open (a link or lookup into a table they cannot read): every formula reading one,
  *   directly or through another formula, answers `HIDDEN_SOURCE` and is never worked out.
  *   `only`: the formula columns wanted (default all); the ones they read are worked out too.
- *   `today`: the serial of today, fixed for the whole read.
+ *   `today`: the serial of today, fixed for the whole read. `lookupKind`: a lookup's or
+ *   rollup's kind, as `tableFormulaKinds` takes it.
  * @returns {Record<string, unknown>[]}  per row, `{ [formulaKey]: value }`; an empty answer
  *   (null or "") is left out, as an empty stored cell is.
  */
@@ -405,6 +439,7 @@ export function evaluateTableFormulas({
   hidden = [],
   only = null,
   today,
+  lookupKind,
 }) {
   const n = Array.isArray(rows) ? rows.length : 0;
   const out = Array.from({ length: n }, () => ({}));
@@ -412,7 +447,7 @@ export function evaluateTableFormulas({
   try {
     const parsed = parsedOf(columns);
     const plan = tableFormulaPlan(columns);
-    const kinds = tableFormulaKinds(columns);
+    const kinds = tableFormulaKinds(columns, { lookupKind });
     const byKey = new Map(
       (Array.isArray(columns) ? columns : [])
         .filter(isMap)

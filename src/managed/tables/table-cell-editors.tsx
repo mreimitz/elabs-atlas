@@ -15,18 +15,29 @@ import {
   CircleChevronDown,
   CircleHelp,
   Clock,
+  CornerDownRight,
   Hash,
-  Link2,
+  ListPlus,
   Sigma,
   Square,
   SquareCheck,
+  Table2,
   Type,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { TABLE_LABELS } from "./labels";
+import { Fragment, type ReactNode } from "react";
+import { LINK_LABELS, TABLE_LABELS } from "./labels";
 import type { TableColumn, TableRow } from "./table-client";
+import {
+  cellProblem,
+  drawnColumn,
+  isLinkList,
+  linkEntries,
+  linkText,
+  problemText,
+  type LinkEntry,
+} from "./table-links";
 import {
   isMarkedCell,
   markedReason,
@@ -43,16 +54,18 @@ const EDITABLE_TYPES = new Set([
   "check",
   "choice",
   "person",
+  "link",
 ]);
+const PICKER_TYPES = new Set(["choice", "person", "link"]);
 
-/** Whether a person can type into cells of this column. */
+/** Whether a person can type into cells of this column; not links into a table closed to them. */
 export function isEditableColumn(column: TableColumn): boolean {
-  return EDITABLE_TYPES.has(column.type);
+  return EDITABLE_TYPES.has(column.type) && !column.closed;
 }
 
-/** Whether a cell of this column opens the picker (a choice or a person) rather than text. */
+/** Whether a cell of this column opens the picker (a choice, a person, a row) rather than text. */
 export function isPickerColumn(column: TableColumn): boolean {
-  return column.type === "choice" || column.type === "person";
+  return PICKER_TYPES.has(column.type);
 }
 
 /**
@@ -81,7 +94,10 @@ export function cellText(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (isMarkedCell(value)) return cellText(value.v);
   if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (isLinkList(value)) return linkText(value);
   if (Array.isArray(value)) return value.map(cellText).join(", ");
+  const problem = cellProblem(value);
+  if (problem) return problemText(problem);
   if (typeof value === "object") return "";
   return String(value);
 }
@@ -151,7 +167,7 @@ function Marked({
       >
         <title>{reason}</title>
       </CircleHelp>
-      <span>{text}</span>
+      {text === "" ? null : <span>{text}</span>}
     </span>
   );
 }
@@ -164,9 +180,9 @@ const TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
   choice: CircleChevronDown,
   person: UserRound,
   formula: Sigma,
-  link: Link2,
-  lookup: Link2,
-  rollup: Sigma,
+  link: Table2,
+  lookup: CornerDownRight,
+  rollup: ListPlus,
 };
 
 /** The icon of a column's type, the same in a header, the opened row and the column card. */
@@ -181,12 +197,24 @@ export function TypeIcon({
   return <Icon aria-hidden className={className} />;
 }
 
+/** Where the values of a column come from, when that is another table. */
+function columnOrigin(column: TableColumn): string | undefined {
+  const table = column.shows?.table?.title;
+  if (!table) return undefined;
+  if (column.type === "lookup")
+    return LINK_LABELS.shownFrom(column.label, table);
+  if (column.type === "rollup")
+    return LINK_LABELS.addedUpFrom(column.label, table);
+  return undefined;
+}
+
 /** A column's name behind the icon of its type; the icon is a hint and is not read out. */
 export function ColumnLabel({ column }: { readonly column: TableColumn }) {
   return (
     <span
       data-slot="table-header-label"
       data-type={column.type}
+      title={columnOrigin(column)}
       className="inline-flex min-w-0 items-center gap-1.5"
     >
       <TypeIcon
@@ -232,6 +260,67 @@ export function ChoicePill({
   );
 }
 
+/**
+ * The rows a cell links to, each as a chip. A name with no row there is dotted underlined with a
+ * question mark that says so; text not answered yet is a plain chip, for nobody knows. A row that
+ * was deleted keeps its name.
+ */
+function LinkChips({
+  entries,
+  table,
+}: {
+  readonly entries: readonly LinkEntry[];
+  /** The other table's name; absent when the cell only shows links of a table further on. */
+  readonly table: string | null;
+}) {
+  return (
+    <span data-slot="table-links" className="flex min-w-0 flex-wrap gap-1">
+      {entries.map((entry, i) => {
+        if (entry.deleted)
+          return (
+            <span key={i} className="truncate text-muted-foreground">
+              {LINK_LABELS.deleted(entry.text)}
+            </span>
+          );
+        if (entry.id !== undefined || entry.pending || table === null)
+          return (
+            <span
+              key={i}
+              data-slot="table-link"
+              className="inline-block max-w-full truncate rounded-sm border px-1.5"
+            >
+              {entry.text}
+            </span>
+          );
+        const reason = LINK_LABELS.notIn(table);
+        return (
+          <span key={i} className="inline-flex min-w-0 items-center gap-1">
+            <span
+              data-slot="table-link-text"
+              className="truncate underline decoration-dotted underline-offset-2"
+            >
+              {entry.text}
+            </span>
+            <CircleHelp
+              role="img"
+              aria-label={reason}
+              className="size-4 shrink-0 text-muted-foreground"
+            >
+              <title>{reason}</title>
+            </CircleHelp>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** A number as a cell shows it, with thousands marks; its copy and its editor keep it plain. */
+const shownNumber = (value: unknown): string | null =>
+  typeof value === "number"
+    ? value.toLocaleString("en", { maximumFractionDigits: 20 })
+    : null;
+
 /** A value that fits its column, drawn as its type: a choice, a person and a check have a form. */
 function TypedValue({
   column,
@@ -276,11 +365,43 @@ function TypedValue({
       </span>
     );
   }
-  return <span>{text}</span>;
+  return <span>{shownNumber(raw) ?? text}</span>;
+}
+
+/** Several values shown from another table, each drawn as its type. */
+function ValueList({
+  column,
+  values,
+  personName,
+}: {
+  readonly column: TableColumn;
+  readonly values: readonly unknown[];
+  readonly personName: PersonName;
+}) {
+  const apart = column.type === "choice" || column.type === "person";
+  return (
+    <span
+      data-slot="table-values"
+      className={apart ? "flex min-w-0 flex-wrap gap-1" : "block truncate"}
+    >
+      {values.map((value, i) => (
+        <Fragment key={i}>
+          {i > 0 && !apart ? ", " : null}
+          {column.type === "date" ? (
+            (dayText(value)?.short ?? cellText(value))
+          ) : apart ? (
+            <CellView column={column} raw={value} personName={personName} />
+          ) : (
+            (shownNumber(value) ?? cellText(value))
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
 export function CellView({
-  column,
+  column: of,
   raw,
   unsaved = false,
   personName = noNames,
@@ -292,6 +413,23 @@ export function CellView({
   /** The page's names for person ids (never an email). */
   readonly personName?: PersonName;
 }) {
+  const column = drawnColumn(of);
+  const problem = cellProblem(raw);
+  if (problem)
+    return <Marked reason={problem.message} text={problemText(problem)} />;
+  const links = column.type === "link" || isLinkList(raw);
+  if (links && !unsaved && !isMarkedCell(raw)) {
+    const entries = linkEntries(raw);
+    if (entries.length === 0) return <span />;
+    return (
+      <LinkChips
+        entries={entries}
+        table={of.type === "link" ? (of.shows?.table?.title ?? "") : null}
+      />
+    );
+  }
+  if (Array.isArray(raw) && !links)
+    return <ValueList column={column} values={raw} personName={personName} />;
   // A person cell holds a subject id: it shows the name, never the id; an id the page did not
   // name is a person no longer known, marked like any value that does not fit.
   const person =
@@ -352,11 +490,12 @@ export function gridColumns(
   personName: PersonName = noNames,
 ): ColumnDef<TableRow, unknown>[] {
   const defs: ColumnDef<TableRow, unknown>[] = columns.map((column) => {
+    const drawn = drawnColumn(column);
     const editable = canEdit && isEditableColumn(column);
     return {
       id: column.key,
       header: () => <ColumnLabel column={column} />,
-      accessorFn: (row: TableRow) => gridValue(column, row.cells[column.key]),
+      accessorFn: (row: TableRow) => gridValue(drawn, row.cells[column.key]),
       cell: (context) => (
         <CellView
           column={column}
@@ -368,7 +507,7 @@ export function gridColumns(
       meta: {
         // The name the library uses for the column in its menu, find and status bar.
         label: column.label,
-        numeric: column.type === "number",
+        numeric: drawn.type === "number" && !drawn.many,
         editable,
         ...(editable
           ? {

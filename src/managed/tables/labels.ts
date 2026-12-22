@@ -207,6 +207,129 @@ export function sortWords(type: string): readonly [string, string] {
   return ["Sort A to Z", "Sort Z to A"];
 }
 
+/** DG-586: the colour rules (the prototype's words); a tone is a meaning, never a colour. */
+export const COLOUR_LABELS = Object.freeze({
+  colour: "Colour",
+  title: "Colour rows that need it",
+  empty: "For example, rows that are overdue.",
+  forEveryone: "Everyone sees the same colours, in every view.",
+  when: "When",
+  elseWhen: "Else when",
+  then: "colour",
+  tone: "Colour",
+  where: "Where",
+  theRow: "the row",
+  theCell: "the cell",
+  rule: "Rule",
+  remove: "Remove rule",
+  today: "today",
+  week: "in 7 days",
+  tones: Object.freeze({
+    attention: "Needs attention",
+    watch: "Watch",
+    good: "Good",
+    note: "Note",
+  }),
+  otherTone: (tone: string) => `Colour ${tone.replace(/^chart-/, "")}`,
+  rulesOn: (count: number) =>
+    count === 1 ? "1 rule is on" : `${count} rules are on`,
+  saved: "Colours saved for everyone",
+  summary: "Changed the colour rules",
+  summaryBack: "Put the colour rules back",
+});
+
+/** DG-586: columns that link to another table, or show and add up what is there. */
+export const LINK_LABELS = Object.freeze({
+  notIn: (table: string) => `Not in ${table || "the other table"}`,
+  deleted: (name: string) => `${name}, deleted`,
+  shownFrom: (column: string, table: string) => `${column} comes from ${table}`,
+  addedUpFrom: (column: string, table: string) =>
+    `${column} is added up from ${table}`,
+  /** The offer to connect a column to the table its words name. */
+  connect: "Connect",
+  connectTitle: (column: string, table: string) =>
+    `Connect ${column} to ${table}?`,
+  connectShows: (names: readonly string[]) =>
+    names.length === 0
+      ? "Each name then opens its row there."
+      : `You can then show more about each one, such as ${names.join(" or ")}.`,
+  found: (found: number, of: number, table: string) =>
+    `${found.toLocaleString("en")} of ${of.toLocaleString("en")} names are in ${table}.`,
+  stay: (names: readonly string[], count: number) => {
+    const more = count - names.length;
+    const all = [
+      ...names.map((name) => `“${name}”`),
+      ...(more > 0 ? [`${more.toLocaleString("en")} more`] : []),
+    ];
+    const last = all.pop() ?? "";
+    const list = all.length ? `${all.join(", ")} and ${last}` : last;
+    return `${list} ${count === 1 ? "stays" : "stay"} as text.`;
+  },
+  never: "Don't ask again",
+  connected: (left: number, table: string) =>
+    left === 0
+      ? "Connected"
+      : `Connected. ${left === 1 ? "1 name is" : `${left.toLocaleString("en")} names are`} not in ${table}`,
+  connectSummary: (column: string, table: string) =>
+    `Column ${column} connected to ${table}`,
+  /** Showing more of the other table's columns. */
+  showMore: "Show more…",
+  showTitle: (table: string) => `Show from ${table}`,
+  showNothing: (table: string) => `${table} has no other columns.`,
+  /** The picker of a linked cell. */
+  keep: (text: string) => `Keep “${text}”`,
+  keepHint: (table: string) => `not in ${table}`,
+  clear: "Clear",
+  pickHint: "Type to find a row.",
+  pickFound: (count: number) =>
+    count === 1 ? "1 row" : `${count.toLocaleString("en")} rows`,
+  pickNone: "No row matches.",
+  pickFailed: "The rows could not be loaded.",
+  pickLoading: "Loading…",
+  /** Opening the other table's row. */
+  open: (name: string) => `Open ${name}`,
+  openOne: "Open a row",
+  back: "Back",
+  gone: "That row cannot be opened.",
+  linkedFrom: (table: string, count: number) =>
+    `${table} (${count.toLocaleString("en")})`,
+  linkedMore: (count: number) => `and ${count.toLocaleString("en")} more`,
+  linkedFailed: "The rows that link here could not be loaded.",
+  /** The column card. */
+  table: "Table",
+  tableFind: "Find a table",
+  tableMissing: "Choose a table.",
+  tableNone: "No table matches.",
+  tableFailed: "The tables could not be loaded.",
+  /** Before a column of words becomes a linked one. */
+  willStay: (count: number, table: string) =>
+    count === 1
+      ? `1 name is not in ${table}. It stays as text, marked.`
+      : `${count.toLocaleString("en")} names are not in ${table}. They stay as text, marked.`,
+  many: "Several in one cell",
+  manyAbout:
+    "Values shown from there become lists. A calculation adds them up with sum().",
+  suggested: (table: string) => `, from ${table}`,
+  comesFrom: (table: string) => `Comes from ${table}.`,
+  addUpMissing: "Choose what to add up.",
+  addUpFor: (column: string) => `For each ${column.toLowerCase()},`,
+  addUpOf: (table: string) => `of its rows in ${table},`,
+  addUpAll: "all of them",
+  addUpOnly: (choice: string) => `only ${choice}`,
+  addUpHow: "How to add up",
+  addUpWhat: "Column to add up",
+  addUpWhere: "Which rows",
+  addUpFrom: "Table to add up",
+  aggregates: Object.freeze({
+    sum: "add up",
+    count: "count",
+    average: "average",
+    largest: "largest",
+    smallest: "smallest",
+  }),
+  firstRow: (name: string, value: string) => `First row: ${name}, ${value}`,
+});
+
 export const COLUMN_LABELS = Object.freeze({
   edit: "Edit column",
   insert: "Add column after",
@@ -267,6 +390,8 @@ export const COLUMN_TYPE_LABELS = Object.freeze({
   date: "Date",
   check: "Yes or no",
   formula: "Formula",
+  link: "Another table",
+  rollup: "Add up",
 });
 /** One line of what stops working: "Weight reads it", "View “Open” filters by it". */
 export function useLine(use: {
@@ -389,9 +514,14 @@ export const deleteRowsLabel = (count: number) =>
  */
 export const DELETE_UNDO_KEEPS =
   "Undo brings them back with their comments and history.";
-/** After a delete; the toast carries Undo. */
-export const rowsDeleted = (count: number) =>
-  `${plural(count, "row", "rows")} deleted`;
+/**
+ * After a delete; the toast carries Undo. `linked`: rows of other lists (or this one) that still
+ * name a deleted row, whose cells now read its name with "deleted".
+ */
+export const rowsDeleted = (count: number, linked = 0) =>
+  linked > 0
+    ? `${plural(count, "row", "rows")} deleted. ${plural(linked, "row", "rows")} elsewhere ${linked === 1 ? "shows" : "show"} ${count === 1 ? "it" : "them"} as deleted`
+    : `${plural(count, "row", "rows")} deleted`;
 export const DELETE_ROWS_ASK = Object.freeze({
   title: (count: number) => `Delete ${count} rows?`,
   description: DELETE_UNDO_KEEPS,

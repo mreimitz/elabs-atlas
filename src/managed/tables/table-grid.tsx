@@ -86,6 +86,8 @@ import {
   type PersonName,
 } from "./table-cell-editors";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
+import { offerFor, withConnectMark } from "./table-connect";
+import { drawnColumn, isShownFrom } from "./table-links";
 import { rowTitle, withOpenButton } from "./table-row-panel";
 import type { ColumnMenuItem } from "./table-column-card";
 import { columnMenuEntries } from "./table-column-menu";
@@ -111,6 +113,7 @@ import {
   undeleteRows,
   type ConflictRow,
   type TableColumn,
+  type TableOffer,
   type TablePerson,
   type TableRow,
   type TableTransport,
@@ -127,6 +130,7 @@ import {
   type BatchKind,
 } from "./table-paste";
 import { withTotal } from "./table-totals";
+import { withCellTone, type ColourOf } from "./table-colour";
 import { NO_HELD, placeCells, type HeldCells } from "./table-row-hold";
 import {
   cellsOfSelection,
@@ -436,8 +440,8 @@ export function useTableEditing(options: TableEditingOptions) {
    * (`GET …/rows?ids=`, at most 100 ids a read, up to four reads at once), so a formula cell
    * follows the edit: a write answers only each row's new version. A formula over every row
    * (ALLROWS) re-reads every loaded row the same way. Only the formula cells are laid in, and
-   * only from a row at least as new as the loaded one (`mergeReread`). Nothing is read when no
-   * formula reads what was written. A failed re-read says nothing: the cell keeps its old value
+   * only from a row at least as new as the loaded one (`mergeReread`), and a written link with
+   * what is shown through it (DG-586). Nothing is read when neither changed. A failed re-read says nothing: the cell keeps its old value
    * until the next read.
    */
   const reread = useCallback(
@@ -450,7 +454,9 @@ export function useTableEditing(options: TableEditingOptions) {
       if (ids.length === 0) return;
       void fetchRowsByIds(tableId, ids, { transport })
         .then((page) =>
-          update(mergeReread(rowsRef.current, page.rows, need.formulas)),
+          update(
+            mergeReread(rowsRef.current, page.rows, need.formulas, need.links),
+          ),
         )
         .catch(() => undefined);
     },
@@ -707,6 +713,8 @@ export function useTableEditing(options: TableEditingOptions) {
     failed?: boolean;
     /** Rows made again under new ids: old id to new id (review A2). */
     renamed?: ReadonlyMap<string, string>;
+    /** Rows elsewhere that still name a row just deleted (DG-586). */
+    linked?: number;
   }> {
     if (entry.kind === "deleted" && direction === "undo")
       return bringBack(entry.rows);
@@ -754,7 +762,7 @@ export function useTableEditing(options: TableEditingOptions) {
             ),
           );
         } catch (error) {
-          done = { gone: [], stayed: [], error };
+          done = { gone: [], stayed: [], linked: 0, error };
         }
         const stayed: ConflictRow[] = done.stayed;
         if (done.error !== null) notify(managedErrorMessage(done.error));
@@ -782,6 +790,7 @@ export function useTableEditing(options: TableEditingOptions) {
           kept: left.length > 0 ? { kind: "rows", rows: left } : null,
           held: false,
           said,
+          linked: done.linked,
         };
       }
       const placed = entry.rows.map(placeOf);
@@ -1359,7 +1368,10 @@ export function useTableEditing(options: TableEditingOptions) {
       );
     if (part.kept?.kind === "rows") {
       stack.current.record({ kind: "deleted", rows: part.kept.rows });
-      notify(rowsDeleted(part.kept.rows.length), () => void undo());
+      notify(
+        rowsDeleted(part.kept.rows.length, part.linked),
+        () => void undo(),
+      );
     }
     for (const m of part.said) notify(m);
   }
@@ -1516,8 +1528,11 @@ export function useTableEditing(options: TableEditingOptions) {
 }
 
 const NO_KEYS: readonly string[] = Object.freeze([]);
+const NO_OFFERS: readonly TableOffer[] = Object.freeze([]);
 
 export interface TableGridProps {
+  /** DG-586: the colour rule that holds for a row; without it no row has a colour. */
+  readonly colourOf?: ColourOf | undefined;
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
   readonly canEdit: boolean;
@@ -1564,6 +1579,14 @@ export interface TableGridProps {
    */
   /** DG-585: adds a column after `afterKey`: the plus at the end of the header; editors only. */
   readonly onAddColumn?: (afterKey: string) => void;
+  /** DG-586: someone typed into a value that comes from another table. */
+  readonly onShownFrom?: (
+    column: TableColumn,
+    row: TableRow | undefined,
+  ) => void;
+  /** DG-586: text columns whose words name rows of another table, marked in their headers. */
+  readonly offers?: readonly TableOffer[];
+  readonly onConnect?: (key: string) => void;
   readonly columnCard?: (
     column: TableColumn,
     first: boolean,
@@ -1718,6 +1741,8 @@ export function pickerCellOf(
   target: EventTarget | null,
   columns: readonly TableColumn[],
   rows: readonly TableRow[],
+  /** Which columns count: those with a picker, unless said otherwise. */
+  counts: (column: TableColumn) => boolean = isPickerColumn,
 ): {
   readonly rowId: string;
   readonly column: TableColumn;
@@ -1730,7 +1755,7 @@ export function pickerCellOf(
   const column = columns.find(
     (c) => c.key === cell.getAttribute("data-grid-col"),
   );
-  if (!column || !isPickerColumn(column) || !rows.some((r) => r.id === rowId))
+  if (!column || !counts(column) || !rows.some((r) => r.id === rowId))
     return null;
   return { rowId, column, cell };
 }
@@ -1743,7 +1768,7 @@ export function groupNameOf(
   column: TableColumn | undefined,
   personName: PersonName | undefined,
 ): ((value: string) => string | null) | undefined {
-  if (column?.type !== "person") return undefined;
+  if (!column || drawnColumn(column).type !== "person") return undefined;
   return (id) => personName?.(id) ?? TABLE_LABELS.unknownPerson;
 }
 
@@ -1790,7 +1815,7 @@ export const GROUP_HEADING_FIT: Readonly<Record<number, string>> =
   Object.freeze({ 24: SMALL_HEADING, 28: SMALL_HEADING, 44: "" });
 
 /** Every row but a group's heading is a `table-sheet-row`: its number and name stay in view. */
-export function rowHeightProps(height: number) {
+export function rowHeightProps(height: number, colourOf?: ColourOf) {
   const rowClass = ROW_HEIGHT_CLASS[height] ?? "h-7";
   const headingClass = [rowClass, GROUP_HEADING_FIT[height] ?? ""]
     .join(" ")
@@ -1799,12 +1824,22 @@ export function rowHeightProps(height: number) {
   return {
     rowHeight: height,
     density: height <= 28 ? ("compact" as const) : ("default" as const),
-    rowClassName: (row?: { getIsGrouped?: () => boolean }): string =>
-      row?.getIsGrouped?.() === true ? headingClass : sheetClass,
+    rowClassName: (row?: {
+      getIsGrouped?: () => boolean;
+      original?: TableRow;
+    }): string => {
+      if (row?.getIsGrouped?.() === true) return headingClass;
+      // DG-586: a rule that colours the whole row (table-tones.css).
+      const rule = row?.original && colourOf?.(row.original);
+      return rule && rule.scope === "row"
+        ? `${sheetClass} table-toned table-tone-${rule.tone}`
+        : sheetClass;
+    },
   };
 }
 
 export function TableGrid({
+  colourOf,
   columns,
   rows,
   canEdit,
@@ -1825,6 +1860,9 @@ export function TableGrid({
   onFilterBy,
   onGroupBy,
   onHide,
+  onShownFrom,
+  offers = NO_OFFERS,
+  onConnect,
   columnCard,
   onAddColumn,
   sort = null,
@@ -1911,16 +1949,25 @@ export function TableGrid({
           },
           columns,
         );
+        const offered = onConnect
+          ? withConnectMark(
+              plain,
+              offerFor(offers, plain.id),
+              columns,
+              onConnect,
+            )
+          : plain;
         const shown = withTotal(
-          withGroupHeading(plain, group, headings, held),
+          withGroupHeading(offered, group, headings, held),
           columns.find((c) => c.key === def.id),
           hasMore,
         );
         // The open icon goes into the first column after the tick boxes.
         const first = all.findIndex((d) => d.id !== "select");
-        return onOpenRow && at === first
-          ? withOpenButton(shown, onOpenRow)
-          : shown;
+        return withCellTone(
+          onOpenRow && at === first ? withOpenButton(shown, onOpenRow) : shown,
+          colourOf,
+        );
       }),
     [
       // The person's own column order: the open icon follows the column drawn first.
@@ -1935,9 +1982,12 @@ export function TableGrid({
       onOpenRow,
       onToggleInternal,
       columnCard,
+      offers,
+      onConnect,
       unsortable,
       hasMore,
       held,
+      colourOf,
     ],
   );
   const columnMenuItems = useMemo(
@@ -2013,7 +2063,15 @@ export function TableGrid({
   const openPicker = (target: EventTarget | null, seed: string): boolean => {
     if (!canEdit) return false;
     const at = pickerCellOf(target, columns, rows);
-    if (!at) return false;
+    if (!at) {
+      const from = pickerCellOf(target, columns, rows, isShownFrom);
+      if (!from || !onShownFrom) return false;
+      onShownFrom(
+        from.column,
+        rows.find((row) => row.id === from.rowId),
+      );
+      return true;
+    }
     editing.clash.noteTyping(at.rowId, at.column.key);
     setPicker({
       rowId: at.rowId,
@@ -2242,7 +2300,11 @@ export function TableGrid({
       data-ticked={canEdit && editing.ticked.size > 0 ? "" : undefined}
       data-plus={plus ? "" : undefined}
       // A cell reached by keyboard scrolls clear of the first column, which stays in view.
-      style={sheetFirstStyle(columns, shownList[0]?.key, widths)}
+      style={{
+        ...sheetFirstStyle(columns, shownList[0]?.key, widths),
+        // A coloured cell fills its row down to the line under it (table-tones.css).
+        ...({ "--sheet-cell-height": `${rowHeight - 1}px` } as CSSProperties),
+      }}
       className={`flex min-h-0 min-w-0 flex-1 flex-col [&_td[data-column=select]>div]:ps-0! ${RESIZE_GRIP_CLASS} ${SHEET_CLASS}`}
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
@@ -2287,7 +2349,7 @@ export function TableGrid({
                     rowTitle(row.original, columns, personName),
                 }
               : { enableRowVirtualization: true })}
-            {...rowHeightProps(rowHeight)}
+            {...rowHeightProps(rowHeight, colourOf)}
             {...(group !== null
               ? { grouping: [group], expanded, onExpandedChange }
               : {})}
@@ -2468,7 +2530,7 @@ export function TickedBar({
 }) {
   // A person is picked in the cell, never typed as text here.
   const editable = columns.filter(
-    (c) => isEditableColumn(c) && c.type !== "person",
+    (c) => isEditableColumn(c) && c.type !== "person" && c.type !== "link",
   );
   const [key, setKey] = useState(editable[0]?.key ?? "");
   const [text, setText] = useState("");

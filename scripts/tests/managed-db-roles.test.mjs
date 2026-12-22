@@ -211,9 +211,12 @@ const LOCK_SITES = {
   // DG-584: each guarded row write holds the policy row shared and locks the
   // store, then its rows; a copy locks its new, empty store. DG-585: a row
   // move locks the store before it reads the positions around its anchor.
+  // DG-586: a column that becomes or stops being a link locks the rows it
+  // rewrites (convertColumnCells), under the store lock its caller holds.
   "table-rows.mjs": [
     "policy_state",
     "table_stores",
+    "table_rows",
     "table_rows",
     "table_rows",
     "table_rows",
@@ -225,7 +228,8 @@ const LOCK_SITES = {
   "table-history.mjs": ["table_stores"],
   // DG-585: a choice rename locks its table's store before it lists the
   // rows holding the old word, inside the definition save's transaction.
-  "table-row-services.mjs": ["table_stores"],
+  // DG-586: a definition save that changes a link column does the same.
+  "table-row-services.mjs": ["table_stores", "table_stores"],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
   // DG-397 B3: an open email invitation, locked by the sign-in that

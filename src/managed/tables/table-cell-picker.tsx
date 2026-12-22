@@ -29,22 +29,21 @@
  *   the search before it, so a late answer never replaces a newer list. Each match is the name with
  *   the sign-in address under it (the search answers row writers only). A refusal says so; nothing
  *   is stored.
+ * - Link to another table (DG-586): `table-cell-link-picker.tsx`.
  */
 import {
   Input,
   Popover,
   PopoverAnchor,
   PopoverContent,
-  cn,
 } from "@elabs-ai/components-ui";
-import { Check, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import {
   useEffect,
   useId,
   useRef,
   useState,
   type KeyboardEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 import { isAbort } from "../client";
@@ -61,14 +60,21 @@ import {
   type TableColumn,
   type TablePerson,
 } from "./table-client";
+import { LinkBody } from "./table-cell-link-picker";
 import { parseCellText } from "./table-paste";
+import {
+  PickerOption,
+  PickerStatus,
+  SEARCH_PAUSE_MS,
+  type Finish,
+} from "./table-picker-option";
+
+export { SEARCH_PAUSE_MS };
 
 /** At most this many choices are listed. */
 export const CHOICE_LIMIT = 60;
 /** At most this many people are listed (the search's own cap). */
 export const PEOPLE_LIMIT = 20;
-/** The pause after the last letter before a person search is sent. */
-export const SEARCH_PAUSE_MS = 250;
 /** Letters a person search needs. */
 export const SEARCH_MIN_LETTERS = 2;
 /** The longest text a person search takes. */
@@ -216,16 +222,6 @@ interface SearchState {
   readonly people: readonly TablePerson[];
 }
 
-/** How a picker body ends: one outcome, once. */
-interface Finish {
-  readonly pick: (
-    value: unknown,
-    move: -1 | 0 | 1,
-    person?: TablePerson | null,
-  ) => void;
-  readonly leave: (move: -1 | 0 | 1) => void;
-}
-
 export function TableCellPicker({
   column,
   value,
@@ -242,8 +238,18 @@ export function TableCellPicker({
     finished.current = true;
     onDone(outcome);
   };
-  const leave = (move: -1 | 0 | 1, refocus = true) =>
-    finish({ picked: false, value: null, person: null, move, refocus });
+  /** What the ticks of a cell that takes several links come to, when they changed. */
+  const draft = useRef<(() => unknown) | null>(null);
+  const leave = (move: -1 | 0 | 1, refocus = true) => {
+    const value = draft.current?.();
+    finish({
+      picked: value !== undefined,
+      value: value ?? null,
+      person: null,
+      move,
+      refocus,
+    });
+  };
   const end: Finish = {
     pick: (picked, move, person = null) =>
       finish({ picked: true, value: picked, person, move, refocus: true }),
@@ -287,6 +293,15 @@ export function TableCellPicker({
             search={search}
             inputRef={inputRef}
             end={end}
+          />
+        ) : column.type === "link" ? (
+          <LinkBody
+            column={column}
+            value={value}
+            seed={seed}
+            inputRef={inputRef}
+            end={end}
+            draft={draft}
           />
         ) : (
           <ChoiceBody
@@ -432,7 +447,7 @@ function ChoiceBody({
         className="m-0 mt-1 max-h-[min(16rem,40dvh)] list-none overflow-y-auto overscroll-contain p-0"
       >
         {entries.map((entry, index) => (
-          <Option
+          <PickerOption
             key={
               entry.kind === "choice"
                 ? `c:${entry.value}`
@@ -465,58 +480,11 @@ function ChoiceBody({
                 {TABLE_LABELS.clear}
               </span>
             )}
-          </Option>
+          </PickerOption>
         ))}
       </ul>
-      <p
-        id={statusId}
-        role="status"
-        aria-live="polite"
-        data-slot="table-cell-picker-status"
-        className={cn(
-          "m-0 px-2 py-1 text-meta text-muted-foreground",
-          status === "" && "sr-only",
-        )}
-      >
-        {status}
-      </p>
+      <PickerStatus id={statusId}>{status}</PickerStatus>
     </>
-  );
-}
-
-function Option({
-  id,
-  selected,
-  kind,
-  current,
-  onHover,
-  onTake,
-  children,
-}: {
-  readonly id: string;
-  readonly selected: boolean;
-  readonly kind: PickerEntry["kind"];
-  readonly current: boolean;
-  readonly onHover: () => void;
-  readonly onTake: () => void;
-  readonly children: ReactNode;
-}) {
-  return (
-    <li
-      id={id}
-      role="option"
-      aria-selected={selected}
-      data-slot="table-cell-picker-option"
-      data-kind={kind}
-      onMouseMove={onHover}
-      onClick={onTake}
-      className="flex min-w-0 cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-body aria-selected:bg-accent aria-selected:text-accent-foreground"
-    >
-      {children}
-      {current ? (
-        <Check aria-hidden="true" className="ms-auto size-4 shrink-0" />
-      ) : null}
-    </li>
   );
 }
 

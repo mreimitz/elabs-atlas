@@ -8,6 +8,7 @@
  * module, so this transport repeats its few lines; see the slice report.)
  */
 import { parse } from "yaml";
+import type { ColourRule } from "../../spec/table-colours.mjs";
 import { ManagedApiError, isAbort, managedCodeMessage } from "../client";
 import { parseCsrfToken } from "../guards";
 import { noteAuthRefusal } from "../session-end";
@@ -27,6 +28,21 @@ export interface TableColumn {
   readonly total?: "sum" | "average";
   /** A formula column's formula, stored with column keys (`{days} * {rate}`). */
   readonly formula?: string;
+  /** DG-586: the other table (`ws/<id>`) a link column points to, or a rollup adds up. */
+  readonly table?: string;
+  /** A link column that holds several rows in one cell. */
+  readonly many?: boolean;
+  /** A lookup: the link column it goes through, and the column it shows from there. */
+  readonly via?: string;
+  readonly column?: string;
+  /** A rollup: the other table's link column that points here, what it does, and its condition. */
+  readonly link?: string;
+  readonly agg?: string;
+  readonly where?: { readonly key: string; readonly value: string };
+  /** What a link, lookup or rollup column shows, from the rows' first page (`withLinked`). */
+  readonly shows?: LinkedColumn;
+  /** A link column into a table this person cannot open: its cells cannot be changed. */
+  readonly closed?: boolean;
   /** The authored width in pixels: where the column starts in the grid (DG-585 widths). */
   readonly width?: number;
 }
@@ -50,6 +66,8 @@ export interface TableDefinition {
   readonly title: string;
   readonly columns: readonly TableColumn[];
   readonly views: readonly TableViewTab[];
+  /** DG-586: the colour rules, the same in every view; the first that holds decides. */
+  readonly colours: readonly ColourRule[];
 }
 
 export interface TableRow {
@@ -75,11 +93,30 @@ export interface TableRowsPage {
    */
   readonly people: Readonly<Record<string, string>>;
   /**
+   * DG-586: what each link, lookup and rollup column shows. The server sends it with the first
+   * page only, so the page keeps the last one it was given.
+   */
+  readonly linkedColumns?: LinkedColumns;
+  /** Columns whose values come from a table this person cannot open. */
+  readonly hiddenColumns?: readonly string[];
+  /** Link columns into a table this person cannot open. */
+  readonly closedLinks?: readonly string[];
+  /**
    * DG-589: the table's last change number when these rows were read: a later change is laid over
    * them. Null from a server that does not send it; live changes then never start.
    */
   readonly changeSeq?: number | null;
 }
+
+/** What a linked column's cells hold: the type to draw, several or one, and the other table. */
+export interface LinkedColumn {
+  readonly type: string;
+  readonly many: boolean;
+  /** The choices of a looked-up choice, whose order gives the colours. */
+  readonly options?: readonly string[];
+  readonly table?: { readonly id: string; readonly title: string };
+}
+export type LinkedColumns = Readonly<Record<string, LinkedColumn>>;
 
 const asText = (value: unknown): string =>
   typeof value === "string" ? value : "";
@@ -87,6 +124,44 @@ const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
+
+/** What a link, a lookup and a rollup column say beyond their name (DG-586). */
+function linkParts(c: Record<string, unknown> | null): Partial<TableColumn> {
+  const where = record(c?.where);
+  const whereKey = asText(where?.key);
+  const parts: Record<string, unknown> = {};
+  for (const name of ["table", "via", "column", "link", "agg"] as const) {
+    const value = asText(c?.[name]);
+    if (value !== "") parts[name] = value;
+  }
+  if (c?.many === true) parts.many = true;
+  if (whereKey !== "")
+    parts.where = { key: whereKey, value: String(where?.value ?? "") };
+  return parts;
+}
+
+/** The colour rules of a stored table; one this page cannot read is left out. */
+function readColours(value: unknown): ColourRule[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown): ColourRule[] => {
+    const r = record(entry);
+    const key = asText(r?.key);
+    const op = asText(r?.op);
+    const tone = asText(r?.tone);
+    if (key === "" || op === "" || tone === "") return [];
+    return [
+      {
+        key,
+        op,
+        ...(r?.value === undefined || r.value === null
+          ? {}
+          : { value: String(r.value) }),
+        tone: tone as ColourRule["tone"],
+        scope: r?.scope === "cell" ? "cell" : "row",
+      },
+    ];
+  });
+}
 
 /** The columns and views of a stored table, read leniently: the server has already checked it. */
 export function readTableDefinition(text: string): TableDefinition | null {
@@ -116,6 +191,7 @@ export function readTableDefinition(text: string): TableDefinition | null {
         ? { total: c.total }
         : {}),
       ...(typeof c?.formula === "string" ? { formula: c.formula } : {}),
+      ...linkParts(c),
       ...(Number.isInteger(c?.width) ? { width: c?.width as number } : {}),
     });
   }
@@ -166,6 +242,7 @@ export function readTableDefinition(text: string): TableDefinition | null {
     title: asText(head.title) || TABLE_LABELS.untitled,
     columns,
     views,
+    colours: readColours(head.colours),
   };
 }
 
@@ -225,10 +302,44 @@ function readPage(body: unknown): TableRowsPage {
         )
       : [],
     people: readPeople(page.people),
+    ...(record(page.linkedColumns)
+      ? { linkedColumns: readLinkedColumns(page.linkedColumns) }
+      : {}),
+    ...(Array.isArray(page.hiddenColumns)
+      ? { hiddenColumns: texts(page.hiddenColumns) }
+      : {}),
+    ...(Array.isArray(page.closedLinks)
+      ? { closedLinks: texts(page.closedLinks) }
+      : {}),
     changeSeq: Number.isSafeInteger(page.changeSeq)
       ? (page.changeSeq as number)
       : null,
   };
+}
+
+const texts = (list: readonly unknown[]): string[] =>
+  list.filter((item): item is string => typeof item === "string");
+
+function readTableRef(value: unknown): { id: string; title: string } | null {
+  const t = record(value);
+  const id = asText(t?.id);
+  return id === "" ? null : { id, title: asText(t?.title) };
+}
+
+function readLinkedColumns(value: unknown): LinkedColumns {
+  const out: Record<string, LinkedColumn> = {};
+  for (const [key, entry] of Object.entries(record(value) ?? {})) {
+    const c = record(entry);
+    if (!c) continue;
+    const table = readTableRef(c.table);
+    out[key] = {
+      type: asText(c.type) || "text",
+      many: c.many === true,
+      ...(Array.isArray(c.options) ? { options: texts(c.options) } : {}),
+      ...(table ? { table } : {}),
+    };
+  }
+  return out;
 }
 
 /**
@@ -657,6 +768,185 @@ export async function searchTablePeople(
   });
 }
 
+/** DG-586: an offer to connect a column whose words are names of rows in another table. */
+export interface TableOffer {
+  /** The column here. */
+  readonly key: string;
+  readonly table: { readonly id: string; readonly title: string };
+  /** How many of the column's different words are rows there, of how many. */
+  readonly found: number;
+  readonly of: number;
+  /** Words with no row there (the first few), with the nearest name when one is close. */
+  readonly left: readonly { readonly text: string; readonly near?: string }[];
+  readonly leftCount: number;
+  /** Names of columns there that could be shown here afterwards. */
+  readonly shows: readonly string[];
+}
+
+/** The offers for this table (`GET …/offers`); none for a reader. */
+export async function fetchTableOffers(
+  tableId: string,
+  options: {
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<TableOffer[]> {
+  return readOffers(
+    `/api/v1/tables/${encodeURIComponent(tableId)}/offers`,
+    options,
+  );
+}
+
+async function readOffers(
+  path: string,
+  options: {
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  },
+): Promise<TableOffer[]> {
+  const transport = options.transport ?? tableTransport();
+  const answer = record(await transport.read(path, options.signal));
+  if (!answer || !Array.isArray(answer.offers))
+    throw new Error("invalid-offers");
+  return (answer.offers as unknown[]).flatMap((item): TableOffer[] => {
+    const o = record(item);
+    const key = asText(o?.key);
+    const table = readTableRef(o?.table);
+    if (!o || key === "" || !table) return [];
+    const left = (Array.isArray(o.left) ? o.left : []).flatMap(
+      (entry: unknown) => {
+        const l = record(entry);
+        const text = asText(l?.text);
+        const near = asText(l?.near);
+        return text === "" ? [] : [{ text, ...(near ? { near } : {}) }];
+      },
+    );
+    return [
+      {
+        key,
+        table,
+        found: Number(o.found) || 0,
+        of: Number(o.of) || 0,
+        left,
+        leftCount: Number(o.leftCount) || left.length,
+        shows: (Array.isArray(o.shows) ? o.shows : []).filter(
+          (s: unknown): s is string => typeof s === "string",
+        ),
+      },
+    ];
+  });
+}
+
+/**
+ * What connecting the column `key` to the table `table` would find (`GET …/offers?key&table`);
+ * null when there is nothing to say: no words in the column, or a table that cannot be read.
+ */
+export async function fetchTableFit(
+  tableId: string,
+  key: string,
+  table: string,
+  options: {
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<TableOffer | null> {
+  const [fit] = await readOffers(
+    `/api/v1/tables/${encodeURIComponent(tableId)}/offers?${new URLSearchParams({ key, table })}`,
+    options,
+  );
+  return fit ?? null;
+}
+
+/** DG-586: a column of another table that links to this one, and the rows that name one row here. */
+export interface LinkingColumn {
+  readonly table: { readonly id: string; readonly title: string };
+  readonly key: string;
+  readonly label: string;
+  /** What that table has to add up. */
+  readonly columns: readonly TableColumn[];
+  /** With a row asked for: how many rows there link to it, and the first of them by name. */
+  readonly count: number;
+  readonly rows: readonly { readonly id: string; readonly name: string }[];
+}
+
+/**
+ * The columns of other tables that link here (`GET …/linking-columns`), and with `rowId` the rows
+ * there that link to that row. Tables closed to this person are not among them.
+ */
+export async function fetchLinkingColumns(
+  tableId: string,
+  options: {
+    readonly rowId?: string;
+    readonly signal?: AbortSignal;
+    readonly transport?: TableTransport;
+  } = {},
+): Promise<LinkingColumn[]> {
+  const transport = options.transport ?? tableTransport();
+  const query =
+    options.rowId === undefined
+      ? ""
+      : `?${new URLSearchParams({ row: options.rowId }).toString()}`;
+  const answer = record(
+    await transport.read(
+      `/api/v1/tables/${encodeURIComponent(tableId)}/linking-columns${query}`,
+      options.signal,
+    ),
+  );
+  if (!answer || !Array.isArray(answer.links)) throw new Error("invalid-links");
+  return (answer.links as unknown[]).flatMap((item): LinkingColumn[] => {
+    const l = record(item);
+    const table = readTableRef(l?.table);
+    const key = asText(l?.key);
+    if (!l || !table || key === "") return [];
+    const rows = (Array.isArray(l.rows) ? l.rows : []).flatMap(
+      (entry: unknown) => {
+        const r = record(entry);
+        const id = asText(r?.id);
+        return id === "" ? [] : [{ id, name: asText(r?.name) }];
+      },
+    );
+    return [
+      {
+        table,
+        key,
+        label: asText(l.label) || key,
+        columns: (Array.isArray(l.columns) ? l.columns : []).flatMap(
+          (entry: unknown): TableColumn[] => {
+            const c = record(entry);
+            const columnKey = asText(c?.key);
+            if (!c || columnKey === "") return [];
+            return [
+              {
+                key: columnKey,
+                label: asText(c.label) || columnKey,
+                type: asText(c.type) || "text",
+                ...(Array.isArray(c.options)
+                  ? { options: texts(c.options) }
+                  : {}),
+              },
+            ];
+          },
+        ),
+        count: Number(l.count) || rows.length,
+        rows,
+      },
+    ];
+  });
+}
+
+/** "Don't ask again" for one column and one other table; it holds for everyone. */
+export async function dismissTableOffer(
+  tableId: string,
+  offer: { readonly key: string; readonly table: string },
+  transport: TableTransport = tableTransport(),
+): Promise<void> {
+  await transport.command(
+    "POST",
+    `/api/v1/tables/${encodeURIComponent(tableId)}/offers/dismiss`,
+    { key: offer.key, table: offer.table },
+  );
+}
+
 /**
  * One row to change: its id, the version the writer read, and the cells that change (null clears),
  * or its place (DG-585 row move): `after` is the id of the row it goes right after in the table's
@@ -728,13 +1018,19 @@ export async function createRows(
   return made;
 }
 
-/** `DELETE`: removes rows (the undo of a row made by typing). */
+/**
+ * `DELETE`: removes rows (the undo of a row made by typing). Answers how many rows of tables this
+ * person can open still name one of them (DG-586).
+ */
 export async function deleteRows(
   tableId: string,
   rows: readonly { readonly rowId: string; readonly version?: number }[],
   transport: TableTransport = tableTransport(),
-): Promise<void> {
-  await transport.command("DELETE", rowsAddress(tableId), { rows });
+): Promise<number> {
+  const answer = record(
+    await transport.command("DELETE", rowsAddress(tableId), { rows }),
+  );
+  return typeof answer?.linked === "number" ? answer.linked : 0;
 }
 
 /** One row an undelete brought back, with the id it had before its delete. */

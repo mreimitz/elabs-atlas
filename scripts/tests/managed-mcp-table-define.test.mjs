@@ -153,6 +153,13 @@ function world({
     },
   };
   const tableRows = {
+    offers: async ({ documentId }) => ({ documentId, offers: [] }),
+    linkedFrom: async ({ documentId }) => ({ documentId, links: [] }),
+    linkGaps: async ({ documentId }) => ({ documentId, unmatched: {} }),
+    dismissOffer: async (input) => {
+      calls.push(["dismissOffer", input]);
+      return { documentId: input.documentId };
+    },
     hiddenColumns: async (input) => {
       calls.push(["hiddenColumns", input]);
       return {
@@ -462,6 +469,112 @@ test("the sample: a named row, and hidden-source for a formula reading a column 
   assert.equal(sampleRead.actor.id, w.author.id, "read as the person");
 });
 
+// DG-586: the values that need another table's rows come from the row services, worked out from the
+// definition not saved yet. Revert note: answer {} from linkedSample and both tests fail.
+const LINKED_YAML = TABLE_YAML.replace(
+  "views:",
+  `  - { key: owner, label: Owner, type: link, table: ws/${ID(700)} }
+views:`,
+);
+const TOTAL = {
+  op: "addColumn",
+  column: {
+    key: "total",
+    label: "Total",
+    type: "rollup",
+    table: `ws/${ID(701)}`,
+    link: "sup",
+    column: "days",
+    agg: "sum",
+  },
+};
+const PHONE = {
+  op: "addColumn",
+  column: {
+    key: "phone",
+    label: "Phone",
+    type: "lookup",
+    via: "owner",
+    column: "phone",
+  },
+};
+const answering = (cells) => (input) => ({
+  rows: [
+    {
+      id: ROW1,
+      version: 1,
+      cells: { name: "Ada", amount: 200, ...(input.definition ? cells : {}) },
+    },
+  ],
+  nextCursor: null,
+  changeSeq: 1,
+  marked: 0,
+  hiddenColumns: [],
+  unsortableColumns: [],
+});
+
+test("define dryRun: a new rollup, lookup and a formula over them show one row's values from the definition not saved yet", async () => {
+  const closed = { error: "hidden-source", message: "Closed" };
+  const w = world({
+    yaml: LINKED_YAML,
+    list: answering({ total: 14, phone: closed, twice: 28 }),
+  });
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      TOTAL,
+      PHONE,
+      {
+        op: "addColumn",
+        column: {
+          key: "twice",
+          label: "Twice",
+          type: "formula",
+          formula: "{Total} * 2",
+        },
+      },
+    ],
+    dryRun: true,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(answer.value.sample, {
+    rowId: ROW1,
+    values: { total: 14, phone: closed, twice: 28 },
+  });
+  const asked = w.of("list").filter((input) => input.definition);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0].ids, [ROW1]);
+  assert.equal(asked[0].actor, w.author, "worked out as this person");
+  assert.match(asked[0].definition, /key: total/);
+  assert.equal(w.saved.length, 0);
+});
+
+test("define dryRun: a lookup through a link made in the same call says to save first; the rollup beside it has its value", async () => {
+  const w = world({ list: answering({ total: 14 }) });
+  const answer = await w.call({
+    verb: "define",
+    table: TABLE,
+    changes: [
+      {
+        op: "addColumn",
+        column: {
+          key: "owner",
+          label: "Owner",
+          type: "link",
+          table: `ws/${ID(700)}`,
+        },
+      },
+      PHONE,
+      TOTAL,
+    ],
+    dryRun: true,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.match(answer.value.sample.values.phone.note, /link is new/);
+  assert.equal(answer.value.sample.values.total, 14);
+});
+
 test("define refuses a stale revision as conflict and names the current one", async () => {
   const w = world();
   const answer = await w.call({
@@ -730,6 +843,10 @@ test("the row services without hiddenColumns fail closed: no table tool, and the
       ...five,
       findRows: fn,
       people: fn,
+      offers: fn,
+      linkedFrom: fn,
+      linkGaps: fn,
+      dismissOffer: fn,
       hiddenColumns: async (x) => x,
     },
   });
@@ -1010,6 +1127,56 @@ test("define renameOption refuses a shared list and a missing field in words; no
   assert.match(JSON.stringify(missing.value), /changes\[0\]\.to: required/);
   assert.equal(w.of("saveRevision").length, 0);
   assert.equal(w.saved.length, 0);
+});
+
+// DG-586. Revert note: without the `colours` line of describe (table-tools.mjs) the first check
+// fails; without setColours in OPERATION_NEEDS the last one reaches the engine and empties the list.
+test("define setColours: describe answers the rules in order, one save sets the list, a sixth or unknown rule is refused", async () => {
+  const OVERDUE = {
+    key: "due",
+    op: "before",
+    value: "today",
+    tone: "attention",
+    scope: "row",
+  };
+  const HIGH = {
+    key: "amount",
+    op: "above",
+    value: "1000",
+    tone: "chart-2",
+    scope: "cell",
+  };
+  const w = world({
+    yaml: `${TABLE_YAML}colours:\n  - { key: due, op: before, value: today, tone: attention, scope: row }\n`,
+  });
+  const before = await w.call({ verb: "describe", table: TABLE });
+  assert.deepEqual(before.value.colours, [OVERDUE]);
+
+  const define = (colours, dryRun) =>
+    w.call({
+      verb: "define",
+      table: TABLE,
+      changes: [{ op: "setColours", ...(colours ? { colours } : {}) }],
+      ...(dryRun ? { dryRun } : {}),
+    });
+  const dry = await define([HIGH, OVERDUE], true);
+  assert.equal(dry.value.valid, true, JSON.stringify(dry.value));
+  assert.deepEqual(dry.value.definition.colours, [HIGH, OVERDUE]);
+  assert.equal(w.saved.length, 0);
+
+  const done = await define([HIGH, OVERDUE]);
+  assert.equal(done.ok, true, JSON.stringify(done.value));
+  assert.equal(w.saved.length, 1);
+  assert.match(w.saved[0], /key: amount.*\n.*key: due/);
+
+  for (const refused of [
+    Array(6).fill(OVERDUE),
+    [{ ...OVERDUE, tone: "red" }],
+    [{ ...OVERDUE, key: "gone" }],
+    undefined,
+  ])
+    assert.equal((await define(refused)).ok, false, JSON.stringify(refused));
+  assert.equal(w.saved.length, 1);
 });
 
 // Revert note: none needed beyond the define path: a reader's rename reaches saveRevision, which

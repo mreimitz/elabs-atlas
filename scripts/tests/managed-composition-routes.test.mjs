@@ -304,7 +304,17 @@ test("composition builds personal, proposal and move adapters over the same inst
   // also gets the content services, whose prepared save an approval that
   // merges a stale proposal writes the merged text with.
   for (const [name, extra] of [
-    ["review", ["contentServices", "notifier", "partNotices", "shippedIcon"]],
+    // DG-586: an approval into a table moves its rows' links as a save does.
+    [
+      "review",
+      [
+        "applyTableDefinition",
+        "contentServices",
+        "notifier",
+        "partNotices",
+        "shippedIcon",
+      ],
+    ],
     ["move", ["content"]],
   ]) {
     const config = calls.find((call) => call.name === name).config;

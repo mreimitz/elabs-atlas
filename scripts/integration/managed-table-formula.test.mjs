@@ -6,9 +6,8 @@
  * server's day (a seam here); ALLROWS is worked out once per read over the whole
  * table. Every rights rule reads the raw server answer.
  *
- * Link cells have no write path before DG-586, and link and lookup columns are
- * refused at save until then: the definitions are written as revisions and the
- * links put in the row store directly, as the store holds them.
+ * The definitions are written as revisions; the links are written through the
+ * rows API (DG-586).
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -130,12 +129,6 @@ test("DG-583 formula columns: worked out on read, never through a closed table",
         documentId,
       ])
     ).rows[0].id;
-  const link = async (from, rowId, key, to, targetRowId) =>
-    w.db.query(
-      "INSERT INTO table_links (store_id,row_id,column_key,target_store_id,target_row_id) VALUES ($1,$2,$3,$4,$5)",
-      [await storeOf(from), rowId, key, await storeOf(to), targetRowId],
-    );
-
   const suppliers = await table("Suppliers", suppliersText);
   const orders = await table("Orders", ordersText(suppliers));
   const [north, south] = await add(owner, suppliers, [
@@ -155,12 +148,24 @@ test("DG-583 formula columns: worked out on read, never through a closed table",
     ],
   );
   const [linked] = await add(owner, orders, [
-    { no: "O-1", due: "2026-12-22", status: "In progress" },
+    {
+      no: "O-1",
+      due: "2026-12-22",
+      status: "In progress",
+      sup: [{ id: north }, { id: south }],
+    },
     { no: "O-2", due: "2027-03-01", status: "In progress" },
   ]);
-  await link(orders, linked, "sup", suppliers, north);
-  await link(orders, linked, "sup", suppliers, south);
-  await link(orders, linked, "sup", suppliers, hiddenSupplier);
+  // A link to the private answer, as only the store could hold it: it reads as
+  // a row that is gone.
+  await w.db.query(
+    "UPDATE table_rows SET cells=jsonb_set(cells,'{sup,2}',$2::jsonb) WHERE id=$1",
+    [linked, JSON.stringify({ id: hiddenSupplier, t: "Typed" })],
+  );
+  await w.db.query(
+    "INSERT INTO table_links (store_id,row_id,column_key,target_store_id,target_row_id) VALUES ($1,$2,'sup',$3,$4)",
+    [await storeOf(orders), linked, await storeOf(suppliers), hiddenSupplier],
+  );
   await assetReader(orders, eva);
 
   const cellsText = (page) =>
@@ -178,9 +183,12 @@ test("DG-583 formula columns: worked out on read, never through a closed table",
       assert.equal(cells["O-1"].cost, 5100);
       assert.equal(cells["O-2"].total, 0);
       assert.equal(cells["O-2"].cost, 0);
-      // Link and lookup cells are not part of the rows answer yet (DG-586).
-      assert.equal(cells["O-1"].sup, undefined);
-      assert.equal(cells["O-1"].rate, undefined);
+      assert.deepEqual(cells["O-1"].sup, [
+        { id: north, text: "North" },
+        { id: south, text: "South" },
+        { id: hiddenSupplier, text: "Typed", deleted: true },
+      ]);
+      assert.deepEqual(cells["O-1"].rate, [1450, 1100]);
       assert.ok(!cellsText(page).includes("900000"), page.body);
     },
   );
@@ -212,7 +220,11 @@ test("DG-583 formula columns: worked out on read, never through a closed table",
       const raw = cellsText(page);
       assert.ok(!raw.includes("2550") && !raw.includes("5100"), raw);
       assert.ok(!raw.includes("1450") && !raw.includes("1100"), raw);
-      assert.deepEqual([...page.json.hiddenColumns].sort(), ["cost", "total"]);
+      assert.deepEqual([...page.json.hiddenColumns].sort(), [
+        "cost",
+        "rate",
+        "total",
+      ]);
       for (const row of page.json.rows) {
         assert.equal(row.cells.total.error, "hidden-source", raw);
         assert.equal(row.cells.cost.error, "hidden-source", raw);

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Downloads of tables and workbooks"
 description: "Tables, workbooks and documents with tables download as an interactive page, Excel, CSV or PDF from one plan, with what stays out named, Only for us columns and private answers kept from customers, recorded like other exports."
 tags: ["roadmap", "DG-591"]
-timestamp: "2026-12-18T11:00:00Z"
+timestamp: "2026-12-22T16:10:00Z"
 status: "planned"
 depends_on: ["DG-588"]
 mcp: "in-item"
@@ -29,6 +29,7 @@ People will take data to Excel and to customers anyway. A download that follows 
 - [ ] Customer: `internal` columns and everything worked out from them stay out; private answers stay out (`holds-private-answers` is never answered with a file)
 - [ ] `createExportRecord` accepts kinds `table` and `workbook`, formats `html`, `xlsx`, `csv`, `pdf`, recorded before the file is handed over
 - [ ] People let in may download unless the owner switches it off (`download_allowed`, decision 27)
+- [ ] The colour rules of a table keep their colours in every format that can carry them (from DG-586)
 - [ ] MCP `table download_plan` (the plan, never a file)
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill asks for a customer plan and reads which columns stay out, recorded in the item's log

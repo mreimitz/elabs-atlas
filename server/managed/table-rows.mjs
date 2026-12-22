@@ -55,7 +55,9 @@ import { dateToSerial } from "../../src/spec/formula/values.mjs";
  * The limits of the contract, section 4.5, as operator settings, and (DG-594)
  * how much one restore (table-history.mjs) may read and write: the changes it
  * reads, the bytes it reads (the JSON text of their cells, both sides, and of
- * the current cells of the rows they touch) and the rows it writes.
+ * the current cells of the rows they touch) and the rows it writes. DG-586:
+ * the links one cell holds, the link columns of a table, how many links deep
+ * a value is looked up, and the tables one chain of links reaches.
  */
 export const TABLE_LIMIT_DEFAULTS = Object.freeze({
   rowsPerTable: 1_000_000,
@@ -66,6 +68,10 @@ export const TABLE_LIMIT_DEFAULTS = Object.freeze({
   changesPerRestore: 50_000,
   rowsPerRestore: 5_000,
   bytesPerRestore: 100_000_000,
+  linksPerCell: 200,
+  linkColumnsPerTable: 20,
+  linkDepth: 3,
+  tablesPerChain: 20,
 });
 /** The environment variable that overrides each limit. */
 export const TABLE_LIMIT_SETTINGS = Object.freeze({
@@ -77,6 +83,10 @@ export const TABLE_LIMIT_SETTINGS = Object.freeze({
   changesPerRestore: "ATLAS_TABLE_CHANGES_PER_RESTORE",
   rowsPerRestore: "ATLAS_TABLE_ROWS_PER_RESTORE",
   bytesPerRestore: "ATLAS_TABLE_BYTES_PER_RESTORE",
+  linksPerCell: "ATLAS_TABLE_LINKS_PER_CELL",
+  linkColumnsPerTable: "ATLAS_TABLE_LINK_COLUMNS_PER_TABLE",
+  linkDepth: "ATLAS_TABLE_LINK_DEPTH",
+  tablesPerChain: "ATLAS_TABLE_TABLES_PER_CHAIN",
 });
 /**
  * Characters of a text that decide its sort order (readPage), and the
@@ -116,8 +126,6 @@ export const STORED_COLUMN_TYPES = Object.freeze([
   ...PLAIN_COLUMN_TYPES,
   "link",
 ]);
-/** DG-586: the most entries one link cell holds (study 1: 200 links a cell). */
-export const LINKS_PER_CELL = 200;
 export const VIA = Object.freeze(["browser", "mcp", "form", "import"]);
 /** The key under which a change records a row's position. */
 export const POSITION_KEY = "@position";
@@ -255,21 +263,23 @@ const linkColumns = (map) =>
  * with the text it is linked by, or the text alone for a name not linked to
  * a row (kept, counted as marked). `value` is one entry or (any column) a
  * list of them; an entry is `{ id, text? }` (or the stored `{ id, t }`), or
- * a text. A column without `many: true` takes at most one entry
+ * a text. `p: true` marks a text Atlas took from the linked table, which only
+ * someone who can open that table is answered; the `deleted` mark of an
+ * answered entry is accepted and never stored. A column without `many: true` takes at most one entry
  * (`invalid-input`, reason `many`); a row named twice in one cell is
- * `invalid-input` (`duplicate link`); more than LINKS_PER_CELL entries, or
+ * `invalid-input` (`duplicate link`); more than `linksPerCell` entries, or
  * a text longer than `charactersPerCell`, is `capacity-exceeded`. Whether
  * each id names a row of the linked table is checked by the write
- * (`linkChecks`), never here.
+ * (`linkSql`), never here.
  */
 export function fitLink(column, value, limits = TABLE_LIMIT_DEFAULTS) {
   if (value === null || value === undefined || value === "") return undefined;
   const list = Array.isArray(value) ? value : [value];
   if (!list.length) return undefined;
-  if (list.length > LINKS_PER_CELL)
+  if (list.length > limits.linksPerCell)
     throw new TableRowsError("capacity-exceeded", {
       limit: "linksPerCell",
-      max: LINKS_PER_CELL,
+      max: limits.linksPerCell,
     });
   if (column.many !== true && list.length > 1) throw invalid("many");
   const seen = new Set();
@@ -279,7 +289,8 @@ export function fitLink(column, value, limits = TABLE_LIMIT_DEFAULTS) {
     if (typeof entry === "string") text = entry;
     else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
       for (const k of Object.keys(entry))
-        if (!["id", "text", "t"].includes(k)) throw invalid("link");
+        if (!["id", "text", "t", "p", "deleted"].includes(k))
+          throw invalid("link");
       if (entry.id != null) id = uuid(entry.id, "link");
       text = entry.text ?? entry.t ?? "";
     } else throw invalid("link");
@@ -291,11 +302,11 @@ export function fitLink(column, value, limits = TABLE_LIMIT_DEFAULTS) {
       });
     if (id === null) {
       if (!text.trim()) throw invalid("link");
-      return { t: text };
+      return { t: text, ...(entry?.p === true ? { p: true } : {}) };
     }
     if (seen.has(id)) throw invalid("duplicate link");
     seen.add(id);
-    return { id, t: text };
+    return { id, t: text, ...(entry.p === true ? { p: true } : {}) };
   });
   return out;
 }
@@ -672,7 +683,8 @@ export function formulaSql(
  *   SQL form over `columns`), or
  *   `{ key, kind, reads, values: { ids, v, e } }` worked out in JavaScript, one
  *   entry a row (`v` the value, a date kind's as its serial; `e` the error
- *   code or null).
+ *   code or null), with `vs` (one list a row) when a cell holds several, or
+ *   `{ key, kind, many, via }` read from linked rows (DG-586, `viaSql`).
  * `kind` is the column's derived kind (number, date, text, boolean); `reads`
  * the plain columns it reads, whose cell that does not fit marks the row: its
  * formula sorts with the errors, matches no comparison and is counted in
@@ -694,7 +706,7 @@ export function formulaSql(
  * about 28 times a row). `notFit` stays over `r.cells`: the count of marked
  * rows reads it in a scan without these joins.
  */
-function formulaSqlOf(formulas, columns, { values, bind, scope }) {
+function formulaSqlOf(formulas, columns, { values, bind, scope, s }) {
   const ctes = [];
   const joins = [];
   const cells = new Map();
@@ -718,6 +730,20 @@ function formulaSqlOf(formulas, columns, { values, bind, scope }) {
     if (!cast) throw invalid("formula kind");
     if (map.has(k)) throw invalid("duplicate column");
     const alias = `fx${i++}`;
+    if (source.via) {
+      const each = viaSql(alias, source, { bind, scope, s });
+      ctes.push(each.cte);
+      joins.push(`LEFT JOIN ${alias} ON ${alias}.id=r.id`);
+      cells.set(k, {
+        v: each.v,
+        e: "NULL::text",
+        notFit: null,
+        kind: source.kind,
+        cast,
+        each: source.many ? `unnest(${alias}.vs) AS u(v)` : null,
+      });
+      continue;
+    }
     const reads = (source.reads ?? []).filter((read) => map.has(read));
     // Over r.cells for the caller (a scan without these joins reads it);
     // over the cells read once for this query's own error code.
@@ -729,13 +755,14 @@ function formulaSqlOf(formulas, columns, { values, bind, scope }) {
       : null;
     let once = false;
     if (source.values) {
-      const { ids, v, e } = source.values;
+      const { ids, v, e, vs = null } = source.values;
       if (
         !Array.isArray(ids) ||
         !Array.isArray(v) ||
         !Array.isArray(e) ||
         ids.length !== v.length ||
-        ids.length !== e.length
+        ids.length !== e.length ||
+        (vs !== null && (!Array.isArray(vs) || vs.length !== ids.length))
       )
         throw invalid("formula values");
       ids.forEach((id) => uuid(id, "row"));
@@ -744,7 +771,7 @@ function formulaSqlOf(formulas, columns, { values, bind, scope }) {
           throw invalid("formula error");
       });
       ctes.push(
-        `${alias} AS (SELECT * FROM unnest(${bind(ids)}::uuid[], ${bind(v)}::${cast}[], ${bind(e)}::text[]) AS t(id, v, e))`,
+        `${alias} AS (SELECT * FROM unnest(${bind(ids)}::uuid[], ${bind(v)}::${cast}[], ${bind(e)}::text[]${vs ? `, ${bind(vs.map((list) => JSON.stringify(list)))}::text[]` : ""}) AS t(id, v, e${vs ? ", vs" : ""}))`,
       );
       joins.push(`LEFT JOIN ${alias} ON ${alias}.id=r.id`);
     } else {
@@ -796,6 +823,9 @@ function formulaSqlOf(formulas, columns, { values, bind, scope }) {
       notFit,
       kind: source.kind,
       cast,
+      each: source.values?.vs
+        ? `(SELECT j.t::${cast} AS v FROM jsonb_array_elements_text(${alias}.vs::jsonb) AS j(t)) AS u`
+        : null,
     });
   }
   return {
@@ -804,6 +834,140 @@ function formulaSqlOf(formulas, columns, { values, bind, scope }) {
     has: (k) => cells.has(k),
     cell: (k) => cells.get(k),
   };
+}
+
+/** The text a stored cell reads as; one that does not fit reads as it was typed. */
+const cellTextSql = (c) =>
+  `(CASE WHEN jsonb_typeof(${c})='object' THEN ${c}->>'v' ELSE ${c}#>>'{}' END)`;
+
+/**
+ * A typed cell as the value a formula kind has: a number as float8, a date as
+ * its serial (`dateToSerial`: none before 1 March 1900, so none here).
+ */
+function kindSql(c, type) {
+  const t = typedCell(c, type);
+  if (type === "number") return `${t.value}::float8`;
+  if (type === "date")
+    return `(CASE WHEN ${t.value} BETWEEN DATE '1900-03-01' AND DATE '9999-12-31' THEN (${t.value} - DATE '1899-12-30')::float8 END)`;
+  return t.value;
+}
+
+const ROLLUP_SQL = Object.freeze({
+  sum: (v) => `sum(${v})`,
+  average: (v) => `avg(${v})`,
+  largest: (v) => `max(${v})`,
+  smallest: (v) => `min(${v})`,
+});
+
+/** The condition "the cell `c` of `column` is `value`" of a rollup's `where`. */
+function whereIs(c, column, value, bind) {
+  const stored = fitCell(column, value);
+  // A value the column cannot hold is held by no row.
+  if (stored === undefined || typeof stored === "object") return "false";
+  const t = typedCell(c, column.type);
+  return `${t.value} = ${bind(String(stored))}::${t.cast}`;
+}
+
+/**
+ * DG-586: a value that comes from linked rows, worked out by the database for
+ * the whole table (or the rows `ids`), one row of `alias` a table row: `v`
+ * (the smallest, with several links) and, for a source with `many`, `vs` (all
+ * of them). `source.via` is one of
+ *   `{ type: "name", linkKey, targetStoreId, column }`: the link cell's
+ *   entries by the linked rows' current names (`column`, null when that table
+ *   has none), a deleted row's or an unlinked entry's as written;
+ *   `{ type: "lookup", linkKey, targetStoreId, column }`;
+ *   `{ type: "rollup", sourceStoreId, linkKey, agg, column, where }`, `where`
+ *   `{ column, value }` or null, `column` null for a plain count.
+ * Every `column` is `{ key, type }` of a plain type. Values that do not fit
+ * their column are skipped; private form answers are never read. A rollup no
+ * row points to is empty, a count is 0. The caller decided the rights.
+ */
+function viaSql(alias, source, { bind, scope, s, ids = null }) {
+  const { via } = source;
+  const link = lit(via.linkKey);
+  const only = (id) => (ids ? ` AND ${id} = ANY(${bind(ids)}::uuid[])` : "");
+  const least = (v) =>
+    source.kind === "boolean" ? `bool_and(${v})` : `min(${v})`;
+  const all = source.many
+    ? (v) => `, array_agg(${v}) FILTER (WHERE ${v} IS NOT NULL) AS vs`
+    : () => "";
+  if (via.type === "rollup") {
+    const from = `${bind(uuid(via.sourceStoreId, "source store"))}::uuid`;
+    const cell = via.column ? `x.cells->${lit(via.column.key)}` : null;
+    let v;
+    if (via.agg === "count")
+      v = cell ? `count(${cell})::float8` : "count(*)::float8";
+    else {
+      if (!cell || !ROLLUP_SQL[via.agg]) throw invalid("rollup");
+      v = ROLLUP_SQL[via.agg](kindSql(cell, via.column.type));
+    }
+    const where = via.where
+      ? ` AND ${whereIs(`x.cells->${lit(via.where.column.key)}`, via.where.column, via.where.value, bind)}`
+      : "";
+    return {
+      cte: `${alias} AS MATERIALIZED (SELECT k.target_row_id AS id, ${v} AS v FROM table_links k JOIN table_rows x ON x.store_id=k.store_id AND x.id=k.row_id WHERE k.target_store_id=${s} AND k.store_id=${from} AND k.column_key=${link} AND NOT x.private_answer${where}${only("k.target_row_id")} GROUP BY k.target_row_id)`,
+      v: via.agg === "count" ? `COALESCE(${alias}.v, 0::float8)` : `${alias}.v`,
+    };
+  }
+  const target =
+    via.targetStoreId == null
+      ? null
+      : `${bind(uuid(via.targetStoreId, "target store"))}::uuid`;
+  if (via.type === "lookup") {
+    const v = kindSql(`t.cells->${lit(via.column.key)}`, via.column.type);
+    return {
+      cte: `${alias} AS MATERIALIZED (SELECT k.row_id AS id, ${least(v)} AS v${all(v)} FROM table_links k JOIN table_rows t ON t.store_id=k.target_store_id AND t.id=k.target_row_id WHERE k.store_id=${s} AND k.column_key=${link} AND k.target_store_id=${target ?? "NULL::uuid"} AND NOT t.private_answer${only("k.row_id")} GROUP BY k.row_id)`,
+      v: `${alias}.v`,
+    };
+  }
+  if (via.type !== "name") throw invalid("via");
+  const named = target && via.column;
+  const v = `NULLIF(${named ? `COALESCE(${cellTextSql(`t.cells->${lit(via.column.key)}`)}, n->>'t')` : "n->>'t'"}, '')`;
+  return {
+    cte: `${alias} AS MATERIALIZED (SELECT r.id, ${least(v)} AS v${all(v)} FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r.cells->${link})='array' THEN r.cells->${link} ELSE '[]'::jsonb END) n${named ? ` LEFT JOIN table_rows t ON t.store_id=${target} AND t.id=(n->>'id')::uuid AND NOT t.private_answer` : ""} WHERE ${scope}${only("r.id")} GROUP BY r.id)`,
+    v: `(${alias}.v COLLATE "default")`,
+  };
+}
+
+/**
+ * DG-586: the values of the sources `formulas` with `via` for the rows
+ * `rowIds` alone: `Map<rowId, { [key]: value }>`, a value left out when empty
+ * (a list for a source with `many`), a date as its serial.
+ */
+export async function viaRows(db, { storeId, formulas, rowIds }) {
+  const store = uuid(storeId, "store");
+  const ids = rowIds.map((id) => uuid(id, "row"));
+  const out = new Map();
+  if (!ids.length || !formulas?.size) return out;
+  const { values, bind } = binder();
+  const s = `${bind(store)}::uuid`;
+  const scope = `r.store_id=${s} AND NOT r.private_answer`;
+  const keys = [...formulas.keys()];
+  const parts = [...formulas.values()].map((source, i) =>
+    viaSql(`fx${i}`, source, { bind, scope, s, ids }),
+  );
+  const { rows } = await runStatement(
+    db,
+    `WITH ${parts.map((part) => part.cte).join(", ")} SELECT r.id, ${keys
+      .map((k, i) =>
+        formulas.get(k).many ? `fx${i}.vs AS v${i}` : `${parts[i].v} AS v${i}`,
+      )
+      .join(
+        ", ",
+      )} FROM table_rows r ${keys.map((_, i) => `LEFT JOIN fx${i} ON fx${i}.id=r.id`).join(" ")} WHERE ${scope} AND r.id = ANY(${bind(ids)}::uuid[])`,
+    values,
+  );
+  for (const row of rows)
+    out.set(
+      row.id,
+      Object.fromEntries(
+        keys.flatMap((k, i) =>
+          row[`v${i}`] == null ? [] : [[k, row[`v${i}`]]],
+        ),
+      ),
+    );
+  return out;
 }
 
 /**
@@ -835,6 +999,17 @@ function formulaFilter(item, f, bind) {
   if (f.kind === "date" && !Number.isFinite(given))
     throw invalid("filter value");
   const v = `${bind(f.kind === "boolean" ? String(given) : given)}::${f.cast}`;
+  // DG-586: a cell with several linked values is kept when any of them matches;
+  // "is not" keeps the rows where none is the value.
+  if (f.each) {
+    const any = (test) => `EXISTS (SELECT 1 FROM ${f.each} WHERE ${test})`;
+    if (item.op === "is") return { where: any(`u.v = ${v}`) };
+    if (item.op === "is-not")
+      return { where: `(${f.e} IS NULL AND NOT ${any(`u.v = ${v}`)})` };
+    if (item.op === "contains")
+      return { where: any(`strpos(lower(u.v), lower(${v})) > 0`) };
+    return { where: any(`u.v ${COMPARE[item.op]} ${v}`) };
+  }
   let where;
   if (item.op === "is") where = `${f.v} = ${v}`;
   else if (item.op === "is-not")
@@ -847,15 +1022,16 @@ function formulaFilter(item, f, bind) {
 
 /**
  * DG-583: whether the table holds more than `max` rows (private form answers
- * left out, as every formula read leaves them out). Reads at most `max + 1`
- * row ids.
+ * left out, as every formula read leaves them out). The store's row counter,
+ * which counts private answers too, settles it for a table within `max`; only
+ * past it are the rows counted, at most `max + 1` of them.
  */
 export async function rowsOver(db, { storeId, max }) {
   const store = uuid(storeId, "store");
   if (!Number.isSafeInteger(max) || max < 0) throw invalid("max");
   const { rows } = await runStatement(
     db,
-    "SELECT count(*)::int AS n FROM (SELECT 1 FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer LIMIT $2) x",
+    "SELECT CASE WHEN (SELECT st.row_count FROM table_stores st WHERE st.id=$1::uuid) < $2::bigint THEN 0 ELSE (SELECT count(*) FROM (SELECT 1 FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer LIMIT $2::bigint) x) END::int AS n",
     [store, max + 1],
   );
   return rows[0].n > max;
@@ -877,7 +1053,7 @@ export async function formulaRows(db, { storeId, columns, formulas, rowIds }) {
   const { values, bind } = binder();
   const s = `${bind(store)}::uuid`;
   const scope = `r.store_id=${s} AND NOT r.private_answer`;
-  const fx = formulaSqlOf(formulas, columns, { values, bind, scope });
+  const fx = formulaSqlOf(formulas, columns, { values, bind, scope, s });
   const keys = [...formulas.keys()];
   const selects = keys.map((k, i) => {
     const c = fx.cell(k);
@@ -967,13 +1143,10 @@ function cursorOf(after, sorted, ranked = false) {
 
 /**
  * One page of a table's rows: at most `limit` (1 to 200), ordered by position
- * or by `sort` ({ key, dir: "asc"|"desc", via? }), after the keyset cursor
- * `after` (never an offset), filtered by `filter`. `sort.via` ({ storeId,
- * key, type }) sorts by a linked value: `sort.key` is the link column, the
- * value is the linked row's cell `via.key` (the smallest, with several
- * links), read through `table_links`. A sort value that does not fit sorts
- * last, as an empty one; equal values keep their order by position, in
- * either direction. `omitKeys` leaves cells out (hidden columns);
+ * or by `sort` ({ key, dir: "asc"|"desc" }), after the keyset cursor
+ * `after` (never an offset), filtered by `filter`. A sort value that does
+ * not fit sorts last, as an empty one; equal values keep their order by
+ * position, in either direction. `omitKeys` leaves cells out (hidden columns);
  * private answers are left out unless `includePrivate`. DG-585 (gap G1):
  * `ids` (1 to ROWS_BY_ID_MAX row ids) keeps only those rows, in position
  * order; an id the table does not hold (or a private answer) is left out
@@ -983,19 +1156,18 @@ function cursorOf(after, sorted, ranked = false) {
  * Answers `{ rows, next, changeSeq, marked }`: `next` is the cursor of the
  * next page or null, `marked` how many rows of the table (all pages) hold a
  * value that does not fit in a filtered column (the filter kept them out) or
- * in the sort column (sorted last). A link sort counts none: the linked
- * table's unfit values are that table's. Each returned cell that does not
+ * in the sort column (sorted last). Each returned cell that does not
  * fit carries its own `bad: true`.
  *
- * DG-583: `formulas` (a Map, see `formulaSqlOf`) are formula columns the
- * filter and the sort may name. A sort by a formula puts values first (in
+ * DG-583, DG-586: `formulas` (a Map, see `formulaSqlOf`) are the formula,
+ * link, lookup and rollup columns the filter and the sort may name; one with
+ * several values sorts by its smallest. A sort by a formula puts values first (in
  * the direction asked), then errors, then empty values, in either direction,
  * as Excel does; equal values keep their order by position. Its cursor holds
  * that rank (0, 1, 2) in place of "is empty".
  *
  * Authorization is the caller's: it decides document.read on this table
- * and, for a link sort, on the document of `sort.via.storeId` too, before
- * calling; this function reads whatever store ids it is given.
+ * and on every table `formulas` reads (table-links.mjs), before calling; this function reads whatever store ids it is given.
  */
 export async function readPage(
   db,
@@ -1038,6 +1210,7 @@ export async function readPage(
     values,
     bind,
     scope: scope.join(" AND "),
+    s,
   });
   const f = filterSql(filter, map, bind, fx);
   const where = [...scope, ...f.where];
@@ -1045,7 +1218,7 @@ export async function readPage(
   // formula over the whole table still reads every row.
   if (only) where.push(`r.id = ANY(${bind(only)}::uuid[])`);
   const ctes = [...fx.ctes];
-  let join = fx.joins.join(" ");
+  const join = fx.joins.join(" ");
   let ranked = false;
   let order;
   let keys;
@@ -1056,21 +1229,7 @@ export async function readPage(
   if (sort) {
     let t;
     let sv;
-    if (sort.via) {
-      key(sort.key);
-      const target = `${bind(uuid(sort.via.storeId, "via store"))}::uuid`;
-      if (
-        !["text", "number", "date", "choice", "person"].includes(sort.via.type)
-      )
-        throw invalid("via type");
-      t = typedCell(`x.cells->${lit(sort.via.key)}`, sort.via.type);
-      ctes.push(
-        `lt AS MATERIALIZED (SELECT x.id, ${t.value} AS v FROM table_rows x WHERE x.store_id=${target})`,
-        `lv AS (SELECT l.row_id, min(lt.v) AS v FROM table_links l JOIN lt ON lt.id=l.target_row_id WHERE l.store_id=${s} AND l.column_key=${lit(sort.key)} AND l.target_store_id=${target} GROUP BY l.row_id)`,
-      );
-      join += " LEFT JOIN lv ON lv.row_id=r.id";
-      sv = "lv.v";
-    } else if (fx.has(sort.key)) {
+    if (fx.has(sort.key)) {
       // DG-583: values, then errors, then empty values (Excel's order).
       const c = fx.cell(sort.key);
       ranked = true;
@@ -1186,49 +1345,6 @@ SELECT x.change_seq, x.marked, ${SETTINGS_IN_FORCE} AS settings_on, p.* FROM (SE
 }
 
 /**
- * DG-583: the rows the link column `linkKey` of `storeId` points to in
- * `targetStoreId`, for the rows `rowIds` (all rows of the store when null),
- * read through `table_links`: `Map<rowId, [{ id, cell }]>`, each row's linked
- * rows in the linked table's order, `cell` the stored cell `targetKey` of the
- * linked row (undefined without `targetKey`). A linked private form answer is
- * left out, as every read leaves it out. One statement.
- *
- * Authorization is the caller's: it decides document.read on the linked
- * table's document before calling; this function reads whatever store it is
- * given.
- */
-export async function linkedValues(
-  db,
-  { storeId, linkKey, targetStoreId, targetKey = null, rowIds = null },
-) {
-  const store = uuid(storeId, "store");
-  const target = uuid(targetStoreId, "target store");
-  key(linkKey);
-  if (targetKey !== null) key(targetKey);
-  if (rowIds !== null && !Array.isArray(rowIds)) throw invalid("rowIds");
-  const ids = rowIds === null ? null : rowIds.map((id) => uuid(id, "row"));
-  const out = new Map();
-  if (ids && !ids.length) return out;
-  const { rows } = await runStatement(
-    db,
-    `SELECT l.row_id, t.id, t.cells->$5::text AS cell
-       FROM table_links l
-       JOIN table_rows t ON t.store_id=l.target_store_id AND t.id=l.target_row_id
-      WHERE l.store_id=$1::uuid AND l.column_key=$2 AND l.target_store_id=$3::uuid
-        AND ($4::uuid[] IS NULL OR l.row_id = ANY($4::uuid[]))
-        AND NOT t.private_answer
-      ORDER BY l.row_id, t.position, t.id`,
-    [store, linkKey, target, ids, targetKey],
-  );
-  for (const row of rows) {
-    const list = out.get(row.row_id) ?? [];
-    list.push({ id: row.id, cell: row.cell ?? undefined });
-    out.set(row.row_id, list);
-  }
-  return out;
-}
-
-/**
  * DG-583: every row of the table with only the cells `keys`, in position
  * order (a formula with ALLROWS is worked out over the whole table once per
  * read), private form answers left out. At most `max` rows: `{ rows, more }`,
@@ -1258,6 +1374,47 @@ export async function columnRows(db, { storeId, keys, max }) {
   };
 }
 
+/** DG-586: one condition on a group's result, as SQL for HAVING. */
+function havingSql({ of, op, value } = {}, bind, kept, summed, match) {
+  const compare = { is: "=", "is-not": "<>", ...COMPARE };
+  if (
+    !["total", "count"].includes(of) ||
+    !Object.hasOwn(compare, op) ||
+    !Number.isFinite(value)
+  )
+    throw invalid("having");
+  const result =
+    of === "count"
+      ? kept
+      : `COALESCE(sum(${summed}) FILTER (WHERE ${match}), 0)`;
+  return `${result} ${compare[op]} ${bind(value)}::numeric`;
+}
+
+/**
+ * DG-586: the names typed into each link column of `keys` that name no row
+ * (stored without an id), counted in the database: `{ [key]: { count, names:
+ * [{ name, count }] } }`, `count` every such name, `names` the `max` most
+ * frequent; a column without one is left out.
+ */
+export async function unmatchedNames(db, { storeId, keys, max }) {
+  const store = uuid(storeId, "store");
+  const out = {};
+  for (const k of keys) {
+    const cell = `r.cells->${lit(key(k))}`;
+    const { rows } = await runStatement(
+      db,
+      `SELECT e->>'t' AS name, count(*)::int AS n, (sum(count(*)) OVER ())::int AS total FROM table_rows r CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE '[]'::jsonb END) e WHERE r.store_id=$1::uuid AND NOT r.private_answer AND jsonb_typeof(e)='object' AND NOT e ? 'id' AND e->>'t' IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT $2`,
+      [store, max],
+    );
+    if (rows.length)
+      out[k] = {
+        count: rows[0].total,
+        names: rows.map((row) => ({ name: row.name, count: row.n })),
+      };
+  }
+  return out;
+}
+
 /**
  * The sum of a number column over the rows `filter` keeps, type-checked: a
  * cell that does not fit is skipped and counted in `marked` (as is a row a
@@ -1270,6 +1427,10 @@ export async function columnRows(db, { storeId, keys, max }) {
  * filter, the sum (a number kind) and the group may name. A formula's error
  * is skipped and counted in `marked`, as a cell that does not fit; a group
  * of errors is named by the error code, a date kind's group `YYYY-MM-DD`.
+ *
+ * DG-586: `having` (groupBy only) keeps the groups all its conditions hold
+ * for: `[{ of: "total"|"count", op, value }]`, `count` the rows of the group.
+ * With no `column` (groupBy only) it answers `{ groups: [{ value, count }] }`.
  */
 export async function sumColumn(
   db,
@@ -1279,22 +1440,33 @@ export async function sumColumn(
     column,
     filter = null,
     groupBy = null,
+    having = [],
     includePrivate = false,
     formulas = null,
   },
 ) {
+  const counts = column == null;
+  if (
+    groupBy == null
+      ? counts || having.length
+      : counts && having.some((h) => h.of === "total")
+  )
+    throw invalid("having");
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
   const { values, bind } = binder();
-  const where = [`r.store_id=${bind(store)}::uuid`];
+  const s = `${bind(store)}::uuid`;
+  const where = [`r.store_id=${s}`];
   if (!includePrivate) where.push("NOT r.private_answer");
   const fx = formulaSqlOf(formulas, columns, {
     values,
     bind,
     scope: where.join(" AND "),
+    s,
   });
   let t;
-  if (fx.has(column)) {
+  if (counts) t = { value: "NULL::numeric", fit: "false", notFit: "false" };
+  else if (fx.has(column)) {
     const c = fx.cell(column);
     if (c.kind !== "number") throw invalid("sum of a column that is no number");
     t = {
@@ -1313,6 +1485,7 @@ export async function sumColumn(
   const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
   const skipped = `((${match} AND ${t.notFit})${f.notFit ? ` OR ${f.notFit}` : ""})`;
   let group = "";
+  let keptSelect = "";
   let groupSelect = "";
   if (groupBy != null) {
     if (fx.has(groupBy)) {
@@ -1327,15 +1500,23 @@ export async function sumColumn(
       if (!g) throw new TableRowsError("unknown-column", { key: groupBy });
       groupSelect = `${typedCell(`r.cells->${lit(g.key)}`, g.type).value}::text AS value, `;
     }
-    group = " GROUP BY 1 ORDER BY 1 NULLS LAST";
+    const kept = `count(*) FILTER (WHERE ${match})`;
+    const tests = having.map((h) => havingSql(h, bind, kept, t.value, match));
+    if (counts) tests.push(`${kept} > 0`);
+    group = ` GROUP BY 1${tests.length ? ` HAVING ${tests.join(" AND ")}` : ""} ORDER BY 1 NULLS LAST`;
+    keptSelect = `, ${kept}::int AS kept`;
   }
-  const sql = `${fx.ctes.length ? `WITH ${fx.ctes.join(", ")} ` : ""}SELECT ${groupSelect}sum(${t.value}) FILTER (WHERE ${match}) AS total, count(*) FILTER (WHERE ${match} AND ${t.fit})::int AS n, count(*) FILTER (WHERE ${skipped})::int AS marked, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r ${fx.joins.join(" ")} WHERE ${where.join(" AND ")}${group}`;
+  const sql = `${fx.ctes.length ? `WITH ${fx.ctes.join(", ")} ` : ""}SELECT ${groupSelect}sum(${t.value}) FILTER (WHERE ${match}) AS total, count(*) FILTER (WHERE ${match} AND ${t.fit})::int AS n, count(*) FILTER (WHERE ${skipped})::int AS marked${keptSelect}, ${SETTINGS_IN_FORCE} AS settings_on FROM table_rows r ${fx.joins.join(" ")} WHERE ${where.join(" AND ")}${group}`;
   const { rows } = await wholeTableRead(db, sql, values);
   const shape = (row) => ({
     total: row.total == null ? 0 : Number(row.total),
     n: row.n,
     marked: row.marked,
   });
+  if (counts)
+    return {
+      groups: rows.map((row) => ({ value: row.value, count: row.kept })),
+    };
   if (groupBy != null)
     return {
       groups: rows
@@ -1364,12 +1545,14 @@ export async function columnRanges(
   );
   if (!ranged.length) return {};
   const { values, bind } = binder();
-  const where = [`r.store_id=${bind(store)}::uuid`];
+  const s = `${bind(store)}::uuid`;
+  const where = [`r.store_id=${s}`];
   if (!includePrivate) where.push("NOT r.private_answer");
   const fx = formulaSqlOf(formulas, columns, {
     values,
     bind,
     scope: where.join(" AND "),
+    s,
   });
   const f = filterSql(filter, map, bind, fx);
   const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
@@ -1451,12 +1634,14 @@ export async function countRows(
   const store = uuid(storeId, "store");
   const map = columnMap(columns);
   const { values, bind } = binder();
-  const where = [`r.store_id=${bind(store)}::uuid`];
+  const s = `${bind(store)}::uuid`;
+  const where = [`r.store_id=${s}`];
   if (!includePrivate) where.push("NOT r.private_answer");
   const fx = formulaSqlOf(formulas, columns, {
     values,
     bind,
     scope: where.join(" AND "),
+    s,
   });
   const f = filterSql(filter, map, bind, fx);
   const match = f.where.length ? `(${f.where.join(" AND ")})` : "true";
@@ -1627,6 +1812,61 @@ function foreignRows(bind, G, ownOnly) {
     : "0";
 }
 
+/**
+ * DG-586: the SQL that keeps `table_links` in step with the link cells one
+ * write touches, or null when it touches none (the statement then stays the
+ * one a table without links has). `inp` is the statement's input: `id`,
+ * `cells` and, for `mode: "set"`, `clear` and `stay`. `ctes` go before
+ * `chk`; `lost` counts the entries naming no row of the linked table (absent
+ * or a private form answer, answered alike); `writes` go after `go`; `list`
+ * answers the lost entries for the refusal (`lostLinks`).
+ *
+ * An entry the row's cell already holds is never lost, so a row whose link
+ * went dead (its row was deleted) can still be edited, and the dead entry
+ * stays in the index: bringing the row back connects it again. A row of the
+ * same call may be named by another (`mode: "add"`, a table linking to
+ * itself). `mode: "restore"` counts nothing as lost.
+ */
+function linkSql(bind, G, map, input, mode) {
+  const touched = new Set(
+    input.flatMap((row) => [...Object.keys(row.cells), ...(row.clear ?? [])]),
+  );
+  const links = linkColumns(map).filter((link) => touched.has(link.key));
+  if (!links.length) return null;
+  const kept =
+    mode === "set"
+      ? ` AND NOT EXISTS (SELECT 1 FROM l CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(l.cells->li.key)='array' THEN l.cells->li.key ELSE '[]'::jsonb END) o WHERE l.id=li.row_id AND o->>'id'=li.target_row::text)`
+      : mode === "add"
+        ? ` AND NOT (li.target=${G.s} AND li.target_row IN (SELECT id FROM inp))`
+        : " AND false";
+  return {
+    ctes: [
+      `lc AS MATERIALIZED (SELECT x.key, x.target FROM jsonb_to_recordset(${bind(JSON.stringify(links))}::jsonb) AS x(key text, target uuid))`,
+      `li AS MATERIALIZED (SELECT inp.id AS row_id, lc.key, lc.target, (e->>'id')::uuid AS target_row FROM inp JOIN lc ON inp.cells ? lc.key CROSS JOIN LATERAL jsonb_array_elements(inp.cells->lc.key) e WHERE e ? 'id')`,
+      `lm AS MATERIALIZED (SELECT li.row_id, li.key, li.target_row FROM li WHERE NOT EXISTS (SELECT 1 FROM table_rows t WHERE t.store_id=li.target AND t.id=li.target_row AND NOT t.private_answer)${kept})`,
+    ],
+    lost: "(SELECT count(*) FROM lm)::int",
+    writes: [
+      ...(mode === "set" || mode === "relink"
+        ? [
+            `ld AS (DELETE FROM table_links k USING inp, lc, go WHERE k.store_id=${G.s} AND k.row_id=inp.id AND k.column_key=lc.key AND NOT inp.stay AND (inp.cells ? lc.key OR inp.clear ? lc.key) AND NOT EXISTS (SELECT 1 FROM li WHERE li.row_id=k.row_id AND li.key=k.column_key AND li.target_row=k.target_row_id))`,
+          ]
+        : []),
+      `lw AS (INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) SELECT ${G.s}, li.row_id, li.key, li.target, li.target_row FROM li, go WHERE li.target IS NOT NULL ON CONFLICT DO NOTHING)`,
+    ],
+    list: `, (SELECT jsonb_agg(jsonb_build_object('rowId', row_id, 'key', key, 'link', target_row)) FROM lm) AS lost`,
+  };
+}
+
+/** A link to a row the linked table does not hold: `invalid-input`, reason `link-target`, naming each. */
+function lostLinks(row) {
+  if (row.lost?.length)
+    throw new TableRowsError("invalid-input", {
+      reason: "link-target",
+      links: row.lost,
+    });
+}
+
 /** A write that touched a row the person may not change: `not-own-row`. */
 function notOwn(chk) {
   if (chk && Number(chk.foreign_rows) > 0)
@@ -1698,19 +1938,23 @@ export async function addRows(
   const { values, bind } = binder();
   const G = guardSql(bind, store, g);
   const n = input.length;
+  const links = linkSql(bind, G, map, input, "add");
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.id, x.position, x.cells, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb)) WITH ORDINALITY AS x(id, position, cells, ord))`,
     `nw AS (SELECT inp.id, COALESCE(inp.position, floor(s.tail) + inp.ord) AS position, inp.cells, inp.ord FROM inp, s)`,
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
-    `go AS (SELECT * FROM chk WHERE widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
+    ...(links?.ctes ?? []),
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows${links ? `, ${links.lost} AS lost_links` : ""} FROM s)`,
+    `go AS (SELECT * FROM chk WHERE ${links ? "lost_links=0 AND " : ""}widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
     `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT ${G.s}, nw.id, nw.position, nw.cells, ${G.actor}, ${G.actor} FROM nw, go RETURNING id, version, position)`,
     `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, NULL, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) FROM nw, go RETURNING seq)`,
+    ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written${links?.list ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
+  lostLinks(row);
   if (!row.applied) {
     capacity(row, limits, n);
     throw new TableRowsError("table-gone");
@@ -1746,6 +1990,7 @@ export async function setRows(
     via,
     limits = TABLE_LIMIT_DEFAULTS,
     ownOnly = false,
+    relink = false,
   },
 ) {
   const store = uuid(storeId, "store");
@@ -1785,6 +2030,7 @@ export async function setRows(
   const { values, bind } = binder();
   const G = guardSql(bind, store, g);
   const foreign = foreignRows(bind, G, ownOnly);
+  const links = linkSql(bind, G, map, input, relink ? "relink" : "set");
   const changed = (side) =>
     `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END`;
   const sql = `WITH ${[
@@ -1793,13 +2039,15 @@ export async function setRows(
     `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND NOT r.private_answer AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp LEFT JOIN l ON l.id=inp.id WHERE l.id IS NULL OR l.version<>inp.version)`,
     `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord FROM l JOIN inp ON inp.id=l.id WHERE NOT inp.stay)`,
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after FROM s)`,
-    `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0 AND widest <= ${bind(limits.bytesPerRow)} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
+    ...(links?.ctes ?? []),
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after${links ? `, ${links.lost} AS lost_links` : ""} FROM s)`,
+    `go AS (SELECT * FROM chk WHERE ${links ? "lost_links=0 AND " : ""}clashes=0 AND foreign_rows=0 AND widest <= ${bind(limits.bytesPerRow)} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
     `w AS (UPDATE table_rows SET cells=nw.cells, position=nw.position, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id, table_rows.version)`,
     `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, ${changed("old")}, ${changed("cells")} FROM nw, go RETURNING seq)`,
+    ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id AND EXISTS (SELECT 1 FROM nw) RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, COALESCE((SELECT max(seq) FROM c), (SELECT change_seq FROM go)) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version)) FROM (SELECT id, version FROM w UNION ALL SELECT l.id, l.version FROM l JOIN inp ON inp.id=l.id AND inp.stay WHERE EXISTS (SELECT 1 FROM go)) x) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, COALESCE((SELECT max(seq) FROM c), (SELECT change_seq FROM go)) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', x.id, 'version', x.version)) FROM (SELECT id, version FROM w UNION ALL SELECT l.id, l.version FROM l JOIN inp ON inp.id=l.id AND inp.stay WHERE EXISTS (SELECT 1 FROM go)) x) AS written, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', l.id IS NOT NULL, 'version', l.version, 'cells', l.cells, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b LEFT JOIN l ON l.id=b.id) AS clashes${links?.list ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
   notOwn(row.chk);
@@ -1825,6 +2073,7 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
     }));
     throw new TableRowsError("cell-changed", { rows: clashes });
   }
+  lostLinks(row);
   if (!row.applied) {
     capacity(row, limits, 0);
     throw new TableRowsError("table-gone");
@@ -2284,6 +2533,7 @@ export async function removeColumnCells(
     `nw AS (SELECT l.id, l.private, l.cells->${k} AS value, octet_length(l.cells::text) - octet_length((l.cells - ${k})::text) AS freed, row_number() OVER (ORDER BY l.position, l.id) AS ord FROM l)`,
     `w AS (UPDATE table_rows SET cells=table_rows.cells - ${k}, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, s WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id)`,
     `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, s.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.value) || ${privateMark("nw")}, jsonb_build_object(${k}, NULL) || ${privateMark("nw")} FROM nw, s RETURNING seq)`,
+    `lk AS (DELETE FROM table_links t USING s WHERE t.store_id=${G.s} AND t.column_key=${k})`,
     `n AS (UPDATE table_stores SET change_seq=s.change_seq + (SELECT count(*) FROM nw), bytes=s.bytes - (SELECT COALESCE(sum(freed), 0) FROM nw) FROM s WHERE table_stores.id=s.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS rows`;
@@ -2293,10 +2543,311 @@ SELECT ${G.checks}, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::i
 }
 
 /**
+ * DG-586: the rows `rowIds` of a store with only the cells `keys`, a private
+ * form answer left out: `Map<rowId, cells>`. The caller decided the rights.
+ */
+export async function rowsById(db, { storeId, keys, rowIds }) {
+  const store = uuid(storeId, "store");
+  keys.forEach(key);
+  const ids = [...new Set(rowIds.map((id) => uuid(id, "row")))];
+  if (!ids.length) return new Map();
+  const { rows } = await runStatement(
+    db,
+    `SELECT r.id,
+            (SELECT jsonb_object_agg(k, r.cells->k) FROM unnest($2::text[]) AS k
+              WHERE r.cells ? k) AS cells
+       FROM table_rows r
+      WHERE r.store_id=$1::uuid AND r.id = ANY($3::uuid[]) AND NOT r.private_answer`,
+    [store, keys, ids],
+  );
+  return new Map(rows.map((row) => [row.id, row.cells ?? {}]));
+}
+
+/**
+ * DG-586: the rows of `sourceStoreId` whose link column `linkKey` points to a
+ * row of `storeId` (to one of `rowIds`, or any when null), with only the cells
+ * `keys`: `{ rows: [{ to, id, cells }], more }`, `more` true (and no rows) past
+ * `max`. Private form answers are left out. The caller decided the rights.
+ */
+export async function linkingRows(
+  db,
+  { storeId, sourceStoreId, linkKey, rowIds = null, keys, max },
+) {
+  key(linkKey);
+  keys.forEach(key);
+  const ids = rowIds === null ? null : rowIds.map((id) => uuid(id, "row"));
+  if (ids && !ids.length) return { rows: [], more: false };
+  const { rows } = await runStatement(
+    db,
+    `SELECT l.target_row_id AS "to", x.id,
+            (SELECT jsonb_object_agg(k, x.cells->k) FROM unnest($4::text[]) AS k
+              WHERE x.cells ? k) AS cells
+       FROM table_links l
+       JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id
+      WHERE l.target_store_id=$1::uuid AND l.store_id=$2::uuid AND l.column_key=$3
+        AND ($5::uuid[] IS NULL OR l.target_row_id = ANY($5::uuid[]))
+        AND NOT x.private_answer
+      ORDER BY l.target_row_id, x.position, x.id
+      LIMIT $6`,
+    [
+      uuid(storeId, "store"),
+      uuid(sourceStoreId, "source store"),
+      linkKey,
+      keys,
+      ids,
+      max + 1,
+    ],
+  );
+  if (rows.length > max) return { rows: [], more: true };
+  return {
+    rows: rows.map((row) => ({
+      to: row.to,
+      id: row.id,
+      cells: row.cells ?? {},
+    })),
+    more: false,
+  };
+}
+
+/**
+ * DG-586: the rows whose link column `linkKey` names `rowId`, in their table's
+ * order: `{ count, rows: [{ id, cells }] }`, `count` all of them, `rows` at
+ * most `limit`. Private answers are neither counted nor answered. The caller
+ * decided the rights.
+ */
+export async function rowsLinkingTo(
+  db,
+  { storeId, sourceStoreId, linkKey, rowId, keys, limit },
+) {
+  key(linkKey);
+  keys.forEach(key);
+  const { rows } = await runStatement(
+    db,
+    `WITH n AS (
+       SELECT DISTINCT x.id, x.position, x.cells
+         FROM table_links l
+         JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id
+        WHERE l.target_store_id=$1::uuid AND l.store_id=$2::uuid AND l.column_key=$3
+          AND l.target_row_id=$4::uuid AND NOT x.private_answer)
+     SELECT (SELECT count(*)::int FROM n) AS count, n.id,
+            (SELECT jsonb_object_agg(k, n.cells->k) FROM unnest($5::text[]) AS k
+              WHERE n.cells ? k) AS cells
+       FROM n ORDER BY n.position, n.id LIMIT $6`,
+    [
+      uuid(storeId, "store"),
+      uuid(sourceStoreId, "source store"),
+      linkKey,
+      uuid(rowId, "row"),
+      keys,
+      limit,
+    ],
+  );
+  return {
+    count: rows[0]?.count ?? 0,
+    rows: rows.map((row) => ({ id: row.id, cells: row.cells ?? {} })),
+  };
+}
+
+/**
+ * DG-586: how many rows of each table still name one of `rowIds` (rows of
+ * `storeId`): `[{ documentId, keys, count }]` (`keys` the link columns),
+ * the most first, at most `limit` tables. Private answers are not counted. The caller decides which
+ * of the tables may be mentioned.
+ */
+export async function rowsNaming(db, { storeId, rowIds, limit }) {
+  const { rows } = await runStatement(
+    db,
+    `SELECT l.store_id AS store, ts.document_id AS document, array_agg(DISTINCT l.column_key) AS keys, count(DISTINCT l.row_id)::int AS count
+       FROM table_links l
+       JOIN table_rows x ON x.store_id=l.store_id AND x.id=l.row_id AND NOT x.private_answer
+       JOIN table_stores ts ON ts.id=l.store_id
+      WHERE l.target_store_id=$1::uuid AND l.target_row_id=ANY($2::uuid[])
+      GROUP BY l.store_id, ts.document_id
+      ORDER BY 4 DESC, 1 LIMIT $3`,
+    [uuid(storeId, "store"), rowIds.map((id) => uuid(id, "row")), limit],
+  );
+  return rows.map((row) => ({
+    documentId: row.document,
+    keys: row.keys,
+    count: row.count,
+  }));
+}
+
+/**
+ * DG-586: the rows of a linked table by name: for each of `texts` (compared
+ * without case and outer spaces) the rows whose name is it, at most `each` a
+ * text: `Map<text as compared, [{ id, name }]>`. `column` is the table's name
+ * column, a plain one. The caller decided the rights.
+ */
+export async function rowsByName(db, { storeId, column, texts, each = 5 }) {
+  const out = new Map();
+  if (!texts.length) return out;
+  const { rows } = await runStatement(
+    db,
+    `WITH q AS (SELECT DISTINCT lower(btrim(t)) AS k FROM unnest($2::text[]) AS t),
+     n AS (SELECT r.id, r.position, ${cellTextSql(`r.cells->${lit(column.key)}`)} AS name FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer),
+     m AS (SELECT q.k, n.id, n.name, row_number() OVER (PARTITION BY q.k ORDER BY n.position, n.id) AS at FROM q JOIN n ON lower(btrim(n.name))=q.k)
+     SELECT k, id, name FROM m WHERE at <= $3 ORDER BY k, at`,
+    [uuid(storeId, "store"), texts, each],
+  );
+  for (const row of rows) {
+    if (!out.has(row.k)) out.set(row.k, []);
+    out.get(row.k).push({ id: row.id, name: row.name });
+  }
+  return out;
+}
+
+/**
+ * DG-586: the different texts of column `key`, the most frequent first, at
+ * most `max`, from the first `rows` rows of the table: without case and outer
+ * spaces two texts are one, answered as it is written first in the alphabet.
+ */
+export async function columnTexts(db, { storeId, key: name, rows, max }) {
+  const c = `r.cells->${lit(key(name))}`;
+  const found = await runStatement(
+    db,
+    `WITH t AS (SELECT ${cellTextSql("x.c")} AS name FROM (SELECT ${c} AS c FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer ORDER BY r.position, r.id LIMIT $2) x)
+     SELECT min(btrim(name)) AS name FROM t WHERE btrim(name) <> '' GROUP BY lower(btrim(name)) ORDER BY count(*) DESC, lower(btrim(name)) LIMIT $3`,
+    [uuid(storeId, "store"), rows, max],
+  );
+  return found.rows.map((row) => row.name);
+}
+
+/**
+ * DG-586: how a table's rows are named by `column`, a plain one: `{ rows,
+ * distinct, once }`: the rows with a name, the different names, and which of
+ * `texts` (as compared: lower case, trimmed) name exactly one row.
+ */
+export async function nameFacts(db, { storeId, column, texts }) {
+  const { rows } = await runStatement(
+    db,
+    `WITH n AS (SELECT lower(btrim(x.name)) AS k, count(*) AS n FROM (SELECT ${cellTextSql(`r.cells->${lit(column.key)}`)} AS name FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer) x WHERE btrim(x.name) <> '' GROUP BY 1)
+     SELECT coalesce(sum(n),0)::int AS rows, count(*)::int AS distinct, coalesce(array_agg(k) FILTER (WHERE n=1 AND k = ANY($2::text[])), '{}') AS once FROM n`,
+    [uuid(storeId, "store"), texts],
+  );
+  const [facts] = rows;
+  return {
+    rows: facts.rows,
+    distinct: facts.distinct,
+    once: new Set(facts.once),
+  };
+}
+
+/** DG-586: the names of `column` about as long as one of `texts` (two letters more or fewer), at most `max`. */
+export async function similarNames(
+  db,
+  { storeId, column, texts, max = 5_000 },
+) {
+  const { rows } = await runStatement(
+    db,
+    `SELECT DISTINCT btrim(x.name) AS name FROM (SELECT ${cellTextSql(`r.cells->${lit(column.key)}`)} AS name FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer) x
+      WHERE btrim(x.name) <> '' AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS t WHERE abs(char_length(btrim(x.name)) - char_length(btrim(t))) <= 2)
+      ORDER BY 1 LIMIT $3`,
+    [uuid(storeId, "store"), texts, max],
+  );
+  return rows.map((row) => row.name);
+}
+
+/** A linked table's rows by name, as SQL (`id`, `name`): from its cells, or as given. */
+function namesSql(names, bind) {
+  if (!names?.storeId && !names?.ids)
+    return "SELECT NULL::uuid AS id, NULL::text AS name WHERE false";
+  if (names.ids)
+    return `SELECT id, name FROM unnest(${bind(names.ids.map((id) => uuid(id, "row")))}::uuid[], ${bind(names.texts)}::text[]) AS x(id, name)`;
+  return `SELECT x.id, ${names.column ? cellTextSql(`x.cells->${lit(names.column.key)}`) : "NULL::text"} AS name FROM table_rows x WHERE x.store_id=${bind(uuid(names.storeId, "names store"))}::uuid AND NOT x.private_answer`;
+}
+
+/**
+ * DG-586: the cells of a column that became a link, stopped being one, or
+ * points to another table now, rewritten in one guarded statement so none is
+ * lost: each cell's text is matched with the names of the linked table.
+ *
+ * `from` is null for a plain column, else `{ closed, names }`: the entries of
+ * the old link, each by its row's current name (`names`: `{ storeId, column }`
+ * or, for a name worked out, `{ ids, texts }`), else by the text it holds;
+ * with `closed` (the old table is not open to this person) only the texts
+ * someone typed, never a name Atlas took from it. `to` is null for a column
+ * that is no link now (the texts joined with "; "), else `{ storeId, many,
+ * names }`: a text naming exactly one row links to it, any other stays as
+ * text; with `many` a text of several names is split at ";". Every changed
+ * row gets a new version and a change entry. Answers `{ seq, rows }`.
+ */
+export async function convertColumnCells(
+  db,
+  {
+    storeId,
+    guard,
+    key: column,
+    from = null,
+    to = null,
+    via,
+    limits = TABLE_LIMIT_DEFAULTS,
+  },
+) {
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  checkLimits(limits);
+  const k = lit(column);
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const cell = `l.cells->${k}`;
+  const most = bind(limits.linksPerCell);
+  // One row a piece of text: the old entries, or the text (split when it may be).
+  const pieces = from
+    ? `SELECT l.id, e.o, btrim(${from.closed ? "e.v->>'t'" : "COALESCE(o.name, e.v->>'t')"}) AS t FROM l CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(${cell})='array' THEN ${cell} ELSE jsonb_build_array(jsonb_build_object('t', ${cellTextSql(cell)})) END) WITH ORDINALITY AS e(v, o)${from.closed ? " WHERE NOT COALESCE((e.v->>'p')::boolean, false)" : " LEFT JOIN od o ON o.id=(e.v->>'id')::uuid"}`
+    : `SELECT l.id, e.o, btrim(e.t) AS t FROM l LEFT JOIN nm w ON w.k=lower(btrim(${cellTextSql(cell)})) CROSS JOIN LATERAL (SELECT u.t, u.o FROM regexp_split_to_table(${cellTextSql(cell)}, CASE WHEN ${to?.many ? "w.id IS NULL" : "false"} AND array_length(string_to_array(${cellTextSql(cell)}, ';'), 1) <= ${most} THEN ';' ELSE '$^' END) WITH ORDINALITY AS u(t, o)) e`;
+  const made = to
+    ? `SELECT y.id, jsonb_agg(CASE WHEN y.row IS NULL THEN jsonb_build_object('t', y.t) ELSE jsonb_build_object('id', y.row, 't', y.t) END ORDER BY y.o) AS cell FROM (SELECT pc.id, pc.o, pc.t, nm.id AS row, row_number() OVER (PARTITION BY pc.id, COALESCE(nm.id::text, lower(pc.t)) ORDER BY pc.o) AS nth FROM pc LEFT JOIN nm ON nm.k=lower(pc.t)) y WHERE y.nth=1 GROUP BY y.id`
+    : "SELECT pc.id, to_jsonb(string_agg(pc.t, '; ' ORDER BY pc.o)) AS cell FROM pc GROUP BY pc.id";
+  const sql = `WITH ${[
+    ...G.ctes,
+    `l AS (SELECT r.id, r.cells, r.position, r.private_answer AS private FROM table_rows r WHERE r.store_id=${G.s} AND r.cells ? ${k} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `od AS MATERIALIZED (${namesSql(from && !from.closed ? from.names : null, bind)})`,
+    `nm AS MATERIALIZED (SELECT lower(btrim(x.name)) AS k, (array_agg(x.id))[1] AS id FROM (${namesSql(to?.names ?? null, bind)}) x WHERE btrim(x.name) <> '' GROUP BY 1 HAVING count(*)=1)`,
+    `pa AS (${pieces})`,
+    `pc AS MATERIALIZED (SELECT pa.id, pa.o, pa.t FROM pa WHERE pa.t <> '')`,
+    `mk AS MATERIALIZED (${made})`,
+    // Every link the column holds afterwards: an entry that stays keeps its index row.
+    `fl AS MATERIALIZED (${to?.storeId ? "SELECT mk.id AS row_id, (e->>'id')::uuid AS target FROM mk CROSS JOIN LATERAL jsonb_array_elements(mk.cell) e WHERE e ? 'id'" : "SELECT NULL::uuid AS row_id, NULL::uuid AS target WHERE false"})`,
+    `nw AS MATERIALIZED (SELECT l.id, l.private, ${cell} AS was, mk.cell AS now, CASE WHEN mk.cell IS NULL THEN l.cells - ${k} ELSE l.cells || jsonb_build_object(${k}, mk.cell) END AS cells, octet_length(l.cells::text) AS bytes, row_number() OVER (ORDER BY l.position, l.id) AS ord FROM l LEFT JOIN mk ON mk.id=l.id WHERE mk.cell IS DISTINCT FROM ${cell})`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, (SELECT COALESCE(max(length(now#>>'{}')), 0) FROM nw WHERE jsonb_typeof(now)='string') AS longest, (SELECT COALESCE(max(jsonb_array_length(now)), 0) FROM nw WHERE jsonb_typeof(now)='array') AS most, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - bytes), 0) FROM nw) AS bytes_after FROM s)`,
+    `go AS (SELECT * FROM chk WHERE widest <= ${bind(limits.bytesPerRow)} AND longest <= ${bind(limits.charactersPerCell)} AND most <= ${most} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
+    `w AS (UPDATE table_rows SET cells=nw.cells, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.was) || ${privateMark("nw")}, jsonb_build_object(${k}, nw.now) || ${privateMark("nw")} FROM nw, go RETURNING seq)`,
+    `ld AS (DELETE FROM table_links t USING go WHERE t.store_id=${G.s} AND t.column_key=${k} AND NOT EXISTS (SELECT 1 FROM fl WHERE fl.row_id=t.row_id AND fl.target=t.target_row_id))`,
+    ...(to?.storeId
+      ? [
+          `lw AS (INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) SELECT ${G.s}, fl.row_id, ${k}, ${bind(uuid(to.storeId, "link store"))}::uuid, fl.target FROM fl, go ON CONFLICT DO NOTHING)`,
+        ]
+      : []),
+    `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS rows`;
+  const row = (await runStatement(db, sql, values)).rows[0];
+  refused(row);
+  if (!row.applied) {
+    if (Number(row.chk?.longest) > limits.charactersPerCell)
+      throw new TableRowsError("capacity-exceeded", {
+        limit: "charactersPerCell",
+        max: limits.charactersPerCell,
+      });
+    if (Number(row.chk?.most) > limits.linksPerCell)
+      throw new TableRowsError("capacity-exceeded", {
+        limit: "linksPerCell",
+        max: limits.linksPerCell,
+      });
+    capacity(row, limits, 0);
+    throw new TableRowsError("table-gone");
+  }
+  return { seq: row.seq == null ? null : Number(row.seq), rows: row.rows };
+}
+
+/**
  * "Copy with rows": every row of `fromStoreId` into the new, empty store
  * `toStoreId`, with new row ids, in one statement, one change a row (seq 1
  * to n). Link entries come along; a link to a row of the copied table points
- * to that row's copy. Private form answers (`private_answer`) stay behind
+ * to that row's copy, in the index and in the cell (DG-586; a link to a
+ * deleted row keeps its text only). Private form answers (`private_answer`) stay behind
  * (DG-594): a copy has its own sharing, so it must not show answers sent only
  * to the owner; a link to one from a copied row is left out with it. Runs inside the copy's own store transaction (which
  * holds the policy lock), so it carries no guard. Refused with
@@ -2313,7 +2864,11 @@ export async function copyRows(
   const actor = uuid(actorId, "actor");
   checkLimits(limits);
   const sql = `WITH t AS (SELECT st.id, st.tenant_id FROM table_stores st WHERE st.id=$2::uuid AND st.change_seq=0 AND st.row_count=0 FOR NO KEY UPDATE OF st),
-src AS (SELECT r.id AS old, gen_random_uuid() AS id, r.position, r.cells, row_number() OVER (ORDER BY r.position, r.id) AS ord FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer AND EXISTS (SELECT 1 FROM t)),
+sk AS MATERIALIZED (SELECT DISTINCT k.column_key AS key FROM table_links k WHERE k.store_id=$1::uuid AND k.target_store_id=$1::uuid),
+ids AS MATERIALIZED (SELECT r.id AS old, gen_random_uuid() AS id FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer AND EXISTS (SELECT 1 FROM t)),
+own AS MATERIALIZED (SELECT r.id AS old, sk.key, jsonb_agg(CASE WHEN n.e ? 'id' THEN (n.e - 'id') || COALESCE(jsonb_build_object('id', m.id), '{}'::jsonb) ELSE n.e END ORDER BY n.o) FILTER (WHERE pr.id IS NULL) AS cell FROM table_rows r JOIN sk ON jsonb_typeof(r.cells->sk.key)='array' CROSS JOIN LATERAL jsonb_array_elements(r.cells->sk.key) WITH ORDINALITY AS n(e, o) LEFT JOIN ids m ON m.old=(n.e->>'id')::uuid LEFT JOIN table_rows pr ON pr.store_id=$1::uuid AND pr.id=(n.e->>'id')::uuid AND pr.private_answer WHERE r.store_id=$1::uuid GROUP BY r.id, sk.key),
+own1 AS MATERIALIZED (SELECT old, array_agg(key) AS keys, COALESCE(jsonb_object_agg(key, cell) FILTER (WHERE cell IS NOT NULL), '{}'::jsonb) AS cells FROM own GROUP BY old),
+src AS MATERIALIZED (SELECT r.id AS old, ids.id, r.position, CASE WHEN own1.old IS NULL THEN r.cells ELSE (r.cells - own1.keys) || own1.cells END AS cells, row_number() OVER (ORDER BY r.position, r.id) AS ord FROM table_rows r JOIN ids ON ids.old=r.id LEFT JOIN own1 ON own1.old=r.id WHERE r.store_id=$1::uuid),
 chk AS (SELECT t.id, (SELECT count(*) FROM src) AS n, (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM src) AS bytes, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=t.tenant_id) AS workspace_rows FROM t),
 go AS (SELECT * FROM chk WHERE workspace_rows + n <= $5),
 w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT $2::uuid, src.id, src.position, src.cells, $3::uuid, $3::uuid FROM src, go RETURNING id),
@@ -2375,14 +2930,17 @@ export async function restoreRows(
   const { values, bind } = binder();
   const G = guardSql(bind, store, g);
   const n = input.length;
+  const links = linkSql(bind, G, map, input, "restore");
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.id, x.position, x.cells, x.created_by, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord))`,
     `taken AS (SELECT r.id FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp))`,
+    ...(links?.ctes ?? []),
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM inp)) AS tail, (SELECT count(*) FROM taken)::int AS clashes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM inp) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM inp) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
     `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT ${G.s}, inp.id, inp.position, inp.cells, COALESCE(inp.created_by, ${G.actor}), ${G.actor} FROM inp, go RETURNING id, version, position)`,
     `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${G.actor}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) FROM inp, go RETURNING seq)`,
+    ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written, (SELECT jsonb_agg(id) FROM taken) AS taken`;

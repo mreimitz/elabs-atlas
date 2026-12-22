@@ -123,6 +123,10 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "table_row_changes.table_row_changes_store_id_fkey": "owner",
   "table_links.table_links_store_id_fkey": "owner",
   "table_links.table_links_target_store_id_fkey": "unlink",
+  // DG-586: a declined offer goes with either of its two tables.
+  "table_offer_dismissals.table_offer_dismissals_store_id_fkey": "cascade",
+  "table_offer_dismissals.table_offer_dismissals_target_store_id_fkey":
+    "cascade",
   // DG-557: the conversion's record of a chart goes with the chart or with
   // the document it was written in, whichever is purged first.
   "chart_conversions.chart_conversions_chart_fk": "cascade",

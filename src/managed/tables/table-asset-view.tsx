@@ -25,6 +25,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useAssetBarSlot } from "../../shell/asset-bar-slot";
+import { useTableColours } from "./table-colour";
 import { cellText } from "./table-cell-editors";
 import {
   COUNTS_OFF_LABEL,
@@ -43,6 +44,7 @@ import {
   type TablePerson,
   type TableRow,
   type TableColumn,
+  type LinkedColumns,
 } from "./table-client";
 import {
   scheduleGroupCounts,
@@ -60,6 +62,10 @@ import {
   type ColumnSum,
   type TotalValue,
 } from "./table-totals";
+import { useTableConnect } from "./table-connect";
+import { useLinkedTables } from "./table-linked-tables";
+import { withLinked } from "./table-links";
+import { sayShownFrom, useRowVisit } from "./table-row-visit";
 import { TableFooter, type SavingState } from "./table-footer";
 import { useManagedSession } from "../session";
 import { TableBoard } from "./table-board";
@@ -110,6 +116,7 @@ import {
   rowMatchesFind,
   savedViewState,
   shapeDiffers,
+  shownColumns,
   rowsSort,
   onlyWidthsChanged,
   storeView,
@@ -155,6 +162,8 @@ export function TableAssetView({
     return <TableFailed onRetry={onRetry} />;
   return (
     <TableReady
+      // A visit from one table to another starts the next one afresh.
+      key={tableId}
       definition={definition}
       tableId={tableId}
       revisionId={revisionId ?? null}
@@ -163,6 +172,19 @@ export function TableAssetView({
     />
   );
 }
+
+/** What the rows' first page said about the columns that read other tables. */
+interface LinkedParts {
+  readonly shows: LinkedColumns;
+  readonly closed: readonly string[];
+  /** The columns that take their values from a table this person cannot open: drawn nowhere. */
+  readonly absent: readonly string[];
+}
+const NO_LINKED: LinkedParts = Object.freeze({
+  shows: {},
+  closed: [],
+  absent: [],
+});
 
 function TableReady({
   definition,
@@ -258,7 +280,11 @@ function TableReady({
 
   // The person's own look (filter, sort, group, hidden columns, row height): the saved view's to
   // start with, then what this browser kept for this table and view.
-  const columns = definition.columns;
+  const [linked, setLinked] = useState<LinkedParts>(NO_LINKED);
+  const columns = useMemo(
+    () => withLinked(definition.columns, linked.shows, linked.closed),
+    [definition.columns, linked],
+  );
   const saved = useMemo(
     () =>
       savedViewState(
@@ -266,6 +292,15 @@ function TableReady({
         columns,
       ),
     [definition.views, view, columns],
+  );
+  // DG-586: a column of values this person may not see is not there for them: not in the sheet, the
+  // opened row or the tools. `columns` keeps it, so that saving the look or a column never drops it.
+  const seen = useMemo(
+    () =>
+      linked.absent.length === 0
+        ? columns
+        : shownColumns(columns, linked.absent),
+    [columns, linked.absent],
   );
   const viewKey = `${tableId}\u0000${view ?? ""}`;
   const [held, setHeld] = useState<{ key: string; state: ViewState }>(() => ({
@@ -290,6 +325,13 @@ function TableReady({
       }
     }
   }
+  const notDrawn = useMemo(
+    () =>
+      linked.absent.length === 0
+        ? look.hidden
+        : [...new Set([...look.hidden, ...linked.absent])],
+    [look.hidden, linked.absent],
+  );
   const dispatchLook = useCallback(
     (action: ViewAction) =>
       setHeld((h) => {
@@ -330,13 +372,32 @@ function TableReady({
   );
   // After Add the focus goes into the new column's first cell, once the grid has drawn it.
   const [addedKey, setAddedKey] = useState<string | null>(null);
+  const linkedTables = useLinkedTables(columns, canEdit);
   const columnCard = useColumnCard(tableId, canEdit, columns, {
     onHide: hideColumn,
     onRowsChanged: reload,
     // A formula's result in the card is shown for the first row the page holds.
     firstRow: rows[0] ?? null,
     onAdded: setAddedKey,
+    tables: linkedTables,
   });
+  // DG-586: the offer to connect a column to the table its words name, and "Show more…".
+  const connect = useTableConnect(tableId, canEdit, columns, {
+    tables: linkedTables,
+    revision: String(attempt),
+    savedChanges,
+    onRowsChanged: reload,
+    onRemove: (column) => columnCard?.remove(column),
+  });
+  const cardItems = columnCard?.items;
+  const connectItems = connect?.items;
+  const columnItems = useCallback(
+    (column: TableColumn, first: boolean) => [
+      ...(connectItems?.(column) ?? []),
+      ...(cardItems?.(column, first) ?? []),
+    ],
+    [cardItems, connectItems],
+  );
   // DG-585 (grips and widths): a moved or sized column is the person's own look too.
   const setOrder = useCallback(
     (order: readonly string[]) => dispatchLook({ type: "setOrder", order }),
@@ -587,6 +648,15 @@ function TableReady({
         live.adopt(page);
         setCursor(page.nextCursor);
         setUnsortable(page.unsortableColumns);
+        setLinked((held) => {
+          const next: LinkedParts = {
+            shows: page.linkedColumns ?? {},
+            closed: page.closedLinks ?? [],
+            absent: page.hiddenColumns ?? [],
+          };
+          // The same answer keeps the same columns, so nothing is drawn or asked for again.
+          return JSON.stringify(held) === JSON.stringify(next) ? held : next;
+        });
         setStatus("ready");
         if (groupKey !== null && page.nextCursor !== null)
           setFirstPage({
@@ -693,8 +763,8 @@ function TableReady({
   // after a saved change; until the answer comes (or when it fails) the loaded rows' total shows.
   // The previous answer stays shown while a saved change is asked again.
   const totalled = useMemo(
-    () => totalledColumns(columns, look.hidden),
-    [columns, look.hidden],
+    () => totalledColumns(columns, notDrawn),
+    [columns, notDrawn],
   );
   const summable = useMemo(
     () => serverSummable(columns, totalled),
@@ -792,7 +862,7 @@ function TableReady({
 
   const tableEditing = useTableEditing({
     tableId,
-    columns: definition.columns,
+    columns,
     rows,
     setRows: setOwnRows,
     setLiveRows: setRows,
@@ -835,11 +905,11 @@ function TableReady({
   );
   useEffect(() => {
     if (choiceToSet === null) return;
-    const column = definition.columns.find((c) => c.key === choiceToSet.key);
+    const column = columns.find((c) => c.key === choiceToSet.key);
     if (!column?.options?.includes(choiceToSet.word)) return;
     setChoiceToSet(null);
     tableEditing.pickCell(choiceToSet.rowId, choiceToSet.key, choiceToSet.word);
-  }, [choiceToSet, definition.columns, tableEditing]);
+  }, [choiceToSet, columns, tableEditing]);
   // Everyone a person picker's search finds is named from then on: in cells and as the author of
   // a change in the opened row (the same people route; no other name source).
   const editing = {
@@ -1051,6 +1121,13 @@ function TableReady({
     outOfView,
     conditions,
   ]);
+  const visit = useRowVisit(tableId, {
+    openRow,
+    onOpenRow: setOpenRow,
+    rows: shown,
+    ready: status === "ready",
+    revision: String(attempt),
+  });
   // The server's totals, used only while more rows wait and Find is empty (Find totals the rows
   // it shows); with every row loaded the loaded rows are the whole view.
   const serverTotals = useMemo(() => {
@@ -1091,9 +1168,6 @@ function TableReady({
     };
   }, [totalled, serverTotals, shown, finding, cursor, rows.length, total]);
 
-  if (status === "failed")
-    return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
-
   const filterPeople = {
     known: knownPeople,
     nameOf: personName,
@@ -1102,6 +1176,17 @@ function TableReady({
     // theirs to pick from.
     ...(canEdit ? { search: editing.searchPeople } : {}),
   };
+  const colouring = useTableColours({
+    tableId,
+    colours: definition.colours,
+    columns: seen,
+    me: me?.id ?? null,
+    canEdit,
+    people: filterPeople,
+  });
+  if (status === "failed")
+    return <TableFailed onRetry={() => setAttempt((n) => n + 1)} />;
+
   const tabs = (
     <TableTabs
       views={definition.views}
@@ -1114,7 +1199,7 @@ function TableReady({
     <TableToolbar>
       <LiveChangesNote count={live.count} onShow={live.show} />
       <TableTools
-        columns={columns}
+        columns={seen}
         state={look}
         dispatch={dispatchLook}
         unsortable={unsortable}
@@ -1124,6 +1209,7 @@ function TableReady({
         board={viewKind === "board"}
         people={filterPeople}
         filterAsked={filterAsked}
+        colourSlot={colouring.tool}
       />
     </TableToolbar>
   );
@@ -1173,8 +1259,9 @@ function TableReady({
         {narrow ? (
           // A phone shows the rows as a list; one tap opens the row full width (RS-45 phone).
           <TableRowList
-            columns={definition.columns}
-            hidden={look.hidden}
+            colourOf={colouring.colourOf}
+            columns={columns}
+            hidden={notDrawn}
             rows={shown}
             personName={personName}
             openRowId={openRow}
@@ -1186,11 +1273,12 @@ function TableReady({
           />
         ) : showBoard ? (
           <TableBoard
-            columns={definition.columns}
+            colourOf={colouring.colourOf}
+            columns={columns}
             rows={shown as TableRow[]}
             group={boardGroup}
             groupTotals={groupTotals}
-            hidden={look.hidden}
+            hidden={notDrawn}
             personName={personName}
             canEdit={canEdit}
             openRowId={openRow}
@@ -1213,9 +1301,10 @@ function TableReady({
           />
         ) : (
           <TableGrid
-            columns={definition.columns}
+            colourOf={colouring.colourOf}
+            columns={columns}
             rows={shown as TableRow[]}
-            hidden={look.hidden}
+            hidden={notDrawn}
             group={look.group}
             groupTotals={groupTotals}
             rowHeight={gridView ? look.rowHeight : DEFAULT_ROW_HEIGHT}
@@ -1230,12 +1319,18 @@ function TableReady({
             loadingMore={status === "more"}
             onLoadMore={loadMore}
             onOpenRow={setOpenRow}
+            onShownFrom={(column, row) =>
+              sayShownFrom(column, row, columns, tableId)
+            }
+            {...(connect
+              ? { offers: connect.offers, onConnect: connect.openConnect }
+              : {})}
             onToggleInternal={toggleInternal}
             onFilterBy={filterBy}
             onGroupBy={groupBy}
             onHide={hideColumn}
             {...(columnCard
-              ? { columnCard: columnCard.items, onAddColumn: columnCard.add }
+              ? { columnCard: columnItems, onAddColumn: columnCard.add }
               : {})}
             sort={look.sort}
             onSort={setSort}
@@ -1251,9 +1346,10 @@ function TableReady({
         )}
       </div>
       <TableRowPanel
+        colourOf={colouring.colourOf}
         tableId={tableId}
         tableTitle={definition.title}
-        columns={columns}
+        columns={seen}
         rows={shown}
         rowId={openRow}
         onRowChange={setOpenRow}
@@ -1261,10 +1357,14 @@ function TableReady({
         personName={personName}
         onRestored={reload}
         editing={rowFieldEditing}
+        visited={visit.visited}
+        {...(visit.onBack ? { onBack: visit.onBack } : {})}
+        onVisit={visit.onVisit}
         onDelete={(id) => tableEditing.deleteRows([id])}
         {...(narrow ? {} : { top: pageTop })}
       />
       {columnCard?.view}
+      {connect?.view}
       {tableEditing.clash.open.map((clash) => {
         // The opened row asks under the value itself.
         const column = columns.find((c) => c.key === clash.key);

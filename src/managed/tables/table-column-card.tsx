@@ -76,11 +76,12 @@ import { totalChoices } from "../../spec/table-source.mjs";
 import {
   COLUMN_LABELS,
   COLUMN_TYPE_LABELS,
+  LINK_LABELS,
   TABLE_LABELS,
   useLine,
 } from "./labels";
 import type { TableColumn, TableRow } from "./table-client";
-import { TypeIcon } from "./table-cell-editors";
+import { cellText, TypeIcon } from "./table-cell-editors";
 import {
   CARD_TYPES,
   addOperation,
@@ -109,6 +110,26 @@ import {
   type InternalSaveDeps,
   type TableSaved,
 } from "./table-column-internal";
+import {
+  ColumnAddUpFields,
+  ColumnLinkFields,
+  ColumnNameSuggestions,
+  addUpName,
+  firstAddUp,
+  useLinkingColumns,
+} from "./table-column-links";
+import {
+  addedUpElsewhere,
+  nameColumn,
+  shownLabel,
+  type LinkedTables,
+  type UseElsewhere,
+} from "./table-linked-tables";
+import { linkedTableId } from "./table-links";
+
+/** Types whose cells are read again after a save: their values are worked out by the server. */
+const READ_AGAIN = new Set(["formula", "link", "lookup", "rollup"]);
+const NO_TABLES: LinkedTables = new Map();
 
 /** Types whose value is worked out from other columns or rows. */
 const CALCULATED = new Set(["formula", "lookup", "rollup"]);
@@ -124,7 +145,7 @@ export type CardTarget =
 export interface ColumnAsk {
   readonly verb: "Change" | "Delete";
   readonly column: TableColumn;
-  readonly uses: readonly DefineStop[];
+  readonly uses: readonly (DefineStop | UseElsewhere)[];
   /** The change would leave something the server refuses: no "anyway". */
   readonly blocked: boolean;
   readonly go: () => void;
@@ -145,6 +166,11 @@ export function draftProblem(
     return COLUMN_LABELS.nameTaken;
   if (draft.type === "formula" && !draft.formula?.trim())
     return COLUMN_LABELS.formulaMissing;
+  if (draft.type === "link" && !draft.table) return LINK_LABELS.tableMissing;
+  if (draft.type === "rollup" && !(draft.table && draft.link && draft.agg))
+    return LINK_LABELS.addUpMissing;
+  if (draft.type === "rollup" && draft.agg !== "count" && !draft.column)
+    return LINK_LABELS.addUpMissing;
   return null;
 }
 
@@ -170,6 +196,17 @@ export function startDraft(
     type: c.type,
     ...(c.type === "choice" ? { options: [...(c.options ?? [])] } : {}),
     ...(c.type === "formula" ? { formula: shownFormula(c, columns) } : {}),
+    ...(c.type === "link" ? { table: c.table, many: c.many === true } : {}),
+    ...(c.type === "lookup" ? { via: c.via, column: c.column } : {}),
+    ...(c.type === "rollup"
+      ? {
+          table: c.table,
+          link: c.link,
+          agg: c.agg,
+          column: c.column,
+          where: c.where ?? null,
+        }
+      : {}),
     ...(c.total ? { total: c.total } : {}),
   };
 }
@@ -270,6 +307,8 @@ export interface ColumnCardControls {
   readonly items: (column: TableColumn, first: boolean) => ColumnMenuItem[];
   /** Opens the card for a new column after `afterKey`. */
   readonly add: (afterKey: string) => void;
+  /** Deletes the column, asking first when something reads it. */
+  readonly remove: (column: TableColumn) => Promise<void>;
   readonly view: ReactNode;
 }
 
@@ -282,6 +321,8 @@ interface Options {
   readonly firstRow?: TableRow | null;
   /** A column was added under `key`: the page puts the focus in its first cell. */
   readonly onAdded?: (key: string) => void;
+  /** DG-586: the tables this table's columns link to. */
+  readonly tables?: LinkedTables;
   readonly deps?: InternalSaveDeps;
   readonly notify?: InternalNotify;
 }
@@ -299,6 +340,7 @@ export function useColumnCard(
     onRowsChanged,
     firstRow = null,
     onAdded,
+    tables = NO_TABLES,
     deps = SAVE_DEPS,
     notify = TOAST_NOTIFY,
   }: Options,
@@ -356,24 +398,27 @@ export function useColumnCard(
   );
 
   const askOrRemove = useCallback(
-    (column: TableColumn) => {
+    (column: TableColumn): Promise<void> =>
       heldTableText(tableId, deps)
-        .then((yaml: string) => {
+        .then(async (yaml: string) => {
           const run = dryRun(yaml, [removeOperation(column.key)]);
-          if (!run.stops.length && !run.blocked.length)
-            return void remove(column);
+          const uses = [
+            ...run.stops,
+            ...(await addedUpElsewhere(tableId, column.key, columns, deps)),
+          ];
+          if (!uses.length && !run.blocked.length) return remove(column);
           setAsk({
             verb: "Delete",
             column,
-            uses: run.stops,
+            uses,
             blocked: run.blocked.length > 0,
             go: () => void remove(column),
             hide: () => onHide(column.key),
           });
+          return undefined;
         })
-        .catch(failed);
-    },
-    [tableId, deps, remove, onHide, failed],
+        .catch(failed),
+    [tableId, columns, deps, remove, onHide, failed],
   );
 
   const submit = useCallback(
@@ -397,7 +442,7 @@ export function useColumnCard(
               saved,
               COLUMN_LABELS.added(label),
               label,
-              draft.type === "formula",
+              READ_AGAIN.has(draft.type),
             );
             onAdded?.(key);
           }, failed)
@@ -451,7 +496,7 @@ export function useColumnCard(
               saved,
               COLUMN_LABELS.changed(label),
               label,
-              typeChanged || draft.type === "formula",
+              typeChanged || READ_AGAIN.has(draft.type),
             ),
           failed,
         );
@@ -459,13 +504,17 @@ export function useColumnCard(
       if (!typeChanged) return save();
       // The card stays open while the question is asked: Cancel goes back to it as it was.
       heldTableText(tableId, deps)
-        .then((yaml: string) => {
+        .then(async (yaml: string) => {
           const run = dryRun(yaml, operations);
-          if (!run.stops.length && !run.blocked.length) return save();
+          const uses = [
+            ...run.stops,
+            ...(await addedUpElsewhere(tableId, column.key, columns, deps)),
+          ];
+          if (!uses.length && !run.blocked.length) return save();
           setAsk({
             verb: "Change",
             column,
-            uses: run.stops,
+            uses,
             blocked: run.blocked.length > 0,
             go: save,
           });
@@ -509,7 +558,7 @@ export function useColumnCard(
         label: COLUMN_LABELS.remove,
         icon: <Trash2 aria-hidden />,
         disabled: first,
-        onSelect: () => askOrRemove(column),
+        onSelect: () => void askOrRemove(column),
       },
     ],
     [askOrRemove, add],
@@ -523,6 +572,9 @@ export function useColumnCard(
           target={target}
           columns={columns}
           firstRow={firstRow}
+          tableId={tableId}
+          tables={tables}
+          deps={deps}
           busy={busy}
           keepFocus={added}
           onSubmit={submit}
@@ -532,7 +584,7 @@ export function useColumnCard(
       {ask ? <ColumnAskDialog ask={ask} onClose={() => setAsk(null)} /> : null}
     </>
   );
-  return canEdit ? { items, add, view } : undefined;
+  return canEdit ? { items, add, remove: askOrRemove, view } : undefined;
 }
 
 /** A formula's value for the first row, as the editor's sample line shows it. */
@@ -668,6 +720,9 @@ export function ColumnCardDialog({
   target,
   columns,
   firstRow = null,
+  tableId,
+  tables = NO_TABLES,
+  deps = SAVE_DEPS,
   busy = false,
   keepFocus,
   onSubmit,
@@ -676,6 +731,10 @@ export function ColumnCardDialog({
   readonly target: CardTarget;
   readonly columns: readonly TableColumn[];
   readonly firstRow?: TableRow | null;
+  /** The table the column belongs to: what links to it is what "Add up" can add up. */
+  readonly tableId?: string;
+  readonly tables?: LinkedTables;
+  readonly deps?: InternalSaveDeps;
   /** A save of this card is on its way: Add waits for its answer. */
   readonly busy?: boolean;
   /** Set when an Add saved: closing, the card does not take the focus back to the menu. */
@@ -689,7 +748,6 @@ export function ColumnCardDialog({
     startDraft(target, columns),
   );
   const editing = target.mode === "edit" ? target.column : null;
-  const problem = draftProblem(draft, columns, editing?.key ?? null);
   const [tried, setTried] = useState(false);
   // Adding, the name guesses the type until the person picks one.
   const [typeChosen, setTypeChosen] = useState(target.mode === "edit");
@@ -697,6 +755,30 @@ export function ColumnCardDialog({
   const worked = editing !== null && !isCardType(editing.type);
   const calculated =
     editing !== null && CALCULATED.has(editing.type) ? true : false;
+  const links = useLinkingColumns(tableId, firstRow?.id);
+  // An "Add up" column nobody names takes the name of what it adds up.
+  const suggested = editing ? "" : addUpName(draft, links ?? [], columns);
+  const label = draft.label.trim() || suggested;
+  const problem = draftProblem(
+    { ...draft, label },
+    columns,
+    editing?.key ?? null,
+  );
+  // "Add up" needs another table that links here, or is what the column does already.
+  const types = CARD_TYPES.filter(
+    (type) => type !== "rollup" || draft.type === "rollup" || links?.length,
+  );
+  const change = (fields: Partial<ColumnDraft>) =>
+    setDraft((d) => ({ ...d, ...fields }));
+  const names = nameColumn(columns);
+  const firstName =
+    firstRow && names ? cellText(firstRow.cells[names.key]) || null : null;
+  // Where a shown column's value comes from.
+  const via =
+    editing?.type === "lookup"
+      ? columns.find((c) => c.key === editing.via)
+      : undefined;
+  const from = via ? tables.get(linkedTableId(via.table))?.title : undefined;
   const options = draft.options ?? [];
   const setOption = (index: number, value: string) =>
     setDraft((d) => ({
@@ -709,6 +791,7 @@ export function ColumnCardDialog({
     if (problem || busy) return;
     onSubmit({
       ...draft,
+      label,
       ...(draft.type === "choice"
         ? { options: cleanOptions(draft.options ?? []) }
         : {}),
@@ -768,9 +851,11 @@ export function ColumnCardDialog({
                 id={`${id}-about`}
                 className="mt-1 text-caption text-muted-foreground"
               >
-                {calculated
-                  ? COLUMN_LABELS.calculated
-                  : COLUMN_LABELS.keepsType}
+                {from
+                  ? LINK_LABELS.comesFrom(from)
+                  : calculated
+                    ? COLUMN_LABELS.calculated
+                    : COLUMN_LABELS.keepsType}
               </p>
             ) : null}
           </div>
@@ -781,7 +866,7 @@ export function ColumnCardDialog({
                 id={`${id}-name`}
                 autoFocus
                 value={draft.label}
-                placeholder={COLUMN_LABELS.namePlaceholder}
+                placeholder={suggested || COLUMN_LABELS.namePlaceholder}
                 aria-invalid={tried && problem !== null ? true : undefined}
                 aria-describedby={problem ? `${id}-problem` : undefined}
                 onChange={(event) => {
@@ -801,6 +886,22 @@ export function ColumnCardDialog({
                   {problem}
                 </span>
               ) : null}
+              {editing ? null : (
+                <ColumnNameSuggestions
+                  typed={draft.label}
+                  columns={columns}
+                  tables={tables}
+                  disabled={busy}
+                  onTake={({ link, column }) =>
+                    onSubmit({
+                      label: shownLabel(link, column, columns),
+                      type: "lookup",
+                      via: link.key,
+                      column: column.key,
+                    })
+                  }
+                />
+              )}
             </div>
             {worked ? null : (
               <div className="flex flex-col gap-1.5">
@@ -816,11 +917,17 @@ export function ColumnCardDialog({
                       ...(type === "choice" && !d.options?.length
                         ? { options: [""] }
                         : {}),
+                      // The fields of the type before mean something else in this one.
+                      ...(type === "rollup" && links?.[0]
+                        ? firstAddUp(links[0], columns)
+                        : type === "link"
+                          ? { table: undefined }
+                          : {}),
                     }));
                   }}
                   className="grid grid-cols-2 gap-1"
                 >
-                  {CARD_TYPES.map((type) => (
+                  {types.map((type) => (
                     // The whole tile is the choice: the type's icon, as in the headers, and its name.
                     <div
                       key={type}
@@ -907,6 +1014,29 @@ export function ColumnCardDialog({
                 value={editing?.formula ?? ""}
                 onText={(formula) => setDraft((d) => ({ ...d, formula }))}
                 onEnter={() => form.current?.requestSubmit()}
+              />
+            ) : null}
+            {draft.type === "link" && tableId !== undefined ? (
+              <ColumnLinkFields
+                tableId={tableId}
+                from={
+                  editing?.type === "text" || editing?.type === "choice"
+                    ? editing.key
+                    : undefined
+                }
+                draft={draft}
+                tables={tables}
+                deps={deps}
+                onDraft={change}
+              />
+            ) : null}
+            {draft.type === "rollup" ? (
+              <ColumnAddUpFields
+                draft={draft}
+                links={links ?? []}
+                here={columns}
+                firstName={firstName}
+                onDraft={change}
               />
             ) : null}
             {totalChoices(draft.type).length ? (

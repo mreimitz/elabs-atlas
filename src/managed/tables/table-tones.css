@@ -1,0 +1,98 @@
+/*
+ * DG-586: the tones of a table's colour rules. A tone is a meaning ("needs attention"), never a
+ * colour of its own: each is mixed here from the theme's tokens into the card, so every theme draws
+ * its own, light and dark. The shares keep words on them at 4.5:1 or better
+ * (scripts/tests/table-tones.test.mjs measures it). The variable is set on the element that has the
+ * tone, not on the page, so a part drawn in another theme mixes its own.
+ */
+.table-tone-attention {
+  --table-tone: color-mix(in oklab, var(--destructive) 16%, var(--card));
+}
+.table-tone-watch {
+  --table-tone: color-mix(in oklab, var(--warning) 22%, var(--card));
+}
+.table-tone-good {
+  --table-tone: color-mix(in oklab, var(--success) 18%, var(--card));
+}
+.table-tone-note {
+  --table-tone: color-mix(in oklab, var(--info) 16%, var(--card));
+}
+.table-tone-chart-1 {
+  --table-tone: color-mix(in oklab, var(--chart-1) 16%, var(--card));
+}
+.table-tone-chart-2 {
+  --table-tone: color-mix(in oklab, var(--chart-2) 16%, var(--card));
+}
+.table-tone-chart-3 {
+  --table-tone: color-mix(in oklab, var(--chart-3) 16%, var(--card));
+}
+.table-tone-chart-4 {
+  --table-tone: color-mix(in oklab, var(--chart-4) 16%, var(--card));
+}
+.table-tone-chart-5 {
+  --table-tone: color-mix(in oklab, var(--chart-5) 16%, var(--card));
+}
+.table-tone-chart-6 {
+  --table-tone: color-mix(in oklab, var(--chart-6) 16%, var(--card));
+}
+.table-tone-chart-7 {
+  --table-tone: color-mix(in oklab, var(--chart-7) 16%, var(--card));
+}
+.table-tone-chart-8 {
+  --table-tone: color-mix(in oklab, var(--chart-8) 16%, var(--card));
+}
+
+/* On a dark card a light colour lifts the ground towards the words: these take less of it. */
+[data-theme="dark"] .table-tone-watch {
+  --table-tone: color-mix(in oklab, var(--warning) 15%, var(--card));
+}
+[data-theme="dark"] .table-tone-chart-1 {
+  --table-tone: color-mix(in oklab, var(--chart-1) 12%, var(--card));
+}
+[data-theme="dark"] .table-tone-chart-4 {
+  --table-tone: color-mix(in oklab, var(--chart-4) 13%, var(--card));
+}
+[data-theme="dark"] .table-tone-chart-5 {
+  --table-tone: color-mix(in oklab, var(--chart-5) 12%, var(--card));
+}
+[data-theme="dark"] .table-tone-chart-7 {
+  --table-tone: color-mix(in oklab, var(--chart-7) 11%, var(--card));
+}
+
+/* A swatch, a phone's row, a board's card, a value in the opened row. */
+.table-toned-part:not([aria-current="true"]) {
+  background: var(--table-tone);
+}
+
+/* A row of the sheet: its cells, not the number and the grip before them. */
+[data-slot="table-grid"] tbody tr.table-toned:not([data-state="selected"]) {
+  background: var(--table-tone);
+}
+[data-slot="table-grid"]
+  tbody
+  tr.table-toned:not([data-state="selected"])
+  > td[data-column="select"],
+[data-slot="table-grid"][data-grip]
+  tbody
+  tr.table-toned:not([data-state="selected"])
+  > td:first-child {
+  background: var(--card);
+}
+/* One cell: its colour fills the cell, whose own padding it covers. */
+[data-slot="table-grid"] tbody .table-toned-cell {
+  display: flex;
+  align-items: center;
+  height: var(--sheet-cell-height);
+  margin-inline: -8px;
+  padding-inline: 8px;
+  background: var(--table-tone);
+}
+[data-slot="table-grid"] tbody .table-toned-cell > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-slot="table-grid"] tbody td[aria-selected="true"] > .table-toned-cell {
+  background: transparent;
+}

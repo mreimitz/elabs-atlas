@@ -205,6 +205,11 @@ export function definitionErrorMessage(error: unknown): string {
   )
     return INTERNAL_LABELS.changedSince;
   if (isKeyRemoved(error)) return INTERNAL_LABELS.keyRemoved;
+  // DG-586: a table that would read itself through others: the server names the way round.
+  const circle = isManagedApiError(error)
+    ? error.problems.find((problem) => problem.code === "circle")
+    : undefined;
+  if (circle?.message) return circle.message;
   if (error instanceof DefineError) return INTERNAL_LABELS.changedSince;
   if (error instanceof Error && error.message === INTERNAL_LABELS.changedSince)
     return INTERNAL_LABELS.changedSince;

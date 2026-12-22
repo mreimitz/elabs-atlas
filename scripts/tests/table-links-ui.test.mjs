@@ -1,0 +1,470 @@
+/**
+ * DG-586: what the table page knows about links: the entries of a linked cell and their words,
+ * typed names, the columns with what the server said of them, what a linked table can show here,
+ * the "Add up" sentence's first choice and result, the picker's list, the offers to connect, and
+ * the way from a row to the row it names and back.
+ *
+ * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/table-links-ui.test.mjs
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
+import { installDom } from "./helpers/story-studio-dom.mjs";
+
+installDom();
+const { act, createElement: h, useState } = await import("react");
+const NO_ROWS = [];
+const { createRoot } = await import("react-dom/client");
+const { renderToStaticMarkup } = await import("react-dom/server");
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const load = async (file) =>
+  (
+    await runnerImport(`${root}src/managed/tables/${file}`, {
+      root,
+      configFile: false,
+      logLevel: "error",
+    })
+  ).module;
+const links = await load("table-links.ts");
+const linked = await load("table-linked-tables.ts");
+const card = await load("table-column-links.tsx");
+const visit = await load("table-row-visit.tsx");
+const connect = await load("table-connect.tsx");
+const picker = await load("table-cell-link-picker.tsx");
+const client = await load("table-client.ts");
+const editors = await load("table-cell-editors.tsx");
+
+const SUPPLIERS = {
+  id: "t-sup",
+  title: "Suppliers",
+  columns: [
+    { key: "name", label: "Supplier", type: "text" },
+    { key: "phone", label: "Phone", type: "text" },
+    { key: "rate", label: "Day rate", type: "number" },
+    { key: "contact", label: "Contact", type: "text" },
+    { key: "parent", label: "Parent", type: "link", table: "ws/t-sup" },
+  ],
+};
+const HERE = [
+  { key: "point", label: "Point", type: "text" },
+  { key: "sup", label: "Supplier", type: "link", table: "ws/t-sup" },
+  {
+    key: "phone",
+    label: "Phone",
+    type: "lookup",
+    via: "sup",
+    column: "phone",
+  },
+  { key: "due", label: "Due", type: "date" },
+];
+const ALDER = { id: "s1", text: "Alder & Co" };
+const DELTA = { id: "s2", text: "Delta Works", deleted: true };
+
+test("a linked cell reads as its names; the same rows are the same value", () => {
+  assert.deepEqual(links.linkEntries(undefined), []);
+  assert.deepEqual(links.linkEntries([ALDER, DELTA]), [ALDER, DELTA]);
+  assert.match(links.linkText([ALDER, DELTA]), /Alder & Co.*Delta Works/);
+  assert.equal(links.sameLinks([ALDER], [{ ...ALDER }]), true);
+  assert.equal(links.sameLinks([ALDER], [DELTA]), false);
+  assert.equal(links.sameLinks([ALDER], []), false);
+  // The server's answer to a typed name is the row; another name typed since is not answered.
+  assert.equal(links.answersLinks([{ text: "alder & co" }], [ALDER]), true);
+  assert.equal(links.answersLinks([{ text: "Delta" }], [ALDER]), false);
+});
+
+test("typed text is one name, or each name between semicolons when a cell takes several", () => {
+  const one = { key: "sup", type: "link" };
+  assert.equal(links.parseLinkText(one, " Alder; Co "), "Alder; Co");
+  const many = { ...one, many: true };
+  assert.deepEqual(links.parseLinkText(many, "Alder; Delta;; alder "), [
+    "Alder",
+    "Delta",
+  ]);
+  assert.equal(links.parseLinkText(many, " ; "), null);
+});
+
+test("a shown column is drawn as what it shows; one nothing was said of stays the same object", () => {
+  const next = links.withLinked(
+    HERE,
+    { phone: { type: "number", many: true } },
+    ["sup"],
+  );
+  assert.equal(next[0], HERE[0]);
+  assert.equal(next[1].closed, true);
+  const drawn = links.drawnColumn(next[2]);
+  assert.deepEqual([drawn.type, drawn.many], ["number", true]);
+  assert.equal(links.drawnColumn(HERE[0]), HERE[0]);
+  assert.equal(links.drawnColumn(HERE[2]).type, "text");
+  assert.equal(links.withLinked(HERE, {}, []), HERE);
+});
+
+test("a value that cannot be worked out keeps its reason, and shows only a known code", () => {
+  const hidden = links.cellProblem({ error: "hidden-source", message: "Why" });
+  assert.deepEqual(hidden, { error: "hidden-source", message: "Why" });
+  assert.equal(links.problemText(hidden), "");
+  assert.equal(
+    links.problemText(links.cellProblem({ error: "#REF!" })),
+    "#REF!",
+  );
+  assert.equal(links.cellProblem([ALDER]), null);
+  assert.equal(links.cellProblem("x"), null);
+});
+
+test("a cell draws a deleted row's name as deleted, and an unmatched name apart from a link", () => {
+  const draw = (value) =>
+    renderToStaticMarkup(
+      h(editors.CellView, { column: { ...HERE[1], many: true }, raw: value }),
+    );
+  assert.match(draw([DELTA]), /Delta Works/);
+  assert.match(draw([DELTA]), /deleted/);
+  assert.doesNotMatch(draw([ALDER]), /deleted/);
+  assert.notEqual(
+    draw([{ text: "Alder & Co" }]),
+    draw([ALDER]),
+    "a name without a row is marked",
+  );
+});
+
+test("a link offers the other table's columns, never the row's name or a link, and says what is shown", () => {
+  const choices = linked.showChoices(HERE[1], SUPPLIERS, HERE);
+  assert.deepEqual(
+    choices.map((c) => [c.column.key, c.shown?.key ?? null]),
+    [
+      ["phone", "phone"],
+      ["rate", null],
+      ["contact", null],
+    ],
+  );
+  assert.equal(
+    linked.shownLabel(HERE[1], SUPPLIERS.columns[2], HERE),
+    "Day rate",
+  );
+  assert.equal(
+    linked.shownLabel(HERE[1], SUPPLIERS.columns[1], HERE),
+    "Supplier phone",
+  );
+  assert.equal(linked.shownAfter(HERE[1], HERE), "phone");
+});
+
+test("a new column's name finds columns of linked tables that are not shown yet", () => {
+  const tables = new Map([[SUPPLIERS.id, SUPPLIERS]]);
+  assert.deepEqual(
+    linked.nameSuggestions("Cont", HERE, tables).map((s) => s.column.key),
+    ["contact"],
+  );
+  assert.deepEqual(linked.nameSuggestions("pho", HERE, tables), []);
+  assert.deepEqual(linked.nameSuggestions("c", HERE, tables), []);
+});
+
+test("a shown value leads to its row only when exactly one live row is linked", () => {
+  const at = (cells) =>
+    linked.shownFromRow(HERE[2], { id: "r", version: 1, cells }, HERE);
+  assert.deepEqual(at({ sup: [ALDER, DELTA] }), {
+    tableId: "t-sup",
+    rowId: "s1",
+  });
+  assert.equal(at({ sup: [DELTA] }).rowId, null);
+  assert.equal(at({ sup: [ALDER, { id: "s3", text: "C" }] }).rowId, null);
+  assert.equal(
+    linked.shownFromRow(HERE[2], undefined, [
+      { ...HERE[1], closed: true },
+      HERE[2],
+    ]),
+    null,
+  );
+});
+
+const POINTS = {
+  table: { id: "t-pts", title: "Points" },
+  key: "sup",
+  label: "Supplier",
+  count: 2,
+  rows: [],
+  columns: [
+    { key: "rate", label: "Day rate", type: "number" },
+    { key: "days", label: "Days", type: "number" },
+    { key: "due", label: "Due", type: "date" },
+  ],
+};
+
+// Revert note: take `figures[0]` and the first choice adds up this table's own Day rate.
+test("Add up starts with a figure this table does not have itself, or a count", () => {
+  assert.deepEqual(card.firstAddUp(POINTS, SUPPLIERS.columns), {
+    table: "ws/t-pts",
+    link: "sup",
+    agg: "sum",
+    column: "days",
+    where: null,
+  });
+  const bare = { ...POINTS, columns: [] };
+  assert.equal(card.firstAddUp(bare).agg, "count");
+  assert.equal(card.addableColumns(POINTS, "sum").length, 2);
+  assert.equal(card.addableColumns(POINTS, "largest").length, 3);
+  const draft = { type: "rollup", ...card.firstAddUp(bare) };
+  assert.equal(card.addUpName(draft, [bare], SUPPLIERS.columns), "Points");
+  assert.equal(
+    card.addUpName(draft, [bare], [{ key: "p", label: "points" }]),
+    "",
+  );
+});
+
+test("the sentence's sample adds up, counts and takes the largest under its condition", () => {
+  const rows = [
+    { cells: { days: 3, st: "Open", due: "2026-01-02" } },
+    { cells: { days: 4, st: "Done", due: "2026-03-01" } },
+    { cells: { st: "Open" } },
+  ];
+  const value = (agg, column, where = null) =>
+    card.addUpValue({ type: "rollup", agg, column, where }, rows);
+  assert.equal(value("sum", "days"), "7");
+  assert.equal(value("average", "days"), "3.5");
+  assert.equal(value("count"), "3");
+  assert.equal(value("count", undefined, { key: "st", value: "Open" }), "2");
+  assert.equal(value("largest", "due"), "2026-03-01");
+  assert.equal(value("smallest", "days"), "3");
+  assert.equal(value("sum", "none"), null);
+});
+
+test("the picker leads with what the cell held, offers to keep an unknown name, and clears", () => {
+  const rows = [
+    { id: "s1", name: "Alder & Co" },
+    { id: "s3", name: "Brightline" },
+  ];
+  const list = (text, held, ready = true) =>
+    picker
+      .linkPickerEntries(text, held, rows, { ready, filled: held.length > 0 })
+      .map((e) => (e.kind === "row" ? e.entry.text : `${e.kind}:${e.text}`));
+  assert.deepEqual(list("", [{ id: "s3", text: "Brightline" }]), [
+    "Brightline",
+    "Alder & Co",
+    "clear:undefined",
+  ]);
+  assert.deepEqual(list("", []), ["Alder & Co", "Brightline"]);
+  assert.equal(list("zzz", []).at(-1), "keep:zzz");
+  assert.ok(!list("alder  & co", []).some((e) => e.startsWith("keep")));
+  assert.ok(!list("zzz", [], false).some((e) => e.startsWith("keep")));
+});
+
+test("the tables that link here are read whole; a broken entry is left out", async () => {
+  const asked = [];
+  const transport = {
+    read: async (path) => {
+      asked.push(path);
+      return {
+        links: [
+          {
+            table: { id: "t-pts", title: "Points" },
+            key: "sup",
+            label: "Supplier",
+            count: 2,
+            columns: [{ key: "days", label: "Days", type: "number" }],
+            rows: [{ id: "r1", name: "Kick-off" }, { name: "no id" }],
+          },
+          { key: "x" },
+        ],
+      };
+    },
+  };
+  const found = await client.fetchLinkingColumns("t 1", {
+    rowId: "s1",
+    transport,
+  });
+  assert.deepEqual(asked, ["/api/v1/tables/t%201/linking-columns?row=s1"]);
+  assert.equal(found.length, 1);
+  assert.deepEqual(found[0].rows, [{ id: "r1", name: "Kick-off" }]);
+  assert.equal(found[0].columns[0].key, "days");
+  await assert.rejects(
+    client.fetchLinkingColumns("t", { transport: { read: async () => ({}) } }),
+  );
+});
+
+test("a visit opens the row over there, and Back retraces each step", () => {
+  const opened = [];
+  let time = 0;
+  const visits = visit.createVisits(
+    (id) => opened.push(id),
+    () => time,
+  );
+  const a = { tableId: "A", rowId: "a1" };
+  const b = { tableId: "B", rowId: "b1" };
+  const c = { tableId: "C", rowId: "c1" };
+  visits.visit(b, a);
+  assert.equal(visits.take("A"), null);
+  assert.equal(visits.take("B"), "b1");
+  assert.equal(visits.take("B"), null, "asked once");
+  assert.equal(visits.came(b), true);
+  visits.visit(c, b);
+  visits.back();
+  assert.equal(visits.take("B"), "b1");
+  assert.equal(visits.came(b), true);
+  visits.back();
+  assert.equal(visits.take("A"), "a1");
+  assert.equal(visits.came(a), false);
+  assert.deepEqual(opened, ["B", "C", "B", "A"]);
+  // A table that never came on screen is forgotten; a visit from elsewhere starts anew.
+  visits.visit(b, a);
+  time = 60_001;
+  assert.equal(visits.take("B"), null);
+  visits.visit(c, a);
+  assert.equal(visits.get().trail.length, 1);
+});
+
+test("offers are asked for on opening and a while after a saved cell; only a new one is announced", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const offer = (key) => ({
+    key,
+    table: { id: "t-sup", title: "Suppliers" },
+  });
+  let answer = [offer("sup")];
+  let reads = 0;
+  const news = [];
+  let drop;
+  let shown;
+  const read = async () => {
+    reads += 1;
+    return answer;
+  };
+  function Page({ saved }) {
+    const [offers, dropOffer] = connect.useTableOffers(
+      "t",
+      true,
+      "1",
+      saved,
+      (o) => news.push(o.key),
+      read,
+    );
+    shown = offers.map((o) => o.key);
+    drop = dropOffer;
+    return null;
+  }
+  const page = createRoot(document.createElement("div"));
+  await act(async () => page.render(h(Page, { saved: 0 })));
+  assert.deepEqual([reads, shown, news], [1, ["sup"], []]);
+  answer = [offer("sup"), offer("site")];
+  await act(async () => page.render(h(Page, { saved: 1 })));
+  await act(async () => t.mock.timers.tick(connect.OFFERS_PAUSE_MS - 1));
+  assert.equal(reads, 1);
+  await act(async () => t.mock.timers.tick(1));
+  assert.deepEqual([reads, shown, news], [2, ["sup", "site"], ["site"]]);
+  await act(async () => drop(offer("sup")));
+  assert.deepEqual(shown, ["site"]);
+  assert.equal(connect.offerFor([offer("site")], "site").key, "site");
+  assert.equal(connect.offerFor([offer("site")], "sup"), null);
+  await act(async () => page.unmount());
+});
+
+test("a column of words about to be linked says how many are not found there", async () => {
+  const asked = [];
+  const fits = {
+    "t-sup": { leftCount: 2, table: { id: "t-sup", title: "Suppliers" } },
+    "t-one": { leftCount: 1, table: { id: "t-one", title: "Sites" } },
+    "t-all": { leftCount: 0, table: { id: "t-all", title: "Staff" } },
+  };
+  const readFit = async (tableId, key, table) => {
+    asked.push([tableId, key, table]);
+    return fits[table] ?? null;
+  };
+  const deps = { client: () => ({}), editing: () => ({}) };
+  const box = document.createElement("div");
+  const page = createRoot(box);
+  const show = (table, from = "sup") =>
+    act(async () =>
+      page.render(
+        h(card.ColumnLinkFields, {
+          tableId: "t",
+          ...(from ? { from } : {}),
+          draft: { label: "Supplier", type: "link", table: `ws/${table}` },
+          tables: new Map(),
+          deps,
+          onDraft: () => {},
+          readFit,
+        }),
+      ),
+    );
+  const line = () =>
+    box.querySelector('[data-slot="table-column-link-left"]').textContent;
+  await show("t-sup");
+  assert.equal(
+    line(),
+    "2 names are not in Suppliers. They stay as text, marked.",
+  );
+  await show("t-one");
+  assert.equal(line(), "1 name is not in Sites. It stays as text, marked.");
+  await show("t-all");
+  assert.equal(line(), "");
+  assert.equal(asked.length, 3);
+  // A new column, or one whose cells hold no words, asks nothing.
+  await show("t-sup", null);
+  await act(async () => page.unmount());
+  assert.deepEqual(asked.at(-1), ["t", "sup", "t-all"]);
+});
+
+test("only the column of an offer carries the mark, and the mark opens that offer", async () => {
+  const offer = { key: "point", table: { id: "t-sup", title: "Suppliers" } };
+  const opened = [];
+  const open = (key) => opened.push(key);
+  const def = { id: "point", header: () => "Point", meta: { wide: true } };
+  assert.equal(connect.withConnectMark(def, null, HERE, open), def);
+  const marked = connect.withConnectMark(def, offer, HERE, open);
+  assert.deepEqual(marked.meta, { wide: true, label: "Point" });
+  const box = document.createElement("div");
+  document.body.append(box);
+  const page = createRoot(box);
+  await act(async () => page.render(marked.header({})));
+  assert.match(box.textContent, /Point/);
+  const mark = box.querySelector('[data-slot="table-connect-mark"]');
+  assert.equal(mark.title, "Connect Point to Suppliers?");
+  await act(async () => mark.click());
+  assert.deepEqual(opened, ["point"]);
+  await act(async () => page.unmount());
+  box.remove();
+});
+
+test("a visited row the page has not loaded is read by itself; one that is gone closes again", async () => {
+  const visits = visit.createVisits(() => {});
+  const failed = [];
+  const reads = [];
+  let there = [{ id: "s1", cells: { name: "Alder" } }];
+  let state;
+  let opened;
+  const readRows = async (tableId, ids) => {
+    reads.push([tableId, ...ids]);
+    return { rows: there };
+  };
+  function Page() {
+    const [openRow, setOpenRow] = useState(null);
+    opened = openRow;
+    state = visit.useRowVisit("t-sup", {
+      openRow,
+      onOpenRow: setOpenRow,
+      rows: NO_ROWS,
+      ready: true,
+      revision: "1",
+      visits,
+      readRows,
+      failed: (message) => failed.push(message),
+    });
+    return null;
+  }
+  const page = createRoot(document.createElement("div"));
+  await act(async () => page.render(h(Page)));
+  const go = (rowId) =>
+    act(async () =>
+      visits.visit({ tableId: "t-sup", rowId }, { tableId: "t", rowId: "r1" }),
+    );
+  await go("s1");
+  assert.deepEqual([opened, state.visited.id], ["s1", "s1"]);
+  assert.equal(typeof state.onBack, "function");
+  assert.deepEqual(failed, []);
+  there = [];
+  await go("s2");
+  assert.deepEqual(reads, [
+    ["t-sup", "s1"],
+    ["t-sup", "s2"],
+  ]);
+  assert.deepEqual([opened, state.visited], [null, null]);
+  assert.deepEqual(failed, ["That row cannot be opened."]);
+  await act(async () => page.unmount());
+});

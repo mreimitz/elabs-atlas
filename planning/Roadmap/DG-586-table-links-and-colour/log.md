@@ -1,5 +1,21 @@
 # Links, lookups, rollups and colour rules Update Log
 
+## 2026-12-22
+
+* **Slices 1 to 7 built** on `2ceb400a0`: links, lookups and rollups in the format, the store and the solver; the offer; Show from and Add up; several links in one cell; deleted rows; colour rules; the query and describe over MCP. API contract 1.149.0, tool contract 5.54.0.
+* **Measured** ([finding](../../../docs/findings/2026-12-22-table-links-1m-measurement.md)): a page of 100 rows two links deep reads in 18.6 ms at 100,000 rows (target 20); a page sorted by a looked-up value takes 1.08 s at 1,000,000 rows (target 2 s). The first reading missed the page target with 26.4 ms: the first page now asks the table's row counter whether the table is small enough to sort, and counts rows only past it. Not the owner's reference machine.
+* **Rights**: a lookup, rollup or formula from a table the person cannot open is answered in `hiddenColumns` and drawn nowhere: not in the sheet, the opened row or the tools. The walk found them drawn as columns of question marks (no value left the server). Two limits: a table's first column always shows, and the other headings can flash until the first page answers. Links into such a table show typed text only, without an id.
+* **The colours**: the meanings and the theme's chart colours are mixed opaque on the card colour at the share that keeps text at 4.5:1: 16 to 22 % in light; in dark watch 15, chart 1 and 5 12, chart 4 13, chart 7 11 %. The first matching rule wins across row and cell rules. In the opened row the value that caused a row rule is marked. Dates offer "today" and "in 7 days" only.
+* **Numbers** carry thousands marks ("1,450"); a year stored as a number therefore reads "2,025".
+* **Several values**: sorting by a column of several values takes the smallest; grouping and adding up by one are refused (`invalid-input`, reason `list`). Past 100,000 rows the database sorts through one link only (`too-large-to-sort`); the column menu says so.
+* **Circles**: the refusal names the changed column first. Two saves closing a circle at once: one is refused (DB suite).
+* **Deleting a column another table adds up** asks first. A lookup in another table that shows the column is not asked about.
+* **An opened row of another table** that is not among the loaded rows can be read there, not changed or deleted.
+* **MCP dry run**: `define dryRun` answers the first row's value for a new lookup or rollup too, as the card's proof line, worked out by the server as the person may see it. A lookup through a link made in the same call answers a note instead: the names connect when it is saved.
+* **Known gap**: a change in another table does not reach an open table that shows or adds up its values until it is read again.
+* **Walk step**: `tablesLinksWalk` (`scripts/tests/helpers/tables-links-walk.mjs`), the name `--only` takes; this item calls it `tables-links`.
+* **Moved**: colours in the download to [DG-591](../DG-591-table-downloads/item.md); links in tables placed in other assets to [DG-593](../DG-593-table-in-other-assets/item.md); the questions about a private source on publishing to [DG-588](../DG-588-table-publishing/item.md); the fresh assistant session to [DG-456](../DG-456-pilot-acceptance/item.md).
+
 ## 2026-12-21
 
 * **Back-link from DG-585**: DG-585 moved the colour rules of MCP `table define` (`setColours`) here by lead call LC-T3, but this item never said so. The colour-rules milestone now names DG-585, as the retire check requires (owner decision 2026-12-21).

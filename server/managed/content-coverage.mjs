@@ -375,6 +375,11 @@ export const TABLE_COVERAGE = Object.freeze({
   table_rows: { backup: "carried", restore: "restored" },
   table_row_changes: { backup: "carried", restore: "restored" },
   table_links: { backup: "carried", restore: "restored" },
+  table_offer_dismissals: {
+    backup: "excluded",
+    reason:
+      "a declined offer to connect a column; after a restore Atlas offers it once more (DG-586)",
+  },
   // DG-615: the receipts of erased rows (built and switched off).
   table_erasures: {
     backup: "excluded",

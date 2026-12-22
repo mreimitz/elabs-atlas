@@ -18,6 +18,7 @@ import {
 import type { ReactNode } from "react";
 import { COLUMN_MENU_LABELS, TABLE_LABELS, sortWords } from "./labels";
 import type { TableColumn } from "./table-client";
+import { drawnColumn } from "./table-links";
 import {
   filterableColumns,
   groupableColumns,
@@ -95,7 +96,7 @@ export function columnMenuEntries(parts: ColumnMenuParts): ColumnMenuEntry[] {
       entry("cannot-sort", TABLE_LABELS.cannotSort, ArrowUp, () => {}, true),
     );
   else if (onSort) {
-    const [up, down] = sortWords(column.type);
+    const [up, down] = sortWords(drawnColumn(column).type);
     const now = sort?.key === key ? sort : null;
     look.push(
       entry(

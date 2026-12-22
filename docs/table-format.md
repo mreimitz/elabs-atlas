@@ -12,10 +12,9 @@ small sources of the same family and are described at the end.
 cross keys (references between columns, formulas, a limit by count) are checked only by the
 validator. Their tests are `scripts/tests/table-json-schema.test.mjs`, which holds the fixtures
 of the RS-45 draft contract. The table as a hosted asset (storing, saving, the rows API) is the
-work of roadmap item DG-584 and is not served yet; this page defines what it will store. The
-first release of the row store covers the plain column types (`text`, `number`, `date`,
-`check`, `choice`, `person`); links, columns worked out from other tables and formulas are
-already named here so the definition does not change when they arrive.
+work of roadmap item DG-584; formulas are served since DG-583, and links and columns worked out
+from other tables (`link`, `lookup`, `rollup`) since DG-586. The hosted contract is
+[managed-platform-contract.md](managed-platform-contract.md).
 
 The source is YAML. Every key not listed here is refused (`unknown-prop`), as in the
 [chart format](chart-format.md). The id of a stored table is not in the source.

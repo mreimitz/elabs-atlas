@@ -473,7 +473,7 @@ test("a formula's first-row result and its refusals read as the editor's sample 
 });
 
 // The hook, mounted: the card, the question, and what Cancel leaves.
-function mount(deps, extra = {}) {
+function mount(deps, { columns = COLUMNS, ...extra } = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   const node = createRoot(container);
@@ -485,7 +485,7 @@ function mount(deps, extra = {}) {
   };
   const got = {};
   function Probe() {
-    const controls = card.useColumnCard("t-1", true, COLUMNS, {
+    const controls = card.useColumnCard("t-1", true, columns, {
       onHide: (key) => (got.hidden = key),
       onRowsChanged: () => undefined,
       deps,
@@ -674,6 +674,78 @@ test("editing a second column while the card is open shows that column's own for
     React.act(() => editOf(COLUMNS[1]).onSelect());
     assert.equal(nameField().value, "Days");
     assert.equal(live.calls.saves.length, 0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test("deleting a column another table adds up asks first, naming both; Delete anyway deletes it", async () => {
+  const LINKED = [
+    { key: "name", label: "Name", type: "text" },
+    { key: "supplier", label: "Supplier", type: "link", table: "ws/t-2" },
+    { key: "amount", label: "Amount", type: "number" },
+    { key: "note", label: "Note", type: "text" },
+  ];
+  const live = liveDeps(`table: 1
+title: Orders
+one: order
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: supplier, label: Supplier, type: link, table: ws/t-2 }
+  - { key: amount, label: Amount, type: number }
+  - { key: note, label: Note, type: text }
+views:
+  - { id: all, name: All, kind: grid }
+`);
+  const SUPPLIERS = `table: 1
+title: Suppliers
+one: supplier
+columns:
+  - { key: name, label: Name, type: text }
+  - { key: sum, label: Total, type: rollup, table: ws/t-1, link: supplier, column: amount, agg: sum }
+  - { key: other, label: Other, type: rollup, table: ws/t-9, link: supplier, column: note, agg: count }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+  const own = live.deps.client();
+  const deps = {
+    ...live.deps,
+    client: () => ({
+      ...own,
+      getDocument: async (id) => ({
+        value: { id, kind: "table", headRevisionId: "r" },
+        etag: '"x"',
+      }),
+      getRevision: async (id) => {
+        assert.equal(id, "t-2");
+        return { id: "r", yaml: SUPPLIERS };
+      },
+    }),
+  };
+  const page = mount(deps, { columns: LINKED });
+  const remove = async (column) => {
+    const item = page.got.controls
+      .items(column, false)
+      .find((i) => i.id === "delete-column");
+    React.act(() => item.onSelect());
+    await settle();
+  };
+  try {
+    await remove(LINKED[2]);
+    const ask = slot("table-column-ask");
+    assert.ok(ask, "the delete asks first");
+    assert.match(ask.textContent, /Total in Suppliers adds it up/);
+    assert.doesNotMatch(ask.textContent, /Other/);
+    assert.equal(live.calls.saves.length, 0);
+    React.act(() =>
+      buttonNamed(ask, labels.COLUMN_LABELS.anyway("Delete")).click(),
+    );
+    await settle();
+    assert.equal(live.calls.saves.length, 1);
+    // Nothing over there reads this one: it goes without a question.
+    await remove(LINKED[3]);
+    assert.equal(slot("table-column-ask"), null);
+    assert.equal(live.calls.saves.length, 2);
   } finally {
     page.unmount();
   }

@@ -40,6 +40,18 @@
   font-size: 12px;
   line-height: 18px;
 }
+/* The rows a cell links to stand on one line, cut at the cell's end; the opened row shows them all. */
+[data-slot="table-grid"]
+  tbody
+  :is([data-slot="table-links"], [data-slot="table-values"]) {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+[data-slot="table-grid"] tbody [data-slot="table-link"] {
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
 /* On the line's top, not its middle: the middle set a number one pixel under the words beside it. A
    tick box is lower than the line and keeps its own place in the middle. */
 [data-slot="table-grid"] tbody td > span:not(.align-middle),
@@ -137,7 +149,11 @@
 [data-slot="table-grid"]
   thead
   button:has(
-    > :is([data-slot="table-header-label"], [data-slot="table-header-internal"])
+    > :is(
+      [data-slot="table-header-label"],
+      [data-slot="table-header-internal"],
+      [data-slot="table-header-connect"]
+    )
   ) {
   max-width: 100%;
 }

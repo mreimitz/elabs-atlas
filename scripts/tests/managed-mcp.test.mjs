@@ -716,6 +716,10 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       findRows: method("findTableRows", { rows: [], truncated: false }),
       // DG-583: describe's hidden columns, from the service that reads no row.
       hiddenColumns: method("hiddenTableColumns", { hiddenColumns: [] }),
+      offers: method("listTableOffers", { offers: [] }),
+      linkedFrom: method("listTableLinkedFrom", { links: [] }),
+      linkGaps: method("tableLinkGaps", { unmatched: {} }),
+      dismissOffer: method("dismissTableOffer", {}),
     },
     // DG-334: the tool groups stored on the API key (a key created after
     // the release starts with core).

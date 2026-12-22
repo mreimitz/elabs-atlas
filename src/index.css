@@ -22,6 +22,7 @@
 @import "./managed/document-web/web-outline.css";
 @import "./managed/document-reader-panel.css";
 @import "./managed/tables/table-sheet.css";
+@import "./managed/tables/table-tones.css";
 @import "./managed/tables/table-live.css";
 /* DG-378: the Web reader's end matter, its footnotes in the lane and its section links. */
 @import "./managed/document-web/web-end-matter.css";

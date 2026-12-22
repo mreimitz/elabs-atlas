@@ -9,6 +9,7 @@
  */
 import { tableFormulaKinds } from "../../spec/table-formula.mjs";
 import type { TableColumn, TableRow } from "./table-client";
+import { drawnColumn, isShownFrom } from "./table-links";
 
 export type TotalKind = "sum" | "average";
 
@@ -73,8 +74,8 @@ export function totalledColumns(
 }
 
 /**
- * The keys of the totalled columns the server can sum: number columns and number formulas. A
- * rollup is left to the loaded rows (the server does not sum rollups yet).
+ * The keys of the totalled columns the server can sum: number columns, number formulas, and a
+ * lookup or a rollup that shows one number.
  */
 export function serverSummable(
   columns: readonly TableColumn[],
@@ -86,11 +87,14 @@ export function serverSummable(
         string
       >)
     : {};
+  const oneNumber = (c: TableColumn) => {
+    const drawn = drawnColumn(c);
+    return drawn.type === "number" && !(isShownFrom(c) && drawn.many);
+  };
   return totalled
     .filter(
       (c) =>
-        c.type === "number" ||
-        (c.type === "formula" && formulas[c.key] === "number"),
+        oneNumber(c) || (c.type === "formula" && formulas[c.key] === "number"),
     )
     .map((c) => c.key);
 }

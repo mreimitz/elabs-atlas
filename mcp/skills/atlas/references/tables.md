@@ -23,7 +23,16 @@ views:
 ```
 
 - Column types today: `text`, `number`, `date`, `check`, `choice`, `person`, and `formula`
-  (worked out by Atlas; leave it out of a write). Link, lookup and rollup columns come later.
+  (worked out by Atlas; leave it out of a write).
+- `link` names rows of another table: `{ key: supplier, label: Supplier, type: link,
+table: ws/<table id> }`. Write the row's name (or its id); a name that is not there, or stands
+  there twice, stays as text. `many: true` lets a cell hold several.
+- `lookup` shows a value of the linked rows (`via` the link column's key, `column` a key there),
+  and `rollup` adds up the rows of another table that link here (`table`, `link` its link column,
+  `agg`: `sum`, `count`, `average`, `largest` or `smallest`, `column`, `where: {key, value}`).
+  Atlas works both out: never write them.
+- A link needs a table the person can open. A circle of tables that work each other out is
+  refused, as are too many link columns or tables in a row.
 - A column key and a view id start with a letter, then letters, digits or `_` (at most 64).
 - `rows.change` says who may change rows (`owners`, `contributors`, `readers` or chosen people);
   `own: true` limits a person to the rows they added.
@@ -42,8 +51,8 @@ views:
 
 - Create with `diagram_create`, `kind: "table"`, `schemaVersion: "1"`, `yaml` the definition;
   `dryRun: true` checks it first. A new table has no rows.
-- Change columns and views with the `table` verb `define` (below); colour rules, or the whole
-  text at once, with `diagram_read`, then `diagram_write` (its `etag` and `expectedRevisionId`).
+- Change columns, views and colour rules with the `table` verb `define` (below); the whole
+  text at once with `diagram_read`, then `diagram_write` (its `etag` and `expectedRevisionId`).
 - A column's key never changes and never comes back: a column removed in one save keeps its
   cells in the rows, so a later column needs another key (`key-removed`, whichever tool saves).
   Restoring an earlier revision brings the removed column back.
@@ -66,7 +75,17 @@ named.
 1. `describe` first: each column's key, label, type, unit, options and, for number and date
    columns with a value, `range: {min, max}`; who may change rows; the views; the rows count and
    the table's weaknesses (values that do not fit their column, dates after today); `leftOut`
-   names what the answer did not cover.
+   names what the answer did not cover. `offers` lists text columns whose names stand in another
+   table (`found` of `of` names; `left` stay text, `near` is a likely slip). Tell the person; once
+   they agree, `define` `setColumn {key, set: {type: "link", table: "ws/<id>"}}`. If they decline
+   for good, `define` `dismissOffer {key, table}`: nobody is offered it again. `linkedFrom` lists
+   the link columns of tables naming this one, `{table, key, label}`: what a `rollup` column can
+   add up (`define` `addColumn` with `type: "rollup"`, `table: "ws/<id>"`, `link` that `key`, `agg`
+   and, unless `count`, `column`). A `link` column shows more of its rows with a `lookup` column
+   (`via` the link's key, `column` the key there). A linked column says what it `holds`, and a link
+   the table it points to (`linksTo: {id, title}`, left out when your person cannot open it). The
+   weakness `unmatched` lists names typed into a link that no row there has (`names`, the most
+   frequent first): show the person, then `write` `set` the right name.
 2. `read` answers a page of rows (default 100, at most 200) in a view's filters and order
    (`view`) or your own for this call (`filter`, `sort`, or `group` to order by a column's
    values; `hidden` leaves columns out of the answer). Each row has its `id`, `version`, `cells` and who
@@ -74,10 +93,16 @@ named.
    cells; an id it lacks is a person Atlas no longer knows. Follow `nextCursor` with the same
    arguments; `invalid-cursor` means the definition or someone's access changed: read again
    from the start.
-3. `write` adds, sets or deletes up to 500 rows in one all-or-nothing call, one op a call:
+3. `query` counts and adds up in the database, over the whole table and across its links: `filter`
+   by any column, `sum` a number one, `groupBy` a column (alone: `groups`, the rows of each
+   value). `having` keeps the groups whose `total` or `count` fits: "suppliers with more than 10
+   days" is `{sum: "days", groupBy: "supplier", having: [{of: "total", op: "gt", value: 10}]}`. A
+   column holding several values in a cell filters, but cannot be summed or grouped by. Ask this
+   instead of reading every page.
+4. `write` adds, sets or deletes up to 500 rows in one all-or-nothing call, one op a call:
    `add {cells, position?}`, `set {rowId, expectedVersion, cells?, after?}`, `delete {rowId,
 expectedVersion?}`. `position` is the decimal string a `read` gives a row (`"1.5"`); to
-   place a row between two others, give a decimal between theirs. `set` with `after` (a row id; `null`: first) moves the row in the table's own order. `dryRun: true` checks and saves nothing. One call's request body is at
+   place a row between two others, give a decimal between theirs. A link cell takes a name, `"North; South"` or a list with `many`. A `delete` answers `linked`, how many rows elsewhere name the deleted ones: tell the person. `set` with `after` (a row id; `null`: first) moves the row in the table's own order. `dryRun: true` checks and saves nothing. One call's request body is at
    most the endpoint's 4 MiB, about 8 KB a row across 500 rows: send larger rows in smaller calls.
    A repeated `idempotencyKey` must carry the same arguments; other arguments under it answer
    `conflict`.
@@ -196,7 +221,7 @@ exists; after the permanent purge they stay text.
 - Limits (an operator may set others): 1,000,000 rows a table, 200 columns, 32 KiB a row,
   10,000 characters a cell. Past one, `write` answers `limit-reached` with `limit` and `max`; waiting
   does not help: write fewer or smaller rows, or delete rows first.
-- Not yet: link, lookup and rollup columns and publishing a table.
+- Not yet: publishing a table.
 
 ## Views and columns
 
@@ -242,8 +267,14 @@ hidden?}}`, `{op: "setView", id, set: {...}}` (rename with `set: {name}`; `null`
 - The person's own look is not stored over MCP: give `filter`, `sort`, `group` or `hidden` to
   `read` (or `filter` and `groupBy` to `query`) for the call. "Save for everyone" in the browser
   is `setView` with the same values and `forEveryone: true`.
-- Not offered: colour rules (they come with conditional colours; use `diagram_write` meanwhile)
-  and the browser-only settings column width, row height (density) and scrolling.
+- Colour rules: `{op: "setColours", colours: [{key, op, value?, tone, scope}]}` sets the whole
+  list, at most 5, for everyone; `[]` removes them. Start from the `colours` of `describe`, or the
+  others are lost. The first rule that holds for a row decides, so put the exception first ("Done"
+  before "overdue"). `op` is a view filter's. A date `value` is `YYYY-MM-DD`, `today` or `week` (in
+  7 days), a person's `"@me"` whoever looks. `tone` says what it means: `attention`, `watch`,
+  `good`, `note`, or a plain colour `chart-1` to `chart-8`; `scope` is `row` or `cell`. Overdue
+  rows: `{key: "due", op: "before", value: "today", tone: "attention", scope: "row"}`.
+- Not offered: the browser-only settings row height (density) and scrolling.
 
 ## Formula columns
 
@@ -255,9 +286,9 @@ The formula language (functions, empty cells, errors, dates) is in
   plain one. Write a formula with labels (`{Amount} * 1.2`); it is stored with keys, so
   renaming a column changes no formula.
 - `define` with `dryRun: true` also answers `diagnostics` (`code`, `message`, `from` and `to` in
-  the stored formula, `fix`) and `sample`, the new values of one row (`sample: <rowId>`, default
-  the first row). A formula reading a table the person cannot open shows `hidden-source`, never
-  a value.
+  the stored formula, `fix`) and `sample`, the new values of one row's changed formula, lookup and rollup columns
+  (`sample: <rowId>`, default the first row): say it to the person before you save. One reading a
+  table the person cannot open shows `hidden-source`, never a value.
 - A formula that uses itself (`circle`) or `RUNNING`, `PREVIOUS` or `FIRSTVALUE`
   (`order-function`: table rows have no fixed order) is refused with `validation-failed` and its
   diagnostics; nothing is saved.

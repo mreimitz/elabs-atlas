@@ -307,6 +307,11 @@ const TABLE_HISTORY_OPERATIONS = Object.freeze([
 ]);
 // DG-585: the people search of a table's person cells takes them too.
 const TABLE_PEOPLE_OPERATIONS = Object.freeze(["searchTablePeople"]);
+const TABLE_OFFER_OPERATIONS = Object.freeze([
+  "listTableOffers",
+  "listTableLinkedFrom",
+  "dismissTableOffer",
+]);
 // DG-615 (slice S5): erasing rows takes the rows API's credentials.
 const TABLE_ERASURE_OPERATIONS = Object.freeze(["eraseTableRows"]);
 // Undeleting rows by id takes them too.
@@ -333,6 +338,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   ...TABLE_ROW_OPERATIONS,
   ...TABLE_HISTORY_OPERATIONS,
   ...TABLE_PEOPLE_OPERATIONS,
+  ...TABLE_OFFER_OPERATIONS,
   ...TABLE_ERASURE_OPERATIONS,
   ...TABLE_UNDELETE_OPERATIONS,
   ...TABLE_ANSWER_OPERATIONS,
@@ -719,6 +725,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_ROW_ROUTES[route] &&
       !TABLE_HISTORY_ROUTES[route] &&
       !TABLE_PEOPLE_ROUTES[route] &&
+      !TABLE_OFFER_ROUTES[route] &&
       !TABLE_ERASURE_ROUTES[route] &&
       !TABLE_UNDELETE_ROUTES[route] &&
       !TABLE_ANSWER_ROUTES[route] &&
@@ -2638,6 +2645,13 @@ const TABLE_PEOPLE_ROUTES = {
   "GET /api/v1/tables/{tableId}/people": "table-people",
 };
 
+// DG-586: the offer to connect a column to the table its names are in.
+const TABLE_OFFER_ROUTES = {
+  "GET /api/v1/tables/{tableId}/offers": "table-offers",
+  "GET /api/v1/tables/{tableId}/linking-columns": "table-linking-columns",
+  "POST /api/v1/tables/{tableId}/offers/dismiss": "table-offer-dismiss",
+};
+
 // DG-615: erasing rows for good (asserted in its own test below).
 const TABLE_ERASURE_ROUTES = {
   "POST /api/v1/tables/{tableId}/rows/erase": "table-rows-erase",
@@ -2701,6 +2715,39 @@ test("DG-615 answers: mounted, decided credentials, erasure-off, admin counts on
   );
   for (const operationId of ["listMyAnswers", "eraseMyAnswers"])
     assert.ok(tableTool.operations.includes(operationId), operationId);
+});
+
+test("DG-586 table offers: mounted, session or one API key, read by document.read and declined by document.write", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) =>
+    TABLE_OFFER_OPERATIONS.includes(op.operationId),
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`),
+    Object.keys(TABLE_OFFER_ROUTES),
+  );
+  for (const op of ops) {
+    assert.equal(
+      managedRoute(
+        op.path.replace(/\{[^}]+\}/g, sample),
+        op.method.toUpperCase(),
+      )?.name,
+      TABLE_OFFER_ROUTES[`${op.method.toUpperCase()} ${op.path}`],
+    );
+    assert.equal(op["x-work-item"], "DG-586");
+    assert.deepEqual(op.security, [
+      { managedSession: [] },
+      { personalApiKey: [] },
+    ]);
+  }
+  assert.deepEqual(
+    ops.map((op) => op["x-authorization-action"]),
+    ["document.read", "document.read", "document.write"],
+  );
+  assert.deepEqual(
+    contract.components.schemas.TableOfferDismissalRequest.required,
+    ["key", "table"],
+  );
 });
 
 test("DG-585 table people: mounted, session or one API key, table.rows.write, at most 20 of exactly three keys", () => {
@@ -2775,6 +2822,7 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
       op.path.startsWith("/api/v1/tables/") &&
       !TABLE_HISTORY_OPERATIONS.includes(op.operationId) &&
       !TABLE_PEOPLE_OPERATIONS.includes(op.operationId) &&
+      !TABLE_OFFER_OPERATIONS.includes(op.operationId) &&
       !TABLE_ERASURE_OPERATIONS.includes(op.operationId) &&
       // DG-585: undelete has its own test, with its own refusals.
       !TABLE_UNDELETE_OPERATIONS.includes(op.operationId),
@@ -2937,7 +2985,16 @@ test("DG-589 changes: a page and the browser's stream, changes-expired, switched
 test("table limits: Error.limit lists every limit the server can name, the restore limits too", () => {
   assert.deepEqual(
     [...contract.components.schemas.Error.properties.limit.enum].sort(),
-    Object.keys(TABLE_LIMIT_DEFAULTS).sort(),
+    Object.keys(TABLE_LIMIT_DEFAULTS)
+      // DG-586: passed only by a definition save, refused as a problem at its
+      // column (422 too-many-links, links-too-deep, too-many-tables).
+      .filter(
+        (name) =>
+          !["linkColumnsPerTable", "linkDepth", "tablesPerChain"].includes(
+            name,
+          ),
+      )
+      .sort(),
   );
 });
 
@@ -3704,7 +3761,9 @@ test("personal API keys: the contract is exactly the mounted routes, models and 
       operationId !== "eraseMyAnswers" &&
       !TABLE_ERASURE_OPERATIONS.includes(operationId) &&
       // DG-585: undoing a row delete is a rows command too.
-      !TABLE_UNDELETE_OPERATIONS.includes(operationId)
+      !TABLE_UNDELETE_OPERATIONS.includes(operationId) &&
+      // DG-586: "Don't ask again" for an offer is a command too.
+      operationId !== "dismissTableOffer"
     )
       assert.equal(op.method, "get", operationId);
     assert.ok(op.responses[401], operationId);

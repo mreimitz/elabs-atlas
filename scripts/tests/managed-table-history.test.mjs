@@ -27,6 +27,7 @@ import {
 } from "../../server/managed/routes/table-history.mjs";
 // The undelete of rows by id is read through the namespace too, so its
 // revert fails these tests on an assertion, not the file on an import.
+import { createTableLiveServices } from "../../server/managed/table-live-services.mjs";
 import * as historyRoutes from "../../server/managed/routes/table-history.mjs";
 import {
   TABLE_LIMIT_DEFAULTS,
@@ -776,3 +777,23 @@ test("a table copy through composition uses the operator's table limits", async 
 function pick(error) {
   return [error.status, error.code];
 }
+
+// Revert: without `visibleKeys` in the history's `live`, the two services
+// cannot be built together and the server does not start.
+test("DG-586: the live services stand on the access rules the history services give", () => {
+  const context = { settings: { tenantId: A } };
+  const { live } = createTableHistoryServices({ context });
+  assert.deepEqual(live.visibleKeys([{ key: "name" }, { key: "days" }]), [
+    "name",
+    "days",
+  ]);
+  assert.equal(typeof createTableLiveServices({ context, live }), "object");
+  assert.throws(
+    () =>
+      createTableLiveServices({
+        context,
+        live: { ...live, visibleKeys: undefined },
+      }),
+    /access rules/,
+  );
+});

@@ -17,6 +17,7 @@ import {
   type TableColumn,
   type TableRow,
 } from "./table-client";
+import { sameLinks } from "./table-links";
 import { isMarkedCell, storedCell } from "./table-paste";
 
 /** One cell to write. `previous` is the stored value the person saw (null: empty). */
@@ -64,6 +65,7 @@ export function sameCell(a: unknown, b: unknown): boolean {
   const y = plain(b);
   if (empty(x) && empty(y)) return true;
   if (empty(x) || empty(y)) return false;
+  if (typeof x === "object" || typeof y === "object") return sameLinks(x, y);
   return String(x) === String(y);
 }
 

@@ -121,7 +121,7 @@ function world({
       }
       if (text.includes("pg_collation")) return { rows: [{ icu: true }] };
       if (text.includes("set_config('enable_nestloop'")) return { rows: [{}] };
-      if (text.startsWith("SELECT count(*)::int AS n FROM (SELECT 1"))
+      if (text.startsWith("SELECT CASE WHEN (SELECT st.row_count"))
         return { rows: [{ n: Math.min(rows, values[1]) }] };
       if (text.includes("jsonb_object_agg(k, r.cells->k)")) {
         const n = Math.min(rows, values[2]);
@@ -313,7 +313,9 @@ test("without an overflow, ALLROWS past 100,000 rows is worked out by the databa
 
 test("only the first page counts the table for unsortableColumns", async () => {
   const counts = (sent) =>
-    sent.filter((text) => text.startsWith("SELECT count(*)::int AS n")).length;
+    sent.filter((text) =>
+      text.startsWith("SELECT CASE WHEN (SELECT st.row_count"),
+    ).length;
   for (const [size, expected] of [
     [FORMULA_SORT_ROWS_MAX + 1, ["root"]],
     [3, []],
@@ -321,7 +323,7 @@ test("only the first page counts the table for unsortableColumns", async () => {
     const w = world({ rows: size });
     const first = await w.services.list({ actor: w.dana, documentId: w.work });
     assert.deepEqual(first.unsortableColumns, expected);
-    assert.deepEqual(first.hiddenColumns, ["total", "cost"]);
+    assert.deepEqual(first.hiddenColumns, ["total", "cost", "srate"]);
     assert.equal(counts(w.sent), 1);
     w.sent.length = 0;
     const later = await w.services.list({
@@ -334,7 +336,7 @@ test("only the first page counts the table for unsortableColumns", async () => {
       !Object.hasOwn(later, "unsortableColumns"),
       JSON.stringify(later),
     );
-    assert.deepEqual(later.hiddenColumns, ["total", "cost"]);
+    assert.deepEqual(later.hiddenColumns, ["total", "cost", "srate"]);
     assert.equal(counts(w.sent), 0, "a later page counts nothing");
   }
 });
@@ -347,7 +349,9 @@ test("hiddenColumns names the hidden formulas and reads no row", async () => {
   });
   assert.deepEqual(answer, {
     documentId: closed.work,
-    hiddenColumns: ["total", "cost"],
+    // DG-586: the lookup itself is worked out too, and the link names no closed table.
+    hiddenColumns: ["total", "cost", "srate"],
+    closedLinks: ["sup"],
   });
   assert.deepEqual(readsRows(closed.sent), []);
   assert.ok(!JSON.stringify(answer).includes(String(SECRET)));

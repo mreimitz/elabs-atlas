@@ -227,6 +227,10 @@ test("a slow rows list and rows query are answered 200 past the idle limit with 
       change: refused,
       remove: refused,
       people: refused,
+      offers: refused,
+      linkedFrom: refused,
+      linkGaps: refused,
+      dismissOffer: refused,
       hiddenColumns: refused,
     },
   });

@@ -17,6 +17,7 @@ import { Plus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CONDITION_WORDS, TABLE_LABELS } from "./labels";
 import type { TableColumn } from "./table-client";
+import { drawnColumn } from "./table-links";
 import { PersonFilterValue, type FilterPeople } from "./table-filter-person";
 import {
   MAX_CONDITIONS,
@@ -35,7 +36,7 @@ interface PickProps {
   readonly className?: string;
 }
 
-function Pick({ label, value, items, onChange, className }: PickProps) {
+export function Pick({ label, value, items, onChange, className }: PickProps) {
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger aria-label={label} className={className}>
@@ -70,8 +71,9 @@ export function TableFilterMenu({
   return (
     <div data-slot="table-filter-menu" className="flex flex-col gap-2">
       {state.filters.map((filter, index) => {
-        const column = columns.find((c) => c.key === filter.key);
-        if (!column) return null;
+        const named = columns.find((c) => c.key === filter.key);
+        if (!named) return null;
+        const column = drawnColumn(named);
         return (
           <div key={index} className="flex items-start gap-1.5">
             <Pick
@@ -94,7 +96,7 @@ export function TableFilterMenu({
               label={TABLE_LABELS.conditionLabel}
               className="w-28"
               value={filter.op}
-              items={opsFor(column).map(
+              items={opsFor(named).map(
                 (op) => [op, CONDITION_WORDS[op]] as const,
               )}
               onChange={(op) =>
@@ -184,13 +186,16 @@ export function TableFilterMenu({
 export const VALUE_DELAY_MS = 300;
 
 /** A value box that keeps what is typed and applies it after a short pause, on Enter or on blur. */
-function ValueInput({
+export function ValueInput({
   value,
   numeric,
+  delay = VALUE_DELAY_MS,
   onCommit,
 }: {
   readonly value: string;
   readonly numeric: boolean;
+  /** How long typing waits; 0 applies each key at once (nothing is asked of the server). */
+  readonly delay?: number;
   readonly onCommit: (value: string) => void;
 }) {
   const [text, setText] = useState(value);
@@ -223,9 +228,13 @@ function ValueInput({
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
+        if (delay === 0) {
+          commit(next);
+          return;
+        }
         pending.current = next;
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => commit(next), VALUE_DELAY_MS);
+        timer.current = setTimeout(() => commit(next), delay);
       }}
       onBlur={() => commit(text)}
       onKeyDown={(e) => {

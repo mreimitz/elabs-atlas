@@ -12,6 +12,7 @@ import { dateToSerial } from "../../src/spec/formula/values.mjs";
 import {
   HIDDEN_SOURCE,
   evaluateTableFormulas,
+  tableFormulaEntryKind,
   tableFormulaChecks,
   tableFormulaKinds,
   tableFormulaPlan,
@@ -363,4 +364,28 @@ test("bad input never throws", () => {
     tableFormulaChecks([formula("x", "SUM(")]).x.map((d) => d.code),
     ["bad-formula"],
   );
+});
+
+test("DG-586: one entry of a list formula has the kind its list columns hold; mixed kinds and circles are text", () => {
+  const entry = { rate: "number", since: "date", ok: "boolean", site: "text" };
+  const list = [
+    formula("rates", "IF({days} > 1, {rate}, {rate})"),
+    formula("again", "{rates}"),
+    formula("dates", "{since}"),
+    formula("oks", "{ok}"),
+    formula("sites", "{site}"),
+    formula("mixed", "IF({days} > 1, {rate}, {since})"),
+    formula("a", "{b}"),
+    formula("b", "{a}"),
+  ];
+  const kind = (key) =>
+    tableFormulaEntryKind(columns(...list), key, (name) => entry[name]);
+  assert.deepEqual(["again", "dates", "oks", "sites", "mixed", "a"].map(kind), [
+    "number",
+    "date",
+    "boolean",
+    "text",
+    "text",
+    "text",
+  ]);
 });

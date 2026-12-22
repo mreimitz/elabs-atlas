@@ -34,6 +34,7 @@ import { ROW_LABELS } from "./labels";
 import { TableCellPicker, type PickerOutcome } from "./table-cell-picker";
 import { ClashQuestion, type CellClashes } from "./table-clash";
 import type { TableColumn, TablePerson } from "./table-client";
+import { drawnColumn } from "./table-links";
 import { isMarkedCell, parseCellText } from "./table-paste";
 import { sameCell } from "./table-writes";
 
@@ -75,7 +76,9 @@ export function RowField({
   if (!editing || !isEditableColumn(column)) {
     // The same date an editor's field reads: here there is room for the year.
     const day =
-      column.type === "date" && !isMarkedCell(raw) ? dayText(raw) : null;
+      drawnColumn(column).type === "date" && !isMarkedCell(raw)
+        ? dayText(raw)
+        : null;
     if (day) return <time dateTime={cellText(raw)}>{day.full}</time>;
     return <CellView column={column} raw={raw} personName={personName} />;
   }
@@ -145,7 +148,11 @@ function RowValue({
         }
       />
     );
-  if (column.type === "choice" || column.type === "person")
+  if (
+    column.type === "choice" ||
+    column.type === "person" ||
+    column.type === "link"
+  )
     return (
       <PickerField
         rowId={rowId}
@@ -375,7 +382,11 @@ function PickerField({
             : cellText(raw)
         }`}
         // A field, not a button: like the text fields it shows its box when pointed at or in use.
-        className="flex h-9 w-full min-w-0 items-center rounded-md border border-transparent bg-transparent px-2 text-start text-body outline-none hover:bg-surface-muted aria-expanded:bg-surface-muted focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className={cn(
+          "flex w-full min-w-0 items-center rounded-md border border-transparent bg-transparent px-2 text-start text-body outline-none hover:bg-surface-muted aria-expanded:bg-surface-muted focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          // Several linked rows take as many lines as they need.
+          column.type === "link" ? "min-h-9 py-1" : "h-9",
+        )}
         onClick={() => open("")}
         onKeyDown={(event) => {
           const opened = pickerSeed(event);
@@ -384,7 +395,7 @@ function PickerField({
           open(opened);
         }}
       >
-        <span className="truncate">
+        <span className={column.type === "link" ? "min-w-0" : "truncate"}>
           <CellView column={column} raw={raw} personName={personName} />
         </span>
       </button>

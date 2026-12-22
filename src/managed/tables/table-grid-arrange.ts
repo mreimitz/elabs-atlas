@@ -12,6 +12,7 @@
 import type { DefineOperation } from "../../spec/table-define.mjs";
 import { TABLE_LIMITS } from "../../spec/table-schema.mjs";
 import type { TableColumn } from "./table-client";
+import { drawnColumn } from "./table-links";
 
 /** The tick-box column the grid adds for an editor: always first, never sized or kept. */
 export const SELECT_COLUMN = "select";
@@ -40,7 +41,8 @@ export function defaultWidth(column: TableColumn, first: boolean): number {
   // The name: its letters, the type's icon with its gap, the eye of "Only for us", the padding, and
   // the menu button that shows at the end of the header pointed at, clear of the name.
   const name = textWidth(column.label) + 72 + (column.internal ? 18 : 0);
-  switch (column.type) {
+  const drawn = drawnColumn(column);
+  switch (column.type === "lookup" ? drawn.type : column.type) {
     case "check":
     case "number":
       return Math.max(80, name);
@@ -52,7 +54,7 @@ export function defaultWidth(column: TableColumn, first: boolean): number {
     case "choice": {
       const longest = Math.max(
         0,
-        ...(column.options ?? []).map((option) => textWidth(option)),
+        ...(drawn.options ?? []).map((option) => textWidth(option)),
       );
       // A pill with its padding; a very long choice is cut, never the sheet pushed off the page.
       return Math.max(name, Math.min(220, Math.max(96, longest + 38)));

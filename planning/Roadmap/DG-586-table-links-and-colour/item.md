@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Links, lookups, rollups and colour rules"
 description: "Tables connect: Atlas offers to connect a column whose names are in another table, shows values from there, adds up in the other direction, allows several links in one cell, and colours rows by condition, never widening what anyone may see."
 tags: ["roadmap", "DG-586"]
-timestamp: "2026-12-21T14:05:00Z"
+timestamp: "2026-12-22T16:10:00Z"
 status: "planned"
 depends_on: ["DG-585", "DG-583"]
 mcp: "in-item"
@@ -21,16 +21,17 @@ Connected tables are where Atlas competes with Airtable and beats a spreadsheet 
 
 ## Milestones
 
-- [ ] Column types `link` (with `many`), `lookup`, `rollup` in the format, store (`table_links` index, rebuildable) and solver; values worked out when read; sorting and filtering by looked-up values in the database with the query settings of study 1
-- [ ] The offer: a text column where at least 80 % of the names match exactly one row of another table the person may open shows the connect icon in its header; the card says how many are found and which stay as text; "Don't ask again" is remembered per column and table
-- [ ] "Show from …" adds lookup columns with switches; "Add up" in the other table with the sentence builder (For each supplier, add up Days of its points, all of them / only Open) and the first row as proof
-- [ ] Several in one cell: the picker stays open and ticks; values become lists; rollups count a row once per link; typing "A; B" links both
-- [ ] Deleted rows: a link to a deleted row shows its name as text with "deleted"; undo brings it back
-- [ ] Colour rules: up to 5, first match wins, four meanings from the theme (`--tone-attention`, `--tone-watch`, `--tone-good`, `--tone-note`) plus a palette of the theme's categorical chart colours (`--chart-1` onward, as many as the theme defines, at most 8), each mixed opaque on the card colour and stored by name, never as a colour value; text stays readable at 4.5:1 in light, dark and a second brand theme; no free colour picker (owner decision 36, 2026-12-18); row or cell, dates with "today" and "in 7 days"; the MCP `table define` operation `setColours` moved here from DG-585 (lead call LC-T3)
-- [ ] Rights: a lookup, rollup, formula or link name from a table the reader cannot open is absent for that reader (`hiddenColumns`); a circle across tables is refused (`circle`) with the path named
-- [ ] MCP `table query` (filter, group, add up over links, conditions on results, in the database) and `describe` names links and their gaps
+- [x] Column types `link` (with `many`), `lookup`, `rollup` in the format, store (`table_links` index, rebuildable) and solver; values worked out when read; sorting and filtering by looked-up values in the database with the query settings of study 1
+- [x] The offer: a text column where at least 80 % of the names match exactly one row of another table the person may open shows the connect icon in its header; the card says how many are found and which stay as text; "Don't ask again" is remembered per column and table
+- [x] "Show from …" adds lookup columns with switches; "Add up" in the other table with the sentence builder (For each supplier, add up Days of its points, all of them / only Open) and the first row as proof
+- [x] Several in one cell: the picker stays open and ticks; values become lists; rollups count a row once per link; typing "A; B" links both
+- [x] Deleted rows: a link to a deleted row shows its name as text with "deleted"; undo brings it back
+- [x] Colour rules: up to 5, first match wins, four meanings from the theme (`--tone-attention`, `--tone-watch`, `--tone-good`, `--tone-note`) plus a palette of the theme's categorical chart colours (`--chart-1` onward, as many as the theme defines, at most 8), each mixed opaque on the card colour and stored by name, never as a colour value; text stays readable at 4.5:1 in light, dark and a second brand theme; no free colour picker (owner decision 36, 2026-12-18); row or cell, dates with "today" and "in 7 days"; the MCP `table define` operation `setColours` moved here from DG-585 (lead call LC-T3)
+- [x] Rights: a lookup, rollup, formula or link name from a table the reader cannot open is absent for that reader (`hiddenColumns`); a circle across tables is refused (`circle`) with the path named
+- [x] MCP `table query` (filter, group, add up over links, conditions on results, in the database) and `describe` names links and their gaps
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill connects Orders to Suppliers, shows Day rate, adds up Days per supplier with the proof value, and colours overdue rows, recorded in the item's log
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (connects Orders to Suppliers, shows Day rate, adds up Days per supplier with the proof value, and colours overdue rows) needs a live hosted server and moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md)
+
 ## Scope
 
 In: everything above for tables in folders, workbooks and documents. Out: formulas across tables except through links (decided out), connections to rows of other workspaces.
@@ -83,7 +84,7 @@ The prototype checks pass against the hosted build: `planning/Research/RS-45-use
 
 ## Test / gate
 
-`pnpm gate`, `pnpm gate --db` (links suite), walk step `tables-links`.
+`pnpm gate`, `pnpm gate --db` (links suite), walk step `tablesLinksWalk`.
 
 ## For the coding agent
 

@@ -35,6 +35,7 @@ test("a write to a column a formula reads re-reads the written rows, each once, 
   assert.deepEqual(reread, {
     rowIds: ["r2", "r1"],
     formulas: ["cost"],
+    links: [],
     wholeTable: false,
   });
 });
@@ -94,13 +95,48 @@ test("a formula reading a lookup or rollup is changed by a write to any link col
     formulaReread(columns, [{ rowId: "r1", key: "other" }])?.formulas,
     ["label"],
   );
-  assert.equal(
+  assert.deepEqual(
     formulaReread(
       columns.map((c) => (c.key === "city" ? { ...c, type: "text" } : c)),
       [{ rowId: "r1", key: "other" }],
-    ),
-    null,
+    )?.formulas,
+    [],
   );
+});
+
+test("a written link is read again with the columns shown through it and the added-up ones, not those shown through another link", () => {
+  const columns = [
+    { key: "supplier", label: "Supplier", type: "link", table: "ws/s" },
+    { key: "phone", label: "Phone", type: "lookup", via: "supplier" },
+    { key: "client", label: "Client", type: "link", table: "ws/c" },
+    { key: "city", label: "City", type: "lookup", via: "client" },
+    { key: "days", label: "Days", type: "rollup", table: "ws/d", agg: "sum" },
+  ];
+  assert.deepEqual(formulaReread(columns, [{ rowId: "r1", key: "supplier" }]), {
+    rowIds: ["r1"],
+    formulas: ["phone", "days"],
+    links: ["supplier"],
+    wholeTable: false,
+  });
+});
+
+test("mergeReread takes the row a typed name was found as, and leaves a name typed since", () => {
+  const read = [
+    {
+      id: "r-1",
+      version: 3,
+      cells: { supplier: [{ id: "s-1", text: "Brightline" }] },
+    },
+  ];
+  const row = (typed) => [
+    { id: "r-1", version: 2, cells: { supplier: typed } },
+  ];
+  assert.deepEqual(
+    mergeReread(row("brightline"), read, [], ["supplier"])[0].cells,
+    read[0].cells,
+  );
+  const since = row("Cobalt Systems");
+  assert.equal(mergeReread(since, read, [], ["supplier"]), since);
 });
 
 // Revert note: without `mergeReread` (table-formula-reread.ts) the import is undefined and every

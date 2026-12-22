@@ -1246,7 +1246,7 @@ export async function tableEditorWalk(
     await verify(
       `W2 ${who}: the typed number shows and the footer says Saved`,
       async () => {
-        await expect(cell("walk-3", "hours")).toHaveText("4242");
+        await expect(cell("walk-3", "hours")).toHaveText("4,242");
         await expect(saving).toHaveText(WORDS.saved);
       },
     );
@@ -1325,7 +1325,7 @@ export async function tableEditorWalk(
       5151,
     );
     await verify(`W22 ${who}: the cell shows the newer value`, () =>
-      expect(cell("walk-3", "hours")).toHaveText("5151"),
+      expect(cell("walk-3", "hours")).toHaveText("5,151"),
     );
     // Put walk-3 back for the later steps, and read the page again.
     const after = await rawRow(hours3);
@@ -3149,7 +3149,7 @@ export async function tableEditorWalk(
       4545,
     );
     await verify(`W80 ${who}: the grid shows 4545 for walk-2`, () =>
-      expect(cell("walk-2", "hours")).toHaveText("4545"),
+      expect(cell("walk-2", "hours")).toHaveText("4,545"),
     );
     await shot(page, "table-editor-row-edit");
     await cell("walk-2", "hours").click();
@@ -4645,11 +4645,18 @@ export async function tableEditorWalk(
     // At the last row, two lines over Name and Note: the first line goes over the last row, the
     // second makes one row whose Note holds the break.
     await loadAll(rows162);
-    await scrollGrid("bottom");
-    const lastName = (await bodyOrder())
-      .map((entry) => entry.name)
-      .filter(Boolean)
-      .at(-1);
+    // The rows arrive in parts: the last row is the server's, and the grid is scrolled until it
+    // is drawn, not whichever row was the lowest while a part was still on its way.
+    const lastName = (await rawRows()).at(-1).cells.name;
+    await expect
+      .poll(
+        async () => {
+          await scrollGrid("bottom");
+          return (await bodyOrder()).at(-1)?.name;
+        },
+        { timeout: 30000, intervals: [300] },
+      )
+      .toBe(lastName);
     const last162 = await rawByName(lastName);
     await cell(lastName, "name").click();
     await clipboard('A\tfirst\nB\t"two\nlines"\n');

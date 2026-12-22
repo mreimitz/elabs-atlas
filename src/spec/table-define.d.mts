@@ -1,3 +1,5 @@
+import type { ColourRule } from "./table-colours.mjs";
+
 /** Types of table-define.mjs: a table definition's change (MCP `table define`, DG-583/DG-585). */
 
 /** A column a define sets: its fields as the table text holds them. */
@@ -14,6 +16,16 @@ export interface DefineColumnFields {
   total?: "sum" | "average" | null;
   /** DG-585: the column's width in the grid, for everyone (40 to 1200); null clears it. */
   width?: number | null;
+  /** DG-586: the other table (`ws/<id>`) of a link or a rollup, and whether a link takes several. */
+  table?: string;
+  many?: boolean | null;
+  /** DG-586: a lookup's link here, and the column there it shows (or a rollup adds up). */
+  via?: string;
+  column?: string | null;
+  /** DG-586: a rollup's link column over there, what it does, and which rows it takes. */
+  link?: string;
+  agg?: string;
+  where?: { readonly key: string; readonly value: string } | null;
 }
 
 export interface DefineViewFields {
@@ -41,7 +53,9 @@ export type DefineOperation =
   | { op: "setView"; id: string; set: DefineViewFields }
   | { op: "removeView"; id: string }
   /** DG-585: a choice column's own option gets a new word; its filters and colour rules follow. */
-  | { op: "renameOption"; key: string; from: string; to: string };
+  | { op: "renameOption"; key: string; from: string; to: string }
+  /** DG-586: the table's colour rules, the whole list in order; an empty list takes them away. */
+  | { op: "setColours"; colours: readonly ColourRule[] };
 
 /** DG-585: one option renamed by a define, in order. */
 export interface DefineRename {
@@ -63,6 +77,7 @@ export interface DefineResult {
   yaml: string;
   columns: Record<string, unknown>[];
   views: Record<string, unknown>[];
+  colours: Record<string, unknown>[];
   changed: string[];
   changedViews: string[];
   stops: DefineStop[];

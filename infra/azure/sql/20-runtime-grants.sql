@@ -363,6 +363,8 @@ GRANT SELECT, INSERT, UPDATE ON public.table_stores TO atlas_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.table_rows TO atlas_runtime;
 GRANT SELECT, INSERT ON public.table_row_changes TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.table_links TO atlas_runtime;
+-- DG-586 (schema 172): a declined offer is read and added, never changed.
+GRANT SELECT, INSERT ON public.table_offer_dismissals TO atlas_runtime;
 -- DG-615 (schema 164): erasure receipts are read only; erase_table_rows
 -- (below) writes them.
 GRANT SELECT ON public.table_erasures TO atlas_runtime;

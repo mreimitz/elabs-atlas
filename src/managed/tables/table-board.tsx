@@ -24,6 +24,7 @@ import {
 import { noGroupLabel, TABLE_LABELS, VIEW_LABELS } from "./labels";
 import { boardLanes, laneBeside, laneOf } from "./table-board-lanes";
 import { ChoicePill, type PersonName } from "./table-cell-editors";
+import { rowTone, type ColourOf } from "./table-colour";
 import type { TableColumn, TableRow } from "./table-client";
 import { gestureOfKey } from "./table-grid";
 import { rowTitle } from "./table-row-panel";
@@ -39,6 +40,8 @@ const nearEnd = (el: HTMLElement) =>
   el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_END;
 
 export interface TableBoardProps {
+  /** DG-586: the colour rule that holds for a row; without it no row has a colour. */
+  readonly colourOf?: ColourOf | undefined;
   readonly columns: readonly TableColumn[];
   readonly rows: readonly TableRow[];
   /** The board's column (a choice or person column). */
@@ -63,6 +66,7 @@ export interface TableBoardProps {
 }
 
 export function TableBoard({
+  colourOf,
   columns,
   rows,
   group,
@@ -287,7 +291,7 @@ export function TableBoard({
                         dragged.current = null;
                         setOver(undefined);
                       }}
-                      className="flex w-full flex-col items-start gap-2 rounded-sm border border-border bg-card p-3 text-start focus-ring hover:border-border-strong aria-[current=true]:border-border-strong aria-[current=true]:bg-accent"
+                      className={`flex w-full flex-col items-start gap-2 rounded-sm border border-border bg-card p-3 text-start focus-ring hover:border-border-strong aria-[current=true]:border-border-strong aria-[current=true]:bg-accent ${rowTone(colourOf?.(row))}`}
                     >
                       <strong
                         data-slot="table-board-card-title"
@@ -301,6 +305,7 @@ export function TableBoard({
                         hidden={cardHidden}
                         personName={personName}
                         limit={CARD_VALUES}
+                        rule={colourOf?.(row)}
                       />
                     </button>
                   </li>

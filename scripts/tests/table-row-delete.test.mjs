@@ -177,8 +177,11 @@ test("the delete goes 500 rows a request, leaves a row someone changed since, an
     (id) => (id === "r-0" ? 7 : undefined),
     async (rows) => {
       sent.push(rows);
+      return rows.length === 1 ? 2 : 1;
     },
   );
+  // What each request says of rows elsewhere adds up.
+  assert.equal(out.linked, 4);
   assert.deepEqual(
     sent.map((s) => s.length),
     [500, 500, 1],
@@ -217,6 +220,7 @@ test("the delete goes 500 rows a request, leaves a row someone changed since, an
     async (rows) => {
       tries.push(rows.map((r) => r.rowId));
       if (tries.length === 1) throw changed;
+      return 0;
     },
   );
   assert.deepEqual(tries, [
@@ -236,11 +240,13 @@ test("the delete goes 500 rows a request, leaves a row someone changed since, an
     () => undefined,
     async (rows) => {
       if (rows[0].rowId === "c") throw refused;
+      return 3;
     },
     2,
   );
   assert.deepEqual(stopped.gone, ["a", "b"]);
   assert.equal(stopped.error, refused);
+  assert.equal(stopped.linked, 3);
 });
 
 // --- A new row takes the view's "is" values ----------------------------------------------------------
@@ -326,6 +332,14 @@ test("the words: Delete row, Delete 3 rows, the toast and the ask", () => {
   assert.equal(labels.deleteRowsLabel(3), "Delete 3 rows");
   assert.equal(labels.rowsDeleted(1), "1 row deleted");
   assert.equal(labels.rowsDeleted(21), "21 rows deleted");
+  assert.equal(
+    labels.rowsDeleted(1, 1),
+    "1 row deleted. 1 row elsewhere shows it as deleted",
+  );
+  assert.equal(
+    labels.rowsDeleted(1, 2),
+    "1 row deleted. 2 rows elsewhere show it as deleted",
+  );
   assert.equal(labels.DELETE_ROWS_ASK.title(21), "Delete 21 rows?");
   // Undo brings the same rows back by id; the ask says what comes with them, and promises no
   // links: a row's own outgoing links are not restored.

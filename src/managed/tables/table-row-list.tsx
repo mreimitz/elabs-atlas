@@ -15,7 +15,10 @@ import { EyeOff } from "lucide-react";
 import { useEffect, useRef, type UIEvent } from "react";
 import { INTERNAL_LABELS, TABLE_LABELS } from "./labels";
 import { CellView, type PersonName } from "./table-cell-editors";
+import { rowTone, valueTone, type ColourOf } from "./table-colour";
+import type { ColourRule } from "../../spec/table-colours.mjs";
 import type { TableColumn, TableRow } from "./table-client";
+import { drawnColumn } from "./table-links";
 import { rowTitle } from "./table-row-panel";
 
 /** How many values a row shows under its name (the prototype's three). */
@@ -56,13 +59,15 @@ export function listColumns(
     .filter(
       (c) =>
         !hidden.includes(c.key) &&
-        c.type !== "text" &&
+        drawnColumn(c).type !== "text" &&
         !isBlank(row.cells[c.key]),
     )
     .slice(0, limit);
 }
 
 export interface TableRowListProps {
+  /** DG-586: the colour rule that holds for a row; without it no row has a colour. */
+  readonly colourOf?: ColourOf | undefined;
   /** Every column, in order; the first names the row, as in the opened row. */
   readonly columns: readonly TableColumn[];
   /** The view's hidden column keys: their values are not shown under the name. */
@@ -79,6 +84,7 @@ export interface TableRowListProps {
 }
 
 export function TableRowList({
+  colourOf,
   columns,
   hidden = [],
   rows,
@@ -139,7 +145,7 @@ export function TableRowList({
                 data-row-id={row.id}
                 aria-current={row.id === openRowId ? "true" : undefined}
                 onClick={() => onOpenRow(row.id)}
-                className="flex min-h-11 w-full flex-col items-start gap-1.5 px-4 py-3 text-start focus-ring hover:bg-muted aria-[current=true]:bg-muted"
+                className={`flex min-h-11 w-full flex-col items-start gap-1.5 px-4 py-3 text-start focus-ring hover:bg-muted aria-[current=true]:bg-muted ${rowTone(colourOf?.(row))}`}
               >
                 <strong
                   data-slot="table-row-list-title"
@@ -152,6 +158,7 @@ export function TableRowList({
                   columns={columns}
                   hidden={hidden}
                   personName={personName}
+                  rule={colourOf?.(row)}
                 />
               </button>
             </li>
@@ -177,12 +184,15 @@ export function RowValues({
   hidden,
   personName,
   limit = LIST_VALUES,
+  rule,
 }: {
   readonly row: TableRow;
   readonly columns: readonly TableColumn[];
   readonly hidden: readonly string[];
   readonly personName: PersonName;
   readonly limit?: number;
+  /** The row's colour rule: one for its cell only colours that value. */
+  readonly rule?: ColourRule | null | undefined;
 }) {
   const shown = listColumns(row, columns, hidden, limit);
   if (shown.length === 0) return null;
@@ -192,11 +202,13 @@ export function RowValues({
         <span
           key={column.key}
           data-column={column.key}
-          className="min-w-0 truncate"
+          className={`min-w-0 truncate ${valueTone(rule, column.key)}`}
         >
           {/* A bare number or tick says nothing without its column's name; a choice, a person and a
               date do, so their name is only read out. */}
-          {NAMED_VALUES.has(column.type) ? (
+          {NAMED_VALUES.has(
+            column.type === "rollup" ? "rollup" : drawnColumn(column).type,
+          ) ? (
             <span className="text-muted-foreground">{column.label} </span>
           ) : (
             <span className="sr-only">{column.label}: </span>

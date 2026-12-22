@@ -1,5 +1,18 @@
 # Live changes and presence in tables Update Log
 
+## 2026-12-22
+
+* **Slices S1 to S5 built** on `ea85616e0`, no migration, behind `ATLAS_TABLE_LIVE` (off by default). The page of changes, the stream (`server/managed/table-live.mjs`, `table-live-services.mjs`, `routes/table-live.mjs`), MCP `table changes` and describe's `here` and `rowsRight`, the live grid, the waiting rows with Show, the clash question in the opened row and the grid. API contract 1.148.0, tool contract 5.53.0.
+* **What the switch covers**: only the stream (503 `table-live-disabled`). The page of changes, MCP `changes` and describe always answer, and an open table asks for the page every 10 seconds without saying so. The line "Live changes paused" shows only when a stream is refused with 429.
+* **Measured, 20 deliveries each**: two browsers against the hosted build with one server process, from sending to drawn: median 47 ms, maximum 170 ms. In the DB suite, from write to frame: same hub median 52 ms, maximum 64 ms; the second process is named below. A person left after 28.7 s (DB suite) and 28.5 s (browser).
+* **Two processes**: the DB suite runs the second hub in its own operating-system process (`scripts/integration/helpers/table-live-worker.mjs`). 20 deliveries from a write in the first process to a frame in the second: median 837 ms, maximum 1049 ms; each names the other's people, and who left. The walk's server is one process, so the browser figure says nothing about two.
+* **The limit**: the server's 429 is proven in the DB suite with lowered limits; the walk answers 429 in the browser and proves the line and the change within 10 seconds. 500 real streams were never opened, and the cost of one access decision per stream (the open point for S2) is not measured.
+* **Found and fixed**: a focused, untouched text box of the opened row kept the old value when someone else changed it, and leaving the box wrote the old value back.
+* **Walk step**: `tablesLiveWalk` (`scripts/tests/helpers/tables-live-walk.mjs`), the name `--only` takes; this item calls it `tables-live`.
+* **Known limits**: changes by the same person in another tab count among the waiting rows but are not tinted. When the changed value arrives by a read again that names no author, an untouched box follows it and no question is asked.
+* **Milestone 2 (presence) reworded and ticked**: "never stored" now says what product call P2 decided. Known limit: a browser that vanishes without closing its connection (a lost network) stays shown until the operating system gives the connection up, which can take longer than 30 seconds; not tested.
+* **Assistant parity ticked**: the verbs, documents, versions and skill are built and tested. The fresh assistant session, and switching the stream on, moved to [DG-456](../DG-456-pilot-acceptance/item.md).
+
 ## 2026-12-20
 
 * **Orchestrator call on question 1 (2026-12-20)**: live table changes ship behind `ATLAS_TABLE_LIVE`, off by default; switching it on is a pilot acceptance step in [DG-456](../DG-456-pilot-acceptance/item.md), the same as `ATLAS_TABLE_ERASURE`.

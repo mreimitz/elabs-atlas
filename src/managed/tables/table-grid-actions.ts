@@ -36,6 +36,20 @@ function formatDecimal(value: bigint, scale: number): string {
   return negative && text !== "0" ? `-${text}` : text;
 }
 
+/** Which of two places comes first, exact: below 0 for `a`; 0 when equal or not readable. */
+export function comparePositions(
+  a: string | undefined,
+  b: string | undefined,
+): number {
+  const x = a === undefined ? null : parseDecimal(a);
+  const y = b === undefined ? null : parseDecimal(b);
+  if (!x || !y) return 0;
+  const scale = Math.max(x.scale, y.scale);
+  const left = x.value * 10n ** BigInt(scale - x.scale);
+  const right = y.value * 10n ** BigInt(scale - y.scale);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 /**
  * A position strictly between `before` and `after` (either null for an end), exact, as the
  * server's `positionBetween` computes it. Null when there is none the server would take (an

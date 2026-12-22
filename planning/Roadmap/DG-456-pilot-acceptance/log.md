@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-22
+
+* **Added from DG-589 (retirement)**: live changes in tables switched on at a release (`ATLAS_TABLE_LIVE`), and a fresh assistant session reading table changes and handling a clash.
+
 ## 2026-12-21
 
 * **Wording only**: the inventory milestone says steps were "handed to" pilot acceptance instead of "moved to", so the retire check (owner decision 2026-12-21: a step that says it moved must name an open item that names it back) does not read this item's own finished milestone as a move. Meaning unchanged.

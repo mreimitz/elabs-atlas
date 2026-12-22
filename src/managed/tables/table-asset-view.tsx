@@ -90,6 +90,9 @@ import {
   useViewActions,
 } from "./table-view-save";
 import { TableToolbar } from "./table-toolbar";
+import { CellClashPopover } from "./table-clash";
+import { useTableLive } from "./table-live-page";
+import { LiveChangesNote, LivePausedLine } from "./table-live-note";
 import { createDeferredStore } from "./table-grid-arrange";
 import { rowMoveAllowed } from "./table-row-move";
 import { TableLookLine, TableTools } from "./table-tools";
@@ -130,6 +133,8 @@ export interface TableAssetViewProps {
   readonly state: TableAssetViewState;
   /** The table's asset id: the rows API is addressed by it. */
   readonly tableId?: string;
+  /** DG-589: the revision of the definition shown; a newer one is read when someone saves it. */
+  readonly revisionId?: string;
   /** From the server's access answer; false for a reader. Editing slices read it. */
   readonly canEdit?: boolean;
   /** Reads the table again after a failure. */
@@ -139,6 +144,7 @@ export interface TableAssetViewProps {
 export function TableAssetView({
   state,
   tableId,
+  revisionId,
   canEdit = false,
   onRetry,
 }: TableAssetViewProps) {
@@ -148,18 +154,29 @@ export function TableAssetView({
   if (!definition || tableId === undefined)
     return <TableFailed onRetry={onRetry} />;
   return (
-    <TableReady definition={definition} tableId={tableId} canEdit={canEdit} />
+    <TableReady
+      definition={definition}
+      tableId={tableId}
+      revisionId={revisionId ?? null}
+      canEdit={canEdit}
+      onTable={onRetry}
+    />
   );
 }
 
 function TableReady({
   definition,
   tableId,
+  revisionId,
   canEdit,
+  onTable,
 }: {
   readonly definition: TableDefinition;
   readonly tableId: string;
+  readonly revisionId: string | null;
   readonly canEdit: boolean;
+  /** Reads the table itself again. */
+  readonly onTable: (() => void) | undefined;
 }) {
   // DG-585 "Only for us": the column menu's mark, saved as a change of the definition.
   const toggleInternal = useInternalToggle(tableId, canEdit);
@@ -169,6 +186,12 @@ function TableReady({
   // A view that is gone (the definition changed under the page) falls back to the first one.
   const view = resolveView(definition.views, picked);
   const [rows, setRows] = useState<readonly TableRow[]>([]);
+  // DG-589: counts what this person did to the rows, apart from what others changed.
+  const touched = useRef(0);
+  const setOwnRows = useCallback((next: readonly TableRow[]) => {
+    touched.current += 1;
+    setRows(next);
+  }, []);
   const [cursor, setCursor] = useState<string | null>(null);
   const [total, setTotal] = useState<number | null>(null);
   const [status, setStatus] = useState<"loading" | "more" | "ready" | "failed">(
@@ -465,6 +488,49 @@ function TableReady({
   const answered = useRef<string | null>(null);
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
+  const holdNow = useRef({
+    workedIn: hold.workedIn,
+    rows,
+    look,
+    conditions: null as ReturnType<typeof judgedConditions>,
+    find,
+    viewName: "",
+  });
+  // DG-589: what other people change is laid into the rows while the page is open.
+  const editingNow = useRef<ReturnType<typeof useTableEditing> | null>(null);
+  const live = useTableLive({
+    tableId,
+    revisionId,
+    me: me?.id ?? null,
+    root: page,
+    rows: () => editingNow.current?.rowsNow() ?? rowsNow.current,
+    lay: (next) => editingNow.current?.layRows(next),
+    judge: () => ({
+      look: holdNow.current.look,
+      conditions: holdNow.current.conditions,
+      columns,
+      find: holdNow.current.find,
+      textOf: cellText,
+    }),
+    hasMore: () => cursor !== null,
+    columns: () => columns,
+    held: () => holdNow.current.workedIn,
+    unsent: (id) => editingNow.current?.unsentRow(id) ?? false,
+    onPeople: learnPeople,
+    onReload: reload,
+    onStale: () => {
+      setSavedChanges((n) => n + 1);
+      if (cursor === null) return;
+      fetchRowCount(tableId, {
+        view: sendView,
+        filter: apiFilter,
+        signal: inflight.current?.signal,
+      })
+        .then(setTotal)
+        .catch(() => undefined);
+    },
+    onTable: () => onTable?.(),
+  });
 
   // The first page of the shown view, again after a tab or a retry; the server counts the rows.
   // The same question asked again (a column deleted, rows restored) keeps the sheet on screen
@@ -483,10 +549,12 @@ function TableReady({
       answered.current === question && rowsNow.current.length > 0
         ? rowsNow.current
         : null;
+    const touchedThen = touched.current;
     setMoreFailed(false);
     if (kept) setStatus("ready");
     else {
       answered.current = null;
+      live.empty();
       setStatus("loading");
       setRows([]);
       setCursor(null);
@@ -506,7 +574,7 @@ function TableReady({
         learnPeople(page.people);
         if (kept) {
           // An edit made meanwhile may not be in this answer: it is asked for once more.
-          if (rowsNow.current !== kept) {
+          if (touched.current !== touchedThen) {
             reload();
             return;
           }
@@ -516,7 +584,7 @@ function TableReady({
           if (page.nextCursor === null) setTotal(null);
         }
         answered.current = question;
-        setRows(page.rows);
+        live.adopt(page);
         setCursor(page.nextCursor);
         setUnsortable(page.unsortableColumns);
         setStatus("ready");
@@ -671,7 +739,7 @@ function TableReady({
       .then((page) => {
         if (controller?.signal.aborted) return;
         learnPeople(page.people);
-        setRows((held) => [...held, ...page.rows]);
+        live.join(page);
         setCursor(page.nextCursor);
         setStatus("ready");
       })
@@ -681,7 +749,16 @@ function TableReady({
         setMoreFailed(true);
         setStatus("ready");
       });
-  }, [cursor, status, tableId, sendView, filterText, sortText, learnPeople]);
+  }, [
+    cursor,
+    status,
+    tableId,
+    sendView,
+    filterText,
+    sortText,
+    learnPeople,
+    live,
+  ]);
   // The grid asks for more as the end comes into view; after a failure only the footer's retry
   // asks again, so a broken page is not requested in a loop. While Find has text the short list
   // always shows its end, so the grid would read every page by itself: then only the note's
@@ -694,13 +771,18 @@ function TableReady({
     if (!moreFailed && !finding) fetchMore();
   }, [fetchMore, moreFailed, finding]);
 
-  const onSaving = useCallback((phase: SavingState) => {
-    if (savedTimer.current) clearTimeout(savedTimer.current);
-    setSaving(phase);
-    if (phase === "saved") setSavedChanges((n) => n + 1);
-    if (phase === "saved")
-      savedTimer.current = setTimeout(() => setSaving("idle"), 2000);
-  }, []);
+  const setBusy = live.setBusy;
+  const onSaving = useCallback(
+    (phase: SavingState) => {
+      setBusy(phase === "saving");
+      if (savedTimer.current) clearTimeout(savedTimer.current);
+      setSaving(phase);
+      if (phase === "saved") setSavedChanges((n) => n + 1);
+      if (phase === "saved")
+        savedTimer.current = setTimeout(() => setSaving("idle"), 2000);
+    },
+    [setBusy],
+  );
   useEffect(
     () => () => {
       if (savedTimer.current) clearTimeout(savedTimer.current);
@@ -712,7 +794,10 @@ function TableReady({
     tableId,
     columns: definition.columns,
     rows,
-    setRows,
+    setRows: setOwnRows,
+    setLiveRows: setRows,
+    onLanded: live.landed,
+    authorOf: live.authorOf,
     canEdit,
     onSaving,
     onRowCount: (delta) => setTotal((n) => (n === null ? n : n + delta)),
@@ -722,6 +807,7 @@ function TableReady({
     // Paste fills the columns in the order the person sees them (their own column order).
     order: look.order,
   });
+  editingNow.current = tableEditing;
   // DG-585 (row move), owner rule: a row grip only on a small, plain list an editor sees whole.
   const rowMove = rowMoveAllowed({
     canEdit,
@@ -772,6 +858,9 @@ function TableReady({
     setCell: tableEditing.setCell,
     searchPeople: editing.searchPeople,
     onPersonPicked,
+    clash: tableEditing.clash,
+    authorOf: live.authorOf,
+    me: me?.id ?? null,
   };
 
   const [movedOut, setMovedOut] = useState<string | null>(null);
@@ -798,7 +887,8 @@ function TableReady({
     setHold({ key: holdKey, rows, workedIn });
     if (movedOut !== null) setMovedOut(null);
   } else if (hold.rows !== rows) {
-    workedIn = noteChanges(hold.workedIn, hold.rows, rows);
+    // DG-589: a row someone else changed is no row this person works in.
+    workedIn = noteChanges(hold.workedIn, hold.rows, rows, live.isLaid);
     // The next change of a row ends what the bar said about the last one.
     if (workedIn !== hold.workedIn && movedOut !== null) setMovedOut(null);
     setHold({ key: holdKey, rows, workedIn });
@@ -814,10 +904,35 @@ function TableReady({
     [look.filters, columns, me?.id],
   );
   const viewName = definition.views.find((v) => v.id === view)?.name ?? "";
-  const holdNow = useRef({ workedIn, rows, look, conditions, find, viewName });
-  holdNow.current = { workedIn, rows, look, conditions, find, viewName };
+  // DG-589: the look that places the rows on the page: a board's lanes are no arranged groups, a
+  // card follows its value at once.
+  const placingLook = useMemo(
+    () => (viewKind === "board" ? { ...look, group: null } : look),
+    [look, viewKind],
+  );
+  holdNow.current = {
+    workedIn,
+    rows,
+    look: placingLook,
+    conditions,
+    find,
+    viewName,
+  };
+  // DG-589: the rows that wait for Show stay where the cells they had place them.
+  const waitingPlaced = live.held.placed;
+  const placedBy = useMemo<HeldCells>(
+    () =>
+      waitingPlaced.size === 0
+        ? workedIn
+        : new Map([...workedIn, ...waitingPlaced]),
+    [workedIn, waitingPlaced],
+  );
+  // Another Find text arranges the rows by their values again: nothing waits any more.
+  const showWaiting = live.show;
+  useEffect(() => showWaiting(), [find, showWaiting]);
   // Letting go: the rows are arranged by their new values; a row that no longer matches leaves the
   // list, and the tools bar says where it went.
+  const releaseWaiting = live.release;
   const letGo = useCallback(() => {
     const now = holdNow.current;
     if (now.workedIn.size === 0) return;
@@ -838,7 +953,8 @@ function TableReady({
       now.look,
       columns,
     );
-    if (placed !== now.rows) setRows(placed);
+    releaseWaiting(now.workedIn.keys());
+    if (placed !== now.rows) setOwnRows(placed);
     setMovedOut(
       release.outOfView.length > 0
         ? TABLE_LABELS.movedOutOfView(now.viewName)
@@ -846,7 +962,7 @@ function TableReady({
           ? TABLE_LABELS.movedOutOfSearch
           : null,
     );
-  }, [columns]);
+  }, [columns, releaseWaiting, setOwnRows]);
   // Show: the person's conditions and Find are dropped, so the row that went shows again.
   const showMoved = useCallback(() => {
     dispatchLook({
@@ -913,15 +1029,28 @@ function TableReady({
         : rows.filter(
             (r) =>
               !outOfView.has(r.id) ||
-              rowMatchesConditions(r.cells, conditions, columns),
+              rowMatchesConditions(
+                waitingPlaced.get(r.id) ?? r.cells,
+                conditions,
+                columns,
+              ),
           );
-    const arranged = arrangeWithHeld(kept, rowLook, columns, workedIn);
+    const arranged = arrangeWithHeld(kept, rowLook, columns, placedBy);
     if (find.trim() === "") return arranged;
     // Find looks at every column's text, the hidden ones too.
     return arranged.filter((r) =>
-      rowMatchesFind(placeCells(r, workedIn), columns, find, cellText),
+      rowMatchesFind(placeCells(r, placedBy), columns, find, cellText),
     );
-  }, [rows, rowLook, columns, find, workedIn, outOfView, conditions]);
+  }, [
+    rows,
+    rowLook,
+    columns,
+    find,
+    placedBy,
+    waitingPlaced,
+    outOfView,
+    conditions,
+  ]);
   // The server's totals, used only while more rows wait and Find is empty (Find totals the rows
   // it shows); with every row loaded the loaded rows are the whole view.
   const serverTotals = useMemo(() => {
@@ -983,6 +1112,7 @@ function TableReady({
   );
   const tools = (
     <TableToolbar>
+      <LiveChangesNote count={live.count} onShow={live.show} />
       <TableTools
         columns={columns}
         state={look}
@@ -1034,6 +1164,7 @@ function TableReady({
           {COUNTS_OFF_LABEL}
         </p>
       ) : null}
+      {live.mode === "paused" ? <LivePausedLine /> : null}
       <div
         ref={body}
         // The rows are the sheet itself, edge to edge; a board's lanes bring their own margin.
@@ -1090,7 +1221,7 @@ function TableReady({
             rowHeight={gridView ? look.rowHeight : DEFAULT_ROW_HEIGHT}
             canEdit={canEdit}
             editing={gridEditing}
-            held={workedIn}
+            held={placedBy}
             personName={personName}
             onPersonPicked={onPersonPicked}
             addChoice={addChoice}
@@ -1134,6 +1265,27 @@ function TableReady({
         {...(narrow ? {} : { top: pageTop })}
       />
       {columnCard?.view}
+      {tableEditing.clash.open.map((clash) => {
+        // The opened row asks under the value itself.
+        const column = columns.find((c) => c.key === clash.key);
+        const row = rows.find((r) => r.id === clash.rowId);
+        return column && row && clash.rowId !== openRow ? (
+          <CellClashPopover
+            key={`${clash.rowId}\u0000${clash.key}`}
+            clash={clash}
+            root={page}
+            column={column}
+            theirs={row.cells[clash.key] ?? null}
+            author={clash.author}
+            personName={personName}
+            onAnswer={(keepMine) => {
+              tableEditing.clash.drop(clash);
+              if (keepMine)
+                tableEditing.setCell(clash.rowId, clash.key, clash.mine);
+            }}
+          />
+        ) : null;
+      })}
       <TableFooter
         loaded={rows.length}
         total={cursor === null ? rows.length : total}

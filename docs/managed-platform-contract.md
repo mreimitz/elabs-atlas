@@ -1510,6 +1510,18 @@ Status: built for the server and over MCP (`table` verbs `history` and `restore`
 - **Rights.** The rows routes' own: a person who may not read the table gets 404 on both; a reader sees the history but a restore (its `dryRun` too) is 403; under `rows.own` a contributor restores only their own rows and never the whole table. A key acts as its person, as on the rows routes.
 - **Refusals.** Older than 90 days, or a row that did not exist then: 409 `conflict`. A future moment or a change number past the table's last: 400 `invalid-request`. A cell of a column removed since: 422 `unknown-column`. Too much at once: 429 `capacity-exceeded` with `limit` `changesPerRestore`, `bytesPerRestore` or `rowsPerRestore` and `max` (operator settings `ATLAS_TABLE_CHANGES_PER_RESTORE`, `ATLAS_TABLE_BYTES_PER_RESTORE` and `ATLAS_TABLE_ROWS_PER_RESTORE`, defaults 50,000 changes, 100,000,000 bytes and 5,000 rows); nothing is saved.
 
+### Changes of a table and who is in it (DG-589, API contract 1.148.0, MCP 5.53.0)
+
+Status: built; the stream is switched off until the operator sets `ATLAS_TABLE_LIVE=on` ([managed-server.md](managed-server.md#composition-and-session-routes)). The page of changes always works. No migration.
+
+`GET /api/v1/tables/{tableId}/changes` (`listTableChanges`, `document.read`). Query: `after` (the `changeSeq` of the caller's last read), `limit` (1 to 500).
+
+- **As a page** (JSON, a session or a personal API key): `{documentId, revisionId, changes, people, changeSeq, more, erased, here}`. Each change has `seq`, `rowId`, `op` (`add`, `set`, `move` or `delete`), `keys`, `author`, `via`, `at`, and where they apply `version`, `values` and `position`. Follow `changeSeq` while `more`. An `after` older than the kept changes is 409 `changes-expired`: read the rows again.
+- **As a stream** (`Accept: text/event-stream`, a browser session only): `open`, then `changes` and `here`; `reload` asks for a new read (the definition changed, or the reader is too far behind); `end` gives its reason (`access`, `session` or `lifetime`). The event id is the change number, so a broken stream carries on from the last one. Limits: 500 streams a process, 8 a person (429 `capacity-exceeded`), 30 minutes a stream. While switched off it answers 503 `table-live-disabled`.
+- **What is sent.** The changed cells of the columns the table has now. A removed column's cells never are, and a private form answer never is, its id included. A value worked out by the server (a formula) is not sent either: the browser reads the named rows again, under the rows routes' own rights.
+- **Rights.** Access is decided on the server before every delivery and at every 10-second beat, also when nothing changes. Someone who lost access receives nothing written since.
+- **Who is here.** `here` names the people with the table open, only to someone who may edit it. It is the `asset_presence` row of the editing lock's presence, overwritten in place: no history is kept, and a person leaves 30 seconds after the last sign of life. A caller with an API key is never shown. Nothing says where in the table someone is.
+
 ### Erasing rows (DG-615, API contract 1.126.0, MCP 5.32.0)
 
 Status: built and switched off. `POST /api/v1/tables/{tableId}/rows/erase` (`eraseTableRows`) and the MCP `table` verb `erase` answer 409 `erasure-off` until the operator sets `ATLAS_TABLE_ERASURE=on` ([managed-server.md](managed-server.md#composition-and-session-routes)); what goes and what stays is in [managed-data-handling.md](managed-data-handling.md). The version numbers are placeholders until the slice lands. No screen erases yet.

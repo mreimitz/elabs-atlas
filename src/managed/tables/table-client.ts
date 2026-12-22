@@ -74,6 +74,11 @@ export interface TableRowsPage {
    * is not here is a person no longer known; an older server sends none (read as empty).
    */
   readonly people: Readonly<Record<string, string>>;
+  /**
+   * DG-589: the table's last change number when these rows were read: a later change is laid over
+   * them. Null from a server that does not send it; live changes then never start.
+   */
+  readonly changeSeq?: number | null;
 }
 
 const asText = (value: unknown): string =>
@@ -220,6 +225,9 @@ function readPage(body: unknown): TableRowsPage {
         )
       : [],
     people: readPeople(page.people),
+    changeSeq: Number.isSafeInteger(page.changeSeq)
+      ? (page.changeSeq as number)
+      : null,
   };
 }
 

@@ -29,6 +29,7 @@ import { PHOTO_RETRY_MS } from "../../server/managed/profile-services.mjs";
 import { APPROVE_ATTEMPTS } from "../../server/managed/project-services.mjs";
 import { CONVERT_RETRY_AFTER_SECONDS } from "../../server/managed/routes/file-imports.mjs";
 import { RETRY_AFTER_SECONDS as STORY_RETRY_AFTER_SECONDS } from "../../server/managed/routes/story-exports.mjs";
+import { TABLE_LIVE_LIMITS } from "../../server/managed/table-live.mjs";
 import {
   DEFAULT_CONCURRENCY,
   RELAUNCH_DELAYS_MS,
@@ -214,6 +215,12 @@ const RATE_LIMITS = [
     "8 per person, 500 per process",
     pick(EVENT_STREAM_LIMITS, ["perActor", "perProcess"]),
     { perActor: 8, perProcess: 500 },
+  ],
+  [
+    "Table streams (DG-589, off by default)",
+    "8 per person, 500 per process",
+    pick(TABLE_LIVE_LIMITS, ["perPerson", "perProcess"]),
+    { perPerson: 8, perProcess: 500 },
   ],
   [
     "Invitation emails",

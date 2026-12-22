@@ -346,6 +346,8 @@ async function mountGrid({ canEdit, found = [] }) {
     setForTicked() {},
     clearTicks() {},
     pickCell: (rowId, key, value) => picks.push([rowId, key, value]),
+    // DG-589: what the cell holds when its picker opens is noted (table-live-page.test.mjs).
+    clash: { noteTyping() {} },
     searchPeople: async () => found,
   };
   const host = document.createElement("div");

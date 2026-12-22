@@ -826,6 +826,8 @@ export function createManagedTools({
   tableRows,
   // DG-594: the table history services (table-history.mjs).
   tableHistory,
+  // DG-589: the live table services (table-live-services.mjs).
+  tableLive,
   // DG-542: the whiteboard's verbs render and export.
   whiteboardExports,
   fileImports,
@@ -4614,6 +4616,7 @@ export function createManagedTools({
       proposals,
       tableRows,
       tableHistory,
+      tableLive,
       addresses,
     }),
   );

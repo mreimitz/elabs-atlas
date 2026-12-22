@@ -105,6 +105,33 @@ test("ATLAS_TABLE_ERASURE=on reaches the composition as tableErasure; anything e
     );
 });
 
+test("ATLAS_TABLE_LIVE=on reaches the composition with its stream limits; anything else leaves it off", () => {
+  assert.deepEqual(
+    devCompositionServices({ env: { ATLAS_TABLE_LIVE: "on" } }),
+    {
+      tableLive: {},
+    },
+  );
+  assert.deepEqual(
+    devCompositionServices({
+      env: {
+        ATLAS_TABLE_LIVE: "on",
+        ATLAS_TABLE_LIVE_STREAMS: "4",
+        ATLAS_TABLE_LIVE_STREAMS_PER_PERSON: "2",
+      },
+    }),
+    { tableLive: { perProcess: 4, perPerson: 2 } },
+  );
+  for (const value of [undefined, "off", "ON", "1"])
+    assert.deepEqual(
+      devCompositionServices({
+        env: value === undefined ? {} : { ATLAS_TABLE_LIVE: value },
+      }),
+      {},
+      String(value),
+    );
+});
+
 test("flags: --no-render, --no-convert, --render, --convert and their refusals", () => {
   assert.equal(parseDevArgs(["--no-render"]).render, "off");
   assert.equal(parseDevArgs(["--no-convert"]).convert, "off");

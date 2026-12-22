@@ -1994,7 +1994,8 @@ export function devServicePlan(options, env = process.env) {
  * the environment names (devServiceSettings), else the ones this start runs itself
  * (startDevRenderService, startDevConvertService results with status `on`). With
  * ATLAS_TABLE_ERASURE=on, as `config.mjs` reads it on a deployment, also `tableErasure`
- * (DG-615: the hosted walk switches erasure on); otherwise erasure stays off.
+ * (DG-615: the hosted walk switches erasure on); otherwise erasure stays off. With
+ * ATLAS_TABLE_LIVE=on also `tableLive` with its stream limits (DG-589); otherwise tables poll.
  */
 export function devCompositionServices({
   env = process.env,
@@ -2010,7 +2011,18 @@ export function devCompositionServices({
       : {}),
     ...devServiceSettings(env),
     ...(env.ATLAS_TABLE_ERASURE === "on" ? { tableErasure: true } : {}),
+    ...(env.ATLAS_TABLE_LIVE === "on" ? { tableLive: devTableLive(env) } : {}),
   };
+}
+
+/** DG-589: the two stream limits, for the whole server and for one person, when named. */
+function devTableLive(env) {
+  const limits = {};
+  if (env.ATLAS_TABLE_LIVE_STREAMS)
+    limits.perProcess = Number(env.ATLAS_TABLE_LIVE_STREAMS);
+  if (env.ATLAS_TABLE_LIVE_STREAMS_PER_PERSON)
+    limits.perPerson = Number(env.ATLAS_TABLE_LIVE_STREAMS_PER_PERSON);
+  return limits;
 }
 
 /** A bearer token for one run: 43 visible ASCII characters (both services want 32 to 512). */

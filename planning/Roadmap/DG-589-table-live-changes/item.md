@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Live changes and presence in tables"
 description: "People working in one table see each other: who is here (top right, as on every asset) and what they changed; others' changes never move a row under the pointer; a same-cell clash asks the second writer; folder roles decide who may change rows."
 tags: ["roadmap", "DG-589"]
-timestamp: "2026-12-18T11:00:00Z"
-status: "planned"
+timestamp: "2026-12-22T14:40:00Z"
+status: "active"
 depends_on: ["DG-585"]
 mcp: "in-item"
 ---
@@ -21,18 +21,18 @@ Teams keep lists together; a table that does not show changes live sends them ba
 
 ## Milestones
 
-- [ ] `GET /api/v1/tables/{id}/changes?after=<changeSeq>`: a stream on the browser connection, decided by `document.read` at every delivery, carrying row ids, changed keys, change number, author, and new values only for readers allowed to see them; reconnect from the last change number
-- [ ] Presence on the same stream (who is in the table, nothing about where), never stored; leaves after 30 s without a sign of life
-- [ ] Who is here: shown in the top right exactly as on every other asset, with the existing `PresenceAvatars` (DG-204, `src/presence/presence-avatars.tsx`, placed by `src/shell/doc-tabs.tsx`), fed by the table's stream instead of the editing locks; no second presence design (owner decision 32, 2026-12-18)
-- [ ] Grid: a short tint on a cell another person changed
-- [ ] Sorted or filtered view: a row changed by others stays in place; the bar says "2 rows changed by others" with Show
-- [ ] Opened row: a field another person changes while I type keeps my text and asks "Cyril Frei changed this to … while you were typing. Keep mine / Use Cyril's"; the grid uses `cell-changed` 409 the same way
-- [ ] Undo touches only one's own changes (already in DG-585), now proven with real others
-- [ ] Tables in Shared folders take the folder's roles; the table's row rule can widen them (owner decision 30)
-- [ ] A person who loses access while the table is open stops receiving within one delivery and their next write is refused
-- [ ] At most 500 open streams per server; the 501st falls back to polling every 10 s, said in the bar
+- [x] `GET /api/v1/tables/{id}/changes?after=<changeSeq>`: a stream on the browser connection, decided by `document.read` at every delivery, carrying row ids, changed keys, change number, author, and new values only for readers allowed to see them; reconnect from the last change number
+- [x] Presence on the same stream (who is in the table, nothing about where); nothing new is stored: it uses the one seen-at row per person and asset that presence on every asset already keeps, and never enters the row changes, history, backups or logs (product call P2); a person leaves within 30 s after their stream closed (a lost network that never closes the connection is a known limit, see the log)
+- [x] Who is here: shown in the top right exactly as on every other asset, with the existing `PresenceAvatars` (DG-204, `src/presence/presence-avatars.tsx`, placed by `src/shell/doc-tabs.tsx`), fed by the table's stream instead of the editing locks; no second presence design (owner decision 32, 2026-12-18)
+- [x] Grid: a short tint on a cell another person changed
+- [x] Sorted or filtered view: a row changed by others stays in place; the bar says "2 rows changed by others" with Show
+- [x] Opened row: a field another person changes while I type keeps my text and asks "Cyril Frei changed this to … while you were typing. Keep mine / Use Cyril's"; the grid uses `cell-changed` 409 the same way
+- [x] Undo touches only one's own changes (already in DG-585), now proven with real others
+- [x] Tables in Shared folders take the folder's roles; the table's row rule can widen them (owner decision 30)
+- [x] A person who loses access while the table is open stops receiving within one delivery and their next write is refused
+- [x] At most 500 open streams per server; the 501st falls back to polling every 10 s, said in the bar
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (reads the changes since its last call, writes a cell another person changed and handles `cell-changed`) needs a live hosted server and moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md)
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill reads the changes since its last call, writes a cell another person changed and handles `cell-changed`, recorded in the item's log
 ## Scope
 
 In: the above. Out: which cell or field another person is in, and typing indicators: a later real-time collaboration package (owner decision 32); working offline (decision 33: not in version one); presence in documents.

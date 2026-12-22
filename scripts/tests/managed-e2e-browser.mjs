@@ -486,6 +486,7 @@ import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartFormsWalk } from "./helpers/chart-forms-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { tableEditorWalk as runTableEditorWalk } from "./helpers/table-editor-walk.mjs";
+import { tablesLiveWalk as runTablesLiveWalk } from "./helpers/tables-live-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
@@ -55213,6 +55214,24 @@ async function tableEditorWalk(origin, people) {
   });
 }
 
+/**
+ * DG-589: two people in one table (scripts/tests/helpers/tables-live-walk.mjs): who is here, each
+ * other's changes, rows that wait, the same cell at once, undo, a reader, access taken away.
+ */
+async function tablesLiveWalk(origin, people) {
+  await runTablesLiveWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    record,
+    verify,
+    shot,
+    personalRootId,
+    ownPrincipal,
+    folderPrincipal,
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Step 21w: layout grids, page breaks and task items (owner report 2026-10-18).
 // ---------------------------------------------------------------------------
@@ -109854,6 +109873,8 @@ function walkSteps(origin) {
     admin(tableCopyRowsWalk),
     // Step 21t2c (DG-585): the table editor: grid, people search, tools bar, a reader.
     adminAndReader(tableEditorWalk),
+    // Step 21t2e (DG-589): two people in one table see each other and each other's changes.
+    adminAndReader(tablesLiveWalk),
     // Step 21t2d (DG-615): My answers lists, downloads and erases a person's own form answers;
     // the administrator's Users panel shows counts only and erases one person's answers.
     adminAndReader(myAnswersWalk),
@@ -123147,6 +123168,8 @@ try {
             ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
             // DG-615: myAnswersWalk erases answers; the throwaway server switches erasure on.
             ATLAS_TABLE_ERASURE: "on",
+            // DG-589: tablesLiveWalk follows a table's changes; off by default elsewhere.
+            ATLAS_TABLE_LIVE: "on",
           },
         },
       );

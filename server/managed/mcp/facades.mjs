@@ -116,6 +116,9 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // Table verb write, op undelete: a named row live, deleted more than 90
   // days ago, or never in the table (rows names each with its reason).
   "not-deleted",
+  // DG-589: table verb changes asked from a change no longer kept
+  // (routes/table-live.mjs tableLiveError).
+  "changes-expired",
 ]);
 
 /** The per-verb hints and the words the description uses for them. */

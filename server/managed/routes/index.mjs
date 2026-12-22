@@ -42,6 +42,7 @@ import { storyRoutes } from "./stories.mjs";
 import { lockRoutes } from "./locks.mjs";
 import { myAnswerRoutes, tableRowRoutes } from "./table-rows.mjs";
 import { tableHistoryRoutes } from "./table-history.mjs";
+import { tableLiveRoutes } from "./table-live.mjs";
 import { projectRoutes } from "./projects.mjs";
 import { productRoutes } from "./products.mjs";
 import { statsRoutes } from "./stats.mjs";
@@ -123,6 +124,7 @@ const coreRoutes = defineRoutes([
  * `tableRowRoutes` (DG-584) read pages, query, add, change and delete a table's rows (browser session or personal API key).
  * `myAnswerRoutes` (DG-615, milestone 3) list, download and erase the person's own form answers (the same credentials).
  * `tableHistoryRoutes` (DG-594) answer a row's changes of the last 90 days and restore a cell, a row or a table, as new changes; DG-585 adds a table's deleted rows.
+ * `tableLiveRoutes` (DG-589) answer what others changed in a table since a change number and who is in it, as one page or as the table's stream.
  * `exportRecordRoutes` (DG-141) record a document export before the browser hands the file over.
  * `imageAssetRoutes` (DG-145) promote an image a Markdown document uses to an Image asset document.
  * `mediaRoutes` (DG-157) list and change a Markdown document's Media folder; 503 until the
@@ -240,6 +242,7 @@ export const managedRouteFragments = Object.freeze([
   tableRowRoutes,
   myAnswerRoutes,
   tableHistoryRoutes,
+  tableLiveRoutes,
   projectRoutes,
   productRoutes,
   statsRoutes,

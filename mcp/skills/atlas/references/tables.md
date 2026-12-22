@@ -87,8 +87,25 @@ Values are read the way a cell takes them: `"4"` in a number column is 4, `"20.1
 as typed and marked, never refused; `describe` counts marked values.
 
 A row changed since your read answers `cell-changed` with its current cells and authors, and
-nothing is saved: merge the change, then send again with the new `expectedVersion`. Never
-overwrite someone else's change without saying so.
+nothing is saved. A person changed that row while you worked: see "Working beside people".
+
+## Working beside people
+
+People may have the table open while you change it. They see each of your saves within a second or
+two, under the name of the person you act for.
+
+- `describe` answers `here`, who has the table open now (`id`, `name`; empty when your person may
+  not edit the table; working through a key never shows them as here), and `rowsRight`: `all`, `own` (only rows your person added)
+  or `none`. With `none`, do not try to write.
+- `changes` with `after` lists what changed since, oldest first: `after` is the `changeSeq` of your
+  last `read`, `changes` or `write`. Each change says the row, `op` (`add`, `set`, `move`, `delete`),
+  the columns (`keys`), who (`author`, named in `people`), when, and the new `values`. While `more`
+  is true, ask again with the answer's `changeSeq`. A link's value is left out: `read` the row with
+  `ids`. `changes-expired` means your reading is too old: read the table again.
+- Before a larger write, ask `changes` from your last read, and work on what the table holds now.
+- On `cell-changed` decide as the browser asks a person: keep mine or use theirs. When the change
+  touches other cells than yours, send yours again with the new `expectedVersion`. When it touches
+  the same cell, tell your person who changed it and to what, and ask. Never overwrite silently.
 
 ## History and restore
 

@@ -63,6 +63,7 @@ const ROW = ID(800);
 function tableWorld({
   rows: rowOverrides = {},
   history: historyOverrides = {},
+  live: liveOverrides,
 } = {}) {
   const author = actorFor(ID(100));
   const stranger = actorFor(ID(101));
@@ -281,6 +282,8 @@ function tableWorld({
     comments,
     tableRows,
     tableHistory,
+    // DG-589: the live table services, only when a test gives them.
+    ...(liveOverrides ? { tableLive: liveOverrides } : {}),
     appOrigin: ORIGIN,
     whiteboards: { resolve: async () => Promise.reject(notFound()) },
   });
@@ -1071,6 +1074,113 @@ test("history passes the key's person and the row through and answers the page",
     { ...asked[0], actor: undefined },
     { actor: undefined, documentId: TABLE, rowId: ROW, before: 9, limit: 1 },
   );
+});
+
+// DG-589: what changed since a read, and who is in the table. Proof: drop
+// `after` or `limit` from the page call, or the people's names, and the
+// first test fails; answer changes-expired through tableToolError and the
+// second fails.
+test("changes passes the key's person and the change number through and names people and who is here", async () => {
+  const asked = [];
+  const cyril = { id: ID(130), displayName: "Cyril Frei" };
+  const change = {
+    seq: 42,
+    rowId: ROW,
+    op: "set",
+    keys: ["name"],
+    author: cyril.id,
+    via: "browser",
+    at: "2027-01-20T09:00:00.000Z",
+    version: 3,
+    values: { name: "North" },
+  };
+  const w = tableWorld({
+    live: {
+      page: async (input) => {
+        asked.push(input);
+        return {
+          documentId: TABLE,
+          revisionId: "r",
+          changes: [change],
+          people: [cyril],
+          changeSeq: 42,
+          more: true,
+          erased: 0,
+          here: [{ ...cyril, markerColor: "#123456", seenAt: change.at }],
+        };
+      },
+    },
+  });
+  const answer = await w.call(
+    "table",
+    { verb: "changes", table: TABLE, after: 41, limit: 1 },
+    w.reader,
+  );
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(asked, [
+    { actor: w.reader, documentId: TABLE, after: 41, limit: 1 },
+  ]);
+  const { changes, people, changeSeq, more, here, leftOut } = answer.value;
+  assert.deepEqual(changes, [change]);
+  assert.deepEqual(people, [{ id: cyril.id, name: "Cyril Frei" }]);
+  assert.deepEqual(here, [{ id: cyril.id, name: "Cyril Frei" }]);
+  assert.deepEqual([changeSeq, more, leftOut.length], [42, true, 1]);
+  // Without `after` nothing is asked: it is required.
+  const bare = await w.call("table", { verb: "changes", table: TABLE });
+  assert.equal(bare.value.code, "invalid-request");
+  assert.equal(asked.length, 1);
+});
+
+test("changes too old is changes-expired and says to read the table again", async () => {
+  const w = tableWorld({
+    live: {
+      page: async () => {
+        throw new TableRowsError("changes-expired");
+      },
+    },
+  });
+  const answer = await w.call("table", {
+    verb: "changes",
+    table: TABLE,
+    after: 1,
+  });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.value.code, "changes-expired");
+  assert.ok(answer.value.hint.includes("Read the table again"));
+});
+
+test("describe answers who is here and which rows the person may change, or names both left out", async () => {
+  const w = tableWorld({
+    live: {
+      page: async () => assert.fail("describe asks no page"),
+      about: async ({ actor }) => ({
+        here: [
+          {
+            id: ID(130),
+            displayName: "Cyril Frei",
+            markerColor: null,
+            seenAt: "",
+          },
+        ],
+        rowsRight: actor.id === w.author.id ? "own" : "none",
+      }),
+    },
+  });
+  const mine = await w.call("table", { verb: "describe", table: TABLE });
+  assert.deepEqual(mine.value.here, [{ id: ID(130), name: "Cyril Frei" }]);
+  assert.equal(mine.value.rowsRight, "own");
+  const theirs = await w.call(
+    "table",
+    { verb: "describe", table: TABLE },
+    w.reader,
+  );
+  assert.equal(theirs.value.rowsRight, "none");
+  const without = await tableWorld().call("table", {
+    verb: "describe",
+    table: TABLE,
+  });
+  assert.equal("rowsRight" in without.value, false);
+  assert.ok(without.value.leftOut.includes("here and rowsRight: not answered"));
 });
 
 // DG-585: the verb deleted lists a table's deleted rows through the history

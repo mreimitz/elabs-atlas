@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { RESTORE_TEST_DAYS_MAX } from "./restore-test-status.mjs";
 import { TABLE_LIMIT_SETTINGS, tableLimits } from "./table-rows.mjs";
 import { TABLE_CHANGES_DAYS } from "./table-changes-prune.mjs";
+import { TABLE_LIVE_SETTINGS } from "./table-live.mjs";
 
 const defaultDist = fileURLToPath(new URL("../../dist/", import.meta.url));
 
@@ -259,6 +260,15 @@ export const CHART_CONVERSION_VALUES = Object.freeze(["on", "off"]);
  */
 export const TABLE_ERASURE_ENVIRONMENT = "ATLAS_TABLE_ERASURE";
 export const TABLE_ERASURE_VALUES = Object.freeze(["on", "off"]);
+/**
+ * DG-589: whether an open table shows others' changes over a stream (`on`),
+ * or asks for them every 10 seconds (unset, empty or `off`, the default).
+ * Any other value stops the server, naming it. The two numbers of
+ * TABLE_LIVE_SETTINGS (table-live.mjs) bound the open streams of one process
+ * and of one person in it. None is a secret.
+ */
+export const TABLE_LIVE_ENVIRONMENT = "ATLAS_TABLE_LIVE";
+export const TABLE_LIVE_VALUES = Object.freeze(["on", "off"]);
 /**
  * DG-594: how many days a table's changes are kept before the daily job
  * "table-changes" deletes them (server/managed/table-changes-prune.mjs), a
@@ -582,6 +592,10 @@ function servicesFrom(env) {
       : {}),
     // DG-615: present only when switched on; erasure stays off otherwise.
     ...(env[TABLE_ERASURE_ENVIRONMENT] === "on" ? { tableErasure: true } : {}),
+    // DG-589: present only when switched on; tables poll otherwise.
+    ...(env[TABLE_LIVE_ENVIRONMENT] === "on"
+      ? { tableLive: tableLiveLimitsFrom(env) }
+      : {}),
     // DG-594: present only when set; composition keeps 90 days otherwise.
     ...(tableChangesDays ? { tableChangesDays } : {}),
     ...(tables ? { tableLimits: tables } : {}),
@@ -632,6 +646,21 @@ function tableLimitsFrom(env) {
       { setting },
     );
   }
+}
+
+// DG-589: the stream limits the operator set (an empty object: the defaults).
+function tableLiveLimitsFrom(env) {
+  const limits = {};
+  for (const [key, setting] of Object.entries(TABLE_LIVE_SETTINGS)) {
+    if (!present(env[setting])) continue;
+    if (!/^[1-9]\d{0,5}$/.test(env[setting]))
+      throw new ManagedConfigError(
+        `${setting} must be a whole number from 1 to 999999. Set it to the limit, or unset it for the default.`,
+        { setting },
+      );
+    limits[key] = Number(env[setting]);
+  }
+  return Object.freeze(limits);
 }
 
 // The restore test limit in days: null when there is none, undefined when the
@@ -851,6 +880,17 @@ export function loadManagedConfig(
       { setting: TABLE_ERASURE_ENVIRONMENT, value },
     );
   }
+  // DG-589: the live table switch, by the same rule; its limits are checked
+  // even while it is off, so switching it on never meets a hidden typo.
+  const tableLive = env[TABLE_LIVE_ENVIRONMENT];
+  if (present(tableLive) && !TABLE_LIVE_VALUES.includes(tableLive)) {
+    const value = tableLive.slice(0, 64);
+    throw new ManagedConfigError(
+      `${TABLE_LIVE_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to on or off, or unset it for the default (off).`,
+      { setting: TABLE_LIVE_ENVIRONMENT, value },
+    );
+  }
+  tableLiveLimitsFrom(env);
   if (restoreTestDaysFrom(env) === undefined) {
     const value = String(env[RESTORE_TEST_DAYS_ENVIRONMENT]).slice(0, 64);
     throw new ManagedConfigError(

@@ -645,6 +645,12 @@ export function createTableHistoryServices(config) {
 
   return Object.freeze({
     /**
+     * DG-589: the access decision and the column filter of this service, for
+     * the table's live changes (table-live-services.mjs), so a history and a
+     * live change can never show different things to one reader.
+     */
+    live: Object.freeze({ readable, visibleKeys, decideWrite }),
+    /**
      * One row's changes: `{ actor, documentId, rowId, before?, limit? }`,
      * `before` the `nextBefore` of the previous page. Answers `{
      * documentId, rowId, hiddenColumns, changes: [{ seq, at, actor, via,

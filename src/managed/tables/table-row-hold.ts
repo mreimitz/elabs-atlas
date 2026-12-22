@@ -37,18 +37,21 @@ interface HoldRow {
 /**
  * The held rows after the rows changed from `before` to `after`: a row of both whose cells are no
  * longer the same object is held by its cells in `before`, unless it is already held. A row that
- * is new (added, or read on a later page) is not held; a held row that is gone is let go.
+ * is new (added, or read on a later page) is not held; a held row that is gone is let go. Cells
+ * `notMine` names (DG-589: laid in from someone else's change) hold nothing.
  */
 export function noteChanges(
   held: HeldCells,
   before: readonly HoldRow[],
   after: readonly HoldRow[],
+  notMine: (cells: RowCells) => boolean = () => false,
 ): HeldCells {
   const was = new Map(before.map((r) => [r.id, r.cells] as const));
   let next: Map<string, RowCells> | null = null;
   for (const row of after) {
     const old = was.get(row.id);
     if (old === undefined || old === row.cells || held.has(row.id)) continue;
+    if (notMine(row.cells)) continue;
     next ??= new Map(held);
     next.set(row.id, old);
   }

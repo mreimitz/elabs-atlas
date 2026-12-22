@@ -22,6 +22,10 @@
  *   once the lock is theirs. That stays so while the stream is up: the person is waiting on
  *   screen, and a declined request (the holder keeps the lock) sends no event.
  *
+ * - While a shown table's own stream is open (DG-589, `live`) it says who is here: that
+ *   document is not read on a timer, and its viewers are the stream's. Its holder still comes
+ *   from the read a `lock.changed` asks for. When the stream ends the reads start again.
+ *
  * Nothing here decides who may see what: the server answers `holder: null` and no viewers to
  * people who may not edit (owner decision 2026-10-25), and the views render nothing then.
  * Store and controller are React free and take the mode store as a `PresenceHost`, so the
@@ -34,6 +38,7 @@ import {
   type DocumentLock,
   type LockClient,
   type LockPerson,
+  type LockViewer,
 } from "./lock-client";
 
 export const HOLDER_BEAT_MS = 10_000;
@@ -104,6 +109,8 @@ export interface Presence {
   keepEditing(documentId: string): Promise<void>;
   noteLockedSave(documentId: string, message: string): void;
   blocksEdit(documentId: string): boolean;
+  /** Who a table's open stream says is here; null when it ended and the reads take over. */
+  live(documentId: string, viewers: readonly LockViewer[] | null): void;
   pageHide(): void;
   destroy(): void;
 }
@@ -126,6 +133,8 @@ export function createPresence({
   const opened = new Set<string>();
   const polls = new Map<string, ReturnType<typeof setTimeout>>();
   const beats = new Map<string, ReturnType<typeof setInterval>>();
+  /** Documents whose open stream names their viewers. */
+  const streamed = new Map<string, LockViewer[]>();
 
   const patch = <K extends keyof PresenceState>(
     key: K,
@@ -139,8 +148,10 @@ export function createPresence({
       } as Partial<PresenceState>;
     });
 
-  function apply(lock: DocumentLock) {
-    const id = lock.documentId;
+  function apply(answer: DocumentLock) {
+    const id = answer.documentId;
+    const here = streamed.get(id);
+    const lock = here ? { ...answer, viewers: here } : answer;
     patch("locks", id, lock);
     if (!lock.holder || lock.mine) patch("notice", id, undefined);
     if (store.get().asking[id]) {
@@ -301,7 +312,8 @@ export function createPresence({
       id,
       setTimeout(async () => {
         if (!opened.has(id)) return;
-        if (!held.has(id)) await refresh(id);
+        if (!held.has(id) && (!streamed.has(id) || store.get().asking[id]))
+          await refresh(id);
         schedule(id);
       }, pollDelay(id)),
     );
@@ -380,6 +392,26 @@ export function createPresence({
       if (blocked) void refresh(id);
       return blocked;
     },
+    live(id, viewers) {
+      if (viewers === null) {
+        if (!streamed.delete(id) || !opened.has(id)) return;
+        if (!held.has(id)) void refresh(id);
+        schedule(id);
+        return;
+      }
+      streamed.set(id, [...viewers]);
+      const lock = store.get().locks[id] ?? {
+        documentId: id,
+        holder: null,
+        mine: false,
+        expiresAt: null,
+        takeoverRequest: null,
+        viewers: [],
+        heartbeatSeconds: 20,
+        expirySeconds: 120,
+      };
+      patch("locks", id, { ...lock, viewers: [...viewers] });
+    },
     pageHide() {
       for (const id of held) client.releaseOnPageHide(id);
     },
@@ -394,6 +426,7 @@ export function createPresence({
       beats.clear();
       reads.clear();
       opened.clear();
+      streamed.clear();
     },
   };
 }

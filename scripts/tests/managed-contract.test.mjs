@@ -301,6 +301,7 @@ const TABLE_ROW_OPERATIONS = Object.freeze([
 // DG-594: a row's changes and the restore take the rows API's credentials.
 const TABLE_HISTORY_OPERATIONS = Object.freeze([
   "listTableRowChanges",
+  "listTableChanges",
   "listDeletedTableRows",
   "restoreTable",
 ]);
@@ -2836,6 +2837,7 @@ const TABLE_HISTORY_ROUTES = {
   "GET /api/v1/tables/{tableId}/rows/{rowId}/changes": "table-row-changes",
   // DG-585: a table's deleted rows, each restored by a row restore.
   "GET /api/v1/tables/{tableId}/rows/deleted": "table-deleted-rows",
+  "GET /api/v1/tables/{tableId}/changes": "table-changes",
   "POST /api/v1/tables/{tableId}/restore": "table-restore",
 };
 
@@ -2856,12 +2858,14 @@ test("DG-594 history and restore: mounted, session or one API key, decided actio
     );
     assert.equal(route?.name, TABLE_HISTORY_ROUTES[key], key);
     assert.equal(op["x-status"], "implemented", key);
-    // Listing deleted rows and undeleting rows by id are DG-585's; the other routes are DG-594's.
+    // Listing deleted rows and undeleting rows by id are DG-585's, the live changes DG-589's; the other routes are DG-594's.
     assert.equal(
       op["x-work-item"],
-      ["listDeletedTableRows", "undeleteTableRows"].includes(op.operationId)
-        ? "DG-585"
-        : "DG-594",
+      op.operationId === "listTableChanges"
+        ? "DG-589"
+        : ["listDeletedTableRows", "undeleteTableRows"].includes(op.operationId)
+          ? "DG-585"
+          : "DG-594",
       key,
     );
     assert.deepEqual(
@@ -2896,6 +2900,35 @@ test("DG-594 history and restore: mounted, session or one API key, decided actio
   );
   for (const operationId of TABLE_HISTORY_OPERATIONS)
     assert.ok(tableTool.operations.includes(operationId), operationId);
+});
+
+// DG-589: the changes page and the stream of one route.
+test("DG-589 changes: a page and the browser's stream, changes-expired, switched off by default", () => {
+  const op = contract.paths["/api/v1/tables/{tableId}/changes"].get;
+  assert.deepEqual(Object.keys(op.responses["200"].content).sort(), [
+    "application/json",
+    "text/event-stream",
+  ]);
+  for (const text of [
+    "409 changes-expired",
+    "503 table-live-disabled",
+    "ATLAS_TABLE_LIVE=on",
+  ])
+    assert.ok(op.description.includes(text), text);
+  const codes = schemas.Error.properties.code.description;
+  for (const code of ["changes-expired", "table-live-disabled"])
+    assert.ok(codes.includes(code), code);
+  const page = schemas.TableChangesPage;
+  assert.equal(page.additionalProperties, false);
+  assert.equal(page.properties.changes.items.additionalProperties, false);
+  assert.deepEqual(page.properties.changes.items.properties.op.enum, [
+    "add",
+    "set",
+    "move",
+    "delete",
+  ]);
+  // Who is here and who wrote: an id and a name, never an email.
+  assert.equal(JSON.stringify(page).includes("email"), false);
 });
 
 // DG-585: a 429 names its limit, and the contract lists every limit the server names, the restore

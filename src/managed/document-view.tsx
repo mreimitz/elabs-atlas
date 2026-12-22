@@ -1609,6 +1609,7 @@ export function ManagedDocumentPage({
               <TableAssetView
                 state={{ status: "ready", text: head.yaml }}
                 tableId={document.id}
+                revisionId={head.id}
                 canEdit={tableCanEdit({
                   permissions,
                   readOnlyReason,

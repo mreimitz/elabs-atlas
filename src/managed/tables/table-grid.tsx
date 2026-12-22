@@ -197,6 +197,7 @@ import {
   mergeReread,
   type WrittenCell,
 } from "./table-formula-reread";
+import { clashOf, useCellClashes } from "./table-clash";
 import {
   undeleteAndRead,
   undoRefusedWords,
@@ -232,6 +233,15 @@ export interface TableEditingOptions {
    * view (`filterDefaults`).
    */
   readonly filters?: readonly ViewFilter[];
+  /** DG-589: shows rows changed by other people; without it `setRows` takes them. */
+  readonly setLiveRows?: (rows: readonly TableRow[]) => void;
+  /** DG-589: cells of this page landed, with each written row's new version. */
+  readonly onLanded?: (
+    cells: readonly CellEdit[],
+    versions: ReadonlyMap<string, number>,
+  ) => void;
+  /** DG-589: who last changed a cell while this page was open, when someone did. */
+  readonly authorOf?: (rowId: string, key: string) => string | null | undefined;
 }
 
 /** A made row as its undo entry keeps it: with its place, so a redo puts it back there. */
@@ -410,6 +420,10 @@ export function useTableEditing(options: TableEditingOptions) {
     const defaults = filterDefaults(optionsRef.current.filters, columnList, me);
     return cellsList.map((cells) => withDefaults(cells, defaults));
   };
+  // DG-589: typed values that met someone else's change; the person says which one stays.
+  const clash = useCellClashes(rowsRef, (rowId, key) =>
+    optionsRef.current.authorOf?.(rowId, key),
+  );
   const [deleteAsk, setDeleteAsk] = useState<readonly string[] | null>(null);
 
   const update = useCallback((next: readonly TableRow[]) => {
@@ -500,6 +514,7 @@ export function useTableEditing(options: TableEditingOptions) {
         // and a second quick undo (deleting the row this write changed) reads these versions.
         for (const [id, version] of done.versions)
           written.current.set(id, version);
+        optionsRef.current.onLanded?.(done.applied, done.versions);
         return done;
       });
       if (
@@ -522,9 +537,15 @@ export function useTableEditing(options: TableEditingOptions) {
       }
       update(settleOutcome(rowsRef.current, outcome));
       reread(outcome.applied);
+      // DG-589: one typed value that met someone else's is asked about, not only said.
+      const met = undoing || kind !== "edit" ? null : clashOf(edits, outcome);
+      if (met && met.author !== me) {
+        clash.ask(met);
+        return { outcome: { ...outcome, conflicts: [] }, kind };
+      }
       return { outcome, kind };
     },
-    [columnList, hold, notify, reread, tableId, transport, update],
+    [clash, columnList, hold, me, notify, reread, tableId, transport, update],
   );
 
   // The held edits go as one write of their own with their own undo entry. `writeEdits` does not
@@ -1004,9 +1025,17 @@ export function useTableEditing(options: TableEditingOptions) {
         });
       }
       // A pick over a range writes that range only, never the ticked rows too.
-      const all = picked
-        ? edits
-        : spreadToTicked(edits, ticked, rowsRef.current);
+      let all = picked ? edits : spreadToTicked(edits, ticked, rowsRef.current);
+      // DG-589: the cell shows another value than when the typing started: that one is asked about.
+      const over =
+        kind === "edit" && !picked && edits.length === 1
+          ? clash.typedOver(edits[0] as CellEdit, me)
+          : null;
+      if (over) {
+        clash.ask(over);
+        all = all.filter((e) => e.rowId !== over.rowId || e.key !== over.key);
+        if (all.length === 0) return;
+      }
       const pickedSaid = (set: number) =>
         picked
           ? rangePickMessage(set, picked.notChoice, picked.otherChoice)
@@ -1417,6 +1446,17 @@ export function useTableEditing(options: TableEditingOptions) {
       });
     },
     clearTicks: () => setRowSelection({}),
+    /** DG-589: the clash asked about now, and who is asked what. */
+    clash,
+    /** DG-589: the rows as they are now, with every edit; and other people's changes laid in. */
+    rowsNow: () => rowsRef.current,
+    layRows: (next: readonly TableRow[]) => {
+      rowsRef.current = next;
+      (optionsRef.current.setLiveRows ?? optionsRef.current.setRows)(next);
+    },
+    /** DG-589: whether the row holds an edit that waits for the connection. */
+    unsentRow: (rowId: string) =>
+      [...pending.current.values()].some((e) => e.rowId === rowId),
     /**
      * DG-585 (row move): moves a row right after the row `after` (null: first), as one write and
      * one step of the person's history. Resolves to whether it landed.
@@ -1974,6 +2014,7 @@ export function TableGrid({
     if (!canEdit) return false;
     const at = pickerCellOf(target, columns, rows);
     if (!at) return false;
+    editing.clash.noteTyping(at.rowId, at.column.key);
     setPicker({
       rowId: at.rowId,
       columnId: at.column.key,
@@ -2206,6 +2247,17 @@ export function TableGrid({
       onKeyDownCapture={onKeyDownCapture}
       onDoubleClickCapture={onDoubleClickCapture}
       onPasteCapture={onPasteCapture}
+      onFocusCapture={(event) => {
+        // DG-589: what the cell held when its typing started.
+        const cell = isTyping(event.target)
+          ? event.target.closest("[data-grid-row][data-grid-col]")
+          : null;
+        if (canEdit && cell)
+          editing.clash.noteTyping(
+            cell.getAttribute("data-grid-row") ?? "",
+            cell.getAttribute("data-grid-col") ?? "",
+          );
+      }}
     >
       {canEdit && editing.ticked.size > 0 ? (
         <TickedBar editing={editing} columns={columns} />

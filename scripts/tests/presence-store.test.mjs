@@ -518,6 +518,32 @@ test("faces: the editor first, other viewers after, never the caller", () => {
   );
 });
 
+test("DG-589: while a table's stream says who is here the lock address is not asked; once the stream is gone it is", async () => {
+  const t = setup();
+  t.presence.open(ID);
+  await flush();
+  assert.equal(t.count("read"), 1);
+  t.presence.live(ID, [{ ...ADA, seenAt: "t" }]);
+  assert.deepEqual(
+    presenceFaces(presenceStore.get().locks[ID], "bo").map((f) => f.person.id),
+    ["ada"],
+    "the bar's own avatars show the stream's people",
+  );
+  mock.timers.tick(VIEW_POLL_MS * 3);
+  await flush();
+  assert.equal(t.count("read"), 1, "not asked while the stream speaks");
+  t.presence.live(ID, []);
+  assert.deepEqual(presenceFaces(presenceStore.get().locks[ID], "bo"), []);
+  t.presence.live(ID, null);
+  await flush();
+  assert.equal(t.count("read"), 2);
+  mock.timers.tick(VIEW_POLL_MS);
+  await flush();
+  assert.equal(t.count("read"), 3);
+  t.presence.destroy();
+  mock.timers.reset();
+});
+
 test("banner kinds: other's lock, my request, my own quiet lock", () => {
   assert.equal(bannerKind(lock({ holder: ADA })), "held-by-other");
   assert.equal(

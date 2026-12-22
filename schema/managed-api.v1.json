@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.147.0",
+    "version": "1.148.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1117,6 +1117,117 @@
           "429": { "$ref": "#/components/responses/Error429" },
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/changes": {
+      "get": {
+        "operationId": "listTableChanges",
+        "summary": "listTableChanges",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-589",
+        "description": "What changed in the table after change number after, and who is in it. Two forms. JSON (the default): the changes after after, oldest first, at most limit (1 to 500, default 500) and about 1 MiB of cells, with changeSeq (the next after) and more; without after it answers no change, only where the table is now. text/event-stream (Accept: text/event-stream, contract 1.148.0): the table's own stream for a browser session, off unless the operator sets ATLAS_TABLE_LIVE=on (503 table-live-disabled; the client then asks for the JSON form every 10 seconds). Access is document.read on the table's head, decided again on facts read at every delivery: a table the person may not read is 404 not-found, and a stream whose reader loses access ends before anything written since is sent. Only cells of columns the person may read are answered, never a removed column's, not even its key; a change of a private form answer is left out altogether; a link column's change names the column without a value (read the row again). here is who has the table open now, for someone who may edit the document and empty for anyone else; a person using an API key is never shown. Nothing about who is here is logged or kept as history. An after older than the changes kept (90 days), or past the table's last change, is 409 changes-expired: read the table again. erased counts the rows ever erased from the table; when it or revisionId differs from what the client holds, it reads the table again. Stream limits: 500 streams a server process and 8 a person (ATLAS_TABLE_LIVE_STREAMS, ATLAS_TABLE_LIVE_STREAMS_PER_PERSON), past them 429 capacity-exceeded before any byte. An API key is refused for the stream (401). An Idempotency-Key or If-Match header on the JSON form is 400. MCP: table verb changes. The JSON form accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "The change number the client holds: the changeSeq of its last read or changes page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "Stream only: the id of the last frame received, a change number; it goes before after.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 15
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The changes, or the table's stream.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableChangesPage"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string",
+                  "description": "Server-sent events, each with JSON data. open {changeSeq, revisionId, erased}: the stream runs. changes {changes, people, changeSeq}: as the JSON form, with id changeSeq; a frame with an id alone moves the client's place past changes it may not know of. here {here}: everyone who has the table open now, only to someone who may edit it. reload {revisionId, changeSeq}: the definition changed, rows were erased or the client is more than 2000 changes behind; read the table again. end {reason}: access, session or lifetime (30 minutes); after lifetime the client connects again. A comment (: heartbeat) follows at least every 10 seconds. The session is checked again every minute. A client too slow to read is cut off and connects again with Last-Event-ID."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
         }
       }
     },
@@ -34684,6 +34795,150 @@
         "required": ["documentId", "erased"],
         "additionalProperties": false
       },
+      "TableChangesPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "revisionId",
+          "changes",
+          "people",
+          "changeSeq",
+          "more",
+          "erased",
+          "here"
+        ],
+        "description": "DG-589: what changed in a table after a change number, oldest first, and who is in it.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "changes": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["seq", "rowId", "op", "keys", "author", "via", "at"],
+              "properties": {
+                "seq": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "rowId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "op": {
+                  "enum": ["add", "set", "move", "delete"]
+                },
+                "keys": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "description": "The changed columns this person may read."
+                },
+                "author": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "via": {
+                  "enum": ["browser", "mcp", "form", "import"]
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The row's version right after this change; absent when the row is gone since."
+                },
+                "values": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {},
+                  "description": "The new values of the changed plain columns, null when emptied. A link column is named in keys only."
+                },
+                "position": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "The row's new place, when it was added or moved."
+                }
+              }
+            }
+          },
+          "people": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "displayName"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "displayName": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The name of each author in changes."
+          },
+          "changeSeq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The next after."
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "erased": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Rows ever erased from the table."
+          },
+          "here": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "displayName", "markerColor", "seenAt"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "markerColor": {
+                  "type": ["string", "null"]
+                },
+                "seenAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            "description": "Who has the table open now; empty for someone who may not edit it."
+          }
+        }
+      },
       "TableDeletedRows": {
         "type": "object",
         "additionalProperties": false,
@@ -39885,7 +40140,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max.",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max.",
             "maxLength": 4096
           },
           "requestId": {
@@ -67014,7 +67269,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.52.0"
+      "version": "5.53.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -67898,6 +68153,7 @@
           "changeTableRows",
           "deleteTableRows",
           "listTableRowChanges",
+          "listTableChanges",
           "listDeletedTableRows",
           "restoreTable",
           "undeleteTableRows",
@@ -67911,7 +68167,7 @@
           "history.read",
           "table.rows.write"
         ],
-        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; DG-585: deleted (listDeletedTableRows under document.read: the table's deleted rows of 90 days, newest delete first, paged by before and limit up to 100, never a private answer) lists the rows a restore with scope row and the delete's seq minus 1 brings back alone, under rows.own only a row the person added (forbidden otherwise); too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp. DG-615 (slice S5, MCP 5.32.0): erase (eraseTableRows under table.rows.write, the same check as deleteTableRows: rows.own allows only one's own rows and one other row refuses the whole call) calls the same row services' erase as that route, as the key's person: rows for good with their changes, link entries and comments, a receipt without content per row and one audit event; dryRun answers the counts (rows, changes, links, threads, pictures) and writes nothing. Off unless the operator set ATLAS_TABLE_ERASURE=on: then it is erasure-off before the table is resolved, dryRun included. DG-615 (milestone 3, MCP 5.39.0): my_answers (listMyAnswers) pages the key's person's own form answers in the tables they may open, decided as listTableRows; erase_my_answers (eraseMyAnswers) erases named answers or all of them (2000 a call, remaining) under its own check (own answer in a table they may open; one other row refuses the whole call with not-own-answer), dryRun answering the counts; off it is erasure-off before anything is read. Undelete rows by id (placeholder, API 1.145.0, MCP 5.51.0): write op undelete (undeleteTableRows under table.rows.write, the same check as deleteTableRows; rows.own allows only rows the key's person added, checked before any limit or reason) calls the same table history service as that route, as the key's person: deleted rows back from the change log with the same ids, cells and places, all or nothing; a row that cannot come back is not-deleted with per-row reasons (live, expired, unknown); too many rows or bytes is limit-reached with limit rowsPerRestore or bytesPerRestore and max; dryRun writes nothing."
+        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; DG-585: deleted (listDeletedTableRows under document.read: the table's deleted rows of 90 days, newest delete first, paged by before and limit up to 100, never a private answer) lists the rows a restore with scope row and the delete's seq minus 1 brings back alone, under rows.own only a row the person added (forbidden otherwise); too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp. DG-615 (slice S5, MCP 5.32.0): erase (eraseTableRows under table.rows.write, the same check as deleteTableRows: rows.own allows only one's own rows and one other row refuses the whole call) calls the same row services' erase as that route, as the key's person: rows for good with their changes, link entries and comments, a receipt without content per row and one audit event; dryRun answers the counts (rows, changes, links, threads, pictures) and writes nothing. Off unless the operator set ATLAS_TABLE_ERASURE=on: then it is erasure-off before the table is resolved, dryRun included. DG-615 (milestone 3, MCP 5.39.0): my_answers (listMyAnswers) pages the key's person's own form answers in the tables they may open, decided as listTableRows; erase_my_answers (eraseMyAnswers) erases named answers or all of them (2000 a call, remaining) under its own check (own answer in a table they may open; one other row refuses the whole call with not-own-answer), dryRun answering the counts; off it is erasure-off before anything is read. Undelete rows by id (placeholder, API 1.145.0, MCP 5.51.0): write op undelete (undeleteTableRows under table.rows.write, the same check as deleteTableRows; rows.own allows only rows the key's person added, checked before any limit or reason) calls the same table history service as that route, as the key's person: deleted rows back from the change log with the same ids, cells and places, all or nothing; a row that cannot come back is not-deleted with per-row reasons (live, expired, unknown); too many rows or bytes is limit-reached with limit rowsPerRestore or bytesPerRestore and max; dryRun writes nothing. DG-589 (MCP 5.53.0): changes (listTableChanges under document.read: the changes after change number after, oldest first, only cells of columns the person may read, never a private answer's; too old is changes-expired) and describe's here (who has the table open, only to someone who may edit it) and rowsRight (all, own or none, by the check of table.rows.write). Working through a key never shows its person as here."
       },
       {
         "name": "asset_stats",

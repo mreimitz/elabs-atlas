@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-21T14:05:00Z"
+timestamp: "2026-12-22T14:40:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -199,6 +199,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] With a live hosted server and a personal API key, a fresh assistant session that has only Atlas MCP and the served skill adds a formula column with a condition and a date to a table, fixes a misspelt column name from the diagnostics, and sorts by the column; the run is recorded in DG-583's log (from DG-583)
 - [ ] The table editor scrolls a table of 100,000 rows at 60 frames a second on a real machine, measured with the browser's performance panel (from DG-585)
 - [ ] A fresh assistant session with only the hosted MCP and the served skill adds, changes and removes a table's columns and views with `define`, and reads the result back; the MCP suites prove each operation (from DG-585)
+- [ ] Live changes in tables are switched on: `ATLAS_TABLE_LIVE=on` is set at a release, and two people in one table see each other's change within a second; until then an open table asks for the changes every 10 seconds (from DG-589)
+- [ ] A fresh assistant session with only the hosted MCP and the served skill reads the table changes since its last call, writes a cell another person changed and handles `cell-changed` (from DG-589)
 
 ## Linked research
 

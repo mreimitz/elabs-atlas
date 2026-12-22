@@ -123,6 +123,9 @@ import { tableRowsAdapter } from "./routes/table-rows.mjs";
 import { createTableRowServices } from "./table-row-services.mjs";
 import { tableHistoryAdapter } from "./routes/table-history.mjs";
 import { createTableHistoryServices } from "./table-history.mjs";
+import { tableLiveAdapter } from "./routes/table-live.mjs";
+import { createTableLiveServices } from "./table-live-services.mjs";
+import { createTableLiveHub, wakingOn } from "./table-live.mjs";
 // Also registers the DG-204 `editing.lock` revision hook.
 import { createLockServices } from "./lock-services.mjs";
 import { exportRecordsAdapter } from "./routes/export-records.mjs";
@@ -1004,6 +1007,8 @@ function composeWith({
   // composing, the entry points start it (startDailyJobs), close() stops it.
   // DG-308: the feedback filing worker, started with the daily jobs.
   let feedbackWorker = null;
+  // DG-589: the table streams' hub, built only with ATLAS_TABLE_LIVE=on.
+  let tableStreams = null;
   // DG-338: the change stream hub, built only when its server setting is on.
   let eventHub = null;
   // DG-309: set once the feedback services are composed.
@@ -2264,21 +2269,49 @@ function composeWith({
       if (typeof tableRowServices.renameChoiceCells === "function")
         renameChoiceCells = tableRowServices.renameChoiceCells;
       dependencies.tableRows = tableRowsAdapter({
-        tableRows: tableRowServices,
+        // DG-589: a write here reaches this process's open tables at once.
+        tableRows: wakingOn(
+          tableRowServices,
+          ["add", "change", "remove", "erase"],
+          () => tableStreams,
+        ),
       });
       // DG-594: a row's changes (90 days) and restore, over the same row
       // store and limits (the restore limits among them:
       // ATLAS_TABLE_*_PER_RESTORE), written as new changes.
-      dependencies.tableHistory = tableHistoryAdapter({
-        tableHistory: (
-          seams.createTableHistoryServices ?? createTableHistoryServices
-        )({
-          ...serviceConfig,
-          ...(services?.tableLimits
-            ? { tableLimits: services.tableLimits }
-            : {}),
-        }),
+      const tableHistoryServices = (
+        seams.createTableHistoryServices ?? createTableHistoryServices
+      )({
+        ...serviceConfig,
+        ...(services?.tableLimits ? { tableLimits: services.tableLimits } : {}),
       });
+      dependencies.tableHistory = tableHistoryAdapter({
+        tableHistory: wakingOn(
+          tableHistoryServices,
+          ["restore", "undelete"],
+          () => tableStreams,
+        ),
+      });
+      // DG-589: what others changed in a table and who is in it, by the
+      // history's own access rules. The page is always served; the stream
+      // only with the operator's ATLAS_TABLE_LIVE=on (`services.tableLive`,
+      // its limits), else that form answers 503 `table-live-disabled`.
+      if (tableHistoryServices.live) {
+        const tableLive = createTableLiveServices({
+          ...serviceConfig,
+          live: tableHistoryServices.live,
+        });
+        dependencies.tableLive = tableLiveAdapter({ tableLive });
+        if (services?.tableLive) {
+          tableStreams = createTableLiveHub({
+            live: tableLive,
+            clock,
+            logger,
+            limits: { ...services.tableLive, ...seams.tableLiveLimits },
+          });
+          dependencies.tableStreams = tableStreams;
+        }
+      }
       // DG-141 export records: one record per document export, written
       // before the browser hands the file over, resolved as the references
       // routes resolve the document.
@@ -2823,6 +2856,8 @@ function composeWith({
           // DG-594: the table tool's history and restore (the history
           // routes' own services).
           tableHistory: dependencies.tableHistory,
+          // DG-589: the table tool's changes, and who is in a table.
+          tableLive: dependencies.tableLive,
           // DG-334: the tool groups remembered on the request's API key
           // (tools/list reads them, tools_enable writes them).
           toolGroups: createApiKeyToolGroups(serviceConfig),
@@ -3010,6 +3045,8 @@ function composeWith({
     // DG-338: whether the change stream is served (`enabled` exactly when its
     // server setting is on and the stream hub was composed), as `mcp` is.
     events: dependencies.events ? "enabled" : "disabled",
+    // DG-589: only where an open table streams others' changes.
+    ...(dependencies.tableStreams ? { tableStreams: "enabled" } : {}),
     // Only the development harness sets a provider; production logs are unchanged.
     ...(provider ? { identityProvider: provider.kind } : {}),
   });
@@ -3040,6 +3077,7 @@ function composeWith({
       // and the feedback worker stop next; a prebuilt seam store belongs to
       // its caller.
       eventHub?.close();
+      tableStreams?.close();
       closing ??= Promise.all([
         dailyJobs.stop(),
         searchRetry?.stop(),

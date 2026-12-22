@@ -340,9 +340,12 @@ export const ERROR_HINTS = Object.freeze({
   forbidden: "This person is not permitted to do this.",
   // DG-584: the table facade's refusals (routes/table-rows.mjs).
   "cell-changed":
-    "A row changed since your read; nothing was saved. The answer's rows hold each row's current version, values and authors: merge, then send set again with that version.",
+    "A row changed since your read; nothing was saved. The answer's rows hold each row's current version, values and authors: ask your person whether to keep theirs or yours (never overwrite silently), then send set again with that version.",
   "unknown-column":
     "The table has no column of that key (key). Read describe for the column keys.",
+  // DG-589: table changes asked from a change no longer kept.
+  "changes-expired":
+    "These changes are no longer kept. Read the table again, then go on from that read's changeSeq.",
   // DG-583: formula columns (routes/table-rows.mjs tableRowsError).
   "hidden-source":
     "This formula column reads a table this person cannot open. Leave it out of the sort, filter, sum or group.",

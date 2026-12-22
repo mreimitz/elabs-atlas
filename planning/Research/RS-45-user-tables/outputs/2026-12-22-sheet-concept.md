@@ -3,13 +3,13 @@ type: "Research Output"
 title: "The table page as a sheet"
 description: "Why the built table looked plainer than the prototype, detail by detail, and the page concept that replaces it: one bar, a real sheet, sums in the footer, the row opened beside it, and a fixed place for every control the later table items bring."
 tags: ["research", "output", "RS-45"]
-timestamp: "2026-12-22T11:00:00Z"
+timestamp: "2026-12-22T12:20:50Z"
 status: "review"
 ---
 
 # The table page as a sheet
 
-Date: 2026-12-22. Answers the owner's question why the prototypes look more finished than the table that was built, and gives [the table editor](/Roadmap/DG-585-table-editor/item.md) and the items after it one layout to build into. Drawings: [sheet-concept.html](sheet-concept/sheet-concept.html) and the pictures beside it.
+Date: 2026-12-22. Answers the owner's question why the prototypes look more finished than the table that was built, and gives [the table editor](/Roadmap/completed/DG-585-table-editor/item.md) and the items after it one layout to build into. Drawings: [sheet-concept.html](sheet-concept/sheet-concept.html) and the pictures beside it.
 
 ## 1. What was wrong
 

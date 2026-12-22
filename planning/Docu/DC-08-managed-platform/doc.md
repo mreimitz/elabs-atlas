@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-20T13:06:41Z"
+timestamp: "2026-12-22T12:20:50Z"
 status: "current"
 ---
 
@@ -3639,6 +3639,22 @@ Completed 2026-12-19. Roadmap item: [DG-584](/Roadmap/completed/DG-584-table-row
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-585 — Table editor
+
+Completed 2026-12-22. Roadmap item: [DG-585](/Roadmap/completed/DG-585-table-editor/item.md).
+
+**Shipped:** The table page as a sheet at /tables/{id}: edit in place, paste, fill down by keyboard, tick rows, views (grid and board), filter, sort and group kept per person until saved for everyone, the opened row with history and restore, column and formula cards, 'Only for us' columns, undo of one's own changes and undelete with the same row ids, and a phone list; one bar, 28 px rows with 13 px words (Short 24, Tall 44). MCP table define adds, changes and removes columns and views. Evidence: commits 5f80501df and 7d1cfe283; the table editor walk passes 475 of 475 checks; database suites managed-table, managed-table-rows-api, managed-table-history and managed-mcp-table-history pass; the released page scrolls 100,000 rows at a median of 59.9 frames a second (p95 18.5 ms, 3.5 % long frames).
+
+**Planned vs delivered:** Two earlier decisions were replaced on 2026-12-22 to match the prototype: dates read '14 Jan' in the grid and the totals sit in the footer.; Row heights are 24, 28 and 44 px instead of 30, 36 and 52 (owner decision 2026-12-22).; The scroll reading was taken by day on the quiet development machine, not in a night run.
+
+**Known gaps:** The mouse fill handle waits for the grid library; fill down by keyboard and paste stand in.; The development page (pnpm dev) scrolls 100,000 rows at about 30 frames a second and misses the limit; the released page meets it.; The scroll reading on the owner's reference machine and the fresh assistant session over the hosted MCP are in DG-456; no database suite calls define over MCP.
+
+**Where the code lives:**
+
+- `src/managed/tables/`
+- `server/managed/table-define.mjs`
+- `server/managed/mcp/table-tools.mjs`
 
 ### DG-594 — Table history, restore and erasure
 

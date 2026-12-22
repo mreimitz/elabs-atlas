@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Table history, restore and erasure"
 description: "Every row change is kept 90 days with person, time and old value; a cell, a row or a whole table can be brought back to a moment; answers and rows can be erased for good with a receipt, once retention is decided."
 tags: ["roadmap", "DG-594"]
-timestamp: "2026-12-20T12:59:12Z"
+timestamp: "2026-12-22T12:20:50Z"
 status: "done"
 depends_on: ["DG-584"]
 mcp: "in-item"
@@ -21,8 +21,8 @@ A shared list without history loses trust the first time someone overwrites a co
 
 ## Milestones
 
-- [x] A row's changes (person, time, old and new value, via browser, assistant, form or import) for 90 days are served by the history API and MCP; the opened row's list moved to [DG-585](../../DG-585-table-editor/item.md), whose opened row shows its last changes
-- [x] Restore one cell or one row to a change; restore a table to a moment within 90 days as one new change (owner decision 42), answered first as a list of what changes (`dryRun`), by the API and MCP; the screens that show the list and restore moved to [DG-585](../../DG-585-table-editor/item.md)
+- [x] A row's changes (person, time, old and new value, via browser, assistant, form or import) for 90 days are served by the history API and MCP; the opened row's list moved to [DG-585](../DG-585-table-editor/item.md), whose opened row shows its last changes
+- [x] Restore one cell or one row to a change; restore a table to a moment within 90 days as one new change (owner decision 42), answered first as a list of what changes (`dryRun`), by the API and MCP; the screens that show the list and restore moved to [DG-585](../DG-585-table-editor/item.md)
 - [x] Deleted tables and workbooks wait in the Trash; restore brings back links where the other tables still exist, otherwise names as text
 - [x] Changes older than 90 days are pruned daily in batches; the limit is an operator setting
 - [x] Erasure moved to [DG-615](../DG-615-table-erasure/item.md): G-RETENTION was not decided when the rest was built (plan 2026-12-18, risk "G-RETENTION is not decided")

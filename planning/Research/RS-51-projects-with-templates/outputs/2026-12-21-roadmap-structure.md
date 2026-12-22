@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Projects with templates: draft roadmap structure"
 description: "How the concept splits into roadmap items: sixteen draft items in six levels, what each delivers and needs, how each is proven, which screens it builds, and what waits for the user tables track."
 tags: ["research", "output", "RS-51"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T12:20:50Z"
 status: "final"
 ---
 
@@ -92,5 +92,5 @@ C, D, E and F deliver on their own from level 0 and strengthen the two value pro
 - [Topic](../topic.md), the [analysis](../notes/2026-12-21-analysis.md) and the studies on [reuse](../notes/2026-12-21-study-reuse.md), [leaving Atlas](../notes/2026-12-21-study-leaving-atlas.md) and [projects without rules](../notes/2026-12-21-study-without-rules.md).
 - Screens: [chosen design](prototypes/3-chosen-design/) (01 to 09) and [without rules](prototypes/4-without-rules/) (10 to 14).
 - Shipped projects: [profile kind and projects](/Roadmap/completed/DG-260-profile-kind-foundation-projects/item.md), [board](/Roadmap/completed/DG-261-projects-board/item.md), [page, people and releases](/Roadmap/completed/DG-262-project-page-people-follow-releases/item.md); story template pins: [kinds, starters and template pin](/Roadmap/completed/DG-228-kinds-starters-template-pin/item.md).
-- User tables dependencies: [the user tables plan](/Roadmap/plans/2026-12-18-user-tables-plan.md), [table editor](/Roadmap/DG-585-table-editor/item.md), [links](/Roadmap/DG-586-table-links-and-colour/item.md), [workbooks](/Roadmap/DG-587-table-workbooks-and-create/item.md), [publishing](/Roadmap/DG-588-table-publishing/item.md), [live changes](/Roadmap/DG-589-table-live-changes/item.md), [downloads](/Roadmap/DG-591-table-downloads/item.md).
+- User tables dependencies: [the user tables plan](/Roadmap/plans/2026-12-18-user-tables-plan.md), [table editor](/Roadmap/completed/DG-585-table-editor/item.md), [links](/Roadmap/DG-586-table-links-and-colour/item.md), [workbooks](/Roadmap/DG-587-table-workbooks-and-create/item.md), [publishing](/Roadmap/DG-588-table-publishing/item.md), [live changes](/Roadmap/DG-589-table-live-changes/item.md), [downloads](/Roadmap/DG-591-table-downloads/item.md).
 - Pilot acceptance: [the pilot acceptance item](/Roadmap/DG-456-pilot-acceptance/item.md).

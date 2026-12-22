@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "User tables: delivery order, dependencies, mockups and the prototype"
 description: "Delivery order of DG-583 to DG-596 after DG-582 (one formula language for all assets, formula columns, row store and table kind, editor, links and colour, workbooks and Create, publishing, live changes, forms and polls, downloads, Excel import, tables in other assets, history and erasure, launch acceptance), with the mockup index, how to use the prototype and its checks, and the decisions still open."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-20T13:06:41Z"
+timestamp: "2026-12-22T12:20:50Z"
 status: "planned"
 ---
 
@@ -22,7 +22,7 @@ Research: [RS-45](../../Research/RS-45-user-tables/topic.md), above all the [dra
 | 1 | [DG-584](../completed/DG-584-table-row-store/item.md) Row store and table kind | DG-582 | Kind `table`, row store, rows API, rights, measured at one million rows | in-item |
 | 2 | [DG-583](../completed/DG-583-table-formula-module/item.md) Formula columns in tables | DG-596, DG-584 | Formula columns, lists from links, sorting and filtering by them in the database | in-item |
 | 2 | [DG-594](../completed/DG-594-table-history-and-erasure/item.md) History, restore, erasure | DG-584 | 90-day history, restore, erasure after G-RETENTION | in-item |
-| 3 | [DG-585](../DG-585-table-editor/item.md) Table editor | DG-584, DG-583 | Edit in place, views, opened row, undo, phone, elabs grid options | in-item |
+| 3 | [DG-585](../completed/DG-585-table-editor/item.md) Table editor | DG-584, DG-583 | Edit in place, views, opened row, undo, phone, elabs grid options | in-item |
 | 4 | [DG-586](../DG-586-table-links-and-colour/item.md) Links, lookups, rollups, colour | DG-585, DG-583 | Connected tables, several links, colour rules | in-item |
 | 4 | [DG-589](../DG-589-table-live-changes/item.md) Live changes and presence | DG-585 | Others' changes, who is here, clash, Shared folder roles | n/a |
 | 5 | [DG-587](../DG-587-table-workbooks-and-create/item.md) Workbooks, templates, Create | DG-586 | Workbook kind, map, shared choices, Create window type Table, templates | in-item |

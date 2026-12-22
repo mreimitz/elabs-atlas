@@ -14,7 +14,7 @@
   * Known gaps of the operator restore (`scripts/restore-managed.mjs --table-rows`), recorded, not built: it writes no audit row per table store it restores, and the row dump's hash is not part of the plan digest that `--apply --expect-plan` checks.
 
 * **Landed** on main as `98e204ad43` (API contract 1.118.0, MCP 5.21.0, migration 160): a row's changes, restore of a cell, a row or the table at a moment with `dryRun`, Trash restore with links, the daily prune of changes older than 90 days (`table-changes`, limit as an operator setting) and the operator restore with `--table-rows`. Checks: 28 unit files, 10 DB suites (144 s), the managed and ops images with their smoke runs, planning, words and the MCP reference check, all green; the supervisor reran 18 unit files on the landed tree. No browser walk: the item changed no screen.
-* **Moved to DG-585**: the screens, the opened row's list of changes and restore with the list of what changes, are the table editor's ([DG-585](../../DG-585-table-editor/item.md), milestones "The opened row slides over the grid" and "Restore from the screen").
+* **Moved to DG-585**: the screens, the opened row's list of changes and restore with the list of what changes, are the table editor's ([DG-585](../DG-585-table-editor/item.md), milestones "The opened row slides over the grid" and "Restore from the screen").
 * **Moved to DG-456**: the fresh assistant session that restores a table to an hour ago after a `dryRun` and reads one row's changes ([DG-456](../../DG-456-pilot-acceptance/item.md)).
 * **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Table editor"
 description: "The page where people work in a table: edit in place like a spreadsheet, views, filter, sort, group, board, the opened row, undo of one's own changes, phone layout, all in the Atlas theme on the elabs grid."
 tags: ["roadmap", "DG-585"]
-timestamp: "2026-12-22T11:00:00Z"
-status: "active"
+timestamp: "2026-12-22T12:20:50Z"
+status: "done"
 depends_on: ["DG-584", "DG-583"]
 mcp: "in-item"
 ---

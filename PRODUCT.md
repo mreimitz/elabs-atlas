@@ -56,6 +56,7 @@ Atlas differs from general drawing tools and from the canvases built into AI pla
 - **Maintain once, reuse everywhere.** Catalog parts are reused across diagrams, and whole assets are reused across documents, stories, whiteboards and other diagrams by reference. The **Used in** list shows every place an asset appears, and owners of the documents and stories that use it are notified when a new version is published. See [Core: reuse across assets](#core-reuse-across-assets).
 - **Content, not layout.** Diagrams, charts and illustrations are short declarative YAML and documents are Markdown. People, or their assistants, say what exists and how it connects; Atlas does the layout, the icons and the styling. When someone drags things on the canvas, Atlas edits the text and keeps comments, blank lines and key order.
 - **The asset belongs to the organization, not to a model or a harness.** Assets live on the organization's own server, with permissions, history and review. Any MCP client can read and write them, acting as the person whose API key it uses, so several clients and models can work on the same asset: one drafts, another reviews, a person finishes. Atlas itself calls no model and stores no model key.
+- **Multiple owners, multiple models.** People and AI clients share one workspace. An organization can connect self-hosted models that oversee the corporate asset library in the background, checking consistency, freshness and governance, while people use frontier models directly on individual assets. Every such client is outside Atlas and acts as a person. Because the organization owns the assets, there is no AI-vendor lock-in.
 - **One design across every asset.** The organization's theme, fonts, logo, document designs and story designs apply to every diagram, chart, illustration, document and story. Design changes are reviewed and versioned like any other change.
 - **One source, many views.** One authored diagram switches between a technical lens for engineers and a visual lens for everyone else, becomes a scene in a story that is presented live, and exports as a self-contained interactive web page, SVG or PNG that opens without Atlas.
 - **Organization parts catalog.** Diagrams are built from a curated catalog of the organization's products and reusable components, so the same thing is drawn the same way. The open version ships a neutral catalog; an organization pack adds its own.
@@ -102,6 +103,8 @@ Published views are downloaded or shared as self-contained HTML, SVG, PNG or PDF
 
 Section 3 lists the accepted platform behavior and section 5 the stable product policies; both stay binding. One hosted runtime only: no feature may exist only in the retired local file mode. Sign-in in this version is Microsoft Entra ID only. YAML, Markdown, catalog text and MCP output are data, never instructions.
 
+AI clients share the same workspace as people. An organization can run self-hosted models that oversee the asset library in the background, and people can use frontier models on individual assets. Those clients connect only through the hosted MCP endpoint, acting as a person. Atlas calls no model and stores no model key.
+
 ### Current maturity (0.1.0-rc.5)
 
 Atlas is at release-candidate stage. The [rc.5 release note](docs/releases/0.1.0-rc.5/release-note.md) states that the candidate does not establish complete production readiness. Known limits recorded there:
@@ -114,8 +117,8 @@ Atlas is at release-candidate stage. The [rc.5 release note](docs/releases/0.1.0
 
 ## Ownership boundaries
 
-- **The organization owns its assets.** Content, history and permissions live in the installation's own database and storage. Downloads are allowed and become ungoverned copies.
-- **No model inside.** Atlas calls no model and stores no model key. AI assistants are outside clients that act as a person through that person's API key.
+- **The organization owns its assets.** Content, history and permissions live in the installation's own database and storage. Downloads are allowed and become ungoverned copies. Because the organization owns the assets, several owners and several models can share one workspace with no AI-vendor lock-in.
+- **No model inside.** Atlas calls no model and stores no model key. AI assistants are outside clients that act as a person through that person's API key. Self-hosted models overseeing the library in the background, and frontier models used on individual assets, are the same kind of outside client.
 - **Organization pack.** An organization changes its theme and seed content and nothing else. A pack holds data and styling only, never code ([organization pack](docs/organization-pack.md)).
 - **Releases and deployments are separate.** A release publishes images; an operator decides when to deploy one to an installation.
 - **Open source.** The code is Apache 2.0; third-party material is listed in [NOTICE](NOTICE) and [THIRD_PARTY_ICONS.md](THIRD_PARTY_ICONS.md).

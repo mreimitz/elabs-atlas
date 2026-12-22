@@ -4,12 +4,15 @@
 
 Atlas is an open-source workspace you host yourself. People create architecture, data and process diagrams, charts, illustrations, whiteboards, written documents and presentable stories, share them folder by folder with colleagues on the same server, review changes and publish them with their full history. AI assistants work on the same assets through Atlas's MCP endpoint, each one acting as the person whose API key it uses.
 
+A diagram can be a scene in a story, and a chart a figure in a document, by reference rather than by copy. One person can own the chart and another the document; there is one current truth, and nothing is pasted. Your organization owns the assets, so there is no AI-vendor lock-in: self-hosted models can oversee the library in the background for consistency, freshness and governance, while people use frontier models on individual assets. The full product definition, the current 0.1.0-rc.5 scope and maturity, and the planned bets are in [PRODUCT.md](PRODUCT.md).
+
 ### Why Atlas
 
+- **Maintain once, reuse everywhere.** A diagram, chart, document or story is referenced by id wherever it is needed. One person can own the source and another the asset that uses it. One update reaches every place that references it, with no copy and paste.
 - **Spend tokens on content, not layout.** Diagrams and illustrations are short declarative YAML and documents are Markdown: you, or your assistant, say what exists and how it connects, and Atlas does the layout and the styling. An assistant writes a few dozen lines instead of coordinates, colors and fonts, so the same budget buys more substance.
 - **One design across every asset.** The organization's theme, fonts, logo and document designs apply to every diagram, document and story automatically. Whoever wrote it, person or model, it looks like it came from the same company.
 - **You own the asset, not the model or the harness.** Diagrams and documents made inside a frontier AI platform's chat or canvas stay in that platform. In Atlas they sit on your own server, with permissions, history and review, and any MCP client can open them. Switch models or assistants tomorrow and your work stays where it is.
-- **The right model for each job.** Because the asset lives in Atlas rather than in the assistant, several clients and models can work on the same diagram or document: one drafts, another reviews, a person finishes. Atlas itself calls no model and stores no model key.
+- **The right model for each job.** Because the asset lives in Atlas rather than in the assistant, several clients and models can work on the same diagram or document: one drafts, another reviews, a person finishes. An organization can also run self-hosted models that oversee the library in the background while people use frontier models on individual assets. Atlas itself calls no model and stores no model key.
 - **No lock-in, to an AI vendor or to Atlas.** The source is plain text you can read, compare and download. Published views export as self-contained HTML, SVG or PNG that open without Atlas, and the code is Apache 2.0.
 
 Atlas is licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE) and the [icon notice](THIRD_PARTY_ICONS.md) for third-party material.
@@ -209,7 +212,7 @@ An organization changes its **theme** and **seed content** and nothing else. Bot
 ## Documentation
 
 - [Run and deploy Atlas](docs/run-and-deploy.md): developer machine, Docker, Microsoft sign-in, Azure and your own servers
-- [Product description](PRODUCT.md) and [design system](DESIGN.md)
+- [Product description](PRODUCT.md): full product definition, current 0.1.0-rc.5 scope and maturity, and planned bets; and [design system](DESIGN.md)
 - File format: [YAML dialect v1](docs/dialect-v1.md) (and [v0](docs/dialect-v0.md), [v2](docs/dialect-v2.md))
 - Hosted server: [managed server](docs/managed-server.md), [platform contract](docs/managed-platform-contract.md), [storage](docs/managed-storage.md), [policy](docs/managed-policy.md)
 - AI clients: [hosted MCP](docs/managed-mcp.md) and [personal API keys](docs/managed-api-keys.md)

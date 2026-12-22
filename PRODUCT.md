@@ -2,7 +2,7 @@
 
 <!-- impeccable:product-schema 1 -->
 
-Atlas is an open-source workspace that an organization hosts itself, licensed under Apache 2.0. It is one home for the diagrams, charts, illustrations, whiteboards, documents and stories that people and AI assistants make together: in the organization's design, under its access control, and outside any single AI tool.
+Atlas is a growing, non-commercial Apache 2.0 open-source community project: a workspace that an organization hosts itself. It is offered as a contribution, with no intention to monetize it or turn it into a commercial SaaS or freemium product. It is one home for the diagrams, charts, illustrations, whiteboards, documents and stories that people and AI assistants make together: in the organization's design, under its access control, and outside any single AI tool.
 
 **The reason Atlas exists is reuse.** Every asset can be part of other assets by reference, not by copy. A diagram can be a scene in a story; a chart can be a figure in a document. One person can own the chart and another the document. When the owner updates the chart, every document, story and board that references it shows the updated chart. There is one current truth for each asset, and everything that uses it is connected to it.
 
@@ -14,7 +14,7 @@ The [README](README.md) is the front door and quick start. This document is the 
 
 This is the center of the product. The other strengths of Atlas (declarative text, no model inside, one design, reviewed publication) support it.
 
-**The gap.** In most tools, a diagram that appears in a document, a slide deck and a whiteboard is three copies. Each copy is pasted, drifts from the others, and is updated by hand, if at all. As far as the owner knows, no solution lets people reuse all of these asset kinds across each other as live references. This is a statement of the owner's experience, not a market study.
+**The gap.** In most tools, a diagram that appears in a document, a slide deck and a whiteboard is three copies. Each copy is pasted, drifts from the others, and is updated by hand, if at all.
 
 **How Atlas does it.**
 
@@ -50,6 +50,8 @@ Success means each asset has one current truth that every referencing asset show
 ## Positioning
 
 **First and foremost: live reuse across asset kinds.** Atlas lets a diagram, chart, document or story be part of other assets by reference. Different people can own the source asset and the assets that use it. One update to the source reaches every asset that references it, with no copy and paste. The mechanisms below make that reuse trustworthy, on-brand and open.
+
+What is unique is the combination of those strengths: live cross-asset reuse across diagrams, charts, illustrations, whiteboards, documents and stories, with split ownership and no copy-paste; 100% self-hosted Apache 2.0 open source, with no vendor lock-in and no commercial strings; company design enforced through code-free organization packs; and a model-neutral MCP workspace in which multiple owners and multiple models share one workspace, so self-hosted models can oversee the corporate asset library in the background while people work with frontier models on individual assets.
 
 Atlas differs from general drawing tools and from the canvases built into AI platforms through these mechanisms together:
 
@@ -121,7 +123,7 @@ Atlas is at release-candidate stage. The [rc.5 release note](docs/releases/0.1.0
 - **No model inside.** Atlas calls no model and stores no model key. AI assistants are outside clients that act as a person through that person's API key. Self-hosted models overseeing the library in the background, and frontier models used on individual assets, are the same kind of outside client.
 - **Organization pack.** An organization changes its theme and seed content and nothing else. A pack holds data and styling only, never code ([organization pack](docs/organization-pack.md)).
 - **Releases and deployments are separate.** A release publishes images; an operator decides when to deploy one to an installation.
-- **Open source.** The code is Apache 2.0; third-party material is listed in [NOTICE](NOTICE) and [THIRD_PARTY_ICONS.md](THIRD_PARTY_ICONS.md).
+- **Open source.** Atlas is a growing, non-commercial Apache 2.0 community project, offered as a contribution with no intention to monetize it or turn it into a commercial SaaS or freemium product. Third-party material is listed in [NOTICE](NOTICE) and [THIRD_PARTY_ICONS.md](THIRD_PARTY_ICONS.md).
 
 ## Brand Commitments
 

@@ -203,7 +203,7 @@ Open http://localhost:6181, choose **Sign in**, pick the test user **Bea Author*
 
 ## Run it for real
 
-Sign-in in this version is Microsoft Entra ID only, for your own tenant, on Azure or on your own servers with Docker. [Run and deploy Atlas](docs/run-and-deploy.md) covers the developer machine, a Docker stack without sign-in, a local stack with Microsoft sign-in, and deployment to [Azure](docs/deploy-to-azure.md) or your own servers.
+A shared installation signs people in with Microsoft Entra ID, or with Better Auth: email and password, optional Google, an owner passkey, or enterprise single sign-on over OIDC or SAML, with optional SCIM provisioning. The Docker Desktop trial stays a single local owner with no sign-in. [Run and deploy Atlas](docs/run-and-deploy.md) covers the developer machine, Docker, and deployment to [Azure](docs/deploy-to-azure.md) or your own servers. Identity details: [managed identity](docs/managed-identity.md).
 
 ## Make it yours
 
@@ -211,7 +211,7 @@ An organization changes its **theme** and **seed content** and nothing else. Bot
 
 ## Documentation
 
-- [Run and deploy Atlas](docs/run-and-deploy.md): developer machine, Docker, Microsoft sign-in, Azure and your own servers
+- [Run and deploy Atlas](docs/run-and-deploy.md): developer machine, Docker, sign-in, Azure and your own servers
 - [Product description](PRODUCT.md): full product definition, current 0.1.0-rc.5 scope and maturity, and planned bets; and [design system](DESIGN.md)
 - File format: [YAML dialect v1](docs/dialect-v1.md) (and [v0](docs/dialect-v0.md), [v2](docs/dialect-v2.md))
 - Hosted server: [managed server](docs/managed-server.md), [platform contract](docs/managed-platform-contract.md), [storage](docs/managed-storage.md), [policy](docs/managed-policy.md)

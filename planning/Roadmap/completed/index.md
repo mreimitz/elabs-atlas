@@ -512,6 +512,7 @@
 * [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
 * [Table row store and table kind](DG-584-table-row-store/) - Browse table row store and table kind.
 * [Table editor](DG-585-table-editor/) - Browse table editor.
+* [Live changes and presence in tables](DG-589-table-live-changes/) - Browse live changes and presence in tables.
 * [Table history, restore and erasure](DG-594-table-history-and-erasure/) - Browse table history, restore and erasure.
 * [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.
 * [A dragged closing zone stays inside the closing band](DG-598-a-dragged-closing-zone/) - Browse a dragged closing zone stays inside the closing band.

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Live changes and presence in tables"
 description: "People working in one table see each other: who is here (top right, as on every asset) and what they changed; others' changes never move a row under the pointer; a same-cell clash asks the second writer; folder roles decide who may change rows."
 tags: ["roadmap", "DG-589"]
-timestamp: "2026-12-22T14:40:00Z"
-status: "active"
+timestamp: "2026-12-22T14:29:44Z"
+status: "done"
 depends_on: ["DG-585"]
 mcp: "in-item"
 ---
@@ -31,7 +31,7 @@ Teams keep lists together; a table that does not show changes live sends them ba
 - [x] Tables in Shared folders take the folder's roles; the table's row rule can widen them (owner decision 30)
 - [x] A person who loses access while the table is open stops receiving within one delivery and their next write is refused
 - [x] At most 500 open streams per server; the 501st falls back to polling every 10 s, said in the bar
-- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (reads the changes since its last call, writes a cell another person changed and handles `cell-changed`) needs a live hosted server and moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md)
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. The fresh assistant session with only MCP and the served skill (reads the changes since its last call, writes a cell another person changed and handles `cell-changed`) needs a live hosted server and moved to pilot acceptance, [DG-456](../../DG-456-pilot-acceptance/item.md)
 
 ## Scope
 

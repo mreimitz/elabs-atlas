@@ -11,12 +11,13 @@
 * **Walk step**: `tablesLiveWalk` (`scripts/tests/helpers/tables-live-walk.mjs`), the name `--only` takes; this item calls it `tables-live`.
 * **Known limits**: changes by the same person in another tab count among the waiting rows but are not tinted. When the changed value arrives by a read again that names no author, an untouched box follows it and no question is asked.
 * **Milestone 2 (presence) reworded and ticked**: "never stored" now says what product call P2 decided. Known limit: a browser that vanishes without closing its connection (a lost network) stays shown until the operating system gives the connection up, which can take longer than 30 seconds; not tested.
-* **Assistant parity ticked**: the verbs, documents, versions and skill are built and tested. The fresh assistant session, and switching the stream on, moved to [DG-456](../DG-456-pilot-acceptance/item.md).
+* **Assistant parity ticked**: the verbs, documents, versions and skill are built and tested. The fresh assistant session, and switching the stream on, moved to [DG-456](../../DG-456-pilot-acceptance/item.md).
+* **Completion**: Live changes and presence in tables
 
 ## 2026-12-20
 
-* **Orchestrator call on question 1 (2026-12-20)**: live table changes ship behind `ATLAS_TABLE_LIVE`, off by default; switching it on is a pilot acceptance step in [DG-456](../DG-456-pilot-acceptance/item.md), the same as `ATLAS_TABLE_ERASURE`.
-* **Slice plan written (planning only, no code)**: the plan below, on `c6eb98922`. It needs nothing from [DG-530](../DG-530-real-time-asset-collaboration/item.md) and is built without it (section "Relation to DG-530"). Product calls on tables were delegated to the planner and are recorded under "Product calls"; one point goes to the orchestrator (question Q1).
+* **Orchestrator call on question 1 (2026-12-20)**: live table changes ship behind `ATLAS_TABLE_LIVE`, off by default; switching it on is a pilot acceptance step in [DG-456](../../DG-456-pilot-acceptance/item.md), the same as `ATLAS_TABLE_ERASURE`.
+* **Slice plan written (planning only, no code)**: the plan below, on `c6eb98922`. It needs nothing from [DG-530](../../DG-530-real-time-asset-collaboration/item.md) and is built without it (section "Relation to DG-530"). Product calls on tables were delegated to the planner and are recorded under "Product calls"; one point goes to the orchestrator (question Q1).
 
 ### Relation to DG-530 (real-time co-editing)
 
@@ -74,7 +75,7 @@ Each slice is one squash commit on main's head. Migrations: **none planned** (ch
 | 8 | Shared folder roles | S5 | 8.1 Already built by DG-584 (`table.rows.write`, folder roles widened by the table's `rows` setting). Proof only: the walk's reader step (a folder reader reads, cannot change a row, sees others' changes live) and `describe` answering `rowsRight` per role in a DB test. |
 | 9 | Losing access while open | S2 | 9.1 A DB test: after B's folder access is removed, B's stream receives no change written after the removal (the next delivery ends B's stream with `end: access`), and B's next write is refused; the test fails when the per-delivery decision is removed. 9.2 Without any change, B's stream ends within 10 s (the presence beat decides too). 9.3 A signed-out session's stream ends within 60 s. |
 | 10 | The 500 cap | S2, S3 | 10.1 With the limit set to 1 in a test, the second stream is 429 `capacity-exceeded`; the browser shows the fallback bar line and still sees B's change within 10 s. 10.2 Default 500 per process and 8 per person, operator settings, never a client choice. |
-| 11 | Assistant parity | S1, S5 | 11.1 Every row of the item's "Assistant parity" table works over MCP (rows below), documented in `docs/managed-mcp.md`, contract versions raised, skill updated. 11.2 A fresh assistant session with only MCP and the served skill reads the changes since its last call, writes a cell another person changed and handles `cell-changed`; recorded in this log. If no live assistant session can be run in the build, that run moves to [DG-456](../DG-456-pilot-acceptance/item.md), as DG-583's did. |
+| 11 | Assistant parity | S1, S5 | 11.1 Every row of the item's "Assistant parity" table works over MCP (rows below), documented in `docs/managed-mcp.md`, contract versions raised, skill updated. 11.2 A fresh assistant session with only MCP and the served skill reads the changes since its last call, writes a cell another person changed and handles `cell-changed`; recorded in this log. If no live assistant session can be run in the build, that run moves to [DG-456](../../DG-456-pilot-acceptance/item.md), as DG-583's did. |
 
 Item acceptance: two browsers see each other's change within 1 s, median of 20 (S5 measures on the hosted build with two processes behind the walk's server, reported with the maximum).
 

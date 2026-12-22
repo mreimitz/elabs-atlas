@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-22T12:20:50Z"
+timestamp: "2026-12-22T14:29:44Z"
 status: "current"
 ---
 
@@ -3655,6 +3655,21 @@ Completed 2026-12-22. Roadmap item: [DG-585](/Roadmap/completed/DG-585-table-edi
 - `src/managed/tables/`
 - `server/managed/table-define.mjs`
 - `server/managed/mcp/table-tools.mjs`
+
+### DG-589 — Live changes and presence in tables
+
+Completed 2026-12-22. Roadmap item: [DG-589](/Roadmap/completed/DG-589-table-live-changes/item.md).
+
+**Shipped:** People who have one table open see each other's changes and who is here: a stream per open table on the browser connection carries row ids, changed columns, author and the values the reader may see, decided again at every delivery; the grid tints a cell another person changed, keeps rows in place in a sorted or filtered view and says how many others changed, and a clash on one cell asks before it overwrites, in the grid and in the opened row. Over MCP: table changes, and who is here and the caller's row right in describe.
+
+**Planned vs delivered:** The stream is off unless the operator sets ATLAS_TABLE_LIVE=on; switching it on belongs to pilot acceptance (DG-456).
+
+**Known gaps:** Not measured: 500 real open streams, and a live grid at 100,000 rows. A browser that loses its network without closing the connection may stay shown for more than 30 s. The fresh assistant session with only MCP and the served skill moved to DG-456. A change to a row of another table does not notify an open table that shows or adds up its values.
+
+**Where the code lives:**
+
+- `server/managed/table-live.mjs`
+- `src/managed/tables/table-live-rows.ts`
 
 ### DG-594 — Table history, restore and erasure
 

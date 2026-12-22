@@ -28,7 +28,6 @@
 * [Links, lookups, rollups and colour rules](DG-586-table-links-and-colour/) - Browse links, lookups, rollups and colour rules.
 * [Workbooks, templates and the Create window](DG-587-table-workbooks-and-create/) - Browse workbooks, templates and the create window.
 * [Publishing tables and workbooks](DG-588-table-publishing/) - Browse publishing tables and workbooks.
-* [Live changes and presence in tables](DG-589-table-live-changes/) - Browse live changes and presence in tables.
 * [Forms and polls](DG-590-table-forms-and-polls/) - Browse forms and polls.
 * [Downloads of tables and workbooks](DG-591-table-downloads/) - Browse downloads of tables and workbooks.
 * [Excel import into workbooks](DG-592-table-excel-import/) - Browse excel import into workbooks.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-22T12:20:50Z"
+timestamp: "2026-12-22T14:29:45Z"
 status: "active"
 ---
 
@@ -64,7 +64,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-586-table-links-and-colour](DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `planned`
 * [DG-587-table-workbooks-and-create](DG-587-table-workbooks-and-create/item.md) — Workbooks, templates and the Create window · `planned`
 * [DG-588-table-publishing](DG-588-table-publishing/item.md) — Publishing tables and workbooks · `planned`
-* [DG-589-table-live-changes](DG-589-table-live-changes/item.md) — Live changes and presence in tables · `planned`
 * [DG-590-table-forms-and-polls](DG-590-table-forms-and-polls/item.md) — Forms and polls · `planned`
 * [DG-591-table-downloads](DG-591-table-downloads/item.md) — Downloads of tables and workbooks · `planned`
 * [DG-592-table-excel-import](DG-592-table-excel-import/item.md) — Excel import into workbooks · `planned`
@@ -613,6 +612,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-583-table-formula-module](completed/DG-583-table-formula-module/item.md) — Formula columns in tables · `done`
 * [DG-584-table-row-store](completed/DG-584-table-row-store/item.md) — Table row store and table kind · `done`
 * [DG-585-table-editor](completed/DG-585-table-editor/item.md) — Table editor · `done`
+* [DG-589-table-live-changes](completed/DG-589-table-live-changes/item.md) — Live changes and presence in tables · `done`
 * [DG-594-table-history-and-erasure](completed/DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `done`
 * [DG-596-formula-language](completed/DG-596-formula-language/item.md) — One formula language for all Atlas assets · `done`
 * [DG-598-a-dragged-closing-zone](completed/DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `done`

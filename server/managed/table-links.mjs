@@ -51,15 +51,22 @@ import {
 
 /**
  * How a graph opens another table: `readable(documentId)` decides
- * `document.read` and answers `{ d, table }`, `storeOf(documentId)` its
- * store's id or null. A table this person may not read, one that is missing
+ * `document.read` and answers `{ d, table }`, `storeOf(documentId, d)` its
+ * store's id or null, or what `nodeOf` takes about its rows (DG-588). A table this person may not read, one that is missing
  * or in the Trash and one that no longer loads are all null.
  */
 export const opener = (readable, storeOf) => async (documentId) => {
   try {
     const { d, table } = await readable(documentId);
-    const storeId = await storeOf(documentId);
-    return { documentId, table, storeId, title: d.title };
+    const store = await storeOf(documentId, d);
+    return {
+      documentId,
+      table,
+      title: d.title,
+      ...(store !== null && typeof store === "object"
+        ? store
+        : { storeId: store }),
+    };
   } catch (cause) {
     if (
       (cause instanceof StoreError && cause.code === "not-found") ||
@@ -189,8 +196,9 @@ export const textKey = (text) => text.trim().toLowerCase();
 /**
  * @param {{
  *   tx: { query: Function },
- *   open: (documentId: string) => Promise<{ documentId: string, table: object,
- *     storeId: string|null, title?: string }|null>,
+ *   open: (documentId: string, from: { inPublic: boolean }) => Promise<{
+ *     documentId: string, table: object, storeId: string|null,
+ *     title?: string }|null>,
  *   today: number,
  *   limits: Record<string, number>,
  *   icuReady: () => Promise<boolean>,
@@ -199,14 +207,46 @@ export const textKey = (text) => text.trim().toLowerCase();
 export function createTableGraph({ tx, open, today, limits, icuReady }) {
   const nodes = new Map();
 
-  /** A table of the graph from what `open` (or the caller, for its own) answered. */
-  function nodeOf({ documentId, table, storeId, title = table.title }) {
+  /**
+   * A table of the graph from what `open` (or the caller, for its own) answered.
+   *
+   * DG-588: `linkStoreId` is the store links to its rows name (a copy keeps
+   * the row ids of the store it was taken from), `copied` whether its rows
+   * are such a copy, `asOf` when it was taken, `aliases` the other documents
+   * that are this table (its draft, or its place in Public), and `shown`
+   * what its publication shows of tables its readers may not open:
+   * `{ sources: Map<documentId, { table, storeId, linkStoreId, title, asOf }>,
+   * numbers: { storeId, types: { [key]: type }, asOf }|null,
+   * leftOut: Set<documentId> }`, the same for everyone who opens it there.
+   * `leaves` holds the tables a draft's own publication leaves out: the draft
+   * reads them as ever, and `access` names the columns Public does not show.
+   */
+  function nodeOf({
+    documentId,
+    table,
+    storeId,
+    title = table.title,
+    linkStoreId = storeId,
+    copied = false,
+    asOf = null,
+    aliases = [],
+    shown = null,
+    leaves = null,
+    given = false,
+  }) {
     const columns = table.columns;
     return {
       documentId,
       title,
       table,
       storeId,
+      linkStoreId,
+      copied,
+      asOf,
+      aliases,
+      shown,
+      leaves,
+      given,
       columns,
       byKey: new Map(columns.map((column) => [column.key, column])),
       plain: columns.filter((column) => !computed(column)),
@@ -223,14 +263,54 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
     return node;
   }
 
-  async function nodeAt(documentId) {
+  const isTable = (node, documentId) =>
+    node.documentId === documentId || node.aliases.includes(documentId);
+
+  /** The table `documentId` as `from` (a node, or none) reads it. */
+  async function nodeAt(documentId, from = null) {
     if (!documentId) return null;
-    if (!nodes.has(documentId)) {
-      const found = await open(documentId);
-      nodes.set(documentId, found ? nodeOf(found) : null);
+    const inPublic = from?.shown != null;
+    const at = inPublic ? `public:${documentId}` : documentId;
+    if (nodes.has(at)) return nodes.get(at);
+    const met = [...nodes.values()].find(
+      (node) =>
+        node && (node.shown != null) === inPublic && isTable(node, documentId),
+    );
+    let node = met ?? null;
+    if (!node) {
+      const found = await open(documentId, { inPublic });
+      node = found
+        ? ([...nodes.values()].find(
+            (one) => one?.documentId === found.documentId,
+          ) ?? nodeOf(found))
+        : null;
     }
-    return nodes.get(documentId);
+    nodes.set(at, node);
+    return node;
   }
+
+  /**
+   * The table a column of `node` names. In Public a table its readers may not
+   * open is what the publication shows of it, the same for everyone, its
+   * author too; one that was left out is none.
+   */
+  async function follow(node, column) {
+    const ref = tableRef(column);
+    if (!ref) return null;
+    if (isTable(node, ref)) return node;
+    if (leftOut(node, column)) return null;
+    const given = node.shown?.sources.get(ref);
+    if (!given) return nodeAt(ref, node);
+    const at = `${node.documentId}/${ref}`;
+    if (!nodes.has(at))
+      nodes.set(
+        at,
+        nodeOf({ ...given, documentId: ref, copied: true, given: true }),
+      );
+    return nodes.get(at);
+  }
+  const leftOut = (node, column) =>
+    node.shown?.leftOut.has(tableRef(column)) === true;
 
   // The columns being described now, `documentId/key`: one met again is a circle.
   const chain = [];
@@ -299,13 +379,14 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
   async function describe(node, column) {
     switch (column.type) {
       case "link": {
-        const target = await nodeAt(tableRef(column));
+        const target = await follow(node, column);
         // The rows are shown by name; a name worked out may lead back here.
         const name = target ? await nameKeyOf(target) : null;
         const named = name ? await sourceOf(target, name) : null;
         return {
           target,
           closed: !target,
+          left: leftOut(node, column),
           many: column.many === true,
           ...reached([named]),
         };
@@ -314,7 +395,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
         const link = await sourceOf(node, column.via);
         if (link.column?.type !== "link") return { error: GONE };
         const { target, many } = link;
-        if (!target) return { closed: true, many };
+        if (!target) return { closed: true, left: link.left, many };
         const from = await sourceOf(target, column.column);
         return {
           link,
@@ -328,11 +409,15 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
         };
       }
       case "rollup": {
-        const target = await nodeAt(tableRef(column));
+        const numbers = node.shown?.numbers;
+        if (numbers?.types[column.key] && !leftOut(node, column))
+          return { numbers, target: null, type: numbers.types[column.key] };
+        const target = await follow(node, column);
         const number = { target, type: "number" };
-        if (!target) return { ...number, closed: true };
+        if (!target)
+          return { ...number, closed: true, left: leftOut(node, column) };
         const link = target.byKey.get(column.link);
-        if (link?.type !== "link" || tableRef(link) !== node.documentId)
+        if (link?.type !== "link" || !isTable(node, tableRef(link)))
           return { ...number, error: GONE };
         const from =
           column.column == null ? null : await sourceOf(target, column.column);
@@ -371,6 +456,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
           : own;
         return {
           closed: reads.some((read) => read.closed),
+          left: reads.some((read) => read.left),
           error: reads.some((read) => read.error === CIRCLE) ? CIRCLE : null,
           ...reached(reads),
           type: TYPE_OF_KIND[kind] ?? "text",
@@ -453,11 +539,14 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
    * `{ id, text }`, `{ id, text, deleted: true }` for a row that is gone, or
    * `{ text }` for a name linked to no row; the text is the row's name now.
    * Into a table this person cannot open: only the texts someone typed,
-   * without ids, never a name Atlas took from that table.
+   * without ids, never a name Atlas took from that table. A row that is not
+   * in the copy a published table shows is answered the same way (DG-588),
+   * and a column that was left out has no cells at all.
    */
   async function linkCells(node, key, rows, options) {
     const source = await sourceOf(node, key);
     const cells = rows.map((row) => entriesOf(row.cells?.[key]));
+    if (source.left) return cells.map(() => []);
     if (source.closed)
       return cells.map((entries) =>
         entries
@@ -477,14 +566,18 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
       options,
     );
     return cells.map((entries) =>
-      entries.map((entry) => {
-        if (entry.id == null) return { text: entry.t };
+      entries.flatMap((entry) => {
+        if (entry.id == null) return [{ text: entry.t }];
         const row = found.get(entry.id);
-        if (!row) return { id: entry.id, text: entry.t, deleted: true };
-        return {
-          id: entry.id,
-          text: name ? nameText(row[name]) : entry.p === true ? "" : entry.t,
-        };
+        if (!row && source.target.copied)
+          return entry.p === true ? [] : [{ text: entry.t }];
+        if (!row) return [{ id: entry.id, text: entry.t, deleted: true }];
+        return [
+          {
+            id: entry.id,
+            text: name ? nameText(row[name]) : entry.p === true ? "" : entry.t,
+          },
+        ];
       }),
     );
   }
@@ -552,6 +645,16 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
         });
         continue;
       }
+      if (source.numbers) {
+        const { storeId } = source.numbers;
+        const found = await rowsById(tx, {
+          storeId,
+          keys: [key],
+          rowIds: rows.map((row) => row.id),
+        });
+        rows.forEach((row, i) => put(i, key, found.get(row.id)?.[key]));
+        continue;
+      }
       // A rollup: the database adds up plain columns, else worked out here.
       const via = viaOf(node, source);
       if (via) simple.set(key, { kind: source.kind, via });
@@ -598,7 +701,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
     const out = new Map();
     const every = target.storeId
       ? await linkingRows(tx, {
-          storeId: node.storeId,
+          storeId: node.linkStoreId,
           sourceStoreId: target.storeId,
           linkKey: column.link,
           rowIds: rows.map((row) => row.id),
@@ -669,10 +772,13 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
 
   /**
    * How the database works `source` out (`viaSql` in table-rows.mjs), or null
-   * when it reads a column that is itself worked out.
+   * when it reads a column that is itself worked out, or a copy, whose rows
+   * the links do not name by its own store.
    */
   function viaOf(node, source) {
     const { column, target } = source;
+    if (source.numbers || target?.copied) return null;
+    if (column.type === "rollup" && node.copied) return null;
     const plain = (from) =>
       from && !computed(from.column)
         ? { key: from.column.key, type: from.column.type }
@@ -853,21 +959,37 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
     return ast;
   }
 
+  /** Whether Public leaves column `key` of a draft out, itself or what it is worked out from. */
+  function leaves(node, key, seen = new Set()) {
+    const column = node.byKey.get(key);
+    if (!node.leaves?.size || !column || seen.has(key)) return false;
+    seen.add(key);
+    if (node.leaves.has(tableRef(column))) return true;
+    const reads =
+      column.type === "lookup"
+        ? [column.via]
+        : (node.plan.reads.get(key) ?? []);
+    return [...reads].some((read) => leaves(node, read, seen));
+  }
+
   /**
    * What this person may see of the table's worked-out columns. `keys`: all
    * of them, in the columns' order. `hidden`: the ones answered
    * `hidden-source` (formulas in the order they are worked out, then lookups
    * and rollups). `closedLinks`: the link columns into a table this person
-   * cannot open.
+   * cannot open. `leftOut`: those of both that the publication leaves out for
+   * everyone (DG-588).
    */
   async function access(node) {
     const keys = [];
     const hidden = [];
     const closedLinks = [];
+    const left = [];
     for (const column of node.columns) {
       if (!computed(column)) continue;
       keys.push(column.key);
       const source = await sourceOf(node, column.key);
+      if (source.left || leaves(node, column.key)) left.push(column.key);
       if (source.target) await nameKeyOf(source.target);
       if (!source.closed || column.type === "formula") continue;
       (column.type === "link" ? closedLinks : hidden).push(column.key);
@@ -876,6 +998,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
       node,
       keys,
       closedLinks,
+      leftOut: left,
       hidden: [
         ...node.plan.order.filter((key) => node.sources.get(key)?.closed),
         ...hidden,
@@ -971,7 +1094,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
       const inDb =
         source.column.type === "formula"
           ? await sqlFormOf(node, key)
-          : !source.error && viaOf(node, source);
+          : !source.error && !source.closed && viaOf(node, source);
       if (inDb) continue;
       large ??= await rowsOver(tx, {
         storeId: node.storeId,
@@ -1004,6 +1127,8 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
         if (entries.length) out[i][key] = entries;
       });
     }
+    for (const key of keys)
+      if (node.sources.get(key)?.left) for (const row of out) delete row[key];
     return out;
   }
 
@@ -1061,6 +1186,9 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
               },
             }
           : {}),
+        ...((source.numbers ?? source.target)?.asOf
+          ? { asOf: (source.numbers ?? source.target).asOf }
+          : {}),
       };
     }
     return out;
@@ -1086,7 +1214,7 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
       if (!computed(column)) return [column];
       if (column.type !== "link") return [];
       const target = node.sources.get(column.key)?.target;
-      return [{ ...column, targetStoreId: target?.storeId ?? null }];
+      return [{ ...column, targetStoreId: target?.linkStoreId ?? null }];
     });
 
   /** The rows of `target` named by each of `texts`: `Map<textKey(text), [{ id, name }]>`, at most `each`. */
@@ -1274,6 +1402,10 @@ export function createTableGraph({ tx, open, today, limits, icuReady }) {
   }
 
   return Object.freeze({
+    // DG-588: what a copy for a publication is made of (table-publishing.mjs).
+    linkedRows,
+    valuesOf,
+    choicesOf,
     circles,
     readableColumns,
     nameCells,

@@ -27,7 +27,12 @@ import {
   whiteboardIdSets,
 } from "../whiteboard-ids.mjs";
 import { placementIndex } from "../whiteboard-placement-index.mjs";
-import { addedColumnKeys, reusedKeyProblems } from "../table-keys.mjs";
+import {
+  addedColumnKeys,
+  reusedKeyProblems,
+  columnsChanged,
+  REQUEST_WAITING,
+} from "../table-keys.mjs";
 import { documentBoardScopes } from "../document-board-scopes.mjs";
 import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
 
@@ -172,6 +177,27 @@ export function contentRepositories(tx) {
       [revisionId],
     );
     return requireRow(result.rows[0]).whiteboardIds ?? null;
+  }
+  /** DG-588: refuses `text` when it changes the columns a waiting request shows. */
+  async function refuseColumnsWhileWaiting(doc, parentRevisionId, text) {
+    requireUuid(parentRevisionId);
+    const { rows } = await tx.query(
+      `SELECT r.source_bytes FROM revisions r
+        WHERE r.id=$1 AND EXISTS (SELECT 1 FROM proposals p
+                                   WHERE p.submitted_document_id=$2 AND p.status='submitted')`,
+      [parentRevisionId, doc.id],
+    );
+    if (
+      !rows.length ||
+      !columnsChanged(
+        Buffer.from(requireRow(rows[0]).sourceBytes).toString("utf8"),
+        text,
+      )
+    )
+      return;
+    const error = new StoreError("invalid-content");
+    error.storyProblems = [REQUEST_WAITING];
+    throw error;
   }
   /**
    * DG-585 (left open by DG-584): refuses `text`, a new revision of table `doc` after
@@ -345,6 +371,13 @@ export function contentRepositories(tx) {
       input.restoredFromRevisionId == null
     )
       await refuseRemovedTableKeys(
+        doc,
+        parentRevisionId,
+        bytes.toString("utf8"),
+      );
+    // DG-588: approval publishes the columns that were sent, a restore's too.
+    if (assetKind(doc.kind)?.format === "table" && parentRevisionId)
+      await refuseColumnsWhileWaiting(
         doc,
         parentRevisionId,
         bytes.toString("utf8"),

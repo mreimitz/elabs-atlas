@@ -19,6 +19,7 @@ import { rowTone, valueTone, type ColourOf } from "./table-colour";
 import type { ColourRule } from "../../spec/table-colours.mjs";
 import type { TableColumn, TableRow } from "./table-client";
 import { drawnColumn } from "./table-links";
+import { LeftOutMark } from "./table-public-marks";
 import { rowTitle } from "./table-row-panel";
 
 /** How many values a row shows under its name (the prototype's three). */
@@ -232,6 +233,8 @@ export function RowValues({
               />
             </span>
           ) : null}
+          {column.leftOut ? " " : null}
+          <LeftOutMark column={column} slot="table-row-list-left-out" small />
         </span>
       ))}
     </span>

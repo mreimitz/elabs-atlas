@@ -51,6 +51,35 @@ async function openNode(graph, id) {
 }
 
 /**
+ * The other tables this person can open whose link columns name the table
+ * `documentId`: `[{ documentId, title }]`, what taking it away leaves
+ * without its rows.
+ */
+export async function tablesLinkingTo(
+  tx,
+  { tenantId, documentId, except = [], graph },
+) {
+  const found = await tx.bounded(LINKED_FROM_LIMITS.timeMs, () =>
+    tablesNaming(tx, { tenantId, documentId }),
+  );
+  if (!found.finished) throw new StoreError("unavailable");
+  const out = [];
+  for (const id of found.value) {
+    if (id === documentId || except.includes(id)) continue;
+    const source = await openNode(graph, id);
+    if (
+      source?.columns.some(
+        (column) =>
+          column.type === "link" &&
+          textKey(column.table) === `ws/${documentId}`,
+      )
+    )
+      out.push({ documentId: id, title: source.title });
+  }
+  return out;
+}
+
+/**
  * `[{ table: { id, title }, key, label, columns: [{ key, label, type,
  * options? }], count?, rows?: [{ id, name }] }]`, one per link column, `count`
  * and `rows` only with a `rowId`. `graph.nodeAt` answers only tables this

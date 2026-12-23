@@ -26,6 +26,7 @@ import {
   type EditingLoaded,
   type ManagedEditing,
 } from "../editing/managed-editing";
+import type { ManagedRevision } from "../guards";
 import { TABLE_LABELS, VIEW_LABELS } from "./labels";
 import type { TableColumn, TableViewTab } from "./table-client";
 import { arrangementOperations } from "./table-grid-arrange";
@@ -63,6 +64,78 @@ export function viewSaveMessage(error: unknown): string {
   return managedErrorMessage(error) || VIEW_LABELS.saveFailed;
 }
 
+/** The table's saved head, once nothing typed is left unsaved. */
+async function settledHead(
+  documentId: string,
+  deps: ViewSaveDeps,
+): Promise<EditingLoaded> {
+  const editing = deps.editing();
+  if (await editing.settle()) throw new ViewSaveRefused(VIEW_LABELS.saveFailed);
+  const held = editing.store.get();
+  if (held.documentId === documentId && held.loaded) return held.loaded;
+  const current = await deps.client().getDocument(documentId);
+  return {
+    document: current.value,
+    etag: current.etag,
+    head: await deps
+      .client()
+      .getRevision(documentId, current.value.headRevisionId),
+  };
+}
+
+/**
+ * DG-588: the head revision a request to publish the table sends: with `operations` applied, saved
+ * by `me`, and based on what is published now. A table whose rows changed but not its columns has
+ * a head from before its last publication, so the same text is saved again on the current one.
+ */
+export async function headForReview(
+  documentId: string,
+  operations: readonly DefineOperation[],
+  me: string | null,
+  summary: string,
+  deps: ViewSaveDeps = SAVE_DEPS,
+): Promise<ManagedRevision> {
+  const editing = deps.editing();
+  const { document, etag, head } = await settledHead(documentId, deps);
+  const { yaml } = operations.length
+    ? defineTable(head.yaml, operations)
+    : head;
+  // A private copy keeps the base it was made from, as the editor's own saves do.
+  const base =
+    document.lineage !== null
+      ? head.reviewBasePublicationId
+      : document.publishedAs
+        ? (await deps.client().getPublishedDocument(document.publishedAs))
+            .document.publicationId
+        : document.publicationId;
+  if (
+    yaml === head.yaml &&
+    base === head.reviewBasePublicationId &&
+    head.actorId === me
+  )
+    return head;
+  const saved = await deps.client().saveRevision(
+    documentId,
+    {
+      expectedRevisionId: head.id,
+      yaml,
+      schemaVersion: DOCUMENT_SCHEMA_VERSION,
+      summary,
+      ...(base === head.reviewBasePublicationId
+        ? {}
+        : { reviewBasePublicationId: base }),
+    },
+    etag,
+  );
+  if (editing.store.get().documentId === documentId)
+    editing.open({
+      document: { ...document, headRevisionId: saved.value.id },
+      etag: saved.etag,
+      head: saved.value,
+    });
+  return saved.value;
+}
+
 /**
  * Saves `operations` on the table `documentId` as its new head revision; nothing when they change
  * nothing. A refused operation (`DefineError`) saves nothing. Returns the head's text the
@@ -75,20 +148,7 @@ export async function saveDefinition(
   deps: ViewSaveDeps,
 ): Promise<string | null> {
   const editing = deps.editing();
-  if (await editing.settle()) throw new ViewSaveRefused(VIEW_LABELS.saveFailed);
-  const held = editing.store.get();
-  let loaded: EditingLoaded;
-  if (held.documentId === documentId && held.loaded) loaded = held.loaded;
-  else {
-    const current = await deps.client().getDocument(documentId);
-    loaded = {
-      document: current.value,
-      etag: current.etag,
-      head: await deps
-        .client()
-        .getRevision(documentId, current.value.headRevisionId),
-    };
-  }
+  const loaded = await settledHead(documentId, deps);
   const { yaml } = defineTable(loaded.head.yaml, operations);
   if (yaml === loaded.head.yaml) return null;
   const base = editing.reviewBase(loaded.document);

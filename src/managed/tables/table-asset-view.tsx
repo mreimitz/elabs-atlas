@@ -83,6 +83,8 @@ import { createReadGuard } from "./table-read-guard";
 import { TableRowPanel } from "./table-row-panel";
 import { useColumnCard } from "./table-column-card";
 import { useInternalToggle } from "./table-column-internal";
+import { fixedDay } from "./table-public-marks";
+import { withWorkedOut } from "./table-worked-out";
 import { useAddChoice } from "./table-choice-add";
 import {
   arrangeWithHeld,
@@ -104,6 +106,8 @@ import {
 } from "./table-view-save";
 import { TableToolbar } from "./table-toolbar";
 import { CellClashPopover } from "./table-clash";
+import { RequestWaitingLine } from "./table-request-waiting";
+import { ExposureAsk } from "./table-exposure-ask";
 import { useTableLive } from "./table-live-page";
 import { LiveChangesNote, LivePausedLine } from "./table-live-note";
 import { createDeferredStore } from "./table-grid-arrange";
@@ -186,11 +190,20 @@ interface LinkedParts {
   readonly closed: readonly string[];
   /** The columns that take their values from a table this person cannot open: drawn nowhere. */
   readonly absent: readonly string[];
+  /** The columns the table's publication leaves out, marked in its draft. */
+  readonly leftOut: readonly string[];
+  /** When a published fixed copy's rows were taken. */
+  readonly copiedAt: string | null;
+  /** This person's request to publish the table, while it waits for approval. */
+  readonly waitingRequest: string | null;
 }
 const NO_LINKED: LinkedParts = Object.freeze({
   shows: {},
   closed: [],
   absent: [],
+  leftOut: [],
+  copiedAt: null,
+  waitingRequest: null,
 });
 
 function TableReady({
@@ -293,7 +306,15 @@ function TableReady({
   // start with, then what this browser kept for this table and view.
   const [linked, setLinked] = useState<LinkedParts>(NO_LINKED);
   const columns = useMemo(
-    () => withLinked(definition.columns, linked.shows, linked.closed),
+    () =>
+      withWorkedOut(
+        withLinked(
+          definition.columns,
+          linked.shows,
+          linked.closed,
+          linked.leftOut,
+        ),
+      ),
     [definition.columns, linked],
   );
   const saved = useMemo(
@@ -659,10 +680,19 @@ function TableReady({
         setCursor(page.nextCursor);
         setUnsortable(page.unsortableColumns);
         setLinked((held) => {
+          const hidden = page.hiddenColumns ?? [];
+          const closed = page.closedLinks ?? [];
+          const left = page.leftOut ?? [];
           const next: LinkedParts = {
             shows: page.linkedColumns ?? {},
-            closed: page.closedLinks ?? [],
-            absent: page.hiddenColumns ?? [],
+            closed,
+            // In Public a link that was left out has nothing to show: its column goes too.
+            absent: [...hidden, ...closed.filter((key) => left.includes(key))],
+            leftOut: left.filter(
+              (key) => !hidden.includes(key) && !closed.includes(key),
+            ),
+            copiedAt: page.copiedAt ?? null,
+            waitingRequest: page.waitingRequest ?? null,
           };
           // The same answer keeps the same columns, so nothing is drawn or asked for again.
           return JSON.stringify(held) === JSON.stringify(next) ? held : next;
@@ -1263,6 +1293,12 @@ function TableReady({
         </p>
       ) : null}
       {live.mode === "paused" ? <LivePausedLine /> : null}
+      {linked.waitingRequest ? (
+        <RequestWaitingLine
+          proposalId={linked.waitingRequest}
+          onTakenBack={reload}
+        />
+      ) : null}
       <div
         ref={body}
         // The rows are the sheet itself, edge to edge; a board's lanes bring their own margin.
@@ -1377,6 +1413,7 @@ function TableReady({
       />
       {columnCard?.view}
       {connect?.view}
+      <ExposureAsk />
       <UndoBeside
         steps={tableEditing.awaySteps}
         onDone={tableEditing.awayDone}
@@ -1411,6 +1448,7 @@ function TableReady({
         moreFailed={moreFailed}
         onRetryMore={fetchMore}
         saving={saving}
+        fixedOn={fixedDay(linked.copiedAt)}
         // Only the grid's columns have totals: a phone's list and a board say nothing of them.
         {...(showsTotals({ narrow, grid: gridView }) ? totalsLine : {})}
       >

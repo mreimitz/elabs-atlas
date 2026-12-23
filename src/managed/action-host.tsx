@@ -65,6 +65,7 @@ import { createProductFromEntry } from "./product/create-from-catalog";
 import { PRODUCT_CREATE_LABELS } from "./product/product-create";
 import { PublishFolderDialog } from "./publish-folder-dialog";
 import { SaveTemplateDialog } from "./tables/save-template-dialog";
+import { TakeBackDialog, type TakeBackTarget } from "./tables/take-back-dialog";
 import { applyManagedDocumentRename } from "./rename-effects";
 import { ImportFolderDialog } from "./import-folder-dialog";
 import { REPLACE_MARKDOWN_LABELS } from "./markdown-import";
@@ -173,6 +174,8 @@ export type ActionRequest = (
         "id" | "title" | "kind" | "parentDocumentId"
       >;
     }
+  /** DG-588: a published table comes back from Public to its author's own. */
+  | { kind: "take-back"; document: TakeBackTarget }
   /** DG-201: a dropped folder or a .zip of Markdown files, reviewed, into `folder`. */
   | { kind: "import-folder"; folder: ManagedFolder; folderLabel: string }
   /**
@@ -612,6 +615,15 @@ export function actionDialog(
           document={request.document}
           open={open}
           onClose={() => finish(request)}
+        />
+      );
+    case "take-back":
+      return (
+        <TakeBackDialog
+          target={request.document}
+          open={open}
+          onClose={() => finish(request)}
+          onTakenBack={() => succeeded.add(request)}
         />
       );
     case "submit":

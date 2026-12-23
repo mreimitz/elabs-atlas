@@ -9,3 +9,10 @@ export { configureManaged, managedNavStore } from "../../../src/managed/store";
 export { createManagedClient } from "../../../src/managed/client";
 export { toast } from "@elabs-ai/components-ui";
 export { reviewsStore } from "../../../src/reviews/reviews-store";
+// DG-588: the table part of the step, and what the reviewer reads about a table's rows.
+export {
+  openQuestions,
+  rowRightsOf,
+} from "../../../src/managed/tables/publish-table";
+export { ReviewTableRows } from "../../../src/managed/tables/review-table";
+export { TakeBackDialog } from "../../../src/managed/tables/take-back-dialog";

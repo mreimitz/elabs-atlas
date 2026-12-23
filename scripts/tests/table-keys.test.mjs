@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   addedColumnKeys,
   columnKeys,
+  columnsChanged,
   reusedKeyProblems,
   staleColumnProblems,
 } from "../../server/managed/table-keys.mjs";
@@ -108,4 +109,23 @@ test("approval over a head that added a column the suggestion lacks is refused, 
     /The column c \(number\) was added to the table after this suggestion/,
   );
   assert.deepEqual(staleColumnProblems(base, head, head), []);
+});
+
+test("DG-588: columns changed means what readers see of them, not their place or width", () => {
+  const two = table("a", "b");
+  assert.equal(columnsChanged(two, table("b", "a")), false);
+  assert.equal(
+    columnsChanged(two, two.replace("type: text }", "type: text, width: 90 }")),
+    false,
+  );
+  assert.equal(
+    columnsChanged(two, two.replace("name: All", "name: Mine")),
+    false,
+  );
+  assert.equal(columnsChanged(two, table("a", "b", "c")), true);
+  assert.equal(columnsChanged(two, table("a")), true);
+  assert.equal(
+    columnsChanged(two, two.replace("label: A,", "label: X,")),
+    true,
+  );
 });

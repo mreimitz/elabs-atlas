@@ -103,6 +103,9 @@ const INSERT_CHANGES = `INSERT INTO public.table_row_changes(store_id, seq, row_
  * it is checked, the fill is conditional on the store still being unused,
  * and no insert ignores a clash, so any race aborts the whole transaction.
  *
+ * DG-588: a copy a publication shows comes back the same way, for the
+ * document it goes with (`shownIn`).
+ *
  * DG-594: `documentIds` (a Set), when given, restores only the stores of
  * those documents; every other store line is passed over, neither written nor
  * named in `skipped`. `documents` answers, per store considered, its
@@ -131,19 +134,19 @@ export async function applyTableRowsDump(
           "The dump belongs to another installation.",
         );
     } else if (o.t === "store") {
-      checkStoreLine(o);
+      o = storeLine(o);
       // A store comes once in a dump; a second line for it is a damaged dump.
       if (seen.has(o.id)) throw dumpInvalid();
       seen.add(o.id);
-      if (documentIds && !documentIds.has(o.documentId)) return;
+      if (documentIds && !documentIds.has(o.owner)) return;
       const doc = await tx.query(
-        "SELECT 1 FROM public.documents d JOIN public.subjects s ON s.id = d.owner_id WHERE d.id = $1::uuid AND s.tenant_id = $2::uuid AND d.kind = 'table' AND d.deleted_at IS NULL",
-        [o.documentId, tenantId],
+        "SELECT 1 FROM public.documents d JOIN public.subjects s ON s.id = d.owner_id WHERE d.id = $1::uuid AND s.tenant_id = $2::uuid AND ($3::uuid IS NULL OR d.kind = 'table') AND d.deleted_at IS NULL",
+        [o.owner, tenantId, o.documentId],
       );
       const existing = doc.rowCount
         ? (
             await tx.query(
-              "SELECT id, tenant_id, document_id, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid ORDER BY id FOR UPDATE",
+              "SELECT id, tenant_id, document_id, kind, shown_in, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid ORDER BY id FOR UPDATE",
               [o.documentId, o.id],
             )
           ).rows
@@ -157,6 +160,8 @@ export async function applyTableRowsDump(
         if (
           s.id !== o.id ||
           s.document_id !== o.documentId ||
+          s.kind !== o.kind ||
+          s.shown_in !== o.shownIn ||
           s.tenant_id !== tenantId
         )
           reason = "store-differs";
@@ -177,7 +182,7 @@ export async function applyTableRowsDump(
         // Only a store that is still this document's, of this tenant and
         // unused is filled; anything else is in use.
         const filled = await tx.query(
-          "UPDATE public.table_stores SET change_seq=$4::bigint, row_count=$5::bigint, bytes=$6::bigint, tail=$7::numeric WHERE id=$1::uuid AND tenant_id=$2::uuid AND document_id=$3::uuid AND change_seq=0 AND row_count=0",
+          "UPDATE public.table_stores SET change_seq=$4::bigint, row_count=$5::bigint, bytes=$6::bigint, tail=$7::numeric, history_from=$8::bigint WHERE id=$1::uuid AND tenant_id=$2::uuid AND document_id IS NOT DISTINCT FROM $3::uuid AND change_seq=0 AND row_count=0",
           [
             o.id,
             tenantId,
@@ -186,12 +191,13 @@ export async function applyTableRowsDump(
             o.rowCount,
             o.bytes,
             o.tail,
+            o.historyFrom,
           ],
         );
         if (filled.rowCount !== 1) reason = "store-in-use";
       } else if (!reason)
         await tx.query(
-          "INSERT INTO public.table_stores(id, tenant_id, document_id, change_seq, row_count, bytes, tail, created_at) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::bigint,$6::bigint,$7::numeric,$8::timestamptz)",
+          "INSERT INTO public.table_stores(id, tenant_id, document_id, change_seq, row_count, bytes, tail, created_at, kind, shown_in, source_store_id, proposal_id, shown_columns, history_from) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::bigint,$6::bigint,$7::numeric,$8::timestamptz,$9,$10::uuid,$11::uuid,$12::uuid,$13::jsonb,$14::bigint)",
           [
             o.id,
             tenantId,
@@ -201,9 +207,15 @@ export async function applyTableRowsDump(
             o.bytes,
             o.tail,
             o.createdAt,
+            o.kind,
+            o.shownIn,
+            o.sourceStoreId,
+            o.proposalId,
+            o.shownColumns,
+            o.historyFrom,
           ],
         );
-      const entry = { documentId: o.documentId, storeId: o.id, rows: 0 };
+      const entry = { documentId: o.owner, storeId: o.id, rows: 0 };
       documents.push(reason ? { ...entry, reason } : entry);
       if (reason) skipped.push({ storeId: o.id, reason });
       else {
@@ -292,12 +304,40 @@ const dumpInvalid = () =>
     "table-rows-dump-invalid",
     "The dump does not agree with itself; nothing was written.",
   );
-/** A store line's values, checked before any of them reaches a statement. */
-function checkStoreLine(o) {
+const COPY_KINDS = ["copy", "source", "numbers"];
+/**
+ * A store line's values, checked before any of them reaches a statement, with
+ * `owner`: the document it comes back for. A line of a version 1 dump has no
+ * `kind`: it is a table's own rows.
+ */
+function storeLine(line) {
+  const o = {
+    kind: "table",
+    shownIn: null,
+    sourceStoreId: null,
+    proposalId: null,
+    shownColumns: null,
+    historyFrom: "0",
+    ...line,
+  };
+  const id = (v) => typeof v === "string" && UUID.test(v);
+  const copied = [o.shownIn, o.sourceStoreId, o.proposalId];
+  if (
+    o.kind === "table"
+      ? !id(o.documentId) ||
+        copied.some((v) => v !== null) ||
+        o.shownColumns !== null
+      : !COPY_KINDS.includes(o.kind) ||
+        !copied.every(id) ||
+        (o.kind === "copy"
+          ? o.shownColumns !== null ||
+            (o.documentId !== null && o.documentId !== o.shownIn)
+          : typeof o.shownColumns !== "string" || o.documentId !== null)
+  )
+    throw dumpInvalid();
   if (
     !UUID.test(o.id ?? "") ||
-    !UUID.test(o.documentId ?? "") ||
-    ![o.changeSeq, o.rowCount, o.bytes].every(
+    ![o.changeSeq, o.rowCount, o.bytes, o.historyFrom].every(
       (v) => typeof v === "string" && COUNTER.test(v),
     ) ||
     typeof o.tail !== "string" ||
@@ -305,6 +345,7 @@ function checkStoreLine(o) {
     typeof o.createdAt !== "string"
   )
     throw dumpInvalid();
+  return { ...o, owner: o.documentId ?? o.shownIn };
 }
 
 async function storeExists(tx, id, tenantId) {

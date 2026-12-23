@@ -33,6 +33,7 @@ import { toolError } from "../../server/managed/mcp/errors.mjs";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 
 const TABLE = "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const STORE = "6b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e";
 const PEOPLE = "/api/v1/tables/" + TABLE + "/people";
 // The row service keeps each head revision's parsed definition: every world
 // gets a revision of its own.
@@ -99,6 +100,11 @@ function world({
   const tx = {
     async query(sql, params) {
       reads.push(sql);
+      // DG-588: whose row rights count follows from the store the table shows.
+      if (/SELECT id FROM table_stores WHERE document_id/.test(sql)) {
+        assert.deepEqual(params, [TABLE, "T"]);
+        return { rows: [{ id: STORE }] };
+      }
       assert.match(sql, /SELECT source_bytes FROM revisions/);
       return params[0] === revision && params[1] === TABLE
         ? { rows: [{ source_bytes: Buffer.from(text) }] }

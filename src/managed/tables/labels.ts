@@ -142,6 +142,14 @@ export const INTERNAL_LABELS = Object.freeze({
     "The table changed since, so nothing was saved. Try again, or open its history.",
   keyRemoved: "Atlas could not add this column. Try again with another name.",
 });
+/** DG-588: what a header says of a table in Public: not shown there, or fixed on a day. */
+export const PUBLIC_MARK_LABELS = Object.freeze({
+  leftOut: "Not in Public",
+  leftOutTitle: "Not in Public: only you and people of this table see it",
+  fixed: (day: string) => `As of ${day}`,
+  fixedTitle: (day: string) =>
+    `As it was on ${day}, when the table was published`,
+});
 /** The saved views (DG-585, Views slice): saving a look for everyone, new views, rename, delete. */
 export const VIEW_LABELS = Object.freeze({
   savedForEveryone: (view: string) =>
@@ -529,6 +537,29 @@ export const rowsDeleted = (count: number, linked = 0) =>
   linked > 0
     ? `${plural(count, "row", "rows")} deleted. ${plural(linked, "row", "rows")} elsewhere ${linked === 1 ? "shows" : "show"} ${count === 1 ? "it" : "them"} as deleted`
     : `${plural(count, "row", "rows")} deleted`;
+/** DG-588: the table's own request while it waits for approval. */
+export const REQUEST_WAITING_LABELS = Object.freeze({
+  line: "Waiting for approval. The request shows these columns.",
+  takeBack: "Take it back",
+  takenBack: "The request is taken back",
+});
+/** DG-588: the one question before Public shows more rows of a private table. */
+export const EXPOSURE_ASK = Object.freeze({
+  title: (rows: readonly string[], count: number) =>
+    count === 1 && rows[0]
+      ? `Show ${rows[0]} in Public?`
+      : `Show ${count} more rows in Public?`,
+  what: (title: string, columns: readonly string[], count: number) =>
+    `${title} is private. Everyone will see ${count === 1 ? "this row's" : `${count} of its rows with their`} ${wordList(columns)}.`,
+  cancel: "Cancel",
+  confirm: "Show",
+});
+
+const wordList = (words: readonly string[]) =>
+  words.length < 2
+    ? (words[0] ?? "name")
+    : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+
 export const DELETE_ROWS_ASK = Object.freeze({
   title: (count: number) => `Delete ${count} rows?`,
   description: DELETE_UNDO_KEEPS,
@@ -812,3 +843,116 @@ export const joinNames = (names: readonly string[]): string =>
   names.length < 2
     ? (names[0] ?? "")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+const rowsOf = (n: number): string =>
+  `${n.toLocaleString("en")} ${n === 1 ? "row" : "rows"}`;
+
+/** Tables by name; one whose title is closed counts as "another table". */
+const tablesNamed = (titles: readonly (string | null)[]): string =>
+  joinNames(titles.map((title) => title ?? "another table"));
+
+/** DG-588: the published table leaves Public again. */
+export const TAKE_BACK_LABELS = Object.freeze({
+  menu: "Take back from Public…",
+  title: (table: string) => `Take ${table} back from Public?`,
+  where: "Nobody can open it in Public any more.",
+  what: "All its rows, with the changes made in Public, are only in your own table again.",
+  whatCopy: "Only the copy in Public goes. Your own table stays as it is.",
+  shows: (titles: readonly (string | null)[]) =>
+    `The rows and numbers it shows of ${tablesNamed(titles)} leave Public with it.`,
+  stays: (titles: readonly (string | null)[]) =>
+    `${tablesNamed(titles)} ${titles.length === 1 ? "was" : "were"} published with it and ${titles.length === 1 ? "stays" : "stay"} in Public.`,
+  usedBy: (titles: readonly string[]) =>
+    `${joinNames(titles)} ${titles.length === 1 ? "uses" : "use"} it and will no longer show its rows.`,
+  confirm: "Take back",
+  done: (table: string) => `“${table}” is taken back from Public`,
+  refused: "It was not taken back.",
+  goneTitle: (table: string) => `${table} is not in Public now`,
+  gone: "Its published version is in the Trash. Restore it there to show it in Public again.",
+});
+
+/** DG-588: a table on its way to Public: how its rows go, who changes them, and what it shows. */
+export const PUBLISH_TABLE_LABELS = Object.freeze({
+  loading: "Reading what the table shows…",
+  failed: "Atlas could not read what this table shows.",
+  retry: "Try again",
+  rows: rowsOf,
+  hidden: (columns: readonly string[]) =>
+    `Includes ${columns.length === 1 ? "a column" : `${columns.length} columns`} hidden here: ${joinNames(columns)}`,
+  ways: "What goes into Public",
+  way: { move: "The table itself", copy: "A fixed copy" },
+  wayHint: {
+    move: "One table, from now on in Public. Changes to its rows show at once",
+    copy: "Public changes only when you publish again",
+  },
+  heldBack: (n: number) =>
+    `Not while it holds ${n === 1 ? "a private answer" : `${n.toLocaleString("en")} private answers`} sent only to you`,
+  leftBehind: (n: number) =>
+    `${n === 1 ? "One private answer stays" : `${n.toLocaleString("en")} private answers stay`} here`,
+  /** A change someone else proposes to a table in Public. */
+  carried: "Only its columns and views change. The rows in Public stay.",
+  changedBy: "Rows can be changed by",
+  rights: {
+    owners: (mine: boolean) => (mine ? "only you" : "only its owner"),
+    chosen: (mine: boolean) =>
+      mine ? "you and people you choose" : "its owner and chosen people",
+    readers: () => "everyone who can open it",
+    contributors: () => "everyone who may edit the table",
+  },
+  people: "People who may change rows",
+  peopleFound: "People found",
+  peopleHint: "Type at least 2 letters of a name",
+  peopleSearching: "Searching…",
+  peopleNone: "Nobody found",
+  peopleFailed: "The search did not answer. Try again.",
+  chosen: "chosen",
+  remove: (name: string) => `Remove ${name}`,
+  chosenBefore: (n: number) =>
+    `${n === 1 ? "One person" : `${n} people`} chosen before may still change rows`,
+  rightsSaved: "Who may change its rows",
+  closedTable: "the table you cannot open",
+  anotherTable: "another table",
+  asks: (
+    table: string,
+    columns: readonly string[],
+    source: string | null,
+    numbers: boolean,
+  ) => {
+    const from = source ?? "a table you cannot open";
+    const why = source === null ? "" : ", which not everyone there can open";
+    return numbers
+      ? `${joinNames(columns)} in ${table} ${columns.length === 1 ? "is" : "are"} added up from ${from}${why}.`
+      : `${table} shows ${joinNames(columns)} from ${from}${why}.`;
+  },
+  answer: {
+    show: (numbers: boolean) =>
+      numbers ? "Show the numbers of today" : "Show them as they are today",
+    "leave-out": (columns: readonly string[]) =>
+      `Leave ${joinNames(columns)} out`,
+    publish: (source: string) => `Publish ${source} too`,
+  },
+  answerHint: {
+    show: (numbers: boolean, rows: number, columns: readonly string[]) =>
+      numbers
+        ? "Only the numbers, none of the rows behind them"
+        : `Only ${joinNames(columns)} of the ${rowsOf(rows)} used here`,
+    "leave-out": "You keep them, others do not see them",
+    publish: (rows: number | null, columns: readonly string[]) =>
+      `Everyone there would see ${rows === null ? "its rows" : `all ${rowsOf(rows)}`} with ${joinNames(columns)}`,
+  },
+  first: (source: string) => `Choose for ${source} first`,
+  /** For the reviewer (Reviews). */
+  request: {
+    title: "Rows",
+    move: (rows: number) => `The table itself, with its ${rowsOf(rows)}`,
+    copy: (rows: number) => `A fixed copy with ${rowsOf(rows)}`,
+    changed: (rows: number) =>
+      `${rowsOf(rows)} changed since it was sent. ${rows === 1 ? "It goes" : "They go"} along.`,
+    show: (source: string, rows: number | null, columns: readonly string[]) =>
+      `Shows ${joinNames(columns)}${rows ? ` of ${rowsOf(rows)}` : ""} from ${source}, as on the day it was sent`,
+    "leave-out": (source: string, columns: readonly string[]) =>
+      `Leaves out what comes from ${source}${columns.length ? `: ${joinNames(columns)}` : ""}`,
+    publish: (source: string) => `${source} is published with it`,
+    failed: "How its rows go could not be read.",
+  },
+} as const);

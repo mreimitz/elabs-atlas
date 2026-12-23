@@ -378,6 +378,13 @@ export const TABLE_COVERAGE = Object.freeze({
   table_rows: { backup: "carried", restore: "restored" },
   table_row_changes: { backup: "carried", restore: "restored" },
   table_links: { backup: "carried", restore: "restored" },
+  // DG-588: what the author of a publication answered about its tables. The
+  // copies those answers made are stores of `table_stores` and come back.
+  table_publication_answers: {
+    backup: "excluded",
+    reason:
+      "the answers of one sent proposal; a restored table keeps the copies they made, and the next publication asks again (DG-588)",
+  },
   table_offer_dismissals: {
     backup: "excluded",
     reason:

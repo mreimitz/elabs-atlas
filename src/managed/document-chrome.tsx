@@ -348,6 +348,11 @@ export function managedFileMenuEntries(
         }),
       ...draftReason,
     };
+  // DG-588: the author's own table, published; the window says when it is in Public no more.
+  if (kind === "table" && shown.document.publishedAs && permissions.edit)
+    offers["take-back"] = {
+      run: () => openAction({ kind: "take-back", document: full.document }),
+    };
   // Catalog entries are not indexed for uses; the workspace kinds are (DG-260: a Project too,
   // DG-256 a Product).
   if (

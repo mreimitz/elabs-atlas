@@ -32,6 +32,8 @@ import {
 import { INTERNAL_LABELS, TABLE_LABELS, internalToast } from "./labels";
 import { ColumnLabel } from "./table-cell-editors";
 import type { TableColumn } from "./table-client";
+import { FixedMark, LeftOutMark, fixedDay } from "./table-public-marks";
+import { fixedAt } from "./table-worked-out";
 
 /**
  * The table text with the column `key` marked "Only for us" (`internal: true`) or unmarked (the
@@ -215,6 +217,11 @@ export function definitionErrorMessage(error: unknown): string {
     ? error.problems.find((problem) => problem.code === "shared-choices")
     : undefined;
   if (shared?.message) return shared.message;
+  // DG-588: the columns a waiting request shows are fixed; the page's line takes it back.
+  const waiting = isManagedApiError(error)
+    ? error.problems.find((problem) => problem.code === "request-waiting")
+    : undefined;
+  if (waiting?.message) return waiting.message;
   if (error instanceof DefineError) return INTERNAL_LABELS.changedSince;
   if (error instanceof Error && error.message === INTERNAL_LABELS.changedSince)
     return INTERNAL_LABELS.changedSince;
@@ -278,35 +285,43 @@ export function internalMenuItem(
 }
 
 /**
- * A marked column's header: the eye icon with the words as its name and title, then its label.
- * The eye comes first because the column's menu button lies over the end of the header.
+ * A marked column's header: the eye icon ("Only for us") or the lock (not in Public) with the
+ * words as its name and title, then its label, then the day its values were fixed (DG-588).
+ * The icons come first because the column's menu button lies over the end of the header.
  * `meta.label` keeps the label the library names the column by (its menu, find, the status bar).
  */
-export function withInternalMark<D extends { id?: string; meta?: object }>(
+export function withHeaderMarks<D extends { id?: string; meta?: object }>(
   def: D,
   columns: readonly TableColumn[],
 ): D {
   const column = columns.find((c) => c.key === def.id);
-  if (!column?.internal) return def;
+  const day = fixedDay(fixedAt(column));
+  if (!column || (!column.internal && !column.leftOut && !day)) return def;
   return {
     ...def,
     meta: { ...(def.meta ?? {}), label: column.label },
     header: () => (
       <span
-        data-slot="table-header-internal"
+        data-slot={
+          column.internal ? "table-header-internal" : "table-header-marked"
+        }
         className="inline-flex min-w-0 items-center gap-1"
       >
-        <span
-          title={INTERNAL_LABELS.iconTitle}
-          className="inline-flex shrink-0"
-        >
-          <EyeOff
-            role="img"
-            aria-label={INTERNAL_LABELS.icon}
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
-        </span>
+        {column.internal ? (
+          <span
+            title={INTERNAL_LABELS.iconTitle}
+            className="inline-flex shrink-0"
+          >
+            <EyeOff
+              role="img"
+              aria-label={INTERNAL_LABELS.icon}
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+          </span>
+        ) : null}
+        <LeftOutMark column={column} slot="table-header-left-out" />
         <ColumnLabel column={column} />
+        <FixedMark column={column} />
       </span>
     ),
   };

@@ -119,15 +119,18 @@ export function withLinked(
   columns: readonly TableColumn[],
   linked: LinkedColumns,
   closed: readonly string[],
+  leftOut: readonly string[] = [],
 ): readonly TableColumn[] {
   const next = columns.map((column) => {
     const shows = linked[column.key];
     const shut = closed.includes(column.key);
-    if (!shows && !shut) return column;
+    const left = leftOut.includes(column.key);
+    if (!shows && !shut && !left) return column;
     return {
       ...column,
       ...(shows ? { shows } : {}),
       ...(shut ? { closed: true } : {}),
+      ...(left ? { leftOut: true } : {}),
     };
   });
   return next.some((column, i) => column !== columns[i]) ? next : columns;

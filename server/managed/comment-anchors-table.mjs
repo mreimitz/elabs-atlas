@@ -21,7 +21,7 @@ import { exactKeys, registerAnchorStrategy } from "./comment-anchors.mjs";
  *   form answer.
  *
  * The check holds the row (FOR KEY SHARE) until the comment commits. An
- * erasure of the row (erase_table_rows, migration 166) waits for it and then
+ * erasure of the row (erase_table_rows, migration 174) waits for it and then
  * finds the new thread, so no comment is left on an erased row (DG-615). An
  * edit of the row's cells does not wait.
  *
@@ -53,7 +53,9 @@ const row = {
     const { rows } = await tx.query(
       `SELECT 1 FROM public.table_stores s
          JOIN public.table_rows r ON r.store_id = s.id
-        WHERE s.document_id = $1::uuid AND r.id = $2::uuid
+        WHERE (s.document_id = $1::uuid
+               OR s.document_id = (SELECT d.published_as FROM public.documents d WHERE d.id = $1::uuid))
+          AND r.id = $2::uuid
           AND NOT r.private_answer
         LIMIT 1
           FOR KEY SHARE OF r`,

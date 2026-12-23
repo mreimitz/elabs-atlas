@@ -1179,6 +1179,36 @@ test("define setColours: describe answers the rules in order, one save sets the 
   assert.equal(w.saved.length, 1);
 });
 
+// DG-588. Fail-without-fix: hand args.changes to the engine as they are and every word is refused.
+test("define setRights: owner, named and everyone save who may change the rows; named needs people", async () => {
+  const w = world({ yaml: TABLE_YAML });
+  const define = (operation) =>
+    w.call({
+      verb: "define",
+      table: TABLE,
+      changes: [{ op: "setRights", ...operation }],
+    });
+  const person = "11111111-1111-4111-8111-111111111111";
+  for (const [operation, saved] of [
+    [{ rows: "owner" }, /change: owners/],
+    [{ rows: "named", people: [person] }, /change: chosen[\s\S]*11111111/],
+    [{ rows: "everyone" }, /change: readers/],
+  ]) {
+    const done = await define(operation);
+    assert.equal(done.ok, true, JSON.stringify(done.value));
+    assert.match(w.saved.at(-1), saved);
+  }
+  const count = w.saved.length;
+  for (const refused of [
+    {},
+    { rows: "named" },
+    { rows: "owner", people: [person] },
+    { rows: "contributors" },
+  ])
+    assert.equal((await define(refused)).ok, false, JSON.stringify(refused));
+  assert.equal(w.saved.length, count);
+});
+
 // Revert note: none needed beyond the define path: a reader's rename reaches saveRevision, which
 // refuses it as every define (not-found); remove the actor check in the fake and this fails.
 test("a reader's renameOption is refused and nothing is saved", async () => {

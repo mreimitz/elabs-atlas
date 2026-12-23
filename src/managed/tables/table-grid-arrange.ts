@@ -13,6 +13,7 @@ import type { DefineOperation } from "../../spec/table-define.mjs";
 import { TABLE_LIMITS } from "../../spec/table-schema.mjs";
 import type { TableColumn } from "./table-client";
 import { drawnColumn } from "./table-links";
+import { fixedAt } from "./table-worked-out";
 
 /** The tick-box column the grid adds for an editor: always first, never sized or kept. */
 export const SELECT_COLUMN = "select";
@@ -40,7 +41,12 @@ export function defaultWidth(column: TableColumn, first: boolean): number {
   if (first) return 288;
   // The name: its letters, the type's icon with its gap, the eye of "Only for us", the padding, and
   // the menu button that shows at the end of the header pointed at, clear of the name.
-  const name = textWidth(column.label) + 72 + (column.internal ? 18 : 0);
+  const name =
+    textWidth(column.label) +
+    72 +
+    (column.internal ? 18 : 0) +
+    (column.leftOut ? 18 : 0) +
+    (fixedAt(column) ? 44 : 0);
   const drawn = drawnColumn(column);
   switch (column.type === "lookup" ? drawn.type : column.type) {
     case "check":

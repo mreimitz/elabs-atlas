@@ -89,13 +89,18 @@ const HERE = `SELECT p.subject_id AS id, s.display_name AS name, s.marker_color 
    WHERE p.document_id=d.id AND p.seen_at > now() - make_interval(secs => $2)
    ORDER BY p.seen_at DESC, p.subject_id LIMIT ${HERE_MAX}`;
 
-// One statement for every open table: its last change number, its head
+// One statement for every open table (a table that moved to Public is
+// followed from its draft too, DG-588): its last change number, its head
 // revision, how many rows were erased, and who is here.
 const TAIL = `SELECT d.id, d.head_revision_id, s.id AS store_id,
          COALESCE(s.change_seq, 0) AS change_seq,
+         COALESCE(s.history_from, 0) AS history_from,
          (SELECT count(*) FROM table_erasures e WHERE e.store_id=s.id) AS erased,
          (SELECT COALESCE(jsonb_agg(h), '[]'::jsonb) FROM (${HERE}) h) AS here
-    FROM documents d LEFT JOIN table_stores s ON s.document_id=d.id
+    FROM documents d LEFT JOIN LATERAL (
+      SELECT st.id, st.change_seq, CASE WHEN st.document_id=d.id THEN st.history_from ELSE 0 END AS history_from
+        FROM table_stores st WHERE st.document_id IN (d.id, d.published_as)
+       ORDER BY st.document_id=d.id DESC LIMIT 1) s ON true
    WHERE d.id = ANY($1::uuid[])`;
 
 const PRESENCE = `INSERT INTO asset_presence(document_id, subject_id, seen_at)
@@ -235,6 +240,7 @@ export function createTableLiveServices(config) {
         {
           storeId: r.store_id,
           changeSeq: Number(r.change_seq),
+          historyFrom: Number(r.history_from),
           revisionId: r.head_revision_id,
           erased: Number(r.erased),
           here: hereOf(r.here),
@@ -321,6 +327,8 @@ export function createTableLiveServices(config) {
           const now = (await tailOf(tx, [documentId])).get(documentId);
           if (!now) throw new StoreError("not-found");
           let raw = { rows: [], upto: now.changeSeq, more: false };
+          // Changes from before the table moved to Public stay with its publisher.
+          if (after !== null && after < now.historyFrom) throw expired();
           if (after !== null && now.storeId)
             raw = await rawChanges(tx, { storeId: now.storeId, after, limit });
           else if (after) throw expired();

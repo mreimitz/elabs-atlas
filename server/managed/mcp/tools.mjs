@@ -3013,10 +3013,11 @@ export function createManagedTools({
         "validation-failed",
         "session-read-only",
       ],
-      result: "`{proposal, documentId, etag?, revisionId, idempotencyKey}`",
-      operation: "`submitProposal`",
+      result:
+        "`{proposal, documentId, etag?, revisionId, idempotencyKey}`; with dryRun `{dryRun, documentId, plan}`",
+      operation: "`submitProposal`; dryRun: `readTablePublishPlan`",
       arguments:
-        "`targetDocumentId` or `targetFolderId`, **`submittedRevisionId`**, **`expectedPublicationId`**, `submittedDocumentId`, `summary`, `idempotencyKey`",
+        "`targetDocumentId` or `targetFolderId`, **`submittedRevisionId`**, **`expectedPublicationId`**, `submittedDocumentId`, `summary`, `rows`, `sourceAnswers`, `dryRun`, `idempotencyKey`",
       example: {
         targetDocumentId: "00000000-0000-4000-8000-000000000002",
         submittedRevisionId: "00000000-0000-4000-8000-000000000003",
@@ -3024,24 +3025,23 @@ export function createManagedTools({
       },
       title: "Propose for publication",
       description:
-        "Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, expectedPublicationId null. After it, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder whose proposalKinds (workspace_tree) contain the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\", saved with document_write) is proposed the same way; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\"), saved only in Atlas, is proposed the same way. A design in a theme package is proposed with its package, never alone (rule design-package-member): submit the package draft (the design write's next); Atlas snapshots every changed design draft and sets their versions. Returns the proposal, idempotencyKey and the submitted documentId, etag and revisionId; a revision already pending is refused (revision-already-proposed).",
+        'Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy. The revision must be one this person saved, based on the document\'s current publication. After the first publication, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself. To publish a document of your Personal area into Public, give targetFolderId instead: a Public folder whose proposalKinds (workspace_tree) contain the document\'s kind, with submittedDocumentId, its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays and later proposes its changes to it (targetDocumentId = document.publishedAs) against its current publicationId (published_read), never your own null one. A Markdown document (kind "doc", saved with document_write) and an Image asset (kind "image", saved only in Atlas) are proposed the same way; a person approves, rejects or withdraws a Markdown document\'s proposal in Atlas, never through MCP. A design in a theme package is proposed with its package, never alone (rule design-package-member): submit the package draft. A table into Public: dryRun: true first, then rows and sourceAnswers as the person answered, never your guess. A revision already pending is refused (revision-already-proposed).',
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
         targetDocumentId: contractField("CreateProposal", "targetDocumentId", {
-          description:
-            "The document to publish. Give this or targetFolderId, not both.",
+          description: "The document to publish. Not with targetFolderId.",
         }),
         targetFolderId: contractField("CreateProposal", "targetFolderId", {
           description:
-            "The Public folder to publish a new document into (workspace_tree proposalKinds). Give this or targetDocumentId, not both.",
+            "The Public folder for a new document. Not with targetDocumentId.",
         }),
         submittedDocumentId: contractField(
           "CreateProposal",
           "submittedDocumentId",
           {
             description:
-              "The document that owns submittedRevisionId: the target itself, or the person's private copy of it. Default: targetDocumentId. Required with targetFolderId: your own document to publish into Public.",
+              "The document that owns submittedRevisionId (default: targetDocumentId).",
           },
         ),
         submittedRevisionId: contractField(
@@ -3049,7 +3049,7 @@ export function createManagedTools({
           "submittedRevisionId",
           {
             description:
-              "The revision to publish: saved by this person, with reviewBasePublicationId equal to expectedPublicationId.",
+              "The revision to publish; its reviewBasePublicationId equals expectedPublicationId.",
           },
         ),
         expectedPublicationId: contractField(
@@ -3057,12 +3057,25 @@ export function createManagedTools({
           "expectedPublicationId",
           {
             description:
-              "The target's current publicationId (null if never published); must equal the revision's reviewBasePublicationId. Null with targetFolderId.",
+              "The target's current publicationId; null if never published, or with targetFolderId.",
           },
         ),
         summary: contractField("CreateProposal", "summary", {
-          description: "What the proposal changes (default empty).",
+          description: "What it changes.",
         }),
+        // DG-588: a table on its way to Public.
+        rows: contractField("CreateProposal", "rows", {
+          description:
+            "A table: move it, or a fixed copy (one of plan.ways; default plan.way).",
+        }),
+        sourceAnswers: contractField("CreateProposal", "sourceAnswers", {
+          description:
+            "A table: the person's answer for each of plan.sources (its documentId, one of its answers).",
+        }),
+        dryRun: {
+          type: "boolean",
+          description: "A table: answers plan, sends nothing.",
+        },
         idempotencyKey: idempotencyKeyProperty(),
       },
       required: ["submittedRevisionId", "expectedPublicationId"],
@@ -3070,9 +3083,11 @@ export function createManagedTools({
         ...(state.issues?.length
           ? {
               issues: state.issues,
-              hint: state.toFolder
-                ? "Follow the issues: propose your own document into a Public folder marked with its kind."
-                : "Follow the issues: propose a revision you saved against the document's current publication.",
+              hint: state.asked
+                ? "Ask the person, then send again with rows and sourceAnswers (dryRun: true lists every question)."
+                : state.toFolder
+                  ? "Follow the issues: propose your own document into a Public folder marked with its kind."
+                  : "Follow the issues: propose a revision you saved against the document's current publication.",
             }
           : {}),
         ...keyExtra(state),
@@ -3101,8 +3116,37 @@ export function createManagedTools({
           submittedRevisionId: args.submittedRevisionId,
           expectedPublicationId: args.expectedPublicationId,
           summary: args.summary ?? "",
+          ...(args.rows === undefined ? {} : { rows: args.rows }),
+          ...(args.sourceAnswers === undefined
+            ? {}
+            : { sourceAnswers: args.sourceAnswers }),
         };
         state.toFolder = toFolder;
+        if (args.dryRun === true) {
+          if (args.idempotencyKey !== undefined)
+            throw new ToolArgumentError([
+              "idempotencyKey: not with dryRun, which sends nothing.",
+            ]);
+          const { value } = await reads.getDocument({
+            actor,
+            documentId: input.submittedDocumentId,
+          });
+          if (
+            value?.kind !== "table" ||
+            typeof tableRows?.publishPlan !== "function"
+          )
+            throw new ToolArgumentError([
+              "dryRun: only for a table; any other document asks nothing before it is sent.",
+            ]);
+          return {
+            dryRun: true,
+            documentId: input.submittedDocumentId,
+            plan: await tableRows.publishPlan({
+              actor,
+              documentId: input.submittedDocumentId,
+            }),
+          };
+        }
         // DG-144 (owner decision 2026-10-16): any kind, through the POST
         // route's adapter call and the review service's submit rules.
         try {
@@ -3134,9 +3178,14 @@ export function createManagedTools({
             idempotencyKey,
           };
         } catch (error) {
+          // DG-588: a table's open questions, each in words.
+          if (Array.isArray(error?.storyProblems)) {
+            state.asked = true;
+            state.issues = error.storyProblems.map(({ message }) => message);
+          }
           // A refused rule (invalid-input) or a stale base (conflict): say
           // which, from what this person can read anyway.
-          if (["invalid-input", "conflict"].includes(storeCode(error)))
+          else if (["invalid-input", "conflict"].includes(storeCode(error)))
             state.issues = await explainSubmission(
               actor,
               input,
@@ -3192,12 +3241,12 @@ export function createManagedTools({
       name: "proposal_get",
       whenNot: "the snapshots to review; use proposal_review.",
       errors: ["invalid-request", "not-found", "forbidden"],
-      result: "`{proposal, etag}`",
-      operation: "`getProposal`",
+      result: "`{proposal, etag, table?}`",
+      operation: "`getProposal`, `readProposalTable`",
       example: { proposalId: "00000000-0000-4000-8000-000000000006" },
       title: "Get proposal",
       description:
-        "One proposal with its etag (needed for proposal_decide and proposal_approve). A theme package's proposal lists its changed designs, with their titles, in packageMembers; a whiteboard proposal that replaced earlier ones (combined with the published board in Atlas, or sent back) names them in earlierProposalIds.",
+        "One proposal with its etag (needed for proposal_decide and proposal_approve). A theme package's proposal lists its changed designs, with their titles, in packageMembers; a whiteboard proposal that replaced earlier ones (combined with the published board in Atlas, or sent back) names them in earlierProposalIds. table: how a table's rows go, rowsChanged since it was sent, and what it shows of other tables (sources).",
       properties: { proposalId: ids.proposal },
       required: ["proposalId"],
       run: async ({ actor, args }) => {
@@ -3205,7 +3254,18 @@ export function createManagedTools({
           actor,
           proposalId: args.proposalId,
         });
-        return { proposal: value, etag: tag };
+        // DG-588: null for every request but a table's own.
+        const table =
+          typeof tableRows?.publishRequest === "function" &&
+          value?.kind === "table"
+            ? (
+                await tableRows.publishRequest({
+                  actor,
+                  proposalId: args.proposalId,
+                })
+              ).table
+            : null;
+        return { proposal: value, etag: tag, ...(table ? { table } : {}) };
       },
     }),
     tool({

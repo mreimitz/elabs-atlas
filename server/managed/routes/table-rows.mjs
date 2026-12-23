@@ -52,10 +52,12 @@ import {
  *   formula column; the database works it out through its SQL form, or,
  *   without one, the server works it out for every row up to 100,000 rows.
  * - `POST /api/v1/tables/{tableId}/rows`: `{rows: [{cells, position?}],
- *   dryRun?}`, at most 500 rows; an optional `Idempotency-Key` (a UUID).
+ *   dryRun?, confirm?}`, at most 500 rows; an optional `Idempotency-Key` (a UUID).
  * - `PATCH /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version,
- *   cells?, after?}], dryRun?}`, `cells` or `after` or both; `after` (a row
- *   id, null for the top) moves the row in the table's own order (DG-585).
+ *   cells?, after?}], dryRun?, confirm?}`, `cells` or `after` or both;
+ *   `after` (a row id, null for the top) moves the row in the table's own
+ *   order (DG-585). DG-588: `confirm: true` on either is the person's yes
+ *   to a `409 needs-confirmation`.
  * - `DELETE /api/v1/tables/{tableId}/rows`: `{rows: [{rowId, version?}],
  *   dryRun?}`.
  * - `GET /api/v1/tables/{tableId}/offers` (DG-586): the text columns whose
@@ -133,6 +135,9 @@ const ANSWER_METHODS = Object.freeze([
   "exportMyAnswers",
   "eraseMyAnswers",
 ]);
+// DG-588: what sending a table to Public asks, and what a request shows.
+// Optional in the adapter as the erase; without them their routes answer 503.
+const PUBLISH_METHODS = Object.freeze(["publishPlan", "publishRequest"]);
 export const ROWS_BODY_BYTES = MAX_ROUTE_BODY_BYTES;
 export const QUERY_BODY_BYTES = 64 * 1024;
 const FILTER_QUERY_CHARS = 4096;
@@ -147,7 +152,7 @@ export function tableRowsAdapter({ tableRows } = {}) {
     Object.fromEntries(
       [
         ...ADAPTER_METHODS,
-        ...[...ERASE_METHODS, ...ANSWER_METHODS].filter(
+        ...[...ERASE_METHODS, ...ANSWER_METHODS, ...PUBLISH_METHODS].filter(
           (name) => typeof tableRows[name] === "function",
         ),
       ].map((name) => [name, (input) => tableRows[name](input)]),
@@ -249,6 +254,15 @@ export function tableRowsError(error) {
             key:
               typeof error.details.key === "string" ? error.details.key : null,
           },
+        );
+      // DG-588: a row of the person's private table that Public would show
+      // from now on: asked once, then sent again with `confirm: true`.
+      case "needs-confirmation":
+        return new DetailedError(
+          409,
+          "needs-confirmation",
+          "This would show rows of a private table in Public. Nothing was saved.",
+          { shows: error.details.shows ?? [] },
         );
       case "not-own-answer":
         // DG-615 (milestone 3): the same answer for a row that is someone
@@ -621,9 +635,10 @@ export const BODIES = Object.freeze({
     };
   },
   add(body) {
-    closed(body, ["rows", "dryRun"], ["rows"]);
+    closed(body, ["rows", "dryRun", "confirm"], ["rows"]);
     return {
       dryRun: optionalBoolean(body.dryRun),
+      confirm: optionalBoolean(body.confirm),
       rows: rowsOf(body.rows, (row) => {
         closed(row, ["cells", "position"], ["cells"]);
         if (
@@ -638,7 +653,7 @@ export const BODIES = Object.freeze({
     };
   },
   change(body) {
-    closed(body, ["rows", "dryRun"], ["rows"]);
+    closed(body, ["rows", "dryRun", "confirm"], ["rows"]);
     const rows = rowsOf(body.rows, (row) => {
       // DG-585 (row move): `after` (a row id, or null for the top) moves
       // the row; at least one of `cells` and `after`, never after itself.
@@ -654,7 +669,11 @@ export const BODIES = Object.freeze({
       return out;
     });
     if (new Set(rows.map((r) => r.rowId)).size !== rows.length) throw invalid();
-    return { dryRun: optionalBoolean(body.dryRun), rows };
+    return {
+      dryRun: optionalBoolean(body.dryRun),
+      confirm: optionalBoolean(body.confirm),
+      rows,
+    };
   },
   remove(body) {
     closed(body, ["rows", "dryRun"], ["rows"]);
@@ -735,6 +754,8 @@ function rowsRoute(
     // DG-615 (milestone 3): a route of the person's own answers names no
     // table.
     tableless = false,
+    // DG-588: the path parameter whose id `run` is given as `tableId`.
+    names = "tableId",
     holdMs = null,
   },
   run,
@@ -782,7 +803,7 @@ function rowsRoute(
       try {
         let parsed = null;
         try {
-          const tableId = tableless ? null : params.tableId;
+          const tableId = tableless ? null : params[names];
           if (!tableless && !UUID.test(tableId ?? "")) throw invalid();
           const query = unsafe
             ? (parseQuery(req.url, {}), null)
@@ -851,6 +872,12 @@ function rowsRoute(
 }
 
 const ROWS = "/api/v1/tables/{tableId}/rows";
+const noQuery = (target) => parseQuery(target, {});
+/** An optional method of the adapter; 503 without it. */
+const optionalOf = (tableRows, name) => {
+  if (typeof tableRows[name] !== "function") throw unavailable();
+  return tableRows[name];
+};
 
 /** DG-584 fragment; mounted through `routes/index.mjs`. */
 export const tableRowRoutes = defineRoutes([
@@ -950,6 +977,38 @@ export const tableRowRoutes = defineRoutes([
     ),
   },
   {
+    // DG-588: what sending this table to Public asks its author.
+    name: "table-publish-plan",
+    method: "GET",
+    path: "/api/v1/tables/{tableId}/publish-plan",
+    handler: rowsRoute(
+      { query: noQuery, holdMs: TABLE_ROWS_WAIT_MS },
+      async ({ actor, tableId, tableRows }) => ({
+        status: 200,
+        body: await optionalOf(
+          tableRows,
+          "publishPlan",
+        )({ actor, documentId: tableId }),
+      }),
+    ),
+  },
+  {
+    // DG-588: what a request for review shows with its table.
+    name: "proposal-table",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/table",
+    handler: rowsRoute(
+      { query: noQuery, names: "proposalId", holdMs: TABLE_ROWS_WAIT_MS },
+      async ({ actor, tableId: proposalId, tableRows }) => ({
+        status: 200,
+        body: await optionalOf(
+          tableRows,
+          "publishRequest",
+        )({ actor, proposalId }),
+      }),
+    ),
+  },
+  {
     // DG-586: "Don't ask again".
     name: "table-offer-dismiss",
     method: "POST",
@@ -974,13 +1033,15 @@ export const tableRowRoutes = defineRoutes([
     maxBodyBytes: ROWS_BODY_BYTES,
     handler: rowsRoute(
       { unsafe: true, body: "add", keyed: true },
-      async ({ actor, tableId, body, key, tableRows }) => ({
+      async ({ actor, tableId, body, key, tableRows, auditRequestId }) => ({
         status: body.dryRun ? 200 : 201,
         body: await tableRows.add({
           actor,
           documentId: tableId,
           rows: body.rows,
           dryRun: body.dryRun,
+          confirm: body.confirm,
+          requestId: auditRequestId,
           idempotencyKey: key ?? null,
         }),
       }),
@@ -993,13 +1054,15 @@ export const tableRowRoutes = defineRoutes([
     maxBodyBytes: ROWS_BODY_BYTES,
     handler: rowsRoute(
       { unsafe: true, body: "change" },
-      async ({ actor, tableId, body, tableRows }) => ({
+      async ({ actor, tableId, body, tableRows, auditRequestId }) => ({
         status: 200,
         body: await tableRows.change({
           actor,
           documentId: tableId,
           rows: body.rows,
           dryRun: body.dryRun,
+          confirm: body.confirm,
+          requestId: auditRequestId,
         }),
       }),
     ),
@@ -1065,12 +1128,7 @@ export function answersQuery(target) {
   });
 }
 const ANSWERS_PAGE_MAX = 200;
-const noQuery = (target) => parseQuery(target, {});
 const ANSWERS = "/api/v1/me/answers";
-const answersOf = (tableRows, name) => {
-  if (typeof tableRows[name] !== "function") throw unavailable();
-  return tableRows[name];
-};
 
 /** DG-615 (milestone 3) fragment; mounted through `routes/index.mjs`. */
 export const myAnswerRoutes = defineRoutes([
@@ -1082,7 +1140,7 @@ export const myAnswerRoutes = defineRoutes([
       { tableless: true, query: answersQuery },
       async ({ actor, query, tableRows }) => ({
         status: 200,
-        body: await answersOf(
+        body: await optionalOf(
           tableRows,
           "myAnswers",
         )({
@@ -1104,7 +1162,7 @@ export const myAnswerRoutes = defineRoutes([
         headers: {
           "Content-Disposition": 'attachment; filename="my-answers.json"',
         },
-        body: await answersOf(tableRows, "exportMyAnswers")({ actor }),
+        body: await optionalOf(tableRows, "exportMyAnswers")({ actor }),
       }),
     ),
   },
@@ -1118,7 +1176,7 @@ export const myAnswerRoutes = defineRoutes([
       { unsafe: true, body: "answersErase", tableless: true },
       async ({ actor, body, tableRows, auditRequestId }) => ({
         status: 200,
-        body: await answersOf(
+        body: await optionalOf(
           tableRows,
           "eraseMyAnswers",
         )({

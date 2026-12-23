@@ -44,6 +44,7 @@ import {
   parseCellText,
   type ParseMode,
 } from "./table-paste";
+import { isNumeric } from "./table-worked-out";
 
 const UNSAVED_REASON = "Not saved yet. It is sent when you are back online.";
 
@@ -507,7 +508,7 @@ export function gridColumns(
       meta: {
         // The name the library uses for the column in its menu, find and status bar.
         label: column.label,
-        numeric: drawn.type === "number" && !drawn.many,
+        numeric: isNumeric(column),
         editable,
         ...(editable
           ? {

@@ -85,6 +85,12 @@ import { PUBLISH_COPY, proposeCopy } from "../shell/copy";
 import { approvesOwnProposal } from "./self-approval";
 import { requestDocumentRefresh } from "./document-refresh";
 import {
+  PublishTableSection,
+  usePublishTable,
+  type PublishTable,
+} from "./tables/publish-table";
+import { viewSaveMessage } from "./tables/table-view-save";
+import {
   PUBLISH_STEP_LABELS,
   approveOwnChange,
   folderChain,
@@ -281,6 +287,24 @@ export const PACKAGE_PROPOSAL_LABELS = {
   notPublished: "This theme package has no approved version yet.",
 } as const;
 
+/** DG-588: the same strings for a table and a workbook. */
+export const TABLE_PROPOSAL_LABELS = {
+  ...PROPOSAL_LABELS,
+  submitDescription:
+    "The table owner or a folder owner reviews this change. Readers see it only after it is approved.",
+  publicationsDescription:
+    "Every approved publication of this table, newest first.",
+  notPublished: "This table has not been published yet.",
+} as const;
+export const WORKBOOK_PROPOSAL_LABELS = {
+  ...PROPOSAL_LABELS,
+  submitDescription:
+    "The workbook owner or a folder owner reviews this change. Readers see it only after it is approved.",
+  publicationsDescription:
+    "Every approved publication of this workbook, newest first.",
+  notPublished: "This workbook has not been published yet.",
+} as const;
+
 /** The proposal and publication strings for a document of `kind`. */
 export function proposalLabels(
   kind: ManagedDocument["kind"],
@@ -291,10 +315,14 @@ export function proposalLabels(
   | typeof PROJECT_PROPOSAL_LABELS
   | typeof PRODUCT_PROPOSAL_LABELS
   | typeof DESIGN_PROPOSAL_LABELS
-  | typeof PACKAGE_PROPOSAL_LABELS {
+  | typeof PACKAGE_PROPOSAL_LABELS
+  | typeof TABLE_PROPOSAL_LABELS
+  | typeof WORKBOOK_PROPOSAL_LABELS {
   if (kind === "image") return IMAGE_PROPOSAL_LABELS;
   if (kind === "project") return PROJECT_PROPOSAL_LABELS;
   if (kind === "product") return PRODUCT_PROPOSAL_LABELS;
+  if (kind === "table") return TABLE_PROPOSAL_LABELS;
+  if (kind === "workbook") return WORKBOOK_PROPOSAL_LABELS;
   if (
     kind === "theme" ||
     kind === "story-template" ||
@@ -372,12 +400,15 @@ function useProposalSubmit({
   document,
   head,
   selfApproval,
+  table = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   document: ManagedDocument;
   head: ManagedRevision;
   selfApproval: boolean;
+  /** DG-588: a table's rows and the answers about the tables it shows. */
+  table?: PublishTable | null;
 }) {
   const [summary, setSummary] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -403,9 +434,11 @@ function useProposalSubmit({
     setError(null);
     try {
       const client = managedClient();
-      const proposal = await client.submitProposal(
-        proposalInput(document, head, text, targetFolderId),
-      );
+      const ready = await table?.prepare();
+      const proposal = await client.submitProposal({
+        ...proposalInput(document, ready?.head ?? head, text, targetFolderId),
+        ...ready?.said,
+      });
       // DG-547: submitting a theme package saved its designs' new versions into the drafts.
       if (document.kind === "design-package") requestDocumentRefresh();
       const outcome = selfApproval
@@ -432,7 +465,7 @@ function useProposalSubmit({
       // DG-215: the review opens in the Reviews modal, over the page.
       reviewsActions.open({ selection: { kind: "proposal", id: proposal.id } });
     } catch (caught) {
-      setError(explainedConflict(caught) ?? managedErrorMessage(caught));
+      setError(explainedConflict(caught) ?? refusedTable(caught));
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -440,6 +473,12 @@ function useProposalSubmit({
   };
   return { summary, setSummary, error, setError, pending, send };
 }
+
+/** Each sentence the server answers about a table's rows and sources, else the plain message. */
+const refusedTable = (caught: unknown): string =>
+  isManagedApiError(caught) && caught.problems.length > 0
+    ? caught.problems.map(({ message }) => message).join(" ")
+    : viewSaveMessage(caught);
 
 /** "Draft saved … by …", as History names the head revision. */
 function revisionText(head: ManagedRevision, me: string | null) {
@@ -483,7 +522,9 @@ function SuggestChangesDialog({
               display: document.owner ?? null,
             }),
           );
+  const table = usePublishTable({ open, document, head, me });
   const { summary, setSummary, error, pending, send } = useProposalSubmit({
+    table,
     open,
     onOpenChange,
     document,
@@ -552,6 +593,7 @@ function SuggestChangesDialog({
               ? UNFINISHED_SUBMIT_LABELS.action
               : step.primary,
           busy: pending,
+          disabled: table !== null && !table.ready,
         }}
       >
         <UnfinishedSubmitWarning sentences={unfinished} />
@@ -609,6 +651,7 @@ function SuggestChangesDialog({
             </div>
           )}
         </div>
+        {table ? <PublishTableSection {...table.section} /> : null}
         {revision ? (
           <Text variant="meta" data-slot="managed-proposal-revision">
             {revision}
@@ -662,7 +705,7 @@ function SuggestChangesDialog({
             onChange={(event) => setSummary(event.target.value)}
           />
           <Text variant="meta" tone="muted" id="managed-proposal-hint">
-            {PROPOSAL_LABELS.summaryHint}
+            {table?.missing ?? PROPOSAL_LABELS.summaryHint}
           </Text>
           {error ? (
             <p
@@ -709,8 +752,10 @@ function PublishDocumentDialog({
   const steps: PublishStepId[] = only ? ["review"] : ["where", "review"];
   const [step, setStep] = useState(0);
   const [folderId, setFolderId] = useState("");
+  const table = usePublishTable({ open, document, head, me });
   const { summary, setSummary, error, setError, pending, send } =
     useProposalSubmit({
+      table,
       open,
       onOpenChange,
       document,
@@ -792,14 +837,18 @@ function PublishDocumentDialog({
       ? PUBLISH_LABELS.titleProduct
       : kind === "project"
         ? PUBLISH_LABELS.titleProject
-        : (design?.title ?? PUBLISH_LABELS.titleDocument);
+        : kind === "table"
+          ? PUBLISH_LABELS.titleTable
+          : kind === "workbook"
+            ? PUBLISH_LABELS.titleWorkbook
+            : (design?.title ?? PUBLISH_LABELS.titleDocument);
   const revision = revisionText(head, me);
   const hint =
     current === "where"
       ? destination
         ? S.footerGoesTo(destination.name)
         : S.footerChoose
-      : (design?.reviewFooter ?? S.reviewFooter);
+      : (table?.missing ?? design?.reviewFooter ?? S.reviewFooter);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -812,6 +861,7 @@ function PublishDocumentDialog({
       return;
     }
     if (!folderId) return setError(PUBLISH_LABELS.choose);
+    if (table && !table.ready) return;
     void send(folderId);
   };
 
@@ -837,7 +887,10 @@ function PublishDocumentDialog({
         className={TWO_PANE_HEIGHT_CLASS}
         onCloseAutoFocus={onCloseAutoFocus}
         title={title}
-        description={design?.description ?? PUBLISH_LABELS.description}
+        description={
+          design?.description ??
+          (table ? PUBLISH_LABELS.descriptionTable : PUBLISH_LABELS.description)
+        }
         headerContent={
           <PublishStepper
             steps={steps}
@@ -889,7 +942,7 @@ function PublishDocumentDialog({
                     ? UNFINISHED_SUBMIT_LABELS.action
                     : PUBLISH_LABELS.send,
                 busy: pending,
-                disabled: !folderId,
+                disabled: !folderId || (table !== null && !table.ready),
               }
             : { label: S.next, disabled: !folderId }
         }
@@ -994,7 +1047,11 @@ function PublishDocumentDialog({
             </div>
             <section className="flex shrink-0 flex-col gap-2">
               <h3 className="font-semibold">{S.whatGetsPublished}</h3>
-              <PublishItems items={[item]} label={S.whatGetsPublished} />
+              {table ? (
+                <PublishTableSection {...table.section} />
+              ) : (
+                <PublishItems items={[item]} label={S.whatGetsPublished} />
+              )}
               {revision ? (
                 <Text variant="meta" data-slot="managed-proposal-revision">
                   {revision}

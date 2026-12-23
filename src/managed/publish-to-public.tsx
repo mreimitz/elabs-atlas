@@ -35,6 +35,11 @@ export const PUBLISH_LABELS = {
   titleDocument: "Publish document to Public",
   titleProduct: "Publish product to Public",
   titleProject: "Publish project to Public",
+  titleTable: "Publish table to Public",
+  titleWorkbook: "Publish workbook to Public",
+  /** DG-588: the table itself may go, so nothing here says that a copy stays behind. */
+  descriptionTable:
+    "Once it is approved, it appears in the Public folder you choose.",
   designArea: "Design",
   description:
     "Once it is approved, a copy appears in the Public folder you choose. This document stays in Personal as your draft.",

@@ -29,11 +29,19 @@ const refusedBody = (error) =>
 test("the change body takes after: a row id or null, with or without cells", () => {
   assert.deepEqual(
     BODIES.change({ rows: [{ rowId: A, version: 2, after: null }] }),
-    { dryRun: false, rows: [{ rowId: A, version: 2, after: null }] },
+    {
+      dryRun: false,
+      confirm: false,
+      rows: [{ rowId: A, version: 2, after: null }],
+    },
   );
   assert.deepEqual(
     BODIES.change({ rows: [{ rowId: A, version: 2, after: B }] }),
-    { dryRun: false, rows: [{ rowId: A, version: 2, after: B }] },
+    {
+      dryRun: false,
+      confirm: false,
+      rows: [{ rowId: A, version: 2, after: B }],
+    },
   );
   assert.deepEqual(
     BODIES.change({
@@ -42,13 +50,18 @@ test("the change body takes after: a row id or null, with or without cells", () 
     }),
     {
       dryRun: true,
+      confirm: false,
       rows: [{ rowId: A, version: 2, cells: { name: "Bea" }, after: B }],
     },
   );
   // A plain cell change is unchanged: no `after` key appears.
   assert.deepEqual(
     BODIES.change({ rows: [{ rowId: A, version: 2, cells: {} }] }),
-    { dryRun: false, rows: [{ rowId: A, version: 2, cells: {} }] },
+    {
+      dryRun: false,
+      confirm: false,
+      rows: [{ rowId: A, version: 2, cells: {} }],
+    },
   );
 });
 
@@ -79,7 +92,11 @@ test("ids in a change body come back lowercased; one row in two spellings is ref
     BODIES.change({
       rows: [{ rowId: E.toUpperCase(), version: 2, after: F.toUpperCase() }],
     }),
-    { dryRun: false, rows: [{ rowId: E, version: 2, after: F }] },
+    {
+      dryRun: false,
+      confirm: false,
+      rows: [{ rowId: E, version: 2, after: F }],
+    },
   );
   for (const body of [
     { rows: [{ rowId: E.toUpperCase(), version: 2, after: E }] },

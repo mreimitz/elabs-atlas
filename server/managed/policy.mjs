@@ -1872,14 +1872,38 @@ function rowsWrite(ctx, resource, operation) {
     operation.ownRows === undefined || typeof operation.ownRows === "boolean",
     "invalid-scope",
   );
-  // Rows are read on the head; whoever writes must read it.
+  // Rows are read on the head; whoever writes must read it. DG-588: someone
+  // who reads only the publication names it, and must read that.
   const value = documentAccess(ctx, doc, "reader");
-  ownContent(ctx, () => traverse(ctx, doc.id, doc.headRevisionId));
+  const publicationId = operation.publicationId ?? null;
+  if (publicationId === null)
+    ownContent(ctx, () => traverse(ctx, doc.id, doc.headRevisionId));
+  else {
+    const read = publication(ctx, publicationId);
+    requireFact(
+      read.target.id === doc.id && doc.publicationId === publicationId,
+      "invalid-scope",
+    );
+    ownContent(ctx, () =>
+      traverse(ctx, read.doc.id, read.rev.id, {
+        kind: "publication",
+        id: publicationId,
+        targetFolderId: doc.folderId,
+      }),
+    );
+  }
   if (doc.visibility === "private") {
     requireFact(doc.authorId === ctx.actor.id, "forbidden");
     return value;
   }
   if (value.folderRole === "folder-owner" || value.assetRole === "co-owner")
+    return value;
+  // DG-588: a table in Public stays its publisher's to fill in, where nobody
+  // but an administrator holds a role above reader.
+  if (
+    doc.ownerId === ctx.actor.id &&
+    publicArea(ctx, folderRole(ctx, doc.folderId).boundaryId)
+  )
     return value;
   const rank = roles.indexOf(value.role);
   const allowed =

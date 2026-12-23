@@ -233,7 +233,9 @@ const byFolder = (name) => ({ folders: (args) => [args[name]] });
 /** The changes with no copy: allowed in Public only with editLive. */
 const LIVE_TOOLS = Object.freeze({
   diagram_rename: byDocument("documentId"),
-  diagram_trash: byDocument("documentId"),
+  // DG-588: its publisher takes a table back without reading the Public head,
+  // so the delete service, which knows the publisher, decides.
+  diagram_trash: { ...byDocument("documentId"), serviceDecides: true },
   history_restore: byDocument("documentId"),
   component_link: byDocument("documentId"),
   component_replace: {
@@ -627,7 +629,10 @@ export function publicEditing({
       const place = await publicDocument(actor, documentId, memo);
       if (!place) continue;
       if (args.editLive !== true) throw new PublicEditRefusal("required");
-      if (!place.author) throw new PublicEditRefusal("refused");
+      if (!place.author) {
+        if (spec.serviceDecides) return liveRun(run, context);
+        throw new PublicEditRefusal("refused");
+      }
       documentInPublic = true;
     }
     let folderInPublicArea = false;

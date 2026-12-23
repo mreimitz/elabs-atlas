@@ -312,6 +312,11 @@ const TABLE_OFFER_OPERATIONS = Object.freeze([
   "listTableLinkedFrom",
   "dismissTableOffer",
 ]);
+// DG-588: what a table asks before it goes to Public, and what its reviewer sees.
+const TABLE_PUBLISH_OPERATIONS = Object.freeze([
+  "readTablePublishPlan",
+  "readProposalTable",
+]);
 // DG-615 (slice S5): erasing rows takes the rows API's credentials.
 const TABLE_ERASURE_OPERATIONS = Object.freeze(["eraseTableRows"]);
 // Undeleting rows by id takes them too.
@@ -339,6 +344,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   ...TABLE_HISTORY_OPERATIONS,
   ...TABLE_PEOPLE_OPERATIONS,
   ...TABLE_OFFER_OPERATIONS,
+  ...TABLE_PUBLISH_OPERATIONS,
   ...TABLE_ERASURE_OPERATIONS,
   ...TABLE_UNDELETE_OPERATIONS,
   ...TABLE_ANSWER_OPERATIONS,
@@ -726,6 +732,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_HISTORY_ROUTES[route] &&
       !TABLE_PEOPLE_ROUTES[route] &&
       !TABLE_OFFER_ROUTES[route] &&
+      !TABLE_PUBLISH_ROUTES[route] &&
       !WORKBOOK_ROUTES[route] &&
       !TABLE_ERASURE_ROUTES[route] &&
       !TABLE_UNDELETE_ROUTES[route] &&
@@ -2653,6 +2660,12 @@ const TABLE_OFFER_ROUTES = {
   "POST /api/v1/tables/{tableId}/offers/dismiss": "table-offer-dismiss",
 };
 
+// DG-588: a table on its way to Public.
+const TABLE_PUBLISH_ROUTES = {
+  "GET /api/v1/tables/{tableId}/publish-plan": "table-publish-plan",
+  "GET /api/v1/proposals/{proposalId}/table": "proposal-table",
+};
+
 // DG-587: a workbook and the tables that belong together.
 const WORKBOOK_ROUTES = {
   "POST /api/v1/workbooks": "workbooks-create",
@@ -2759,6 +2772,33 @@ test("DG-586 table offers: mounted, session or one API key, read by document.rea
   assert.deepEqual(
     contract.components.schemas.TableOfferDismissalRequest.required,
     ["key", "table"],
+  );
+});
+
+test("DG-588 a table on its way to Public: mounted, session or one API key, read by its author and its reviewers", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = Object.keys(TABLE_PUBLISH_ROUTES).map((key) => {
+    const op = operations.find(
+      (one) => `${one.method.toUpperCase()} ${one.path}` === key,
+    );
+    assert.ok(op, key);
+    assert.equal(
+      managedRoute(op.path.replace(/\{[^}]+\}/g, sample), "GET")?.name,
+      TABLE_PUBLISH_ROUTES[key],
+    );
+    assert.equal(op["x-work-item"], "DG-588");
+    assert.deepEqual(op.security, [
+      { managedSession: [] },
+      { personalApiKey: [] },
+    ]);
+    return op;
+  });
+  assert.deepEqual(
+    ops.map((op) => [op.operationId, op["x-authorization-action"]]),
+    [
+      ["readTablePublishPlan", "document.write"],
+      ["readProposalTable", "proposal.read"],
+    ],
   );
 });
 
@@ -2880,6 +2920,7 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
       !TABLE_HISTORY_OPERATIONS.includes(op.operationId) &&
       !TABLE_PEOPLE_OPERATIONS.includes(op.operationId) &&
       !TABLE_OFFER_OPERATIONS.includes(op.operationId) &&
+      !TABLE_PUBLISH_OPERATIONS.includes(op.operationId) &&
       // DG-587: what a table belongs to has its own test.
       !WORKBOOK_ROUTES[`${op.method.toUpperCase()} ${op.path}`] &&
       !TABLE_ERASURE_OPERATIONS.includes(op.operationId) &&

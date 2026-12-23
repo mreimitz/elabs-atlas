@@ -182,8 +182,8 @@ test("the menu entry names what it will do; the header of a marked column carrie
     { key: "b", label: "B", internal: true },
   ];
   const def = { id: "a", header: "A", meta: { numeric: false } };
-  assert.equal(internal.withInternalMark(def, columns), def);
-  const markedDef = internal.withInternalMark(
+  assert.equal(internal.withHeaderMarks(def, columns), def);
+  const markedDef = internal.withHeaderMarks(
     { id: "b", header: "B", meta: { numeric: true } },
     columns,
   );

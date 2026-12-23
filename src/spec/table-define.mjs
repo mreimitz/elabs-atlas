@@ -16,6 +16,7 @@ import {
   loadTable,
   totalChoices,
 } from "./table-source.mjs";
+import { ROW_RIGHTS } from "./table-schema.mjs";
 
 /**
  * DG-583 (assistant parity): a table definition's column change as the MCP
@@ -116,6 +117,7 @@ export const DEFINE_OPS = Object.freeze([
   "removeView",
   "renameOption",
   "setColours",
+  "setRights",
 ]);
 /** DG-585: the longest word a choice option may be renamed to (a label's bound). */
 export const OPTION_CHARS = 200;
@@ -452,6 +454,11 @@ export function defineTable(yaml, operations) {
         writeColours(doc, operation.colours ?? []);
         return;
       }
+      case "setRights": {
+        // DG-588: who may change the rows; "only their own rows" stays as it is.
+        writeRights(doc, operation, index);
+        return;
+      }
       default:
         throw new DefineError(index, `unknown operation ${operation.op}.`);
     }
@@ -498,6 +505,38 @@ export function defineTable(yaml, operations) {
     stops,
     renamed,
   };
+}
+
+/**
+ * DG-588: `rows.change` becomes the operation's `rows`, and `rows.people` the
+ * people it names (only for "chosen", where one at least is needed).
+ */
+function writeRights(doc, { rows: change, people }, index) {
+  if (!ROW_RIGHTS.includes(change))
+    throw new DefineError(index, `rows takes ${ROW_RIGHTS.join(", ")}.`);
+  const named = [...new Set(people ?? [])];
+  if (change === "chosen" && named.length === 0)
+    throw new DefineError(
+      index,
+      "chosen needs the people who may change rows.",
+    );
+  if (change !== "chosen" && named.length > 0)
+    throw new DefineError(index, "people goes with rows: chosen only.");
+  const held = doc.get("rows", true);
+  const map = isMap(held) ? held : doc.createNode({});
+  const was = map.toJSON() ?? {};
+  if (was.change !== change)
+    map.set(
+      "change",
+      replacing(map.get("change", true), doc.createNode(change)),
+    );
+  if (change !== "chosen") map.delete("people");
+  else if (JSON.stringify(was.people) !== JSON.stringify(named))
+    map.set(
+      "people",
+      replacing(map.get("people", true), doc.createNode(named)),
+    );
+  if (!isMap(held)) doc.set("rows", map);
 }
 
 /**

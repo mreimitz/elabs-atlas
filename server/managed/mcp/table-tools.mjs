@@ -435,6 +435,19 @@ const COLUMN_SET = [
   "where",
 ];
 const VIEW_SET = Object.keys(viewFields);
+/** DG-588: setRights' words and what the table format calls them. */
+const ROW_RIGHT_WORDS = {
+  owner: "owners",
+  named: "chosen",
+  everyone: "readers",
+};
+/** The operations as the table format's engine takes them. */
+const engineOperations = (changes) =>
+  changes.map((item) =>
+    item.op === "setRights"
+      ? { ...item, rows: ROW_RIGHT_WORDS[item.rows] }
+      : item,
+  );
 const defineOperationsArgument = {
   type: "array",
   minItems: 1,
@@ -551,6 +564,20 @@ const defineOperationsArgument = {
           additionalProperties: false,
         },
       },
+      // DG-588: the words of the publish window, for the definition's rows.change.
+      rows: {
+        enum: Object.keys(ROW_RIGHT_WORDS),
+        description:
+          "setRights: who may change the rows. owner: only the table's owner; named: the owner and people; everyone: whoever can open the table.",
+      },
+      people: {
+        type: "array",
+        minItems: 1,
+        maxItems: 50,
+        uniqueItems: true,
+        items: uuid("A principal id."),
+        description: "setRights with rows: named.",
+      },
       forEveryone: {
         type: "boolean",
         description:
@@ -561,7 +588,7 @@ const defineOperationsArgument = {
     additionalProperties: false,
   },
   description:
-    "Applied in order: addColumn {column, after?}, setColumn {key, set}, removeColumn {key}, moveColumn {key, after}, hideColumn {key, id, forEveryone}, addView {view}, setView {id, set, forEveryone?}, removeView {id}, renameOption {key, from, to} (a choice column's own option gets a new word; the rows, the views' filters and the colour rules holding the old word follow in the same save), setColours {colours} (the whole list of colour rules, for everyone). dismissOffer {key, table}: alone in changes; an offer of describe is not made again, to anyone; no revision is saved.",
+    "Applied in order: addColumn {column, after?}, setColumn {key, set}, removeColumn {key}, moveColumn {key, after}, hideColumn {key, id, forEveryone}, addView {view}, setView {id, set, forEveryone?}, removeView {id}, renameOption {key, from, to} (a choice column's own option gets a new word; the rows, the views' filters and the colour rules holding the old word follow in the same save), setColours {colours} (the whole list of colour rules, for everyone), setRights {rows, people?} (who may change the rows). dismissOffer {key, table}: alone in changes; an offer of describe is not made again, to anyone; no revision is saved.",
 };
 
 /** DG-585: the fields each define operation takes besides op. */
@@ -576,6 +603,7 @@ const OPERATION_FIELDS = {
   removeView: ["id"],
   renameOption: ["key", "from", "to"],
   setColours: ["colours"],
+  setRights: ["rows", "people"],
   dismissOffer: ["key", "table"],
 };
 /** The fields each operation needs (forEveryone is checked on its own). */
@@ -590,6 +618,7 @@ const OPERATION_NEEDS = {
   removeView: ["id"],
   renameOption: ["key", "from", "to"],
   setColours: ["colours"],
+  setRights: ["rows"],
   dismissOffer: ["key", "table"],
 };
 const FOR_EVERYONE =
@@ -1233,6 +1262,8 @@ export function tableTools({
           ...(about.many ? { many: true } : {}),
           ...(about.options ? { options: about.options } : {}),
           ...(about.table ? { linksTo: about.table } : {}),
+          // DG-588: taken when the table was published, not today's value.
+          ...(about.asOf ? { fixedSince: about.asOf } : {}),
         }
       : {};
 
@@ -1301,6 +1332,7 @@ export function tableTools({
             here: { type: "array" },
             rowsRight: { enum: ["all", "own", "none"] },
             hiddenColumns: { type: "array" },
+            waitingRequest: { type: "string" },
             revisionId: { type: "string" },
             etag: { type: ["string", "null"] },
             leftOut: { type: "array" },
@@ -1313,11 +1345,16 @@ export function tableTools({
           noting(state, async () => {
             const { document, source, etag } = await resolve(actor, args.table);
             const asOf = new Date().toISOString();
-            const { hiddenColumns = [], linkedColumns = {} } =
-              (await tableRows.hiddenColumns({
-                actor,
-                documentId: document.id,
-              })) ?? {};
+            const {
+              hiddenColumns = [],
+              linkedColumns = {},
+              leftOut: notInPublic = [],
+              waitingRequest,
+            } = (await tableRows.hiddenColumns({
+              actor,
+              documentId: document.id,
+              waiting: true,
+            })) ?? {};
             const hidden = new Set(hiddenColumns);
             const formulas = formulaColumns(source.columns ?? []);
             const columns = (source.columns ?? []).filter(
@@ -1409,6 +1446,10 @@ export function tableTools({
                   ...describeColumn(column),
                   ...(formulas[column.key] ?? {}),
                   ...linkedAbout(linkedColumns[column.key]),
+                  // DG-588: readers of the published table do not see it.
+                  ...(notInPublic.includes(column.key)
+                    ? { hiddenInPublic: true }
+                    : {}),
                   ...(range && typeof range === "object"
                     ? { range: { min: range.min, max: range.max } }
                     : {}),
@@ -1436,6 +1477,8 @@ export function tableTools({
                 ? { here: hereNow(about.here), rowsRight: about.rowsRight }
                 : {}),
               hiddenColumns: [...hidden],
+              // DG-588: while it waits, the columns are fixed.
+              ...(waitingRequest ? { waitingRequest } : {}),
               revisionId: document.headRevisionId,
               etag: etag ?? null,
               leftOut,
@@ -1864,7 +1907,7 @@ export function tableTools({
             }
             let edit;
             try {
-              edit = defineTable(yaml, args.changes);
+              edit = defineTable(yaml, engineOperations(args.changes));
             } catch (error) {
               if (error instanceof DefineError)
                 throw new ToolArgumentError([error.message]);
@@ -1993,11 +2036,16 @@ export function tableTools({
       },
       write: {
         hint: "write",
-        summary: `Add, set, delete or undelete up to ${TABLE_WRITE_ROWS_MAX} rows in one all-or-nothing write (one op a call). set and delete check expectedVersion: a row changed since your read is cell-changed with its current values and authors, and nothing is saved. undelete brings deleted rows of the last 90 days back with the same ids, cells and places, so their comments, history and the links to them return; a row that cannot come back is not-deleted with rows [{rowId, reason: live, expired or unknown}], and nothing is saved; with "own rows only" every row must be one you added. dryRun: true checks only.`,
+        summary: `Add, set, delete or undelete up to ${TABLE_WRITE_ROWS_MAX} rows in one all-or-nothing write (one op a call). set and delete check expectedVersion: a row changed since your read is cell-changed with its current values and authors, and nothing is saved. undelete brings deleted rows of the last 90 days back with the same ids, cells and places, so their comments, history and the links to them return; a row that cannot come back is not-deleted with rows [{rowId, reason: live, expired or unknown}], and nothing is saved; with "own rows only" every row must be one you added. add and set in a table moved to Public may answer needs-confirmation: a link would show rows of the person's private table to everyone (shows: title, columns, rows), and nothing is saved. dryRun: true checks only.`,
         properties: {
           table: tableArgument,
           operations: operationsArgument,
           dryRun: dryRunArgument,
+          confirm: {
+            type: "boolean",
+            description:
+              "true: the person said yes to the rows and columns needs-confirmation named (add and set).",
+          },
         },
         required: ["table", "operations"],
         example: {
@@ -2012,6 +2060,7 @@ export function tableTools({
           "forbidden",
           "conflict",
           "cell-changed",
+          "needs-confirmation",
           "not-deleted",
           "limit-reached",
           "unknown-column",
@@ -2034,7 +2083,7 @@ export function tableTools({
         },
         cost: 4,
         mapError: tableWriteToolError,
-        run: ({ actor, args, state }) =>
+        run: ({ actor, args, state, requestId }) =>
           noting(state, async () => {
             const { document, source } = await resolve(actor, args.table);
             const { op, rows } = writeRows(args, columnsOf(source));
@@ -2061,6 +2110,10 @@ export function tableTools({
               documentId: document.id,
               rows,
               ...(args.dryRun === true ? { dryRun: true } : {}),
+              // DG-588: the yes is kept in the audit under this request.
+              ...(args.confirm === true && op !== "delete"
+                ? { confirm: true, requestId: requestId ?? randomUUID() }
+                : {}),
             };
             const done =
               op === "add"
@@ -2559,6 +2612,11 @@ export function tableTools({
                     hint: "The table changed since your dryRun; nothing was saved. Run restore with dryRun again and check its list.",
                   }
                 : {}),
+            };
+          // DG-588: what everyone in Public would see newly.
+          case "needs-confirmation":
+            return {
+              shows: Array.isArray(details.shows) ? details.shows : [],
             };
           // An undelete's refused rows, each with its reason.
           case "not-deleted":

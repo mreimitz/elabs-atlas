@@ -119,6 +119,10 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   // entries. DG-594: a kept table's link into a purged one no longer blocks
   // the purge; its index entry goes and its cell keeps the name as text.
   "table_stores.table_stores_document_id_fkey": "owner",
+  // DG-588: a copy goes with the document it is shown in.
+  "table_stores.table_stores_shown_in_fkey": "owner",
+  "table_publication_answers.table_publication_answers_proposal_id_fkey":
+    "cascade",
   "table_rows.table_rows_store_id_fkey": "partition-owner",
   "table_row_changes.table_row_changes_store_id_fkey": "owner",
   "table_links.table_links_store_id_fkey": "owner",

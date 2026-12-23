@@ -711,3 +711,296 @@ test("a step heading takes focus from a control in the dialog, never from the di
     shell.remove();
   }
 });
+
+// ---- DG-588: a table ----
+
+const SUPPLIERS = uuid();
+// The table client reads through the page's own fetch, not through the scripted document client.
+let tableFetch = null;
+globalThis.fetch = window.fetch = (...args) => tableFetch(...args);
+/** `setUp` whose routes answer the table client too. */
+function setUpTable(routes) {
+  const { scripted, known } = setUp(routes);
+  tableFetch = scripted.fetcher;
+  return { scripted, known };
+}
+const tableHead = {
+  ...head,
+  yaml: `table: 1
+title: Orders
+one: Order
+columns:
+  - { key: name, label: Order, type: text }
+`,
+};
+const source = (extra = {}) => ({
+  documentId: SUPPLIERS,
+  title: "Suppliers",
+  mine: true,
+  kind: "rows",
+  columns: ["Supplier", "Phone"],
+  usedRows: 2,
+  rowCount: 40,
+  sourceColumns: ["Name", "Phone", "Notes"],
+  shownColumns: ["Name", "Phone"],
+  answers: ["show", "leave-out", "publish"],
+  before: null,
+  ...extra,
+});
+const planFor = (document, extra = {}) => ({
+  documentId: document.id,
+  title: "Orders",
+  rowCount: 7,
+  privateAnswers: 0,
+  way: "move",
+  ways: ["move", "copy"],
+  sources: [source()],
+  ...extra,
+});
+/** The dialog for a table, on its Review step. */
+async function tableStep(extra) {
+  const document = { ...docIn(null), kind: "table", title: "Orders" };
+  const { known } = setUpTable({
+    [`GET /api/v1/tables/${document.id}/publish-plan`]: () =>
+      respond(200, planFor(document, extra)),
+  });
+  const view = await mount(
+    h(
+      ui.GateSessionProvider,
+      { value: managedSession() },
+      h(ui.SubmitProposalDialog, {
+        open: true,
+        onOpenChange() {},
+        document: { ...document, folderId: known.personalQuark.id },
+        head: tableHead,
+        toPublic: true,
+      }),
+    ),
+  );
+  await until(() => $('[role="treeitem"]'), "the Public folders");
+  await click($('[role="treeitem"]'));
+  await primary();
+  await until(() => $('[data-slot="publish-table"]'), "the table part");
+  return view;
+}
+const sendButton = () => $('[data-slot="dialog-shell-primary"]');
+
+test("a table asks about each table it shows, answers nothing itself, and is sent only when answered", async () => {
+  const view = await tableStep();
+  try {
+    const question = $(`[data-source="${SUPPLIERS}"]`);
+    assert.equal(
+      question.querySelectorAll('[data-state="checked"]').length,
+      0,
+      "no answer is chosen beforehand",
+    );
+    assert.deepEqual(
+      [...question.querySelectorAll("[data-choice]")].map((one) =>
+        one.getAttribute("data-choice"),
+      ),
+      ["show", "leave-out", "publish"],
+    );
+    assert.equal(sendButton().disabled, true);
+    assert.match(document.body.textContent, /Choose for Suppliers first/);
+    await click(
+      question.querySelector('[data-choice="leave-out"] [role="radio"]'),
+    );
+    await until(() => !sendButton().disabled, "the request can be sent");
+    assert.doesNotMatch(document.body.textContent, /Choose for Suppliers/);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("the answer of the version published now is kept, where it may still be given", async () => {
+  const view = await tableStep({ sources: [source({ before: "show" })] });
+  try {
+    assert.equal(
+      $('[data-choice="show"] [role="radio"]').getAttribute("data-state"),
+      "checked",
+    );
+    assert.equal(sendButton().disabled, false);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a table holding private answers can only go as a fixed copy", async () => {
+  const view = await tableStep({ privateAnswers: 3, sources: [] });
+  try {
+    const radio = (way) => $(`[data-choice="${way}"] [role="radio"]`);
+    assert.equal(radio("move").disabled, true);
+    assert.equal(radio("copy").getAttribute("data-state"), "checked");
+    assert.equal(
+      $('[data-slot="publish-table-rights"]'),
+      null,
+      "nobody changes the rows of a fixed copy",
+    );
+    assert.equal(sendButton().disabled, false);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a table that goes along brings its own questions, each table asked about once", () => {
+  const cities = uuid();
+  const orders = planFor({ id: uuid() });
+  const along = {
+    ...planFor({ id: SUPPLIERS }),
+    title: "Suppliers",
+    sources: [
+      source({ documentId: cities, title: "Cities" }),
+      source({ documentId: orders.documentId, title: "Orders" }),
+    ],
+  };
+  const asked = (answers, more) => {
+    const { questions, waiting } = ui.openQuestions(orders, answers, more);
+    return [questions.map((one) => [one.source.title, one.shownBy]), waiting];
+  };
+  assert.deepEqual(asked({}, {}), [[["Suppliers", "Orders"]], []]);
+  assert.deepEqual(asked({ [SUPPLIERS]: "publish" }, {}), [
+    [["Suppliers", "Orders"]],
+    [SUPPLIERS],
+  ]);
+  assert.deepEqual(asked({ [SUPPLIERS]: "publish" }, { [SUPPLIERS]: along }), [
+    [
+      ["Suppliers", "Orders"],
+      ["Cities", "Suppliers"],
+    ],
+    [],
+  ]);
+  // No longer going along: its questions are gone again.
+  assert.deepEqual(asked({ [SUPPLIERS]: "show" }, { [SUPPLIERS]: along }), [
+    [["Suppliers", "Orders"]],
+    [],
+  ]);
+});
+
+test("who may change the rows is read from the table's text, and only when it says so", () => {
+  assert.equal(ui.rowRightsOf("table: 1\n"), null);
+  assert.equal(ui.rowRightsOf("rows: { change: anyone }\n"), null);
+  assert.equal(ui.rowRightsOf("rows: [\n"), null);
+  assert.deepEqual(ui.rowRightsOf("rows: { change: readers }\n"), {
+    rows: "readers",
+    people: [],
+  });
+  assert.deepEqual(
+    ui.rowRightsOf("rows: { change: chosen, people: [a, 4, b] }\n"),
+    {
+      rows: "chosen",
+      people: [
+        { id: "a", name: null },
+        { id: "b", name: null },
+      ],
+    },
+  );
+});
+
+test("the reviewer reads how many rows changed since and which columns are left out", async () => {
+  const id = uuid();
+  setUpTable({
+    [`GET /api/v1/proposals/${id}/table`]: () =>
+      respond(200, {
+        proposalId: id,
+        table: {
+          rows: "move",
+          rowCount: 7,
+          rowsChanged: 2,
+          sources: [
+            {
+              documentId: SUPPLIERS,
+              title: "Suppliers",
+              answer: "leave-out",
+              rowCount: null,
+              columns: ["Supplier", "Phone"],
+            },
+          ],
+        },
+      }),
+  });
+  const view = await mount(h(ui.ReviewTableRows, { proposalId: id }));
+  try {
+    await until(() => $('[data-slot="review-table-rows"]'), "the rows part");
+    const text = $('[data-slot="review-table-rows"]').textContent;
+    assert.match(text, /with its 7 rows/);
+    assert.match($('[data-slot="review-table-changed"]').textContent, /2 rows/);
+    assert.match(
+      text,
+      /Leaves out what comes from Suppliers: Supplier and Phone/,
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("taking a table back names what leaves, what stays and who uses it, then deletes only the published one", async () => {
+  const document = { ...docIn(null), kind: "table", title: "Orders" };
+  const shown = uuid();
+  let sent = null;
+  setUpTable({
+    [`GET /api/v1/tables/${document.id}/publish-plan`]: () =>
+      respond(
+        200,
+        planFor(document, {
+          inPublic: {
+            documentId: shown,
+            etag: '"v7"',
+            shows: [null],
+            stays: ["Suppliers"],
+            usedBy: [{ documentId: uuid(), title: "Deliveries" }],
+          },
+        }),
+      ),
+    [`DELETE /api/v1/documents/${shown}`]: (request) => {
+      sent = request;
+      return respond(204);
+    },
+  });
+  let taken = 0;
+  const view = await mount(
+    h(ui.TakeBackDialog, {
+      target: document,
+      open: true,
+      onClose() {},
+      onTakenBack: () => (taken += 1),
+    }),
+  );
+  try {
+    await until(() => $('[data-slot="take-back"] p'), "what it says first");
+    const text = $('[data-slot="take-back"]').textContent;
+    assert.match(text, /shows of another table leave Public with it/);
+    assert.match(text, /Suppliers was published with it and stays/);
+    assert.match(text, /Deliveries uses it/);
+    assert.equal(sent, null);
+    await click(sendButton());
+    await until(() => taken === 1, "the table taken back");
+    assert.ok(sent);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a table no longer in Public is said to be in the Trash, and nothing is deleted", async () => {
+  const document = { ...docIn(null), kind: "table", title: "Orders" };
+  setUpTable({
+    [`GET /api/v1/tables/${document.id}/publish-plan`]: () =>
+      respond(200, planFor(document, { inPublic: null })),
+  });
+  const view = await mount(
+    h(ui.TakeBackDialog, {
+      target: document,
+      open: true,
+      onClose() {},
+      onTakenBack: () => assert.fail("nothing to take back"),
+    }),
+  );
+  try {
+    await until(
+      () => /is not in Public now/.test(window.document.body.textContent),
+      "where it is",
+    );
+    assert.equal(sendButton().textContent, "Open Trash");
+  } finally {
+    await view.unmount();
+  }
+});

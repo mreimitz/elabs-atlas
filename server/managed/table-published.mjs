@@ -1,0 +1,145 @@
+/**
+ * DG-588: whose rows a table shows, once tables go to Public.
+ *
+ * A table's own rows are its own store (`table_stores.document_id`), read
+ * first by every caller. A table without one may still show rows:
+ *
+ * - `moved`: a draft whose table moved to Public. The one store now belongs
+ *   to the published document (`documents.published_as`), so the draft shows
+ *   and changes those rows, under the published table's row rights. While
+ *   the published document is in the Trash they are the draft's alone; it
+ *   is never purged before its draft (`documents_published_as_fkey`).
+ * - `copy`: a published fixed copy (migration 174). Its rows are never
+ *   changed; only the copy of an approved publication counts, never one
+ *   that waits for its approval.
+ */
+const BEHIND = `SELECT s.id, s.kind, s.document_id, s.created_at, s.source_store_id, o.deleted_at IS NOT NULL AS in_trash
+    FROM documents d JOIN documents o ON o.id=d.published_as JOIN table_stores s ON s.document_id=o.id
+   WHERE d.id=$1::uuid AND s.kind='table' AND s.tenant_id=$2::uuid
+  UNION ALL
+  SELECT s.id, s.kind, s.shown_in, s.created_at, s.source_store_id, false
+    FROM table_stores s
+   WHERE s.shown_in=$1::uuid AND s.kind='copy' AND s.tenant_id=$2::uuid
+     AND EXISTS (SELECT 1 FROM publications p WHERE p.document_id=s.shown_in AND p.proposal_id=s.proposal_id)
+   ORDER BY 2 DESC, 4 DESC LIMIT 1`;
+
+/**
+ * The store a table without rows of its own shows: `{ id, kind, documentId,
+ * asOf, sourceId }` or null. `documentId` is the document whose row rights
+ * count, `asOf` when a fixed copy was taken and `sourceId` the store it was
+ * taken from.
+ */
+export async function storeBehind(tx, { documentId, tenantId }) {
+  const { rows } = await tx.query(BEHIND, [documentId, tenantId]);
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    kind: row.kind,
+    documentId: row.in_trash ? documentId : row.document_id,
+    sourceId: row.kind === "copy" ? row.source_store_id : row.id,
+    asOf: row.kind === "copy" ? new Date(row.created_at).toISOString() : null,
+  };
+}
+
+/** What the author answered when `proposalId` was sent, or null when it was sent without answers. */
+export async function publicationAnswers(tx, proposalId) {
+  const { rows } = await tx.query(
+    "SELECT answers FROM table_publication_answers WHERE proposal_id=$1::uuid",
+    [proposalId],
+  );
+  return rows[0]?.answers ?? null;
+}
+
+/** The copies approved publications of a document show, the newest first. */
+const SHOWN = `SELECT s.id, s.kind, s.source_store_id, s.shown_columns, s.created_at
+    FROM table_stores s
+   WHERE s.shown_in=$1::uuid AND s.kind IN ('source', 'numbers') AND s.tenant_id=$2::uuid
+     AND EXISTS (SELECT 1 FROM publications p WHERE p.document_id=s.shown_in AND p.proposal_id=s.proposal_id)
+   ORDER BY s.created_at DESC, s.id`;
+
+/**
+ * What a published table shows of the tables its readers may not open
+ * (`nodeOf`'s `shown` in table-links.mjs), or null for a publication sent
+ * without answers.
+ */
+export async function shownIn(tx, { documentId, publicationId, tenantId }) {
+  const { rows } = await tx.query(
+    "SELECT a.answers FROM publications p JOIN table_publication_answers a ON a.proposal_id=p.proposal_id WHERE p.id=$1::uuid AND p.document_id=$2::uuid",
+    [publicationId, documentId],
+  );
+  if (!rows.length) return null;
+  const { sources: answered = {} } = rows[0].answers;
+  const sources = new Map();
+  let numbers = null;
+  for (const row of (await tx.query(SHOWN, [documentId, tenantId])).rows) {
+    const asOf = new Date(row.created_at).toISOString();
+    const { documentId: of, title, columns } = row.shown_columns;
+    if (row.kind === "numbers")
+      numbers ??= {
+        storeId: row.id,
+        types: Object.fromEntries(columns.map(({ key, type }) => [key, type])),
+        asOf,
+      };
+    else if (!sources.has(of))
+      sources.set(of, {
+        table: { title, columns },
+        title,
+        storeId: row.id,
+        linkStoreId: row.source_store_id,
+        asOf,
+      });
+  }
+  const leftOut = new Set(
+    Object.keys(answered).filter((id) => answered[id] === "leave-out"),
+  );
+  return { sources, numbers, leftOut };
+}
+
+/**
+ * The tables the author left out of what `documentId` (a draft) shows in
+ * Public, as its current publication was answered. The draft itself still
+ * shows them; its columns only say that Public does not.
+ */
+export async function leftOutInPublic(tx, documentId) {
+  const { rows } = await tx.query(
+    `SELECT a.answers FROM documents d
+       JOIN publications p ON p.document_id=d.published_as
+       JOIN table_publication_answers a ON a.proposal_id=p.proposal_id
+      WHERE d.id=$1::uuid ORDER BY p.number DESC LIMIT 1`,
+    [documentId],
+  );
+  const answered = rows[0]?.answers.sources ?? {};
+  return new Set(
+    Object.keys(answered).filter((id) => answered[id] === "leave-out"),
+  );
+}
+
+/** The request to publish `documentId` that `actorId` sent and that still waits, or null. */
+export async function waitingRequestOf(tx, { documentId, actorId }) {
+  const { rows } = await tx.query(
+    `SELECT id FROM proposals
+      WHERE submitted_document_id=$1::uuid AND author_id=$2::uuid AND status='submitted'
+      ORDER BY created_at DESC, id LIMIT 1`,
+    [documentId, actorId],
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** The drafts published as `documentId`: other names of the same table. */
+export async function draftsOf(tx, documentId) {
+  const { rows } = await tx.query(
+    "SELECT id FROM documents WHERE published_as=$1::uuid ORDER BY id",
+    [documentId],
+  );
+  return rows.map((row) => row.id);
+}
+
+/** The live document in Public that `documentId` was published as, or null. */
+export async function publishedAsOf(tx, documentId) {
+  const { rows } = await tx.query(
+    "SELECT o.id FROM documents d JOIN documents o ON o.id=d.published_as WHERE d.id=$1::uuid AND o.deleted_at IS NULL",
+    [documentId],
+  );
+  return rows[0]?.id ?? null;
+}

@@ -424,7 +424,10 @@ export function createReviewServices(config) {
     // DG-210: submission and decision notes, delivered after the commit.
     notifier = config.notifier ?? null,
     // DG-150: the logger and cap of the part change drain after the commit.
-    notices = config.partNotices ?? null;
+    notices = config.partNotices ?? null,
+    // DG-588: what goes to Public with a table (table-publishing.mjs); null
+    // where tables have no rows, as in a test of the reviews alone.
+    tablePublishing = () => config.tablePublishing?.() ?? null;
   // DG-143 step 9: the content engine the approval hook hashes override
   // sources with, obtained as the references read obtains it.
   let content;
@@ -1130,7 +1133,7 @@ export function createReviewServices(config) {
     notify,
     actor,
     state,
-    { asked, retry, besideOpen, serverRelease, requestId },
+    { asked, retry, besideOpen, serverRelease, requestId, trip },
   ) {
     let input = asked;
     const initial = await submitFacts(tx, actor, state, input),
@@ -1261,6 +1264,37 @@ export function createReviewServices(config) {
         proposalId: p.id,
         rows: snapshot.rows,
       });
+    // DG-588: what a table shows in Public is fixed as it is sent. A table
+    // its author sends along with it is a request of its own, into the same folder.
+    const folderId = input.targetFolderId ?? current.target.folderId;
+    await tablePublishing()?.submitted(
+      tx,
+      actor,
+      state,
+      {
+        d: current.d,
+        target: current.target,
+        folderId,
+        revisionId: submittedRevisionId,
+        proposalId: p.id,
+        rows: input.rows,
+        sourceAnswers: input.sourceAnswers,
+      },
+      (submittedDocumentId, revisionId, shared) =>
+        submitIn(tx, notify, actor, state, {
+          asked: {
+            targetFolderId: folderId,
+            submittedDocumentId,
+            submittedRevisionId: revisionId,
+            expectedPublicationId: null,
+            summary: input.summary,
+          },
+          retry: null,
+          requestId,
+          trip: shared,
+        }),
+      trip,
+    );
     // The policy's `proposal.submit` decision requires a current base. A
     // stale base that `submitFacts` allowed above (DG-315: a Public
     // document of a kind that merges, based on an earlier publication of
@@ -1365,6 +1399,8 @@ export function createReviewServices(config) {
       comment: input.comment,
       audit: commandAudit(actor, "proposal.decide", requestId),
     });
+    // DG-588: declined or taken back, the copies made for it go.
+    await tablePublishing()?.drop(tx, proposalId);
     tx.outbox.enqueue({
       type: "document.changed",
       resourceId: p.targetDocumentId ?? p.submittedDocumentId,
@@ -1952,6 +1988,13 @@ export function createReviewServices(config) {
       publishedAs: created.id,
       audit,
     });
+    // DG-588: a table's rows, or their fixed copy, go with it.
+    if (submitted.kind === "table")
+      await tablePublishing()?.attach(tx, {
+        proposalId: p.id,
+        draft: submitted,
+        createdId: created.id,
+      });
     // DG-552: what its author tried the draft out on becomes the published
     // design's own choice.
     if (
@@ -4222,6 +4265,17 @@ export function createReviewServices(config) {
       requestId,
       profile,
     });
+    if (target.kind === "table")
+      await tablePublishing()?.published(tx, actor, state, {
+        proposalId: p.id,
+        submitted: f.documents[p.submittedDocumentId],
+        target,
+        revision: {
+          id: published.revisionId,
+          documentId: published.documentId,
+        },
+        previousPublicationId: previousPublicationId ?? null,
+      });
     if (draft) await appendAgain(tx, actor, state, target.id, draft, audit);
     return { q, pub };
   }

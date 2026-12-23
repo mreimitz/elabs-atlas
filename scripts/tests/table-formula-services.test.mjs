@@ -159,6 +159,10 @@ function world({
         };
       }
       if (text.includes("table_links")) return { rows: [] };
+      // DG-588: neither table of this world was ever published.
+      if (text.includes("published_as")) return { rows: [] };
+      // Nobody here has asked to publish the table.
+      if (text.includes("FROM proposals")) return { rows: [] };
       throw new Error(`unexpected statement: ${text.slice(0, 80)}`);
     },
   };

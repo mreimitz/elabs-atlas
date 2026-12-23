@@ -93,6 +93,7 @@ import {
   type TableRow,
   type TableTransport,
 } from "./table-client";
+import { FixedMark, LeftOutMark } from "./table-public-marks";
 
 /** How far back a table can be restored, in days (the changes kept, decision 6). */
 export const RESTORE_DAYS = 90;
@@ -519,8 +520,10 @@ export function TableRowPanel({
                     data-column={column.key}
                     className={`grid min-h-9 grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-2 ${rule?.key === column.key ? `-mx-2 rounded-sm px-2 ${tonedPart(rule.tone)}` : ""}`}
                   >
-                    <dt className="flex min-w-0 text-[0.8125rem] text-muted-foreground">
+                    <dt className="flex min-w-0 items-center gap-1 text-[0.8125rem] text-muted-foreground">
                       <ColumnLabel column={column} />
+                      <LeftOutMark column={column} slot="table-row-left-out" />
+                      <FixedMark column={column} />
                     </dt>
                     <dd
                       // A value shown only lines up with the ones in fields.

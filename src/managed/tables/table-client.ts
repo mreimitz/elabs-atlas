@@ -9,10 +9,16 @@
  */
 import { parse } from "yaml";
 import type { ColourRule } from "../../spec/table-colours.mjs";
-import { ManagedApiError, isAbort, managedCodeMessage } from "../client";
+import {
+  ManagedApiError,
+  isAbort,
+  managedCodeMessage,
+  type SourceAnswer,
+} from "../client";
 import { parseCsrfToken } from "../guards";
 import { noteAuthRefusal } from "../session-end";
 import { TABLE_LABELS } from "./labels";
+import { askExposure, readExposures, type Exposure } from "./table-exposure";
 
 export const ROWS_PAGE_SIZE = 100;
 
@@ -45,6 +51,10 @@ export interface TableColumn {
   readonly shows?: LinkedColumn;
   /** A link column into a table this person cannot open: its cells cannot be changed. */
   readonly closed?: boolean;
+  /** DG-588: the table's publication leaves this column out; its draft still shows it. */
+  readonly leftOut?: boolean;
+  /** Of a calculated column: whether it is a number, and the day what it reads was fixed. */
+  readonly worked?: { readonly number: boolean; readonly asOf?: string };
   /** The authored width in pixels: where the column starts in the grid (DG-585 widths). */
   readonly width?: number;
 }
@@ -103,6 +113,12 @@ export interface TableRowsPage {
   readonly hiddenColumns?: readonly string[];
   /** Link columns into a table this person cannot open. */
   readonly closedLinks?: readonly string[];
+  /** DG-588: columns readers of the published table do not see (only its author is told). */
+  readonly leftOut?: readonly string[];
+  /** DG-588: when the rows of a fixed copy were taken; absent for a table with rows of its own. */
+  readonly copiedAt?: string;
+  /** DG-588: this person's request to publish the table, while it waits for approval. */
+  readonly waitingRequest?: string;
   /**
    * DG-589: the table's last change number when these rows were read: a later change is laid over
    * them. Null from a server that does not send it; live changes then never start.
@@ -117,6 +133,8 @@ export interface LinkedColumn {
   /** The choices of a looked-up choice, whose order gives the colours. */
   readonly options?: readonly string[];
   readonly table?: { readonly id: string; readonly title: string };
+  /** DG-588: fixed when the table was published: the values are of this moment. */
+  readonly asOf?: string;
 }
 export type LinkedColumns = Readonly<Record<string, LinkedColumn>>;
 
@@ -314,6 +332,11 @@ function readPage(body: unknown): TableRowsPage {
     ...(Array.isArray(page.closedLinks)
       ? { closedLinks: texts(page.closedLinks) }
       : {}),
+    ...(Array.isArray(page.leftOut) ? { leftOut: texts(page.leftOut) } : {}),
+    ...(typeof page.copiedAt === "string" ? { copiedAt: page.copiedAt } : {}),
+    ...(typeof page.waitingRequest === "string"
+      ? { waitingRequest: page.waitingRequest }
+      : {}),
     changeSeq: Number.isSafeInteger(page.changeSeq)
       ? (page.changeSeq as number)
       : null,
@@ -340,6 +363,7 @@ function readLinkedColumns(value: unknown): LinkedColumns {
       many: c.many === true,
       ...(Array.isArray(c.options) ? { options: texts(c.options) } : {}),
       ...(table ? { table } : {}),
+      ...(typeof c.asOf === "string" ? { asOf: c.asOf } : {}),
     };
   }
   return out;
@@ -389,6 +413,8 @@ export class TableApiError extends ManagedApiError {
     readonly key: string | null = null,
     /** An undelete's refused rows, each with its reason (`not-deleted`: live, expired, unknown). */
     readonly refused: readonly RefusedRow[] = [],
+    /** What everyone in Public would see newly (`needs-confirmation`). */
+    readonly shows: readonly Exposure[] = [],
   ) {
     super(status, code, message, requestId);
     this.name = "TableApiError";
@@ -500,6 +526,7 @@ export function createTableTransport(
       code === "cell-changed" ? readConflicts(body) : [],
       typeof head?.key === "string" ? head.key : null,
       code === "not-deleted" ? readRefused(body) : [],
+      code === "needs-confirmation" ? readExposures(head?.shows) : [],
     );
     // A session that ended goes to the sign-in screen, once per page.
     noteAuthRefusal(error.status, error.code);
@@ -942,6 +969,180 @@ export async function fetchLinkingColumns(
   });
 }
 
+/** DG-588: how a table's rows go into Public: the table itself, or a fixed copy. */
+export type PublishWay = "move" | "copy";
+
+/** DG-588: a table shown here that the new readers may not open, and what may be answered. */
+export interface PublishSource {
+  readonly documentId: string;
+  /** Null for a table this person cannot open. */
+  readonly title: string | null;
+  readonly mine: boolean;
+  /** `numbers`: only added up here, so none of its rows would show. */
+  readonly kind: "rows" | "numbers";
+  readonly columns: readonly string[];
+  readonly usedRows: number;
+  readonly rowCount: number | null;
+  readonly sourceColumns: readonly string[];
+  readonly shownColumns: readonly string[];
+  readonly answers: readonly SourceAnswer[];
+  readonly before: SourceAnswer | null;
+}
+
+export interface PublishPlan {
+  readonly documentId: string;
+  readonly title: string;
+  readonly rowCount: number;
+  readonly privateAnswers: number;
+  /** Null for a change to someone else's table, which carries no rows. */
+  readonly way: PublishWay | null;
+  readonly ways: readonly PublishWay[];
+  /** Where it is in Public now, and what taking it back changes; null while it is not there. */
+  readonly inPublic: TableInPublic | null;
+  readonly sources: readonly PublishSource[];
+}
+
+export interface TableInPublic {
+  readonly documentId: string;
+  readonly etag: string;
+  /** Tables whose shown rows leave Public with it, by title; null for a closed title. */
+  readonly shows: readonly (string | null)[];
+  /** Tables published along with it, which stay. */
+  readonly stays: readonly (string | null)[];
+  readonly usedBy: readonly { documentId: string; title: string }[];
+}
+
+/** What a request to publish a table shows its reviewer; null for any other request. */
+export interface ProposalTable {
+  readonly rows: PublishWay;
+  readonly rowCount: number;
+  readonly rowsChanged: number;
+  readonly sources: readonly {
+    readonly documentId: string;
+    readonly title: string | null;
+    readonly answer: SourceAnswer;
+    readonly rowCount: number | null;
+    readonly columns: readonly string[];
+  }[];
+}
+
+interface PublishReadOptions {
+  readonly signal?: AbortSignal;
+  readonly transport?: TableTransport;
+}
+
+const SOURCE_ANSWERS: readonly SourceAnswer[] = [
+  "show",
+  "leave-out",
+  "publish",
+];
+const asAnswer = (value: unknown): SourceAnswer | null =>
+  SOURCE_ANSWERS.find((answer) => answer === value) ?? null;
+const asWay = (value: unknown): PublishWay | null =>
+  value === "move" || value === "copy" ? value : null;
+const listOf = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? value : [];
+
+function asInPublic(value: unknown): TableInPublic | null {
+  const at = record(value);
+  if (!at) return null;
+  const documentId = asText(at.documentId);
+  const etag = asText(at.etag);
+  if (documentId === "" || etag === "") throw new Error("invalid-publish-plan");
+  const titles = (list: unknown) =>
+    listOf(list).map((title) => asText(title) || null);
+  return {
+    documentId,
+    etag,
+    shows: titles(at.shows),
+    stays: titles(at.stays),
+    usedBy: listOf(at.usedBy).flatMap((one) => {
+      const table = record(one);
+      return table
+        ? [{ documentId: asText(table.documentId), title: asText(table.title) }]
+        : [];
+    }),
+  };
+}
+
+/** What sending a table for review asks first (`GET …/publish-plan`); it sends nothing. */
+export async function fetchPublishPlan(
+  tableId: string,
+  options: PublishReadOptions = {},
+): Promise<PublishPlan> {
+  const answer = record(
+    await (options.transport ?? tableTransport()).read(
+      `/api/v1/tables/${encodeURIComponent(tableId)}/publish-plan`,
+      options.signal,
+    ),
+  );
+  if (!answer || !Array.isArray(answer.sources))
+    throw new Error("invalid-publish-plan");
+  return {
+    documentId: asText(answer.documentId),
+    title: asText(answer.title),
+    rowCount: Number(answer.rowCount) || 0,
+    privateAnswers: Number(answer.privateAnswers) || 0,
+    way: asWay(answer.way),
+    ways: listOf(answer.ways).flatMap((way) => asWay(way) ?? []),
+    inPublic: asInPublic(answer.inPublic),
+    sources: answer.sources.map((entry: unknown): PublishSource => {
+      const source = record(entry);
+      const documentId = asText(source?.documentId);
+      // A question the page cannot read must never go unasked.
+      if (!source || documentId === "") throw new Error("invalid-publish-plan");
+      return {
+        documentId,
+        title: asText(source.title) || null,
+        mine: source.mine === true,
+        kind: source.kind === "numbers" ? "numbers" : "rows",
+        columns: texts(listOf(source.columns)),
+        usedRows: Number(source.usedRows) || 0,
+        rowCount: typeof source.rowCount === "number" ? source.rowCount : null,
+        sourceColumns: texts(listOf(source.sourceColumns)),
+        shownColumns: texts(listOf(source.shownColumns)),
+        answers: listOf(source.answers).flatMap((one) => asAnswer(one) ?? []),
+        before: asAnswer(source.before),
+      };
+    }),
+  };
+}
+
+/** The table a request publishes, as its reviewer needs it (`GET /proposals/{id}/table`). */
+export async function fetchProposalTable(
+  proposalId: string,
+  options: PublishReadOptions = {},
+): Promise<ProposalTable | null> {
+  const answer = record(
+    await (options.transport ?? tableTransport()).read(
+      `/api/v1/proposals/${encodeURIComponent(proposalId)}/table`,
+      options.signal,
+    ),
+  );
+  if (!answer) throw new Error("invalid-proposal-table");
+  if (answer.table === null) return null;
+  const table = record(answer.table);
+  const rows = asWay(table?.rows);
+  if (!table || !rows) throw new Error("invalid-proposal-table");
+  return {
+    rows,
+    rowCount: Number(table.rowCount) || 0,
+    rowsChanged: Number(table.rowsChanged) || 0,
+    sources: listOf(table.sources).map((entry) => {
+      const source = record(entry);
+      const given = asAnswer(source?.answer);
+      if (!source || !given) throw new Error("invalid-proposal-table");
+      return {
+        documentId: asText(source.documentId),
+        title: asText(source.title) || null,
+        answer: given,
+        rowCount: typeof source.rowCount === "number" ? source.rowCount : null,
+        columns: texts(listOf(source.columns)),
+      };
+    }),
+  };
+}
+
 /** "Don't ask again" for one column and one other table; it holds for everyone. */
 export async function dismissTableOffer(
   tableId: string,
@@ -974,6 +1175,22 @@ export type RowPatch =
       readonly after: string | null;
     };
 
+/**
+ * DG-588: a write that would show rows of the person's private table in Public asks once, and
+ * goes again with their yes. Without it the refusal stands: nothing was saved.
+ */
+async function asking(
+  send: (confirmed: { readonly confirm?: true }) => Promise<unknown>,
+): Promise<unknown> {
+  try {
+    return await send({});
+  } catch (error) {
+    if (!isTableApiError(error) || error.shows.length === 0) throw error;
+    if (!(await askExposure(error.shows))) throw error;
+    return send({ confirm: true });
+  }
+}
+
 /** `PATCH`: the new version of each row written. A stale row is a `TableApiError` with `rows`. */
 export async function patchRows(
   tableId: string,
@@ -981,7 +1198,9 @@ export async function patchRows(
   transport: TableTransport = tableTransport(),
 ): Promise<ReadonlyMap<string, number>> {
   const answer = record(
-    await transport.command("PATCH", rowsAddress(tableId), { rows }),
+    await asking((yes) =>
+      transport.command("PATCH", rowsAddress(tableId), { rows, ...yes }),
+    ),
   );
   const versions = new Map<string, number>();
   for (const entry of Array.isArray(answer?.rows) ? answer.rows : []) {
@@ -1011,7 +1230,9 @@ export async function createRows(
   }[]
 > {
   const answer = record(
-    await transport.command("POST", rowsAddress(tableId), { rows }),
+    await asking((yes) =>
+      transport.command("POST", rowsAddress(tableId), { rows, ...yes }),
+    ),
   );
   const made: { id: string; version: number; position?: string }[] = [];
   for (const entry of Array.isArray(answer?.rows) ? answer.rows : []) {

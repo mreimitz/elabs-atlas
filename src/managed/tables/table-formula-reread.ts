@@ -50,7 +50,7 @@ function ownReads(formula: string): { reads: string[]; allRows: boolean } {
  * Per formula column, every column it reads, through other formulas too (the formulas themselves
  * included), and whether it reads every row. A circle stops where it closes.
  */
-function formulaSources(
+export function formulaSources(
   columns: readonly TableColumn[],
 ): Map<string, { reads: Set<string>; allRows: boolean }> {
   const own = new Map<string, { reads: string[]; allRows: boolean }>();

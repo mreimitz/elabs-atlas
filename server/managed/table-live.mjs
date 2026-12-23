@@ -232,6 +232,7 @@ export function createTableLiveHub({
     const readable = (s) =>
       s.position < tail.changeSeq &&
       tail.changeSeq - s.position <= limits.behind &&
+      s.position >= (tail.historyFrom ?? 0) &&
       s.erased === tail.erased;
     const behind = targets.filter(readable);
     let raw = null;

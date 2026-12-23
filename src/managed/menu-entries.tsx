@@ -23,6 +23,7 @@ import {
   FilePlus,
   FolderInput,
   FolderKanban,
+  FolderLock,
   FolderOpen,
   FolderPlus,
   FolderUp,
@@ -69,7 +70,11 @@ import { kindListIcon } from "./asset-kinds";
 import { COPY_LABELS, copyMenuLabel } from "./copy-document";
 import { copyDocumentLink } from "./copy-document-link";
 import { MANAGED_FILE_LABELS } from "./document-permissions";
-import { TEMPLATE_LABELS, WORKBOOK_LABELS } from "./tables/labels";
+import {
+  TAKE_BACK_LABELS,
+  TEMPLATE_LABELS,
+  WORKBOOK_LABELS,
+} from "./tables/labels";
 import {
   rememberMenuTrigger,
   treeFocusReturn,
@@ -195,6 +200,7 @@ export type ItemActionId =
   | "move-to-library"
   | "table-beside"
   | "save-template"
+  | "take-back"
   | "merge"
   | "history"
   | "used-in"
@@ -343,6 +349,15 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     Icon: Globe,
     dialog: true,
   },
+  // DG-588: a published table comes back to its author's own.
+  {
+    id: "take-back",
+    group: "share",
+    label: TAKE_BACK_LABELS.menu,
+    Icon: FolderLock,
+    dialog: true,
+    kinds: ["table"],
+  },
   {
     id: "publications",
     group: "share",
@@ -468,6 +483,7 @@ const PAGE_ONLY: readonly ItemActionId[] = [
   "move-to-library",
   "table-beside",
   "save-template",
+  "take-back",
   "merge",
 ];
 

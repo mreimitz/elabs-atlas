@@ -450,6 +450,44 @@ test("cell-changed carries the current rows and saves nothing", async () => {
   assert.deepEqual(answer.value.rows, current);
 });
 
+test("DG-588 needs-confirmation names what Public would show; only confirm: true goes on", async () => {
+  const shows = [
+    {
+      documentId: TABLE,
+      title: "Suppliers",
+      columns: ["Name", "Phone"],
+      rows: [{ id: ROW, text: "East" }],
+      count: 1,
+    },
+  ];
+  const sent = [];
+  const w = tableWorld({
+    rows: {
+      add: (input) => {
+        sent.push(input);
+        if (input.confirm !== true)
+          throw new TableRowsError("needs-confirmation", { shows });
+        return { rows: [], links: [], marked: 0, changeSeq: 4 };
+      },
+    },
+  });
+  const args = {
+    verb: "write",
+    table: TABLE,
+    operations: [{ op: "add", cells: { name: "Bea" } }],
+  };
+  const asked = await w.call("table", args);
+  assert.equal(asked.ok, false);
+  assert.equal(asked.value.code, "needs-confirmation");
+  assert.deepEqual(asked.value.shows, shows);
+  assert.match(asked.value.hint, /only after their yes/);
+  const done = await w.call("table", { ...args, confirm: true });
+  assert.equal(done.ok, true, JSON.stringify(done.value));
+  assert.equal(sent.length, 2);
+  assert.equal(typeof sent[1].requestId, "string");
+  assert.ok(sent[1].requestId.length > 0);
+});
+
 test("a table limit answers limit-reached with its limit and max, never the endpoint's capacity-exceeded", async () => {
   const w = tableWorld({
     rows: {

@@ -55,7 +55,11 @@ export type DefineOperation =
   /** DG-585: a choice column's own option gets a new word; its filters and colour rules follow. */
   | { op: "renameOption"; key: string; from: string; to: string }
   /** DG-586: the table's colour rules, the whole list in order; an empty list takes them away. */
-  | { op: "setColours"; colours: readonly ColourRule[] };
+  | { op: "setColours"; colours: readonly ColourRule[] }
+  /** DG-588: who may change the rows; `people` (subject ids) with "chosen" only. */
+  | { op: "setRights"; rows: RowRight; people?: readonly string[] };
+
+export type RowRight = "owners" | "contributors" | "readers" | "chosen";
 
 /** DG-585: one option renamed by a define, in order. */
 export interface DefineRename {

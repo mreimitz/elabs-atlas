@@ -50,6 +50,37 @@ export function reusedKeyProblems(text, added, earlierTexts) {
   }));
 }
 
+/** What readers see of each column, apart from its place and width. */
+function columnFaces(text) {
+  const { value } = parseTable(text);
+  const columns = Array.isArray(value?.columns) ? value.columns : [];
+  return columns
+    .map((column) => {
+      const { width: _, ...face } = column ?? {};
+      return JSON.stringify(
+        Object.entries(face).sort(([a], [b]) => (a < b ? -1 : 1)),
+      );
+    })
+    .sort();
+}
+
+/**
+ * DG-588: the problem of a save that changes a table's columns while a
+ * request to publish it waits: approval publishes exactly what was sent. The
+ * order and widths of the columns, the views and the row rights may change.
+ */
+export const REQUEST_WAITING = Object.freeze({
+  code: "request-waiting",
+  message:
+    "The request that waits for approval shows these columns. Take it back to change them.",
+  sceneId: null,
+  line: null,
+});
+
+/** Whether `text` changes the columns of `parentText` (DG-588, `REQUEST_WAITING`). */
+export const columnsChanged = (parentText, text) =>
+  JSON.stringify(columnFaces(parentText)) !== JSON.stringify(columnFaces(text));
+
 /** The `{key: type}` of the columns a table text declares (none when it does not parse). */
 function columnTypes(text) {
   const { value } = parseTable(text);

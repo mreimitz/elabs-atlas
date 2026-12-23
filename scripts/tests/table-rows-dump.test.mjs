@@ -107,14 +107,21 @@ function fakeTx({ stores = [], rows = [], links = [], changes = [] } = {}) {
     },
   };
 }
-const aStore = (n) => ({
+const aStore = (n, over = {}) => ({
   id: id(n),
   document_id: id(1000 + n),
+  kind: "table",
+  shown_in: null,
+  source_store_id: null,
+  proposal_id: null,
+  shown_columns: null,
+  history_from: "0",
   change_seq: "3",
   row_count: "2",
   bytes: "40",
   tail: "2.5",
   created_at: "2026-12-18 10:00:00.123456+00",
+  ...over,
 });
 const aRow = (store, n) => ({
   store_id: id(store),
@@ -533,6 +540,8 @@ const emptyStore = (n, over = {}) => ({
   id: id(n),
   tenant_id: tenant,
   document_id: id(1000 + n),
+  kind: "table",
+  shown_in: null,
   row_count: "0",
   change_seq: "0",
   ...over,
@@ -574,7 +583,7 @@ test("a restore sets ISO dates, writes a new store with its tail, and never inse
   // The document check asks for this tenant's document.
   assert.deepEqual(
     tx.calls.find((c) => c.sql.includes("FROM public.documents d")).values,
-    [id(1001), tenant],
+    [id(1001), tenant, id(1001)],
   );
   assert.ok(tx.calls.every((c) => !/ON CONFLICT/i.test(c.sql)));
   const lookups = tx.calls.filter((c) =>
@@ -674,7 +683,99 @@ test("a store used between the restore's check and its write is skipped, and its
   assert.equal(writes.length, 1);
   assert.match(
     writes[0],
-    /WHERE id=\$1::uuid AND tenant_id=\$2::uuid AND document_id=\$3::uuid AND change_seq=0 AND row_count=0$/,
+    /WHERE id=\$1::uuid AND tenant_id=\$2::uuid AND document_id IS NOT DISTINCT FROM \$3::uuid AND change_seq=0 AND row_count=0$/,
+  );
+});
+
+// DG-588: the copies a publication shows are stores of no table document.
+const copies = () => [
+  aStore(1, {
+    kind: "copy",
+    document_id: null,
+    shown_in: id(1001),
+    source_store_id: id(8),
+    proposal_id: id(7),
+  }),
+  aStore(2, {
+    kind: "numbers",
+    document_id: null,
+    shown_in: id(1002),
+    source_store_id: id(8),
+    proposal_id: id(7),
+    shown_columns: '{"columns": []}',
+  }),
+];
+
+test("a publication's copies go into the dump and come back for the document they are shown in", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({ stores: copies(), rows: [aRow(1, 1), aRow(1, 2)] }),
+  );
+  const tx = restoreTx({ documents: [ours(1), ours(2)] });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  assert.deepEqual(report.documents, [
+    { documentId: id(1001), storeId: id(1), rows: 2 },
+    { documentId: id(1002), storeId: id(2), rows: 0 },
+  ]);
+  const written = tx.calls
+    .filter((c) => c.sql.startsWith("INSERT INTO public.table_stores"))
+    .map((c) => [c.values[2], ...c.values.slice(8)]);
+  assert.deepEqual(written, [
+    [null, "copy", id(1001), id(8), id(7), null, "0"],
+    [null, "numbers", id(1002), id(8), id(7), '{"columns": []}', "0"],
+  ]);
+  // A copy that names no document, or claims to be a table's own rows, is a damaged dump.
+  for (const over of [
+    { shown_in: null },
+    { document_id: id(1999) },
+    { kind: "table" },
+    { kind: "other" },
+  ]) {
+    const { lines: bad } = await dumpOf(
+      fakeTx({ stores: [{ ...copies()[0], ...over }] }),
+    );
+    await assert.rejects(
+      applyTableRowsDump(restoreTx({ documents: [ours(1)] }), {
+        lines: linesOf(bad),
+        tenantId: tenant,
+      }),
+      (e) => e.code === "table-rows-dump-invalid",
+    );
+  }
+});
+
+test("a version 1 dump, from before copies existed, is still restored", async () => {
+  const { lines } = await aDump();
+  const old = lines.slice(0, -1).map((line) => {
+    const o = JSON.parse(line);
+    if (o.t === "header") o.version = 1;
+    if (o.t === "store")
+      for (const key of [
+        "kind",
+        "shownIn",
+        "sourceStoreId",
+        "proposalId",
+        "shownColumns",
+        "historyFrom",
+      ])
+        delete o[key];
+    return `${JSON.stringify(o)}\n`;
+  });
+  const end = JSON.parse(lines.at(-1));
+  end.sha256 = `sha256:${createHash("sha256").update(old.join("")).digest("hex")}`;
+  const tx = restoreTx({ documents: [ours(1), ours(2)] });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf([...old, JSON.stringify(end)]),
+    tenantId: tenant,
+  });
+  assert.equal(report.restored.stores, 2);
+  assert.deepEqual(
+    tx.calls
+      .find((c) => c.sql.startsWith("INSERT INTO public.table_stores"))
+      .values.slice(8),
+    ["table", null, null, null, null, "0"],
   );
 });
 

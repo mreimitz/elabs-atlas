@@ -365,6 +365,10 @@ GRANT SELECT, INSERT ON public.table_row_changes TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.table_links TO atlas_runtime;
 -- DG-586 (schema 172): a declined offer is read and added, never changed.
 GRANT SELECT, INSERT ON public.table_offer_dismissals TO atlas_runtime;
+-- DG-588 (schema 174): what the author answered when sending a table to
+-- Public is written with the proposal and never changed; drop_table_copies
+-- (below) removes copies.
+GRANT SELECT, INSERT ON public.table_publication_answers TO atlas_runtime;
 -- DG-615 (schema 164): erasure receipts are read only; erase_table_rows
 -- (below) writes them.
 GRANT SELECT ON public.table_erasures TO atlas_runtime;
@@ -727,6 +731,8 @@ GRANT EXECUTE ON FUNCTION public.erase_table_rows(uuid, uuid[], uuid) TO atlas_r
 -- already made, and it must hold even if the switch is later turned off. The
 -- row dump restore and its receipts mode run as atlas_runtime.
 GRANT EXECUTE ON FUNCTION public.reapply_table_erasures(uuid) TO atlas_runtime;
+-- DG-588 (schema 174): removes copies of a table's rows, never a table's own.
+GRANT EXECUTE ON FUNCTION public.drop_table_copies(uuid[]) TO atlas_runtime;
 GRANT EXECUTE ON FUNCTION public.restore_table_erasures(uuid, jsonb) TO atlas_runtime;
 -- DG-572 (schema 143): ten integrity triggers ask this function in their WHEN
 -- condition whether the transaction restores history from a backup. It answers

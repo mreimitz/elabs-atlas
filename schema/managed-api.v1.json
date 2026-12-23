@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.150.0",
+    "version": "1.151.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1723,6 +1723,154 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TableLinkedFrom"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/publish-plan": {
+      "get": {
+        "operationId": "readTablePublishPlan",
+        "summary": "readTablePublishPlan",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-588",
+        "description": "Since contract 1.151.0 (DG-588). What sending this table to Public asks its author; nothing is written. Decided document.write on the table (a person who may read but not change it is refused; one who may not read it, or reads only its publication, 404 not-found). ways: move, the table itself, whose one set of rows is then the published table's; copy, a fixed copy of the rows; one only once it is published. sources: each other table it shows that the new readers may not open, with the columns that show it and the answers submitProposal takes for it in sourceAnswers; none is ever assumed. Accepts a browser session or one personal API key, as the other table routes do.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is asked.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TablePublishPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/proposals/{proposalId}/table": {
+      "get": {
+        "operationId": "readProposalTable",
+        "summary": "readProposalTable",
+        "security": [
+          {
+            "managedSession": []
+          },
+          {
+            "personalApiKey": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "proposal.read",
+        "x-work-item": "DG-588",
+        "description": "Since contract 1.151.0 (DG-588). What a request shows with its table: whether the table itself or a fixed copy goes, how many rows, how many of them changed since it was sent (rowsChanged: approving publishes the columns, copies and answers of the request, and the rows of a table that goes itself as they are then), and the answer given for each other table. Never a row itself. Decided proposal.read on the request (else 404 not-found). table is null for a request sent without a table. Accepts a browser session or one personal API key.",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the request shows.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalTable"
                 }
               }
             }
@@ -35275,6 +35423,22 @@
             "items": { "type": "string" },
             "description": "DG-586: the link columns into a table this person may not open. Their cells hold only the names someone typed, without ids; writing them is 403 hidden-source. Absent when there are none."
           },
+          "leftOut": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "type": "string" },
+            "description": "DG-588: of hiddenColumns and closedLinks, the columns the author left out when the table was published: they are empty here for everyone, the author included. Absent when there are none."
+          },
+          "copiedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "DG-588: when the rows of a published fixed copy were taken from the author's table. On the first page only; absent for a table that shows its own rows."
+          },
+          "waitingRequest": {
+            "type": "string",
+            "format": "uuid",
+            "description": "DG-588: the request to publish this table that the person sent and that waits for approval. While it waits, a save that changes the columns is refused (invalid-content, problem request-waiting). On the first page only; absent when none waits."
+          },
           "linkedColumns": {
             "type": "object",
             "maxProperties": 200,
@@ -35292,6 +35456,11 @@
                   "maxItems": 200,
                   "items": { "type": "string" },
                   "description": "A looked-up choice's choices."
+                },
+                "asOf": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "DG-588: in a published table, the day the column's values were taken from a table its readers may not open. Absent for a column that shows the other table as it is now."
                 },
                 "table": {
                   "type": "object",
@@ -35563,6 +35732,10 @@
           },
           "dryRun": {
             "type": "boolean"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "DG-588: true is the person's yes to 409 needs-confirmation: the rows of their private table it named are shown in Public from now on, with the columns it named."
           }
         },
         "required": ["rows"],
@@ -35611,6 +35784,10 @@
           },
           "dryRun": {
             "type": "boolean"
+          },
+          "confirm": {
+            "type": "boolean",
+            "description": "DG-588: true is the person's yes to 409 needs-confirmation: the rows of their private table it named are shown in Public from now on, with the columns it named."
           }
         },
         "required": ["rows"],
@@ -38103,6 +38280,224 @@
                 }
               }
             }
+          }
+        }
+      },
+      "TablePublishPlan": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "title",
+          "rowCount",
+          "privateAnswers",
+          "way",
+          "ways",
+          "inPublic",
+          "sources"
+        ],
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "title": { "type": "string" },
+          "rowCount": { "type": "integer", "minimum": 0 },
+          "privateAnswers": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Answers sent in through a private form. They never leave the table: a fixed copy goes without them, and the table itself cannot move while it holds any (422, holds-private-answers)."
+          },
+          "way": {
+            "enum": ["move", "copy", null],
+            "description": "What submitProposal takes without rows; null when the change carries no rows of its own."
+          },
+          "ways": {
+            "type": "array",
+            "maxItems": 2,
+            "items": { "enum": ["move", "copy"] }
+          },
+          "inPublic": {
+            "anyOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["documentId", "etag", "shows", "stays", "usedBy"],
+                "properties": {
+                  "documentId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "maxLength": 36
+                  },
+                  "etag": {
+                    "type": "string",
+                    "description": "The If-Match of DELETE /documents/{documentId}, which takes it back from Public."
+                  },
+                  "shows": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": { "type": ["string", "null"] },
+                    "description": "The tables whose shown rows or numbers leave Public with it, by title; null for one whose title was closed to the author."
+                  },
+                  "stays": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": { "type": ["string", "null"] },
+                    "description": "The tables published along with it. They are documents of their own and stay in Public."
+                  },
+                  "usedBy": {
+                    "type": "array",
+                    "maxItems": 40,
+                    "description": "The other tables the caller may open that link to it.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["documentId", "title"],
+                      "properties": {
+                        "documentId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "maxLength": 36
+                        },
+                        "title": { "type": "string" }
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "description": "Where this table is in Public now, and what taking it back changes; null while it is not there."
+          },
+          "sources": {
+            "type": "array",
+            "maxItems": 50,
+            "items": { "$ref": "#/components/schemas/TablePublishSource" }
+          }
+        }
+      },
+      "TablePublishSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "title",
+          "mine",
+          "kind",
+          "columns",
+          "usedRows",
+          "rowCount",
+          "sourceColumns",
+          "shownColumns",
+          "answers",
+          "before"
+        ],
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "title": {
+            "type": ["string", "null"],
+            "description": "null for a table the caller may not open."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Whether the caller may show it: their own table."
+          },
+          "kind": {
+            "enum": ["rows", "numbers"],
+            "description": "numbers: only added up; showing it takes the numbers, never the rows behind them."
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "type": "string" },
+            "description": "The columns of this table that show it, by name."
+          },
+          "usedRows": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many of its rows are in use here."
+          },
+          "rowCount": { "type": ["integer", "null"], "minimum": 0 },
+          "sourceColumns": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "type": "string" },
+            "description": "Its own columns, by name: what publishing it as well would show."
+          },
+          "shownColumns": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "type": "string" },
+            "description": "Those of its columns that show would make readable for the rows in use."
+          },
+          "answers": {
+            "type": "array",
+            "maxItems": 3,
+            "items": { "enum": ["show", "leave-out", "publish"] },
+            "description": "The answers it may be given."
+          },
+          "before": {
+            "enum": ["show", "leave-out", "publish", null],
+            "description": "The answer of the current publication."
+          }
+        }
+      },
+      "ProposalTable": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["proposalId", "table"],
+        "properties": {
+          "proposalId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "table": {
+            "anyOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["rows", "rowCount", "rowsChanged", "sources"],
+                "properties": {
+                  "rows": { "enum": ["move", "copy"] },
+                  "rowCount": { "type": "integer", "minimum": 0 },
+                  "rowsChanged": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Rows added, changed or deleted since the request was sent; always 0 for a fixed copy."
+                  },
+                  "sources": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "documentId",
+                        "title",
+                        "answer",
+                        "rowCount",
+                        "columns"
+                      ],
+                      "properties": {
+                        "documentId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "maxLength": 36
+                        },
+                        "title": { "type": ["string", "null"] },
+                        "answer": { "enum": ["show", "leave-out", "publish"] },
+                        "rowCount": {
+                          "type": ["integer", "null"],
+                          "minimum": 0,
+                          "description": "How many of its rows are shown; null unless the answer is show."
+                        },
+                        "columns": {
+                          "type": "array",
+                          "maxItems": 200,
+                          "items": { "type": "string" },
+                          "description": "The columns shown, by name."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
           }
         }
       },
@@ -41367,6 +41762,39 @@
             "minimum": 1,
             "description": "DG-584: with limit, that limit's value."
           },
+          "shows": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "DG-588: 409 needs-confirmation only: each private table whose rows everyone in Public would see newly, with the columns shown there, the first 50 rows by name and how many there are.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "documentId": { "type": "string", "format": "uuid" },
+                "title": { "type": "string", "maxLength": 4096 },
+                "columns": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": { "type": "string", "maxLength": 4096 }
+                },
+                "rows": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": { "type": "string", "format": "uuid" },
+                      "text": { "type": "string" }
+                    },
+                    "required": ["id", "text"],
+                    "additionalProperties": false
+                  }
+                },
+                "count": { "type": "integer", "minimum": 1 }
+              },
+              "required": ["documentId", "title", "columns", "rows", "count"],
+              "additionalProperties": false
+            }
+          },
           "key": {
             "type": ["string", "null"],
             "description": "DG-584: 422 unknown-column: the column key the table does not have. DG-583: 403 hidden-source and 422 too-large-to-sort: the formula column the sort, filter, sum or group named."
@@ -41379,7 +41807,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max.",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 409 needs-confirmation (DG-588: a row write in a table moved to Public would show rows of the caller's private table there; shows names them, nothing is saved, confirm: true answers it); 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max.",
             "maxLength": 4096
           },
           "requestId": {
@@ -47329,6 +47757,32 @@
           },
           "submittedDocumentId": {
             "$ref": "#/components/schemas/ResourceId"
+          },
+          "rows": {
+            "type": "string",
+            "enum": ["move", "copy"],
+            "description": "DG-588, only for a table that goes to Public: move, the table itself, whose one set of rows is from then on the published table's (the draft shows them too, under the published table's row rights); copy, a fixed copy of its rows as they are now, which changes only with the next publication. Absent, a table in Personal that nobody else can open moves and any other is copied. Once published it stays as it is (422 way-fixed)."
+          },
+          "sourceAnswers": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "pattern": "^(ws/)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+                  "maxLength": 39
+                },
+                "answer": {
+                  "type": "string",
+                  "enum": ["show", "leave-out", "publish"]
+                }
+              },
+              "required": ["source", "answer"],
+              "additionalProperties": false
+            },
+            "description": "DG-588, only for a table that goes to Public: one answer for each table it shows that the new readers may not open (readTablePublishPlan names them and what each may be answered). show: the rows in use and only the columns shown, as they are when this is sent; leave-out: its columns stay the author's; publish: that table is sent for review into the same folder too. A missing answer is refused (422, answer-missing), naming the table and its columns; none is ever assumed."
           }
         },
         "required": [
@@ -68882,7 +69336,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.55.0"
+      "version": "5.56.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -69116,8 +69570,13 @@
       {
         "name": "proposal_submit",
         "group": "core",
-        "operations": ["submitProposal", "getDocument"],
-        "actions": ["mcp.connect", "proposal.submit", "document.read"],
+        "operations": ["submitProposal", "readTablePublishPlan", "getDocument"],
+        "actions": [
+          "mcp.connect",
+          "proposal.submit",
+          "document.write",
+          "document.read"
+        ],
         "authorization": "submitProposal under proposal.submit, then getDocument under document.read as the same person for the submitted document's etag (left out when that read fails); answers proposal, documentId, etag and revisionId. Retry: optional idempotencyKey (DG-343, 4.10.0); the same key with the same arguments answers the first result again, another argument set is conflict; omitted, the tool makes one and returns it (an error answer too); not with dryRun. A replay reads the proposal again as its author. A revision already in a pending proposal is refused (409 conflict, rule revision-already-proposed)."
       },
       {
@@ -69129,7 +69588,7 @@
       {
         "name": "proposal_get",
         "group": "documents",
-        "operations": ["getProposal"],
+        "operations": ["getProposal", "readProposalTable"],
         "actions": ["mcp.connect", "proposal.read"]
       },
       {

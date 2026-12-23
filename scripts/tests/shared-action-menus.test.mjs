@@ -63,6 +63,8 @@ const ITEM_ORDER = [
   "access",
   "submit",
   "publish",
+  // DG-588: a published table comes back to its author's own (page menu only).
+  "take-back",
   "publications",
   // DG-494: administrators only, in a Public publication's menu.
   "feature-home",

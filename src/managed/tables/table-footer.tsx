@@ -7,7 +7,12 @@
 import type { ReactNode } from "react";
 import { CircleCheck } from "lucide-react";
 import { Button } from "@elabs-ai/components-ui";
-import { COLUMN_LABELS, TABLE_LABELS, rowCountLabel } from "./labels";
+import {
+  COLUMN_LABELS,
+  PUBLIC_MARK_LABELS,
+  TABLE_LABELS,
+  rowCountLabel,
+} from "./labels";
 import type { FooterTotal } from "./table-totals";
 
 export type SavingState = "idle" | "saving" | "saved";
@@ -34,6 +39,8 @@ export interface TableFooterProps {
   /** The table's row count when the server told it; null while only pages are known. */
   readonly total: number | null;
   readonly saving?: SavingState;
+  /** DG-588: the day a published fixed copy's rows were taken. */
+  readonly fixedOn?: string | null;
   /** More pages wait on the server. */
   readonly hasMore?: boolean;
   /** A later page could not be read: the rows already read stay, and this offers a retry. */
@@ -51,6 +58,7 @@ export function TableFooter({
   loaded,
   total,
   saving = "idle",
+  fixedOn = null,
   hasMore = false,
   moreFailed = false,
   onRetryMore,
@@ -66,6 +74,14 @@ export function TableFooter({
       <span data-slot="table-row-count">
         {rowCountLabel(loaded, total, hasMore)}
       </span>
+      {fixedOn ? (
+        <span
+          data-slot="table-fixed-on"
+          title={PUBLIC_MARK_LABELS.fixedTitle(fixedOn)}
+        >
+          {PUBLIC_MARK_LABELS.fixed(fixedOn)}
+        </span>
+      ) : null}
       <SavingIndicator state={saving} />
       {children}
       {moreFailed ? (

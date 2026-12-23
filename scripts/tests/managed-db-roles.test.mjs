@@ -213,6 +213,8 @@ const LOCK_SITES = {
   // move locks the store before it reads the positions around its anchor.
   // DG-586: a column that becomes or stops being a link locks the rows it
   // rewrites (convertColumnCells), under the store lock its caller holds.
+  // DG-588: a delete locks the copies it takes the rows out of, in id order,
+  // after its own store.
   "table-rows.mjs": [
     "policy_state",
     "table_stores",
@@ -222,7 +224,11 @@ const LOCK_SITES = {
     "table_rows",
     "table_stores",
     "table_stores",
+    "table_stores",
   ],
+  // DG-588: a request locks every store it copies, in id order, so the copies
+  // are of one moment; an approval locks the draft's store before it moves.
+  "table-publishing.mjs": ["table_stores", "table_stores"],
   // DG-594: a restore locks its table's store before it lists what changes,
   // so the list and its writes see one state.
   "table-history.mjs": ["table_stores"],
@@ -937,6 +943,7 @@ test("no privilege beyond what the server and its triggers use", () => {
   assert.deepEqual(grants.functions, [
     "atlas_restoring_history()",
     "canonical_catalog_json(jsonb)",
+    "drop_table_copies(uuid[])",
     "erase_table_rows(uuid,uuid[],uuid)",
     "prune_idempotency_results(integer)",
     "prune_table_row_changes(integer,integer)",

@@ -364,6 +364,8 @@ export class ManagedApiError extends Error {
 }
 
 export const MANAGED_ERROR_MESSAGES = {
+  // DG-588: the person said no to showing a private row in Public (or could not be asked).
+  "needs-confirmation": "Not saved. Public shows the same rows as before.",
   "session-read-only": "Editing is paused, try again later.",
   "authentication-required":
     "Your session has ended. Sign in again to continue.",
@@ -2282,10 +2284,17 @@ export type CreateProposalInput = {
   submittedRevisionId: string;
   expectedPublicationId: string | null;
   summary: string;
+  /** DG-588, a table: the table itself, or a fixed copy of its rows. */
+  rows?: "move" | "copy";
+  /** DG-588, a table: one answer for each table its new readers may not open. */
+  sourceAnswers?: readonly { source: string; answer: SourceAnswer }[];
 } & (
   | { targetDocumentId: string; targetFolderId?: never }
   | { targetFolderId: string; targetDocumentId?: never }
 );
+
+/** What new readers see of a table they may not open: `CreateProposal.sourceAnswers`. */
+export type SourceAnswer = "show" | "leave-out" | "publish";
 
 /** `DecisionRequest`. */
 export interface DecisionInput {
@@ -3947,6 +3956,15 @@ export function createManagedClient(
             expectedPublicationId:
               input.expectedPublicationId && id(input.expectedPublicationId),
             summary: input.summary,
+            ...(input.rows === undefined ? {} : { rows: input.rows }),
+            ...(input.sourceAnswers === undefined
+              ? {}
+              : {
+                  sourceAnswers: input.sourceAnswers.map((one) => ({
+                    source: id(one.source),
+                    answer: one.answer,
+                  })),
+                }),
           },
         }),
         parseProposal,

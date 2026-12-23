@@ -91,7 +91,7 @@ import { drawnColumn, isShownFrom } from "./table-links";
 import { rowTitle, withOpenButton } from "./table-row-panel";
 import type { ColumnMenuItem } from "./table-column-card";
 import { columnMenuEntries } from "./table-column-menu";
-import { internalMenuItem, withInternalMark } from "./table-column-internal";
+import { internalMenuItem, withHeaderMarks } from "./table-column-internal";
 import {
   DEFAULT_ROW_HEIGHT,
   buildHeadings,
@@ -2051,7 +2051,7 @@ export function TableGrid({
       ).map((def, at, all) => {
         // Hiding and grouping are entries of Atlas's own in the header menu (table-column-menu.tsx),
         // for the person's look is kept by the page, not by the library.
-        const plain = withInternalMark(
+        const plain = withHeaderMarks(
           {
             ...def,
             ...columnSizeFor(def.id, columns),

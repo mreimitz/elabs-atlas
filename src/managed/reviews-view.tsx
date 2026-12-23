@@ -38,6 +38,7 @@ import {
 } from "./guards";
 import { refusalDetail } from "./client";
 import { pinTime, STALE_PINS_LABELS } from "./stale-pins";
+import { ReviewTableRows } from "./tables/review-table";
 import { CompareResult } from "./history-panel";
 import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
 import type { AssetSource } from "./document-assets";
@@ -302,6 +303,7 @@ export function ReviewBody({ review }: { review: Review }) {
         className="mt-2 min-h-0 flex-1 overflow-y-auto px-4 pb-4"
       >
         <ReviewStalePins pins={review.stalePins} />
+        {kind === "table" ? <ReviewTableRows proposalId={proposalId} /> : null}
         <CompareResult compare={review.comparison} />
       </TabsContent>
       <TabsContent

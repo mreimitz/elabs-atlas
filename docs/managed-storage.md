@@ -1450,6 +1450,19 @@ Migration `173-workbooks.sql` (DG-587, add-only) admits the kind `workbook` and 
 
 Code from before 173 runs on this schema; what it does to a parent of tables alone is refused by the check, never half done.
 
+## Tables in Public (schema 174)
+
+Migration `174-table-publishing.sql` (DG-588, add-only) stores what a published table shows. A publication takes one of two ways: the table's own store serves the published document too (one set of rows, `documents.published_as` leads to it), or a copy of the rows, fixed when the request was sent.
+
+- `table_stores.kind` says what a store holds: `table` (a table's own rows, every store before 174), `copy` (a fixed copy of a whole table), `source` (what a published table shows of a table its readers may not open: only the rows in use and the columns in `shown_columns`) or `numbers` (the values it shows by adding up such a table, one row per row of the published table and no source row). The last three have no `document_id`. `shown_in` is the document they go with (the sent draft until the approval, then the published document), `source_store_id` and `proposal_id` say where they came from (no foreign keys: the source may be purged first), and `created_at` is the "as of" date people see. Copies keep the row ids of their source.
+- `table_stores.history_from` is the change number at the move to Public. Changes up to it stay with the publisher.
+- `table_publication_answers` holds one row per request: the way, and the answer for each source table. It is written with the request and never changed.
+- `drop_table_copies(stores)` (SECURITY DEFINER) removes the copies of a request that was declined or withdrawn, or that a newer publication replaced. It refuses a table's own store, so the runtime role needs no `DELETE` on `table_stores`.
+- `erase_table_rows` keeps its signature and now also erases the rows from every copy taken from the store, each with its own receipt, so a re-erasure after a restore covers copies. `erase_row_comments` clears the comments in every document that shows the row (`table_store_documents`).
+- An ordinary delete of a row also removes it from every copy in the same transaction (`server/managed/table-rows.mjs`).
+
+The Trash purge removes a copy with the document it is shown in. A published document and the draft it came from share their request, so the purge keeps both, copies included, as it does for every kind (`shared:` or `contains-other-entry` in its report). Code from before 174 never meets a store without a document: it joins stores by `document_id`.
+
 ## Chart conversions (schema 148)
 
 Migration `148-chart-conversions.sql` (DG-557, add-only) records what the one-time conversion of old charts made. `revision_conversions` has one row for every revision the conversion wrote; such a revision is stored as an ordinary `edit` by the author of the version it converts, because a revision names a person, the server has no account of its own, and only a draft's author may propose it. `authored_revision_id` names the last revision a person made (the converted one; null for a chart's first revision). The history marks such an entry `converted`, "mine" leaves it out, Recents, Home's "since" and the statistics pass over it, and "has unpublished changes" compares authored revisions, so a conversion never reads as a person's work. `chart_conversions` has one row for every chart made: its document, the revision whose text held it, its place there (block, name, title, hash of the text and its number among equal texts) and `changed_from_publication`, whether it already differed from the published version it is compared with.

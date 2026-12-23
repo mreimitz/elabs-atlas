@@ -1,0 +1,1326 @@
+import { randomUUID } from "node:crypto";
+import { catalogPlace } from "./catalog-documents.mjs";
+import { commandAudit } from "./service-context.mjs";
+import { aggregateEtag } from "./preconditions.mjs";
+import { tableProblems } from "./table-graph.mjs";
+import { tablesLinkingTo } from "./table-linked-from.mjs";
+import { tableRef } from "./table-links.mjs";
+import {
+  draftsOf,
+  publicationAnswers,
+  shownIn,
+  storeBehind,
+} from "./table-published.mjs";
+import {
+  TableRowsError,
+  createStore,
+  prepareCells,
+  runStatement,
+} from "./table-rows.mjs";
+
+/**
+ * DG-588: a table on its way to Public.
+ *
+ * Sending it for review fixes three things in the proposal's own
+ * transaction: the way its rows go (`move`, the one table from now on in
+ * Public; `copy`, a fixed copy), an answer for each table it shows that the
+ * new readers may not open (`show`, `leave-out`, `publish`), and the copies
+ * those answers need. The approval shows exactly these copies, a decision
+ * against it drops them, and nothing the author does meanwhile changes them.
+ *
+ * What a source question may offer is decided here and never by the caller:
+ * a person answers `show` only for tables that are theirs, along the whole
+ * chain the shown columns read, and never for one holding private answers.
+ */
+export const PUBLISH_LIMITS = Object.freeze({
+  rowsPerCopy: 100_000,
+  rowsPerSource: 20_000,
+  batch: 500,
+});
+
+/** The audit event of a row the owner let everyone see after publishing. */
+export const EXPOSURE_AUDIT_ACTION = "table.exposure.confirm";
+
+const WAYS = Object.freeze(["move", "copy"]);
+const ANSWERS = Object.freeze(["show", "leave-out", "publish"]);
+
+/** The parts of a column that say what it works out, for one published before. */
+const meaning = ({ type, table, link, via, column, agg, where, many }) =>
+  JSON.stringify([type, table, link, via, column, agg, where, many === true]);
+
+const listed = (names) =>
+  names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+const refuse = (code, message, path = "sourceAnswers") =>
+  tableProblems([{ code, path, message }]);
+
+/**
+ * The columns of `table` that show another table, by that table:
+ * `Map<documentId, { links, lookups, rollups }>`. `own` are the documents
+ * that are this table itself.
+ */
+function sourcesOf(table, own) {
+  const byKey = new Map(table.columns.map((column) => [column.key, column]));
+  const found = new Map();
+  const add = (ref, list, column) => {
+    if (!ref || own.has(ref)) return;
+    if (!found.has(ref))
+      found.set(ref, { links: [], lookups: [], rollups: [] });
+    found.get(ref)[list].push(column);
+  };
+  for (const column of table.columns) {
+    if (column.type === "link") add(tableRef(column), "links", column);
+    else if (column.type === "rollup") add(tableRef(column), "rollups", column);
+    else if (column.type === "lookup")
+      add(tableRef(byKey.get(column.via)), "lookups", column);
+  }
+  return found;
+}
+
+const columnsOf = ({ links, lookups, rollups }) => [
+  ...links,
+  ...lookups,
+  ...rollups,
+];
+
+/**
+ * @param {{
+ *   c: object, tenantId: string, limits: object,
+ *   definitionOf: Function, storeOf: Function, liveGraph: Function,
+ * }} config `liveGraph(tx, actor, state, read, storeId)` is the table as its
+ *   author works on it, never as a publication shows it.
+ */
+export function createTablePublishing({
+  c,
+  tenantId,
+  limits,
+  definitionOf,
+  storeOf,
+  liveGraph,
+}) {
+  const inPublic = async (tx, state, folderId) =>
+    (await catalogPlace(tx, c, state, folderId)) === "public";
+
+  /** Of `ids`, the tables every signed-in person may read the rows of. */
+  async function openToAll(tx, ids) {
+    if (!ids.length) return new Set();
+    const { rows } = await tx.query(
+      `SELECT DISTINCT d.id FROM documents d JOIN documents o ON o.id IN (d.id, d.published_as)
+         JOIN publications p ON p.id=o.publication_id
+         JOIN table_publication_answers a ON a.proposal_id=p.proposal_id
+        WHERE d.id=ANY($1::uuid[]) AND o.deleted_at IS NULL`,
+      [ids],
+    );
+    return new Set(rows.map(({ id }) => id));
+  }
+
+  /** Who owns each of `ids`, whether it holds private answers, and whether its owner could send it. */
+  async function factsOf(tx, ids) {
+    if (!ids.length) return new Map();
+    const { rows } = await tx.query(
+      `SELECT d.id, d.owner_id, d.title, d.head_revision_id, d.parent_document_id,
+              r.actor_id AS saved_by, d.visibility='shared' AND d.deleted_at IS NULL AND d.published_as IS NULL
+                AND NOT EXISTS (SELECT 1 FROM copy_origins o WHERE o.document_id=d.id) AS sendable,
+              COALESCE(s.row_count, 0)::int AS row_count,
+              EXISTS (SELECT 1 FROM table_rows t WHERE t.store_id=s.id AND t.private_answer) AS private_answers
+         FROM documents d LEFT JOIN table_stores s ON s.document_id=d.id
+         LEFT JOIN revisions r ON r.id=d.head_revision_id
+        WHERE d.id=ANY($1::uuid[])`,
+      [ids],
+    );
+    return new Map(rows.map((row) => [row.id, row]));
+  }
+
+  /** The documents that are the table `d`: itself, its place in Public, its drafts. */
+  async function ownNames(tx, d) {
+    return new Set([
+      d.id,
+      ...(d.publishedAs
+        ? [d.publishedAs, ...(await draftsOf(tx, d.publishedAs))]
+        : []),
+      ...(await draftsOf(tx, d.id)),
+    ]);
+  }
+
+  /** The rows of another table that this one's links name, its private answers' links left aside. */
+  async function usedRows(tx, storeId, links, targetStoreId, max) {
+    if (!storeId || !targetStoreId || !links.length) return [];
+    const { rows } = await tx.query(
+      `SELECT DISTINCT k.target_row_id AS id FROM table_links k JOIN table_rows r ON r.store_id=k.store_id AND r.id=k.row_id
+        WHERE k.store_id=$1::uuid AND k.column_key=ANY($2::text[]) AND k.target_store_id=$3::uuid AND NOT r.private_answer
+        ORDER BY 1 LIMIT $4`,
+      [storeId, links.map(({ key }) => key), targetStoreId, max],
+    );
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * The questions the author has to answer: one per table shown that the new
+   * readers may not open. `going` are tables sent in this same request.
+   */
+  async function questions(tx, actor, { d, table, graph, node, going }) {
+    const found = sourcesOf(table, await ownNames(tx, d));
+    const open = await openToAll(tx, [...found.keys()]);
+    const out = [];
+    for (const [documentId, columns] of found) {
+      if (open.has(documentId) || going.has(documentId)) continue;
+      const every = columnsOf(columns);
+      const described = [];
+      for (const { key } of every)
+        described.push(await graph.sourceOf(node, key));
+      const target = described.find((source) => source.target)?.target ?? null;
+      const reach = new Set([
+        documentId,
+        ...described.flatMap((source) => [...(source.reach ?? [])]),
+      ]);
+      const facts = await factsOf(tx, [...reach]);
+      const public_ = await openToAll(tx, [...reach]);
+      const own = facts.get(documentId);
+      const mine = own?.owner_id === actor.id && target !== null;
+      const showable =
+        mine &&
+        described.every((source) => !source.closed && !source.error) &&
+        [...reach].every(
+          (id) =>
+            public_.has(id) ||
+            (facts.get(id)?.owner_id === actor.id &&
+              facts.get(id).private_answers !== true),
+        );
+      const used = target
+        ? await usedRows(
+            tx,
+            node.storeId,
+            columns.links,
+            target.linkStoreId,
+            PUBLISH_LIMITS.rowsPerSource + 1,
+          )
+        : [];
+      const nameKey = target ? await graph.nameKeyOf(target) : null;
+      const shownKeys = [
+        ...new Set(
+          [nameKey, ...columns.lookups.map(({ column }) => column)].filter(
+            Boolean,
+          ),
+        ),
+      ];
+      out.push({
+        documentId,
+        title: target?.title ?? null,
+        mine,
+        kind: columns.links.length ? "rows" : "numbers",
+        columns,
+        labels: every.map(({ label }) => label),
+        used,
+        rowCount: target ? (own?.row_count ?? 0) : null,
+        target,
+        shownKeys,
+        shownLabels: shownKeys.map((key) => target.byKey.get(key).label),
+        sourceLabels: target ? target.columns.map(({ label }) => label) : [],
+        head: own?.head_revision_id ?? null,
+        answers: [
+          ...(showable ? ["show"] : []),
+          "leave-out",
+          ...(mine &&
+          own.sendable &&
+          own.saved_by === actor.id &&
+          own.parent_document_id === null
+            ? ["publish"]
+            : []),
+        ],
+      });
+    }
+    return out;
+  }
+
+  /** Whether `d` is in somebody's Personal area and shared with nobody. */
+  async function unshared(tx, d) {
+    const { rows } = await tx.query(
+      `WITH RECURSIVE up AS (
+         SELECT id, parent_id, personal_owner_id, 1 AS n FROM folders WHERE id=$1::uuid
+         UNION ALL SELECT f.id, f.parent_id, f.personal_owner_id, up.n + 1 FROM folders f JOIN up ON f.id=up.parent_id WHERE up.n < 64)
+       SELECT EXISTS (SELECT 1 FROM up WHERE personal_owner_id IS NOT NULL) AS personal,
+              EXISTS (SELECT 1 FROM asset_grants g WHERE g.document_id=$2::uuid) AS shared`,
+      [d.folderId, d.id],
+    );
+    return rows[0].personal && !rows[0].shared;
+  }
+
+  /**
+   * How the rows of `d` may go: `{ way, ways, carries }`. A way is fixed
+   * once a table is published; `carries` is a change someone else proposes
+   * to it, which goes with what the table already shows.
+   */
+  async function waysOf(tx, { d, target }) {
+    if (!target)
+      return {
+        way: (await unshared(tx, d)) ? "move" : "copy",
+        ways: WAYS,
+        carries: false,
+      };
+    const itself = target.id === d.id;
+    if (!itself && d.publishedAs !== target.id)
+      return { way: null, ways: [], carries: true };
+    const own = await tx.query(
+      "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
+      [target.id],
+    );
+    if (own.rows.length) return { way: "move", ways: ["move"], carries: false };
+    const shown = await storeBehind(tx, { documentId: target.id, tenantId });
+    // Changed in Public itself: a fixed copy there has no rows of its own.
+    if (itself)
+      return shown
+        ? { way: null, ways: [], carries: true }
+        : { way: "move", ways: ["move"], carries: false };
+    return shown?.kind === "copy"
+      ? { way: "copy", ways: ["copy"], carries: false }
+      : {
+          way: (await unshared(tx, d)) ? "move" : "copy",
+          ways: WAYS,
+          carries: false,
+        };
+  }
+
+  async function privateAnswers(tx, storeId) {
+    if (!storeId) return 0;
+    const { rows } = await tx.query(
+      "SELECT count(*)::int AS n FROM table_rows WHERE store_id=$1::uuid AND private_answer",
+      [storeId],
+    );
+    return rows[0].n;
+  }
+
+  const holdsPrivate = (title, n) =>
+    refuse(
+      "holds-private-answers",
+      `${title} holds ${n} private ${n === 1 ? "answer" : "answers"} sent only to its owner. Delete ${n === 1 ? "it" : "them"} first, or publish a fixed copy, which leaves ${n === 1 ? "it" : "them"} out.`,
+      "rows",
+    );
+
+  /** The document in Public that `d` changes, or null when it would be a new one there. */
+  async function targetOf(tx, state, d) {
+    const id = d.publishedAs ?? d.lineage?.sourceDocumentId ?? null;
+    if (id === null)
+      return (await inPublic(tx, state, d.folderId))
+        ? { id: d.id, title: d.title, publicationId: d.publicationId ?? null }
+        : null;
+    const { rows } = await tx.query(
+      "SELECT title, publication_id FROM documents WHERE id=$1::uuid",
+      [id],
+    );
+    return rows.length
+      ? { id, title: rows[0].title, publicationId: rows[0].publication_id }
+      : null;
+  }
+
+  /**
+   * Where `d` is in Public now, for taking it back, or null: the document
+   * there with the version a delete of it names, the tables whose shown rows
+   * or numbers go with it (`shows`), those published in the same request,
+   * which stay (`stays`), and the tables this person can open that link to
+   * it (`usedBy`).
+   */
+  async function inPublicNow(tx, d, graph) {
+    if (!d.publishedAs) return null;
+    const { rows } = await tx.query(
+      `SELECT o.id, o.version, a.answers FROM documents o
+         JOIN publications p ON p.id=o.publication_id
+         LEFT JOIN table_publication_answers a ON a.proposal_id=p.proposal_id
+        WHERE o.id=$1::uuid AND o.deleted_at IS NULL`,
+      [d.publishedAs],
+    );
+    if (!rows.length) return null;
+    const [{ id, version, answers }] = rows;
+    const given = answers?.sources ?? {};
+    const ids = Object.keys(given);
+    const facts = await factsOf(tx, ids);
+    // Its own title today for the author's own table, else the one they were asked with.
+    const titleOf = (source) =>
+      (facts.get(source)?.owner_id === d.ownerId
+        ? facts.get(source).title
+        : null) ??
+      answers.titles?.[source] ??
+      null;
+    const live = await openToAll(tx, ids);
+    return {
+      documentId: id,
+      etag: aggregateEtag({ tenantId, kind: "document", id, version }),
+      shows: ids.filter((source) => given[source] === "show").map(titleOf),
+      stays: ids
+        .filter((source) => given[source] === "publish" && live.has(source))
+        .map(titleOf),
+      usedBy: await tablesLinkingTo(tx, {
+        tenantId,
+        documentId: id,
+        except: [d.id],
+        graph,
+      }),
+    };
+  }
+
+  /** What sending `d` into Public asks, for the dialog and an assistant; writes nothing. */
+  async function plan(tx, actor, state, { d, revisionId }) {
+    const target = await targetOf(tx, state, d);
+    const read = await definitionOf(tx, revisionId, d.id);
+    if (!read) throw new TableRowsError("table-unreadable");
+    const store = await storeOf(tx, d);
+    const { graph, node } = await liveGraph(
+      tx,
+      actor,
+      state,
+      { d, table: read.table },
+      store?.id ?? null,
+    );
+    const way = await waysOf(tx, { d, target });
+    const asked = way.carries
+      ? []
+      : await questions(tx, actor, {
+          d,
+          table: read.table,
+          graph,
+          node,
+          going: new Set(),
+        });
+    const before = target?.publicationId
+      ? await shownBefore(tx, target.id, target.publicationId)
+      : null;
+    const count = store
+      ? (
+          await tx.query(
+            "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
+            [store.id],
+          )
+        ).rows[0].n
+      : 0;
+    return {
+      documentId: d.id,
+      title: d.title,
+      rowCount: count,
+      privateAnswers: await privateAnswers(tx, store?.id),
+      way: way.way,
+      ways: [...way.ways],
+      inPublic: await inPublicNow(tx, d, graph),
+      sources: asked.map((one) => ({
+        documentId: one.documentId,
+        title: one.title,
+        mine: one.mine,
+        kind: one.kind,
+        columns: one.labels,
+        usedRows: one.used.length,
+        rowCount: one.rowCount,
+        sourceColumns: one.sourceLabels,
+        shownColumns: one.kind === "rows" ? one.shownLabels : [],
+        answers: one.answers,
+        before: answeredBefore(before, one),
+      })),
+    };
+  }
+
+  /**
+   * The answer given for a source last time, for the dialog to start from.
+   * `show` only while nothing more would be shown than then: what is newly
+   * exposed is always answered anew.
+   */
+  function answeredBefore(before, one) {
+    const answer = before?.answers.sources?.[one.documentId] ?? null;
+    if (answer !== "show") return answer;
+    const has = new Set(
+      before.shown?.sources
+        .get(one.documentId)
+        ?.table.columns.map(({ key }) => key),
+    );
+    const old = new Map(
+      (before.table?.columns ?? []).map((column) => [column.key, column]),
+    );
+    const same =
+      (one.kind === "numbers" || one.shownKeys.every((key) => has.has(key))) &&
+      one.columns.rollups.every(
+        (column) =>
+          before.shown?.numbers?.types[column.key] &&
+          old.has(column.key) &&
+          meaning(old.get(column.key)) === meaning(column),
+      );
+    return same ? answer : null;
+  }
+
+  /** The answers and copies a publication of `documentId` shows, or null when it was sent without. */
+  async function shownBefore(tx, documentId, publicationId) {
+    const { rows } = await tx.query(
+      `SELECT a.answers, p.revision_id, p.revision_document_id FROM publications p
+         JOIN table_publication_answers a ON a.proposal_id=p.proposal_id
+        WHERE p.id=$1::uuid AND p.document_id=$2::uuid`,
+      [publicationId, documentId],
+    );
+    if (!rows.length) return null;
+    return {
+      answers: rows[0].answers,
+      table: (
+        await definitionOf(
+          tx,
+          rows[0].revision_id,
+          rows[0].revision_document_id,
+        )
+      )?.table,
+      shown: await shownIn(tx, { documentId, publicationId, tenantId }),
+    };
+  }
+
+  async function keepAnswers(tx, proposalId, answers) {
+    await tx.query(
+      "INSERT INTO table_publication_answers(proposal_id, answers) VALUES ($1::uuid, $2::jsonb)",
+      [proposalId, JSON.stringify(answers)],
+    );
+  }
+
+  /** The stores a copy is taken from, held until the proposal is written: `Map<storeId, change number>`. */
+  async function hold(tx, ids) {
+    const { rows } = await tx.query(
+      "SELECT id, change_seq FROM table_stores WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE",
+      [[...new Set(ids)]],
+    );
+    return new Map(rows.map((row) => [row.id, Number(row.change_seq)]));
+  }
+
+  async function newStore(
+    tx,
+    { kind, shownIn: document, from, proposalId, shown },
+  ) {
+    const id = randomUUID();
+    await tx.query(
+      "INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, shown_columns) VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5::uuid, $6::uuid, $7::jsonb)",
+      [
+        id,
+        tenantId,
+        kind,
+        document,
+        from,
+        proposalId,
+        shown ? JSON.stringify(shown) : null,
+      ],
+    );
+    return id;
+  }
+
+  /** Counts a filled copy, and refuses one the workspace has no room for. */
+  async function settle(tx, storeId) {
+    const { rows } = await tx.query(
+      `UPDATE table_stores s SET row_count=x.n, bytes=x.bytes, tail=x.tail
+         FROM (SELECT count(*) AS n, COALESCE(sum(octet_length(cells::text)), 0) AS bytes, COALESCE(max(position), 0) AS tail
+                 FROM table_rows WHERE store_id=$1::uuid) x
+        WHERE s.id=$1::uuid
+      RETURNING (SELECT COALESCE(sum(w.row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id AND w.id<>s.id) + x.n AS total`,
+      [storeId],
+    );
+    if (Number(rows[0].total) > limits.rowsPerWorkspace)
+      throw new TableRowsError("capacity-exceeded", {
+        limit: "rowsPerWorkspace",
+        max: limits.rowsPerWorkspace,
+      });
+  }
+
+  /**
+   * Every row of a table as it stands, under its own id (the rows' links go
+   * on naming it, and an erased row leaves the copy), private answers left
+   * behind. The columns the publication does not have never come along.
+   */
+  async function copyTable(tx, actor, { from, to, keys }) {
+    await runStatement(
+      tx,
+      `INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by)
+         SELECT $2::uuid, r.id, r.position,
+                COALESCE((SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(r.cells) e WHERE e.key=ANY($4::text[])), '{}'::jsonb),
+                $3::uuid, $3::uuid
+           FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer`,
+      [from, to, actor.id, keys],
+    );
+    await runStatement(
+      tx,
+      `INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id)
+         SELECT $2::uuid, k.row_id, k.column_key, k.target_store_id, k.target_row_id
+           FROM table_links k JOIN table_rows r ON r.store_id=$2::uuid AND r.id=k.row_id
+          WHERE k.store_id=$1::uuid AND k.column_key=ANY($3::text[])`,
+      [from, to, keys],
+    );
+  }
+
+  /** Worked-out values as cells of `columns`, an error or an empty one left out. */
+  function plainCells(columns, values, names = new Map()) {
+    const cells = {};
+    for (const { key, type, people } of columns) {
+      let value = values?.[key];
+      if (Array.isArray(value))
+        value = value
+          .filter((one) => one !== null && typeof one !== "object")
+          .map((one) => (people ? (names.get(one) ?? "") : one))
+          .filter((one) => one !== "")
+          .join("; ");
+      // An error, a hidden value or one that does not fit its column stays out.
+      if (value === undefined || value === null || typeof value === "object")
+        continue;
+      if (value !== "") cells[key] = type === "text" ? String(value) : value;
+    }
+    return prepareCells(
+      new Map(columns.map((column) => [column.key, column])),
+      cells,
+      limits,
+    ).set;
+  }
+
+  async function addCopied(tx, actor, storeId, rows, start) {
+    if (!rows.length) return;
+    await runStatement(
+      tx,
+      `INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by)
+         SELECT $1::uuid, x.id, x.position, x.cells, $3::uuid, $3::uuid
+           FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, position numeric, cells jsonb)
+         ON CONFLICT (store_id, id) DO UPDATE SET cells=excluded.cells`,
+      [
+        storeId,
+        JSON.stringify(
+          rows.map(({ id, cells }, i) => ({
+            id,
+            cells,
+            position: start + i + 1,
+          })),
+        ),
+        actor.id,
+      ],
+    );
+  }
+
+  /** What the shown columns of a source are in its copy: plain values, whatever worked them out. */
+  async function plainColumns(graph, target, keys) {
+    const out = [];
+    for (const key of keys) {
+      const source = await graph.sourceOf(target, key);
+      const { column } = source;
+      const single =
+        !source.many && column.type !== "link" && source.type !== "link";
+      const type = single ? source.type : "text";
+      const { options } = type === "choice" ? graph.choicesOf(source) : {};
+      out.push({
+        key,
+        label: column.label,
+        type: type === "choice" && !options ? "text" : type,
+        ...(options ? { options } : {}),
+        ...(source.type === "person" && !single ? { people: true } : {}),
+      });
+    }
+    return out;
+  }
+
+  /** The names of the people several of whom one cell shows, which is then plain text. */
+  async function peopleIn(tx, columns, values) {
+    const keys = columns.filter(({ people }) => people).map(({ key }) => key);
+    const ids = new Set();
+    for (const row of values)
+      for (const key of keys)
+        for (const id of [row?.[key]].flat())
+          if (typeof id === "string") ids.add(id);
+    if (!ids.size) return new Map();
+    const { rows } = await tx.query(
+      "SELECT id, display_name FROM subjects WHERE tenant_id=$1::uuid AND id::text=ANY($2::text[])",
+      [tenantId, [...ids]],
+    );
+    return new Map(rows.map((row) => [row.id, row.display_name]));
+  }
+
+  /**
+   * The rows of a source in use, with the columns shown and nothing else.
+   * Of a choice column it keeps the choices these rows use: the others would
+   * tell of rows that are not shown.
+   */
+  async function copySource(tx, actor, { graph, one, storeId }) {
+    const { columns } = one.shown;
+    const used = new Map(columns.map(({ key }) => [key, new Set()]));
+    for (let at = 0; at < one.used.length; at += PUBLISH_LIMITS.batch) {
+      const ids = one.used.slice(at, at + PUBLISH_LIMITS.batch);
+      const found = await graph.linkedRows(one.target, ids, one.shownKeys);
+      const names = await peopleIn(tx, columns, [...found.values()]);
+      const rows = ids.flatMap((id) =>
+        found.has(id)
+          ? [{ id, cells: plainCells(columns, found.get(id), names) }]
+          : [],
+      );
+      for (const { cells } of rows)
+        for (const key of Object.keys(cells)) used.get(key).add(cells[key]);
+      await addCopied(tx, actor, storeId, rows, at);
+    }
+    await tx.query(
+      "UPDATE table_stores SET shown_columns=$2::jsonb WHERE id=$1::uuid",
+      [
+        storeId,
+        JSON.stringify({
+          ...one.shown,
+          columns: columns.map(({ people: _, options, ...column }) => ({
+            ...column,
+            ...(options
+              ? {
+                  options: options.filter((name) =>
+                    used.get(column.key).has(name),
+                  ),
+                }
+              : {}),
+          })),
+        }),
+      ],
+    );
+  }
+
+  /** The added-up values of every row, without the rows behind them. */
+  async function copyNumbers(tx, actor, { graph, node, columns, storeId }) {
+    const keys = columns.map(({ key }) => key);
+    let after = null;
+    for (let at = 0; ; at += PUBLISH_LIMITS.batch) {
+      const { rows } = await tx.query(
+        "SELECT id FROM table_rows WHERE store_id=$1::uuid AND NOT private_answer AND ($2::uuid IS NULL OR id > $2::uuid) ORDER BY id LIMIT $3",
+        [node.storeId, after, PUBLISH_LIMITS.batch],
+      );
+      if (!rows.length) return;
+      const values = await graph.valuesOf(
+        node,
+        keys,
+        rows.map(({ id }) => ({ id, cells: {} })),
+      );
+      await addCopied(
+        tx,
+        actor,
+        storeId,
+        rows.map(({ id }, i) => ({
+          id,
+          cells: plainCells(columns, values[i]),
+        })),
+        at,
+      );
+      after = rows.at(-1).id;
+      if (rows.length < PUBLISH_LIMITS.batch) return;
+    }
+  }
+
+  /** The author's answers as `Map<documentId, answer>`; one source is answered once. */
+  function answersGiven(list) {
+    const given = new Map();
+    for (const { source, answer } of list ?? []) {
+      const id = source.replace(/^ws\//, "").toLowerCase();
+      if (!ANSWERS.includes(answer))
+        throw refuse("answer-not-offered", `${answer} is no answer here.`);
+      if (given.has(id))
+        throw refuse("answer-twice", "One table is answered twice.");
+      given.set(id, answer);
+    }
+    return given;
+  }
+
+  /** Each question without an answer, or with one it does not offer, in words that name what is shown. */
+  function requireAnswers(d, asked, given) {
+    const problems = [];
+    for (const one of asked) {
+      const answer = given.get(one.documentId);
+      if (answer !== undefined && one.answers.includes(answer)) continue;
+      const where = one.title ?? "a table you cannot open";
+      const shows = `${d.title} shows ${listed(one.labels)} from ${where}`;
+      const ways = {
+        show: "show them as they are today",
+        "leave-out": "leave them out",
+        publish: `publish ${where} too`,
+      };
+      problems.push({
+        code: answer === undefined ? "answer-missing" : "answer-not-offered",
+        path: "sourceAnswers",
+        message: `${shows}, which ${
+          one.mine ? "the new readers cannot open" : "is not yours to show"
+        }. Say whether to ${one.answers
+          .map((name) => ways[name])
+          .join(", or ")} (source ${one.documentId}).`,
+      });
+    }
+    if (problems.length) throw tableProblems(problems);
+  }
+
+  /**
+   * A table was sent: checks its answers and takes the copies they need, in
+   * the proposal's transaction. `submitAlso(documentId, revisionId, trip)`
+   * sends a source answered `publish` into the same folder; `trip` is what
+   * those requests share.
+   */
+  async function submitted(
+    tx,
+    actor,
+    state,
+    { d, target, folderId, revisionId, proposalId, rows, sourceAnswers },
+    submitAlso,
+    trip = null,
+  ) {
+    const table = d.kind === "table" && (await inPublic(tx, state, folderId));
+    if (!table) {
+      if (rows !== undefined || sourceAnswers !== undefined)
+        throw refuse(
+          "not-asked",
+          "Only a table that goes to Public takes these answers.",
+          rows === undefined ? "sourceAnswers" : "rows",
+        );
+      return;
+    }
+    const read = await definitionOf(tx, revisionId, d.id);
+    if (!read) throw new TableRowsError("table-unreadable");
+    const { way, ways, carries } = await waysOf(tx, { d, target });
+    if (carries) {
+      if (rows !== undefined || sourceAnswers !== undefined)
+        throw refuse(
+          "not-asked",
+          `${target.title} is published by someone else, so your change goes with the rows it already shows.`,
+        );
+      await covered(tx, target, read.table, target.publicationId);
+      return;
+    }
+    const root = trip === null;
+    trip ??= {
+      going: new Set(),
+      given: answersGiven(sourceAnswers),
+      used: new Set(),
+    };
+    trip.going.add(d.id);
+    const { given } = trip;
+    const chosen = rows ?? way;
+    if (!ways.includes(chosen))
+      throw refuse(
+        "way-fixed",
+        `${target.title} is already in Public ${ways[0] === "copy" ? "as a fixed copy" : "as the table itself"}, and that stays.`,
+        "rows",
+      );
+    const store =
+      (await storeOf(tx, d))?.id ??
+      (await createStore(tx, { tenantId, documentId: d.id })).storeId;
+    const { graph, node } = await liveGraph(
+      tx,
+      actor,
+      state,
+      { d, table: read.table },
+      store,
+    );
+    const asked = await questions(tx, actor, {
+      d,
+      table: read.table,
+      graph,
+      node,
+      going: trip.going,
+    });
+    requireAnswers(d, asked, given);
+    for (const { documentId } of asked) trip.used.add(documentId);
+    if (chosen === "move" && target?.id !== d.id) {
+      const n = await privateAnswers(tx, store);
+      if (n) throw holdsPrivate(d.title, n);
+    }
+    const showing = asked.filter(
+      ({ documentId }) => given.get(documentId) === "show",
+    );
+    const held = await hold(tx, [
+      store,
+      ...showing.flatMap(({ target: of }) => (of.storeId ? [of.storeId] : [])),
+    ]);
+    if (chosen === "copy") {
+      const { rows: size } = await tx.query(
+        "SELECT row_count::int AS n FROM table_stores WHERE id=$1::uuid",
+        [store],
+      );
+      if (size[0].n > PUBLISH_LIMITS.rowsPerCopy)
+        throw refuse(
+          "too-large-to-copy",
+          `A fixed copy holds at most ${PUBLISH_LIMITS.rowsPerCopy.toLocaleString("en-US")} rows; ${d.title} has ${size[0].n.toLocaleString("en-US")}. Publish the table itself.`,
+          "rows",
+        );
+      const to = await newStore(tx, {
+        kind: "copy",
+        shownIn: d.id,
+        from: store,
+        proposalId,
+      });
+      await copyTable(tx, actor, {
+        from: store,
+        to,
+        keys: read.table.columns
+          .filter(({ type }) => !["lookup", "rollup", "formula"].includes(type))
+          .map(({ key }) => key),
+      });
+      await settle(tx, to);
+    }
+    for (const one of showing) {
+      // Read again now that both stores are held: a link made since counts.
+      one.used = await usedRows(
+        tx,
+        store,
+        one.columns.links,
+        one.target.linkStoreId,
+        PUBLISH_LIMITS.rowsPerSource + 1,
+      );
+      if (one.used.length > PUBLISH_LIMITS.rowsPerSource)
+        throw refuse(
+          "too-many-rows-shown",
+          `${d.title} uses more than ${PUBLISH_LIMITS.rowsPerSource.toLocaleString("en-US")} rows of ${one.title}. Publish ${one.title} too, or leave it out.`,
+        );
+      if (!one.columns.links.length) continue;
+      one.shown = {
+        documentId: one.documentId,
+        title: one.title,
+        columns: await plainColumns(graph, one.target, one.shownKeys),
+      };
+      const from = one.target.linkStoreId;
+      if (!from) continue;
+      const to = await newStore(tx, {
+        kind: "source",
+        shownIn: d.id,
+        from,
+        proposalId,
+        shown: one.shown,
+      });
+      await copySource(tx, actor, { graph, one, storeId: to });
+      await settle(tx, to);
+    }
+    const added = showing.flatMap(({ columns }) => columns.rollups);
+    if (added.length) {
+      const columns = await plainColumns(
+        graph,
+        node,
+        added.map(({ key }) => key),
+      );
+      const to = await newStore(tx, {
+        kind: "numbers",
+        shownIn: d.id,
+        from: store,
+        proposalId,
+        shown: { documentId: d.id, title: d.title, columns },
+      });
+      await copyNumbers(tx, actor, { graph, node, columns, storeId: to });
+      await settle(tx, to);
+    }
+    const sources = Object.fromEntries(
+      asked.map(({ documentId }) => [documentId, given.get(documentId)]),
+    );
+    // A table sent in the same request goes to Public with its own.
+    for (const documentId of sourcesOf(
+      read.table,
+      await ownNames(tx, d),
+    ).keys())
+      if (trip.going.has(documentId)) sources[documentId] ??= "publish";
+    await keepAnswers(tx, proposalId, {
+      rows: chosen,
+      seq: held.get(store),
+      titles: Object.fromEntries(
+        asked.flatMap(({ documentId, title }) =>
+          title ? [[documentId, title]] : [],
+        ),
+      ),
+      columns: Object.fromEntries(
+        asked.map(({ documentId, labels }) => [documentId, labels]),
+      ),
+      sources,
+    });
+    for (const one of asked)
+      if (
+        given.get(one.documentId) === "publish" &&
+        !trip.going.has(one.documentId)
+      ) {
+        trip.going.add(one.documentId);
+        if (!(await waiting(tx, one.documentId)))
+          await submitAlso(one.documentId, one.head, trip);
+      }
+    if (root)
+      for (const documentId of given.keys())
+        if (!trip.used.has(documentId))
+          throw refuse(
+            "not-asked",
+            `${d.title} asks nothing about the table ${documentId}.`,
+          );
+  }
+
+  /** Whether a table is already waiting to go to Public. */
+  async function waiting(tx, documentId) {
+    const { rows } = await tx.query(
+      `SELECT 1 FROM proposals p JOIN table_publication_answers a ON a.proposal_id=p.id
+        WHERE p.submitted_document_id=$1::uuid AND p.status='submitted' LIMIT 1`,
+      [documentId],
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * Whether `table`, published without answers of its own, shows nothing its
+   * readers do not already see: `{ answers }` of the publication before it,
+   * or null when that one had none. A table it newly shows, or a column that
+   * now works something else out, is refused in words.
+   */
+  async function covered(tx, target, table, publicationId) {
+    const before = publicationId
+      ? await shownBefore(tx, target.id, publicationId)
+      : null;
+    const names = await ownNames(tx, target);
+    const found = sourcesOf(table, names);
+    const open = await openToAll(tx, [...found.keys()]);
+    const old = new Map(
+      (before?.table?.columns ?? []).map((column) => [column.key, column]),
+    );
+    const problems = [];
+    for (const [documentId, columns] of found) {
+      if (open.has(documentId)) continue;
+      const answer = before?.answers.sources?.[documentId];
+      if (answer === "leave-out" || answer === "publish") continue;
+      const source = before?.shown.sources.get(documentId);
+      const has = new Set(source?.table.columns.map(({ key }) => key));
+      const numbers = before?.shown.numbers?.types ?? {};
+      const missing = columnsOf(columns).filter((column) => {
+        if (answer !== "show") return true;
+        if (column.type === "link") return !source;
+        if (
+          !old.has(column.key) ||
+          meaning(old.get(column.key)) !== meaning(column)
+        )
+          return true;
+        return column.type === "lookup"
+          ? !has.has(column.column)
+          : !numbers[column.key];
+      });
+      if (missing.length)
+        problems.push({
+          code: "answer-missing",
+          path: `columns[${table.columns.indexOf(missing[0])}]`,
+          message: `${listed(missing.map(({ label }) => label))} would show a table that not everyone here can open. Send ${target.title} for review and say what to show, or use a table in Public.`,
+        });
+    }
+    if (problems.length && before) throw tableProblems(problems);
+    return { before, open: !problems.length };
+  }
+
+  /** The approval made the new document `createdId` from `draftId`: its rows, or their copy, go with it. */
+  async function attach(tx, { proposalId, draft, createdId }) {
+    const answers = await publicationAnswers(tx, proposalId);
+    if (!answers) return;
+    if (answers.rows === "move") await move(tx, draft, createdId);
+    await tx.query(
+      "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
+      [proposalId, createdId],
+    );
+  }
+
+  /** One pointer: the table's only rows are the published document's from now on. */
+  async function move(tx, draft, documentId) {
+    const { rows } = await tx.query(
+      "SELECT id FROM table_stores WHERE document_id=$1::uuid AND kind='table' FOR NO KEY UPDATE",
+      [draft.id],
+    );
+    if (!rows.length) return;
+    // An answer sent to the owner alone since the request was made.
+    const n = await privateAnswers(tx, rows[0].id);
+    if (n) throw holdsPrivate(draft.title, n);
+    await tx.query(
+      "UPDATE table_stores SET document_id=$2::uuid, history_from=change_seq WHERE id=$1::uuid",
+      [rows[0].id, documentId],
+    );
+  }
+
+  /**
+   * A publication of the table `target` that is already in Public
+   * (`previousPublicationId` before it): its own copies replace the older
+   * ones, or, sent without answers, it goes on showing what it showed.
+   */
+  async function published(
+    tx,
+    actor,
+    state,
+    { proposalId, submitted: draft, target, revision, previousPublicationId },
+  ) {
+    if (target.kind !== "table") return;
+    const answers = await publicationAnswers(tx, proposalId);
+    if (answers) {
+      if (answers.rows === "move" && draft?.publishedAs === target.id) {
+        const own = await tx.query(
+          "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
+          [target.id],
+        );
+        if (!own.rows.length) await move(tx, draft, target.id);
+      }
+      await tx.query(
+        "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
+        [proposalId, target.id],
+      );
+      const { rows } = await tx.query(
+        `SELECT s.id FROM table_stores s WHERE s.shown_in=$1::uuid AND s.proposal_id<>$2::uuid
+            AND EXISTS (SELECT 1 FROM publications p WHERE p.document_id=$1::uuid AND p.proposal_id=s.proposal_id)`,
+        [target.id, proposalId],
+      );
+      await dropCopies(tx, rows);
+      return;
+    }
+    if (!(await inPublic(tx, state, target.folderId))) return;
+    const read = await definitionOf(tx, revision.id, revision.documentId);
+    if (!read) return;
+    const { before, open } = await covered(
+      tx,
+      target,
+      read.table,
+      previousPublicationId,
+    );
+    if (before) {
+      await keepAnswers(tx, proposalId, before.answers);
+      return;
+    }
+    // Made in Public, so its rows were always there; a folder's publication
+    // of a table shows its columns only until its author sends it itself.
+    if (open && !(await draftsOf(tx, target.id)).length)
+      await keepAnswers(tx, proposalId, { rows: "move", sources: {} });
+  }
+
+  /**
+   * Rows of a private table that a write in a table moved to Public newly
+   * names (`rows`, their link cells resolved; `held(id, key)` the cell
+   * before). `d` is the draft the write came through, `storeId` its rows.
+   * Public shows only the rows its copy holds, so the person who may show
+   * that table is asked once: without `confirm` the write is refused
+   * `needs-confirmation`, naming what everyone would see; with it those rows
+   * join the copy, with the columns it already has. Someone who may not show
+   * them is not asked: their link stands, and Public does not show it.
+   */
+  async function exposed(
+    tx,
+    actor,
+    state,
+    { d, storeId, rows, held, confirm, requestId },
+  ) {
+    const { rows: at } = await tx.query(
+      "SELECT publication_id FROM documents WHERE id=$1::uuid",
+      [d.publishedAs],
+    );
+    const before = at[0]?.publication_id
+      ? await shownBefore(tx, d.publishedAs, at[0].publication_id)
+      : null;
+    if (!before?.table || !before.shown?.sources.size) return;
+    const named = new Map();
+    for (const column of before.table.columns) {
+      const source = column.type === "link" ? tableRef(column) : null;
+      if (!source || !before.shown.sources.has(source)) continue;
+      for (const row of rows) {
+        if (!Object.hasOwn(row.cells ?? {}, column.key)) continue;
+        const had = new Set(
+          [held(row.id, column.key) ?? []].flat().map((entry) => entry?.id),
+        );
+        for (const { id } of [row.cells[column.key] ?? []].flat())
+          if (id != null && !had.has(id)) {
+            if (!named.has(source)) named.set(source, new Set());
+            named.get(source).add(id);
+          }
+      }
+    }
+    for (const [source, ids] of named) {
+      const { rows: there } = await tx.query(
+        "SELECT id FROM table_rows WHERE store_id=$1::uuid AND id=ANY($2::uuid[])",
+        [before.shown.sources.get(source).storeId, [...ids]],
+      );
+      for (const { id } of there) ids.delete(id);
+      if (!ids.size) named.delete(source);
+    }
+    if (!named.size) return;
+    const { graph, node } = await liveGraph(
+      tx,
+      actor,
+      state,
+      { d, table: before.table },
+      storeId,
+    );
+    const mine = (
+      await questions(tx, actor, {
+        d,
+        table: before.table,
+        graph,
+        node,
+        going: new Set(),
+      })
+    ).filter(
+      ({ documentId, answers }) =>
+        named.has(documentId) && answers.includes("show"),
+    );
+    if (!mine.length) return;
+    if (confirm !== true) {
+      const shows = [];
+      for (const { documentId, title, target } of mine) {
+        const { columns } = before.shown.sources.get(documentId).table;
+        const name = await graph.nameKeyOf(target);
+        const found = await graph.linkedRows(
+          target,
+          [...named.get(documentId)],
+          name ? [name] : [],
+        );
+        shows.push({
+          documentId,
+          title,
+          columns: columns.map(({ label }) => label),
+          rows: [...found]
+            .slice(0, 50)
+            .map(([id, cells]) => ({ id, text: String(cells[name] ?? "") })),
+          count: found.size,
+        });
+      }
+      throw new TableRowsError("needs-confirmation", { shows });
+    }
+    await hold(tx, [
+      storeId,
+      ...mine.flatMap(({ documentId, target }) => [
+        target.linkStoreId,
+        before.shown.sources.get(documentId).storeId,
+      ]),
+    ]);
+    for (const { documentId, title, target } of mine) {
+      const copy = before.shown.sources.get(documentId);
+      const ids = [...named.get(documentId)];
+      const { rows: size } = await tx.query(
+        "SELECT row_count::int AS n, tail, shown_columns FROM table_stores WHERE id=$1::uuid",
+        [copy.storeId],
+      );
+      if (size[0].n + ids.length > PUBLISH_LIMITS.rowsPerSource)
+        throw refuse(
+          "too-many-rows-shown",
+          `Public already shows ${size[0].n.toLocaleString("en-US")} rows of ${title}. Publish ${title} too, or choose another row.`,
+          "rows",
+        );
+      // The copy's own columns, of the kind they had when it was taken.
+      const now = new Map(
+        (
+          await plainColumns(
+            graph,
+            target,
+            copy.table.columns
+              .map(({ key }) => key)
+              .filter((key) => target.byKey.has(key)),
+          )
+        ).map((column) => [column.key, column]),
+      );
+      const columns = copy.table.columns
+        .filter(({ key }) => now.has(key))
+        .map((column) => ({
+          ...column,
+          ...(column.options
+            ? {
+                options: [
+                  ...new Set([
+                    ...(now.get(column.key).options ?? []),
+                    ...column.options,
+                  ]),
+                ],
+              }
+            : {}),
+          ...(now.get(column.key).people ? { people: true } : {}),
+        }));
+      const found = await graph.linkedRows(
+        target,
+        ids,
+        columns.map(({ key }) => key),
+      );
+      const names = await peopleIn(tx, columns, [...found.values()]);
+      const added = [...found].map(([id, values]) => ({
+        id,
+        cells: plainCells(columns, values, names),
+      }));
+      await addCopied(tx, actor, copy.storeId, added, Number(size[0].tail));
+      const options = new Map(
+        columns.flatMap(({ key, options: every }) => {
+          if (!every) return [];
+          const used = new Set([
+            ...copy.table.columns.find((column) => column.key === key).options,
+            ...added.map(({ cells }) => cells[key]),
+          ]);
+          return [[key, every.filter((name) => used.has(name))]];
+        }),
+      );
+      await tx.query(
+        "UPDATE table_stores SET shown_columns=$2::jsonb WHERE id=$1::uuid",
+        [
+          copy.storeId,
+          JSON.stringify({
+            ...size[0].shown_columns,
+            columns: copy.table.columns.map((column) =>
+              options.has(column.key)
+                ? { ...column, options: options.get(column.key) }
+                : column,
+            ),
+          }),
+        ],
+      );
+      await settle(tx, copy.storeId);
+      await tx.audit.append({
+        ...commandAudit(actor, EXPOSURE_AUDIT_ACTION, requestId),
+        resourceId: d.publishedAs,
+        details: { source: documentId, rows: added.length },
+      });
+    }
+  }
+
+  async function dropCopies(tx, rows) {
+    if (rows.length)
+      await tx.query("SELECT drop_table_copies($1::uuid[])", [
+        rows.map(({ id }) => id),
+      ]);
+  }
+
+  /** A request that was taken back or declined shows nothing: its copies go. */
+  async function drop(tx, proposalId) {
+    const { rows } = await tx.query(
+      "SELECT id FROM table_stores WHERE proposal_id=$1::uuid AND kind<>'table'",
+      [proposalId],
+    );
+    await dropCopies(tx, rows);
+  }
+
+  /**
+   * What a request shows, for its author and whoever decides it: the way,
+   * how many rows changed since it was sent, and each answer. Null for one
+   * sent without answers. The caller decided the read of the proposal.
+   */
+  async function requested(tx, proposal) {
+    const answers = await publicationAnswers(tx, proposal.id);
+    if (!answers) return null;
+    const { rows } = await tx.query(
+      `SELECT s.id, s.row_count::int AS n,
+              (SELECT count(DISTINCT h.row_id)::int FROM table_row_changes h WHERE h.store_id=s.id AND h.seq > $2::bigint) AS changed
+         FROM table_stores s WHERE s.document_id=ANY($1::uuid[]) AND s.kind='table'`,
+      [
+        [
+          proposal.submittedDocumentId,
+          proposal.targetDocumentId,
+          proposal.createdDocumentId,
+        ].filter(Boolean),
+        answers.seq ?? 0,
+      ],
+    );
+    const copies = await tx.query(
+      "SELECT kind, row_count::int AS n, shown_columns, created_at FROM table_stores WHERE proposal_id=$1::uuid AND kind<>'table'",
+      [proposal.id],
+    );
+    const copy = copies.rows.find(({ kind }) => kind === "copy");
+    const source = (id) =>
+      copies.rows.find(({ shown_columns: s }) => s?.documentId === id);
+    return {
+      rows: answers.rows,
+      rowCount: copy?.n ?? rows[0]?.n ?? 0,
+      rowsChanged: answers.rows === "move" ? (rows[0]?.changed ?? 0) : 0,
+      sources: Object.entries(answers.sources).map(([documentId, answer]) => ({
+        documentId,
+        title: answers.titles?.[documentId] ?? null,
+        answer,
+        rowCount: source(documentId)?.n ?? null,
+        columns:
+          source(documentId)?.shown_columns.columns.map(({ label }) => label) ??
+          answers.columns?.[documentId] ??
+          [],
+      })),
+    };
+  }
+
+  return Object.freeze({
+    plan,
+    submitted,
+    attach,
+    published,
+    drop,
+    requested,
+    exposed,
+  });
+}

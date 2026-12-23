@@ -1746,7 +1746,10 @@ function guardSql(bind, store, guard, { trashed = false } = {}) {
   const person = `EXISTS(SELECT 1 FROM subjects u JOIN table_stores ts ON ts.id=${s} WHERE u.id=${actor} AND u.tenant_id=ts.tenant_id AND u.suspended_at IS NULL)`;
   // DG-615 (milestone 4): an administrator's erase of one person's answers
   // reaches tables in the Trash too (`trashed`, only with `answersOf`).
-  const table = `EXISTS(SELECT 1 FROM table_stores ts JOIN documents d ON d.id=ts.document_id WHERE ts.id=${s}${trashed ? "" : " AND d.deleted_at IS NULL"})`;
+  // DG-588: a table taken back from Public lies in the Trash there, and its
+  // rows are its author's again, through the draft it came from.
+  const live = `(d.deleted_at IS NULL OR EXISTS(SELECT 1 FROM documents b WHERE b.published_as=d.id AND b.deleted_at IS NULL))`;
+  const table = `EXISTS(SELECT 1 FROM table_stores ts JOIN documents d ON d.id=ts.document_id WHERE ts.id=${s} AND ts.kind='table'${trashed ? "" : ` AND ${live}`})`;
   return {
     s,
     actor,
@@ -2228,6 +2231,11 @@ export async function deleteRows(
     `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0)`,
     `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
     `lk AS (DELETE FROM table_links k USING nw, go WHERE k.store_id=${G.s} AND k.row_id=nw.id)`,
+    // DG-588: a deleted row leaves every copy taken of the table at once.
+    `cs AS (SELECT cp.id FROM table_stores cp, go WHERE cp.source_store_id=go.id ORDER BY cp.id FOR NO KEY UPDATE OF cp)`,
+    `cr AS (DELETE FROM table_rows r USING cs, nw WHERE r.store_id=cs.id AND r.id=nw.id RETURNING r.store_id, octet_length(r.cells::text) AS size)`,
+    `ck AS (DELETE FROM table_links k USING cs, nw WHERE k.store_id=cs.id AND k.row_id=nw.id)`,
+    `cn AS (UPDATE table_stores cp SET row_count=cp.row_count - x.n, bytes=cp.bytes - x.size FROM (SELECT store_id, count(*) AS n, sum(size) AS size FROM cr GROUP BY store_id) x WHERE cp.id=x.store_id)`,
     `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")} || ${creatorMark("nw")}, NULL FROM nw, go RETURNING seq)`,
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), row_count=go.row_count - (SELECT count(*) FROM nw), bytes=go.bytes - (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
@@ -2359,7 +2367,7 @@ function notOwnErased(chk, only) {
  * would go of); `changes` the rows' changes; `links` the link entries both
  * ways; `threads` the comment threads on the rows; `pictures` the distinct
  * pictures of those threads' entries. The predicates are those of
- * `erase_table_rows` and `erase_row_comments` (migration 166). Guarded and
+ * `erase_table_rows` and `erase_row_comments` (migration 174). Guarded and
  * refused as `eraseRows` is (`refused`, then `not-own-row` with `ownOnly`);
  * it takes the store's lock but locks no row or thread. Run in the erase's
  * own transaction just before it, its counts are what that snapshot held:
@@ -2384,7 +2392,9 @@ export async function countErasure(
     `cr AS (SELECT r.id FROM table_rows r JOIN s ON r.store_id=s.id WHERE r.id=ANY(${list}))`,
     `cc AS (SELECT h.row_id FROM table_row_changes h JOIN s ON h.store_id=s.id WHERE h.row_id=ANY(${list}))`,
     `cl AS (SELECT CASE WHEN k.store_id=s.id AND k.row_id=ANY(${list}) THEN k.row_id ELSE k.target_row_id END AS row_id FROM table_links k JOIN s ON (k.store_id=s.id AND k.row_id=ANY(${list})) OR (k.target_store_id=s.id AND k.target_row_id=ANY(${list})))`,
-    `ct AS (SELECT t.id, t.anchor->>'rowId' AS row_id FROM comment_threads t JOIN table_stores st ON st.document_id=t.document_id JOIN s ON st.id=s.id WHERE t.anchor->>'kind'='row' AND t.anchor->>'rowId'=ANY(${list}::text[]))`,
+    // The table's own document, and its drafts once it is in Public.
+    `own AS (SELECT st.document_id AS id FROM table_stores st JOIN s ON st.id=s.id UNION SELECT d.id FROM table_stores st JOIN s ON st.id=s.id JOIN documents d ON d.published_as=st.document_id)`,
+    `ct AS (SELECT t.id, t.anchor->>'rowId' AS row_id FROM comment_threads t JOIN own ON own.id=t.document_id WHERE t.anchor->>'kind'='row' AND t.anchor->>'rowId'=ANY(${list}::text[]))`,
     `cp AS (SELECT DISTINCT e.picture_id FROM comment_entries e JOIN ct ON e.thread_id=ct.id WHERE e.picture_id IS NOT NULL)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM (SELECT id::text FROM cr UNION SELECT row_id::text FROM cc UNION SELECT row_id::text FROM cl UNION SELECT row_id FROM ct) u)::int AS rows, (SELECT count(*) FROM cc)::int AS changes, (SELECT count(*) FROM cl)::int AS links, (SELECT count(*) FROM ct)::int AS threads, (SELECT count(*) FROM cp)::int AS pictures`;

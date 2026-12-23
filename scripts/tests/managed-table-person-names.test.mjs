@@ -140,6 +140,8 @@ function world({
       // planner settings: the query's reads and a filtered or sorted page
       // read alike (an "@me" filter makes the page read one).
       if (/^SELECT set_config\(/.test(sql)) return { rows: [] };
+      // Nobody here has asked to publish the table.
+      if (/FROM proposals/.test(sql)) return { rows: [] };
       // The query's whole-table reads: the count, then the sum grouped by
       // the group column's stored value (`groups`, as the database answers
       // them).

@@ -32,9 +32,11 @@ import {
   Image as ImageIcon,
   LayoutTemplate,
   Lightbulb,
+  NotebookTabs,
   Package,
   Presentation,
   Search,
+  Table,
   Workflow,
   X,
 } from "lucide-react";
@@ -266,6 +268,10 @@ export function KindIcon({
       return <Presentation aria-hidden="true" className={className} />;
     case "product":
       return <Package aria-hidden="true" className={className} />;
+    case "table":
+      return <Table aria-hidden="true" className={className} />;
+    case "workbook":
+      return <NotebookTabs aria-hidden="true" className={className} />;
     case "project":
       return <FolderKanban aria-hidden="true" className={className} />;
     default:

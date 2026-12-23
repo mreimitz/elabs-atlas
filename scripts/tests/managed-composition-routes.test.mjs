@@ -313,6 +313,8 @@ test("composition builds personal, proposal and move adapters over the same inst
         "notifier",
         "partNotices",
         "shippedIcon",
+        // DG-588: a request about a table fixes and publishes its rows.
+        "tablePublishing",
       ],
     ],
     ["move", ["content"]],

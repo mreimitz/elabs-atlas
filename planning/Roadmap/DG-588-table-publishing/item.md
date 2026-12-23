@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Publishing tables and workbooks"
 description: "Tables, workbooks and documents with tables go to Public under one rule: private data becomes visible only after one explicit question, nothing preselected, shown as a fixed copy of today; a personal table moves, a shared one goes as a fixed copy, a workbook goes as one."
 tags: ["roadmap", "DG-588"]
-timestamp: "2026-12-22T20:31:00Z"
-status: "planned"
+timestamp: "2026-12-23T00:30:00Z"
+status: "active"
 depends_on: ["DG-587"]
 mcp: "in-item"
 ---
@@ -21,15 +21,15 @@ Ten simulated testers found four ways for private data to reach Public; all were
 
 ## Milestones
 
-- [ ] Publish a personal table: it moves (one pointer, `table_stores` unchanged); a table from a Shared folder goes as a fixed copy by default; rows can be changed by only you, you and named people, or everyone who can open it
+- [x] Publish a personal table: it moves (one pointer, `table_stores` unchanged); a table from a Shared folder goes as a fixed copy by default; rows can be changed by only you, you and named people, or everyone who can open it
 - [ ] Publish a document with tables: lists stay live, charts show today's numbers with "As of" and an update icon when newer numbers exist (decision 2); columns hidden in the document but going along are named
 - [ ] Values from a table only the author can open: one question per source, three answers (show as today, leave out, publish that table too), **nothing preselected** (decision 16); "show as today" stores a fixed copy of only the rows in use and only the columns shown, in `table_shown_states`
 - [ ] After publishing, one question always: connecting a column, switching on one more column, choosing a row not yet in the copy, a chart, an added-up column, a new table inside a public document; the owner's yes is enough (decision 15) and is recorded (`table.exposure.confirm`)
 - [ ] Leaving out: the column or chart stays with its owner with a lock icon; everything worked out from it is locked too; the choice is remembered
 - [ ] A workbook publishes as one; only sources outside it are asked about
-- [ ] While a request waits, its columns are fixed; a new column or chart is refused with a message; rows go on living and the reviewer sees how many changed since
+- [x] While a request waits, its columns are fixed; a new column or chart is refused with a message; rows go on living and the reviewer sees how many changed since
 - [ ] Take back from Public: everything that went along comes back, named before
-- [ ] Deleting a row removes its details from every fixed copy, chart and published copy at once
+- [x] Deleting a row removes its details from every fixed copy, chart and published copy at once
 - [ ] A table that holds private form answers cannot go to Public (`holds-private-answers`), also when the answer arrives while the request waits (forms come in DG-590; the check and test are here)
 - [ ] The prototype steps `link.mjs` 9 to 14, the questions about a private source of a connected column when a table is published, pass against the hosted build (from DG-586)
 - [ ] The publish steps of the prototype check `books.mjs` pass against the hosted build, and "Save as a template" is offered only to a person the server lets save one, also for a published table or workbook (from DG-587)

@@ -19,6 +19,7 @@ import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { circleOf, circleRefusal, tableProblems } from "./table-graph.mjs";
 import { createTableGraph, opener, tableRef } from "./table-links.mjs";
 import { countRowsNaming, findLinkedFrom } from "./table-linked-from.mjs";
+import { createTablePublishing } from "./table-publishing.mjs";
 import {
   dismissOffer,
   dismissedOffers,
@@ -54,6 +55,15 @@ import {
   sumColumn,
   unmatchedNames,
 } from "./table-rows.mjs";
+import {
+  draftsOf,
+  leftOutInPublic,
+  waitingRequestOf,
+  publicationAnswers,
+  publishedAsOf,
+  shownIn,
+  storeBehind,
+} from "./table-published.mjs";
 
 /** DG-586: the most unmatched names `linkGaps` answers a column. */
 const UNMATCHED_NAMES_MAX = 20;
@@ -233,9 +243,10 @@ const fingerprint = (value) =>
 export const TABLE_DEFINITION_CACHE_ENTRIES = 1024;
 const definitions = lru(TABLE_DEFINITION_CACHE_ENTRIES);
 /**
- * How many table stores stay known by their table. A table's store is made once and keeps its
- * id (`table_stores.document_id` is unique, and the store goes only with its document's
- * permanent purge), so only a store found by a read is kept, never one this transaction made.
+ * How many table stores stay known by their table and its version. A table's own store keeps its
+ * id and goes only with its document's permanent purge; it changes its document only when the
+ * table moves to Public or back (DG-588), which changes the version of the document it leaves.
+ * Only a store found by a read is kept, never one this transaction made, and never a copy.
  */
 export const TABLE_STORE_CACHE_ENTRIES = 4096;
 const stores = lru(TABLE_STORE_CACHE_ENTRIES);
@@ -318,42 +329,77 @@ export function createTableRowServices(config) {
     return people;
   }
 
-  /** The table, read as `actor` on its head: `{ f, d, table, columns }`. */
+  /**
+   * The table as `actor` reads it: `{ f, d, table, columns, revisionId,
+   * publicationId }`. Someone with draft access reads the head. Anyone else
+   * who may read the publication (DG-588) reads the published columns, and
+   * only when its author answered how the table goes to Public: a
+   * publication without answers shows its columns but no rows, as before.
+   */
   async function readable(tx, actor, state, documentId) {
     const resource = { kind: "document", id: documentId };
     const f = await c.load(tx, actor, state, "document.read", resource);
     const d = f.documents?.[documentId];
     if (!d || d.kind !== "table") throw notFound();
-    c.decide(f, actor, state.now, "document.read", {
-      ...resource,
-      revisionId: d.headRevisionId,
-    });
-    // Rows are read on the head, as a draft (row comments' rule,
-    // comment-anchors-table.mjs): a reader of the publication only, even
-    // one whose head is the published revision, reads no rows until DG-588.
     const access = effectiveDocumentAccess({
       facts: f,
       actor,
       now: state.now,
       documentId,
     });
-    if (draftAccess(access, d, actor.id) === null) throw notFound();
-    const definition = await definitionOf(tx, d);
+    if (draftAccess(access, d, actor.id) === null) {
+      if (!d.publicationId) throw notFound();
+      return publishedTable(tx, actor, state, documentId, d.publicationId);
+    }
+    c.decide(f, actor, state.now, "document.read", {
+      ...resource,
+      revisionId: d.headRevisionId,
+    });
+    const definition = await definitionOf(tx, d.headRevisionId, d.id);
     if (!definition) throw new TableRowsError("table-unreadable");
-    return { f, d, ...definition };
+    return {
+      f,
+      d,
+      ...definition,
+      revisionId: d.headRevisionId,
+      publicationId: null,
+    };
+  }
+
+  /** The published table `documentId`, decided as its publication `publicationId`. */
+  async function publishedTable(tx, actor, state, documentId, publicationId) {
+    const resource = { kind: "publication", id: publicationId };
+    const f = await c.load(tx, actor, state, "publication.read", resource);
+    const d = f.documents?.[documentId];
+    const pub = f.publications?.[publicationId];
+    if (
+      d?.kind !== "table" ||
+      d.publicationId !== publicationId ||
+      pub?.documentId !== documentId
+    )
+      throw notFound();
+    c.decide(f, actor, state.now, "publication.read", resource);
+    if (!(await publicationAnswers(tx, pub.proposalId))) throw notFound();
+    const definition = await definitionOf(
+      tx,
+      pub.revisionId,
+      pub.revisionDocumentId,
+    );
+    if (!definition) throw new TableRowsError("table-unreadable");
+    return { f, d, ...definition, revisionId: pub.revisionId, publicationId };
   }
 
   /**
-   * The parsed definition of `d`'s head revision, `{ table, columns }`, or null when it does
+   * The parsed definition of a revision, `{ table, columns }`, or null when it does
    * not load as a table. Read once per revision (`definitions`): only its text, by the
    * revision id the decided facts named.
    */
-  async function definitionOf(tx, d) {
-    const known = definitions.get(d.headRevisionId);
+  async function definitionOf(tx, revisionId, documentId) {
+    const known = definitions.get(revisionId);
     if (known !== undefined) return known;
     const { rows } = await tx.query(
       "SELECT source_bytes FROM revisions WHERE id=$1::uuid AND document_id=$2::uuid",
-      [d.headRevisionId, d.id],
+      [revisionId, documentId],
     );
     if (!rows.length) throw notFound();
     let loaded;
@@ -374,7 +420,7 @@ export function createTableRowServices(config) {
         ),
       });
     }
-    definitions.set(d.headRevisionId, definition);
+    definitions.set(revisionId, definition);
     return definition;
   }
 
@@ -389,24 +435,68 @@ export function createTableRowServices(config) {
     return icu;
   }
 
+  /** What a graph needs of a table's rows (`nodeOf` in table-links.mjs). */
+  async function nodeRows(tx, d, live = false) {
+    const store = await storeOf(tx, d);
+    const shown =
+      d.publicationId && !live
+        ? await shownIn(tx, {
+            documentId: d.id,
+            publicationId: d.publicationId,
+            tenantId,
+          })
+        : null;
+    return {
+      storeId: store?.id ?? null,
+      ...(store?.kind === "copy"
+        ? { linkStoreId: store.sourceId, copied: true, asOf: store.asOf }
+        : {}),
+      aliases: [
+        ...(d.publishedAs ? [d.publishedAs] : []),
+        ...(shown || live ? await draftsOf(tx, d.id) : []),
+      ],
+      shown,
+      ...(d.publishedAs ? { leaves: await leftOutInPublic(tx, d.id) } : {}),
+    };
+  }
+
+  /**
+   * How a graph opens another table: as `readable` opens any. A column names
+   * the table it was made with (DG-588): from a published table that is its
+   * place in Public where it has one, from a draft only when the person
+   * cannot open the draft itself.
+   */
+  function opening(tx, actor, state) {
+    const open = opener(
+      (documentId) => readable(tx, actor, state, documentId),
+      (_, d) => nodeRows(tx, d),
+    );
+    return async (documentId, { inPublic = false } = {}) => {
+      const own = inPublic ? null : await open(documentId);
+      if (own) return own;
+      const published = await publishedAsOf(tx, documentId);
+      const found = published ? await open(published) : null;
+      return found ?? (inPublic ? open(documentId) : null);
+    };
+  }
+
   /**
    * DG-586: the values of the table read that are not in its own cells
    * (table-links.mjs), for this transaction and person: `{ graph, node,
    * access }`. Every other table is opened as `readable` opens this one, so
-   * its `document.read` is decided before any of its rows is read.
+   * its `document.read` is decided before any of its rows is read. `live`
+   * reads it as its author works on it, never as a publication shows it.
    */
-  async function graphOf(tx, actor, state, { d, table }, storeId) {
+  async function graphOf(tx, actor, state, { d, table }, storeId, live) {
     const graph = createTableGraph({
       tx,
       today: formulaToday(state.now),
       limits,
       icuReady: () => icuReady(tx),
-      open: opener(
-        (documentId) => readable(tx, actor, state, documentId),
-        async (documentId) => (await storeOf(tx, documentId))?.id ?? null,
-      ),
+      open: opening(tx, actor, state),
     });
     const node = graph.top({
+      ...(await nodeRows(tx, d, live === true)),
       documentId: d.id,
       table,
       storeId,
@@ -416,9 +506,10 @@ export function createTableRowServices(config) {
   }
 
   /** What a rows answer says of the worked-out columns: hidden ones, and links into a closed table. */
-  const closedOf = ({ hidden, closedLinks }) => ({
+  const closedOf = ({ hidden, closedLinks, leftOut }) => ({
     hiddenColumns: [...hidden],
     ...(closedLinks.length ? { closedLinks: [...closedLinks] } : {}),
+    ...(leftOut?.length ? { leftOut: [...leftOut] } : {}),
   });
 
   /** The columns a filter reads "@me" in: every column holding people. */
@@ -457,6 +548,10 @@ export function createTableRowServices(config) {
       rows,
       (id, key) => now.get(String(id).toLowerCase())?.[key],
     );
+    await w.exposed(
+      ready,
+      (id, key) => now.get(String(id).toLowerCase())?.[key],
+    );
     return {
       rows: ready,
       columns: graph.writable(access),
@@ -484,7 +579,7 @@ export function createTableRowServices(config) {
   }
 
   /** `table.rows.write` on the facts `readable` loaded: `{ ownOnly }`. */
-  function decideWrite(f, actor, state, d, table) {
+  function decideWrite(f, actor, state, d, table, publicationId = null) {
     const resource = {
       kind: "document",
       id: d.id,
@@ -495,6 +590,7 @@ export function createTableRowServices(config) {
       c.decide(f, actor, state.now, "table.rows.write", resource, {
         rows,
         ownRows,
+        ...(publicationId ? { publicationId } : {}),
       });
     try {
       decide(false);
@@ -536,22 +632,75 @@ export function createTableRowServices(config) {
     }
   }
 
-  /** The table's store, `{ id }`, or null while it has none. */
-  async function storeOf(tx, documentId) {
-    const key = `${tenantId}:${documentId}`;
+  /**
+   * The store whose rows the table `d` shows, `{ id, kind, documentId, asOf
+   * }`, or null while it has none: its own, else what `storeBehind` finds.
+   * Only a table's own store is kept, under the document's version: a move
+   * to or from Public changes the version of the document it leaves.
+   */
+  async function storeOf(tx, d) {
+    const key = `${tenantId}:${d.id}:${d.version}`;
+    const own = (id) => ({
+      id,
+      kind: "table",
+      documentId: d.id,
+      asOf: null,
+      sourceId: id,
+    });
     const known = stores.get(key);
-    if (known) return { id: known };
+    if (known) return own(known);
     const { rows } = await tx.query(
       "SELECT id FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
-      [documentId, tenantId],
+      [d.id, tenantId],
     );
-    if (!rows.length) return null;
-    stores.set(key, rows[0].id);
-    return { id: rows[0].id };
+    if (rows.length) {
+      // A draft's rows may move to its published document later on, which
+      // changes that document's version and not the draft's.
+      if (!d.publishedAs) stores.set(key, rows[0].id);
+      return own(rows[0].id);
+    }
+    if (!d.publishedAs && !d.publicationId) return null;
+    return storeBehind(tx, { documentId: d.id, tenantId });
   }
 
   /**
-   * The cursor's binding. `revision` is the table's head: the view's filters
+   * The rows this person may change in the table `read` (`readable`'s
+   * answer): `{ ownOnly, store }`. A fixed copy takes no change. The rows of
+   * a table that moved to Public are changed from its draft only as they are
+   * changed in Public. `table` is the definition the rights are read from,
+   * the one read unless a save brings a new one.
+   */
+  async function writable(tx, actor, state, read, table = read.table) {
+    const { f, d, publicationId } = read;
+    const right = decideWrite(f, actor, state, d, table, publicationId);
+    const store = await storeOf(tx, d);
+    if (!store || store.documentId === d.id) {
+      if (store?.kind === "copy") throw new StoreError("forbidden");
+      return { ...right, store };
+    }
+    let open;
+    try {
+      open = await readable(tx, actor, state, store.documentId);
+    } catch (error) {
+      if (error instanceof StoreError && error.code === "not-found")
+        throw new StoreError("forbidden");
+      throw error;
+    }
+    return {
+      ...decideWrite(
+        open.f,
+        actor,
+        state,
+        open.d,
+        open.table,
+        open.publicationId,
+      ),
+      store,
+    };
+  }
+
+  /**
+   * The cursor's binding. `revision` is the revision read, the table's head or its publication: the view's filters
    * and sort, and each column's type, come from it, so a page position read
    * under one head is never compared against another head's sort (a changed
    * view or column answers `invalid-cursor`, the listing restarts).
@@ -649,13 +798,10 @@ export function createTableRowServices(config) {
     try {
       return await c.store.transaction(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
-        const { f, d, table, columns } = await readable(
-          tx,
-          actor,
-          state,
-          documentId,
-        );
-        const { ownOnly } = decideWrite(f, actor, state, d, table);
+        const opened = await readable(tx, actor, state, documentId);
+        const { d, table, columns } = opened;
+        const right = await writable(tx, actor, state, opened);
+        const { ownOnly } = right;
         const keyed =
           idempotency && !dryRun
             ? {
@@ -676,7 +822,7 @@ export function createTableRowServices(config) {
             return kept.result;
           }
         }
-        let found = await storeOf(tx, documentId);
+        let found = right.store;
         if (!found && create)
           found = {
             id: (await createStore(tx, { tenantId, documentId })).storeId,
@@ -692,6 +838,18 @@ export function createTableRowServices(config) {
           via: viaOf(actor),
           graph: () =>
             graphOf(tx, actor, state, { d, table }, found?.id ?? null),
+          // DG-588: the draft of a table that moved to Public writes there.
+          exposed: async (rows, held) => {
+            if (!d.publishedAs || found?.documentId !== d.publishedAs) return;
+            await publishing.exposed(tx, actor, state, {
+              d,
+              storeId: found.id,
+              rows,
+              held,
+              confirm: input.confirm,
+              requestId: input.requestId,
+            });
+          },
         });
         if (dryRun) {
           await tx.checkDeferredConstraints?.();
@@ -770,13 +928,14 @@ export function createTableRowServices(config) {
     }
     const plan = [];
     for (const [tableId, rowIds] of byTable) {
+      let held;
       try {
-        await readable(tx, actor, state, tableId);
+        held = await readable(tx, actor, state, tableId);
       } catch (error) {
         if (closedTable(error)) throw new TableRowsError("not-own-answer");
         throw error;
       }
-      const found = await storeOf(tx, tableId);
+      const found = await storeOf(tx, held.d);
       if (!found) throw new TableRowsError("not-own-answer");
       plan.push({
         storeId: found.id,
@@ -966,7 +1125,7 @@ export function createTableRowServices(config) {
     try {
       const state = await c.authenticate(tx, given);
       const actor = state.actor ?? given;
-      const { f, d } = await readable(tx, actor, state, documentId);
+      const opened = await readable(tx, actor, state, documentId);
       const loaded = loadTable(String(yaml ?? ""));
       if (loaded?.kind !== "table" || !loaded.source)
         throw new StoreError("invalid-input");
@@ -974,8 +1133,13 @@ export function createTableRowServices(config) {
       const columns = table.columns.filter((column) =>
         PLAIN_COLUMN_TYPES.includes(column.type),
       );
-      const { ownOnly } = decideWrite(f, actor, state, d, table);
-      const found = await storeOf(tx, documentId);
+      const { ownOnly, store: found } = await writable(
+        tx,
+        actor,
+        state,
+        opened,
+        table,
+      );
       const answer = renames.map(({ key, from, to }) => ({
         key,
         from,
@@ -1096,7 +1260,8 @@ export function createTableRowServices(config) {
     try {
       const state = await c.authenticate(tx, given);
       const actor = state.actor ?? given;
-      const { f, d } = await readable(tx, actor, state, documentId);
+      const opened = await readable(tx, actor, state, documentId);
+      const { f, d } = opened;
       if (listed.length && d.visibility === "shared") {
         const lists = (await workbookOf(tx, f, d))?.lists ?? {};
         const wrong = listed.filter(
@@ -1119,10 +1284,7 @@ export function createTableRowServices(config) {
         today: formulaToday(state.now),
         limits,
         icuReady: () => icuReady(tx),
-        open: opener(
-          (id) => readable(tx, actor, state, id),
-          async (id) => (await storeOf(tx, id))?.id ?? null,
-        ),
+        open: opening(tx, actor, state),
       });
       const closed = [];
       for (const [index, column] of pointed)
@@ -1133,9 +1295,18 @@ export function createTableRowServices(config) {
             message: `The column ${column.label} points to a table you cannot open.`,
           });
       if (closed.length) throw tableProblems(closed);
-      const store = turned.length ? await storeOf(tx, documentId) : null;
+      if (!turned.length) return;
+      const { ownOnly, store } = await writable(tx, actor, state, opened, next);
       if (!store) return;
-      const { ownOnly } = decideWrite(f, actor, state, d, next);
+      // DG-588: Public still reads these cells with the published columns.
+      if (store.documentId !== documentId)
+        throw tableProblems(
+          turned.map((column) => ({
+            code: "column-in-public",
+            path: `columns[${next.columns.indexOf(column)}].type`,
+            message: `The column ${column.label} is shown in Public. Add a new column instead of changing its type.`,
+          })),
+        );
       await tx.query(
         "SELECT change_seq FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
         [store.id],
@@ -1154,7 +1325,7 @@ export function createTableRowServices(config) {
             : null,
           to: to
             ? {
-                storeId: to.storeId,
+                storeId: to.linkStoreId,
                 many: column.many === true,
                 names: await graph.namesOf(to),
               }
@@ -1193,15 +1364,10 @@ export function createTableRowServices(config) {
     try {
       const state = await c.authenticate(tx, given);
       const actor = state.actor ?? given;
-      const { f, d, table, columns } = await readable(
-        tx,
-        actor,
-        state,
-        documentId,
-      );
-      decideWrite(f, actor, state, d, table);
+      const opened = await readable(tx, actor, state, documentId);
+      const { d, table, columns } = opened;
       const store =
-        (await storeOf(tx, documentId))?.id ??
+        (await writable(tx, actor, state, opened)).store?.id ??
         (await createStore(tx, { tenantId, documentId })).storeId;
       const people = new Set(
         columns.filter(({ type }) => type === "person").map(({ key }) => key),
@@ -1213,6 +1379,8 @@ export function createTableRowServices(config) {
           columns,
           store,
           graph: () => graphOf(tx, actor, state, { d, table }, store),
+          // Made in this transaction, so nothing of it is in Public yet.
+          exposed: async () => {},
         },
         rows.map((cells) => ({
           cells: Object.fromEntries(
@@ -1246,7 +1414,7 @@ export function createTableRowServices(config) {
    */
   async function overview(tx, { actor, state, documentId }) {
     const { d, table } = await readable(tx, actor, state, documentId);
-    const store = await storeOf(tx, documentId);
+    const store = await storeOf(tx, d);
     const { graph } = await graphOf(
       tx,
       actor,
@@ -1315,8 +1483,20 @@ export function createTableRowServices(config) {
     });
   }
 
+  // DG-588: a table on its way to Public, for the review services.
+  const publishing = createTablePublishing({
+    c,
+    tenantId,
+    limits,
+    definitionOf,
+    storeOf,
+    liveGraph: (tx, actor, state, given, storeId) =>
+      graphOf(tx, actor, state, given, storeId, true),
+  });
+
   return Object.freeze({
     applyDefinition,
+    publishing,
     nameCircle,
     // DG-587: what a workbook asks of its tables, in its own transaction.
     seedRows,
@@ -1377,7 +1557,7 @@ export function createTableRowServices(config) {
       const attempt = (noSql) =>
         read(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
-          const { d, table, columns } = await readable(
+          const { d, table, columns, revisionId } = await readable(
             tx,
             actor,
             state,
@@ -1387,14 +1567,14 @@ export function createTableRowServices(config) {
             actor,
             documentId,
             request,
-            d.headRevisionId,
+            revisionId,
             String(tx.policyEpoch),
           );
           const after =
             input.after == null
               ? null
               : codec.decode(input.after, binding).position;
-          const found = await storeOf(tx, documentId);
+          const found = await storeOf(tx, d);
           const { graph, node, access } = await graphOf(
             tx,
             actor,
@@ -1410,6 +1590,10 @@ export function createTableRowServices(config) {
           const filter = resolveFilterMe(asked, mine, actor.id);
           graph.refuseHidden(access, [sort?.key, ...asked.map((f) => f?.key)]);
           const linked = graph.described(access);
+          const waiting =
+            after === null && ids === null
+              ? await waitingRequestOf(tx, { documentId, actorId: actor.id })
+              : null;
           const answer = {
             documentId,
             changeSeq: 0,
@@ -1423,6 +1607,9 @@ export function createTableRowServices(config) {
                   ...(Object.keys(linked).length
                     ? { linkedColumns: linked }
                     : {}),
+                  // DG-588: when the fixed copy a publication shows was taken.
+                  ...(found?.asOf ? { copiedAt: found.asOf } : {}),
+                  ...(waiting ? { waitingRequest: waiting } : {}),
                 }
               : {}),
             rows: [],
@@ -1495,10 +1682,16 @@ export function createTableRowServices(config) {
           null,
         );
         const linked = graph.described(access);
+        // DG-588: only an assistant's describe asks; it fixes the columns.
+        const waiting =
+          input.waiting === true
+            ? await waitingRequestOf(tx, { documentId, actorId: actor.id })
+            : null;
         return {
           documentId,
           ...closedOf(access),
           ...(Object.keys(linked).length ? { linkedColumns: linked } : {}),
+          ...(waiting ? { waitingRequest: waiting } : {}),
         };
       });
     },
@@ -1543,7 +1736,7 @@ export function createTableRowServices(config) {
             state,
             documentId,
           );
-          const found = await storeOf(tx, documentId);
+          const found = await storeOf(tx, d);
           const { graph, node, access } = await graphOf(
             tx,
             actor,
@@ -1690,9 +1883,14 @@ export function createTableRowServices(config) {
       return read(async (tx) => {
         const state = await c.authenticate(tx, actor);
         const { rows: candidates } = await tx.query(
-          `SELECT s.id AS store_id, s.document_id, d.title
+          `SELECT s.id AS store_id, d.id AS document_id, d.title
              FROM public.table_stores s
-             JOIN public.documents d ON d.id = s.document_id
+             JOIN public.documents o ON o.id = s.document_id
+             -- DG-588: a table taken back from Public is its draft's again.
+             JOIN public.documents d ON d.id = CASE WHEN o.deleted_at IS NULL THEN o.id
+               ELSE (SELECT b.id FROM public.documents b
+                      WHERE b.published_as = o.id AND b.deleted_at IS NULL
+                      ORDER BY b.id LIMIT 1) END
              LEFT JOIN LATERAL (
                SELECT ch.at FROM public.table_row_changes ch
                 WHERE ch.store_id = s.id ORDER BY ch.seq DESC LIMIT 1
@@ -1788,7 +1986,11 @@ export function createTableRowServices(config) {
       });
     },
 
-    /** Adds rows: `{ documentId, rows, dryRun?, idempotencyKey? }`. */
+    /**
+     * Adds rows: `{ documentId, rows, dryRun?, confirm?, requestId?,
+     * idempotencyKey? }`. DG-588: `confirm` is the owner's yes to rows of
+     * their private table that Public would show newly (`exposed`).
+     */
     async add(input) {
       const rows = input.rows;
       return write(
@@ -1830,7 +2032,7 @@ export function createTableRowServices(config) {
 
     /**
      * Changes rows: `{ documentId, rows: [{ rowId, version, cells?, after? }],
-     * dryRun? }`. DG-585: `after` (a row id, null for the top) moves the row
+     * dryRun?, confirm?, requestId? }`. DG-585: `after` (a row id, null for the top) moves the row
      * in the table's own order; its position is worked out here, under the
      * store's lock (`movePositions`), and written with its cells in one
      * `setRows`, under the rights, version check and change entry of a cell
@@ -1958,8 +2160,12 @@ export function createTableRowServices(config) {
       const q = tablePeopleQuery(input.q);
       return read(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
-        const { f, d, table } = await readable(tx, actor, state, documentId);
-        decideWrite(f, actor, state, d, table);
+        await writable(
+          tx,
+          actor,
+          state,
+          await readable(tx, actor, state, documentId),
+        );
         if (!searchLimit.take(actor.sessionId))
           throw new StoreError("capacity-exceeded", { reason: "busy" });
         const found = await tx.comments.searchPeople({
@@ -2000,7 +2206,7 @@ export function createTableRowServices(config) {
       return read(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
         const { d, table } = await readable(tx, actor, state, documentId);
-        const store = await storeOf(tx, documentId);
+        const store = await storeOf(tx, d);
         const none = { documentId, offers: [] };
         if (!store || !(await mayEdit(tx, actor, state, d))) return none;
         const { graph, node } = await graphOf(
@@ -2043,7 +2249,7 @@ export function createTableRowServices(config) {
       return read(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
         const { d, table } = await readable(tx, actor, state, documentId);
-        const store = await storeOf(tx, documentId);
+        const store = await storeOf(tx, d);
         const { graph, node } = await graphOf(
           tx,
           actor,
@@ -2054,6 +2260,51 @@ export function createTableRowServices(config) {
         return {
           documentId,
           links: await findLinkedFrom(tx, { tenantId, node, graph, rowId }),
+        };
+      });
+    },
+
+    /**
+     * DG-588: what sending this table to Public asks its author
+     * (table-publishing.mjs `plan`), `{ actor, documentId }`; writes
+     * nothing. Only for who may send it, and only of its saved head.
+     */
+    async publishPlan(input) {
+      const documentId = requireUuid(input.documentId);
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        const { f, d, revisionId, publicationId } = await readable(
+          tx,
+          actor,
+          state,
+          documentId,
+        );
+        if (publicationId !== null) throw notFound();
+        c.decide(f, actor, state.now, "document.write", {
+          kind: "document",
+          id: documentId,
+        });
+        return publishing.plan(tx, actor, state, { d, revisionId });
+      });
+    },
+
+    /**
+     * DG-588: what a request shows with its table (`requested`), for whoever
+     * may read the request: `{ actor, proposalId }`, answers `{ proposalId,
+     * table }`, `table` null for one sent without answers.
+     */
+    async publishRequest(input) {
+      const resource = {
+        kind: "proposal",
+        id: requireUuid(input.proposalId),
+      };
+      return read(async (tx) => {
+        const { actor, state } = await enter(tx, input.actor);
+        const f = await c.load(tx, actor, state, "proposal.read", resource);
+        c.decide(f, actor, state.now, "proposal.read", resource);
+        return {
+          proposalId: resource.id,
+          table: await publishing.requested(tx, f.proposals[resource.id]),
         };
       });
     },
@@ -2070,7 +2321,7 @@ export function createTableRowServices(config) {
       return read(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
         const { d, table } = await readable(tx, actor, state, documentId);
-        const store = await storeOf(tx, documentId);
+        const store = await storeOf(tx, d);
         if (!store) return { documentId, unmatched: {} };
         const { access } = await graphOf(
           tx,
@@ -2113,11 +2364,11 @@ export function createTableRowServices(config) {
         const { key } = input;
         if (!own.table.columns.some((column) => column.key === key))
           throw new TableRowsError("unknown-column", { key });
-        await readable(tx, actor, state, table);
+        const other = await readable(tx, actor, state, table);
         await dismissOffer(tx, {
-          storeId: (await storeOf(tx, documentId))?.id,
+          storeId: (await storeOf(tx, own.d))?.id,
           key,
-          targetStoreId: (await storeOf(tx, table))?.id,
+          targetStoreId: (await storeOf(tx, other.d))?.id,
           actorId: actor.id,
         });
         return { documentId, key, table };

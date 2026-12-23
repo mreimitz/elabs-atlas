@@ -6,6 +6,7 @@ import { loadTable } from "../../src/spec/table-source.mjs";
 import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { lru } from "./lru.mjs";
 import { createTableGraph, opener } from "./table-links.mjs";
+import { storeBehind } from "./table-published.mjs";
 import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
@@ -569,7 +570,7 @@ export function createTableHistoryServices(config) {
       icuReady: async () => false,
       open: opener(
         (documentId) => readable(tx, actor, state, documentId),
-        (documentId) => storeOf(tx, documentId),
+        async (_, other) => (await storeAt(tx, other))?.id ?? null,
       ),
     });
     const node = graph.top({
@@ -647,12 +648,41 @@ export function createTableHistoryServices(config) {
     throw new StoreError("forbidden");
   }
 
-  async function storeOf(tx, documentId) {
+  /**
+   * The store whose changes the table `d` shows: `{ id, from, documentId }`
+   * or null. DG-588: a table that moved to Public has one history. In Public
+   * it starts after change `from`, the move; its draft shows all of it. A
+   * fixed copy has none.
+   */
+  async function storeAt(tx, d) {
     const { rows } = await tx.query(
-      "SELECT id FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
-      [documentId, tenantId],
+      "SELECT id, history_from FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
+      [d.id, tenantId],
     );
-    return rows.length ? rows[0].id : null;
+    if (rows.length)
+      return {
+        id: rows[0].id,
+        from: Number(rows[0].history_from ?? 0),
+        documentId: d.id,
+      };
+    if (!d.publishedAs) return null;
+    const moved = await storeBehind(tx, { documentId: d.id, tenantId });
+    return moved?.kind === "table"
+      ? { id: moved.id, from: 0, documentId: moved.documentId }
+      : null;
+  }
+
+  /**
+   * What a restore may change, `{ ownOnly, store, from }`. The rows of a
+   * table in Public are changed from its draft only by who may change them
+   * there: its owner, or someone who keeps the Public document.
+   */
+  async function restorable(tx, actor, state, { f, d, table }) {
+    const right = decideWrite(f, actor, state, d, table);
+    const store = await storeAt(tx, d);
+    if (store && store.documentId !== d.id && d.ownerId !== actor.id)
+      throw new StoreError("forbidden");
+    return { ...right, store: store?.id ?? null, from: store?.from ?? 0 };
   }
 
   async function enter(tx, given) {
@@ -732,8 +762,9 @@ export function createTableHistoryServices(config) {
         return await c.store.read(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
           const found = await readable(tx, actor, state, documentId);
-          const store = await storeOf(tx, documentId);
-          if (!store) throw notFound();
+          const at = await storeAt(tx, found.d);
+          if (!at) throw notFound();
+          const store = at.id;
           const now = await rowsNow(tx, store, [rowId]);
           // A row that does not exist now, or a private form answer, has no
           // history to show (the rows API answers neither).
@@ -750,10 +781,11 @@ export function createTableHistoryServices(config) {
             `SELECT seq, actor, via, before, after, at FROM table_row_changes
               WHERE store_id=$1::uuid AND row_id=$2::uuid
                 AND at >= now() - make_interval(days => $3)
+                AND seq > $7::bigint
                 AND ($4::bigint IS NULL OR seq < $4::bigint)
                 AND (before IS NULL OR after IS NULL OR before ?| $5::text[] OR after ?| $5::text[] OR before ? '${POSITION_KEY}' OR after ? '${POSITION_KEY}')
               ORDER BY seq DESC LIMIT $6`,
-            [store, rowId, HISTORY_DAYS, before, keys, limit + 1],
+            [store, rowId, HISTORY_DAYS, before, keys, limit + 1, at.from],
           );
           const page = rows.slice(0, limit);
           const changes = page.map((r) => shownChange(r, keys));
@@ -802,19 +834,24 @@ export function createTableHistoryServices(config) {
           const { actor, state } = await enter(tx, input.actor);
           const found = await readable(tx, actor, state, documentId);
           const empty = { documentId, rows: [], nextBefore: null };
+          const at = await storeAt(tx, found.d);
+          if (!at) return empty;
+          const store = at.id;
           const { rows: stores } = await tx.query(
-            "SELECT id, change_seq FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
-            [documentId, tenantId],
+            "SELECT change_seq FROM table_stores WHERE id=$1::uuid",
+            [store],
           );
           if (!stores.length) return empty;
-          const store = stores[0].id;
           const changeSeq = Number(stores[0].change_seq);
           // A restore reaches change numbers changeSeq - changesPerRestore
           // and later (`restore`: changeSeq - seq <= changesPerRestore, seq
           // the delete's number minus 1): a range of the primary key, read
           // backwards from `before`. Each candidate is checked on the
           // indexes (store_id, row_id, seq) and table_rows (store_id, id).
-          const from = Math.max(changeSeq - limits.changesPerRestore + 1, 1);
+          const from = Math.max(
+            changeSeq - limits.changesPerRestore + 1,
+            at.from + 1,
+          );
           const { rows } = await tx.query(
             `SELECT d.seq, d.row_id, d.actor, d.via, d.before, d.at FROM table_row_changes d
               WHERE d.store_id=$1::uuid AND d.seq >= $2::bigint
@@ -899,12 +936,15 @@ export function createTableHistoryServices(config) {
         return await c.store.transaction(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
           const opened = await readable(tx, actor, state, documentId);
-          const { f, d, table } = opened;
-          const { ownOnly } = decideWrite(f, actor, state, d, table);
+          const { ownOnly, store, from } = await restorable(
+            tx,
+            actor,
+            state,
+            opened,
+          );
           // A table restore touches anyone's rows: not for someone limited
           // to their own.
           if (scope === "table" && ownOnly) throw new StoreError("forbidden");
-          const store = await storeOf(tx, documentId);
           const { keys, columns, closed, shown } = await cellsOf(
             tx,
             actor,
@@ -944,6 +984,9 @@ export function createTableHistoryServices(config) {
             to,
             changesPerRestore: limits.changesPerRestore,
           });
+          // Before the move to Public the history is its publisher's.
+          if (seq < from)
+            throw new TableRowsError("invalid-input", { reason: "seq" });
           if (changeSeq - seq > limits.changesPerRestore)
             throw new TableRowsError("capacity-exceeded", {
               limit: "changesPerRestore",
@@ -1125,13 +1168,16 @@ export function createTableHistoryServices(config) {
         return await c.store.transaction(async (tx) => {
           const { actor, state } = await enter(tx, input.actor);
           const opened = await readable(tx, actor, state, documentId);
-          const { f, d, table } = opened;
           // Rights come before every limit and every reason: a reader is
           // refused whatever they send, and someone limited to their own
           // rows learns nothing about anyone else's (live, expired or
           // unknown) before not-own-row refuses them.
-          const { ownOnly } = decideWrite(f, actor, state, d, table);
-          const store = await storeOf(tx, documentId);
+          const { ownOnly, store, from } = await restorable(
+            tx,
+            actor,
+            state,
+            opened,
+          );
           // A table without a store never had a row: none is anyone's own.
           if (!store) {
             if (ownOnly)
@@ -1169,9 +1215,9 @@ export function createTableHistoryServices(config) {
                     at >= now() - make_interval(days => $3) AS kept,
                     COALESCE(octet_length(before::text), 0) AS bytes
                FROM table_row_changes
-              WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[])
+              WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND seq > $4::bigint
               ORDER BY row_id, seq DESC`,
-            [store, ids, HISTORY_DAYS],
+            [store, ids, HISTORY_DAYS, from],
           );
           const last = new Map(
             lastRows.map((r) => [

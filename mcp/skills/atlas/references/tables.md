@@ -257,7 +257,28 @@ exists; after the permanent purge they stay text.
 - Limits (an operator may set others): 1,000,000 rows a table, 200 columns, 32 KiB a row,
   10,000 characters a cell. Past one, `write` answers `limit-reached` with `limit` and `max`; waiting
   does not help: write fewer or smaller rows, or delete rows first.
-- Not yet: publishing a table, or a workbook with its tables.
+- Publishing a table: `proposal_submit` with `dryRun: true` first. `plan.ways` says how its rows can go:
+  `move` (the table itself, from then on in Public, changes show at once) or `copy` (a fixed copy, which
+  changes only with the next publication). Agree with the person who may change rows there
+  (`define` `setRights {rows: owner, named or everyone, people?}`), then ask one question for each of
+  `plan.sources`, a table the new readers may not open: `show` (only the rows in use, with the columns
+  named, as they are now), `leave-out` (others do not see those columns) or `publish` (that table goes to
+  review too). Never choose for them. Send it with `rows` and `sourceAnswers`; a source without an answer
+  is refused by name. Private answers of a form never go along.
+- After it: `describe` marks `hiddenInPublic` (left out) and `fixedSince` (values of that moment);
+  `proposal_get` answers `table`, with how many rows changed since the request was sent.
+- While that request waits, `describe` names it as `waitingRequest` and the columns are fixed: a `define`
+  that changes one is refused (`validation-failed`, and it says so). Rows go on changing. To change a column, ask the
+  person, then `proposal_decide` with `decision: "withdraw"`, change it and send it again.
+- In a table moved to Public, a `write` that would show rows of the person's private table to everyone
+  answers `needs-confirmation` with `shows` and saves nothing. Say what it shows; only on their yes send
+  it again with `confirm: true`.
+- Taking a table back from Public: `proposal_submit` with `dryRun: true` answers `plan.inPublic`. Tell the
+  person first what leaves with it (`shows`), what stays in Public (`stays`) and which tables use it
+  (`usedBy`). On their yes, `diagram_trash` with `documentId` and `etag` from `plan.inPublic` and
+  `editLive: true`; its publisher may do so. Their own table and its rows stay. `deleted_restore` puts
+  it back in Public; it cannot be published anew while it is in the Trash.
+- Not yet: publishing a workbook with all its tables in one request.
 
 ## Views and columns
 

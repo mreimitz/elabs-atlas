@@ -488,6 +488,7 @@ import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { tableEditorWalk as runTableEditorWalk } from "./helpers/table-editor-walk.mjs";
 import { tablesLiveWalk as runTablesLiveWalk } from "./helpers/tables-live-walk.mjs";
 import { tablesLinksWalk as runTablesLinksWalk } from "./helpers/tables-links-walk.mjs";
+import { tablesPublishWalk as runTablesPublishWalk } from "./helpers/tables-publish-walk.mjs";
 import { tablesWorkbooksWalk as runTablesWorkbooksWalk } from "./helpers/tables-workbooks-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
@@ -55252,6 +55253,21 @@ async function tablesLinksWalk(origin, people) {
 }
 
 /**
+ * DG-588: a table in Public: the question about a private table, the waiting request, what the
+ * reviewer and a reader see, one question for another row, taking it back, and a fixed copy.
+ */
+async function tablesPublishWalk(origin, people) {
+  await runTablesPublishWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+  });
+}
+
+/**
  * DG-587: workbooks: the Create window with its templates, the strip and the map, connecting by
  * dragging, shared choices, undo across tables, and templates of one's own and for everyone.
  */
@@ -109914,6 +109930,15 @@ function walkSteps(origin) {
     adminAndReader(tablesLinksWalk),
     // DG-587: its template for everyone goes to the Public area's Templates folder.
     adminAndReader(tablesWorkbooksWalk, starter),
+    // DG-588: Bea's table goes to Public: the questions, the review, the reader, taking it back.
+    step(tablesPublishWalk, async (w) => {
+      await w.ensurePublic();
+      return tablesPublishWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+        bea: await w.page("bea"),
+      });
+    }),
     // Step 21t2d (DG-615): My answers lists, downloads and erases a person's own form answers;
     // the administrator's Users panel shows counts only and erases one person's answers.
     adminAndReader(myAnswersWalk),

@@ -120,6 +120,7 @@ import { runChartConversion } from "./chart-conversion-run.mjs";
 import { announceRelease as announceReleaseOnce } from "./release-announcement.mjs";
 import { locksAdapter } from "./routes/locks.mjs";
 import { tableRowsAdapter } from "./routes/table-rows.mjs";
+import { storeBehind } from "./table-published.mjs";
 import { createTableRowServices } from "./table-row-services.mjs";
 import { tableHistoryAdapter } from "./routes/table-history.mjs";
 import { configureTableGraph } from "./table-graph.mjs";
@@ -919,18 +920,23 @@ export async function copyTableRows({
   limits,
 }) {
   if (rows !== "with") return;
-  const { rows: found } = await tx.query(
+  const { rows: own } = await tx.query(
     "SELECT id FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid AND row_count > 0",
     [fromDocumentId, tenantId],
   );
-  if (found.length === 0) return;
+  // DG-588: a table that moved to Public, or a fixed copy, shows another store's rows.
+  const behind = own.length
+    ? null
+    : await storeBehind(tx, { documentId: fromDocumentId, tenantId });
+  const from = own[0]?.id ?? behind?.id;
+  if (!from) return;
   const { storeId } = await createTableStore(tx, {
     tenantId,
     documentId: toDocumentId,
   });
   try {
     await copyRows(tx, {
-      fromStoreId: found[0].id,
+      fromStoreId: from,
       toStoreId: storeId,
       actorId: actor.id,
       via: actor.credential === "api-key" ? "mcp" : "browser",
@@ -1956,6 +1962,8 @@ function composeWith({
         partNotices,
         // DG-586: an approval into a table moves its rows' links as a save of it does.
         applyTableDefinition,
+        // DG-588: the rows, copies and answers that go to Public with a table.
+        tablePublishing: () => tableRowsOfSaves?.publishing ?? null,
       });
       if (typeof reviewServices.publishPublicHead === "function")
         publishPublicHead = reviewServices.publishPublicHead;

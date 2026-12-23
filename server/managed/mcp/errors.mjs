@@ -341,6 +341,9 @@ export const ERROR_HINTS = Object.freeze({
   // DG-584: the table facade's refusals (routes/table-rows.mjs).
   "cell-changed":
     "A row changed since your read; nothing was saved. The answer's rows hold each row's current version, values and authors: ask your person whether to keep theirs or yours (never overwrite silently), then send set again with that version.",
+  // DG-588: a write in a table moved to Public that names another private row.
+  "needs-confirmation":
+    "This would show rows of a private table to everyone in Public; nothing was saved. Name the rows and columns in shows to your person, and only after their yes send the same call with confirm: true.",
   "unknown-column":
     "The table has no column of that key (key). Read describe for the column keys.",
   // DG-589: table changes asked from a change no longer kept.

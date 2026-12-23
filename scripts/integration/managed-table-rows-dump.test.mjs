@@ -13,6 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
+  mkdir,
   chmod,
   mkdtemp,
   readFile,
@@ -67,7 +68,7 @@ const as = (url, user, password) => {
 
 const TABLES = {
   table_stores:
-    "SELECT id, tenant_id, document_id, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores ORDER BY id",
+    "SELECT id, tenant_id, document_id, kind, shown_in, source_store_id, proposal_id, shown_columns::text, history_from::text, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores ORDER BY id",
   table_rows:
     "SELECT store_id, id, position::text, cells::text, version, created_by, created_at::text, updated_by, updated_at::text, via_form, private_answer FROM table_rows ORDER BY store_id, id",
   table_row_changes:
@@ -524,6 +525,65 @@ test("the nightly row dump, restored into a fresh database, gives the same rows,
       next.seq,
       Number(before.table_stores.find((s) => s.id === a).change_seq) + 1,
     );
+
+    // DG-588: what a table in Public shows (a fixed copy, the rows of a private table, a number)
+    // is a store without a document of its own; the dump carries it and the restore brings it back.
+    for (const [kind, columns] of [
+      ["copy", null],
+      ["source", { columns: ["Name"] }],
+      ["numbers", { columns: ["Amount"] }],
+    ]) {
+      const id = randomUUID();
+      const cells = JSON.stringify({ Name: `In a ${kind}` });
+      await pool.query(
+        `INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, shown_columns, row_count, bytes, tail, history_from, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,1,octet_length($8::jsonb::text),1,3,'2026-12-01T10:00:00Z')`,
+        [
+          id,
+          tenantId,
+          kind,
+          docB,
+          a,
+          randomUUID(),
+          columns && JSON.stringify(columns),
+          cells,
+        ],
+      );
+      await pool.query(
+        "INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) VALUES ($1,$2,1,$3::jsonb,$4,$4)",
+        [id, added.rows[2].id, cells, alice.id],
+      );
+    }
+    const shown = await everything(pool);
+    assert.equal(shown.table_stores.length, 7);
+    const second = join(dir, "second");
+    await mkdir(second, { mode: 0o700 });
+    await runTableRowsDump({
+      argv: ["--out-dir", second],
+      env: {
+        ATLAS_BACKUP_DATABASE_URL: backupUrl,
+        ATLAS_BACKUP_DATABASE_TLS: "disable",
+        ATLAS_BACKUP_TENANT_ID: tenantId,
+      },
+    });
+    for (const table of [
+      "table_links",
+      "table_row_changes",
+      "table_rows",
+      "table_stores",
+    ])
+      await freshPool.query(`DELETE FROM ${table}`);
+    const [secondFile] = await readdir(second);
+    const whole = await runTableRowsRestore({
+      argv: ["--file", join(second, secondFile), "--apply"],
+      env: {
+        ATLAS_RESTORE_DATABASE_URL: as(fresh, runtimeRole, runtimePassword),
+        ATLAS_RESTORE_DATABASE_TLS: "disable",
+        ATLAS_RESTORE_TENANT_ID: tenantId,
+      },
+    });
+    assert.deepEqual(whole.skipped, []);
+    assert.deepEqual(await everything(freshPool), shown);
   } finally {
     // Every connection ends before a database is dropped (a forced drop ends what is left, and
     // an ended connection without a listener would end the test process).

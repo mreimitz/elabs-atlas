@@ -103,6 +103,8 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "cell-changed",
   "unknown-column",
   "rows-not-at-publication",
+  // DG-588: table verb write naming another row of a private table in Public.
+  "needs-confirmation",
   // DG-615 (slice S5): table verb erase while the operator has not switched
   // erasure on (ATLAS_TABLE_ERASURE).
   "erasure-off",

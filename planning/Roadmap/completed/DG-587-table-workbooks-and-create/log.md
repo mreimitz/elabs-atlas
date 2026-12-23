@@ -12,7 +12,7 @@
 * **Fixed on the way**: the count on a filtered choice column was wrong on `d476a9055`.
 * **Fixed on the way** (from DG-589): with live changes on, rows read again while an edit was still being written put the old value back on the page until the next read; the server held the new one. Such an answer is no longer taken (`src/managed/tables/table-read-guard.ts`).
 * **Limits**: undo across tables lives in the page and is gone after a reload; undoing a column change stays separate. Renaming a choice in a table that stands alone does not reach filters in other tables.
-* **Moved**: the publish steps of `books.mjs`, publishing a workbook with its tables, and "Save as a template" for a person who reads only the published version to [DG-588](../../DG-588-table-publishing/item.md); Excel sheets to [DG-592](../../DG-592-table-excel-import/item.md), as this item's scope says; the fresh assistant session to [DG-456](../../DG-456-pilot-acceptance/item.md).
+* **Moved**: the publish steps of `books.mjs`, publishing a workbook with its tables, and "Save as a template" for a person who reads only the published version to [DG-588](../DG-588-table-publishing/item.md); Excel sheets to [DG-592](../../DG-592-table-excel-import/item.md), as this item's scope says; the fresh assistant session to [DG-456](../../DG-456-pilot-acceptance/item.md).
 * **Completion**: Table workbooks and creating tables shipped
 
 ## 2026-12-19

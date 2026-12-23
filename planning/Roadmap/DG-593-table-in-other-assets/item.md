@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Tables in documents, stories and charts"
 description: "Tables appear where Atlas content is: a list placed in a document, a table's view on a story slide fixed at publishing, every chart reading a table, its own rows moved there automatically, and a whiteboard card that opens a table."
 tags: ["roadmap", "DG-593"]
-timestamp: "2026-12-23T03:00:00Z"
+timestamp: "2026-12-23T01:55:52Z"
 status: "planned"
 depends_on: ["DG-588"]
 mcp: "in-item"
@@ -33,11 +33,11 @@ The reason to keep data in Atlas rather than Excel is that one change reaches ev
 - [ ] Used in: the table's Used in panel lists every document, story, chart and board that reads it
 - [ ] Deleting or taking back a table that others read shows the list first
 - [ ] Links, values shown from another table, add-ups and colour rules work in a table placed in a document, story or whiteboard as they do on the table's own page (from DG-586)
-- [ ] The publish window of a document, story or whiteboard covers its tables: lists stay live, charts show today's numbers with "As of" and an update icon when newer numbers exist (decision 2); columns hidden in the document but going along are named; private sources are asked about as for a table, nothing preselected (from [DG-588](../DG-588-table-publishing/item.md))
-- [ ] After publishing, a chart or a new table inside a public document asks once before it shows private values; a chart left out stays with its owner with a lock icon (from [DG-588](../DG-588-table-publishing/item.md))
-- [ ] A workbook with its tables, and a table inside one, can be copied; until then the copy is refused with the reason (from [DG-588](../DG-588-table-publishing/item.md))
-- [ ] A folder publication takes tables, workbooks and documents that hold tables, with the answers about private sources, in the interface and over `folder_publish` and `folder_publish_preview`; until then they stay out with the reason `holds-tables` (from [DG-588](../DG-588-table-publishing/item.md))
-- [ ] The publishing steps of the prototype checks `breakit.mjs`, `red.mjs` and `link.mjs` that go through a document or a chart pass against the hosted build, with raw-response tests for a person without rights (from [DG-588](../DG-588-table-publishing/item.md))
+- [ ] The publish window of a document, story or whiteboard covers its tables: lists stay live, charts show today's numbers with "As of" and an update icon when newer numbers exist (decision 2); columns hidden in the document but going along are named; private sources are asked about as for a table, nothing preselected (from [DG-588](../completed/DG-588-table-publishing/item.md))
+- [ ] After publishing, a chart or a new table inside a public document asks once before it shows private values; a chart left out stays with its owner with a lock icon (from [DG-588](../completed/DG-588-table-publishing/item.md))
+- [ ] A workbook with its tables, and a table inside one, can be copied; until then the copy is refused with the reason (from [DG-588](../completed/DG-588-table-publishing/item.md))
+- [ ] A folder publication takes tables, workbooks and documents that hold tables, with the answers about private sources, in the interface and over `folder_publish` and `folder_publish_preview`; until then they stay out with the reason `holds-tables` (from [DG-588](../completed/DG-588-table-publishing/item.md))
+- [ ] The publishing steps of the prototype checks `breakit.mjs`, `red.mjs` and `link.mjs` that go through a document or a chart pass against the hosted build, with raw-response tests for a person without rights (from [DG-588](../completed/DG-588-table-publishing/item.md))
 - [ ] MCP: the document, story and whiteboard tools accept the table directive and placement
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill places a table's view in a document with a sum over it, and points a chart at the table, recorded in the item's log

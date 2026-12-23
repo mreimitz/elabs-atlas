@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Plan rules and the Software delivery template"
 description: "A project can carry a plan (goals, items, milestones, decisions and evidence in one workbook) whose rules the server enforces on every write, and Software delivery is a built-in template that starts with one."
 tags: ["roadmap", "DG-640"]
-timestamp: "2026-12-22T21:22:04Z"
+timestamp: "2026-12-23T01:55:52Z"
 status: "planned"
 depends_on: ["DG-637", "DG-586", "DG-587", "DG-589"]
 mcp: "in-item"
@@ -31,7 +31,7 @@ A plan is only worth trusting when nothing counts as done without evidence and n
 
 ## Scope
 
-In: the workbook, the rules, the guards, the template. Out: the Plan view and item page ([DG-641](/Roadmap/DG-641-plan-view-item-page/item.md)), the Review view ([DG-642](/Roadmap/DG-642-project-review-view/item.md)), the agent brief ([DG-643](/Roadmap/DG-643-agent-brief-actions/item.md)). Decisions that a spec refers to stay documents until [DG-588](/Roadmap/DG-588-table-publishing/item.md) gives table rows versions.
+In: the workbook, the rules, the guards, the template. Out: the Plan view and item page ([DG-641](/Roadmap/DG-641-plan-view-item-page/item.md)), the Review view ([DG-642](/Roadmap/DG-642-project-review-view/item.md)), the agent brief ([DG-643](/Roadmap/DG-643-agent-brief-actions/item.md)). Decisions that a spec refers to stay documents until [DG-588](/Roadmap/completed/DG-588-table-publishing/item.md) gives table rows versions.
 
 **Size:** L: more than two weeks. Split it at the start if a part can ship on its own.
 

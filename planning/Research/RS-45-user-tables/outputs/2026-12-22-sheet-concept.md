@@ -3,7 +3,7 @@ type: "Research Output"
 title: "The table page as a sheet"
 description: "Why the built table looked plainer than the prototype, detail by detail, and the page concept that replaces it: one bar, a real sheet, sums in the footer, the row opened beside it, and a fixed place for every control the later table items bring."
 tags: ["research", "output", "RS-45"]
-timestamp: "2026-12-22T21:22:04Z"
+timestamp: "2026-12-23T01:55:52Z"
 status: "review"
 ---
 
@@ -64,7 +64,7 @@ Every control of the open items has a place now, so none of them adds a bar.
 | [Links and colour](/Roadmap/completed/DG-586-table-links-and-colour/item.md) | The offer to connect; "Show from"; adding up; colour rules | Icon in the column's header; the column card; a line "Colour" in View options |
 | [Several people at once](/Roadmap/completed/DG-589-table-live-changes/item.md) | Who is here; rows changed by others | Avatars in the asset bar as on every asset; a sentence in the footer with Show |
 | [Workbooks](/Roadmap/completed/DG-587-table-workbooks-and-create/item.md) | Several tables, the map | [Tabs under the footer](sheet-concept/b-workbook.png), only when there is more than one table |
-| [Publishing](/Roadmap/DG-588-table-publishing/item.md) | The questions before publishing | The asset bar's Publish, as for a document |
+| [Publishing](/Roadmap/completed/DG-588-table-publishing/item.md) | The questions before publishing | The asset bar's Publish, as for a document |
 | [Excel import](/Roadmap/DG-592-table-excel-import/item.md) | The import window | The Create window; nothing on the table page |
 | [Forms](/Roadmap/DG-590-table-forms-and-polls/item.md) | A form for a table | One more kind behind the views' plus |
 | [Downloads](/Roadmap/DG-591-table-downloads/item.md) | The download window | The asset bar's More |

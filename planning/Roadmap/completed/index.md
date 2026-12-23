@@ -514,6 +514,7 @@
 * [Table editor](DG-585-table-editor/) - Browse table editor.
 * [Links, lookups, rollups and colour rules](DG-586-table-links-and-colour/) - Browse links, lookups, rollups and colour rules.
 * [Workbooks, templates and the Create window](DG-587-table-workbooks-and-create/) - Browse workbooks, templates and the create window.
+* [Publishing tables and workbooks](DG-588-table-publishing/) - Browse publishing tables and workbooks.
 * [Live changes and presence in tables](DG-589-table-live-changes/) - Browse live changes and presence in tables.
 * [Table history, restore and erasure](DG-594-table-history-and-erasure/) - Browse table history, restore and erasure.
 * [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.

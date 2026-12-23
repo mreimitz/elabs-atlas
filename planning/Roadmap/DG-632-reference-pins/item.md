@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pins on every reference"
 description: "Every reference between assets says whether it keeps the approved version or follows the latest, readers can switch to \"as approved\", and a changed part raises a re-approval card instead of silently changing or blocking an approved spec."
 tags: ["roadmap", "DG-632"]
-timestamp: "2026-12-22T18:31:00Z"
+timestamp: "2026-12-23T01:55:52Z"
 status: "planned"
 depends_on: ["DG-647"]
 mcp: "in-item"
@@ -30,7 +30,7 @@ Reuse is one of Atlas's two core value props, and today the word pinned means fi
 
 ## Scope
 
-In: the mode on each reference, the switch, the card, impact, the closure. Out: versions of table rows ([DG-588](/Roadmap/DG-588-table-publishing/item.md)); the item page that shows a spec in place ([DG-641](/Roadmap/DG-641-plan-view-item-page/item.md)); the agent brief ([DG-643](/Roadmap/DG-643-agent-brief-actions/item.md)).
+In: the mode on each reference, the switch, the card, impact, the closure. Out: versions of table rows ([DG-588](/Roadmap/completed/DG-588-table-publishing/item.md)); the item page that shows a spec in place ([DG-641](/Roadmap/DG-641-plan-view-item-page/item.md)); the agent brief ([DG-643](/Roadmap/DG-643-agent-brief-actions/item.md)).
 
 **Size:** L: more than two weeks. Split it at the start if a part can ship on its own.
 

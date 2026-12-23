@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-22T21:22:04Z"
+timestamp: "2026-12-23T01:55:52Z"
 status: "current"
 ---
 
@@ -3687,6 +3687,21 @@ Completed 2026-12-22. Roadmap item: [DG-587](/Roadmap/completed/DG-587-table-wor
 
 - `server/managed/workbook-services.mjs`
 - `src/managed/tables/table-read-guard.ts`
+
+### DG-588 — Publishing tables and workbooks
+
+Completed 2026-12-23. Roadmap item: [DG-588](/Roadmap/completed/DG-588-table-publishing/item.md).
+
+**Shipped:** A table or a workbook goes to Public with its rows: a personal one moves, one from a Shared folder goes as a fixed copy; values from a table the readers may not open are asked about once per source with nothing preselected; a workbook goes and comes back as one; after publishing, whatever would show more is asked once; the same over MCP.
+
+**Planned vs delivered:** Fixed copies are table stores of their own kinds, not entries in table_shown_states. The publish window keeps its two steps. Documents, stories and whiteboards that hold tables, charts as of a date, copying a workbook, and folder publications that take tables moved to DG-593.
+
+**Known gaps:** The production image was not built or smoke-tested. No test of its own: a change by another person carried into Public, the As-of date, connections through two tables, connections to a table taken back, and a document sent with its tables. The run by a fresh assistant session is in DG-456.
+
+**Where the code lives:**
+
+- `server/managed/table-publishing.mjs`
+- `src/managed/tables/publish-table.tsx`
 
 ### DG-589 — Live changes and presence in tables
 

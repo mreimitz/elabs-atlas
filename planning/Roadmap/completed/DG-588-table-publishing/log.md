@@ -18,6 +18,7 @@
 * **Decisions made while building the second part**: tables in a workbook keep their own right to change rows; a table deleted from the workbook since the last publication leaves Public with the next one; copying a workbook that holds tables is refused with the reason.
 * **Evidence**: walk steps `tablesWorkbooksWalk` and `tablesPublishWalk` 51 of 51; database suites `managed-table-publishing` 30 of 30 and `managed-folder-publications` 22 of 22. With its check removed, each named test fails: a reader's workbook page, the template offer, `holds-tables`, the parent of a published table, the private answer at approval, a missing answer, left-out columns, the question after publishing, and the refused workbook copy.
 * **Not proven**: the production image was not built or smoke-tested; a change by another person carried into Public, the "As of" date, connections through two tables, and connections to a table that was taken back have no test of their own.
+* **Completion**: Publishing tables and workbooks
 
 ## 2026-12-20
 

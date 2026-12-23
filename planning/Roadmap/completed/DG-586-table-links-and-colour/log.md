@@ -14,7 +14,7 @@
 * **MCP dry run**: `define dryRun` answers the first row's value for a new lookup or rollup too, as the card's proof line, worked out by the server as the person may see it. A lookup through a link made in the same call answers a note instead: the names connect when it is saved.
 * **Known gap**: a change in another table does not reach an open table that shows or adds up its values until it is read again.
 * **Walk step**: `tablesLinksWalk` (`scripts/tests/helpers/tables-links-walk.mjs`), the name `--only` takes; this item calls it `tables-links`.
-* **Moved**: colours in the download to [DG-591](../../DG-591-table-downloads/item.md); links in tables placed in other assets to [DG-593](../../DG-593-table-in-other-assets/item.md); the questions about a private source on publishing to [DG-588](../../DG-588-table-publishing/item.md); the fresh assistant session to [DG-456](../../DG-456-pilot-acceptance/item.md).
+* **Moved**: colours in the download to [DG-591](../../DG-591-table-downloads/item.md); links in tables placed in other assets to [DG-593](../../DG-593-table-in-other-assets/item.md); the questions about a private source on publishing to [DG-588](../DG-588-table-publishing/item.md); the fresh assistant session to [DG-456](../../DG-456-pilot-acceptance/item.md).
 * **Completion**: Linked tables, add-ups and colour rules shipped
 
 ## 2026-12-21

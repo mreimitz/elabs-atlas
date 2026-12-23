@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Open export of a folder, project or workspace"
 description: "A person can take everything they can read out of Atlas, for a folder, a project or the whole workspace, in open formats that open in other tools with Atlas switched off and can be brought back."
 tags: ["roadmap", "DG-633"]
-timestamp: "2026-12-22T08:32:44Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+depends_on: ["DG-647"]
 mcp: "in-item"
 ---
 
@@ -34,7 +35,7 @@ In: the writer, the job, the window, the round-trip test. Out: table rows and CS
 
 **Size:** L: more than two weeks. Split it at the start if a part can ship on its own.
 
-**Needs:** nothing; it can start now.
+**Needs:** [DG-647](/Roadmap/DG-647-project-picture-trial/item.md) Two-week trial of the project picture: the owner decides there whether this item is built (owner decision 2026-12-22). It needs nothing else.
 
 **Needed by:** [DG-644](/Roadmap/DG-644-repository-link-plan-mirror/item.md) Repository link and plan mirror.
 

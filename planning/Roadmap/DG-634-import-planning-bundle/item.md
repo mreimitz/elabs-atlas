@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Import a planning bundle"
 description: "A folder of Markdown planning files, this repository's own included, can be imported with its links, pictures and logs intact."
 tags: ["roadmap", "DG-634"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
 mcp: "excluded: Markdown folder import runs in the browser only (owner 2026-10-27)"
 ---
@@ -34,7 +34,7 @@ In: the Markdown folder import. Out: turning items and milestones into table row
 
 **Needs:** nothing; it can start now.
 
-**Needed by:** [DG-645](/Roadmap/DG-645-projects-launch-acceptance/item.md) Projects launch acceptance.
+**Needed by:** [DG-646](/Roadmap/DG-646-project-picture/item.md) Project picture from a planning folder; [DG-645](/Roadmap/DG-645-projects-launch-acceptance/item.md) Projects launch acceptance.
 
 ## To settle at the start
 

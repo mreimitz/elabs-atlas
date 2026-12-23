@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Folder copy with relinking"
 description: "A person can copy a whole folder tree, and references between the copied assets point to the copies while references to anything outside stay as they were."
 tags: ["roadmap", "DG-631"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+depends_on: ["DG-647"]
 mcp: "in-item"
 ---
 
@@ -33,7 +34,7 @@ In: the server copy, relinking, provenance, rights, MCP. Out: copying table rows
 
 **Size:** L: more than two weeks. Split it at the start if a part can ship on its own.
 
-**Needs:** nothing; it can start now.
+**Needs:** [DG-647](/Roadmap/DG-647-project-picture-trial/item.md) Two-week trial of the project picture: the owner decides there whether this item is built (owner decision 2026-12-22). It needs nothing else.
 
 **Needed by:** [DG-637](/Roadmap/DG-637-project-templates-research-empty/item.md) Project templates: Research and Empty.
 

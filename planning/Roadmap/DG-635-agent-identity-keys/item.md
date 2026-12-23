@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Agent identity on keys"
 description: "A personal API key can be marked as an agent working for its person, and history, activity and reviews show the agent beside the person's name."
 tags: ["roadmap", "DG-635"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+depends_on: ["DG-647"]
 mcp: "in-item"
 ---
 
@@ -32,7 +33,7 @@ In: the mark on keys and where it shows. Out: narrower rights for agent keys; wh
 
 **Size:** M: one to two weeks.
 
-**Needs:** nothing; it can start now.
+**Needs:** [DG-647](/Roadmap/DG-647-project-picture-trial/item.md) Two-week trial of the project picture: the owner decides there whether this item is built (owner decision 2026-12-22). It needs nothing else.
 
 **Needed by:** [DG-643](/Roadmap/DG-643-agent-brief-actions/item.md) Agent brief and agent actions over MCP.
 

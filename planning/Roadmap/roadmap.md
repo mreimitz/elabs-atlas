@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-22T16:36:10Z"
+timestamp: "2026-12-22T18:30:22Z"
 status: "active"
 ---
 
@@ -98,6 +98,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-643-agent-brief-actions](DG-643-agent-brief-actions/item.md) — Agent brief and agent actions over MCP · `planned`
 * [DG-644-repository-link-plan-mirror](DG-644-repository-link-plan-mirror/item.md) — Repository link and plan mirror · `planned`
 * [DG-645-projects-launch-acceptance](DG-645-projects-launch-acceptance/item.md) — Projects launch acceptance · `planned`
+* [DG-646-project-picture](DG-646-project-picture/item.md) — Project picture from a planning folder · `planned`
+* [DG-647-project-picture-trial](DG-647-project-picture-trial/item.md) — Two-week trial of the project picture · `planned`
 
 ## Completed Roadmap Items
 

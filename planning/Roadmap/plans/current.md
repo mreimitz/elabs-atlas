@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "active"
 ---
 
@@ -219,7 +219,7 @@ There are 22 required V1 items (DG-100 added on 2026-10-05), thirteen V2 items (
 
 ## Projects with templates (2026-12-22)
 
-[DG-630 to DG-645 delivery plan](2026-12-22-projects-with-templates-plan.md): projects made from templates, first without rules (Research, Empty and people's own templates), then software plans with rules, Plan and Review, then agents and the repository. Unscheduled; DG-630 to DG-635 have no dependency. The software plan waits for the user tables track. Open owner questions are listed in the plan.
+[DG-630 to DG-647 delivery plan](2026-12-22-projects-with-templates-plan.md): **small version first** (owner, 2026-12-22). DG-634 can start now, then DG-646, a read-only project picture, then DG-647, a two-week trial on Atlas. All other items are on hold until the owner decides after the trial. They cover projects made from templates, first without rules (Research, Empty and people's own templates), then software plans with rules, Plan and Review, then agents and the repository. Unscheduled. The software plan waits for the user tables track. Open owner questions are listed in the plan.
 
 ## Whiteboards (2026-12-05)
 

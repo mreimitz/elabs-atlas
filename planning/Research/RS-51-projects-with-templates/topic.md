@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Projects with templates: planning work in Atlas"
 description: "Decide whether research, plans, specs, mockups and the roadmap can live in Atlas as projects made from templates, with coding agents reading and writing them over MCP, and what the project area would look like."
 tags: ["research", "RS-51"]
-timestamp: "2026-12-22T08:32:44Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "active"
 ---
 
@@ -33,7 +33,7 @@ The owner can decide to build or drop the concept from recorded choices, open qu
 
 ## Outputs
 
-The owner asked for the roadmap items on 2026-12-22: DG-630 to DG-645, in the [delivery plan](/Roadmap/plans/2026-12-22-projects-with-templates-plan.md). Nothing is built yet.
+The owner asked for the roadmap items on 2026-12-22: DG-630 to DG-645, in the [delivery plan](/Roadmap/plans/2026-12-22-projects-with-templates-plan.md). A small read-only version (DG-646) and a trial (DG-647) come first; the others wait. Nothing is built yet.
 
 - **[Roadmap structure](./outputs/2026-12-21-roadmap-structure.md)**: sixteen items with needs, screens, proofs and sizes; the source of DG-630 to DG-645.
 - **[Fit analysis, market scan and concept log](./notes/2026-12-21-analysis.md)**: read this first. How the planning folder fits Atlas, the market, the Plan concept, templates, the redesign, the value props and the gaps, in the order they were worked out.
@@ -42,6 +42,8 @@ The owner asked for the roadmap items on 2026-12-22: DG-630 to DG-645, in the [d
   - [Real look](./outputs/prototypes/2-real-look/): templates, create, project page, roadmap, repository connection, template update, shaping a template from Empty, in Atlas's own look. Replaced by the redesign.
   - [Chosen design](./outputs/prototypes/3-chosen-design/): one project page with three views (Home, Plan, Review); everything else is ordinary folders. Chosen by the owner.
   - [Without rules](./outputs/prototypes/4-without-rules/): Research, customer engagement and Empty projects, and the template's views.
+  - [Living map](./outputs/prototypes/5-living-map/): map, timeline and research in three versions, with the sources of the latest; the design of DG-646.
+- **[Living map concept](./notes/2026-12-22-living-map-concept.md)**: the latest concept, what was measured, its limits and why a trial comes first.
 - Studies: [reuse, which version counts](./notes/2026-12-21-study-reuse.md), [leaving Atlas freely](./notes/2026-12-21-study-leaving-atlas.md), [projects without rules](./notes/2026-12-21-study-without-rules.md), and the [redesign rationale](./notes/2026-12-21-redesign-rationale.md).
 
 ### Owner decisions, 2026-12-21
@@ -59,6 +61,9 @@ The owner asked for the roadmap items on 2026-12-22: DG-630 to DG-645, in the [d
 
 1. Create the roadmap items from the draft structure.
 2. An agent may start an open export over MCP as its person and receives a short-lived download link; this relaxes the exclusion of 2026-11-12 for the open export only.
+
+3. Build a small read-only version first: import a planning folder, see the map, timeline and research, refresh when files change. The other project items wait until it has been used on Atlas for two weeks (DG-634, DG-646, DG-647).
+4. Keep every prototype in the repository.
 
 ### Open questions
 

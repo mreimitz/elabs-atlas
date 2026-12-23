@@ -2,6 +2,10 @@
 
 ## 2026-12-22
 
+* **Findings**: Added the [living map concept](notes/2026-12-22-living-map-concept.md) with three prototype versions, sources and renders.
+
+* **Decision**: The owner chose a small read-only version and a two-week trial before the other project items (DG-646, DG-647), and asked that all prototypes are kept.
+
 * **Decision**: The owner asked for the roadmap items; the drafts became DG-630 to DG-645 with a [delivery plan](/Roadmap/plans/2026-12-22-projects-with-templates-plan.md).
 
 ## 2026-12-21

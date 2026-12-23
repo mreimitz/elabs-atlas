@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "One project page: Home and margin"
 description: "A project opens as one page without tabs: Home answers what waits on you, where the project stands and what happened lately, and the margin holds the facts."
 tags: ["roadmap", "DG-636"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
 depends_on: ["DG-630"]
 mcp: "in-item"
@@ -41,6 +41,8 @@ In: the page, Home, the margin, the newcomer state. Out: Plan ([DG-641](/Roadmap
 **Needed by:** [DG-638](/Roadmap/DG-638-your-projects-sidebar/item.md) Your projects in the sidebar; [DG-641](/Roadmap/DG-641-plan-view-item-page/item.md) Plan view and item page; [DG-642](/Roadmap/DG-642-project-review-view/item.md) Review view.
 
 ## Screens
+
+The screens below are reviewed again after the trial ([DG-647](/Roadmap/DG-647-project-picture-trial/item.md)), against the [living map concept](/Research/RS-51-projects-with-templates/notes/2026-12-22-living-map-concept.md).
 
 Each opens in a browser on its own. The screens settle behaviour, order and words; the code comes from Atlas's own components.
 

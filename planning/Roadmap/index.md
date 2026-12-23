@@ -62,4 +62,6 @@
 * [Agent brief and agent actions over MCP](DG-643-agent-brief-actions/) - Browse agent brief and agent actions over mcp.
 * [Repository link and plan mirror](DG-644-repository-link-plan-mirror/) - Browse repository link and plan mirror.
 * [Projects launch acceptance](DG-645-projects-launch-acceptance/) - Browse projects launch acceptance.
+* [Project picture from a planning folder](DG-646-project-picture/) - Browse project picture from a planning folder.
+* [Two-week trial of the project picture](DG-647-project-picture-trial/) - Browse two-week trial of the project picture.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

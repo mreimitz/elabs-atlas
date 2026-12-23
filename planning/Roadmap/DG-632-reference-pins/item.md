@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Pins on every reference"
 description: "Every reference between assets says whether it keeps the approved version or follows the latest, readers can switch to \"as approved\", and a changed part raises a re-approval card instead of silently changing or blocking an approved spec."
 tags: ["roadmap", "DG-632"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+depends_on: ["DG-647"]
 mcp: "in-item"
 ---
 
@@ -33,7 +34,7 @@ In: the mode on each reference, the switch, the card, impact, the closure. Out: 
 
 **Size:** L: more than two weeks. Split it at the start if a part can ship on its own.
 
-**Needs:** nothing; it can start now.
+**Needs:** [DG-647](/Roadmap/DG-647-project-picture-trial/item.md) Two-week trial of the project picture: the owner decides there whether this item is built (owner decision 2026-12-22). It needs nothing else.
 
 **Needed by:** [DG-639](/Roadmap/DG-639-template-updates-proposal/item.md) Template updates as one proposal; [DG-641](/Roadmap/DG-641-plan-view-item-page/item.md) Plan view and item page; [DG-643](/Roadmap/DG-643-agent-brief-actions/item.md) Agent brief and agent actions over MCP.
 

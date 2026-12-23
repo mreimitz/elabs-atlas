@@ -1,0 +1,7 @@
+cd "$(dirname "$0")"
+{ cat <<'H'
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Projects as a living map</title>
+<meta name="claude:search" content="A clickable product design concept for project pages in an architecture tool. The project's own system diagram is the home page, a release slider shows the system at each release, and decisions are made in place. Includes a plan board, a review screen, a guided tour, a research project and project creation.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"><style>
+H
+cat style.css atlas.css; echo '</style></head><body><nav id="jump" aria-label="Concept screens"></nav><div id="app"></div><nav id="tab" aria-label="Project views"></nav><script>'; cat app2.js; echo '</script></body></html>'; } > index.html

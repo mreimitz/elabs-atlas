@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Review view"
 description: "One focused queue shows everything in a project that waits for a person's acceptance, decision or approval, with the evidence, the criterion and where the evidence came from."
 tags: ["roadmap", "DG-642"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
 depends_on: ["DG-636", "DG-640"]
 mcp: "in-item"
@@ -39,6 +39,8 @@ In: the queue, accepting, asking for a change, origin. Out: the queue for Resear
 **Needed by:** [DG-645](/Roadmap/DG-645-projects-launch-acceptance/item.md) Projects launch acceptance.
 
 ## Screens
+
+The screens below are reviewed again after the trial ([DG-647](/Roadmap/DG-647-project-picture-trial/item.md)), against the [living map concept](/Research/RS-51-projects-with-templates/notes/2026-12-22-living-map-concept.md).
 
 Each opens in a browser on its own. The screens settle behaviour, order and words; the code comes from Atlas's own components.
 

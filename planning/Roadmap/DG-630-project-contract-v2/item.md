@@ -3,8 +3,9 @@ type: "Roadmap Item"
 title: "Project contract, version two"
 description: "The project file records which template and version a project came from, the answers given at creation, optional plan rules, a repository link and the template's own names for the stages, and every existing project keeps working unchanged."
 tags: ["roadmap", "DG-630"]
-timestamp: "2026-12-22T08:21:25Z"
+timestamp: "2026-12-22T18:31:00Z"
 status: "planned"
+depends_on: ["DG-647"]
 mcp: "in-item"
 ---
 
@@ -32,7 +33,7 @@ In: fields, validation, migration, MCP. Out: what the fields do on screen ([DG-6
 
 **Size:** M: one to two weeks.
 
-**Needs:** nothing; it can start now.
+**Needs:** [DG-647](/Roadmap/DG-647-project-picture-trial/item.md) Two-week trial of the project picture: the owner decides there whether this item is built (owner decision 2026-12-22). It needs nothing else.
 
 **Needed by:** [DG-636](/Roadmap/DG-636-project-page-home/item.md) One project page: Home and margin; [DG-637](/Roadmap/DG-637-project-templates-research-empty/item.md) Project templates: Research and Empty.
 

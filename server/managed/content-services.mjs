@@ -4148,6 +4148,12 @@ export function createContentServices(config) {
         (tableRows?.rows !== undefined)
       )
         throw new StoreError("invalid-input");
+      // DG-588: the copy would open without the tables, which are documents of their own.
+      if (
+        d.kind === "workbook" &&
+        (await tx.documents.ownedTables(d.id)).length
+      )
+        throw ownedChartRefused("workbook-copy");
       await rowsReadable(tx, actor, state, tableRows, d.id);
       await rowsAtPublication(tx, tableRows, p, d);
       return { p, d, r, locks: Object.keys(f.documents).sort() };

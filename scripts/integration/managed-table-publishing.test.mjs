@@ -185,6 +185,48 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     assert.ok(res.body.includes(`"${code}"`), res.body);
     for (const word of words) assert.ok(res.body.includes(word), res.body);
   };
+  /** A save as the app sends it: what is in Public is published with it. */
+  const write = async (id, change, who = author) => {
+    const at = await head(id, who);
+    return send(
+      who,
+      "POST",
+      `/api/v1/documents/${id}/revisions`,
+      {
+        expectedRevisionId: at.headRevisionId,
+        yaml: change(await text(id)),
+        schemaVersion: "1",
+        summary: "Changed",
+      },
+      { "If-Match": at.etag },
+    );
+  };
+  /** `{ id, [key]: table id }` of a new workbook, its tables given by key. */
+  const workbook = async (title, tables, folderId = personal, who = author) => {
+    const made = ok(
+      await send(who, "POST", "/api/v1/workbooks", {
+        folderId,
+        yaml: `workbook: 1\ntitle: ${title}\n`,
+        rows: "empty",
+        tables: Object.entries(tables).map(([key, yaml]) => ({ key, yaml })),
+      }),
+      201,
+    );
+    return {
+      id: made.document.id,
+      ...Object.fromEntries(made.tables.map(({ key, id }) => [key, id])),
+    };
+  };
+  const tablesOf = async (id, who) =>
+    ok(await send(who, "GET", `/api/v1/documents/${id}/tables`)).tables.map(
+      ({ title }) => title,
+    );
+  const planOf = async (id) =>
+    ok(await send(author, "GET", `/api/v1/tables/${id}/publish-plan`));
+  const trash = async (id, who = author) =>
+    send(who, "DELETE", `/api/v1/documents/${id}`, undefined, {
+      "If-Match": (await head(id, who)).etag,
+    });
   /** A raw answer without ids and times, whose digits may hold any number. */
   const said = (body) =>
     body
@@ -563,6 +605,27 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     const shown = await publish(id, { rows: "copy" });
     assert.deepEqual(await cells(shown, eva), [{ name: "Open" }]);
   });
+
+  await t.test(
+    "a private answer that arrives while the request waits",
+    async () => {
+      const id = await table("Later form", suppliersText("Later form"));
+      const [mine] = await add(id, [{ name: "Private" }, { name: "Open" }]);
+      const proposal = ok(await submit(id, { rows: "move" }), 201);
+      const flag = (on) =>
+        w.db.query("UPDATE table_rows SET private_answer=$2 WHERE id=$1", [
+          mine,
+          on,
+        ]);
+      await flag(true);
+      refused(await w.approve(erin, proposal), "holds-private-answers");
+      assert.equal(await publishedAs(id), null);
+      // Nothing moved; without the answer the same request goes through.
+      await flag(false);
+      await approve(proposal);
+      assert.equal((await cells(await publishedAs(id), eva)).length, 2);
+    },
+  );
 
   await t.test("comments on a deleted row go wherever they were", async () => {
     const said = async (id, rowId, body, who = author) =>
@@ -958,4 +1021,301 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     // The private table the published one took rows from is whole.
     assert.equal((await cells(suppliers)).length, 3);
   });
+
+  /** Orders and suppliers in one workbook, a row of each. */
+  const pair = async (title) => {
+    const book = await workbook(title, {
+      orders: ordersText("suppliers"),
+      suppliers: suppliersText(),
+    });
+    await add(book.suppliers, [
+      { name: "North", phone: "555-1001", rate: 1450, level: "Gold" },
+    ]);
+    const [order] = await add(book.orders, [
+      { no: "A1", days: 2, sup: "North" },
+    ]);
+    return { ...book, order };
+  };
+
+  await t.test(
+    "a workbook goes to Public as one, its tables with it",
+    async () => {
+      const book = await pair("Buying");
+      const plan = await planOf(book.id);
+      assert.equal(plan.tables, 2);
+      assert.equal(plan.rowCount, 2);
+      // What is in the workbook goes along: nothing to ask about it.
+      assert.deepEqual(plan.sources, []);
+      const proposal = ok(await submit(book.id, { rows: "move" }), 201);
+      assert.equal((await page(book.orders, eva)).status, 404);
+      // Its columns stand still while it waits, its rows do not.
+      refused(
+        await write(book.orders, (yaml) =>
+          yaml.replace("label: Days", "label: Hours"),
+        ),
+        "request-waiting",
+      );
+      ok(await change(book.orders, book.order, { days: 3 }));
+      await approve(proposal);
+      const shown = await publishedAs(book.id);
+      const orders = await publishedAs(book.orders);
+      const suppliers = await publishedAs(book.suppliers);
+      assert.ok(shown && orders && suppliers);
+      assert.deepEqual(await tablesOf(shown, eva), ["Orders", "Suppliers"]);
+      // A reader who opens a table of it learns which workbook it is in.
+      const read = async (id) =>
+        ok(await send(eva, "GET", `/api/v1/documents/${id}/published`));
+      assert.equal((await read(orders)).parentDocumentId, shown);
+      assert.equal("parentDocumentId" in (await read(shown)), false);
+      // The version shown is the one a reader's own template is made of.
+      for (const id of [shown, orders]) {
+        const kept = ok(
+          await send(
+            eva,
+            "POST",
+            `/api/v1/documents/${id}/template`,
+            { title: "Eva's own", rows: "examples" },
+            { "Idempotency-Key": randomUUID() },
+          ),
+          201,
+        );
+        assert.equal(kept.kind, "workbook");
+        assert.equal(kept.ownerId, eva.actor.id);
+      }
+      const [row] = await cells(orders, eva);
+      assert.equal(row.days, 3);
+      assert.equal(row.sup[0].text, "North");
+      assert.equal(row.phone, "555-1001");
+      assert.equal(row.cost, 4350);
+      // One table each, not a copy beside the draft.
+      assert.deepEqual(
+        (await stores("document_id=ANY($1)", [[orders, suppliers]])).map(
+          ({ kind, n }) => [kind, n],
+        ),
+        [
+          ["table", 1],
+          ["table", 1],
+        ],
+      );
+      ok(await change(book.orders, book.order, { days: 4 }));
+      assert.equal((await cells(orders, eva))[0].days, 4);
+      // The private drafts stay closed.
+      assert.equal((await page(book.orders, eva)).status, 404);
+      assert.equal(
+        (await send(eva, "GET", `/api/v1/documents/${book.id}/tables`)).status,
+        404,
+      );
+    },
+  );
+
+  await t.test(
+    "a workbook's fixed copy, and what comes from outside it",
+    async () => {
+      const { suppliers } = await world();
+      const book = await workbook("Outside", {
+        first: ordersText(suppliers, "First"),
+        second: ordersText(suppliers, "Second"),
+      });
+      await add(book.first, [{ no: "F1", days: 1, sup: "North" }]);
+      await add(book.second, [{ no: "S1", days: 2, sup: "South" }]);
+      const plan = await planOf(book.id);
+      // Both tables show it; it is asked about once.
+      assert.deepEqual(
+        plan.sources.map(({ documentId }) => documentId),
+        [suppliers],
+      );
+      refused(await submit(book.id, { rows: "copy" }), "answer-missing", [
+        "Suppliers",
+        suppliers,
+      ]);
+      const proposal = ok(
+        await submit(book.id, {
+          rows: "copy",
+          sourceAnswers: [{ source: suppliers, answer: "show" }],
+        }),
+        201,
+      );
+      const asked = ok(
+        await send(erin, "GET", `/api/v1/proposals/${proposal.id}/table`),
+      ).table;
+      assert.equal(asked.tables, 2);
+      assert.equal(asked.rows, "copy");
+      await add(book.first, [{ no: "F2" }]);
+      await approve(proposal);
+      const first = await publishedAs(book.first);
+      const second = await publishedAs(book.second);
+      const one = await page(first, eva);
+      assert.deepEqual(
+        ok(one).rows.map((row) => [row.cells.no, row.cells.phone]),
+        [["F1", "555-1001"]],
+      );
+      const two = await page(second, eva);
+      assert.deepEqual(
+        ok(two).rows.map((row) => [row.cells.no, row.cells.phone]),
+        [["S1", "555-1002"]],
+      );
+      for (const { body } of [one, two])
+        for (const word of ["Hushhush", "555-9999", "7777", "Blocked"])
+          assert.ok(!said(body).includes(word), word);
+      assert.equal((await page(suppliers, eva)).status, 404);
+    },
+  );
+
+  await t.test(
+    "the next version of a workbook adds, renames and removes tables",
+    async () => {
+      const book = await pair("Growing");
+      const shown = await publish(book.id, { rows: "copy" });
+      const orders = await publishedAs(book.orders);
+      ok(
+        await send(author, "POST", `/api/v1/documents/${book.id}/tables`, {
+          tables: [{ key: "notes", yaml: suppliersText("Notes") }],
+          rows: "empty",
+        }),
+        201,
+      );
+      assert.equal((await trash(book.orders)).status, 204);
+      ok(
+        await send(
+          author,
+          "PATCH",
+          `/api/v1/documents/${book.suppliers}`,
+          { title: "Vendors" },
+          { "If-Match": (await head(book.suppliers, author)).etag },
+        ),
+      );
+      assert.equal((await planOf(book.id)).gone, 1);
+      // Public stays as it is until the change is approved.
+      assert.deepEqual(await tablesOf(shown, eva), ["Orders", "Suppliers"]);
+      const proposal = ok(await submit(book.id), 201);
+      assert.deepEqual(await tablesOf(shown, eva), ["Orders", "Suppliers"]);
+      await approve(proposal);
+      assert.equal(await publishedAs(book.id), shown);
+      assert.deepEqual(await tablesOf(shown, eva), ["Vendors", "Notes"]);
+      assert.equal((await page(orders, eva)).status, 404);
+    },
+  );
+
+  await t.test(
+    "a workbook made in Public is published with its tables, and grows",
+    async () => {
+      const book = await workbook(
+        "In place",
+        { orders: ordersText("suppliers"), suppliers: suppliersText() },
+        toFolder,
+        erin,
+      );
+      assert.deepEqual(await tablesOf(book.id, eva), ["Orders", "Suppliers"]);
+      await add(book.suppliers, [{ name: "North" }], erin);
+      assert.deepEqual(
+        (await cells(book.suppliers, eva)).map(({ name }) => name),
+        ["North"],
+      );
+      const { tables } = ok(
+        await send(erin, "POST", `/api/v1/documents/${book.id}/tables`, {
+          tables: [{ key: "notes", yaml: suppliersText("Notes") }],
+          rows: "empty",
+        }),
+        201,
+      );
+      assert.deepEqual(await tablesOf(book.id, eva), [
+        "Orders",
+        "Suppliers",
+        "Notes",
+      ]);
+      const saved = await write(
+        tables[0].id,
+        (yaml) => yaml.replace("label: Phone", "label: Call"),
+        erin,
+      );
+      assert.equal(saved.status, 201, saved.body);
+      // The tag it answers is the published one: the next save matches it.
+      assert.equal(saved.headers.etag, (await head(tables[0].id, erin)).etag);
+      assert.ok((await page(tables[0].id, eva)).body.includes("rows"));
+      assert.equal(
+        (
+          await w.db.query(
+            "SELECT p.revision_id=d.head_revision_id AS now FROM documents d JOIN publications p ON p.id=d.publication_id WHERE d.id=$1",
+            [tables[0].id],
+          )
+        ).rows[0].now,
+        true,
+      );
+    },
+  );
+
+  await t.test(
+    "neither a workbook nor a table inside it is copied, and each refusal says so",
+    async () => {
+      const book = await pair("Copied");
+      await publish(book.id, { rows: "copy" });
+      const copyOf = async (id, more = {}) =>
+        send(eva, "POST", "/api/v1/copies", {
+          sourcePublicationId: (
+            await w.db.query(
+              "SELECT publication_id FROM documents WHERE published_as IS NULL AND id=(SELECT published_as FROM documents WHERE id=$1)",
+              [id],
+            )
+          ).rows[0].publication_id,
+          ...more,
+        });
+      const refusal = await copyOf(book.id);
+      assert.equal(refusal.status, 409, refusal.body);
+      assert.match(refusal.json.error, /cannot be copied with its tables yet/);
+      const one = await copyOf(book.suppliers, { rows: "empty" });
+      assert.equal(one.status, 409, one.body);
+      assert.match(one.json.error, /^This table belongs to Copied\./);
+    },
+  );
+
+  await t.test("a workbook taken back takes its tables with it", async () => {
+    const book = await pair("Returned");
+    const shown = await publish(book.id, { rows: "move" });
+    const orders = await publishedAs(book.orders);
+    const { inPublic } = await planOf(book.id);
+    assert.equal(inPublic.documentId, shown);
+    const gone = await send(
+      author,
+      "DELETE",
+      `/api/v1/documents/${shown}`,
+      undefined,
+      { "If-Match": inPublic.etag },
+    );
+    assert.equal(gone.status, 204, gone.body);
+    for (const id of [orders, shown])
+      assert.equal(
+        (await send(eva, "GET", `/api/v1/documents/${id}`)).status,
+        404,
+      );
+    assert.equal((await page(orders, eva)).status, 404);
+    // The author has the rows again.
+    ok(await change(book.orders, book.order, { days: 9 }));
+    assert.equal((await cells(book.orders))[0].days, 9);
+  });
+
+  await t.test(
+    "a workbook's declined request leaves nothing behind",
+    async () => {
+      const book = await pair("Declined");
+      const proposal = ok(await submit(book.id, { rows: "copy" }), 201);
+      const etag = (
+        await send(author, "GET", `/api/v1/proposals/${proposal.id}`)
+      ).headers.etag;
+      ok(
+        await send(
+          author,
+          "POST",
+          `/api/v1/proposals/${proposal.id}/decision`,
+          { decision: "withdraw", comment: "" },
+          { "If-Match": etag },
+        ),
+      );
+      assert.deepEqual(await stores("proposal_id=$1", [proposal.id]), []);
+      assert.equal(await publishedAs(book.orders), null);
+      const saved = await write(book.orders, (yaml) =>
+        yaml.replace("label: Days", "label: Hours"),
+      );
+      assert.equal(saved.status, 201, saved.body);
+    },
+  );
 });

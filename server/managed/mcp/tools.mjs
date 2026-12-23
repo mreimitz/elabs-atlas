@@ -115,6 +115,7 @@ import {
 import { publicEditing } from "./public-edit.mjs";
 import { approvalTitles } from "./approval-title.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
+import { mayOwnDocuments } from "../owned-charts.mjs";
 import { naturalCompare, naturalPathCompare } from "../natural-order.mjs";
 import { DIAGNOSTIC_MEANINGS } from "./dialect-guide.mjs";
 import {
@@ -3025,7 +3026,7 @@ export function createManagedTools({
       },
       title: "Propose for publication",
       description:
-        'Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy. The revision must be one this person saved, based on the document\'s current publication. After the first publication, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself. To publish a document of your Personal area into Public, give targetFolderId instead: a Public folder whose proposalKinds (workspace_tree) contain the document\'s kind, with submittedDocumentId, its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays and later proposes its changes to it (targetDocumentId = document.publishedAs) against its current publicationId (published_read), never your own null one. A Markdown document (kind "doc", saved with document_write) and an Image asset (kind "image", saved only in Atlas) are proposed the same way; a person approves, rejects or withdraws a Markdown document\'s proposal in Atlas, never through MCP. A design in a theme package is proposed with its package, never alone (rule design-package-member): submit the package draft. A table into Public: dryRun: true first, then rows and sourceAnswers as the person answered, never your guess. A revision already pending is refused (revision-already-proposed).',
+        'Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy. The revision must be one this person saved, based on the document\'s current publication. After the first publication, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself. To publish a document of your Personal area into Public, give targetFolderId instead: a Public folder whose proposalKinds (workspace_tree) contain the document\'s kind, with submittedDocumentId, its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays and later proposes its changes to it (targetDocumentId = document.publishedAs) against its current publicationId (published_read), never your own null one. A Markdown document (kind "doc", saved with document_write) and an Image asset (kind "image", saved only in Atlas) are proposed the same way; a person approves, rejects or withdraws a Markdown document\'s proposal in Atlas, never through MCP. A design in a theme package is proposed with its package, never alone (rule design-package-member): submit the package draft. A table or workbook into Public: dryRun: true first, then rows and sourceAnswers as the person answered, never your guess. A revision already pending is refused (revision-already-proposed).',
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
@@ -3066,15 +3067,15 @@ export function createManagedTools({
         // DG-588: a table on its way to Public.
         rows: contractField("CreateProposal", "rows", {
           description:
-            "A table: move it, or a fixed copy (one of plan.ways; default plan.way).",
+            "A table or workbook: move it, or a fixed copy (one of plan.ways; default plan.way).",
         }),
         sourceAnswers: contractField("CreateProposal", "sourceAnswers", {
           description:
-            "A table: the person's answer for each of plan.sources (its documentId, one of its answers).",
+            "The person's answer for each of plan.sources (its documentId, one of its answers).",
         }),
         dryRun: {
           type: "boolean",
-          description: "A table: answers plan, sends nothing.",
+          description: "A table or workbook: answers plan only.",
         },
         idempotencyKey: idempotencyKeyProperty(),
       },
@@ -3132,11 +3133,11 @@ export function createManagedTools({
             documentId: input.submittedDocumentId,
           });
           if (
-            value?.kind !== "table" ||
+            !(value?.kind === "table" || mayOwnDocuments(value?.kind)) ||
             typeof tableRows?.publishPlan !== "function"
           )
             throw new ToolArgumentError([
-              "dryRun: only for a table; any other document asks nothing before it is sent.",
+              "dryRun: only for a table or what holds tables; any other document asks nothing before it is sent.",
             ]);
           return {
             dryRun: true,

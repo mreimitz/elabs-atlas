@@ -420,7 +420,7 @@ export function createWorkbookServices(kit) {
       c.store.transaction(async (tx) => {
         const state = await c.authenticate(tx, actor);
         await lock(tx, [documentId], actor, state);
-        const { d, r } = await head(tx, actor, state, documentId);
+        const { f, d, r } = await head(tx, actor, state, documentId);
         if (!mayOwn(d.kind, "table")) throw new StoreError("invalid-input");
         if (templateParts(r.yaml)) throw templateMixed();
         const own = await tx.documents.ownedTables(documentId);
@@ -445,6 +445,18 @@ export function createWorkbookServices(kit) {
             requestId,
             kind: revisionKind,
           });
+          // DG-588: what holds them is in Public already, so they are too.
+          if (
+            !dryRun &&
+            mayBePublic(f, d.folderId) &&
+            typeof config.publishSavedOwned === "function"
+          )
+            for (const { id } of named(planned))
+              await config.publishSavedOwned(tx, {
+                actor,
+                documentId: id,
+                requestId,
+              });
           return end(tx, () =>
             dryRun
               ? rehearsal(tx, { actor, state, planned })
@@ -549,7 +561,7 @@ export function createWorkbookServices(kit) {
             const { d: workbook } = await prove(tx, actor, state, made);
             if (dryRun)
               return end(tx, () => rehearsal(tx, { actor, state, planned }));
-            return {
+            const out = {
               value: {
                 document: await toDocument(tx, workbook),
                 tables: [
@@ -559,6 +571,14 @@ export function createWorkbookServices(kit) {
               },
               etag: etagOf(workbook),
             };
+            if (mayBePublic(f, d.folderId))
+              publishAfter(tx, out, {
+                actor,
+                documentId: made.id,
+                requestId,
+                whole: false,
+              });
+            return out;
           });
         },
         { policyMutation: true },

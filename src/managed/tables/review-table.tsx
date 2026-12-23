@@ -1,4 +1,4 @@
-/** DG-588: what a request to publish a table does with its rows, for the person who decides. */
+/** DG-588: what a request to publish a table or a workbook does with its rows, for the person who decides. */
 import { useEffect, useState } from "react";
 import { Text } from "@elabs-ai/components-ui";
 import { isAbort } from "../client";
@@ -43,8 +43,8 @@ export function ReviewTableRows({
     >
       <p className="font-medium">
         {table.rows === "move"
-          ? L.move(table.rowCount)
-          : L.copy(table.rowCount)}
+          ? L.move(table.rowCount, table.tables)
+          : L.copy(table.rowCount, table.tables)}
       </p>
       {table.rowsChanged > 0 ? (
         <p data-slot="review-table-changed">{L.changed(table.rowsChanged)}</p>

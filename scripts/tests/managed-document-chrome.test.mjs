@@ -211,6 +211,23 @@ test("DG-574: a chart of a document offers Move to library and no Access; a libr
   assert.ok(ids({}).includes("access"));
 });
 
+test("DG-588: Save as a template is offered only where the version shown is the one the server copies", () => {
+  const offered = (publication, permissions = {}) =>
+    ui
+      .managedFileMenuEntries({
+        document: { publicationId: null, kind: "table", headRevisionId: "r2" },
+        head: revision({ yaml: "table: 1\ntitle: T\none: Row\n" }),
+        publication,
+        permissions: { ...PERMISSIONS, ...permissions },
+        settled: true,
+      })
+      .some((entry) => entry.id === "save-template");
+  assert.ok(offered(null));
+  assert.ok(offered({ revisionId: "r2" }), "a reader of the current version");
+  assert.ok(!offered({ revisionId: "r1" }), "a reader of an older version");
+  assert.ok(!offered(null, { create: false }));
+});
+
 test("the File menu offers Copy Markdown after Copy link for a document only (owner 2026-11-29)", () => {
   let copied = 0;
   const entries = (kind, copy) =>

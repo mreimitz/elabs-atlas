@@ -39,7 +39,7 @@ import { createReviewServices } from "./review-services.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { requestCost } from "./request-cost.mjs";
 import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
-import { mayOwnCharts } from "./owned-charts.mjs";
+import { mayOwnCharts, mayOwnDocuments } from "./owned-charts.mjs";
 import {
   placementIndex,
   rewritePlacements,
@@ -682,16 +682,24 @@ export function createFolderPublicationServices(config) {
           blockers.push({ code: TITLE_TOO_LONG_RULE, ...named });
           continue;
         }
+        const action = actionOf(
+          copy,
+          d.headRevisionId,
+          await authoredRevisions(tx, [[copy, d.headRevisionId]]),
+        );
+        if (
+          action !== "unchanged" &&
+          (await holdingTables(tx, [d])).has(d.id)
+        ) {
+          blockers.push({ code: "holds-tables", ...named });
+          continue;
+        }
         const next = {
           sourceDocumentId: d.id,
           sourceRevisionId: d.headRevisionId,
           sourceFolderId: rootFolderId,
           publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
-          action: actionOf(
-            copy,
-            d.headRevisionId,
-            await authoredRevisions(tx, [[copy, d.headRevisionId]]),
-          ),
+          action,
           kind: d.kind,
           title: d.title,
           copy,
@@ -724,6 +732,20 @@ export function createFolderPublicationServices(config) {
       }
     }
     return added;
+  }
+
+  /**
+   * DG-588: which of `documents` are a table or hold tables. Their rows go to
+   * Public only with a request of their own, which asks how they go and what
+   * the tables they name may show (table-publishing.mjs), so none of these is
+   * copied with a folder: it would arrive without its rows or its tables.
+   */
+  async function holdingTables(tx, documents) {
+    const found = await tx.folderPublications.holdingTables(
+      documents.filter((d) => mayOwnDocuments(d.kind)).map((d) => d.id),
+    );
+    for (const d of documents) if (d.kind === "table") found.add(d.id);
+    return found;
   }
 
   /**
@@ -1081,6 +1103,7 @@ export function createFolderPublicationServices(config) {
     const charts = await fp.ownedCharts(
       documents.filter((d) => mayOwnCharts(d.kind)).map((d) => d.id),
     );
+    const withTables = await holdingTables(tx, documents);
     const profileRefused = await profileRefusals(
       tx,
       slots,
@@ -1138,6 +1161,8 @@ export function createFolderPublicationServices(config) {
       else if (titleTooLong(d.title) || titleTooLong(copy?.title))
         blocker = { code: TITLE_TOO_LONG_RULE, ...named };
       const action = actionOf(copy, d.headRevisionId, authored);
+      if (!blocker && action !== "unchanged" && withTables.has(d.id))
+        blocker = { code: "holds-tables", ...named };
       if (
         !blocker &&
         designsByPerson &&

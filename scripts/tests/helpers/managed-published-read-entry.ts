@@ -16,6 +16,8 @@ export {
   createManagedClient,
   managedErrorMessage,
 } from "../../../src/managed/client";
+export { configureManaged } from "../../../src/managed/store";
+export { readFamily } from "../../../src/managed/tables/table-family";
 export {
   parsePublicationSnapshot,
   parsePublishedDocument,

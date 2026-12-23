@@ -992,6 +992,10 @@ export interface PublishSource {
 export interface PublishPlan {
   readonly documentId: string;
   readonly title: string;
+  /** How many tables a workbook goes with; null for a table itself. */
+  readonly tables: number | null;
+  /** Tables deleted here since, which leave Public with this change. */
+  readonly gone: number;
   readonly rowCount: number;
   readonly privateAnswers: number;
   /** Null for a change to someone else's table, which carries no rows. */
@@ -1015,6 +1019,8 @@ export interface TableInPublic {
 /** What a request to publish a table shows its reviewer; null for any other request. */
 export interface ProposalTable {
   readonly rows: PublishWay;
+  /** How many tables a workbook goes with; null for a table itself. */
+  readonly tables: number | null;
   readonly rowCount: number;
   readonly rowsChanged: number;
   readonly sources: readonly {
@@ -1081,6 +1087,8 @@ export async function fetchPublishPlan(
   return {
     documentId: asText(answer.documentId),
     title: asText(answer.title),
+    tables: typeof answer.tables === "number" ? answer.tables : null,
+    gone: Number(answer.gone) || 0,
     rowCount: Number(answer.rowCount) || 0,
     privateAnswers: Number(answer.privateAnswers) || 0,
     way: asWay(answer.way),
@@ -1126,6 +1134,7 @@ export async function fetchProposalTable(
   if (!table || !rows) throw new Error("invalid-proposal-table");
   return {
     rows,
+    tables: typeof table.tables === "number" ? table.tables : null,
     rowCount: Number(table.rowCount) || 0,
     rowsChanged: Number(table.rowsChanged) || 0,
     sources: listOf(table.sources).map((entry) => {

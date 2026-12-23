@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.151.0",
+    "version": "1.152.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1769,7 +1769,7 @@
         "x-status": "implemented",
         "x-authorization-action": "document.write",
         "x-work-item": "DG-588",
-        "description": "Since contract 1.151.0 (DG-588). What sending this table to Public asks its author; nothing is written. Decided document.write on the table (a person who may read but not change it is refused; one who may not read it, or reads only its publication, 404 not-found). ways: move, the table itself, whose one set of rows is then the published table's; copy, a fixed copy of the rows; one only once it is published. sources: each other table it shows that the new readers may not open, with the columns that show it and the answers submitProposal takes for it in sourceAnswers; none is ever assumed. Accepts a browser session or one personal API key, as the other table routes do.",
+        "description": "Since contract 1.151.0 (DG-588). What sending this table to Public asks its author; nothing is written. Since 1.152.0 tableId may also be a workbook, or another document that can hold tables: it goes as one with every table in it (tables, how many; rowCount and privateAnswers over all of them; one way for all), sources names only tables outside it, and gone counts the tables deleted since, which leave Public with this change. Decided document.write on the table (a person who may read but not change it is refused; one who may not read it, or reads only its publication, 404 not-found). ways: move, the table itself, whose one set of rows is then the published table's; copy, a fixed copy of the rows; one only once it is published. sources: each other table it shows that the new readers may not open, with the columns that show it and the answers submitProposal takes for it in sourceAnswers; none is ever assumed. Accepts a browser session or one personal API key, as the other table routes do.",
         "parameters": [
           {
             "name": "tableId",
@@ -1843,7 +1843,7 @@
         "x-status": "implemented",
         "x-authorization-action": "proposal.read",
         "x-work-item": "DG-588",
-        "description": "Since contract 1.151.0 (DG-588). What a request shows with its table: whether the table itself or a fixed copy goes, how many rows, how many of them changed since it was sent (rowsChanged: approving publishes the columns, copies and answers of the request, and the rows of a table that goes itself as they are then), and the answer given for each other table. Never a row itself. Decided proposal.read on the request (else 404 not-found). table is null for a request sent without a table. Accepts a browser session or one personal API key.",
+        "description": "Since contract 1.151.0 (DG-588). What a request shows with its table, or (since 1.152.0) with the tables of its workbook, all of them together: whether the table itself or a fixed copy goes, how many rows, how many of them changed since it was sent (rowsChanged: approving publishes the columns, copies and answers of the request, and the rows of a table that goes itself as they are then), and the answer given for each other table. Never a row itself. Decided proposal.read on the request (else 404 not-found). table is null for a request sent without a table. Accepts a browser session or one personal API key.",
         "parameters": [
           {
             "name": "proposalId",
@@ -38299,6 +38299,16 @@
         "properties": {
           "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
           "title": { "type": "string" },
+          "tables": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many tables go with it; absent for a table itself."
+          },
+          "gone": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Tables of it deleted since it was published, which leave Public with this change; absent for a table itself and before the first publication."
+          },
           "rowCount": { "type": "integer", "minimum": 0 },
           "privateAnswers": {
             "type": "integer",
@@ -38454,6 +38464,11 @@
                 "required": ["rows", "rowCount", "rowsChanged", "sources"],
                 "properties": {
                   "rows": { "enum": ["move", "copy"] },
+                  "tables": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "How many tables go with the document; absent for a table itself."
+                  },
                   "rowCount": { "type": "integer", "minimum": 0 },
                   "rowsChanged": {
                     "type": "integer",
@@ -47761,7 +47776,7 @@
           "rows": {
             "type": "string",
             "enum": ["move", "copy"],
-            "description": "DG-588, only for a table that goes to Public: move, the table itself, whose one set of rows is from then on the published table's (the draft shows them too, under the published table's row rights); copy, a fixed copy of its rows as they are now, which changes only with the next publication. Absent, a table in Personal that nobody else can open moves and any other is copied. Once published it stays as it is (422 way-fixed)."
+            "description": "DG-588, only for a table, or a document that holds tables, that goes to Public: move, the table itself, whose one set of rows is from then on the published table's (the draft shows them too, under the published table's row rights); copy, a fixed copy of its rows as they are now, which changes only with the next publication. Absent, a table in Personal that nobody else can open moves and any other is copied. Once published it stays as it is (422 way-fixed)."
           },
           "sourceAnswers": {
             "type": "array",
@@ -47782,7 +47797,7 @@
               "required": ["source", "answer"],
               "additionalProperties": false
             },
-            "description": "DG-588, only for a table that goes to Public: one answer for each table it shows that the new readers may not open (readTablePublishPlan names them and what each may be answered). show: the rows in use and only the columns shown, as they are when this is sent; leave-out: its columns stay the author's; publish: that table is sent for review into the same folder too. A missing answer is refused (422, answer-missing), naming the table and its columns; none is ever assumed."
+            "description": "DG-588, only for a table, or a document that holds tables, that goes to Public: one answer for each table outside it that it shows that the new readers may not open (readTablePublishPlan names them and what each may be answered). show: the rows in use and only the columns shown, as they are when this is sent; leave-out: its columns stay the author's; publish: that table is sent for review into the same folder too. A missing answer is refused (422, answer-missing), naming the table and its columns; none is ever assumed."
           }
         },
         "required": [
@@ -53129,6 +53144,12 @@
           "document": {
             "$ref": "#/components/schemas/PublishedDocumentItem"
           },
+          "parentDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "DG-588: what this chart or table belongs to, as Document.parentDocumentId; its readers may open that one too. Absent for a document of its own."
+          },
           "publication": {
             "$ref": "#/components/schemas/PublicPublication"
           },
@@ -57583,6 +57604,12 @@
         "properties": {
           "document": {
             "$ref": "#/components/schemas/PublishedItemModel"
+          },
+          "parentDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "DG-588: what this chart or table belongs to, as Document.parentDocumentId; its readers may open that one too. Absent for a document of its own."
           },
           "publication": {
             "$ref": "#/components/schemas/PublicPublicationModel"
@@ -66651,7 +66678,7 @@
       },
       "FolderPublicationBlocker": {
         "type": "object",
-        "description": "Why a document cannot go, or why the folder cannot be published now. documentId/folderId name the source item, title its title, reference the reference that blocks it (unpublished-reference, stale-reference). Owner request 2026-11-06: a blocker that names a document (documentId) leaves that document out, and CreateFolderPublication with leaveOut publishes the rest; a blocker without documentId refuses the publication. DG-341: publishing is a publication of this folder still publishing (continue or stop it first); too-many-folders is more than 250 folders, too-many-documents more than 1000 documents. DG-525 (API contract 1.66.0): title-too-long is a document whose title, or its Public copy's, is a legacy title longer than 512 characters or 2048 bytes; it is left out (never published under a shortened title) until it is renamed, and title answers it shortened (its first 511 characters and an ellipsis).",
+        "description": "Why a document cannot go, or why the folder cannot be published now. documentId/folderId name the source item, title its title, reference the reference that blocks it (unpublished-reference, stale-reference). Owner request 2026-11-06: a blocker that names a document (documentId) leaves that document out, and CreateFolderPublication with leaveOut publishes the rest; a blocker without documentId refuses the publication. DG-341: publishing is a publication of this folder still publishing (continue or stop it first); too-many-folders is more than 250 folders, too-many-documents more than 1000 documents. DG-525 (API contract 1.66.0): title-too-long is a document whose title, or its Public copy's, is a legacy title longer than 512 characters or 2048 bytes; it is left out (never published under a shortened title) until it is renamed, and title answers it shortened (its first 511 characters and an ellipsis). DG-588 (API contract 1.152.0): holds-tables is a table, or a document that holds tables; it is left out because its rows go to Public only with a request of its own.",
         "properties": {
           "code": {
             "type": "string",
@@ -66672,6 +66699,7 @@
               "copy-deleted",
               "copy-moved",
               "title-too-long",
+              "holds-tables",
               "reference-cycle",
               "stale-reference",
               "unpublished-reference",
@@ -69336,7 +69364,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.56.0"
+      "version": "5.57.0"
     },
     "limits": {
       "bodyBytes": 4259840,

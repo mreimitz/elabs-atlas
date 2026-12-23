@@ -672,6 +672,16 @@ export function folderPublicationRepositories(tx) {
           ]);
         return out;
       },
+      /** DG-588: which of `documentIds` hold live tables of their own (a Set of IDs). */
+      async holdingTables(documentIds) {
+        uuids(documentIds, 2 * MAX_SNAPSHOT_ITEMS);
+        if (!documentIds.length) return new Set();
+        const { rows } = await tx.query(
+          `SELECT DISTINCT to_jsonb(c)->>'parent_document_id' AS id FROM documents c WHERE c.kind='table' AND c.deleted_at IS NULL AND c.folder_id IN (SELECT p.folder_id FROM documents p WHERE p.id=ANY($1::uuid[])) AND to_jsonb(c)->>'parent_document_id'=ANY($1::uuid[]::text[])`,
+          [documentIds],
+        );
+        return new Set(rows.map(({ id }) => id));
+      },
       /**
        * DG-574: `copiesOf` for owned charts: the chart each of `chartIds` was
        * published as, whether a folder publication or an approval of its

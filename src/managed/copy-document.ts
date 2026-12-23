@@ -76,7 +76,8 @@ function ownCopy(
 
 /**
  * Whether the menu offers a copy: a session that may copy, and a published document or
- * (DG-542) a whiteboard, which is copied as its copier reads it.
+ * (DG-542) a whiteboard, which is copied as its copier reads it. Not a workbook (DG-588): its
+ * tables are documents of their own, which a copy does not take along yet.
  */
 export function canMakeCopy(
   session: ManagedSession | null,
@@ -84,6 +85,7 @@ export function canMakeCopy(
     Partial<Pick<ManagedDocument, "id" | "kind">>,
 ): boolean {
   return (
+    document.kind !== "workbook" &&
     (document.publicationId !== null || ownCopy({ ...document, title: "" })) &&
     offered(session, "copy.create")
   );

@@ -304,3 +304,40 @@ test("the client reads a publication and its snapshot by publication ID", async 
   );
   assert.equal(calls.length, 2);
 });
+
+test("DG-588: a reader's page of a published workbook has its tables, and a table of it knows its workbook", async () => {
+  const body = publishedBody({ yaml: YAML });
+  const { id } = body.document;
+  const tables = [
+    { id: uuid(), title: "Orders", rows: 1, columns: [], links: [] },
+  ];
+  const { client, calls, fetcher } = clientFor({
+    [docPath(id)]: refused(404, "not-found"),
+    [publishedPath(id)]: () => respond(200, body),
+    [`GET /api/v1/documents/${id}/tables`]: () => respond(200, { tables }),
+  });
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = fetcher;
+  try {
+    ui.configureManaged({ client });
+    const family = await ui.readFamily(id);
+    assert.equal(family.parent.id, id);
+    assert.equal(family.parent.title, "Payments landscape");
+    assert.deepEqual(family.tables, tables);
+    assert.ok(calls.some(({ key }) => key === publishedPath(id)));
+  } finally {
+    globalThis.fetch = fetchBefore;
+  }
+
+  const inside = { ...body, parentDocumentId: uuid() };
+  assert.equal(managedValidator("PublishedDocument")(inside), true);
+  const { document } = ui.publishedDocumentView(
+    ui.parsePublishedDocument(inside),
+  );
+  assert.equal(document.parentDocumentId, inside.parentDocumentId);
+  assert.equal(
+    "parentDocumentId" in
+      ui.publishedDocumentView(ui.parsePublishedDocument(body)).document,
+    false,
+  );
+});

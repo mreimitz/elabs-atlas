@@ -847,6 +847,9 @@ export const joinNames = (names: readonly string[]): string =>
 const rowsOf = (n: number): string =>
   `${n.toLocaleString("en")} ${n === 1 ? "row" : "rows"}`;
 
+const tablesOf = (n: number): string =>
+  `${n.toLocaleString("en")} ${n === 1 ? "table" : "tables"}`;
+
 /** Tables by name; one whose title is closed counts as "another table". */
 const tablesNamed = (titles: readonly (string | null)[]): string =>
   joinNames(titles.map((title) => title ?? "another table"));
@@ -856,8 +859,12 @@ export const TAKE_BACK_LABELS = Object.freeze({
   menu: "Take back from Public…",
   title: (table: string) => `Take ${table} back from Public?`,
   where: "Nobody can open it in Public any more.",
-  what: "All its rows, with the changes made in Public, are only in your own table again.",
-  whatCopy: "Only the copy in Public goes. Your own table stays as it is.",
+  what: (book: boolean) =>
+    book
+      ? "All its tables and rows, with the changes made in Public, are only in your own workbook again."
+      : "All its rows, with the changes made in Public, are only in your own table again.",
+  whatCopy: (book: boolean) =>
+    `Only the copy in Public goes. Your own ${book ? "workbook" : "table"} stays as it is.`,
   shows: (titles: readonly (string | null)[]) =>
     `The rows and numbers it shows of ${tablesNamed(titles)} leave Public with it.`,
   stays: (titles: readonly (string | null)[]) =>
@@ -877,12 +884,26 @@ export const PUBLISH_TABLE_LABELS = Object.freeze({
   failed: "Atlas could not read what this table shows.",
   retry: "Try again",
   rows: rowsOf,
+  /** A workbook goes with everything in it. */
+  book: (tables: number, rows: number) =>
+    tables === 0
+      ? "It has no tables yet"
+      : `${tablesOf(tables)} with ${rowsOf(rows)}, everything in it`,
+  gone: (tables: number) =>
+    `${tablesOf(tables)} you deleted here ${tables === 1 ? "leaves" : "leave"} Public with this change.`,
   hidden: (columns: readonly string[]) =>
     `Includes ${columns.length === 1 ? "a column" : `${columns.length} columns`} hidden here: ${joinNames(columns)}`,
   ways: "What goes into Public",
-  way: { move: "The table itself", copy: "A fixed copy" },
+  way: {
+    move: (book: boolean) =>
+      book ? "The workbook itself" : "The table itself",
+    copy: "A fixed copy",
+  },
   wayHint: {
-    move: "One table, from now on in Public. Changes to its rows show at once",
+    move: (book: boolean) =>
+      book
+        ? "One workbook, from now on in Public. Changes to its rows show at once"
+        : "One table, from now on in Public. Changes to its rows show at once",
     copy: "Public changes only when you publish again",
   },
   heldBack: (n: number) =>
@@ -944,8 +965,12 @@ export const PUBLISH_TABLE_LABELS = Object.freeze({
   /** For the reviewer (Reviews). */
   request: {
     title: "Rows",
-    move: (rows: number) => `The table itself, with its ${rowsOf(rows)}`,
-    copy: (rows: number) => `A fixed copy with ${rowsOf(rows)}`,
+    move: (rows: number, tables: number | null) =>
+      tables === null
+        ? `The table itself, with its ${rowsOf(rows)}`
+        : `The workbook itself, with its ${tablesOf(tables)} and ${rowsOf(rows)}`,
+    copy: (rows: number, tables: number | null) =>
+      `A fixed copy with ${tables === null ? "" : `${tablesOf(tables)} and `}${rowsOf(rows)}`,
     changed: (rows: number) =>
       `${rowsOf(rows)} changed since it was sent. ${rows === 1 ? "It goes" : "They go"} along.`,
     show: (source: string, rows: number | null, columns: readonly string[]) =>

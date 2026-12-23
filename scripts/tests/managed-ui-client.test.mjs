@@ -1327,6 +1327,10 @@ test("Make a copy is offered for published documents the session may copy", asyn
   assert.equal(canMakeCopy(allowed, board), true);
   assert.equal(canMakeCopy(denied, board), false);
   assert.equal(canMakeCopy(allowed, { ...board, kind: "diagram" }), false);
+  // DG-588: a copy does not take a workbook's tables along yet.
+  const published = { id: uuid(), publicationId: uuid() };
+  assert.equal(canMakeCopy(allowed, { ...published, kind: "table" }), true);
+  assert.equal(canMakeCopy(allowed, { ...published, kind: "workbook" }), false);
   for (const status of [401, 503])
     assert.equal(copyUnavailable(new ManagedApiError(status, "x", "x")), true);
   // 404 on a current server: the source is gone, not the route.

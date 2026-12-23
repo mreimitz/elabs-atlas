@@ -771,7 +771,10 @@ const ContentDialog = forwardRef<
   const described = hasContent(description);
   const header = (
     <DialogHeader>
-      <DialogTitle id={titleId}>{title}</DialogTitle>
+      {/* A long title stops before the close button in the corner. */}
+      <DialogTitle id={titleId} className="pe-6">
+        {title}
+      </DialogTitle>
       {described ? <DialogDescription>{description}</DialogDescription> : null}
       {headerContent}
     </DialogHeader>

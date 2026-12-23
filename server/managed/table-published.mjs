@@ -115,11 +115,15 @@ export async function leftOutInPublic(tx, documentId) {
   );
 }
 
-/** The request to publish `documentId` that `actorId` sent and that still waits, or null. */
+/**
+ * The request to publish table `documentId`, or the document that holds it,
+ * that `actorId` sent and that still waits, or null.
+ */
 export async function waitingRequestOf(tx, { documentId, actorId }) {
   const { rows } = await tx.query(
     `SELECT id FROM proposals
-      WHERE submitted_document_id=$1::uuid AND author_id=$2::uuid AND status='submitted'
+      WHERE submitted_document_id IN ($1::uuid, (SELECT parent_document_id FROM documents WHERE id=$1::uuid))
+        AND author_id=$2::uuid AND status='submitted'
       ORDER BY created_at DESC, id LIMIT 1`,
     [documentId, actorId],
   );

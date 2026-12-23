@@ -1,9 +1,9 @@
 ---
 type: "Roadmap Item"
 title: "Publishing tables and workbooks"
-description: "Tables, workbooks and documents with tables go to Public under one rule: private data becomes visible only after one explicit question, nothing preselected, shown as a fixed copy of today; a personal table moves, a shared one goes as a fixed copy, a workbook goes as one."
+description: "Tables and workbooks go to Public under one rule: private data becomes visible only after one explicit question, nothing preselected, shown as a fixed copy of today; a personal table moves, a shared one goes as a fixed copy, a workbook goes as one."
 tags: ["roadmap", "DG-588"]
-timestamp: "2026-12-23T00:30:00Z"
+timestamp: "2026-12-23T03:00:00Z"
 status: "active"
 depends_on: ["DG-587"]
 mcp: "in-item"
@@ -13,7 +13,7 @@ mcp: "in-item"
 
 ## Goal
 
-Publishing works for tables, workbooks and documents that hold tables, as decided in the [one concept](/Research/RS-45-user-tables/outputs/2026-12-17-one-concept.md), section 5, and decisions 1 to 5, 15 and 16.
+Publishing works for tables and workbooks (documents that hold tables follow with [DG-593](../DG-593-table-in-other-assets/item.md)), as decided in the [one concept](/Research/RS-45-user-tables/outputs/2026-12-17-one-concept.md), section 5, and decisions 1 to 5, 15 and 16.
 
 ## Why it matters
 
@@ -22,20 +22,19 @@ Ten simulated testers found four ways for private data to reach Public; all were
 ## Milestones
 
 - [x] Publish a personal table: it moves (one pointer, `table_stores` unchanged); a table from a Shared folder goes as a fixed copy by default; rows can be changed by only you, you and named people, or everyone who can open it
-- [ ] Publish a document with tables: lists stay live, charts show today's numbers with "As of" and an update icon when newer numbers exist (decision 2); columns hidden in the document but going along are named
-- [ ] Values from a table only the author can open: one question per source, three answers (show as today, leave out, publish that table too), **nothing preselected** (decision 16); "show as today" stores a fixed copy of only the rows in use and only the columns shown, in `table_shown_states`
-- [ ] After publishing, one question always: connecting a column, switching on one more column, choosing a row not yet in the copy, a chart, an added-up column, a new table inside a public document; the owner's yes is enough (decision 15) and is recorded (`table.exposure.confirm`)
-- [ ] Leaving out: the column or chart stays with its owner with a lock icon; everything worked out from it is locked too; the choice is remembered
-- [ ] A workbook publishes as one; only sources outside it are asked about
+- [x] Values from a table only the author can open: one question per source, three answers (show as today, leave out, publish that table too), **nothing preselected** (decision 16); "show as today" stores a fixed copy of only the rows in use and only the columns shown, in `table_shown_states` (built for tables and workbooks; the copy is stored as table stores of their own kinds, see the log; charts and documents: [DG-593](../DG-593-table-in-other-assets/item.md))
+- [x] After publishing, one question always for a table or workbook: connecting a column, switching on one more column, choosing a row not yet in the copy, an added-up column; the owner's yes is enough (decision 15) and is recorded (`table.exposure.confirm`). A chart and a new table inside a public document: [DG-593](../DG-593-table-in-other-assets/item.md)
+- [x] Leaving out: the column stays with its owner with a lock icon; everything worked out from it is locked too; the choice is remembered (charts: [DG-593](../DG-593-table-in-other-assets/item.md))
+- [x] A workbook publishes as one; only sources outside it are asked about
 - [x] While a request waits, its columns are fixed; a new column or chart is refused with a message; rows go on living and the reviewer sees how many changed since
-- [ ] Take back from Public: everything that went along comes back, named before
+- [x] Take back from Public: everything that went along comes back, named before
 - [x] Deleting a row removes its details from every fixed copy, chart and published copy at once
-- [ ] A table that holds private form answers cannot go to Public (`holds-private-answers`), also when the answer arrives while the request waits (forms come in DG-590; the check and test are here)
-- [ ] The prototype steps `link.mjs` 9 to 14, the questions about a private source of a connected column when a table is published, pass against the hosted build (from DG-586)
-- [ ] The publish steps of the prototype check `books.mjs` pass against the hosted build, and "Save as a template" is offered only to a person the server lets save one, also for a published table or workbook (from DG-587)
-- [ ] MCP: `table` and `workbook` publish through the existing proposal tools with the same questions as arguments; a call without an answer for a private source is refused naming the source
+- [x] A table that holds private form answers cannot go to Public (`holds-private-answers`), also when the answer arrives while the request waits (forms come in DG-590; the check and test are here)
+- [x] The prototype steps `link.mjs` 9 to 14, the questions about a private source of a connected column when a table is published, pass against the hosted build (from DG-586) (for tables and workbooks, walk step `tables-publish`; the steps that go through a document: [DG-593](../DG-593-table-in-other-assets/item.md))
+- [x] The publish steps of the prototype check `books.mjs` pass against the hosted build, and "Save as a template" is offered only to a person the server lets save one, also for a published table or workbook (from DG-587)
+- [x] MCP: `table` and `workbook` publish through the existing proposal tools with the same questions as arguments; a call without an answer for a private source is refused naming the source
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill publishes a document with a table, answers "leave out" for one private source, and is refused when it omits an answer, recorded in the item's log
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP for tables and workbooks, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says. Documents with tables and folder publications that take tables: [DG-593](../DG-593-table-in-other-assets/item.md); the run by a fresh assistant session: [DG-456](../DG-456-pilot-acceptance/item.md)
 ## Scope
 
 In: the above. Out: forms publishing (DG-590), downloads (DG-591).
@@ -63,6 +62,8 @@ Skill: Adds publishing and the questions to `references/tables.md`; `references/
 ## Acceptance (pass/fail)
 
 The publish steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` (10 steps) and `planning/Research/RS-45-user-tables/outputs/prototype/checks/books.mjs` (publish a workbook) pass against the hosted build, and the 14 publishing steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs` (all its steps except the 5 editor steps of DG-585 and "P4 circle is refused and named" of DG-586; moved from DG-585, owner decision 2026-12-19). Plus, as raw-response tests for Eva (no rights): no private value appears through publish, fixed copy, chart, an added column after publishing, a new row picked after publishing, or a deleted row; each test fails when its server check is removed.
+
+The steps of these scripts that publish through a document ("Rollout plan") or a chart are judged in [DG-593](../DG-593-table-in-other-assets/item.md), which builds that window; the table and workbook steps are judged here.
 
 ## MCP slice
 

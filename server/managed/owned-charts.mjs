@@ -6,13 +6,14 @@
  */
 import { StoreError } from "./store-errors.mjs";
 
-/** The one kind that is published together with the document it belongs to. */
+/** The one kind that a document's published text pins. */
 export const OWNED_KIND = "chart";
 /**
  * DG-587: the kinds that can belong to another document. A table can belong to
  * the same three as a chart, and to a workbook. It shares their place, owner,
- * sharing and Trash; it is not published with them yet (DG-588), so what is
- * published together still reads `OWNED_KIND` and `mayOwnCharts`.
+ * sharing and Trash, and goes to Public with them (DG-588, review-services.mjs
+ * `deliverTables`); no text pins it, so what a document pins still reads
+ * `OWNED_KIND` and `mayOwnCharts`.
  */
 export const OWNED_KINDS = Object.freeze(["chart", "table"]);
 /** The kinds a chart can belong to (the database checks the same three). */
@@ -54,6 +55,7 @@ export const OWNED_CHART_REFUSALS = Object.freeze({
     "You can change this table, but you cannot add to the folder it is in. Ask an owner of the folder to do this.",
   "table-published":
     "This table is published, or waits for a review, by itself, so no workbook can be made around it. Make a copy of it and use the copy.",
+  "workbook-copy": "This workbook cannot be copied with its tables yet.",
   "table-alone": "This table stands alone already.",
   "table-linked":
     "This table is published together with the document it belongs to, so it stays there.",
@@ -63,8 +65,9 @@ export const OWNED_CHART_REFUSALS = Object.freeze({
 /** The error for one of `OWNED_CHART_REFUSALS`. */
 export const ownedChartRefused = (refusal) =>
   Object.assign(new StoreError("owned-chart-refused"), { refusal });
-/** What an `owned-by-parent` refusal of `action` on document `id` may name. */
-export function ownedRefusal(facts, action, id) {
+/** What an `owned-by-parent` refusal of `action` on document (or publication) `target` may name. */
+export function ownedRefusal(facts, action, target) {
+  const id = facts?.publications?.[target]?.documentId ?? target;
   const parentId = facts?.documents?.[id]?.parentDocumentId ?? null;
   return {
     kind: facts?.documents?.[id]?.kind ?? OWNED_KIND,

@@ -14,6 +14,9 @@
  *  P9  taking it back names what happens; Chris finds nothing, Bea's rows are hers again
  *  P10 a fixed copy with a column left out: Bea sees the lock, Chris an "As of" and no column
  *  P11 the published table fits a phone, in the dark theme too
+ *  P12 a workbook goes as one: its tables counted, no question about a table inside it
+ *  P13 Chris opens it in Public with its tables and their links; no copy of it is offered
+ *  P14 taking the workbook back takes every table of it out of Public
  *
  * The words are the ones in src/managed/tables/labels.ts, copied as literals.
  */
@@ -405,6 +408,125 @@ export async function tablesPublishWalk(
     document.documentElement.dataset.theme = value;
   }, theme);
   if (size) await chris.setViewportSize(size);
+
+  const bookName = `Fleet ${tail}`;
+  const strip = (page) => page.locator('[data-slot="table-strip"]');
+  const tab = (page, name) =>
+    strip(page)
+      .locator('[role="tab"][data-tab]')
+      .filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) });
+  const goBook = async (page, id) => {
+    await page.goto(`${origin}/#m/doc/${id}`);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(strip(page)).toBeVisible({ timeout: 60000 });
+  };
+  const made = await api(
+    bea,
+    "POST",
+    "/api/v1/workbooks",
+    {
+      folderId: rootId,
+      yaml: `workbook: 1\ntitle: ${bookName}\n`,
+      rows: "empty",
+      tables: [
+        { key: "suppliers", yaml: SUPPLIERS("Suppliers") },
+        { key: "orders", yaml: ORDERS("Orders", "suppliers") },
+      ],
+    },
+    { "Idempotency-Key": randomUUID() },
+  );
+  const book = {
+    id: made.body?.document?.id,
+    ...Object.fromEntries(
+      (made.body?.tables ?? []).map(({ key, id }) => [key, id]),
+    ),
+  };
+  const filled = [];
+  for (const [id, cells] of [
+    [book.suppliers, { name: "West", phone: "tel-west", rate: 700 }],
+    [book.orders, { no: "C1", days: 4, sup: "West" }],
+  ])
+    filled.push(
+      await api(bea, "POST", `/api/v1/tables/${id}/rows`, {
+        rows: [{ cells }],
+      }),
+    );
+  check(
+    "Setup: Bea has a workbook with two linked tables",
+    made.status === 201 && filled.every(({ status }) => status === 201),
+    `${made.status} ${filled.map(({ status }) => status)}`,
+  );
+  let shownBook;
+  await verify(
+    "P12 a workbook goes to Public as one: its tables counted, nothing asked about a table inside it",
+    async () => {
+      await goBook(bea, book.id);
+      await more(bea, /Public/);
+      await dialog(bea)
+        .getByRole("treeitem", { name: /Assets/ })
+        .click(slow);
+      await primary(bea).click();
+      const part = bea.locator('[data-slot="publish-table"]');
+      await expect(part).toContainText(
+        "2 tables with 2 rows, everything in it",
+        slow,
+      );
+      await expect(part).toContainText("The workbook itself");
+      await expect(
+        bea.locator('[data-slot="publish-table-source"]'),
+      ).toHaveCount(0);
+      await expect(primary(bea)).toBeEnabled();
+      await shot(bea, "tables-publish-9-workbook");
+      const proposal = await send();
+      await expect(dialog(bea)).toContainText("with its 2 tables", slow);
+      await shot(bea, "tables-publish-10-workbook-review");
+      shownBook = await approve(proposal);
+    },
+  );
+  await verify(
+    "P13 a reader opens the workbook in Public, its tables linked, and is offered no copy of it",
+    async () => {
+      await goBook(chris, shownBook);
+      await tab(chris, "Orders").click();
+      await expect(await cell(chris, "C1", "Phone")).toHaveText(
+        "tel-west",
+        slow,
+      );
+      await tab(chris, "Suppliers").click();
+      await expect(row(chris, "West")).toBeVisible(slow);
+      await shot(chris, "tables-publish-11-workbook-reader");
+      const own = await api(chris, "GET", `/api/v1/tables/${book.orders}/rows`);
+      expect(own.status).toBe(404);
+      await strip(chris).locator('[data-tab="map"]').click();
+      await chris.getByRole("button", { name: /^More/ }).last().click();
+      await expect(chris.getByRole("menuitem").first()).toBeVisible(slow);
+      await expect(
+        chris.getByRole("menuitem", { name: /Make a copy/ }),
+      ).toHaveCount(0);
+      await chris.keyboard.press("Escape");
+    },
+  );
+  await verify(
+    "P14 taking the workbook back takes every table of it out of Public",
+    async () => {
+      const inside = (await get(chris, `/api/v1/documents/${shownBook}/tables`))
+        .tables;
+      expect(inside).toHaveLength(2);
+      await goBook(bea, book.id);
+      await strip(bea).locator('[data-tab="map"]').click();
+      await more(bea, /Take back/);
+      await expect(dialog(bea)).toContainText("All its tables and rows", slow);
+      await shot(bea, "tables-publish-12-workbook-back");
+      await primary(bea).click();
+      await expect(toast(bea, "is taken back from Public")).toBeVisible(slow);
+      for (const { id } of inside)
+        expect(
+          (await api(chris, "GET", `/api/v1/tables/${id}/rows`)).status,
+        ).toBe(404);
+      await tab(bea, "Orders").click();
+      await expect(await cell(bea, "C1", "Days")).toHaveText("4", slow);
+    },
+  );
   // The copy goes to the Trash, so that later steps do not find it in Public.
   if (copy) {
     const { etag } = await api(admin, "GET", `/api/v1/documents/${copy}`);

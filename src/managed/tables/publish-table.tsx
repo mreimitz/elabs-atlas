@@ -1,5 +1,5 @@
 /**
- * DG-588: the part of the publish dialogs that is about a table: how its rows go into Public (the
+ * DG-588: the part of the publish dialogs that is about a table or a workbook: how its rows go into Public (the
  * table itself, or a fixed copy), who may change them there, and one question for each table it
  * shows that the new readers may not open. No question is answered beforehand, except as it was
  * for the version published now. The server decides what may be asked and answered
@@ -122,7 +122,10 @@ export interface PublishTable {
   readonly section: PublishTableSectionProps;
 }
 
-/** The state of the table part; null for every other kind of document. */
+/**
+ * The state of the table part; null for every other kind of document. A workbook goes as one:
+ * its tables keep who may change their rows, and only tables outside it are asked about.
+ */
 export function usePublishTable({
   open,
   document,
@@ -134,7 +137,8 @@ export function usePublishTable({
   readonly head: ManagedRevision;
   readonly me: string | null;
 }): PublishTable | null {
-  const isTable = document.kind === "table";
+  const isBook = document.kind === "workbook";
+  const isTable = isBook || document.kind === "table";
   const [plan, setPlan] = useState<PublishPlan | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -219,7 +223,7 @@ export function usePublishTable({
     prepare: async () => ({
       head: await headForReview(
         document.id,
-        way === "move" && rights
+        way === "move" && rights && !isBook
           ? [
               {
                 op: "setRights",
@@ -231,7 +235,7 @@ export function usePublishTable({
             ]
           : [],
         me,
-        L.rightsSaved,
+        isBook ? "" : L.rightsSaved,
       ),
       said: {
         ...(way ? { rows: way } : {}),
@@ -340,15 +344,16 @@ export function PublishTableSection({
   answers,
   onAnswer,
 }: PublishTableSectionProps) {
+  const book = document.kind === "workbook";
   const hidden = useMemo(() => {
-    const table = readTableDefinition(yaml);
+    const table = book ? null : readTableDefinition(yaml);
     if (!table?.views.length) return [];
     return table.columns
       .filter(({ key }) =>
         table.views.every((view) => view.hidden?.includes(key)),
       )
       .map(({ label }) => label);
-  }, [yaml]);
+  }, [yaml, book]);
   if (failure)
     return (
       <div
@@ -373,14 +378,21 @@ export function PublishTableSection({
     <div data-slot="publish-table" className="flex shrink-0 flex-col gap-4">
       <div className="flex gap-3 text-sm">
         <KindIcon
-          kind="table"
+          kind={document.kind}
           className="mt-0.5 size-4 shrink-0 text-muted-foreground"
         />
         <div className="min-w-0">
           <b className="font-semibold">{document.title}</b>
           <p className="text-muted-foreground">
-            {plan.way === null ? L.carried : L.rows(plan.rowCount)}
+            {plan.tables !== null
+              ? L.book(plan.tables, plan.rowCount)
+              : plan.way === null
+                ? L.carried
+                : L.rows(plan.rowCount)}
           </p>
+          {plan.gone > 0 ? (
+            <p data-slot="publish-table-gone">{L.gone(plan.gone)}</p>
+          ) : null}
           {hidden.length > 0 ? (
             <p
               data-slot="publish-table-hidden"
@@ -401,8 +413,8 @@ export function PublishTableSection({
         >
           <Choice
             value="move"
-            title={L.way.move}
-            hint={held ? L.heldBack(held) : L.wayHint.move}
+            title={L.way.move(book)}
+            hint={held ? L.heldBack(held) : L.wayHint.move(book)}
             disabled={held > 0}
           />
           <Choice
@@ -414,7 +426,7 @@ export function PublishTableSection({
           />
         </RadioGroup>
       ) : null}
-      {way === "move" && rights ? (
+      {way === "move" && rights && !book ? (
         <RowRights
           tableId={document.id}
           mine={mine}

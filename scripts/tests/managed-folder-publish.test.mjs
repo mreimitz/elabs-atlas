@@ -424,6 +424,7 @@ test("every blocker is one plain sentence that names what it is about", () => {
     "copy-deleted",
     "copy-moved",
     "title-too-long",
+    "holds-tables",
     "reference-cycle",
     "stale-reference",
     "unpublished-reference",
@@ -441,6 +442,14 @@ test("every blocker is one plain sentence that names what it is about", () => {
       reference: `ws/${outside}`,
     }),
     `“B doc” refers to ws/${outside}, which is outside this folder and not in Public yet.`,
+  );
+  assert.equal(
+    fp.blockerText({
+      code: "holds-tables",
+      documentId: docA,
+      title: "Vendors",
+    }),
+    "The rows in “Vendors” do not go to Public with a folder.",
   );
   // DG-525: the long title may be the Public copy's, so both are named.
   const tooLong = {

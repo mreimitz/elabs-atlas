@@ -349,14 +349,14 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     Icon: Globe,
     dialog: true,
   },
-  // DG-588: a published table comes back to its author's own.
+  // DG-588: a published table or workbook comes back to its author's own.
   {
     id: "take-back",
     group: "share",
     label: TAKE_BACK_LABELS.menu,
     Icon: FolderLock,
     dialog: true,
-    kinds: ["table"],
+    kinds: ["table", "workbook"],
   },
   {
     id: "publications",

@@ -2676,6 +2676,91 @@ test("folder publications on PostgreSQL", async (t) => {
   );
 
   await t.test(
+    "DG-588: a table, and a document that holds one, stay out of a folder publication",
+    async () => {
+      const destination = await newFolder(
+        erin,
+        pub["public-assets"],
+        "Team tables",
+        { owner: dana },
+      );
+      const folder = await newFolder(
+        alice,
+        alicePersonal["personal-diagrams"],
+        "With tables",
+      );
+      const tableText =
+        "table: 1\ntitle: Vendors\none: vendor\ncolumns:\n  - { key: name, label: Name, type: text }\nviews:\n  - { id: all, name: All, kind: grid }\n";
+      const fine = await create(
+        alice,
+        folder.id,
+        "Plain diagram",
+        "diagram",
+        diagram("Plain"),
+      );
+      const plainDoc = await create(
+        alice,
+        folder.id,
+        "Plain notes",
+        "doc",
+        "# Notes\n",
+      );
+      const table = await create(
+        alice,
+        folder.id,
+        "Vendors",
+        "table",
+        tableText,
+      );
+      const holder = await create(
+        alice,
+        folder.id,
+        "Notes with a table",
+        "doc",
+        "# Notes\n",
+      );
+      await content.addTables({
+        actor: alice.actor,
+        documentId: holder.id,
+        input: { rows: "empty", tables: [{ key: "inside", yaml: tableText }] },
+        requestId: randomUUID(),
+      });
+      const plan = await preview(alice, folder.id, {
+        destinationFolderId: destination.id,
+      });
+      assert.deepEqual(plan.items.map((i) => i.title).sort(), [
+        "Plain diagram",
+        "Plain notes",
+      ]);
+      assert.deepEqual(
+        plan.blockers.map((b) => [b.code, b.documentId]).sort(),
+        [
+          ["holds-tables", holder.id],
+          ["holds-tables", table.id],
+        ].sort(),
+      );
+      const done = await approve(
+        dana,
+        await publications.create({
+          actor: alice.actor,
+          input: {
+            sourceFolderId: folder.id,
+            destinationFolderId: destination.id,
+            leaveOut: true,
+          },
+          requestId: randomUUID(),
+        }),
+      );
+      assert.deepEqual(
+        done.value.items.map((i) => i.sourceDocumentId).sort(),
+        [fine.id, plainDoc.id].sort(),
+      );
+      for (const { id } of [table, holder])
+        assert.equal((await row(id)).published_as, null);
+    },
+  );
+
+  await t.test(
     "DG-425: a folder publication's copy stores every id-less heading with an id, its snapshot's exact bytes",
     async () => {
       const folder = await newFolder(

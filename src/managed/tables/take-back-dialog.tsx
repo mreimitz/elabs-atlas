@@ -1,5 +1,5 @@
 /**
- * DG-588: Take back from Public. What leaves with the table, what stays and who uses it is said
+ * DG-588: Take back from Public. What leaves with the table or workbook, what stays and who uses it is said
  * first; the rows and the draft are the author's again. Taken back already, it says where the
  * published version is: restoring it from Trash shows it in Public again.
  */
@@ -28,9 +28,11 @@ export interface TakeBackTarget {
 export function takeBackLines(
   at: TableInPublic,
   way: PublishWay | null,
+  /** A workbook, which comes back with all its tables. */
+  book = false,
 ): readonly string[] {
   return [
-    way === "copy" ? L.whatCopy : L.what,
+    way === "copy" ? L.whatCopy(book) : L.what(book),
     ...(at.shows.length ? [L.shows(at.shows)] : []),
     ...(at.stays.length ? [L.stays(at.stays)] : []),
     ...(at.usedBy.length
@@ -53,6 +55,7 @@ export function TakeBackDialog({
   // Undefined while it is read; null once the table is in Public no more.
   const [at, setAt] = useState<TableInPublic | null | undefined>(undefined);
   const [way, setWay] = useState<PublishWay | null>(null);
+  const [book, setBook] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -61,6 +64,7 @@ export function TakeBackDialog({
       (plan) => {
         if (controller.signal.aborted) return;
         setWay(plan.way);
+        setBook(plan.tables !== null);
         setAt(plan.inPublic);
       },
       (error: unknown) => {
@@ -124,7 +128,9 @@ export function TakeBackDialog({
             {failed ? (
               <p role="alert">{failed}</p>
             ) : at ? (
-              takeBackLines(at, way).map((line) => <p key={line}>{line}</p>)
+              takeBackLines(at, way, book).map((line) => (
+                <p key={line}>{line}</p>
+              ))
             ) : (
               <Skeleton className="h-10 w-full" />
             )}

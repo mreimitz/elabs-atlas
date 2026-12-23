@@ -348,8 +348,13 @@ export function managedFileMenuEntries(
         }),
       ...draftReason,
     };
-  // DG-588: the author's own table, published; the window says when it is in Public no more.
-  if (kind === "table" && shown.document.publishedAs && permissions.edit)
+  // DG-588: the author's own table or workbook, published; the window says when it is in Public no more.
+  if (
+    (kind === "table" || kind === "workbook") &&
+    shown.document.publishedAs &&
+    !shown.document.parentDocumentId &&
+    permissions.edit
+  )
     offers["take-back"] = {
       run: () => openAction({ kind: "take-back", document: full.document }),
     };
@@ -407,7 +412,15 @@ export function managedFileMenuEntries(
           },
         }),
     };
-  if ((kind === "table" || kind === "workbook") && permissions.create && !saved)
+  // DG-588: the server copies the current version, so a reader whose published version is an older
+  // one is not offered it.
+  if (
+    (kind === "table" || kind === "workbook") &&
+    permissions.create &&
+    !saved &&
+    (!full.publication ||
+      full.publication.revisionId === full.document.headRevisionId)
+  )
     offers["save-template"] = {
       run: () => openAction({ kind: "save-template", document: full.document }),
       ...draftReason,

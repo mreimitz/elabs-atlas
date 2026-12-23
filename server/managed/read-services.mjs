@@ -1705,8 +1705,11 @@ export function createManagedReadServices(config) {
         );
         // Pointer/head resolution and projection occur in this same policy read.
         const p = facts.publications[d.publicationId];
+        const parentDocumentId =
+          facts.documents[p.documentId].parentDocumentId ?? null;
         const result = project.projectPublishedDocument({
           document: publishedItem(p, facts),
+          ...(parentDocumentId ? { parentDocumentId } : {}),
           publication: publicPublication(p),
           snapshot: snapshot(
             facts,

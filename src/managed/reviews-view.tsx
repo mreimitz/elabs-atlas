@@ -303,7 +303,9 @@ export function ReviewBody({ review }: { review: Review }) {
         className="mt-2 min-h-0 flex-1 overflow-y-auto px-4 pb-4"
       >
         <ReviewStalePins pins={review.stalePins} />
-        {kind === "table" ? <ReviewTableRows proposalId={proposalId} /> : null}
+        {kind === "table" || kind === "workbook" ? (
+          <ReviewTableRows proposalId={proposalId} />
+        ) : null}
         <CompareResult compare={review.comparison} />
       </TabsContent>
       <TabsContent

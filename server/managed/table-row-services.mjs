@@ -64,6 +64,7 @@ import {
   shownIn,
   storeBehind,
 } from "./table-published.mjs";
+import { mayOwnDocuments } from "./owned-charts.mjs";
 
 /** DG-586: the most unmatched names `linkGaps` answers a column. */
 const UNMATCHED_NAMES_MAX = 20;
@@ -364,6 +365,18 @@ export function createTableRowServices(config) {
       revisionId: d.headRevisionId,
       publicationId: null,
     };
+  }
+
+  /** What holds tables, as `readable` answers a table's draft; null for any other document. */
+  async function holder(tx, actor, state, resource) {
+    const f = await c.load(tx, actor, state, "document.read", resource);
+    const d = f.documents?.[resource.id];
+    if (!d || !mayOwnDocuments(d.kind)) return null;
+    c.decide(f, actor, state.now, "document.read", {
+      ...resource,
+      revisionId: d.headRevisionId,
+    });
+    return { f, d, revisionId: d.headRevisionId, publicationId: null };
   }
 
   /** The published table `documentId`, decided as its publication `publicationId`. */
@@ -2265,25 +2278,21 @@ export function createTableRowServices(config) {
     },
 
     /**
-     * DG-588: what sending this table to Public asks its author
-     * (table-publishing.mjs `plan`), `{ actor, documentId }`; writes
+     * DG-588: what sending this table, or a workbook or document with its
+     * tables, to Public asks its author (table-publishing.mjs `plan`),
+     * `{ actor, documentId }`; writes
      * nothing. Only for who may send it, and only of its saved head.
      */
     async publishPlan(input) {
       const documentId = requireUuid(input.documentId);
       return read(async (tx) => {
         const { actor, state } = await enter(tx, input.actor);
-        const { f, d, revisionId, publicationId } = await readable(
-          tx,
-          actor,
-          state,
-          documentId,
-        );
+        const resource = { kind: "document", id: documentId };
+        const { f, d, revisionId, publicationId } =
+          (await holder(tx, actor, state, resource)) ??
+          (await readable(tx, actor, state, documentId));
         if (publicationId !== null) throw notFound();
-        c.decide(f, actor, state.now, "document.write", {
-          kind: "document",
-          id: documentId,
-        });
+        c.decide(f, actor, state.now, "document.write", resource);
         return publishing.plan(tx, actor, state, { d, revisionId });
       });
     },

@@ -83,6 +83,9 @@ export function publishedDocumentView(published: PublishedDocument): {
       lineage: null,
       deletedAt: null,
       version: "",
+      ...(published.parentDocumentId
+        ? { parentDocumentId: published.parentDocumentId }
+        : {}),
     },
     head: {
       id: root.revisionId,

@@ -5302,6 +5302,8 @@ export function parseReview(value: unknown, where = "Review"): Review {
  */
 export interface PublishedDocument {
   document: PublishedDocumentItem;
+  /** Optional (DG-588): what an owned chart or table belongs to, as `Document.parentDocumentId`. */
+  parentDocumentId?: string;
   publication: Publication;
   snapshot: RenderSnapshot;
   access: ResourceAccess;
@@ -5311,18 +5313,23 @@ export function parsePublishedDocument(
   value: unknown,
   where = "PublishedDocument",
 ): PublishedDocument {
-  const v = shape(value, where, [
-    "document",
-    "publication",
-    "snapshot",
-    "access",
-  ]);
+  const v = shape(
+    value,
+    where,
+    ["document", "publication", "snapshot", "access"],
+    ["parentDocumentId"],
+  );
   const out: PublishedDocument = {
     document: parsePublishedDocumentItem(v.document, `${where}.document`),
     publication: parsePublication(v.publication, `${where}.publication`),
     snapshot: parseRenderSnapshot(v.snapshot, `${where}.snapshot`),
     access: parseResourceAccess(v.access, `${where}.access`),
   };
+  if ("parentDocumentId" in v)
+    out.parentDocumentId = shortUuid(
+      v.parentDocumentId,
+      `${where}.parentDocumentId`,
+    );
   // One publication: the listing entry, the publication and the snapshot root agree.
   if (
     out.publication.documentId !== out.document.id ||

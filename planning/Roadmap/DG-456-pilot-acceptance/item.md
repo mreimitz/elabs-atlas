@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-22T20:31:00Z"
+timestamp: "2026-12-23T03:00:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -203,6 +203,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A fresh assistant session with only the hosted MCP and the served skill reads the table changes since its last call, writes a cell another person changed and handles `cell-changed` (from DG-589)
 - [ ] A fresh assistant session with only the hosted MCP and the served skill connects Orders to Suppliers, shows Day rate, adds up Days per supplier with the proof value, and colours overdue rows; the MCP suites prove each operation (from DG-586)
 - [ ] A fresh assistant session with only the hosted MCP and the served skill creates a workbook from the Suppliers and orders template without one table, renames a tab and saves it as a template for itself; the MCP suites prove each operation (from DG-587)
+- [ ] A fresh assistant session with only the hosted MCP and the served skill publishes a table that shows a private source, answers "leave out", and is refused when it omits an answer; the MCP suites prove each operation (from DG-588)
 
 ## Linked research
 

@@ -130,7 +130,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.52.0 (API contract 1.147.0): DG-610 (design verb brand-settings reads the workspace brand settings; changing them stays in the browser, owner decision 2026-12-20).
 // 5.53.0 (API contract 1.148.0): DG-589 (table verb changes: what changed since a read and who is in the table; describe answers here and rowsRight).
 // 5.56.0 (API contract 1.151.0): DG-588 (proposal_submit takes rows, sourceAnswers and dryRun for a table into Public, proposal_get answers table, define takes setRights, describe answers hiddenInPublic and fixedSince).
-export const MCP_CONTRACT_VERSION = "5.56.0";
+// 5.57.0 (API contract 1.152.0): DG-588 (a workbook goes to Public as one: proposal_submit's dryRun, rows and sourceAnswers take it, and proposal_get's table counts its tables).
+export const MCP_CONTRACT_VERSION = "5.57.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

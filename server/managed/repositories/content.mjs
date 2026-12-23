@@ -178,14 +178,17 @@ export function contentRepositories(tx) {
     );
     return requireRow(result.rows[0]).whiteboardIds ?? null;
   }
-  /** DG-588: refuses `text` when it changes the columns a waiting request shows. */
+  /** DG-588: refuses `text` when it changes the columns a waiting request, its own or its workbook's, shows. */
   async function refuseColumnsWhileWaiting(doc, parentRevisionId, text) {
     requireUuid(parentRevisionId);
     const { rows } = await tx.query(
       `SELECT r.source_bytes FROM revisions r
         WHERE r.id=$1 AND EXISTS (SELECT 1 FROM proposals p
-                                   WHERE p.submitted_document_id=$2 AND p.status='submitted')`,
-      [parentRevisionId, doc.id],
+                                   WHERE p.submitted_document_id=ANY($2::uuid[]) AND p.status='submitted')`,
+      [
+        parentRevisionId,
+        [doc.id, ...(doc.parentDocumentId ? [doc.parentDocumentId] : [])],
+      ],
     );
     if (
       !rows.length ||
@@ -841,13 +844,14 @@ export function contentRepositories(tx) {
         ).rows.map(row);
       },
       /** DG-587: sets the order of the tables of parent `parentId` to `ids`, all of them. */
-      async orderOwnedTables({ parentId, ids }) {
+      async orderOwnedTables({ parentId, ids, audit }) {
         tx.write();
         requireUuid(parentId);
-        await tx.query(
-          "UPDATE documents d SET position=o.n-1 FROM unnest($2::uuid[]) WITH ORDINALITY o(id,n) WHERE d.id=o.id AND d.parent_document_id=$1 AND d.position IS DISTINCT FROM o.n-1",
+        const { rows } = await tx.query(
+          "UPDATE documents d SET position=o.n-1,version=version+1 FROM unnest($2::uuid[]) WITH ORDINALITY o(id,n) WHERE d.id=o.id AND d.parent_document_id=$1 AND d.position IS DISTINCT FROM o.n-1 RETURNING d.id",
           [parentId, ids],
         );
+        for (const { id } of rows) await audited(await document(id), audit);
       },
       /**
        * DG-587: a table of the library enters workbook `parentId`, which this same

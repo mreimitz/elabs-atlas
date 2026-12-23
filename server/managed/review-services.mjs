@@ -60,7 +60,15 @@ import {
   folderProposalPlaceable,
   ownSlotRefusal,
 } from "./asset-kinds.mjs";
-import { MAX_TOGETHER, mayOwnCharts, ownedBy } from "./owned-charts.mjs";
+import {
+  MAX_TOGETHER,
+  MAX_WORKBOOK_TABLES,
+  mayOwnCharts,
+  mayOwnDocuments,
+  ownedBy,
+  ownedChartRefused,
+} from "./owned-charts.mjs";
+import { publicationAnswers } from "./table-published.mjs";
 import {
   placementIndex,
   rewritePlacements,
@@ -1995,6 +2003,20 @@ export function createReviewServices(config) {
         draft: submitted,
         createdId: created.id,
       });
+    // DG-588: and the tables of a workbook, a document, a story or a whiteboard.
+    await deliverTables(
+      tx,
+      actor,
+      state,
+      replay.run ??
+        togetherRun({
+          requestId: replay.requestId,
+          changes: replay.changes,
+          profile: replay.profile,
+          active: [created.id, submitted.id],
+        }),
+      { sourceId: submitted.id, parentId: created.id, proposalId: p.id },
+    );
     // DG-552: what its author tried the draft out on becomes the published
     // design's own choice.
     if (
@@ -2956,7 +2978,7 @@ export function createReviewServices(config) {
     actor,
     state,
     run,
-    { chartId, revisionId, parentId },
+    { chartId, revisionId, parentId, handOver = null },
   ) {
     return ownAllowance(state, async () => {
       await lock(tx, actor, state, [chartId]);
@@ -2996,6 +3018,8 @@ export function createReviewServices(config) {
         submissionSummary: "",
         audit: commandAudit(actor, "publication.approve", run.requestId),
       });
+      // DG-588: a table's answers and copies, before its publication reads them.
+      await handOver?.(proposal.id);
       const initial = await structuralProposal(
         tx,
         actor,
@@ -3089,7 +3113,7 @@ export function createReviewServices(config) {
     actor,
     state,
     run,
-    { chart, r, createdId, parentId },
+    { chart, r, createdId, parentId, handOver = null },
   ) {
     const parent = await tx.documents.get(parentId),
       created = await tx.documents.createWithRevision({
@@ -3107,6 +3131,7 @@ export function createReviewServices(config) {
         chartId: created.id,
         revisionId: created.headRevisionId,
         parentId,
+        handOver,
       });
     if (!pub) throw new StoreError("unavailable");
     return pub;
@@ -3247,7 +3272,13 @@ export function createReviewServices(config) {
    * `r` as its next one, written by the same person, and publishes it. A
    * draft of the chart stays on top. Returns the publication.
    */
-  async function nextOwned(tx, actor, state, run, { linked, r, parentId }) {
+  async function nextOwned(
+    tx,
+    actor,
+    state,
+    run,
+    { linked, r, parentId, handOver = null },
+  ) {
     const audit = commandAudit(actor, "publication.approve", run.requestId),
       draft = await draftAbove(tx, linked),
       appended = await tx.documents.append({
@@ -3261,6 +3292,7 @@ export function createReviewServices(config) {
       chartId: linked.id,
       revisionId: appended.headRevisionId,
       parentId,
+      handOver,
     });
     if (!pub) throw new StoreError("unavailable");
     if (draft) await appendAgain(tx, actor, state, linked.id, draft, audit);
@@ -3287,6 +3319,221 @@ export function createReviewServices(config) {
     });
     if (!pub) throw new StoreError("unavailable");
     return pub;
+  }
+  /**
+   * DG-588: the tables of `sourceId` go to Public with document `parentId`,
+   * which `actor` published just now by approving request `proposalId`, in
+   * this same transaction: everything in it or nothing.
+   *
+   * Published in place (`sourceId` is `parentId`), each of its tables is
+   * published as it was sent, or as it stands when nothing was asked. Out of
+   * a draft, the first time, `parentId` gets each table as a new one of its
+   * own, with its rows or their copy, and the draft's is linked to it; later
+   * that one gets the content as its next revision. A table whose draft is in
+   * the Trash leaves Public (`gone`); one made in Public itself stays.
+   */
+  async function deliverTables(
+    tx,
+    actor,
+    state,
+    run,
+    { sourceId, parentId, proposalId },
+  ) {
+    const publishing = tablePublishing();
+    const parent = await tx.documents.get(parentId);
+    if (!publishing || !mayOwnDocuments(parent.kind)) return;
+    if ((await catalogPlace(tx, c, state, parent.folderId)) !== "public")
+      return;
+    const answers = await publicationAnswers(tx, proposalId),
+      entries = answers?.tables ?? {},
+      audit = commandAudit(actor, "publication.approve", run.requestId),
+      handing = (entry, draft, publicId) =>
+        entry && !entry.carries
+          ? (childId) =>
+              publishing.handOver(tx, {
+                proposalId,
+                childId,
+                entry,
+                draft,
+                publicId,
+              })
+          : null;
+    if (sourceId === parentId) {
+      const own = await tx.documents.ownedTables(parentId);
+      run.tables = new Set(own.map(({ id }) => id));
+      for (const { id, headRevisionId } of own) {
+        const entry = entries[id];
+        await publishOwnedIn(tx, actor, state, run, {
+          chartId: id,
+          revisionId: entry?.revisionId ?? headRevisionId,
+          parentId,
+          handOver: handing(entry, { id }, id),
+        });
+      }
+      if (answers) await publishing.drop(tx, proposalId);
+      return;
+    }
+    if (!answers?.tables) return;
+    // Every name a table that goes along has: its draft's and its own in Public.
+    run.tables = new Set(answers.order);
+    for (const id of answers.order) {
+      const { publishedAs } = await tx.documents.get(id);
+      if (publishedAs) run.tables.add(publishedAs);
+    }
+    const order = [],
+      gone = [...answers.gone];
+    await ownAllowance(state, async () => {
+      for (const id of answers.order) {
+        const entry = entries[id];
+        await lock(tx, actor, state, [id, parentId]);
+        const r = await tx.revisions.get(entry.revisionId),
+          draft = await tx.documents.get(id);
+        if (
+          !ownedBy(draft, sourceId) ||
+          r.documentId !== draft.id ||
+          r.valid !== true ||
+          storedPastBound(draft.kind, r)
+        )
+          throw new StoreError("conflict");
+        // Put in the Trash since it was sent: it does not go to Public.
+        if (draft.deletedAt !== null) {
+          if (draft.publishedAs) gone.push(draft.publishedAs);
+          continue;
+        }
+        if ((draft.publishedAs ?? null) === null) {
+          if (
+            (await tx.documents.ownedTables(parentId)).length >=
+            MAX_WORKBOOK_TABLES
+          )
+            throw ownedChartRefused("full-of-tables");
+          const createdId = randomUUID();
+          run.tables.add(createdId);
+          await createOwned(tx, actor, state, run, {
+            chart: { ...draft, title: entry.title },
+            r,
+            createdId,
+            parentId,
+            handOver: handing(entry, draft, createdId),
+          });
+          const { version } = await tx.documents.get(id);
+          await tx.documents.linkPublishedAs({
+            id,
+            expectedVersion: version,
+            publishedAs: createdId,
+            audit,
+          });
+          order.push(createdId);
+          continue;
+        }
+        await lock(tx, actor, state, [draft.publishedAs]);
+        let linked = await tx.documents.get(draft.publishedAs);
+        // Its own workbook no longer holds it: it stands alone in the library.
+        if (!ownedBy(linked, parentId)) throw new StoreError("conflict");
+        if (linked.deletedAt !== null)
+          linked = await underPolicyLock(() =>
+            tx.documents.restoreDeleted({
+              id: linked.id,
+              expectedVersion: linked.version,
+              audit,
+            }),
+          );
+        order.push(linked.id);
+        if (linked.title !== entry.title) {
+          await tx.documents.rename({
+            documentId: linked.id,
+            title: entry.title,
+            expectedVersion: linked.version,
+            audit,
+          });
+          linked = await tx.documents.get(linked.id);
+        }
+        if (await sameTable(tx, linked, r, entry)) continue;
+        await tableKeysKept(
+          tx,
+          linked,
+          Buffer.from(r.sourceBytes).toString("utf8"),
+          entry.base,
+        );
+        await nextOwned(tx, actor, state, run, {
+          linked,
+          r,
+          parentId,
+          handOver: handing(entry, draft, linked.id),
+        });
+      }
+      for (const id of gone) {
+        await lock(tx, actor, state, [id, parentId]);
+        const d = await tx.documents.get(id);
+        if (d.deletedAt === null && ownedBy(d, parentId))
+          await underPolicyLock(() =>
+            tx.documents.softDelete({
+              id,
+              expectedVersion: d.version,
+              audit,
+              alone: true,
+            }),
+          );
+      }
+      const there = (await tx.documents.ownedTables(parentId)).map(
+        ({ id }) => id,
+      );
+      if (there.length)
+        await tx.documents.orderOwnedTables({
+          parentId,
+          ids: [...order, ...there.filter((id) => !order.includes(id))],
+          audit,
+        });
+    });
+    // The copies of a table that did not go after all.
+    await publishing.drop(tx, proposalId);
+  }
+  /** A deletion or restore `movesTables` did not foresee is tried again. */
+  async function underPolicyLock(work) {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof StoreError && error.code === "policy-lock-required")
+        throw new StoreError("transaction-retry-required");
+      throw error;
+    }
+  }
+  /**
+   * DG-588: whether table `linked` in Public already shows revision `r` with
+   * the answers of `entry`: it is then not published again. A fixed copy and
+   * the rows of another table are taken anew each time, so never those.
+   */
+  async function sameTable(tx, linked, r, entry) {
+    if (!linked.publicationId) return false;
+    if (entry.carries) return false;
+    if (entry.rows !== "move" || Object.values(entry.sources).includes("show"))
+      return false;
+    const current = await tx.publications.get(linked.publicationId),
+      before = await publicationAnswers(tx, current.proposalId),
+      plain = (sources) => JSON.stringify(Object.entries(sources ?? {}).sort());
+    return (
+      (await tx.revisions.get(current.revisionId)).contentHash ===
+        r.contentHash &&
+      before?.rows === "move" &&
+      plain(before.sources) === plain(entry.sources)
+    );
+  }
+  /**
+   * DG-588: whether approving `proposalId` puts a table of its workbook in
+   * the Trash or takes one out: such an approval holds the policy lock
+   * exclusively, as every deletion does. Read before its transaction, which
+   * retries when it changed since.
+   */
+  async function movesTables(tx, proposalId) {
+    const answers = await publicationAnswers(tx, proposalId);
+    if (!answers?.tables) return false;
+    if (answers.gone.length) return true;
+    for (const id of answers.order) {
+      const { publishedAs, deletedAt } = await tx.documents.get(id);
+      if (!publishedAs) continue;
+      const linked = await tx.documents.get(publishedAs);
+      if ((deletedAt === null) !== (linked.deletedAt === null)) return true;
+    }
+    return false;
   }
   /**
    * DG-574: for a folder publication (folder-publication-services.mjs), which
@@ -4275,7 +4522,27 @@ export function createReviewServices(config) {
           documentId: published.documentId,
         },
         previousPublicationId: previousPublicationId ?? null,
+        together: run?.tables,
       });
+    // DG-588: the document's own tables, published with it.
+    if (server === null)
+      await deliverTables(
+        tx,
+        actor,
+        state,
+        run ??
+          togetherRun({
+            requestId,
+            changes,
+            profile,
+            active: [target.id, p.submittedDocumentId],
+          }),
+        {
+          sourceId: p.submittedDocumentId,
+          parentId: target.id,
+          proposalId: p.id,
+        },
+      );
     if (draft) await appendAgain(tx, actor, state, target.id, draft, audit);
     return { q, pub };
   }
@@ -4468,7 +4735,8 @@ export function createReviewServices(config) {
    * publication. Returns the chart's version after it.
    *
    * A whiteboard pins nothing, so only the chart is published, when the
-   * published board places it.
+   * published board places it. DG-588: nothing pins a table either, and what
+   * holds one in Public shows it, so a table is published by itself.
    *
    * Null, with nothing published, when the chart is not owned or not in
    * Public, when the parent does not show it, and when the parent's own head
@@ -4493,17 +4761,20 @@ export function createReviewServices(config) {
     const d = await tx.documents.get(parentId);
     if (d.deletedAt || !d.publicationId) return null;
     const current = await tx.publications.get(d.publicationId),
-      board = assetKind(d.kind)?.format === "whiteboard";
-    if (!board && current.revisionId !== d.headRevisionId) return null;
+      board = assetKind(d.kind)?.format === "whiteboard",
+      table = chart.kind === "table",
+      alone = board || table;
+    if (!alone && current.revisionId !== d.headRevisionId) return null;
     const r = await tx.revisions.get(current.revisionId),
       pins = (r.dependencies ?? []).filter(
         (pin) => pin.documentId === chart.id,
       ),
       text = Buffer.from(r.sourceBytes).toString("utf8");
     if (
-      board
+      !table &&
+      (board
         ? !placementIndex(text).some((item) => item.asset === chart.id)
-        : !pins.length
+        : !pins.length)
     )
       return null;
     // Prepared inside the transaction: both profiles are the release's own,
@@ -4520,13 +4791,17 @@ export function createReviewServices(config) {
           notify: (note) => note && notes.push(note),
           active: [d.id],
         });
+        if (table)
+          run.tables = new Set(
+            (await tx.documents.ownedTables(d.id)).map(({ id }) => id),
+          );
         const pub = await publishOwnedIn(tx, actor, state, run, {
           chartId: chart.id,
           revisionId: chart.headRevisionId,
           parentId: d.id,
         });
         if (!pub) throw new StoreError("dependency-unpublished");
-        if (board) return;
+        if (alone) return;
         const plan = emptyPlan();
         for (const pin of pins)
           plan.pins.set(pin.reference, await publicationPin(tx, pin, pub));
@@ -5710,9 +5985,11 @@ export function createReviewServices(config) {
       // policy epoch alone (a slot is no authorization fact).
       // DG-547: and whether the package lock comes before the documents' (a proposal's kind
       // never changes, so it is read without a lock).
-      [registers, packageProposal] = await c.store.read(async (tx) => [
+      // DG-588: and whether a table leaves Public with it, or comes back.
+      [registers, packageProposal, trashes] = await c.store.read(async (tx) => [
         await tx.proposals.registersCatalog(proposalId),
         await tx.designRecords.packageProposal(proposalId),
+        tablePublishing() ? await movesTables(tx, proposalId) : false,
       ]),
       // DG-315: a stale proposal into a Public document is merged with the
       // document's current publication; the transaction below publishes the
@@ -5741,7 +6018,7 @@ export function createReviewServices(config) {
         }),
       {
         registry: registers,
-        ...(merge?.policyMutation ? { policyMutation: true } : {}),
+        ...(merge?.policyMutation || trashes ? { policyMutation: true } : {}),
       },
     );
     if (changes.catalog) catalogChanged();

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { catalogPlace } from "./catalog-documents.mjs";
+import { mayOwnDocuments } from "./owned-charts.mjs";
 import { commandAudit } from "./service-context.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import { tableProblems } from "./table-graph.mjs";
@@ -27,6 +28,11 @@ import {
  * new readers may not open (`show`, `leave-out`, `publish`), and the copies
  * those answers need. The approval shows exactly these copies, a decision
  * against it drops them, and nothing the author does meanwhile changes them.
+ *
+ * A workbook, or a document with tables of its own, is sent and approved as
+ * one: its one request holds an entry for each of its tables, its tables ask
+ * nothing about each other, and what they show of other tables is asked once
+ * for all of them.
  *
  * What a source question may offer is decided here and never by the caller:
  * a person answers `show` only for tables that are theirs, along the whole
@@ -241,8 +247,9 @@ export function createTablePublishing({
          SELECT id, parent_id, personal_owner_id, 1 AS n FROM folders WHERE id=$1::uuid
          UNION ALL SELECT f.id, f.parent_id, f.personal_owner_id, up.n + 1 FROM folders f JOIN up ON f.id=up.parent_id WHERE up.n < 64)
        SELECT EXISTS (SELECT 1 FROM up WHERE personal_owner_id IS NOT NULL) AS personal,
-              EXISTS (SELECT 1 FROM asset_grants g WHERE g.document_id=$2::uuid) AS shared`,
-      [d.folderId, d.id],
+              EXISTS (SELECT 1 FROM asset_grants g WHERE g.document_id=ANY($2::uuid[])) AS shared`,
+      // A table of a workbook is shared as the workbook is.
+      [d.folderId, [d.id, d.parentDocumentId ?? null].filter(Boolean)],
     );
     return rows[0].personal && !rows[0].shared;
   }
@@ -347,20 +354,166 @@ export function createTablePublishing({
       documentId: id,
       etag: aggregateEtag({ tenantId, kind: "document", id, version }),
       shows: ids.filter((source) => given[source] === "show").map(titleOf),
+      // A table of the same workbook is taken back with it.
       stays: ids
-        .filter((source) => given[source] === "publish" && live.has(source))
+        .filter(
+          (source) =>
+            given[source] === "publish" &&
+            live.has(source) &&
+            !(
+              d.parentDocumentId &&
+              facts.get(source)?.parent_document_id === d.parentDocumentId
+            ),
+        )
         .map(titleOf),
-      usedBy: await tablesLinkingTo(tx, {
-        tenantId,
-        documentId: id,
-        except: [d.id],
-        graph,
-      }),
+      usedBy: graph
+        ? await tablesLinkingTo(tx, {
+            tenantId,
+            documentId: id,
+            except: [d.id],
+            graph,
+          })
+        : [],
     };
   }
 
+  /** The tables of `d` that go to Public with it, in the order of its tabs. */
+  async function ownTables(tx, d) {
+    if (!mayOwnDocuments(d.kind)) return [];
+    const out = [];
+    for (const { id } of await tx.documents.ownedTables(d.id))
+      out.push(await tx.documents.get(id));
+    return out;
+  }
+
+  /**
+   * The tables in Public of `target` whose draft in `d` is in the Trash:
+   * they leave Public with this request. Only the original it was published
+   * from says so, never someone's private copy.
+   */
+  async function goneFrom(tx, d, target) {
+    if (!mayOwnDocuments(d.kind) || !target || d.publishedAs !== target.id)
+      return [];
+    const { rows } = await tx.query(
+      `SELECT o.id FROM documents d JOIN documents o ON o.id=d.published_as
+        WHERE d.parent_document_id=$1::uuid AND d.deleted_at IS NOT NULL
+          AND o.parent_document_id=$2::uuid AND o.deleted_at IS NULL ORDER BY o.id`,
+      [d.id, target.id],
+    );
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * How the rows of the tables of one workbook go: one way for all of them,
+   * those already in Public by a fixed one first.
+   */
+  const bookWay = (ways) =>
+    (ways.find((one) => one.ways.length === 1) ?? ways.find((one) => one.way))
+      ?.way ?? null;
+
   /** What sending `d` into Public asks, for the dialog and an assistant; writes nothing. */
   async function plan(tx, actor, state, { d, revisionId }) {
+    if (d.kind === "table")
+      return planTable(tx, actor, state, { d, revisionId }, new Set());
+    const own = await ownTables(tx, d);
+    const going = new Set(own.map(({ id }) => id));
+    const plans = [];
+    for (const table of own)
+      plans.push(
+        await planTable(
+          tx,
+          actor,
+          state,
+          { d: table, revisionId: table.headRevisionId },
+          going,
+        ),
+      );
+    const target = await targetOf(tx, state, d);
+    const way = bookWay(plans);
+    const sources = new Map();
+    for (const one of plans.flatMap((table) => table.sources)) {
+      const had = sources.get(one.documentId);
+      const both = (key) => [...new Set([...had[key], ...one[key]])];
+      sources.set(
+        one.documentId,
+        had
+          ? {
+              ...had,
+              kind: had.kind === "rows" ? "rows" : one.kind,
+              columns: both("columns"),
+              usedRows: Math.max(had.usedRows, one.usedRows),
+              shownColumns: both("shownColumns"),
+              answers: had.answers.filter((a) => one.answers.includes(a)),
+              // Asked anew unless every table that shows it was answered alike.
+              before: had.before === one.before ? had.before : null,
+            }
+          : one,
+      );
+    }
+    const there = d.publishedAs
+      ? await inPublicNow(
+          tx,
+          d,
+          (await ownGraph(tx, actor, state, own)) ?? null,
+        )
+      : null;
+    const inside = plans.flatMap((one) => (one.inPublic ? [one.inPublic] : []));
+    const insideIds = new Set([
+      ...going,
+      ...inside.map(({ documentId }) => documentId),
+    ]);
+    const together = (key) => {
+      const found = new Map();
+      for (const one of inside.flatMap((table) => table[key]))
+        found.set(one?.documentId ?? one, one);
+      return [...found.values()];
+    };
+    return {
+      documentId: d.id,
+      title: d.title,
+      tables: own.length,
+      rowCount: plans.reduce((sum, one) => sum + one.rowCount, 0),
+      privateAnswers: plans.reduce((sum, one) => sum + one.privateAnswers, 0),
+      way,
+      ways: plans.some(({ ways }) => ways.length === 1)
+        ? [way]
+        : plans.some(({ ways }) => ways.length)
+          ? [...WAYS]
+          : [],
+      inPublic: there
+        ? {
+            ...there,
+            shows: together("shows"),
+            stays: together("stays"),
+            usedBy: together("usedBy").filter(
+              ({ documentId }) => !insideIds.has(documentId),
+            ),
+          }
+        : null,
+      ...(target ? { gone: (await goneFrom(tx, d, target)).length } : {}),
+      sources: [...sources.values()],
+    };
+  }
+
+  /** A graph that reads as `actor` does, for naming tables; null without a table. */
+  async function ownGraph(tx, actor, state, own) {
+    for (const d of own) {
+      const read = await definitionOf(tx, d.headRevisionId, d.id);
+      if (read)
+        return (
+          await liveGraph(
+            tx,
+            actor,
+            state,
+            { d, table: read.table },
+            (await storeOf(tx, d))?.id ?? null,
+          )
+        ).graph;
+    }
+    return null;
+  }
+
+  async function planTable(tx, actor, state, { d, revisionId }, going) {
     const target = await targetOf(tx, state, d);
     const read = await definitionOf(tx, revisionId, d.id);
     if (!read) throw new TableRowsError("table-unreadable");
@@ -380,7 +533,7 @@ export function createTablePublishing({
           table: read.table,
           graph,
           node,
-          going: new Set(),
+          going,
         });
     const before = target?.publicationId
       ? await shownBefore(tx, target.id, target.publicationId)
@@ -739,10 +892,10 @@ export function createTablePublishing({
   }
 
   /**
-   * A table was sent: checks its answers and takes the copies they need, in
-   * the proposal's transaction. `submitAlso(documentId, revisionId, trip)`
-   * sends a source answered `publish` into the same folder; `trip` is what
-   * those requests share.
+   * A document was sent: for a table, or each table of its own, checks the
+   * answers and takes the copies they need, in the proposal's transaction.
+   * `submitAlso(documentId, revisionId, trip)` sends a source answered
+   * `publish` into the same folder; `trip` is what those requests share.
    */
   async function submitted(
     tx,
@@ -752,26 +905,19 @@ export function createTablePublishing({
     submitAlso,
     trip = null,
   ) {
-    const table = d.kind === "table" && (await inPublic(tx, state, folderId));
-    if (!table) {
+    const open = await inPublic(tx, state, folderId);
+    const one = d.kind === "table";
+    const own = open && !one ? await ownTables(tx, d) : [];
+    const gone = open && !one ? await goneFrom(tx, d, target) : [];
+    if (!open || !(one || own.length)) {
       if (rows !== undefined || sourceAnswers !== undefined)
         throw refuse(
           "not-asked",
-          "Only a table that goes to Public takes these answers.",
+          "Only a table, or a document that holds tables, takes these answers, and only on its way to Public.",
           rows === undefined ? "sourceAnswers" : "rows",
         );
-      return;
-    }
-    const read = await definitionOf(tx, revisionId, d.id);
-    if (!read) throw new TableRowsError("table-unreadable");
-    const { way, ways, carries } = await waysOf(tx, { d, target });
-    if (carries) {
-      if (rows !== undefined || sourceAnswers !== undefined)
-        throw refuse(
-          "not-asked",
-          `${target.title} is published by someone else, so your change goes with the rows it already shows.`,
-        );
-      await covered(tx, target, read.table, target.publicationId);
+      if (gone.length)
+        await keepAnswers(tx, proposalId, { tables: {}, order: [], gone });
       return;
     }
     const root = trip === null;
@@ -780,18 +926,111 @@ export function createTablePublishing({
       given: answersGiven(sourceAnswers),
       used: new Set(),
     };
-    trip.going.add(d.id);
-    const { given } = trip;
-    const chosen = rows ?? way;
-    if (!ways.includes(chosen))
+    const going = [];
+    if (one) going.push({ d, target, revisionId });
+    else
+      for (const table of own)
+        going.push({
+          d: table,
+          target: await targetOf(tx, state, table),
+          revisionId: table.headRevisionId,
+        });
+    for (const part of going) {
+      // None of them is asked about another: they go together.
+      trip.going.add(part.d.id);
+      Object.assign(part, await waysOf(tx, part));
+    }
+    const taking = going.filter((part) => !part.carries);
+    if (!taking.length && (rows !== undefined || sourceAnswers !== undefined))
       throw refuse(
-        "way-fixed",
-        `${target.title} is already in Public ${ways[0] === "copy" ? "as a fixed copy" : "as the table itself"}, and that stays.`,
-        "rows",
+        "not-asked",
+        `${(target ?? d).title} is published by someone else, so your change goes with the rows it already shows.`,
       );
-    const store =
-      (await storeOf(tx, d))?.id ??
-      (await createStore(tx, { tenantId, documentId: d.id })).storeId;
+    const chosen = rows ?? bookWay(taking);
+    for (const part of taking) {
+      if (rows !== undefined && !part.ways.includes(rows))
+        throw refuse(
+          "way-fixed",
+          `${part.target.title} is already in Public ${part.ways[0] === "copy" ? "as a fixed copy" : "as the table itself"}, and that stays.`,
+          "rows",
+        );
+      part.rows = part.ways.includes(chosen) ? chosen : part.ways[0];
+      part.store =
+        (await storeOf(tx, part.d))?.id ??
+        (await createStore(tx, { tenantId, documentId: part.d.id })).storeId;
+    }
+    // All of them at once, in one order, before the first copy is taken.
+    if (taking.length > 1)
+      await hold(
+        tx,
+        taking.map(({ store }) => store),
+      );
+    const tables = {};
+    const also = [];
+    for (const part of going) {
+      const taken = part.carries
+        ? await carried(tx, part, trip)
+        : await takeTable(tx, actor, state, { ...part, proposalId }, trip);
+      also.push(...(taken?.also ?? []));
+      if (taken)
+        tables[part.d.id] = {
+          ...taken.entry,
+          ...(one
+            ? {}
+            : {
+                title: part.d.title,
+                revisionId: part.revisionId,
+                base: part.target?.publicationId ?? null,
+              }),
+        };
+    }
+    if (one) {
+      if (tables[d.id]) await keepAnswers(tx, proposalId, tables[d.id]);
+    } else
+      await keepAnswers(tx, proposalId, {
+        ...(chosen ? { rows: chosen } : {}),
+        tables,
+        order: own.map(({ id }) => id),
+        gone,
+      });
+    for (const { documentId, head } of also)
+      if (!trip.going.has(documentId)) {
+        trip.going.add(documentId);
+        if (!(await waiting(tx, documentId)))
+          await submitAlso(documentId, head, trip);
+      }
+    if (root)
+      for (const documentId of trip.given.keys())
+        if (!trip.used.has(documentId))
+          throw refuse(
+            "not-asked",
+            `${d.title} asks nothing about the table ${documentId}.`,
+          );
+  }
+
+  /** A change to a table someone else published: it goes with what that table shows. */
+  async function carried(tx, { d, target, revisionId }, trip) {
+    const read = await definitionOf(tx, revisionId, d.id);
+    if (!read) throw new TableRowsError("table-unreadable");
+    await covered(tx, target, read.table, target.publicationId, trip.going);
+    return d.parentDocumentId ? { entry: { carries: true } } : null;
+  }
+
+  /**
+   * One table of a request: its answers checked and its copies taken.
+   * `{ entry, also }`: what the request keeps for it, and the tables its
+   * author sends along (`{ documentId, head }`).
+   */
+  async function takeTable(
+    tx,
+    actor,
+    state,
+    { d, target, revisionId, proposalId, rows: chosen, store },
+    trip,
+  ) {
+    const { given } = trip;
+    const read = await definitionOf(tx, revisionId, d.id);
+    if (!read) throw new TableRowsError("table-unreadable");
     const { graph, node } = await liveGraph(
       tx,
       actor,
@@ -903,7 +1142,7 @@ export function createTablePublishing({
       await ownNames(tx, d),
     ).keys())
       if (trip.going.has(documentId)) sources[documentId] ??= "publish";
-    await keepAnswers(tx, proposalId, {
+    const entry = {
       rows: chosen,
       seq: held.get(store),
       titles: Object.fromEntries(
@@ -915,23 +1154,13 @@ export function createTablePublishing({
         asked.map(({ documentId, labels }) => [documentId, labels]),
       ),
       sources,
-    });
-    for (const one of asked)
-      if (
-        given.get(one.documentId) === "publish" &&
-        !trip.going.has(one.documentId)
-      ) {
-        trip.going.add(one.documentId);
-        if (!(await waiting(tx, one.documentId)))
-          await submitAlso(one.documentId, one.head, trip);
-      }
-    if (root)
-      for (const documentId of given.keys())
-        if (!trip.used.has(documentId))
-          throw refuse(
-            "not-asked",
-            `${d.title} asks nothing about the table ${documentId}.`,
-          );
+    };
+    return {
+      entry,
+      also: asked.flatMap(({ documentId, head }) =>
+        given.get(documentId) === "publish" ? [{ documentId, head }] : [],
+      ),
+    };
   }
 
   /** Whether a table is already waiting to go to Public. */
@@ -948,9 +1177,16 @@ export function createTablePublishing({
    * Whether `table`, published without answers of its own, shows nothing its
    * readers do not already see: `{ answers }` of the publication before it,
    * or null when that one had none. A table it newly shows, or a column that
-   * now works something else out, is refused in words.
+   * now works something else out, is refused in words. `together` are the
+   * tables published at the same time.
    */
-  async function covered(tx, target, table, publicationId) {
+  async function covered(
+    tx,
+    target,
+    table,
+    publicationId,
+    together = new Set(),
+  ) {
     const before = publicationId
       ? await shownBefore(tx, target.id, publicationId)
       : null;
@@ -962,7 +1198,7 @@ export function createTablePublishing({
     );
     const problems = [];
     for (const [documentId, columns] of found) {
-      if (open.has(documentId)) continue;
+      if (open.has(documentId) || together.has(documentId)) continue;
       const answer = before?.answers.sources?.[documentId];
       if (answer === "leave-out" || answer === "publish") continue;
       const source = before?.shown.sources.get(documentId);
@@ -994,12 +1230,35 @@ export function createTablePublishing({
   /** The approval made the new document `createdId` from `draftId`: its rows, or their copy, go with it. */
   async function attach(tx, { proposalId, draft, createdId }) {
     const answers = await publicationAnswers(tx, proposalId);
-    if (!answers) return;
+    if (!answers || draft.kind !== "table") return;
     if (answers.rows === "move") await move(tx, draft, createdId);
     await tx.query(
       "UPDATE table_stores SET shown_in=$2::uuid WHERE proposal_id=$1::uuid AND kind<>'table'",
       [proposalId, createdId],
     );
+  }
+
+  /**
+   * Table `draft` of the approved request `proposalId` is published as
+   * `publicId` by the request `childId` of its own, made for it in this same
+   * transaction: its entry, its copies and, the first time, its rows are
+   * that table's from now on.
+   */
+  async function handOver(tx, { proposalId, childId, entry, draft, publicId }) {
+    if (entry.carries) return;
+    const { rows, seq, titles, columns, sources } = entry;
+    await keepAnswers(tx, childId, { rows, seq, titles, columns, sources });
+    await tx.query(
+      `UPDATE table_stores SET shown_in=$3::uuid, proposal_id=$4::uuid
+        WHERE proposal_id=$1::uuid AND shown_in=$2::uuid AND kind<>'table'`,
+      [proposalId, draft.id, publicId, childId],
+    );
+    if (rows !== "move" || draft.id === publicId) return;
+    const own = await tx.query(
+      "SELECT 1 FROM table_stores WHERE document_id=$1::uuid",
+      [publicId],
+    );
+    if (!own.rows.length) await move(tx, draft, publicId);
   }
 
   /** One pointer: the table's only rows are the published document's from now on. */
@@ -1027,7 +1286,14 @@ export function createTablePublishing({
     tx,
     actor,
     state,
-    { proposalId, submitted: draft, target, revision, previousPublicationId },
+    {
+      proposalId,
+      submitted: draft,
+      target,
+      revision,
+      previousPublicationId,
+      together,
+    },
   ) {
     if (target.kind !== "table") return;
     const answers = await publicationAnswers(tx, proposalId);
@@ -1059,6 +1325,7 @@ export function createTablePublishing({
       target,
       read.table,
       previousPublicationId,
+      together,
     );
     if (before) {
       await keepAnswers(tx, proposalId, before.answers);
@@ -1271,46 +1538,82 @@ export function createTablePublishing({
 
   /**
    * What a request shows, for its author and whoever decides it: the way,
-   * how many rows changed since it was sent, and each answer. Null for one
-   * sent without answers. The caller decided the read of the proposal.
+   * how many rows changed since it was sent, and each answer; of a workbook
+   * with all its tables (`tables`, how many). Null for one sent without
+   * answers. The caller decided the read of the proposal.
    */
   async function requested(tx, proposal) {
     const answers = await publicationAnswers(tx, proposal.id);
     if (!answers) return null;
-    const { rows } = await tx.query(
-      `SELECT s.id, s.row_count::int AS n,
-              (SELECT count(DISTINCT h.row_id)::int FROM table_row_changes h WHERE h.store_id=s.id AND h.seq > $2::bigint) AS changed
-         FROM table_stores s WHERE s.document_id=ANY($1::uuid[]) AND s.kind='table'`,
-      [
-        [
-          proposal.submittedDocumentId,
-          proposal.targetDocumentId,
-          proposal.createdDocumentId,
-        ].filter(Boolean),
-        answers.seq ?? 0,
-      ],
-    );
-    const copies = await tx.query(
-      "SELECT kind, row_count::int AS n, shown_columns, created_at FROM table_stores WHERE proposal_id=$1::uuid AND kind<>'table'",
-      [proposal.id],
-    );
-    const copy = copies.rows.find(({ kind }) => kind === "copy");
-    const source = (id) =>
-      copies.rows.find(({ shown_columns: s }) => s?.documentId === id);
+    const parts = answers.tables
+      ? Object.entries(answers.tables)
+          .filter(([, entry]) => !entry.carries)
+          .map(([id, entry]) => ({ ids: [id], entry, draftId: id }))
+      : [
+          {
+            ids: [
+              proposal.submittedDocumentId,
+              proposal.targetDocumentId,
+              proposal.createdDocumentId,
+            ].filter(Boolean),
+            entry: answers,
+            draftId: null,
+          },
+        ];
+    const inside = new Set(Object.keys(answers.tables ?? {}));
+    const copies = (
+      await tx.query(
+        "SELECT kind, shown_in, row_count::int AS n, shown_columns, created_at FROM table_stores WHERE proposal_id=$1::uuid AND kind<>'table'",
+        [proposal.id],
+      )
+    ).rows;
+    let rowCount = 0;
+    let rowsChanged = 0;
+    const sources = new Map();
+    for (const { ids, entry, draftId } of parts) {
+      const mine = draftId
+        ? copies.filter((one) => one.shown_in === draftId)
+        : copies;
+      const { rows } = await tx.query(
+        `SELECT s.id, s.row_count::int AS n,
+                (SELECT count(DISTINCT h.row_id)::int FROM table_row_changes h WHERE h.store_id=s.id AND h.seq > $2::bigint) AS changed
+           FROM table_stores s
+          WHERE s.kind='table' AND (s.document_id=ANY($1::uuid[])
+             OR s.document_id IN (SELECT published_as FROM documents WHERE id=ANY($1::uuid[]) AND published_as IS NOT NULL))`,
+        [ids, entry.seq ?? 0],
+      );
+      const copy = mine.find(({ kind }) => kind === "copy");
+      rowCount += copy?.n ?? rows[0]?.n ?? 0;
+      if (entry.rows === "move") rowsChanged += rows[0]?.changed ?? 0;
+      for (const [documentId, answer] of Object.entries(entry.sources)) {
+        if (inside.has(documentId)) continue;
+        const shown = mine.find(
+          ({ shown_columns: s }) => s?.documentId === documentId,
+        );
+        const columns =
+          shown?.shown_columns.columns.map(({ label }) => label) ??
+          entry.columns?.[documentId] ??
+          [];
+        const had = sources.get(documentId);
+        sources.set(documentId, {
+          documentId,
+          title: had?.title ?? entry.titles?.[documentId] ?? null,
+          answer,
+          rowCount:
+            had?.rowCount == null
+              ? (shown?.n ?? null)
+              : Math.max(had.rowCount, shown?.n ?? 0),
+          columns: [...new Set([...(had?.columns ?? []), ...columns])],
+        });
+      }
+    }
+    if (answers.tables && !parts.length) return null;
     return {
-      rows: answers.rows,
-      rowCount: copy?.n ?? rows[0]?.n ?? 0,
-      rowsChanged: answers.rows === "move" ? (rows[0]?.changed ?? 0) : 0,
-      sources: Object.entries(answers.sources).map(([documentId, answer]) => ({
-        documentId,
-        title: answers.titles?.[documentId] ?? null,
-        answer,
-        rowCount: source(documentId)?.n ?? null,
-        columns:
-          source(documentId)?.shown_columns.columns.map(({ label }) => label) ??
-          answers.columns?.[documentId] ??
-          [],
-      })),
+      rows: answers.rows ?? "move",
+      ...(answers.tables ? { tables: parts.length } : {}),
+      rowCount,
+      rowsChanged,
+      sources: [...sources.values()],
     };
   }
 
@@ -1318,6 +1621,7 @@ export function createTablePublishing({
     plan,
     submitted,
     attach,
+    handOver,
     published,
     drop,
     requested,

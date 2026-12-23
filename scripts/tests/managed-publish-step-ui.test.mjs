@@ -758,8 +758,8 @@ const planFor = (document, extra = {}) => ({
   ...extra,
 });
 /** The dialog for a table, on its Review step. */
-async function tableStep(extra) {
-  const document = { ...docIn(null), kind: "table", title: "Orders" };
+async function tableStep(extra, kind = "table") {
+  const document = { ...docIn(null), kind, title: "Orders" };
   const { known } = setUpTable({
     [`GET /api/v1/tables/${document.id}/publish-plan`]: () =>
       respond(200, planFor(document, extra)),
@@ -772,7 +772,10 @@ async function tableStep(extra) {
         open: true,
         onOpenChange() {},
         document: { ...document, folderId: known.personalQuark.id },
-        head: tableHead,
+        head:
+          kind === "table"
+            ? tableHead
+            : { ...tableHead, yaml: "workbook: 1\ntitle: Orders\n" },
         toPublic: true,
       }),
     ),
@@ -837,6 +840,46 @@ test("a table holding private answers can only go as a fixed copy", async () => 
       "nobody changes the rows of a fixed copy",
     );
     assert.equal(sendButton().disabled, false);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a workbook goes as one: its tables and rows, those that leave, and no question about row rights", async () => {
+  const view = await tableStep(
+    { tables: 3, gone: 1, rowCount: 1200, sources: [source()] },
+    "workbook",
+  );
+  try {
+    const text = $('[data-slot="publish-table"]').textContent;
+    assert.match(text, /3 tables with 1,200 rows, everything in it/);
+    assert.match(text, /The workbook itself/);
+    assert.doesNotMatch(text, /The table itself/);
+    assert.match(
+      $('[data-slot="publish-table-gone"]').textContent,
+      /1 table you deleted here leaves Public/,
+    );
+    assert.equal($('[data-slot="publish-table-rights"]'), null);
+    // Only a table outside it is asked about, with nothing chosen.
+    assert.equal(
+      document.querySelectorAll('[data-slot="publish-table-source"]').length,
+      1,
+    );
+    assert.equal(sendButton().disabled, true);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("a table published alone still says who may change its rows", async () => {
+  const view = await tableStep({ sources: [] });
+  try {
+    assert.ok($('[data-slot="publish-table-rights"]'));
+    assert.equal($('[data-slot="publish-table-gone"]'), null);
+    assert.match(
+      $('[data-slot="publish-table"]').textContent,
+      /The table itself/,
+    );
   } finally {
     await view.unmount();
   }
@@ -927,6 +970,70 @@ test("the reviewer reads how many rows changed since and which columns are left 
     assert.match(
       text,
       /Leaves out what comes from Suppliers: Supplier and Phone/,
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("the reviewer reads how many tables a workbook brings", async () => {
+  const id = uuid();
+  setUpTable({
+    [`GET /api/v1/proposals/${id}/table`]: () =>
+      respond(200, {
+        proposalId: id,
+        table: {
+          rows: "copy",
+          tables: 2,
+          rowCount: 7,
+          rowsChanged: 0,
+          sources: [],
+        },
+      }),
+  });
+  const view = await mount(h(ui.ReviewTableRows, { proposalId: id }));
+  try {
+    await until(() => $('[data-slot="review-table-rows"]'), "the rows part");
+    assert.match(
+      $('[data-slot="review-table-rows"]').textContent,
+      /A fixed copy with 2 tables and 7 rows/,
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("taking a workbook back says that all its tables come back", async () => {
+  const document = { ...docIn(null), kind: "workbook", title: "Orders" };
+  setUpTable({
+    [`GET /api/v1/tables/${document.id}/publish-plan`]: () =>
+      respond(
+        200,
+        planFor(document, {
+          tables: 2,
+          inPublic: {
+            documentId: uuid(),
+            etag: '"v7"',
+            shows: [],
+            stays: [],
+            usedBy: [],
+          },
+        }),
+      ),
+  });
+  const view = await mount(
+    h(ui.TakeBackDialog, {
+      target: document,
+      open: true,
+      onClose() {},
+      onTakenBack: () => assert.fail("nothing was confirmed"),
+    }),
+  );
+  try {
+    await until(() => $('[data-slot="take-back"] p'), "what it says first");
+    assert.match(
+      $('[data-slot="take-back"]').textContent,
+      /All its tables and rows.*your own workbook again/,
     );
   } finally {
     await view.unmount();

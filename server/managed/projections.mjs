@@ -637,6 +637,9 @@ export function projectPublishedDocument(model) {
     fail("published-document-binding");
   return dto("PublishedDocument", {
     document,
+    ...(model.parentDocumentId
+      ? { parentDocumentId: model.parentDocumentId }
+      : {}),
     publication: projected.publication,
     snapshot: projected.snapshot,
     access: projected.access,

@@ -6,6 +6,10 @@
 import { managedClient } from "../store";
 import type { DocumentKind } from "../guards";
 import { pageCache, usePageRead, type Held } from "../page-cache";
+import {
+  publishedDocumentView,
+  readDocumentOrPublished,
+} from "../published-read";
 import type { MapTable } from "./table-map-place";
 import { fetchTablesOf, type TableOnMap } from "./workbook-client";
 
@@ -26,11 +30,15 @@ export async function readFamily(
   parentId: string,
   signal?: AbortSignal,
 ): Promise<TableFamily> {
-  const [{ value }, tables] = await Promise.all([
-    managedClient().getDocument(parentId, signal),
+  // A reader of Public has no author read: they get the published parent (DG-588).
+  const [read, tables] = await Promise.all([
+    readDocumentOrPublished(managedClient(), parentId, signal),
     fetchTablesOf(parentId, signal),
   ]);
-  const { id, title, kind, folderId } = value;
+  const { id, title, kind, folderId } =
+    read.source === "head"
+      ? read.document
+      : publishedDocumentView(read.published).document;
   return { parent: { id, title, kind, folderId }, tables };
 }
 

@@ -278,7 +278,14 @@ exists; after the permanent purge they stay text.
   (`usedBy`). On their yes, `diagram_trash` with `documentId` and `etag` from `plan.inPublic` and
   `editLive: true`; its publisher may do so. Their own table and its rows stay. `deleted_restore` puts
   it back in Public; it cannot be published anew while it is in the Trash.
-- Not yet: publishing a workbook with all its tables in one request.
+- Publishing a workbook: the same call with the workbook as `submittedDocumentId`. It goes as one: `plan.tables`
+  counts its tables, one way holds for all of them, and `plan.sources` names only tables outside it. Each
+  table keeps its own `setRights`: agree on them table by table first. A later publication takes added,
+  renamed and reordered tables along; `plan.gone` counts deleted ones, which leave Public. Taking it back
+  brings every table back. One of its tables cannot be published alone.
+- `folder_publish` takes no table along, nor a document that holds tables (blocker `holds-tables`): publish
+  each of them on its own.
+- A workbook, or a table inside one, cannot be copied yet (`document_copy` answers `conflict`).
 
 ## Views and columns
 

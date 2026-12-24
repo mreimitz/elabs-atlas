@@ -8,7 +8,11 @@
  * and administrators list the releases whose fix notices are still to be emailed and send them.
  */
 import { ManagedApiError } from "../managed/client";
-import { parseCsrfToken, parseErrorBody } from "../managed/guards";
+import {
+  parseCsrfToken,
+  parseErrorBody,
+  parseResponseEtag,
+} from "../managed/guards";
 
 export type FeedbackKind = "bug" | "feature";
 export type FeedbackStatus = "saved" | "filed" | "failed" | "closed";
@@ -339,7 +343,7 @@ export function createFeedbackClient(
         error?.requestId ?? null,
       );
     }
-    return { body, etag: response.headers.get("ETag") };
+    return { body, etag: parseResponseEtag(response.headers.get("ETag")) };
   }
 
   /** An unsafe request with the CSRF token, retried once with a fresh token on `csrf-invalid`. */

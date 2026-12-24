@@ -384,6 +384,16 @@ function installText(text: string, tag: string | null): void {
   installedText = text;
 }
 
+/**
+ * The answer's `ETag` in the strong form the server compares in `If-None-Match`: a CDN that
+ * compresses the answer rewrites `"x"` to `W/"x"` (same rule as `parseResponseEtag` in
+ * `src/managed/guards.ts`, which core code may not import). Anything else: no tag.
+ */
+function strongTag(value: string | null): string | null {
+  const tag = value?.startsWith("W/") ? value.slice(2) : value;
+  return tag && /^"[A-Za-z0-9_-]{1,254}"$/.test(tag) ? tag : null;
+}
+
 /** One read of the state, conditional once an answer is installed. */
 async function read(conditional: boolean): Promise<void> {
   const headers: Record<string, string> = {};
@@ -399,7 +409,7 @@ async function read(conditional: boolean): Promise<void> {
     stopPolling();
   }
   if (!res.ok) throw await errorOf(res);
-  installText(await res.text(), res.headers.get("ETag"));
+  installText(await res.text(), strongTag(res.headers.get("ETag")));
 }
 
 let loading: Promise<void> | null = null;

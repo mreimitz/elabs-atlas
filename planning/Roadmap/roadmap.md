@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-23T01:55:52Z"
+timestamp: "2026-12-29T14:57:27Z"
 status: "active"
 ---
 
@@ -98,6 +98,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-645-projects-launch-acceptance](DG-645-projects-launch-acceptance/item.md) — Projects launch acceptance · `planned`
 * [DG-646-project-picture](DG-646-project-picture/item.md) — Project picture from a planning folder · `planned`
 * [DG-647-project-picture-trial](DG-647-project-picture-trial/item.md) — Two-week trial of the project picture · `planned`
+* [DG-648-atlas-sites](DG-648-atlas-sites/item.md) — Atlas Sites: websites composed from owned assets and approved blocks · `planned`
 
 ## Completed Roadmap Items
 
@@ -726,6 +727,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-49-navigation-shared-surfaces](../Research/RS-49-navigation-shared-surfaces/topic.md) — Navigation and shared surfaces: routed pages, one action model, pickers, inspectors and comments · `active`
 * [RS-50-design-system-first-class](../Research/RS-50-design-system-first-class/topic.md) — Design area as a first-class design system · `active`
 * [RS-51-projects-with-templates](../Research/RS-51-projects-with-templates/topic.md) — Projects with templates: planning work in Atlas · `active`
+* [RS-52-atlas-sites](../Research/RS-52-atlas-sites/topic.md) — Atlas Sites · `active`
 
 ## Documentation
 

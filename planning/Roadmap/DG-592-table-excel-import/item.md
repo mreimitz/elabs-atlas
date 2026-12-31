@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Excel import into workbooks"
 description: "An Excel or CSV file of any shape becomes a connected workbook: Atlas reads every sheet, finds tables, totals, summaries, lookups, lists and colour rules, translates formulas, compares its results with the values Excel saved, and creates nothing before the person agrees."
 tags: ["roadmap", "DG-592"]
-timestamp: "2026-12-18T11:00:00Z"
-status: "planned"
+timestamp: "2026-12-31T12:03:21Z"
+status: "active"
 depends_on: ["DG-587", "DG-583"]
 mcp: "in-item"
 ---

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Forms and polls"
 description: "A form is a door to a table: it is published on its own with its own people, Atlas writes each answer into the table on the form's behalf, and the person who answers never gets a right on the table. A poll is a form with one question that shows totals."
 tags: ["roadmap", "DG-590"]
-timestamp: "2026-12-19T13:15:00Z"
-status: "planned"
+timestamp: "2026-12-31T12:03:21Z"
+status: "active"
 depends_on: ["DG-588"]
 mcp: "in-item"
 ---

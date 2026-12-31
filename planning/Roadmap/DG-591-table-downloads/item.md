@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Downloads of tables and workbooks"
 description: "Tables, workbooks and documents with tables download as an interactive page, Excel, CSV or PDF from one plan, with what stays out named, Only for us columns and private answers kept from customers, recorded like other exports."
 tags: ["roadmap", "DG-591"]
-timestamp: "2026-12-22T16:10:00Z"
-status: "planned"
+timestamp: "2026-12-31T12:03:21Z"
+status: "active"
 depends_on: ["DG-588"]
 mcp: "in-item"
 ---

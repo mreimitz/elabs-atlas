@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T11:41:00Z"
+timestamp: "2026-12-31T12:03:23Z"
 status: "active"
 ---
 
@@ -61,9 +61,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
-* [DG-590-table-forms-and-polls](DG-590-table-forms-and-polls/item.md) — Forms and polls · `planned`
-* [DG-591-table-downloads](DG-591-table-downloads/item.md) — Downloads of tables and workbooks · `planned`
-* [DG-592-table-excel-import](DG-592-table-excel-import/item.md) — Excel import into workbooks · `planned`
+* [DG-590-table-forms-and-polls](DG-590-table-forms-and-polls/item.md) — Forms and polls · `active`
+* [DG-591-table-downloads](DG-591-table-downloads/item.md) — Downloads of tables and workbooks · `active`
+* [DG-592-table-excel-import](DG-592-table-excel-import/item.md) — Excel import into workbooks · `active`
 * [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`

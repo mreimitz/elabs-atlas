@@ -64,4 +64,5 @@
 * [Two-week trial of the project picture](DG-647-project-picture-trial/) - Browse two-week trial of the project picture.
 * [Atlas Sites: websites composed from owned assets and approved blocks](DG-648-atlas-sites/) - Browse atlas sites: websites composed from owned assets and approved blocks.
 * [Database roles on Neon: plaintext password literal](DG-649-neon-db-roles-plaintext/) - Browse database roles on neon: plaintext password literal.
+* [Owner sign-in form hidden until asked for](DG-650-owner-sign-in-hidden/) - Browse owner sign-in form hidden until asked for.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

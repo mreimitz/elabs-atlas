@@ -11,11 +11,11 @@
  * and a passkey, which then come first, Google as the page's accent. The words never say who
  * the owner is.
  *
- * Owner request 2026-12-20: there the owner's part starts folded away. Below Google and the
- * passkey stands only its heading, a quiet "Owner sign-in" text button (`aria-expanded`); it
- * reveals the owner wording, the form and "Forgot password?" in place and puts focus in the
- * email field. A password error the page opens with keeps it open; a failed attempt never folds
- * it (the button waits while an attempt runs). No animation.
+ * Owner decision 2026-12-31 (replacing the folded "Owner sign-in" button of 2026-12-20): there the
+ * owner's part is not on the page at all until the address asks for it with `#owner`
+ * (`/sign-in#owner`, on arrival or added later), so invited people see only Google and a passkey.
+ * "Start again" keeps `#owner`, and the browser carries it over the login redirect to the new
+ * sign-in page. The fragment changes only what is drawn; the server's gate is the same.
  *
  * DG-398: the same page opens an invitation (`#invitation=…`) or a reset link (`#reset=…`) from
  * its fragment, and offers "Forgot password?" where the deployment sends reset links
@@ -110,9 +110,25 @@ export function otherSignInMethods(
 export const ownerOnlyPassword = (methods: SignInMethods) =>
   methods.password === false;
 
+/** The address fragment that shows the owner's email and password form. */
+export const OWNER_FRAGMENT = "#owner";
+
+/** Whether an address fragment asks for the owner's form. */
+export const asksForOwnerForm = (hash: string) => hash === OWNER_FRAGMENT;
+
+/**
+ * Where "Start again" goes: a new login. An owner who came by `#owner` keeps it: the login's
+ * redirect names no fragment, so the browser carries this one over.
+ */
+export const startAgainUrl = (hash: string) =>
+  loginUrl({ pathname: "/", search: "", hash: "" }) +
+  (asksForOwnerForm(hash) ? OWNER_FRAGMENT : "");
+
+const addressHash = () =>
+  typeof window === "undefined" ? "" : window.location.hash;
+
 const leave = (url: string) => window.location.replace(url);
-const startAgain = () =>
-  window.location.assign(loginUrl({ pathname: "/", search: "", hash: "" }));
+const startAgain = () => window.location.assign(startAgainUrl(addressHash()));
 
 const linkInAddress = () =>
   typeof window === "undefined" ? null : signInLinkFrom(window.location.hash);
@@ -131,16 +147,9 @@ type PageProps = {
   link?: SignInLink | "invalid" | null;
   /** Test seam: open on the "Forgot password?" screen. */
   initialForgot?: boolean;
-  /** Test seam: open with the owner's part unfolded (where the form is the owner's alone). */
-  initialOwnerOpen?: boolean;
+  /** Test seam: whether the address asks for the owner's form; by default `#owner` does. */
+  ownerForm?: boolean;
 };
-
-/** The errors that belong to the email and password form: they keep the owner's part open. */
-const OWNER_FORM_ERRORS: ReadonlySet<PersonalSignInError> = new Set([
-  "missing-fields",
-  "wrong-password",
-  "too-many-tries",
-]);
 
 export function PersonalSignInPage({
   link: given,
@@ -177,7 +186,7 @@ function PasswordSignIn({
   onStartAgain,
   initialError = null,
   initialForgot = false,
-  initialOwnerOpen = false,
+  ownerForm: givenOwnerForm,
 }: Omit<PageProps, "link" | "navigate" | "onStartAgain"> & {
   navigate: (url: string) => void;
   onStartAgain: () => void;
@@ -185,7 +194,6 @@ function PasswordSignIn({
   const titleId = useId();
   const errorId = useId();
   const breakGlassId = useId();
-  const ownerRegionId = useId();
   const email = useRef<HTMLInputElement>(null);
   const ssoButton = useRef<HTMLButtonElement>(null);
   // DG-399: single sign-on leads; email and password is the break-glass administrator's.
@@ -200,24 +208,23 @@ function PasswordSignIn({
   // Under single sign-on the break-glass section speaks for the owner instead.
   const ownerOnly = !sso && ownerOnlyPassword(methods);
   const [forgot, setForgot] = useState(initialForgot);
-  // Folded by default where the form is the owner's alone; a password error keeps it open.
-  const [ownerOpen, setOwnerOpen] = useState(
-    () =>
-      initialOwnerOpen ||
-      (initialError !== null && OWNER_FORM_ERRORS.has(initialError)),
+  // Where the form is the owner's alone, it is drawn only when the address asks for it.
+  const [ownerFormAsked, setOwnerFormAsked] = useState(
+    () => givenOwnerForm ?? asksForOwnerForm(addressHash()),
   );
-  const focusOwnerForm = useRef(false);
   useEffect(() => {
-    if (!ownerOpen || !focusOwnerForm.current) return;
-    focusOwnerForm.current = false;
-    email.current?.focus();
-  }, [ownerOpen]);
+    if (givenOwnerForm !== undefined) return;
+    const follow = () => setOwnerFormAsked(asksForOwnerForm(addressHash()));
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, [givenOwnerForm]);
+  const formShown = !ownerOnly || ownerFormAsked;
   useEffect(() => {
     if (forgot) return;
     if (sso) ssoButton.current?.focus();
-    // Where the form is the owner's alone, focus stays at the top of the page.
-    else if (!ownerOnly) email.current?.focus();
-  }, [forgot, sso, ownerOnly]);
+    // Without a form, focus stays at the top of the page.
+    else if (formShown) email.current?.focus();
+  }, [forgot, sso, formShown]);
   // The back/forward cache restores this page after a cancelled Google sign-in.
   useEffect(() => {
     const restore = () => setPending(false);
@@ -468,46 +475,23 @@ function PasswordSignIn({
                   )}
                 </div>
               ) : null}
-              {/* Folded away by default (owner request 2026-12-20): Google and a passkey are the
-                  way in; the owner opens the form with the heading's quiet text button. */}
-              <Heading level={2} className="mt-6 self-center">
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="px-0 text-muted-foreground hover:text-foreground"
-                  data-slot="personal-sign-in-owner-toggle"
-                  aria-expanded={ownerOpen}
-                  aria-controls={ownerRegionId}
-                  disabled={pending}
-                  onClick={() => {
-                    focusOwnerForm.current = !ownerOpen;
-                    setOwnerOpen(!ownerOpen);
-                  }}
-                >
-                  {PERSONAL_SIGN_IN_LABELS.ownerHeading}
-                </Button>
-              </Heading>
-              <div
-                id={ownerRegionId}
-                className="flex flex-col"
-                data-slot="personal-sign-in-owner-region"
-                hidden={!ownerOpen}
-              >
-                {ownerOpen ? (
-                  <>
-                    <Text
-                      as="p"
-                      tone="muted"
-                      className="mt-2 text-pretty"
-                      data-slot="personal-sign-in-owner"
-                    >
-                      {PERSONAL_SIGN_IN_LABELS.ownerBody}
-                    </Text>
-                    {passwordForm}
-                    {forgotLink}
-                  </>
-                ) : null}
-              </div>
+              {ownerFormAsked ? (
+                <>
+                  <Heading level={2} size="subtitle" className="mt-8">
+                    {PERSONAL_SIGN_IN_LABELS.ownerHeading}
+                  </Heading>
+                  <Text
+                    as="p"
+                    tone="muted"
+                    className="mt-2 text-pretty"
+                    data-slot="personal-sign-in-owner"
+                  >
+                    {PERSONAL_SIGN_IN_LABELS.ownerBody}
+                  </Text>
+                  {passwordForm}
+                  {forgotLink}
+                </>
+              ) : null}
             </>
           ) : (
             <>

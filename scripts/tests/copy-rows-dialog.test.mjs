@@ -1,6 +1,7 @@
 /**
  * DG-584: the table copy's rows dialog. A host that unmounts mid-ask cancels it (the copy stops
- * waiting); a second ask for a same-titled table starts at "With rows" again.
+ * waiting); a second ask for a same-titled table starts at "With rows" again. DG-591: refused
+ * rows are explained beside "With rows" in the same window, which keeps what was chosen.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -107,6 +108,88 @@ test("a second ask for a same-titled table starts at With rows", async () => {
   });
   assert.equal(await first, null);
   assert.equal(checked(), "with");
+  await act(async () => tree.unmount());
+  host.remove();
+});
+
+test("refused rows are explained beside With rows, and Empty goes on in the same window", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const tree = createRoot(host);
+  await act(async () => tree.render(h(ui.CopyRowsDialog)));
+  const sent = [];
+  let copying;
+  await act(async () => {
+    copying = ui.copyWithRows(
+      "Books",
+      async (rows) => {
+        sent.push(rows);
+        if (rows === "with") throw new Error("refused");
+        return "made";
+      },
+      () => "Not these rows.",
+    );
+  });
+  const reason = () => document.querySelector("#copy-rows-refused");
+  const submit = () =>
+    act(async () =>
+      document.querySelector('[data-slot="copy-rows-submit"]').click(),
+    );
+  assert.equal(reason(), null);
+  await submit();
+  assert.equal(reason().textContent, "Not these rows.");
+  assert.equal(reason().getAttribute("role"), "alert");
+  assert.equal(
+    reason().closest("[data-copy-rows]").getAttribute("data-copy-rows"),
+    "with",
+  );
+  assert.equal(checked(), "with");
+  await act(async () => document.querySelector("#copy-rows-empty").click());
+  await submit();
+  assert.equal(await copying, "made");
+  assert.deepEqual(sent, ["with", "empty"]);
+  assert.equal(document.querySelector("[data-copy-rows]"), null);
+  await act(async () => tree.unmount());
+  host.remove();
+});
+
+test("while the copy is made the window says so, and Cancel cannot be pressed", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const tree = createRoot(host);
+  await act(async () => tree.render(h(ui.CopyRowsDialog)));
+  const makes = [];
+  let copying;
+  await act(async () => {
+    copying = ui.copyWithRows(
+      "Books",
+      () => new Promise((resolve) => makes.push(resolve)),
+      () => null,
+    );
+  });
+  const submit = () => document.querySelector('[data-slot="copy-rows-submit"]');
+  const cancel = () =>
+    [...document.querySelectorAll('[role="dialog"] button')].find(
+      (button) => button.textContent === "Cancel",
+    );
+  assert.equal(cancel().disabled, false);
+  assert.equal(submit().textContent, "Make a copy");
+  await act(async () => submit().click());
+  assert.equal(submit().textContent, "Copying…");
+  assert.equal(submit().getAttribute("aria-busy"), "true");
+  assert.equal(cancel().disabled, true);
+  // Neither a second press nor Esc does anything now.
+  await act(async () => submit().click());
+  await act(async () =>
+    submit().dispatchEvent(
+      new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
+  );
+  assert.equal(makes.length, 1);
+  assert.ok(submit());
+  await act(async () => makes[0]("made"));
+  assert.equal(await copying, "made");
+  assert.equal(submit(), null);
   await act(async () => tree.unmount());
   host.remove();
 });

@@ -103,6 +103,9 @@ export const TOOL_ERROR_CODES = Object.freeze([
   "cell-changed",
   "unknown-column",
   "rows-not-at-publication",
+  // DG-591: document_copy and workbook verb save-template with the rows of a
+  // table whose downloads are switched off for this person.
+  "rows-copy-not-allowed",
   // DG-588: table verb write naming another row of a private table in Public.
   "needs-confirmation",
   // DG-615 (slice S5): table verb erase while the operator has not switched

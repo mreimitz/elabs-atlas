@@ -251,6 +251,40 @@ export async function topmostOf(tx, documentId) {
   };
 }
 
+/**
+ * Whether this person may take the rows of the document `documentId` out:
+ * `table.download` (policy.mjs) with the switch of its topmost document, on
+ * the facts `f` the caller read it with. Else throws `refusal()`. The one
+ * decision of a download, of a copy with its rows (content-services
+ * `rowsReadable`) and of a template with example rows (workbook-services
+ * `saveTemplate`). The caller has decided the right to read before.
+ */
+export async function decideTaking(
+  c,
+  tx,
+  { actor, state, f, documentId, publicationId = null },
+  refusal,
+) {
+  const top = await topmostOf(tx, documentId);
+  try {
+    c.decide(
+      f,
+      actor,
+      state.now,
+      "table.download",
+      { kind: "document", id: documentId },
+      {
+        downloadAllowed: top.allowed,
+        ...(publicationId ? { publicationId } : {}),
+      },
+    );
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "not-found")
+      throw refusal();
+    throw error;
+  }
+}
+
 export function createTableDownloadServices(config) {
   const c = config.context ?? createServiceContext(config);
   const tenantId = c.settings.tenantId;
@@ -427,24 +461,18 @@ export function createTableDownloadServices(config) {
 
   /** Refuses with `download-not-allowed` who reads `read` but may not take it out. */
   async function mayDownload(tx, actor, state, read) {
-    const top = await topmostOf(tx, read.d.id);
-    try {
-      c.decide(
-        read.f,
+    await decideTaking(
+      c,
+      tx,
+      {
         actor,
-        state.now,
-        "table.download",
-        { kind: "document", id: read.d.id },
-        {
-          downloadAllowed: top.allowed,
-          ...(read.publicationId ? { publicationId: read.publicationId } : {}),
-        },
-      );
-    } catch (error) {
-      if (error instanceof StoreError && error.code === "not-found")
-        throw new TableRowsError("download-not-allowed");
-      throw error;
-    }
+        state,
+        f: read.f,
+        documentId: read.d.id,
+        publicationId: read.publicationId,
+      },
+      () => new TableRowsError("download-not-allowed"),
+    );
   }
 
   // --- what a customer may not see ------------------------------------------------

@@ -39,7 +39,7 @@ import { createReviewServices } from "./review-services.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { requestCost } from "./request-cost.mjs";
 import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
-import { mayOwnCharts, mayOwnDocuments } from "./owned-charts.mjs";
+import { mayBelong, mayOwnCharts, mayOwnDocuments } from "./owned-charts.mjs";
 import {
   placementIndex,
   rewritePlacements,
@@ -2209,11 +2209,26 @@ export function createFolderPublicationServices(config) {
     ]) {
       if (item.action !== "create") continue;
       const source = await tx.documents.get(item.sourceDocumentId);
+      // DG-591: downloads switched off for the source start switched off in Public, as in a
+      // single approval (review-services `intoFolder`). What it owns has no switch of its own.
+      const downloadAllowed =
+        !item.sourceParentId &&
+        (source.kind === "table" || mayBelong(source.kind, "table"))
+          ? await tx.documents.carryDownloadSwitch({
+              fromId: item.sourceDocumentId,
+              toId: item.publicDocumentId,
+            })
+          : null;
       await tx.documents.linkPublishedAs({
         id: item.sourceDocumentId,
         expectedVersion: source.version,
         publishedAs: item.publicDocumentId,
-        audit: commandAudit(actor, "folder-publication.approve", requestId),
+        audit: {
+          ...commandAudit(actor, "folder-publication.approve", requestId),
+          ...(typeof downloadAllowed === "boolean"
+            ? { details: { downloadAllowed } }
+            : {}),
+        },
       });
     }
     // DG-319: tags travel with the publication: each Public folder and

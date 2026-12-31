@@ -20,6 +20,7 @@ import { Table2 } from "lucide-react";
 import { useState } from "react";
 import { DialogShell } from "../../shell/dialog-shell";
 import { managedErrorMessage } from "../client";
+import { rowsRefusal } from "../copy-document";
 import { templatesFolderIfAny } from "../document-create-templates";
 import type { ManagedDocument } from "../guards";
 import { proposalInput } from "../proposals";
@@ -69,6 +70,8 @@ function Body({
   const [audience, setAudience] = useState<Audience>("me");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** DG-591: why the example rows were refused, shown beside their choice. */
+  const [refused, setRefused] = useState<string | null>(null);
   const several = source.tables.length > 1;
 
   const save = async () => {
@@ -76,11 +79,14 @@ function Body({
     if (title === "" || pending) return;
     setPending(true);
     setError(null);
+    setRefused(null);
     let id: string;
     try {
       id = await saveTemplate(source.id, { title, rows });
     } catch (reason) {
-      setError(managedErrorMessage(reason));
+      const words = rowsRefusal(reason, L.rowsNotAllowed);
+      setRefused(words);
+      setError(words === null ? managedErrorMessage(reason) : null);
       setPending(false);
       return;
     }
@@ -155,23 +161,42 @@ function Body({
             className="flex flex-col gap-2"
           >
             {(["none", "examples"] as const).map((value) => (
-              <Label
+              <div
                 key={value}
-                htmlFor={`template-rows-${value}`}
-                className="flex cursor-pointer items-start gap-3 rounded-md border p-3 font-normal has-data-[state=checked]:border-foreground"
+                className="rounded-md border has-data-[state=checked]:border-foreground"
               >
-                <RadioGroupItem
-                  value={value}
-                  id={`template-rows-${value}`}
-                  className="mt-0.5"
-                />
-                <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-medium">{L.rowsChoice[value]}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {L.rowsHint[value]}
+                <Label
+                  htmlFor={`template-rows-${value}`}
+                  className="flex cursor-pointer items-start gap-3 p-3 font-normal"
+                >
+                  <RadioGroupItem
+                    value={value}
+                    id={`template-rows-${value}`}
+                    className="mt-0.5"
+                    aria-describedby={
+                      value === "examples" && refused
+                        ? "template-rows-refused"
+                        : undefined
+                    }
+                  />
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="font-medium">{L.rowsChoice[value]}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {L.rowsHint[value]}
+                    </span>
                   </span>
-                </span>
-              </Label>
+                </Label>
+                {value === "examples" && refused ? (
+                  <p
+                    id="template-rows-refused"
+                    data-slot="template-rows-refused"
+                    role="alert"
+                    className="pb-3 pl-10 pr-3 text-sm text-destructive-text"
+                  >
+                    {refused}
+                  </p>
+                ) : null}
+              </div>
             ))}
           </RadioGroup>
           <div className="flex flex-wrap items-center gap-2 text-sm">

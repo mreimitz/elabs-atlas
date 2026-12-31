@@ -17,6 +17,7 @@ import {
   asChoiceRenameRefusal,
   StoreError,
 } from "../../server/managed/store-errors.mjs";
+import { TableRowsError } from "../../server/managed/table-rows.mjs";
 import { managedRoute } from "../../server/managed/routes/index.mjs";
 import { readJsonBody } from "../../server/managed/routes/body.mjs";
 import { defineRoutes } from "../../server/managed/routes/table.mjs";
@@ -163,6 +164,10 @@ function fakeWrites(state) {
     moveToLibrary: async (input) => {
       record("moveToLibrary", input);
       return { value: { id: input.documentId }, etag: ETAG };
+    },
+    saveTableTemplate: async (input) => {
+      record("saveTableTemplate", input);
+      return { value: { id, created: "template" }, etag: ETAG };
     },
     getDocumentOwner: async (input) => {
       record("getDocumentOwner", input);
@@ -339,6 +344,27 @@ function write(port, route, { headers = {}, body = '{"x":1}', path } = {}) {
     body,
   });
 }
+
+test("a template answers a refusal of its example rows as the rows routes do", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const template = {
+    method: "POST",
+    path: `/api/v1/documents/${id}/template`,
+  };
+  const made = await write(port, template);
+  assert.equal(made.status, 201, made.body);
+  for (const [error, status, code] of [
+    [new TableRowsError("table-unreadable"), 409, "conflict"],
+    [new TableRowsError("table-gone"), 404, "not-found"],
+    // Any other refusal stays the write routes' own.
+    [new StoreError("rows-copy-not-allowed"), 403, "rows-copy-not-allowed"],
+    [new StoreError("idempotency-conflict"), 409, "idempotency-conflict"],
+  ]) {
+    state.fail = error;
+    assertError(await write(port, template), status, code);
+  }
+});
 
 test("exactly the five write-slice operations are mounted with body limits", () => {
   assert.equal(managedRoute("/api/v1/folders", "POST").name, "folders-create");

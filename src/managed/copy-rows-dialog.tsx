@@ -1,4 +1,7 @@
-/** DG-584: the dialog a table copy asks "With rows" or "Empty" in (`copy-rows.ts`). */
+/**
+ * DG-584: the dialog a table copy asks "With rows" or "Empty" in (`copy-rows.ts`). DG-591: it
+ * stays open while the copy is made, and says beside "With rows" why the rows were refused.
+ */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   Dialog,
@@ -20,13 +23,21 @@ const CHOICES: readonly { value: CopyRows; label: string; hint: string }[] = [
   { value: "empty", label: L.empty, hint: L.emptyHint },
 ];
 
-function Body({ title }: { title: string }) {
+function Body({
+  title,
+  sending,
+  refused,
+}: {
+  title: string;
+  sending: boolean;
+  refused: string | null;
+}) {
   const [chosen, setChosen] = useState<CopyRows>("with");
   return (
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next) answerCopyRows(null);
+        if (!next && !sending) answerCopyRows(null);
       }}
     >
       <DialogShell
@@ -34,8 +45,12 @@ function Body({ title }: { title: string }) {
         data-slot="copy-rows"
         title={L.title(title)}
         description={L.description}
-        secondary={{ label: L.cancel }}
-        primary={{ label: L.confirm, slot: "copy-rows-submit" }}
+        secondary={{ label: L.cancel, disabled: sending }}
+        primary={{
+          label: sending ? L.working : L.confirm,
+          slot: "copy-rows-submit",
+          busy: sending,
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           answerCopyRows(chosen);
@@ -57,6 +72,11 @@ function Body({ title }: { title: string }) {
                 value={choice.value}
                 id={`copy-rows-${choice.value}`}
                 className="mt-0.5"
+                aria-describedby={
+                  choice.value === "with" && refused
+                    ? "copy-rows-refused"
+                    : undefined
+                }
               />
               <div className="flex min-w-0 flex-1 flex-col">
                 <Label
@@ -68,6 +88,15 @@ function Body({ title }: { title: string }) {
                 <Text as="span" variant="meta" tone="muted">
                   {choice.hint}
                 </Text>
+                {choice.value === "with" && refused ? (
+                  <p
+                    id="copy-rows-refused"
+                    role="alert"
+                    className="text-sm text-destructive-text"
+                  >
+                    {refused}
+                  </p>
+                ) : null}
               </div>
             </div>
           ))}
@@ -87,5 +116,12 @@ export function CopyRowsDialog() {
   // The host going away while an ask is open cancels it: the copy stops waiting and nothing
   // is left in the store for the next mount to show.
   useEffect(() => () => answerCopyRows(null), []);
-  return pending ? <Body key={pending.serial} title={pending.title} /> : null;
+  return pending ? (
+    <Body
+      key={pending.serial}
+      title={pending.title}
+      sending={pending.sending}
+      refused={pending.refused}
+    />
+  ) : null;
 }

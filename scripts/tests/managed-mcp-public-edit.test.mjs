@@ -5,7 +5,7 @@ import {
   PUBLIC_GUARDED_TOOLS,
   publicEditing,
 } from "../../server/managed/mcp/public-edit.mjs";
-import { toolFailure } from "../../server/managed/mcp/errors.mjs";
+import { ERROR_HINTS, toolFailure } from "../../server/managed/mcp/errors.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { instructionsFor } from "../../server/managed/mcp/protocol.mjs";
 import { DOCUMENT_GUIDE } from "../../server/managed/mcp/document-guide.mjs";
@@ -741,6 +741,39 @@ test("document_copy and the guard are wired into the tool list", () => {
     withCopies.get("proposal_submit").description,
     /suggested back here/,
   );
+});
+
+test("DG-591: document_copy says why a table's rows stay, and offers the empty copy", async () => {
+  const w = world();
+  Object.assign(w.documents.get(PUBLIC_DOC), { kind: "table" });
+  const asked = [];
+  const stub = {};
+  const tool = createManagedTools({
+    reads: w.reads,
+    writes: stub,
+    copies: {
+      async createCopy({ input }) {
+        asked.push(input.rows);
+        throw new StoreError("rows-copy-not-allowed");
+      },
+    },
+    proposals: w.proposals,
+    history: stub,
+    deletions: stub,
+    personal: stub,
+    moves: stub,
+  }).find(({ name }) => name === "document_copy");
+  assert.ok(tool.reference.errors.includes("rows-copy-not-allowed"));
+  const error = await tool
+    .run(context(READER, { documentId: PUBLIC_DOC, rows: "with" }))
+    .then(
+      () => assert.fail("expected a refusal"),
+      (e) => e,
+    );
+  assert.deepEqual(asked, ["with"]);
+  const failure = toolFailure(error, tool.mapError);
+  assert.equal(failure.code, "rows-copy-not-allowed");
+  assert.match(ERROR_HINTS[failure.code], /rows empty/);
 });
 
 test("the instructions and the document guide say Public is production", () => {

@@ -44,7 +44,12 @@ const ONE_TEMPLATE = newTemplateText({
   tables: tableTemplate("orders").tables,
 });
 
-function world({ inPublic = false, addRows, publicArea = true } = {}) {
+function world({
+  templateRefused = null,
+  inPublic = false,
+  addRows,
+  publicArea = true,
+} = {}) {
   const now = Date.now();
   const actor = {
     id: ID(100),
@@ -243,16 +248,19 @@ function world({ inPublic = false, addRows, publicArea = true } = {}) {
       documentId,
       tables: overview,
     })),
-    saveTableTemplate: took("saveTableTemplate", ({ input }) => ({
-      value: {
-        id: OWN,
-        title: input.title,
-        kind: "workbook",
-        folderId: ROOT,
-        headRevisionId: ID(520),
-      },
-      etag: '"template"',
-    })),
+    saveTableTemplate: took("saveTableTemplate", ({ input }) => {
+      if (templateRefused) throw new StoreError(templateRefused);
+      return {
+        value: {
+          id: OWN,
+          title: input.title,
+          kind: "workbook",
+          folderId: ROOT,
+          headRevisionId: ID(520),
+        },
+        etag: '"template"',
+      };
+    }),
     ownTableTemplates: took("ownTableTemplates", {
       templates: [{ documentId: OWN, title: "Mine", yaml: ONE_TEMPLATE }],
     }),
@@ -634,6 +642,19 @@ test("save-template keeps a copy; for everyone it names the proposal, and needs 
     },
     /not-found/,
   );
+});
+
+test("DG-591: save-template with example rows says why the rows stay, and offers a template without them", async () => {
+  const w = world({ templateRefused: "rows-copy-not-allowed" });
+  const answer = await w.call({
+    verb: "save-template",
+    workbook: BOOK,
+    title: "Order book",
+    rows: "examples",
+  });
+  assert.equal(answer.ok, false);
+  assert.match(JSON.stringify(answer.value), /rows-copy-not-allowed/);
+  assert.match(JSON.stringify(answer.value), /save-template rows empty/);
 });
 
 test("in Public every change of a workbook, named by title too, is refused without editLive", async () => {

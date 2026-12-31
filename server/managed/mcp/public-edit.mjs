@@ -789,6 +789,7 @@ export function publicEditing({
           "conflict",
           "session-read-only",
           "rows-not-at-publication",
+          "rows-copy-not-allowed",
         ],
         result:
           "`{document, etag, copiedFrom: {documentId, title, publicationId, revisionId}, next: {tool, targetDocumentId, submittedDocumentId, expectedPublicationId}, viewUrl?, canvasUrl?}`",

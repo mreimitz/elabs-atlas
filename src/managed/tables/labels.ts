@@ -822,6 +822,9 @@ export const TEMPLATE_LABELS = Object.freeze({
     none: "Nothing from your data goes into the template",
     examples: "Everyone who can use the template sees them",
   },
+  /** The server's `rows-copy-not-allowed`, beside "With these rows as examples". */
+  rowsNotAllowed:
+    "The owner does not allow the rows to be taken out. Choose Without rows, or ask the owner to allow downloads.",
   usedBy: "Can be used by",
   audience: { me: "only you", everyone: "everyone, after a review" },
   cancel: "Cancel",

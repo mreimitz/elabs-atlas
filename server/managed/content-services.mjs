@@ -111,6 +111,7 @@ import { curatedRootSlot } from "./area-slots.mjs";
 import { renamesFit } from "./table-define.mjs";
 import { tableProblems } from "./table-graph.mjs";
 import { createWorkbookServices, templateMixed } from "./workbook-services.mjs";
+import { decideTaking } from "./table-downloads.mjs";
 import {
   listRenamesFit,
   listsLeft,
@@ -4089,6 +4090,11 @@ export function createContentServices(config) {
    * API's own rule). Anyone else, a reader of the publication only among them, is refused
    * `not-found`, as the rows routes answer them, before anything is written; "empty" stays
    * theirs. Decided before `rowsAtPublication`, so such a reader learns nothing of the head.
+   *
+   * DG-591 (supervisor decision 2026-12-31): who may read the rows but not download the table
+   * takes no copy of them either (`rows-copy-not-allowed`), by the download's own rule
+   * (`decideTaking`): the switch of the topmost document, never against its owners. Asked last,
+   * so who may not read the rows learns nothing of the switch.
    */
   async function rowsReadable(tx, actor, state, tableRows, documentId) {
     if (tableRows?.rows !== "with") return;
@@ -4108,6 +4114,12 @@ export function createContentServices(config) {
     });
     if (draftAccess(access, d, actor.id) === null)
       throw new StoreError("not-found");
+    await decideTaking(
+      c,
+      tx,
+      { actor, state, f, documentId },
+      () => new StoreError("rows-copy-not-allowed"),
+    );
   }
   /**
    * DG-584 (RS-45 contract §4.3: a publication shows the state it was made of): a table's copy
@@ -4236,8 +4248,8 @@ export function createContentServices(config) {
         Object.keys(f.documents).some((id) => !initial.locks.includes(id))
       )
         throw new StoreError("precondition-failed");
-      // DG-584: rechecked under the lock: the caller's access and the table's head may have
-      // changed since the read.
+      // DG-584, DG-591: rechecked under the lock: the caller's access, the download switch and
+      // the table's head may have changed since the read.
       await rowsReadable(tx, actor, state, tableRows, target.id);
       await rowsAtPublication(tx, tableRows, p, target);
       // DG-136: a copy is not placed below a fixed folder refusing its kind;

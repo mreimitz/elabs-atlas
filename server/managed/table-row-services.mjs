@@ -1476,6 +1476,39 @@ export function createTableRowServices(config) {
   }
 
   /**
+   * DG-587: the first `limit` rows of one table as a template takes them, in
+   * table order: `[cells]`, as `list` answers them with no view. `decide`
+   * gets what `readable` answered (the read is decided) and refuses before a
+   * row is read, in the caller's transaction. Every value is worked out here,
+   * never in SQL: a formula's failed SQL would end that transaction.
+   */
+  async function examples(tx, { actor, state, documentId, limit, decide }) {
+    const opened = await readable(tx, actor, state, documentId);
+    await decide(opened);
+    const { d, table, columns } = opened;
+    const store = await storeOf(tx, d);
+    if (!store) return [];
+    const { graph, node, access } = await graphOf(
+      tx,
+      actor,
+      state,
+      { d, table },
+      store.id,
+    );
+    const page = await readPage(tx, {
+      storeId: store.id,
+      columns,
+      filter: [],
+      sort: null,
+      after: null,
+      limit,
+      formulas: await graph.sources(node, [], { noSql: true }),
+      ids: null,
+    });
+    return graph.answered(access, page.rows, { noSql: true });
+  }
+
+  /**
    * DG-586: a save's refused circle (table-graph.mjs) in words that name the
    * tables this person can open, and no other. Any other error as it is.
    */
@@ -1515,6 +1548,7 @@ export function createTableRowServices(config) {
     // DG-587: what a workbook asks of its tables, in its own transaction.
     seedRows,
     overview,
+    examples,
     /** DG-585: a choice rename's rows in the caller's transaction (`renameChoiceCells`). */
     renameChoiceCells,
     /**

@@ -1061,7 +1061,7 @@ export function workbookTools({
         },
         required: ["workbook", "title"],
         example: { workbook: "Orders", title: "Order book" },
-        errors: MAKE_ERRORS,
+        errors: [...MAKE_ERRORS, "rows-copy-not-allowed"],
         output: {
           type: "object",
           properties: {

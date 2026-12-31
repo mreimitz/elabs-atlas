@@ -13,6 +13,10 @@
  * draft gets its document in Public. Published tables: a fixed copy, a draft
  * and a publication that differ, a private copy, a record by a reader.
  *
+ * Rows leave a table by a copy with its rows and by a template with example
+ * rows too: both ask what a download asks, over HTTP and MCP, and write
+ * nothing when it is refused. Without the rows both stay allowed.
+ *
  * The longest chain is a table in a chart in a document (DG-593). No command
  * makes one yet, so these are written with the repository's `chartTable`, as
  * managed-owned-tables-in-charts.test.mjs does.
@@ -391,6 +395,7 @@ function assistant(w) {
       writes: deps.writes,
       moves: deps.moves,
       deletions: deps.deletions,
+      personal: deps.personal,
       copies: deps.copies,
       proposals: deps.proposals,
       admin: deps.admin,
@@ -522,6 +527,14 @@ function client(w) {
       send(who, "POST", `/tables/${id}/download-plan`, body),
     rowsOf: (who, id, body = customer) =>
       send(who, "POST", `/tables/${id}/download-rows`, body),
+    /** The switch each audit row of `action` on `id` names; rows naming none are left out. */
+    noted: async (action, id) =>
+      (
+        await w.db.query(
+          "SELECT details FROM audit WHERE action=$1 AND resource_id=$2 AND details ? 'downloadAllowed'",
+          [action, id],
+        )
+      ).rows.map(({ details }) => details.downloadAllowed),
   };
 }
 const definition = (title, columns) => `table: 1
@@ -762,6 +775,7 @@ test("DG-591 the table of a chart in a document", async (t) => {
         await restored(table);
         assert.equal(await parentOf(table), null);
         assert.equal(await c.allowed(table), false);
+        assert.deepEqual(await c.noted("document.restore", table), [false]);
         // It has the switch itself now.
         await c.turn(table, true);
         assert.equal(await c.allowed(table), true);
@@ -784,6 +798,7 @@ test("DG-591 the table of a chart in a document", async (t) => {
     );
     assert.equal(await parentOf(chart), null);
     for (const id of [chart, table]) assert.equal(await c.allowed(id), false);
+    assert.deepEqual(await c.noted("document.library.move", chart), [false]);
     await c.turn(top, true);
     assert.equal(await c.allowed(table), false);
   });
@@ -820,9 +835,14 @@ test("DG-591 the table of a chart in a document", async (t) => {
       table,
     });
     assert.equal(detached.isError, true, detached.text);
+    // The service's own reason, not a refusal of the call itself.
+    assert.match(detached.text, /holds the data of Held chart/);
     // Neither is moved to a folder on its own.
     const other = await w.restricted("Other", w.owner, []);
-    for (const id of [chart, table]) {
+    for (const [id, reason] of [
+      [chart, /This chart belongs to Held\. Move it to the library first/],
+      [table, /holds the data of Held chart/],
+    ]) {
       c.refused(
         await c.send(w.owner, "POST", `/documents/${id}/move-preview`, {
           destinationFolderId: other.id,
@@ -836,7 +856,15 @@ test("DG-591 the table of a chart in a document", async (t) => {
         destinationFolderId: other.id,
       });
       assert.equal(moved.isError, true, moved.text);
+      assert.match(moved.text, reason);
     }
+    // The same tool, person and folder do move the document that holds them.
+    const whole = await mcp(w.owner, "diagram_move", {
+      resourceType: "document",
+      resourceId: top,
+      destinationFolderId: other.id,
+    });
+    assert.equal(whole.isError, false, whole.text);
     assert.equal(await parentOf(chart), top);
     assert.equal(await parentOf(table), chart);
     assert.equal(await c.allowed(table), false);
@@ -899,6 +927,10 @@ test("DG-591 downloads of what is in Public", async (t) => {
       if (!on) await c.turn(id, false);
       const shown = await publish(id, { rows: "move" });
       assert.equal(await c.allowed(shown), on);
+      assert.deepEqual(
+        await c.noted("publication.approve", id),
+        on ? [] : [false],
+      );
       const res = await c.planOf(eva, shown);
       if (on) c.ok(res);
       else c.refused(res, 403, "download-not-allowed");
@@ -921,6 +953,7 @@ test("DG-591 downloads of what is in Public", async (t) => {
     );
     await c.turn(id, false);
     assert.equal(await c.allowed(await publish(id, {})), false);
+    assert.deepEqual(await c.noted("publication.approve", id), [false]);
   });
 
   await t.test("internal in the draft or in Public is internal", async () => {
@@ -1048,5 +1081,306 @@ test("DG-591 downloads of what is in Public", async (t) => {
     c.ok(await c.planOf(eva, copy));
     c.refused(await c.planOf(author, copy), 404, "not-found");
     c.refused(await c.planOf(erin, copy), 404, "not-found");
+  });
+
+  await t.test("a reader in Public takes no rows of it either", async () => {
+    const id = await c.table("Seen", plainText("Seen"), personal);
+    await c.add(id, [{ name: "Secret Sam" }]);
+    await c.turn(id, false);
+    const shown = await publish(id, { rows: "move" });
+    const template = (rows) =>
+      c.send(
+        eva,
+        "POST",
+        `/documents/${shown}/template`,
+        { title: "Kept", rows },
+        { "Idempotency-Key": randomUUID() },
+      );
+    c.refused(await template("examples"), 403, "rows-copy-not-allowed");
+    c.ok(await template("none"), 201);
+  });
+
+  await t.test("a folder publication takes the switch along", async () => {
+    const mine = { type: "user", tenantId, objectId: author.actor.objectId };
+    const folder = (
+      await folders.create({
+        actor: author.actor,
+        input: {
+          parentId: personal,
+          name: "Handbook",
+          accessMode: "inherited",
+          owners: [mine],
+          grants: [{ principal: mine, role: "folder-owner" }],
+        },
+        requestId: randomUUID(),
+      })
+    ).value.id;
+    const sources = {};
+    for (const [title, on] of [
+      ["Closed", false],
+      ["Open", true],
+    ]) {
+      const { id } = c.ok(
+        await c.send(author, "POST", "/documents", {
+          folderId: folder,
+          title,
+          kind: "doc",
+          yaml: `# ${title}\n`,
+          schemaVersion: "1",
+          dependencySelections: [],
+        }),
+        201,
+      );
+      if (!on) await c.turn(id, false);
+      sources[id] = on;
+    }
+    const request = await c.send(author, "POST", "/folder-publications", {
+      sourceFolderId: folder,
+      destinationFolderId: toFolder,
+    });
+    const { id: publication } = c.ok(request, 201);
+    const approved = c.ok(
+      await c.send(
+        erin,
+        "POST",
+        `/folder-publications/${publication}/approve`,
+        { comment: "Ok." },
+        {
+          "If-Match": request.headers.etag,
+          "Idempotency-Key": randomUUID(),
+        },
+      ),
+      201,
+    );
+    assert.equal(approved.status, "approved");
+    for (const [id, on] of Object.entries(sources)) {
+      const { publishedAs } = await w.record(id);
+      assert.equal(await c.allowed(publishedAs), on);
+      const { rows } = await w.db.query(
+        "SELECT details FROM audit WHERE action='folder-publication.approve' AND resource_id=$1 AND details ? 'downloadAllowed'",
+        [id],
+      );
+      assert.deepEqual(
+        rows.map(({ details }) => details.downloadAllowed),
+        on ? [] : [false],
+      );
+    }
+  });
+});
+
+test("DG-591 rows leave by a copy or a template only as by a download", async (t) => {
+  const w = await templateWorld(t);
+  const { author, brand } = w;
+  const c = client(w);
+  const mcp = assistant(w);
+  const eva = await w.employee("Eva");
+  const documents = async () =>
+    (await w.db.query("SELECT count(*)::int AS n FROM documents")).rows[0].n;
+  const nothingMade = async (run) => {
+    const before = await documents();
+    await run();
+    assert.equal(await documents(), before);
+  };
+  const names = async (id) =>
+    (
+      await w.db.query(
+        `SELECT r.cells->>'name' AS name FROM table_rows r
+           JOIN table_stores s ON s.id=r.store_id
+          WHERE s.document_id=$1 ORDER BY r.position`,
+        [id],
+      )
+    ).rows.map((row) => row.name);
+  const headText = async (id) =>
+    (
+      await w.db.query(
+        "SELECT convert_from(r.source_bytes,'UTF8') AS yaml FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+        [id],
+      )
+    ).rows[0].yaml;
+  /** A published table of the author with one row, and Eva, who may read its draft. */
+  const shared = async (title, on) => {
+    const id = await c.table(title, plainText(title), brand.id);
+    await c.add(id, [{ name: "Secret Sam" }]);
+    const approved = await w.publish(id);
+    assert.equal(approved.status, 201, approved.body);
+    await c.share(id, eva, "reader");
+    if (!on) await c.turn(id, false);
+    return id;
+  };
+  const copy = async (who, id, rows) =>
+    c.send(who, "POST", "/copies", {
+      sourcePublicationId: (await w.record(id)).publicationId,
+      rows,
+    });
+  const template = (who, id, rows) =>
+    c.send(
+      who,
+      "POST",
+      `/documents/${id}/template`,
+      { title: "Kept", rows },
+      { "Idempotency-Key": randomUUID() },
+    );
+
+  await t.test(
+    "a copy with rows asks the switch, an empty one not",
+    async () => {
+      const id = await shared("Closed", false);
+      await nothingMade(async () => {
+        const res = await copy(eva, id, "with");
+        c.refused(res, 403, "rows-copy-not-allowed");
+        assert.match(res.json.error, /only without its rows/);
+      });
+      const empty = c.ok(await copy(eva, id, "empty"), 201).documentId;
+      assert.deepEqual(await names(empty), []);
+      // The copy is Eva's own: she decides on it, and it starts allowed.
+      assert.equal(
+        c.ok(await c.send(eva, "GET", `/documents/${empty}/download-setting`))
+          .downloadAllowed,
+        true,
+      );
+      // The owner always may, and so may Eva once it is allowed.
+      const own = c.ok(await copy(author, id, "with"), 201).documentId;
+      assert.deepEqual(await names(own), ["Secret Sam"]);
+      await c.turn(id, true);
+      const hers = c.ok(await copy(eva, id, "with"), 201).documentId;
+      assert.deepEqual(await names(hers), ["Secret Sam"]);
+    },
+  );
+
+  await t.test("who cannot read the rows learns nothing of it", async () => {
+    for (const on of [true, false]) {
+      const id = await shared(on ? "Open" : "Shut", on);
+      for (const res of [
+        await copy(w.stranger, id, "with"),
+        await template(w.stranger, id, "examples"),
+      ])
+        c.refused(res, 404, "not-found");
+    }
+  });
+
+  await t.test("a template takes example rows by the same rule", async () => {
+    const id = await shared("Pattern", false);
+    await nothingMade(async () =>
+      c.refused(
+        await template(eva, id, "examples"),
+        403,
+        "rows-copy-not-allowed",
+      ),
+    );
+    const bare = c.ok(await template(eva, id, "none"), 201).id;
+    assert.ok(!(await headText(bare)).includes("Secret Sam"));
+    c.ok(await template(author, id, "examples"), 201);
+    await c.turn(id, true);
+    const full = c.ok(await template(eva, id, "examples"), 201).id;
+    assert.ok((await headText(full)).includes("Secret Sam"));
+  });
+
+  await t.test("in a workbook the workbook's switch counts", async () => {
+    const id = await c.table("Inner", plainText("Inner"), brand.id);
+    await c.add(id, [{ name: "Secret Sam" }]);
+    const book = c.ok(
+      await c.command(id, "workbook", {
+        tables: [{ key: "next", yaml: plainText("Next") }],
+      }),
+    ).document.id;
+    await c.share(book, eva, "reader");
+    c.ok(await template(eva, book, "examples"), 201);
+    await c.turn(book, false);
+    for (const from of [book, id]) {
+      await nothingMade(async () =>
+        c.refused(
+          await template(eva, from, "examples"),
+          403,
+          "rows-copy-not-allowed",
+        ),
+      );
+      c.ok(await template(eva, from, "none"), 201);
+    }
+  });
+
+  // One table of a workbook cannot be closed by itself: the workbook's switch,
+  // owner and sharing count for each. A row left on one of them says nothing.
+  await t.test("two filled tables: the template is refused whole", async () => {
+    const first = await c.table("First", plainText("First"), brand.id);
+    const made = c.ok(
+      await c.command(first, "workbook", {
+        tables: [{ key: "second", yaml: plainText("Second") }],
+      }),
+    );
+    const book = made.document.id;
+    const { rows } = await w.db.query(
+      "SELECT id FROM documents WHERE parent_document_id=$1 AND id<>$2",
+      [book, first],
+    );
+    assert.equal(rows.length, 1);
+    const second = rows[0].id;
+    await c.add(first, [{ name: "Secret Sam" }]);
+    await c.add(second, [{ name: "Hidden Hal" }]);
+    await c.share(book, eva, "reader");
+    await w.db.query(
+      "INSERT INTO asset_access (document_id,tenant_id,version,download_allowed) VALUES ($1,$2,2,false)",
+      [second, tenantId],
+    );
+    const text = await headText(
+      c.ok(await template(eva, book, "examples"), 201).id,
+    );
+    for (const name of ["Secret Sam", "Hidden Hal"])
+      assert.ok(text.includes(name), text);
+    await w.db.query(
+      "UPDATE asset_access SET download_allowed=true WHERE document_id=$1",
+      [second],
+    );
+    await c.turn(book, false);
+    await nothingMade(async () => {
+      const res = await template(eva, book, "examples");
+      c.refused(res, 403, "rows-copy-not-allowed");
+      assert.ok(!/Secret Sam|Hidden Hal/.test(res.body), res.body);
+    });
+  });
+
+  await t.test("an assistant is refused the same, in words", async () => {
+    const id = await shared("Asked for", false);
+    await nothingMade(async () => {
+      for (const [name, args] of [
+        ["document_copy", { documentId: id, rows: "with" }],
+        [
+          "workbook",
+          {
+            verb: "save-template",
+            workbook: id,
+            title: "Kept",
+            rows: "examples",
+          },
+        ],
+      ]) {
+        const answer = await mcp(eva, name, args);
+        assert.equal(answer.isError, true, answer.text);
+        assert.match(answer.text, /rows-copy-not-allowed/);
+        assert.match(answer.text, /does not allow this table's rows/);
+      }
+    });
+    const empty = await mcp(eva, "document_copy", {
+      documentId: id,
+      rows: "empty",
+    });
+    assert.equal(empty.isError, false, empty.text);
+  });
+
+  await t.test("a switch that goes along is named in the audit", async () => {
+    const id = await c.table("Noted", plainText("Noted"), brand.id);
+    await c.turn(id, false);
+    c.ok(
+      await c.command(id, "workbook", {
+        tables: [{ key: "next", yaml: plainText("Next") }],
+      }),
+    );
+    const { rows } = await w.db.query(
+      "SELECT details FROM audit WHERE action='document.workbook.enter' AND resource_id=$1",
+      [id],
+    );
+    assert.deepEqual(
+      rows.map(({ details }) => details.downloadAllowed),
+      [false],
+    );
   });
 });

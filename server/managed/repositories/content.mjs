@@ -535,9 +535,10 @@ export function contentRepositories(tx) {
    * one of the topmost document above it, in the Trash or not; the two may be
    * the same. Called before `fromId` changes its parent, so that no "off" is
    * lost. No row means on, so nothing is written when both already say the same.
+   * Answers the value written, or null; the command's audit row names it.
    */
   async function carrySwitch(fromId, toId) {
-    await tx.query(
+    const { rows } = await tx.query(
       `WITH RECURSIVE up AS (
          SELECT id, parent_document_id FROM documents WHERE id=$1::uuid
          UNION
@@ -549,10 +550,17 @@ export function contentRepositories(tx) {
          LEFT JOIN asset_access own ON own.document_id=t.id
         WHERE up.parent_document_id IS NULL
           AND COALESCE(a.download_allowed,true) <> COALESCE(own.download_allowed,true)
-       ON CONFLICT (document_id) DO UPDATE SET download_allowed=excluded.download_allowed, version=asset_access.version+1, updated_at=clock_timestamp()`,
+       ON CONFLICT (document_id) DO UPDATE SET download_allowed=excluded.download_allowed, version=asset_access.version+1, updated_at=clock_timestamp()
+       RETURNING download_allowed`,
       [fromId, toId],
     );
+    return rows[0]?.download_allowed ?? null;
   }
+  /** `audit`, naming the switch `carrySwitch` wrote, if it wrote one. */
+  const withSwitch = (audit, downloadAllowed) =>
+    downloadAllowed === null
+      ? audit
+      : { ...audit, details: { ...audit.details, downloadAllowed } };
   /**
    * DG-339 carry-over: trashing a design document that is a default, or
    * restoring one that becomes the default again, changes the tenant's
@@ -949,12 +957,13 @@ export function contentRepositories(tx) {
       /**
        * DG-591: `carrySwitch` for a table entering the workbook made around
        * it (before it does), and for a new document in Public. A document
-       * leaving its parent takes the switch along by itself.
+       * leaving its parent takes the switch along by itself. Answers the
+       * value written, for the caller's audit row, or null.
        */
       async carryDownloadSwitch({ fromId, toId }) {
         tx.write();
         [fromId, toId].forEach(requireUuid);
-        await carrySwitch(fromId, toId);
+        return carrySwitch(fromId, toId);
       },
       /**
        * DG-574: whether a published chart and the chart it came from are kept
@@ -990,12 +999,12 @@ export function contentRepositories(tx) {
               parentTitle: parent.title,
             });
         }
-        await carrySwitch(id, id);
+        const carried = await carrySwitch(id, id);
         await tx.query(
           "UPDATE documents SET parent_document_id=NULL,position=NULL,version=version+1 WHERE id=$1",
           [id],
         );
-        return audited(await document(id), audit);
+        return audited(await document(id), withSwitch(audit, carried));
       },
       async setSharedOwner({ id, expectedVersion, ownerId, tenantId, audit }) {
         tx.policyWrite();
@@ -1093,7 +1102,7 @@ export function contentRepositories(tx) {
         const leaves =
           d.trashedAlone === true &&
           (await document(d.parentDocumentId)).kind === "chart";
-        if (leaves) await carrySwitch(id, id);
+        const carried = leaves ? await carrySwitch(id, id) : null;
         await tx.query(
           `UPDATE documents SET deleted_at=NULL,deleted_with_folder_id=NULL,${d.trashedAlone === true ? "trashed_alone=false," : ""}${leaves ? "parent_document_id=NULL,position=NULL," : ""}version=version+1 WHERE id=$1`,
           [id],
@@ -1111,7 +1120,10 @@ export function contentRepositories(tx) {
               [id, rows[0].tenant_id],
             );
         }
-        const restored = await audited(await document(id), audit);
+        const restored = await audited(
+          await document(id),
+          withSwitch(audit, carried),
+        );
         await announceDefaultChange(restored, false, audit.requestId);
         return restored;
       },

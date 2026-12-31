@@ -9,6 +9,8 @@ import {
   queryValue,
   writeError,
 } from "./domain.mjs";
+import { tableRowsError } from "./table-rows.mjs";
+import { TableRowsError } from "../table-rows.mjs";
 
 /**
  * Document command bodies: 4 MiB. The content service bounds one revision's
@@ -282,9 +284,17 @@ const addTables = protectedWrite(
 /**
  * POST /api/v1/documents/{documentId}/template: saveTableTemplate (DG-587), a table or a
  * workbook saved as a template in the caller's Personal folder. 201 Document, as createDocument.
+ * It reads example rows, so a refusal of the rows is answered as the rows routes answer it.
  */
 const saveTableTemplate = protectedWrite(
-  { status: 201, idempotency: "optional", mapError: keyedWriteError },
+  {
+    status: 201,
+    idempotency: "optional",
+    mapError: (error) =>
+      error instanceof TableRowsError
+        ? tableRowsError(error)
+        : keyedWriteError(error),
+  },
   async ({ actor, params, body, requestId, writes, idempotencyKey }) => {
     const { value } = await writes.saveTableTemplate({
       actor,

@@ -4,4 +4,5 @@ export {
   answerCopyRows,
   askCopyRows,
   copyRowsStore,
+  copyWithRows,
 } from "../../../src/managed/copy-rows";

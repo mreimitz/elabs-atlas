@@ -356,6 +356,10 @@ export const ERROR_HINTS = Object.freeze({
     "Atlas can't sort this table by this formula column at its size. Use another column; waiting does not help.",
   "rows-not-at-publication":
     "That publication's columns are no longer the table's: copy with rows empty, or copy the current publication.",
+  // DG-591: a table's rows taken into a copy or a template while its owner
+  // does not allow downloads.
+  "rows-copy-not-allowed":
+    "The owner does not allow this table's rows to be taken out; nothing was made. Ask your person whether to go on without the rows (document_copy rows empty, workbook save-template rows empty), or to ask the owner to allow downloads. Do not copy the rows another way.",
   // DG-615 (slice S5): table erase while switched off.
   "erasure-off":
     "Erasing rows is switched off on this server; nothing was erased. Retrying does not help until the operator switches it on: delete the rows instead, or ask the operator.",

@@ -618,6 +618,15 @@ export function writeError(error) {
         "rows-not-at-publication",
         "This version is not the table's current definition, so its rows do not belong to it. Copy the table itself with its rows, or copy this version empty.",
       );
+    case "rows-copy-not-allowed":
+      // DG-591: a copy with rows, or a template with example rows, of a table whose downloads
+      // are switched off for this person (table-downloads `decideTaking`); decided after the
+      // read of the rows, so only someone who sees them learns it.
+      return new TransportError(
+        403,
+        "rows-copy-not-allowed",
+        "The owner does not allow this table's rows to be taken out, so you can copy it or make a template of it only without its rows. The owner can allow downloads.",
+      );
     case "merge-conflict":
       // DG-315: approval of a stale suggestion whose changes clash with the
       // current publication (or merge into content that is not valid).

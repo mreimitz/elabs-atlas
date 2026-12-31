@@ -510,6 +510,22 @@ function historyWords(history) {
 }
 
 /**
+ * DG-591: a backup carries neither who a document is shared with nor whether
+ * its rows may be downloaded (owner decision 2026-11-24), so a table made
+ * anew starts without the first and with the second allowed.
+ */
+const TABLE_SHARING_LINE =
+  "Who a restored table is shared with, and whether its rows may be downloaded, are not part of this backup. Its owner must check both before sharing the table again.";
+/** Whether the plan makes a table, or the apply made one. */
+const makesTable = ({ mode, items }) =>
+  items.some(
+    (i) =>
+      i.kind === "table" &&
+      i.action === "create" &&
+      (mode === "preview" || i.result === "created"),
+  );
+
+/**
  * The terminal report. `{ titles: false }` (the Azure restore job, whose
  * console log goes to Log Analytics) names each item by its document ID
  * instead of its backup path and title, so no title reaches the log.
@@ -570,6 +586,7 @@ export function formatRestoreReport(report, { titles = true } = {}) {
   lines.push(
     `Summary: ${JSON.stringify(report.results ?? report.summary)}`,
     `Restored kinds: ${RESTORABLE_KINDS.join(", ")}. Not restored: ${report.scope.notRestored.join(", ")}.`,
+    ...(makesTable(report) ? [TABLE_SHARING_LINE] : []),
     ...(report.backupEmpty?.length
       ? [
           `This backup holds no ${report.backupEmpty.join(", no ")}: there were none when it was made.`,

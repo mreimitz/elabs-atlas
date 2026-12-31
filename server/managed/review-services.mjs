@@ -1991,21 +1991,24 @@ export function createReviewServices(config) {
       requestId: replay.requestId,
       profile: replay.profile,
     });
+    // DG-591: downloads switched off for what was sent start switched off in Public.
+    const downloadAllowed =
+      tablePublishing() &&
+      (submitted.kind === "table" || mayBelong(submitted.kind, "table"))
+        ? await tx.documents.carryDownloadSwitch({
+            fromId: submitted.id,
+            toId: created.id,
+          })
+        : null;
     await tx.documents.linkPublishedAs({
       id: submitted.id,
       expectedVersion: submitted.version,
       publishedAs: created.id,
-      audit,
+      audit:
+        typeof downloadAllowed === "boolean"
+          ? { ...audit, details: { ...audit.details, downloadAllowed } }
+          : audit,
     });
-    // DG-591: downloads switched off for what was sent start switched off in Public.
-    if (
-      tablePublishing() &&
-      (submitted.kind === "table" || mayBelong(submitted.kind, "table"))
-    )
-      await tx.documents.carryDownloadSwitch({
-        fromId: submitted.id,
-        toId: created.id,
-      });
     // DG-588: a table's rows, or their fixed copy, go with it.
     if (submitted.kind === "table")
       await tablePublishing()?.attach(tx, {

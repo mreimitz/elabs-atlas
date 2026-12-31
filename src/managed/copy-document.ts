@@ -11,7 +11,12 @@ import { managedPath } from "../state/managed-path";
 import { isManagedApiError, managedErrorMessage } from "./client";
 import type { ManagedDocument } from "./guards";
 import type { AtlasSession, ManagedSession } from "./session-api";
-import { askCopyRows, copyAsksRows, type CopyRows } from "./copy-rows";
+import {
+  COPY_ROWS_LABELS,
+  copyAsksRows,
+  copyWithRows,
+  type CopyRows,
+} from "./copy-rows";
 import { allDocuments } from "./library-collections";
 import { offered } from "./session";
 import { managedClient, managedNavActions } from "./store";
@@ -123,6 +128,16 @@ export function copySourceGone(error: unknown): boolean {
 }
 
 /**
+ * DG-591: the words for the server's refusal to take a table's rows out (`rows-copy-not-allowed`,
+ * the copy and the template alike), or null for any other error.
+ */
+export function rowsRefusal(error: unknown, words: string): string | null {
+  return isManagedApiError(error) && error.code === "rows-copy-not-allowed"
+    ? words
+    : null;
+}
+
+/**
  * Make the copy and open it. A whiteboard's plain copy (DG-542) is its own, tied to nothing; a
  * copy to edit or to suggest a change from stays a copy of the publication, which a proposal
  * goes back to.
@@ -134,28 +149,31 @@ export async function makeCopy(
   const own = !opening.edit && !opening.suggest && ownCopy(document);
   const publicationId = document.publicationId;
   if (!own && publicationId === null) return false;
-  // DG-584: a table's copy asks first, and cancelling sends nothing. No other kind sends `rows`.
-  let rows: CopyRows | undefined;
-  if (!own && copyAsksRows(document.kind)) {
-    const chosen = await askCopyRows(document.title);
-    if (chosen === null) return false;
-    rows = chosen;
-  }
+  const published = (sourcePublicationId: string, rows?: CopyRows) =>
+    managedClient()
+      .createCopy({
+        sourcePublicationId,
+        ...(rows === undefined ? {} : { rows }),
+      })
+      .then((made) => ({
+        documentId: made.documentId,
+        title: `${document.title} (copy)`,
+      }));
   try {
+    // DG-584: a table's copy asks first, and cancelling sends nothing. No other kind sends `rows`.
     const copy =
       own || publicationId === null
         ? await managedClient()
             .copyWhiteboard(String(document.id))
             .then((made) => ({ documentId: made.id, title: made.title }))
-        : await managedClient()
-            .createCopy({
-              sourcePublicationId: publicationId,
-              ...(rows === undefined ? {} : { rows }),
-            })
-            .then((made) => ({
-              documentId: made.documentId,
-              title: `${document.title} (copy)`,
-            }));
+        : copyAsksRows(document.kind)
+          ? await copyWithRows(
+              document.title,
+              (rows) => published(publicationId, rows),
+              (error) => rowsRefusal(error, COPY_ROWS_LABELS.notAllowed),
+            )
+          : await published(publicationId);
+    if (copy === null) return false;
     void managedNavActions.refreshAll();
     const open = () =>
       navigate({ kind: "managed", view: "document", id: copy.documentId });

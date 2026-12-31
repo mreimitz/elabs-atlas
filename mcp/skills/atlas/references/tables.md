@@ -64,7 +64,10 @@ table: ws/<table id> }`. Write the row's name (or its id); a name that is not th
   `deleted_restore`; tags and sharing (`asset_access_get`, `asset_access_set`) as for any document.
 - `document_copy` of a table needs `rows: "with"` (its rows too) or `rows: "empty"`; another kind
   refuses `rows`. `"with"` needs access to the table's current version: someone who may read only
-  its publication gets `not-found` (nothing is copied) and may copy with `rows: "empty"`.
+  its publication gets `not-found` (nothing is copied) and may copy with `rows: "empty"`. It also
+  needs the right to download the table: someone who may read the rows but not download them gets
+  `rows-copy-not-allowed`, nothing is made, and `rows: "empty"` stays allowed. Ask the person then;
+  do not copy the rows another way.
 
 ## Rows: the `table` tool
 
@@ -233,6 +236,8 @@ shared choice lists. The tool is in the `tables` group, like `table`.
    `rename: [{from, to}]`; without that it is a removed choice and a new one.
 5. Reuse: `save-template {title, rows}` keeps a copy in the Personal area. With
    `audience: "everyone"` call `proposal_submit` with the answered `next`, if the person agrees.
+   `rows: "examples"` needs the right to download every table in it, else `rows-copy-not-allowed`
+   and nothing is made; `rows: "empty"` (the default) stays allowed.
 
 Columns, views and links between the tables are changed table by table with `table` verb `define`.
 

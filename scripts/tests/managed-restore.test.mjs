@@ -1112,6 +1112,44 @@ test("the terminal report says in words that a chart's own table is not restored
   );
 });
 
+test("DG-591: a report that makes a table says its sharing and downloads must be checked", () => {
+  const report = (mode, items) =>
+    formatRestoreReport(
+      {
+        mode,
+        manifestHash: DIGEST,
+        planDigest: DIGEST,
+        scope: { notRestored: [] },
+        results: {},
+        items: items.map((item) => ({
+          path: "team/t.yaml",
+          title: "T",
+          sourceDocumentId: B,
+          ...item,
+        })),
+      },
+      { titles: false },
+    );
+  const line =
+    /shared with, and whether its rows may be downloaded, are not part of this backup\. Its owner must check both before sharing the table again\./g;
+  const table = { kind: "table", action: "create" };
+  const made = { ...table, result: "created" };
+  for (const text of [
+    report("preview", [table, table]),
+    report("apply", [made, made, { ...table, result: "failed" }]),
+  ])
+    assert.equal(text.match(line)?.length, 1, text);
+  for (const text of [
+    // A new version of a table that is here keeps the sharing it has.
+    report("preview", [{ kind: "table", action: "append" }]),
+    report("preview", [{ kind: "table", action: "rejected" }]),
+    report("preview", [{ kind: "doc", action: "create" }]),
+    report("apply", [{ ...table, result: "failed" }]),
+    report("apply", [{ ...table, result: "not-applied" }]),
+  ])
+    assert.doesNotMatch(text, line);
+});
+
 // DG-80: the CLI with every seam stubbed: the session's age decides.
 const IDENTITY_JSON = JSON.stringify({
   tenantId: T,

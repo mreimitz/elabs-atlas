@@ -31,6 +31,8 @@ import {
 } from "./owned-charts.mjs";
 import { lockDocument } from "./owned-chart-cascade.mjs";
 import { tableProblems } from "./table-graph.mjs";
+import { decideTaking } from "./table-downloads.mjs";
+import { rowsCause } from "./table-row-services.mjs";
 import { TABLE_LIMITS } from "../../src/spec/table-schema.mjs";
 import { loadTable, parseTable } from "../../src/spec/table-source.mjs";
 import { ensurePersonalRoot } from "./folder-services.mjs";
@@ -533,7 +535,7 @@ export function createWorkbookServices(kit) {
               audit: commandAudit(actor, "document.create", requestId),
             });
             // DG-591: downloads switched off stay off; the workbook's switch counts from now on.
-            await tx.documents.carryDownloadSwitch({
+            const downloadAllowed = await tx.documents.carryDownloadSwitch({
               fromId: documentId,
               toId: made.id,
             });
@@ -544,7 +546,12 @@ export function createWorkbookServices(kit) {
               expectedVersion,
               audit: {
                 ...commandAudit(actor, "document.workbook.enter", requestId),
-                details: { parentDocumentId: made.id },
+                details: {
+                  parentDocumentId: made.id,
+                  ...(typeof downloadAllowed === "boolean"
+                    ? { downloadAllowed }
+                    : {}),
+                },
               },
             });
             // Who may open the table may open the workbook it is in now.
@@ -691,6 +698,11 @@ export function createWorkbookServices(kit) {
    * (`newTemplateText`). Everything is read as that person, the example rows as
    * the grid shows them; nothing in it leads back to where it came from. The
    * create is the ordinary one, with its key, limits and audit.
+   *
+   * DG-591: example rows are rows taken out, so each table is asked as a copy
+   * with its rows is (`decideTaking`): who may not download it is refused
+   * (`rows-copy-not-allowed`), in the transaction that reads the rows and
+   * before any is read. A template without rows stays theirs to make.
    */
   async function saveTemplate({
     actor,
@@ -702,7 +714,25 @@ export function createWorkbookServices(kit) {
   }) {
     requireUuid(documentId);
     validateRequest("SaveTableTemplate", input);
-    const from = await c.store.transaction(async (tx) => {
+    /** The example rows of the table `id`, or null where the template takes none. */
+    const examplesOf = async (tx, state, id) => {
+      if (input.rows !== "examples") return null;
+      const own = { ...state, readBudget: { ...state.readBudget } };
+      return config.tableExampleRows(tx, {
+        actor,
+        state: own,
+        documentId: id,
+        limit: TABLE_LIMITS.examples,
+        decide: ({ f, publicationId }) =>
+          decideTaking(
+            c,
+            tx,
+            { actor, state: own, f, documentId: id, publicationId },
+            () => new StoreError("rows-copy-not-allowed"),
+          ),
+      });
+    };
+    const reading = c.store.transaction(async (tx) => {
       const state = await c.authenticate(tx, actor);
       const { d, r } = await head(
         tx,
@@ -714,7 +744,15 @@ export function createWorkbookServices(kit) {
       if (!["table", "workbook"].includes(d.kind))
         throw new StoreError("invalid-input");
       if (d.kind === "table")
-        return { tables: [{ id: d.id, yaml: withoutLists(r.yaml) }] };
+        return {
+          tables: [
+            {
+              id: d.id,
+              yaml: withoutLists(r.yaml),
+              rows: await examplesOf(tx, state, d.id),
+            },
+          ],
+        };
       if (templateParts(r.yaml)) throw templateMixed();
       const tables = [];
       for (const { id } of await tx.documents.ownedTables(documentId)) {
@@ -726,13 +764,22 @@ export function createWorkbookServices(kit) {
           id,
           "document.read",
         );
-        tables.push({ id, yaml: own.r.yaml });
+        tables.push({
+          id,
+          yaml: own.r.yaml,
+          rows: await examplesOf(tx, state, id),
+        });
       }
       return {
         about: parseTable(r.yaml).value?.about ?? null,
         lists: listsOf(r.yaml),
         tables,
       };
+    });
+    // The store answers any error but its own as an outage: a row refusal is
+    // taken back out of it here, outside the transaction.
+    const from = await reading.catch((error) => {
+      throw rowsCause(error);
     });
     if (!from.tables.length)
       throw tableProblems([
@@ -742,27 +789,7 @@ export function createWorkbookServices(kit) {
           message: "This workbook has no table to make a template from.",
         },
       ]);
-    const rows = [];
-    for (const { id } of from.tables)
-      rows.push(
-        input.rows === "examples"
-          ? (
-              await config.tableRowsPage({
-                actor,
-                documentId: id,
-                limit: TABLE_LIMITS.examples,
-              })
-            ).rows.map(({ cells }) => cells)
-          : null,
-      );
-    const yaml = newTemplateText({
-      ...from,
-      title: input.title,
-      tables: from.tables.map((table, index) => ({
-        ...table,
-        rows: rows[index],
-      })),
-    });
+    const yaml = newTemplateText({ ...from, title: input.title });
     const folder = await ensurePersonalRoot(c, { actor, requestId });
     return createTemplate({
       actor,

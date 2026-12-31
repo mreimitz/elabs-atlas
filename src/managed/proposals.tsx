@@ -63,7 +63,7 @@ import {
   PUBLISH_LABELS,
   publicDestinations,
 } from "./publish-to-public";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 import {
   FactCard,
   KindIcon,
@@ -1018,7 +1018,7 @@ function PublishDocumentDialog({
                 <span className="flex min-w-0 flex-col gap-1.5">
                   <span className="flex min-w-0 items-center gap-2">
                     {session ? (
-                      <PersonAvatar
+                      <PersonFace
                         subjectId={session.subject.id}
                         name={session.subject.displayName}
                       />
@@ -1029,7 +1029,7 @@ function PublishDocumentDialog({
                   </span>
                   {coOwner ? (
                     <span className="flex min-w-0 items-center gap-2">
-                      <PersonAvatar
+                      <PersonFace
                         subjectId={coOwner.subjectId}
                         name={coOwner.name}
                       />
@@ -1196,18 +1196,18 @@ export function PublicationsList({
                 </time>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
                   <span className="inline-flex items-center gap-1">
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={publication.author.id}
                       name={publication.author.displayName}
-                      className="size-4 text-[0.5rem]"
+                      size="2xs"
                     />
                     {PROPOSAL_LABELS.authoredBy(publication.author.displayName)}
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={publication.approver.id}
                       name={publication.approver.displayName}
-                      className="size-4 text-[0.5rem]"
+                      size="2xs"
                     />
                     {PROPOSAL_LABELS.approvedBy(
                       publication.approver.displayName,

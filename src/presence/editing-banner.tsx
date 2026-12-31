@@ -10,7 +10,7 @@ import { Lock } from "lucide-react";
 import { Button, Text } from "@elabs-ai/components-ui";
 import { bannerKind, presenceStore } from "./presence-store";
 import { presence } from "./presence-host";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 
 export const BANNER_LABELS = {
   editing: (name: string) => `${name} is editing`,
@@ -41,6 +41,8 @@ export function EditingBanner({ documentId }: { documentId: string }) {
   const asking = Boolean(state.asking[documentId]);
   const notice = state.notice[documentId];
   const request = lock.takeoverRequest;
+  const face =
+    kind === "takeover-request" && request ? request.requestedBy : lock.holder;
   return (
     <div
       role={kind === "takeover-request" ? "alert" : "status"}
@@ -48,18 +50,10 @@ export function EditingBanner({ documentId }: { documentId: string }) {
       className="mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md border bg-muted px-3 py-2"
     >
       <Lock aria-hidden="true" className="size-4 shrink-0" />
-      <PersonAvatar
-        subjectId={
-          kind === "takeover-request" && request
-            ? request.requestedBy.id
-            : lock.holder.id
-        }
-        name={
-          kind === "takeover-request" && request
-            ? request.requestedBy.displayName
-            : lock.holder.displayName
-        }
-        className="size-6 shrink-0 ring-2 ring-background"
+      <PersonFace
+        subjectId={face.id}
+        // No ring: the words beside it say who is editing (a state is shown once).
+        name={face.displayName}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <Text className="font-medium">

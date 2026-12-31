@@ -8,7 +8,7 @@
 import { X } from "lucide-react";
 import { Button, Text } from "@elabs-ai/components-ui";
 import { formatWhen } from "../session";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { isAdministrator, type AdminUser } from "./guards";
 import { personStatus } from "./users-model";
 import { TABLE_LABELS, type RowAction } from "./users-table";
@@ -109,10 +109,11 @@ export function UserPanel({
       className="flex min-w-0 flex-col gap-4 rounded-md bg-surface-muted p-4"
     >
       <div className="flex items-start gap-3">
-        <PersonAvatar
+        <PersonFace
           subjectId={user.id}
           name={user.displayName}
-          className="size-10 shrink-0"
+          kind={status === "invited" ? "invited" : "person"}
+          size="lg"
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium" title={user.displayName}>

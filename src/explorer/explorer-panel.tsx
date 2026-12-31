@@ -52,7 +52,7 @@ import { kindLabel, kindListIcon } from "../managed/asset-kinds";
 import { DocumentFieldsPanel } from "../managed/document-fields-panel";
 import { MANAGED_FILE_LABELS } from "../managed/document-permissions";
 import type { DrawnMenuEntry } from "../managed/menu-entries";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import type {
   ManagedDocument,
   ManagedFolder,
@@ -392,7 +392,7 @@ function PersonLine({
 }) {
   return (
     <li data-slot="detail-person" className="flex min-w-0 items-center gap-2">
-      <PersonAvatar subjectId={subjectId} name={name} />
+      <PersonFace subjectId={subjectId} name={name} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate" title={name}>
           {name}
@@ -414,7 +414,12 @@ function PersonLine({
 function PeopleInline({
   people,
 }: {
-  people: readonly { subjectId: string | null; name: string }[];
+  people: readonly {
+    subjectId: string | null;
+    name: string;
+    /** A group's grant: drawn as a team. */
+    kind?: "team";
+  }[];
 }) {
   return (
     <span className="flex flex-col gap-1">
@@ -423,10 +428,11 @@ function PeopleInline({
           key={person.subjectId ?? `${person.name}-${index}`}
           className="flex min-w-0 items-center gap-1.5"
         >
-          <PersonAvatar
+          <PersonFace
             subjectId={person.subjectId}
             name={person.name}
-            className="size-5"
+            kind={person.kind}
+            size="xs"
           />
           <span className="truncate">{person.name}</span>
         </span>
@@ -517,6 +523,7 @@ function FolderCard({
         self !== null && grant.principal.subjectId === self
           ? EXPLORER_LABELS.you
           : grant.principal.displayName,
+      ...(grant.principal.type === "user" ? {} : { kind: "team" as const }),
     }));
   // Before the grants load: the owner the folder names (a card's "in X's Personal" is no name).
   const ownerName =
@@ -1095,11 +1102,13 @@ function RecentActivity({ history }: { history: HistoryState }) {
             const author = revisionAuthor(revision, self);
             return (
               <li key={revision.id} className="flex min-w-0 gap-2">
-                <PersonAvatar
-                  subjectId={revision.actorId}
-                  name={author}
-                  className="mt-0.5 size-5"
-                />
+                <span className="mt-0.5 flex shrink-0">
+                  <PersonFace
+                    subjectId={revision.actorId}
+                    name={author}
+                    size="xs"
+                  />
+                </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="break-words">
                     {revision.summary || HISTORY_LABELS.noSummary}

@@ -35,7 +35,7 @@ import {
   type PagerState,
 } from "../pager";
 import { LoadFailure } from "../load-failure";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { formatWhen } from "../session";
 import { managedClient } from "../store";
 import { LOADER_TIMEOUT_MS } from "../timed-loader";
@@ -464,11 +464,7 @@ export function PersonName({
 }) {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <PersonAvatar
-        subjectId={user.id}
-        name={user.displayName}
-        className="shrink-0"
-      />
+      <PersonFace subjectId={user.id} name={user.displayName} />
       <span className="min-w-0 truncate font-medium" title={user.displayName}>
         {user.displayName}
       </span>

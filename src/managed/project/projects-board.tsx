@@ -81,7 +81,7 @@ import {
   PROJECT_TYPE_LABELS,
 } from "./project-descriptor";
 import type { ProjectCard, ProjectFollow } from "./project-guards";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { CardFollow } from "./project-follow";
 import { useStageMove } from "./use-stage-move";
 
@@ -921,7 +921,7 @@ function ProjectList({ cards }: { cards: readonly BoardCard[] }) {
               <TableCell className={cn("whitespace-nowrap", NARROW_HIDDEN)}>
                 {card.owner ? (
                   <span className="flex min-w-0 items-center gap-2">
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={card.owner.id}
                       name={card.owner.displayName}
                     />

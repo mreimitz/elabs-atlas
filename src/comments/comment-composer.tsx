@@ -59,7 +59,7 @@ import {
 import { accessLost, comments } from "./store";
 import { useComments } from "./use-comments";
 import { holdFocus } from "./hold-focus";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { useManagedSession } from "../managed/session";
 
 export const COMPOSER_LABELS = {
@@ -311,10 +311,10 @@ export function CommentComposer({
         <div className="flex items-center gap-2">
           {subject ? (
             <>
-              <PersonAvatar
+              <PersonFace
                 subjectId={subject.id}
                 name={subject.displayName}
-                className="size-7 shrink-0"
+                size="md"
               />
               <Text className="min-w-0 flex-1 truncate font-semibold">
                 {subject.displayName}
@@ -398,11 +398,7 @@ export function CommentComposer({
                 <MentionInputItem key={option.id} option={option}>
                   {/* A person is never a bare name (owner rule 2026-10-27); a group has no face. */}
                   {option.id.startsWith(GROUP_OPTION_PREFIX) ? null : (
-                    <PersonAvatar
-                      subjectId={option.id}
-                      name={option.label}
-                      className="size-6 shrink-0"
-                    />
+                    <PersonFace subjectId={option.id} name={option.label} />
                   )}
                   <span className="flex min-w-0 flex-col">
                     <span>{option.label}</span>

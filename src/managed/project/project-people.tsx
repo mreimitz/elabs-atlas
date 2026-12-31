@@ -41,7 +41,7 @@ import {
   type Application,
   type ProjectResolved,
 } from "./project-guards";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { formatReleaseDay } from "../../settings/release-timeline";
 import { WithTooltip } from "../../shell/with-tooltip";
 import { PROFILE_PHONE_TARGET, ProfileSection } from "../profile/profile-page";
@@ -198,10 +198,10 @@ function PersonLine({
       data-person={person.id}
       className="flex min-h-10 min-w-0 items-center gap-2.5 py-1"
     >
-      <PersonAvatar
+      <PersonFace
         subjectId={person.id}
         name={person.displayName ?? ""}
-        className="size-8 shrink-0"
+        size="md"
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Text className="min-w-0 truncate font-medium">
@@ -500,10 +500,10 @@ export function ProjectPeople({
                   className="flex flex-col gap-2 border-t border-rule pt-2 first:border-t-0 first:pt-0"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={application.applicant.id}
                       name={name}
-                      className="size-8 shrink-0"
+                      size="md"
                     />
                     <div className="flex min-w-0 flex-1 flex-col">
                       <Text className="truncate font-medium">{name}</Text>

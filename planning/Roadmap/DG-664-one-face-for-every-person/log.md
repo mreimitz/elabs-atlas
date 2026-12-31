@@ -2,6 +2,8 @@
 
 ## 2026-12-31
 
+* **Moves**: every surface of the status note draws people with `PersonFace` or `FaceStack` in a named size, except the publish-to-Public folder dialog, which moves with the removal of the old component. Faces of 36 px are now 32 px. A group is grey, because the server sends no id for it; a person known by name only is grey with initials.
+* **Ring on comment faces** (supervisor decision): a comment chip and a cluster on a mark keep a ring, in the author's own hand and colour, grey once the thread is resolved. The prototype shows them without one. The owner's look of 2026-10-27 stands above it, and the ring ties a face with a picture to the colour of its marks. It is no state. Whoever wires the "here" state must make it look different from this ring.
 * **Owner decision, colours seen**: the owner saw the picture of the eight colours and answered "Yes, use these", the salmon-like dark red included. They were told that some people's colour changes once; the release note says so.
 * **Dark red**: the pack's red for people on the dark theme is `oklch(0.79 0.12 19)`. The first value, `oklch(0.58 0.12 19)`, read as a dull brownish rose beside the other seven. A clear coral at hue 8 was refused: it lies just outside what a screen can show, and a person's hue must be the same in both themes. Calculated distances (OKLab) on dark: error 0.177, pink 0.176, resolved grey 0.144, orange 0.133, warning 0.131. Red and orange are now the closest pair on dark (0.133; the closest was 0.165 before). The light red is unchanged.
 * **Smallest hand**: the four hands are drawn from 20 px; at 16 px every ring is the round one. Read from pictures at actual pixels, they can be told apart at 24 and at 20 px in both themes.

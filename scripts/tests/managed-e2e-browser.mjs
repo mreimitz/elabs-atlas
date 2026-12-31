@@ -69741,10 +69741,12 @@ async function draftLockWalk(browser, origin, { ownerName }) {
       await expect(banner(owner)).toContainText("Dana Reviewer is editing", {
         timeout: 25000,
       });
-      await expect(faces(owner).locator("[data-editing]")).toContainText(
-        "Dana Reviewer",
-        { timeout: 5000 },
-      );
+      await expect(
+        faces(owner).getByRole("img", {
+          name: "Dana Reviewer, editing",
+          exact: true,
+        }),
+      ).toHaveAttribute("data-state", "editing", { timeout: 5000 });
     },
   );
   await shot(owner, "draft-lock-owner-banner");
@@ -73032,21 +73034,26 @@ async function diagramCommentMarksWalk(browser, origin, { ownerName }) {
       ).toHaveText("3");
     },
   );
-  // Owner rule 2026-10-27: each face's 4 px ring reaches back over the one before it, and
-  // still leaves 18 px of that face, its initials, uncovered.
-  const clusterLefts = await chrome()
+  // Owner rule 2026-10-27: each face's ring and halo reach back over the one before it, and
+  // still leave 18 px of that face, its initials, uncovered. The halo is the wider of the two.
+  const clusterFaces = await chrome()
     .locator(`[data-comment-cluster][data-thread="${clustered[0]}"]`)
-    .locator('[data-slot="comment-chip-avatar"]')
+    .locator('[data-slot="face-stack-item"]')
     .evaluateAll((faces) =>
-      faces.map((face) => face.getBoundingClientRect().left),
+      faces.map((face) => ({
+        left: face.getBoundingClientRect().left,
+        halo: Number(
+          /([\d.]+)px$/.exec(getComputedStyle(face).boxShadow)?.[1] ?? NaN,
+        ),
+      })),
     );
-  const clusterSteps = clusterLefts
+  const clusterShown = clusterFaces
     .slice(1)
-    .map((left, i) => left - clusterLefts[i]);
+    .map(({ left, halo }, i) => left - clusterFaces[i].left - halo);
   check(
     "Owner: every face in the cluster's avatar stack shows at least 18 px, its initials uncovered",
-    clusterLefts.length === 3 && clusterSteps.every((step) => step - 4 >= 18),
-    clusterSteps.join(", "),
+    clusterFaces.length === 3 && clusterShown.every((shown) => shown >= 18),
+    clusterShown.join(", "),
   );
   await shot(owner, "comment-marks-cluster");
   await chrome()
@@ -83343,7 +83350,10 @@ async function documentCommentMarksEveryViewWalk(origin, { admin, adminName }) {
               "",
             Math.round(r.left - origin.left),
             Math.round(r.width),
-            el.querySelectorAll('[data-slot="comment-chip-avatar"]').length,
+            // A chip's one face, or each face of a cluster's stack, once.
+            el.querySelectorAll(
+              '[data-slot="face-stack-item"], [data-slot="comment-chip-avatar"]:not([data-slot="face-stack-item"] *)',
+            ).length,
           ];
         }),
       };

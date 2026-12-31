@@ -50,7 +50,7 @@ import {
   managedErrorMessage,
 } from "../managed/client";
 import { LoadFailure } from "../managed/load-failure";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { formatWhen } from "../managed/session";
 import {
   feedbackClient,
@@ -78,11 +78,7 @@ export function feedbackStatus(status: Feedback["status"]) {
 function Submitter({ person }: { person: Feedback["submitter"] }) {
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <PersonAvatar
-        subjectId={person.id}
-        name={person.displayName}
-        className="size-5 shrink-0"
-      />
+      <PersonFace subjectId={person.id} name={person.displayName} size="xs" />
       <Text as="span" variant="meta" className="truncate">
         {person.displayName}
       </Text>
@@ -570,10 +566,10 @@ function FeedbackSettingsSection({
               </Text>
             ) : settings?.updatedBy && settings.updatedAt ? (
               <span className="flex min-w-0 items-center gap-1.5">
-                <PersonAvatar
+                <PersonFace
                   subjectId={settings.updatedBy.id}
                   name={settings.updatedBy.displayName}
-                  className="size-5 shrink-0"
+                  size="xs"
                 />
                 <Text as="span" variant="meta" tone="muted">
                   {FEEDBACK_LIST_LABELS.updatedBy(

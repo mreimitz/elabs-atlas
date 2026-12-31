@@ -19,7 +19,7 @@ import {
   Text,
   cn,
 } from "@elabs-ai/components-ui";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 import { passEscapeThrough } from "../shell/layer-stack";
 
 export interface PersonCardPerson {
@@ -38,11 +38,7 @@ export function PersonCardDetails({
 }) {
   return (
     <div data-slot="person-card" className="flex min-w-0 items-center gap-3">
-      <PersonAvatar
-        subjectId={person.subjectId}
-        name={person.name}
-        className="size-10"
-      />
+      <PersonFace subjectId={person.subjectId} name={person.name} size="lg" />
       <div className="flex min-w-0 flex-col">
         <span
           data-slot="person-card-name"
@@ -94,10 +90,10 @@ export function PersonCardAvatar({
             className,
           )}
         >
-          <PersonAvatar
+          <PersonFace
             subjectId={person.subjectId}
             name={person.name}
-            className="size-5 shrink-0"
+            size="xs"
           />
         </button>
       </HoverCardTrigger>

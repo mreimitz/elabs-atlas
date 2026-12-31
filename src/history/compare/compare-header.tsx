@@ -5,7 +5,7 @@
 import { ArrowLeftRight, RotateCcw } from "lucide-react";
 import { Button, IconButton } from "@elabs-ai/components-ui";
 import type { ManagedRevision } from "../../managed/guards";
-import { PersonAvatar } from "../../managed/person-avatar";
+import { PersonFace } from "../../managed/person-face";
 import { formatWhen } from "../../managed/session";
 
 export const HEADER_LABELS = {
@@ -42,10 +42,10 @@ function Pill({
       <span className="font-medium">{formatWhen(revision.createdAt)}</span>
       <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
         {revision.author?.displayName ? (
-          <PersonAvatar
+          <PersonFace
             subjectId={revision.author.id}
             name={revision.author.displayName}
-            className="size-4 shrink-0"
+            size="2xs"
           />
         ) : null}
         <span className="truncate">

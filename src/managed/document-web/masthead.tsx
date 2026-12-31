@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Badge } from "@elabs-ai/components-ui";
 import { coverFields } from "../document-export/cover-fields";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { heroPicture } from "./hero-picture";
 import { readingMinutes } from "./reading-time";
 
@@ -107,7 +107,7 @@ export function TrustStrip({
     >
       {owner?.name ? (
         <span data-field="owner" className="inline-flex items-center gap-2">
-          <PersonAvatar subjectId={owner.id} name={owner.name} />
+          <PersonFace subjectId={owner.id} name={owner.name} />
           <span className="text-foreground">{owner.name}</span>
         </span>
       ) : null}

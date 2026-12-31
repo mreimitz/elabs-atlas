@@ -21,7 +21,7 @@ import {
   colleagueStatus,
   useColleagueSearch,
 } from "../share-dialog";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { PeoplePicker } from "../people-picker";
 import type { PersonView } from "./project-view";
 
@@ -191,7 +191,7 @@ export function ProjectPersonDialog({
                       data-candidate={person.id}
                       className="flex items-center gap-2.5 px-2 py-1.5"
                     >
-                      <PersonAvatar subjectId={person.id} name={name} />
+                      <PersonFace subjectId={person.id} name={name} />
                       <span className="min-w-0 flex-1 truncate">{name}</span>
                       {chooseButton({
                         person: person.id,

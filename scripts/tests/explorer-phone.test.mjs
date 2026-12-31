@@ -263,17 +263,19 @@ test("on a phone the list row shows the owner beside their picture, as the deskt
     return html.slice(open, html.indexOf("</tr>", open));
   };
   /**
-   * The shared avatar (`PersonAvatar`, its fallback inside) and the text written after it (in
+   * The shared face (`PersonFace`, its fallback and initials inside) and the text written after it (in
    * the desktop column, inside the span that cuts a long name, DG-436).
    */
   const AVATAR =
-    /(<span data-slot="person-avatar"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?<\/span>)(?:<span class="max-w-40 truncate"[^>]*>)?([^<]*)/;
-  // The desktop list's Owner column: the avatar in its `size-5`, then the owner's name.
+    /(<span[^>]*data-slot="person-avatar"[^>]*><span[^>]*data-slot="avatar-fallback"[^>]*><span[^>]*>[^<]*<\/span><\/span><\/span>)(?:<span class="max-w-40 truncate"[^>]*>)?([^<]*)/;
+  // The desktop list's Owner column: the 20 px face, then the owner's name.
   ui.explorerStore.set({ open: true, folderId: team.id, layout: "list" });
   const desktop = AVATAR.exec(rowOf(explorerOf(renderShell())));
   assert.ok(desktop, "the desktop row draws the owner's avatar");
   const [, avatar, owner] = desktop;
-  assert.match(avatar, /class="[^"]*\bsize-5\b/);
+  assert.match(avatar, /data-face-size="xs"/);
+  // The name is written beside it: decoration.
+  assert.match(avatar, /^<span [^>]*aria-hidden="true"/);
   assert.equal(owner, "Bea Author");
   // The phone row has no Owner column: the line under the name says the owner, beside the very
   // same avatar, and names them once.
@@ -285,7 +287,10 @@ test("on a phone the list row shows the owner beside their picture, as the deskt
   assert.equal(phone[2], owner, "the owner's name follows the avatar");
   assert.equal(count(row, owner), 1);
   // Still one line under the name: the kind, then the owner.
-  assert.match(row, />Diagram · <span[^>]*><span data-slot="person-avatar"/);
+  assert.match(
+    row,
+    />Diagram · <span[^>]*><span[^>]*data-slot="person-avatar"/,
+  );
 });
 
 // ── The keyboard documentation ────────────────────────────────────────────────────────────

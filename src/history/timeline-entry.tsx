@@ -30,7 +30,7 @@ import {
 } from "@elabs-ai/components-ui";
 import { managedErrorMessage } from "../managed/client";
 import type { DocumentKind } from "../managed/guards";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { formatWhen } from "../managed/session";
 import { StoryRevisionScenes } from "./story-scene-tiles";
 import {
@@ -326,10 +326,10 @@ export function TimelineEntry({
                       {entry.summary || TIMELINE_LABELS.noSummary}
                     </span>
                     <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
-                      <PersonAvatar
+                      <PersonFace
                         subjectId={entry.converted ? null : entry.actorId}
                         name={author}
-                        className="size-4"
+                        size="2xs"
                       />
                       <span data-slot="history-entry-author">{author}</span>
                       <span aria-hidden="true">·</span>
@@ -676,11 +676,7 @@ export function AutosaveSession({
                   {TIMELINE_LABELS.sessionTitle(count)}
                 </span>
                 <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
-                  <PersonAvatar
-                    subjectId={actorId}
-                    name={author}
-                    className="size-4"
-                  />
+                  <PersonFace subjectId={actorId} name={author} size="2xs" />
                   <span data-slot="history-session-span">
                     {TIMELINE_LABELS.sessionSpan(
                       author,

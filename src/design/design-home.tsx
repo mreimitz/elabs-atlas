@@ -23,7 +23,8 @@ import {
 } from "@elabs-ai/components-ui";
 import { Download, LayoutGrid, List, MoreHorizontal, Plus } from "lucide-react";
 import { useState } from "react";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
+import { FaceStack } from "../managed/person-face-stack";
 import { WithTooltip } from "../shell/with-tooltip";
 import { useDesignData } from "./design-data";
 import {
@@ -53,23 +54,40 @@ export function OwnerFaces({
 }) {
   if (owners.length === 0) return null;
   return (
-    <span
-      className="inline-flex items-center gap-2"
-      data-system-owners=""
-      title={owners.map((owner) => owner.name).join(", ")}
-    >
-      <span className="flex items-center gap-1">
+    <span className="inline-flex items-center gap-2" data-system-owners="">
+      <span className="relative flex items-center gap-1">
         {owners.slice(0, 3).map((owner) => (
-          <PersonAvatar
+          <PersonFace
             key={owner.id}
             subjectId={owner.id}
             name={owner.name}
-            className="size-6"
+            standalone
           />
         ))}
+        {owners.length > 3 ? (
+          // The owners without a face, for assistive technology.
+          <span className="sr-only">
+            {owners
+              .slice(3)
+              .map((owner) => owner.name)
+              .join(", ")}
+          </span>
+        ) : null}
+        {/* Every name for a pointer. The faces say them to assistive technology, once. */}
+        <span
+          aria-hidden="true"
+          data-system-owner-names=""
+          title={owners.map((owner) => owner.name).join(", ")}
+          className="absolute inset-0 z-[2]"
+        />
       </span>
       {label ? (
-        <span className="text-caption text-muted-foreground">{label}</span>
+        <span
+          className="text-caption text-muted-foreground"
+          title={owners.map((owner) => owner.name).join(", ")}
+        >
+          {label}
+        </span>
       ) : null}
     </span>
   );
@@ -112,7 +130,7 @@ function Board({ card }: { card: SystemCard }) {
   );
 }
 
-function SystemCardView({ card }: { card: SystemCard }) {
+export function SystemCardView({ card }: { card: SystemCard }) {
   return (
     <Card
       className="relative h-full gap-0 overflow-hidden py-0"
@@ -161,10 +179,16 @@ function SystemCardView({ card }: { card: SystemCard }) {
           {card.note ? <span>{card.note}</span> : null}
           {card.lastPublished ? (
             <span className="inline-flex items-center gap-1.5">
-              <PersonAvatar
-                subjectId={card.lastPublished.id}
-                name={card.lastPublished.name}
-                className="size-5"
+              {/* The words beside it are a date, so the face says who. */}
+              <FaceStack
+                size="xs"
+                label="Published by"
+                people={[
+                  {
+                    subjectId: card.lastPublished.id,
+                    name: card.lastPublished.name,
+                  },
+                ]}
               />
               {card.lastPublished.label}
             </span>
@@ -324,11 +348,13 @@ function WaitingPanel() {
                     : navigate({ surface: "overview" })
                 }
               >
-                <PersonAvatar
-                  subjectId={proposal.by.id}
-                  name={proposal.by.name}
-                  className="mt-0.5 size-7"
-                />
+                <span className="mt-0.5 inline-flex shrink-0">
+                  <PersonFace
+                    subjectId={proposal.by.id}
+                    name={proposal.by.name}
+                    size="md"
+                  />
+                </span>
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-body text-foreground">
                     {proposal.subject}

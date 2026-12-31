@@ -1,8 +1,8 @@
 /**
- * DG-207-b — a thread's chip beside its mark: the author's avatar ringed in their ink, name,
+ * DG-207-b, DG-664 — a thread's chip beside its mark: the author's face ringed in their hand, name,
  * age, the thread's hand-written number and the first line of the comment (two-line clamp).
  * A resolved thread's ring is pencil grey and its line is struck through. Several chips closer
- * than 24 px collapse into a cluster: an avatar stack with the count. Both are buttons: Enter,
+ * than 24 px collapse into a cluster: a face stack with the count. Both are buttons: Enter,
  * Space or a click opens the thread in the panel (a cluster: the panel listing only its
  * threads), and hovering or focusing one focuses its marks.
  *
@@ -14,7 +14,8 @@
  */
 import { cn } from "@elabs-ai/components-ui";
 import type { CSSProperties } from "react";
-import { PersonAvatar } from "../../managed/person-avatar";
+import { PersonFace } from "../../managed/person-face";
+import { FaceStack } from "../../managed/person-face-stack";
 import { CLUSTER_AVATARS } from "./chip-layout";
 import { threadInk } from "./ink";
 import type { MarkThread } from "./types";
@@ -47,8 +48,8 @@ export function ageLabel(createdAt: string, now: number): string {
   return CHIP_LABELS.months(Math.floor(days / 30));
 }
 
-/** The author's face ringed in the ink: a gap in the chip's own colour, then a 2 px ring. */
-function InkAvatar({
+/** A chip's face: the author's, ringed in their hand, pencil grey once resolved. */
+function ChipFace({
   thread,
   className,
 }: {
@@ -58,16 +59,13 @@ function InkAvatar({
   return (
     <span
       data-slot="comment-chip-avatar"
-      className={cn("inline-flex size-6 shrink-0 rounded-full", className)}
-      style={{
-        boxShadow: `0 0 0 2px var(--card), 0 0 0 4px ${threadInk(thread)}`,
-      }}
+      className={cn("inline-flex shrink-0", className)}
     >
-      <PersonAvatar
+      <PersonFace
         subjectId={thread.authorId}
         name={thread.authorName}
-        tint={threadInk(thread)}
-        className="size-6"
+        ring
+        resolved={thread.status === "resolved"}
       />
     </span>
   );
@@ -130,7 +128,7 @@ export function CommentChip({
         className="absolute inset-y-0 start-0 w-1"
         style={{ backgroundColor: threadInk(thread) }}
       />
-      <InkAvatar thread={thread} className="mt-0.5" />
+      <ChipFace thread={thread} className="mt-0.5" />
       <span className="flex min-w-0 flex-1 flex-col gap-px">
         <span className="flex items-center gap-1.5 text-caption font-semibold">
           <span className="truncate">{thread.authorName}</span>
@@ -157,8 +155,8 @@ export function CommentChip({
   );
 }
 
-/** Chips closer than 24 px: the first three avatars stacked, each ringed in its ink, and the
- * count. */
+/** Chips closer than 24 px: the first three faces stacked, each ringed in its author's hand,
+ * and the count. */
 export function CommentCluster({
   threads,
   x,
@@ -205,13 +203,23 @@ export function CommentCluster({
       onFocus={() => onFocus(first.id)}
       onBlur={() => onFocus(null)}
     >
-      {threads.slice(0, CLUSTER_AVATARS).map((thread, index) => (
-        <InkAvatar
-          key={thread.id}
-          thread={thread}
-          className={index === 0 ? undefined : "-ms-0.5"}
+      {/* One face is no stack. A stack gets only the faces it draws: the badge beside them says
+          how many threads there are. */}
+      {threads.length === 1 ? (
+        <ChipFace thread={first} />
+      ) : (
+        <FaceStack
+          people={threads.slice(0, CLUSTER_AVATARS).map((thread) => ({
+            id: thread.id,
+            subjectId: thread.authorId,
+            name: thread.authorName,
+            resolved: thread.status === "resolved",
+          }))}
+          max={CLUSTER_AVATARS}
+          ringed
+          surface={gone ? "var(--surface-muted)" : "var(--card)"}
         />
-      ))}
+      )}
       {/* DG-208: a narrow document margin draws a single chip as its avatar, without a count. */}
       {threads.length > 1 ? (
         <span

@@ -11,7 +11,7 @@ import { explorerActions } from "../../explorer/explorer-store";
 import { productName } from "../../pack/wording";
 import type { SinceRow } from "../guards";
 import { openInbox } from "../inbox-button";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { managedClient } from "../store";
 import { useTimedLoader } from "../timed-loader";
 import {
@@ -122,7 +122,7 @@ function SinceItem({ row, now }: { row: SinceRow; now: number }) {
     );
   return (
     <div data-slot="home-since-row" className="flex min-w-0 gap-3 py-3">
-      <PersonAvatar
+      <PersonFace
         subjectId={row.actor?.id ?? null}
         name={row.actor?.displayName ?? productName}
       />

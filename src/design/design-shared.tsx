@@ -56,7 +56,7 @@ import {
   TriangleAlert,
   Undo2,
 } from "lucide-react";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { readMotion } from "../motion";
 import { WithTooltip } from "../shell/with-tooltip";
 import type { DesignPage } from "../routes/use-hash";
@@ -277,7 +277,7 @@ export function PersonLine({
 }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-2", className)}>
-      <PersonAvatar subjectId={person.id} name={person.name} />
+      <PersonFace subjectId={person.id} name={person.name} />
       <span className="truncate text-body text-foreground">{person.name}</span>
       {detail ? (
         <span className="truncate text-caption text-muted-foreground">
@@ -295,11 +295,7 @@ export function PersonName({ person }: { person: Person }) {
       className="inline-flex items-center gap-1.5 align-middle"
       data-person-name=""
     >
-      <PersonAvatar
-        subjectId={person.id}
-        name={person.name}
-        className="size-5"
-      />
+      <PersonFace subjectId={person.id} name={person.name} size="xs" />
       {person.name}
     </span>
   );

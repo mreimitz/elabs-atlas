@@ -58,7 +58,7 @@ import {
   useItemDrag,
   useItemEntries,
 } from "./item-context-menu";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { TagList } from "../managed/item-tags";
 import { useDesignChip } from "./design-names";
 import { documentIdOf, ViewCount } from "../stats/view-count";
@@ -392,7 +392,7 @@ export function ItemCard({
             <ItemIcon item={item} />
           </span>
         ) : (
-          <PersonAvatar subjectId={facts.ownerId} name={facts.owner} />
+          <PersonFace subjectId={facts.ownerId} name={facts.owner} />
         )
       }
       location={facts.owner ?? kind}

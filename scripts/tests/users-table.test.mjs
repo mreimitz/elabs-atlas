@@ -415,3 +415,20 @@ test("the client sends the bulk bodies the contract names, each with the CSRF to
   assert.deepEqual(JSON.parse(signOut.body), { people: [a.id, b.id] });
   await client.listAdminUsers({ status: "invited", limit: 50 });
 });
+
+test("DG-664: a person who has not accepted the invitation has the invited face, in the list and the panel", () => {
+  const [ana, , cy] = people();
+  const faces = (html) =>
+    [...html.matchAll(/<span[^>]*data-slot="person-avatar"[^>]*>/g)].map(
+      ([tag]) => [
+        /data-kind="([a-z]+)"/.exec(tag)?.[1],
+        /data-face-size="([a-z0-9]+)"/.exec(tag)?.[1],
+      ],
+    );
+  assert.deepEqual(faces(table([ana, cy])), [
+    ["person", "sm"],
+    ["invited", "sm"],
+  ]);
+  assert.deepEqual(faces(panel(ana)), [["person", "lg"]]);
+  assert.deepEqual(faces(panel(cy)), [["invited", "lg"]]);
+});

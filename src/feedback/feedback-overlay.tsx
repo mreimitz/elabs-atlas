@@ -53,7 +53,7 @@ import { CommentChip } from "../comments/marks/comment-chip";
 import { personInk } from "../comments/marks/ink";
 import type { MarkThread } from "../comments/marks/types";
 import { managedErrorMessage } from "../managed/client";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { useManagedSession } from "../managed/session";
 import type { Capture } from "./capture";
 import {
@@ -752,11 +752,7 @@ export function FeedbackOverlay({
             ) : null}
             {subject ? (
               <div className="flex items-center gap-2">
-                <PersonAvatar
-                  subjectId={subject.id}
-                  name={subject.displayName}
-                  className="size-6"
-                />
+                <PersonFace subjectId={subject.id} name={subject.displayName} />
                 <Text
                   as="span"
                   variant="meta"

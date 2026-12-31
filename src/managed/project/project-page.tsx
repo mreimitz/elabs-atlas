@@ -68,7 +68,7 @@ import { useDocumentChanges } from "../document-changes";
 import { IMAGE_PAGE_LABELS } from "../image-asset-page";
 import { managedClient } from "../store";
 import { useManagedSession } from "../session";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { isAdministratorSession } from "../../settings/settings-tabs";
 import { useShownManagedDocument } from "../document-store";
 import { useMarkdownText } from "../markdown-document-workspace";
@@ -757,11 +757,7 @@ function Byline({
       className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground"
     >
       {owner ? (
-        <PersonAvatar
-          subjectId={owner.id}
-          name={owner.displayName ?? ""}
-          className="size-6 shrink-0"
-        />
+        <PersonFace subjectId={owner.id} name={owner.displayName ?? ""} />
       ) : null}
       {items.map((item, index) => (
         <span key={index} className="flex items-center">

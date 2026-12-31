@@ -53,7 +53,7 @@ import {
 } from "@elabs-ai/components-ui";
 import type { FolderSlot } from "./guards";
 import type { DestinationOption } from "./move-destinations";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 
 export type PublishStepId = "where" | "who" | "review";
 
@@ -390,10 +390,10 @@ export function PublishSide({
               data-slot="publish-side-co-owner"
               className="flex min-w-0 items-start gap-2 text-meta text-muted-foreground"
             >
-              <PersonAvatar
+              <PersonFace
                 subjectId={coOwner.subjectId}
                 name={coOwner.name}
-                className="size-5"
+                size="xs"
               />
               <span className="min-w-0 break-words">
                 {S.coOwner(coOwner.name, `“${coOwner.folder}”`, again)}

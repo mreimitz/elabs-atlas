@@ -124,3 +124,24 @@ test("a lone project reads 1 person and no follower count", () => {
   assert.ok(!html.includes('data-slot="project-tags"'));
   assert.ok(!html.includes('data-slot="project-release"'));
 });
+
+test("DG-664: the card's faces are a stack that names its owner and counts the rest", () => {
+  const html = render({ card: card() });
+  assert.match(
+    html,
+    /role="list" aria-label="People on this project" data-slot="face-stack" data-face-size="sm"/,
+  );
+  // No name is written beside the face, so the face carries it.
+  assert.match(
+    html,
+    /<span data-slot="person-avatar"[^>]*role="img" aria-label="Ada Lovelace"/,
+  );
+  // Three people, one drawn.
+  assert.match(
+    html,
+    /data-slot="face-stack-more"[^>]*>\+2<span class="sr-only"> more<\/span>/,
+  );
+  const alone = render({ card: card({ contributorCount: 0 }) });
+  assert.ok(alone.includes('data-slot="face-stack"'));
+  assert.equal(alone.split('data-slot="face-stack-more"').length - 1, 0);
+});

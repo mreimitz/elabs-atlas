@@ -8,6 +8,7 @@
 // A stylesheet a package imports (brand-ui's) loads as nothing, as under `pnpm test`.
 import "../register-css-test-loader.mjs";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
@@ -186,7 +187,10 @@ test("Compare header: a version without an author shows no avatar", async () => 
     }),
   );
   try {
-    assert.equal(view.host.querySelector('[data-slot="person-avatar"]'), null);
+    assert.equal(
+      view.host.querySelectorAll('[data-slot="person-avatar"]').length,
+      0,
+    );
   } finally {
     await view.unmount();
   }
@@ -279,6 +283,283 @@ test("one avatar colour: a resolved thread's author face turns pencil grey, as i
   } finally {
     await view.unmount();
   }
+});
+
+// DG-664: every face is drawn in a named size. A face beside a written name is decoration.
+const facesOf = (host) => [
+  ...host.querySelectorAll('[data-slot="person-avatar"]'),
+];
+const sizesOf = (host) =>
+  facesOf(host).map((face) => face.getAttribute("data-face-size"));
+const noop = () => {};
+
+test("DG-664: the compare header's faces are 16 px and decoration", async () => {
+  const view = await mount(
+    h(ui.CompareHeader, {
+      before: revision("r1", dana),
+      after: revision("r2", omar),
+      headRevisionId: "r2",
+      canRestore: false,
+      busy: false,
+      onSwap: noop,
+      onRestore: noop,
+    }),
+  );
+  try {
+    assert.deepEqual(sizesOf(view.host), ["2xs", "2xs"]);
+    for (const face of facesOf(view.host))
+      assert.equal(face.getAttribute("aria-hidden"), "true");
+  } finally {
+    await view.unmount();
+  }
+});
+
+const threadSummary = (status) => ({
+  id: "t1",
+  documentId: "doc-1",
+  status,
+  mode: "comment",
+  anchor: { kind: "asset" },
+  anchorLabel: "The whole diagram",
+  anchorState: "current",
+  createdBy: dana.id,
+  createdAt: "2026-10-27T09:00:00Z",
+  lastReadAt: "2026-10-27T09:00:00Z",
+  author: dana,
+  firstEntry: { body: "Is this right?" },
+  entryCount: 3,
+  participantIds: [dana.id, omar.id],
+  participantCount: 2,
+});
+
+const card = (status, reading) =>
+  h(ui.ThreadCard, {
+    thread: threadSummary(status),
+    number: 1,
+    shownPublication: null,
+    focused: false,
+    reading,
+  });
+
+test("DG-664: a comment card draws its author at 32 px and the participants at 24 px; in the reader panel 24 and 20", async () => {
+  for (const [reading, sizes] of [
+    [false, ["md", "sm", "sm"]],
+    [true, ["sm", "xs", "xs"]],
+  ]) {
+    const view = await mount(card("open", reading));
+    try {
+      assert.deepEqual(sizesOf(view.host), sizes, `reading ${reading}`);
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
+test("DG-664: a resolved card's author face is pencil grey", async () => {
+  const view = await mount(card("resolved", false));
+  try {
+    assert.equal(
+      facesOf(view.host)[0].getAttribute("data-ink"),
+      ui.RESOLVED_INK,
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("DG-664: a thread's participants are one face stack, named once by their group", async () => {
+  ui.comments.store.set({
+    ...ui.comments.store.get(),
+    people: { [dana.id]: dana, [omar.id]: omar },
+  });
+  const view = await mount(
+    h(ui.ParticipantStack, { ids: [dana.id, omar.id], total: 6 }),
+  );
+  try {
+    const group = view.host.querySelector('[data-slot="comment-participants"]');
+    assert.equal(group.getAttribute("role"), "group");
+    assert.equal(
+      group.getAttribute("aria-label"),
+      "In this thread: Dana Reviewer, Omar Owner, +4 more",
+    );
+    const stack = group.querySelector('[data-slot="face-stack"]');
+    assert.equal(stack.getAttribute("aria-hidden"), "true");
+    assert.equal(
+      stack.querySelector('[data-slot="face-stack-more"]').firstChild
+        .textContent,
+      "+4",
+    );
+    assert.deepEqual(sizesOf(view.host), ["sm", "sm"]);
+  } finally {
+    await view.unmount();
+    ui.comments.store.set({ ...ui.comments.store.get(), people: {} });
+  }
+});
+
+test("DG-664: a participant whose name is not loaded is counted in the group's name", async () => {
+  ui.comments.store.set({
+    ...ui.comments.store.get(),
+    people: { [dana.id]: dana },
+  });
+  const view = await mount(
+    h(ui.ParticipantStack, { ids: [dana.id, omar.id], total: 2 }),
+  );
+  try {
+    assert.equal(
+      view.host
+        .querySelector('[data-slot="comment-participants"]')
+        .getAttribute("aria-label"),
+      "In this thread: Dana Reviewer, +1 more",
+    );
+  } finally {
+    await view.unmount();
+    ui.comments.store.set({ ...ui.comments.store.get(), people: {} });
+  }
+});
+
+const markThread = (id, status, person = dana) => ({
+  id,
+  number: Number(id.slice(1)),
+  authorId: person.id,
+  authorName: person.displayName,
+  firstLine: "Is this right?",
+  createdAt: "2026-10-27T09:00:00Z",
+  status,
+});
+const place = {
+  x: 0,
+  y: 0,
+  height: 32,
+  width: 100,
+  focused: false,
+  onFocus: noop,
+};
+
+test("DG-664: a comment chip's face is 24 px with a ring, grey once resolved", async () => {
+  for (const [status, ink] of [
+    ["open", ui.personInk(dana.id)],
+    ["resolved", ui.RESOLVED_INK],
+  ]) {
+    const view = await mount(
+      h(ui.CommentChip, {
+        ...place,
+        thread: markThread("t1", status),
+        now: Date.parse("2026-10-27T10:00:00Z"),
+        onOpen: noop,
+      }),
+    );
+    try {
+      const face = view.host.querySelector(
+        '[data-slot="comment-chip-avatar"] [data-slot="person-avatar"]',
+      );
+      assert.equal(face.getAttribute("data-face-size"), "sm");
+      assert.equal(face.getAttribute("data-ink"), ink);
+      assert.equal(face.getAttribute("aria-hidden"), "true");
+      assert.ok(face.querySelector('[data-slot="person-face-ring"]'));
+      assert.equal(face.getAttribute("data-state"), null, "no state is known");
+    } finally {
+      await view.unmount();
+    }
+  }
+});
+
+test("DG-664: a comment cluster is a ringed face stack of three, with its own count", async () => {
+  const view = await mount(
+    h(ui.CommentCluster, {
+      ...place,
+      threads: [
+        markThread("t1", "open"),
+        markThread("t2", "resolved", omar),
+        markThread("t3", "open", omar),
+        markThread("t4", "open"),
+      ],
+      onOpenMany: noop,
+    }),
+  );
+  try {
+    const items = [
+      ...view.host.querySelectorAll('[data-slot="face-stack-item"]'),
+    ];
+    assert.equal(items.length, 3);
+    for (const item of items) assert.ok(item.hasAttribute("data-ringed"));
+    assert.deepEqual(
+      facesOf(view.host).map((face) => face.getAttribute("data-ink")),
+      [ui.personInk(dana.id), ui.RESOLVED_INK, ui.personInk(omar.id)],
+    );
+    assert.equal(
+      view.host.querySelectorAll('[data-slot="face-stack-more"]').length,
+      0,
+    );
+    assert.equal(
+      view.host.querySelector('[data-slot="comment-cluster-count"]')
+        .textContent,
+      "4",
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test("DG-664: a cluster of one thread is its chip's face alone, no stack", async () => {
+  const view = await mount(
+    h(ui.CommentCluster, {
+      ...place,
+      threads: [markThread("t1", "open")],
+      onOpenMany: noop,
+    }),
+  );
+  try {
+    assert.equal(
+      view.host.querySelectorAll('[data-slot="face-stack"]').length,
+      0,
+    );
+    const faces = view.host.querySelectorAll(
+      '[data-slot="comment-chip-avatar"] [data-slot="person-avatar"]',
+    );
+    assert.equal(faces.length, 1);
+    assert.equal(faces[0].getAttribute("data-face-size"), "sm");
+  } finally {
+    await view.unmount();
+  }
+});
+
+// DG-664: no size by class name. The moved files take `PersonFace` / `FaceStack` only; files of
+// other surfaces may still use the former component until they move.
+const source = (path) =>
+  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+
+test("DG-664: no face is sized by a class name or a stylesheet", () => {
+  const files = readdirSync(new URL("../../src/", import.meta.url), {
+    recursive: true,
+  }).filter((file) => file.endsWith(".tsx"));
+  const sized = files.flatMap((file) =>
+    [
+      ...source(`src/${file}`).matchAll(
+        /<(?:PersonFace|FaceStack)\b(?:(?!\/>)[\s\S])*?\bclassName=/g,
+      ),
+    ].map(() => file),
+  );
+  assert.deepEqual(sized, []);
+  for (const file of [
+    "src/comments/comment-composer.tsx",
+    "src/comments/comments-panel.tsx",
+    "src/comments/thread-card.tsx",
+    "src/comments/marks/comment-chip.tsx",
+    "src/history/timeline-entry.tsx",
+    "src/history/compare/compare-header.tsx",
+    "src/feedback/feedback-lists.tsx",
+    "src/feedback/feedback-overlay.tsx",
+    "src/managed/proposals.tsx",
+  ])
+    assert.equal(
+      source(file).match(/PersonAvatar|LegacyPersonFace|AvatarGroup/g),
+      null,
+      file,
+    );
+  assert.equal(
+    source("src/managed/document-reader-panel.css").match(/person-avatar/g),
+    null,
+  );
 });
 
 test("issue #26: the owner's avatar opens their card on focus and on a tap, and Escape closes it", async () => {

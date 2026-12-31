@@ -48,7 +48,7 @@ import {
 } from "../managed/admin/common";
 import { isAbort, isManagedApiError } from "../managed/client";
 import { LoadFailure } from "../managed/load-failure";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { formatWhen } from "../managed/session";
 import { loginUrl } from "../managed/session-api";
 import {
@@ -944,10 +944,10 @@ export function AnnouncementRow({
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="flex min-w-0 items-center gap-1.5">
-          <PersonAvatar
+          <PersonFace
             subjectId={item.sender.id}
             name={item.sender.displayName}
-            className="size-5 shrink-0"
+            size="xs"
           />
           <Text as="span" variant="meta" className="truncate">
             {item.sender.displayName}

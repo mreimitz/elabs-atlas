@@ -16,7 +16,7 @@ import {
   cn,
 } from "@elabs-ai/components-ui";
 import { formatWhen } from "../session";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { isAdministrator, type AdminUser, type Eligibility } from "./guards";
 import {
   personStatus,
@@ -302,10 +302,10 @@ export function UserTableRow({
           className="flex w-full min-w-0 items-center gap-2 rounded-sm text-left focus-ring"
           onClick={onOpen}
         >
-          <PersonAvatar
+          <PersonFace
             subjectId={user.id}
             name={user.displayName}
-            className="shrink-0"
+            kind={status === "invited" ? "invited" : "person"}
           />
           <span className="flex min-w-0 flex-col">
             <span className="truncate font-medium" title={user.displayName}>

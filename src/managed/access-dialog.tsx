@@ -170,7 +170,7 @@ import {
 } from "./asset-access";
 import { nearestSlot } from "./folder-slots";
 import { LockoutWarning } from "./lockout-warning";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 
 export {
   ChangeOwner,
@@ -1856,7 +1856,7 @@ function OwnerFact({
     return <Text tone="muted">{line}</Text>;
   return (
     <span className="flex items-center gap-2" data-slot="diagram-owner">
-      <PersonAvatar
+      <PersonFace
         subjectId={document.ownerId}
         name={self ? "You" : (document.owner?.displayName ?? "")}
       />

@@ -80,7 +80,7 @@ import { managedNavActions } from "../managed/store";
 import { focusSoon } from "../shell/focus";
 import { ExplorerColumns } from "./explorer-columns";
 import { ItemActionsMenu } from "./item-actions-menu";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import {
   CellValue,
   ITEM_ATTR,
@@ -1176,10 +1176,10 @@ function ItemRow({
               <>
                 {" · "}
                 <span className="inline-flex items-center gap-2 align-middle">
-                  <PersonAvatar
+                  <PersonFace
                     subjectId={facts.ownerId}
                     name={facts.owner}
-                    className="size-5"
+                    size="xs"
                   />
                   {facts.owner}
                 </span>
@@ -1216,10 +1216,10 @@ function ItemRow({
               <CellValue value={null} />
             ) : (
               <span className="flex items-center gap-2">
-                <PersonAvatar
+                <PersonFace
                   subjectId={facts.ownerId}
                   name={facts.owner}
-                  className="size-5"
+                  size="xs"
                 />
                 <span className={OWNER_NAME} title={facts.owner}>
                   {facts.owner}

@@ -220,7 +220,7 @@ const cells = (row) =>
     inner
       // A person's picture shows their initials until it loads: not the cell's text.
       .replace(
-        /<span[^>]*data-slot="person-avatar"[^>]*>(?:<span[^>]*>[^<]*<\/span>)*<\/span>/g,
+        /<span[^>]*data-slot="person-avatar"[^>]*><span[^>]*data-slot="avatar-fallback"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?<\/span><\/span>/g,
         "",
       )
       // The "…" menu's button: its label is not the cell's text.

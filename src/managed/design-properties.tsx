@@ -59,7 +59,7 @@ import {
   setDiagramTheme,
   setPackagePin,
 } from "../story-player/compare/template-pin";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 import { DialogShell } from "../shell/dialog-shell";
 import { useKeptTop } from "../shell/kept-top";
 import { useNestedDialogEscape } from "../shell/layer-stack";
@@ -1060,7 +1060,7 @@ export function DocumentDesignPanel({
               row={(entry) => (
                 <>
                   <VersionCell version={entry.version} />
-                  <PersonAvatar
+                  <PersonFace
                     subjectId={entry.publication.author.id}
                     name={entry.publication.author.displayName}
                   />

@@ -19,8 +19,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  Avatar,
-  AvatarFallback,
   Button,
   DropdownMenu,
   DropdownMenuContent,
@@ -53,6 +51,7 @@ import {
   Search,
 } from "lucide-react";
 import type { SceneKey } from "../manifest";
+import { PersonFace } from "../../managed/person-face";
 import { publishEditProblems } from "../../shell/edit-problems-store";
 import { flushSync } from "react-dom";
 import { PAGE_EDIT_LABELS } from "./page-edit-tools";
@@ -294,14 +293,6 @@ export function BoardTips() {
     </Tooltip>
   );
 }
-
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join("");
 
 const typing = (target: EventTarget | null) => {
   const el = target as HTMLElement | null;
@@ -742,11 +733,8 @@ export function StoryBoard({
               <div>
                 <dt>{L.by}</dt>
                 <dd>
-                  <Avatar className="size-5">
-                    <AvatarFallback className="text-xs">
-                      {initials(head.owner)}
-                    </AvatarFallback>
-                  </Avatar>
+                  {/* The page knows the owner by name only: a grey face, no picture. */}
+                  <PersonFace subjectId={null} name={head.owner} size="xs" />
                   <span>{head.owner}</span>
                 </dd>
               </div>

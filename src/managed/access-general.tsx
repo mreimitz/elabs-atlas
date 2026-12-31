@@ -321,7 +321,7 @@ export function GeneralAccessSection({
         {GENERAL_LABELS.title}
       </h3>
       <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
           <Icon aria-hidden="true" className="size-4" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">

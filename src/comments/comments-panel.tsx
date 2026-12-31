@@ -53,7 +53,7 @@ import {
   PANEL_OVERLAY_CLASS,
   PANEL_OVERLAY_WIDTH,
 } from "../panes/panel-chrome";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import { useManagedSession } from "../managed/session";
 import { usedInHref } from "../managed/used-in";
 import { createStore } from "../state/create-store";
@@ -311,11 +311,7 @@ function AddField({ start, busy }: { start: PanelStart; busy: boolean }) {
       className="border-input bg-card text-muted-foreground text-body hover:border-primary focus-ring flex items-center gap-2 rounded-lg border px-2 py-1.5 text-start motion-safe:transition-colors disabled:opacity-50"
     >
       {subject ? (
-        <PersonAvatar
-          subjectId={subject.id}
-          name={subject.displayName}
-          className="size-6"
-        />
+        <PersonFace subjectId={subject.id} name={subject.displayName} />
       ) : null}
       {PANEL_LABELS.add}
     </button>
@@ -328,11 +324,13 @@ function ListedCard({
   number,
   readOnly,
   canReattach,
+  reading,
 }: {
   thread: CommentThreadSummary;
   number: number;
   readOnly: boolean;
   canReattach?: boolean;
+  reading: boolean;
 }) {
   const openThreadId = useComments((s) => s.openThreadId);
   const focusedThreadId = useComments((s) => s.focusedThreadId);
@@ -352,6 +350,7 @@ function ListedCard({
       canReply={!readOnly}
       open={opened?.open}
       body={opened?.body}
+      reading={reading}
     />
   );
 }
@@ -416,12 +415,15 @@ function ThreadList({
   start,
   readOnly = false,
   onScrolled,
+  reading,
 }: {
   query: string;
   start?: PanelStart;
   readOnly?: boolean;
   /** The list has scrolled under the fixed rows. */
   onScrolled: (scrolled: boolean) => void;
+  /** The reader panel's list: its cards' faces are smaller. */
+  reading: boolean;
 }) {
   const state = useComments((s) => s);
   const rights = useRights();
@@ -471,6 +473,7 @@ function ThreadList({
                   state.elsewhere[apart]?.number ?? numbers.get(apart) ?? 0
                 }
                 readOnly={readOnly}
+                reading={reading}
               />
             ) : (
               <li className={cn(CARD_CLASS, "py-3")}>
@@ -518,6 +521,7 @@ function ThreadList({
                 thread={thread}
                 number={numbers.get(thread.id) ?? 0}
                 readOnly={readOnly}
+                reading={reading}
               />
             ))}
           </ul>
@@ -546,6 +550,7 @@ function ThreadList({
                   thread={thread}
                   number={numbers.get(thread.id) ?? 0}
                   readOnly={readOnly}
+                  reading={reading}
                   canReattach={!readOnly && canResolve(thread, rights)}
                 />
               ))}
@@ -687,6 +692,7 @@ export function CommentsPanelBody({
         start={readOnly ? undefined : start}
         readOnly={readOnly}
         onScrolled={setScrolled}
+        reading={appearance === "reading"}
       />
     </div>
   );

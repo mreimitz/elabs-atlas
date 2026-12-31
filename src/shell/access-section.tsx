@@ -1,9 +1,26 @@
 import { organizationName } from "../pack/wording";
-import { useEffect, useState, type CSSProperties } from "react";
-import { Button, DialogSection, NavUser, Text } from "@elabs-ai/components-ui";
+import { useEffect, useState } from "react";
+import {
+  Button,
+  DialogSection,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  Text,
+  useLocale,
+  useSidebar,
+} from "@elabs-ai/components-ui";
+import { ChevronsUpDown, LogOut, Settings } from "lucide-react";
 import { MANAGED_CAPABILITIES, signOut } from "../managed/session-api";
 import { profileActions, useProfile } from "../managed/profile/profile-store";
-import { personInk } from "../comments/marks/ink";
+import { PersonFace } from "../managed/person-face";
 import { SessionUnavailableNote } from "./session-unavailable";
 import {
   clearAccountStorage,
@@ -405,7 +422,9 @@ export function accountUser(session: AtlasSession | null): {
 
 /**
  * The sidebar footer's account menu. A session shows the signed-in person and ends from
- * "Sign out"; a failed probe keeps the honest account-unavailable row.
+ * "Sign out"; a failed probe keeps the honest account-unavailable row. It is composed from the
+ * library's parts as its `NavUser` is, which cannot show a face of ours (DG-664, owner
+ * decision 2026-12-31); it returns to `NavUser` once the library takes one.
  */
 export function SessionAccount({
   session,
@@ -425,38 +444,70 @@ export function SessionAccount({
     if (signedIn) void profileActions.load();
   }, [signedIn]);
   const account = accountUser(session);
-  // The signed-in person's initials take their own colour, as their avatar has everywhere
-  // (owner decision 2026-10-29). `NavUser` draws its own avatar, so the colour reaches its
-  // fallback through this wrapper, which adds no box of its own.
-  const ink = session ? personInk(session.subject.id) : undefined;
-  const user = (
-    <NavUser
-      user={
-        signedIn && profile
-          ? {
-              ...account,
-              name: profile.displayName,
-              ...(profile.avatarUrl ? { avatar: profile.avatarUrl } : {}),
-            }
-          : account
-      }
-      onSettings={onSettings}
-      // A failed sign-out also reloads: the gate then shows whether the session survived.
-      onSignOut={
-        signedIn
-          ? () => void signOutAction().then(onSignedOut, onSignedOut)
-          : undefined
-      }
-    />
-  );
-  if (!ink) return user;
+  const name = signedIn && profile ? profile.displayName : account.name;
+  const { isMobile } = useSidebar();
+  const { t } = useLocale();
   return (
-    <div
-      className="contents"
-      data-person-ink={ink}
-      style={{ "--person-ink": ink } as CSSProperties}
-    >
-      {user}
-    </div>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton
+              size="lg"
+              tooltip={name}
+              // Written out: collapsed, the trigger is only a face. The visible text, in
+              // reading order (WCAG 2.5.3).
+              aria-label={`${name} ${account.email}`}
+              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+            >
+              <PersonFace
+                subjectId={session?.subject.id ?? null}
+                name={name}
+                size="md"
+              />
+              <div className="grid flex-1 text-start text-body leading-tight group-data-[collapsible=icon]:hidden">
+                <span className="truncate font-medium">{name}</span>
+                <span className="truncate text-meta text-sidebar-muted-foreground">
+                  {account.email}
+                </span>
+              </div>
+              <ChevronsUpDown
+                aria-hidden="true"
+                className="ms-auto size-4 group-data-[collapsible=icon]:hidden"
+              />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            data-slot="nav-user-menu"
+            className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
+            side={isMobile ? "bottom" : "right"}
+            align="end"
+            sideOffset={4}
+          >
+            <DropdownMenuLabel className="text-meta text-muted-foreground">
+              {t("ui.navUser.label")}
+            </DropdownMenuLabel>
+            <DropdownMenuGroup>
+              <DropdownMenuItem onSelect={onSettings}>
+                <Settings aria-hidden="true" />
+                {t("ui.navUser.settings")}
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              // A failed sign-out also reloads: the gate then shows whether the session survived.
+              onSelect={
+                signedIn
+                  ? () => void signOutAction().then(onSignedOut, onSignedOut)
+                  : undefined
+              }
+            >
+              <LogOut aria-hidden="true" />
+              {t("ui.navUser.signOut")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

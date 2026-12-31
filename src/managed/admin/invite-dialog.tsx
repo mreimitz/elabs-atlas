@@ -31,7 +31,7 @@ import { DialogShell } from "../../shell/dialog-shell";
 import { isAbort, isManagedApiError, managedErrorMessage } from "../client";
 import { loginUrl } from "../session-api";
 import { managedClient } from "../store";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { PeoplePicker } from "../people-picker";
 import { useSignInMethods } from "../sign-in/sign-in-methods";
 import { SEARCH_DEBOUNCE_MS, searchText } from "../share-dialog";
@@ -850,11 +850,14 @@ export function InviteDialog({
                       className="gap-1 pr-1"
                       data-slot="admin-invite-chip"
                     >
-                      <PersonAvatar
-                        subjectId={entry.subjectId}
-                        name={entry.displayName}
-                        className="size-4 ring-2 ring-background"
-                      />
+                      {/* The halo that parts the face from the chip's fill. */}
+                      <span className="inline-flex rounded-full ring-2 ring-background">
+                        <PersonFace
+                          subjectId={entry.subjectId}
+                          name={entry.displayName}
+                          size="2xs"
+                        />
+                      </span>
                       {entry.displayName}
                       <button
                         type="button"

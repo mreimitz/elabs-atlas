@@ -21,10 +21,10 @@ import {
   Shapes,
   type LucideIcon,
 } from "lucide-react";
-import { AvatarGroup, Card, Heading, cn } from "@elabs-ai/components-ui";
+import { Card, Heading, cn } from "@elabs-ai/components-ui";
 import { toHash } from "../../routes/use-hash";
 import type { ProjectType } from "../guards";
-import { PersonAvatar } from "../person-avatar";
+import { FaceStack } from "../person-face-stack";
 import { useDocumentPicture } from "../profile/profile-picture";
 import {
   PROJECT_STAGE_LABELS,
@@ -296,17 +296,17 @@ export function ProjectCardView({
         ) : null}
         <div className="mt-2.5 flex min-w-0 items-center gap-2 border-t border-border pt-2 text-meta text-muted-foreground">
           {card.owner ? (
-            <AvatarGroup
+            <FaceStack
+              people={[
+                {
+                  subjectId: card.owner.id,
+                  name: card.owner.displayName,
+                },
+              ]}
               max={1}
               total={people}
-              aria-label={PROJECT_CARD_LABELS.morePeople}
-              className="shrink-0 *:-me-1 *:size-6 *:ring-2 *:ring-card"
-            >
-              <PersonAvatar
-                subjectId={card.owner.id}
-                name={card.owner.displayName}
-              />
-            </AvatarGroup>
+              label={PROJECT_CARD_LABELS.morePeople}
+            />
           ) : null}
           <span className="min-w-0 truncate">
             {PROJECT_CARD_LABELS.people(people)}

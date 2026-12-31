@@ -16,10 +16,11 @@
  * open one also takes a light primary wash; a resolved card sits flat and muted with its status pill.
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { AvatarGroup, Badge, Button, Text, cn } from "@elabs-ai/components-ui";
+import { Badge, Button, Text, cn } from "@elabs-ai/components-ui";
 import { MapPin, MessageSquare, Reply } from "lucide-react";
-import { PersonAvatar } from "../managed/person-avatar";
-import { RESOLVED_INK, ageLabel } from "./marks-seam";
+import { PersonFace } from "../managed/person-face";
+import { FaceStack } from "../managed/person-face-stack";
+import { ageLabel } from "./marks-seam";
 import {
   COMMENT_MODE_LABELS,
   anchorWords,
@@ -72,7 +73,8 @@ export const CARD_LABELS = {
   reply: "Reply",
   replies: (n: number) => (n === 1 ? "1 reply" : `${n} replies`),
   showAll: "Show all",
-  participants: (names: string[]) => `In this thread: ${names.join(", ")}`,
+  participants: (names: string[], more = 0) =>
+    `In this thread: ${[...names, ...(more > 0 ? [`+${more} more`] : [])].join(", ")}`,
 } as const;
 
 /**
@@ -88,65 +90,69 @@ export function AuthorAvatar({
   subjectId: string;
   name: string;
   resolved: boolean;
-  /** A reply's avatar, under the card's. */
+  /** 24 px instead of 32: a reply under the card, and a card in the reader panel. */
   small?: boolean;
 }) {
   return (
-    <PersonAvatar
+    <PersonFace
       subjectId={subjectId}
       name={name}
-      {...(resolved ? { tint: RESOLVED_INK } : {})}
-      className={cn("shrink-0", small ? "size-6" : "size-8")}
+      size={small ? "sm" : "md"}
+      resolved={resolved}
     />
   );
 }
 
 /**
- * DG-273: the faces of the people who wrote in a thread (`participantIds`, the first five in
- * the order they joined), the rest folded into "+N". Each face is ringed in its surface's colour
- * (the card's, or the panel's in its heading) so the overlap
- * reads; the group names them for assistive technology.
+ * DG-273, DG-664: the faces of the people who wrote in a thread (`participantIds`, the first five
+ * in the order they joined), the rest counted as "+N". The group names them for assistive
+ * technology, so the faces in it are decoration. Their halo is the colour they stand on: the
+ * card's, the panel's in its heading, or the reader panel's.
  */
 export function ParticipantStack({
   ids,
   total,
   max = 3,
   heading = false,
+  reading = false,
 }: {
   ids: readonly string[];
   total: number;
   max?: number;
   heading?: boolean;
+  /** In a card of the reader panel: the smaller faces, on that panel's surface. */
+  reading?: boolean;
 }) {
-  const face = heading
-    ? "size-6 ring-2 ring-surface-muted"
-    : "size-6 ring-2 ring-surface-elevated";
   const people = useComments((s) => s.people);
   if (ids.length === 0) return null;
-  const names = ids.map((id) => people[id]?.displayName ?? "");
+  const faces = ids.map((id) => ({
+    subjectId: id,
+    name: people[id]?.displayName ?? "",
+  }));
+  const count = Math.max(total, ids.length);
+  // Someone whose name is not loaded is counted, never left out.
+  const names = faces.map((face) => face.name).filter(Boolean);
   return (
-    <AvatarGroup
-      max={max}
-      total={Math.max(total, ids.length)}
-      aria-label={CARD_LABELS.participants(names.filter(Boolean))}
+    <span
+      role="group"
+      aria-label={CARD_LABELS.participants(names, count - names.length)}
       data-slot="comment-participants"
-      className={cn(
-        // A shallower overlap than the group's own, so every face's initials read in full.
-        "[&>:not(:last-child)]:-me-1 [&_[data-overflow]]:size-6 [&_[data-overflow]]:ring-2",
-        heading
-          ? "[&_[data-overflow]]:ring-surface-muted"
-          : "[&_[data-overflow]]:ring-surface-elevated",
-      )}
+      className="inline-flex shrink-0"
     >
-      {ids.map((id, index) => (
-        <PersonAvatar
-          key={id}
-          subjectId={id}
-          name={names[index] ?? ""}
-          className={face}
-        />
-      ))}
-    </AvatarGroup>
+      <FaceStack
+        people={faces}
+        max={max}
+        total={count}
+        size={reading ? "xs" : "sm"}
+        surface={
+          heading
+            ? "var(--surface-muted)"
+            : reading
+              ? "var(--reader-panel-surface)"
+              : "var(--surface-elevated)"
+        }
+      />
+    </span>
   );
 }
 
@@ -185,6 +191,7 @@ export function CardFace({
   shownPublication,
   unread,
   open,
+  reading = false,
 }: {
   thread: CommentThread;
   number: number;
@@ -194,6 +201,8 @@ export function CardFace({
   unread: boolean;
   /** The card is open in place: its full words, and the badges the thread's checks read. */
   open: boolean;
+  /** The card is in the reader panel, whose faces are smaller. */
+  reading?: boolean;
 }) {
   const pill = publicationPill(thread, shownPublication);
   const resolved = thread.status === "resolved";
@@ -214,6 +223,7 @@ export function CardFace({
           subjectId={thread.createdBy}
           name={author}
           resolved={resolved}
+          small={reading}
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-1.5">
@@ -379,6 +389,7 @@ export function ThreadCard({
   viewerId,
   open,
   body,
+  reading = false,
 }: {
   /** A listed thread, or (open) the thread as last read, which may be listed nowhere. */
   thread: CommentThread &
@@ -410,6 +421,8 @@ export function ThreadCard({
   open?: ReactNode;
   /** The open thread's first comment in full (the list holds only its first line). */
   body?: string;
+  /** The card is in the reader panel (`document-reader-panel.css`): its faces are smaller. */
+  reading?: boolean;
 }) {
   const author = thread.author?.displayName ?? "";
   const inPanel = onOpen === undefined;
@@ -468,6 +481,7 @@ export function ThreadCard({
           shownPublication={shownPublication}
           unread={unread}
           open={expanded}
+          reading={reading}
         />
       </button>
       {expanded ? open : null}
@@ -485,6 +499,7 @@ export function ThreadCard({
               <ParticipantStack
                 ids={thread.participantIds ?? []}
                 total={thread.participantCount ?? 0}
+                reading={reading}
               />
               <Text
                 as="span"

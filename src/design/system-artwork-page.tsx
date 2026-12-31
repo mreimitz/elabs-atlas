@@ -25,7 +25,7 @@ import { useLayer } from "../shell/layer-stack";
 import { ArtworkPicture } from "./design-overview";
 import type { ArtworkPiece as DesignArtworkPiece } from "./design-fixtures";
 import { WithTooltip } from "../shell/with-tooltip";
-import { PersonAvatar } from "../managed/person-avatar";
+import { PersonFace } from "../managed/person-face";
 import {
   anchoringLabel,
   decorationSnippet,
@@ -192,11 +192,7 @@ export function ArtworkDetail({
         ) : null}
         {piece.author ? (
           <Row label="Added by">
-            <PersonAvatar
-              subjectId={piece.author.id}
-              name={piece.author.name}
-              className="size-6"
-            />
+            <PersonFace subjectId={piece.author.id} name={piece.author.name} />
             {piece.author.name}
           </Row>
         ) : null}

@@ -21,6 +21,8 @@ globalThis.document = window.document;
 globalThis.HTMLElement = window.HTMLElement;
 globalThis.Element = window.Element;
 globalThis.Node = window.Node;
+// A chip's face watches whether it may move.
+globalThis.MutationObserver = window.MutationObserver;
 globalThis.localStorage = window.localStorage;
 globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window);
 globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window);

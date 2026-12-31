@@ -31,7 +31,7 @@ import {
 } from "react";
 import { Check, Search } from "lucide-react";
 import { Input, Label, cn } from "@elabs-ai/components-ui";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 
 /** One match. `state` set: already chosen (or has access); shown on the right, not pickable. */
 export interface PeoplePickerOption {
@@ -399,7 +399,7 @@ export function PeoplePicker({
                     : "cursor-pointer aria-selected:bg-accent aria-selected:text-accent-foreground",
                 )}
               >
-                <PersonAvatar subjectId={option.subjectId} name={option.name} />
+                <PersonFace subjectId={option.subjectId} name={option.name} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate" title={option.name}>
                     {option.name}

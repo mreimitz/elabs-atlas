@@ -28,7 +28,7 @@ import { ASSET_KINDS, kindLabel, kindListIcon } from "./asset-kinds";
 import { PageEmptyState } from "./page-grid";
 import { createPager, usePager } from "./pager";
 import type { DeletedDocument, DeletedFolder, Page } from "./guards";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 import { formatWhen } from "./session";
 import { managedClient, managedNavActions, useKnownFolders } from "./store";
 import { folderPath } from "./folder-path";
@@ -103,8 +103,6 @@ const KIND_LABEL: Record<DeletedDocument["kind"], string> = {
   table: kindLabel("table"),
   workbook: kindLabel("workbook"),
 };
-
-const AVATAR = "size-4 text-[0.5rem]";
 
 /** A server from before GitHub #16 has no folder Trash: its absence is an empty list. */
 async function deletedFolders(
@@ -417,10 +415,10 @@ export function TrashContents() {
                     tone="muted"
                     className="flex flex-wrap items-center gap-1"
                   >
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={item.deletedBy.id}
                       name={item.deletedBy.displayName}
-                      className={AVATAR}
+                      size="2xs"
                     />
                     {TRASH_LABELS.deletedBy(item.deletedBy.displayName)}
                     {" · "}
@@ -532,10 +530,10 @@ export function TrashContents() {
                     tone="muted"
                     className="flex flex-wrap items-center gap-1"
                   >
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={item.owner.id}
                       name={item.owner.displayName}
-                      className={AVATAR}
+                      size="2xs"
                     />
                     {TRASH_LABELS.owner(item.owner.displayName)}
                     {" · "}

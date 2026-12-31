@@ -44,7 +44,7 @@ import {
   useCommandGuard,
 } from "./common";
 import type { AdminUser, OrphanedFolder } from "./guards";
-import { PersonAvatar } from "../person-avatar";
+import { FaceStack } from "../person-face-stack";
 import { PeoplePicker } from "../people-picker";
 import { foldersLeftBy } from "./users-model";
 
@@ -206,16 +206,13 @@ export function HandoverFolderList({
             >
               {folder.formerOwners.length > 0 ? (
                 <>
-                  <span className="flex items-center">
-                    {folder.formerOwners.map((owner, index) => (
-                      <PersonAvatar
-                        key={`${owner.displayName}-${index}`}
-                        subjectId={null}
-                        name={owner.displayName}
-                        className="-ms-1.5 size-5 ring-2 ring-card first:ms-0"
-                      />
-                    ))}
-                  </span>
+                  <FaceStack
+                    size="xs"
+                    people={folder.formerOwners.map((owner) => ({
+                      subjectId: null,
+                      name: owner.displayName,
+                    }))}
+                  />
                   {HANDOVER_LABELS.formerOwners(
                     folder.formerOwners
                       .map((owner) => owner.displayName)

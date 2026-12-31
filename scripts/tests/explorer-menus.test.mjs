@@ -443,7 +443,7 @@ function renderDetails(folder, selection, session = fx.sessions.owner) {
 
 /** A person's picture, which shows their initials until it loads: not part of a value's text. */
 const AVATAR =
-  /<span[^>]*data-slot="person-avatar"[^>]*>(?:<span[^>]*>[^<]*<\/span>)*<\/span>/g;
+  /<span[^>]*data-slot="person-avatar"[^>]*><span[^>]*data-slot="avatar-fallback"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?<\/span><\/span>/g;
 
 /** The value the card gives for `term` (its `<dt>`), as text. */
 function fact(html, term) {

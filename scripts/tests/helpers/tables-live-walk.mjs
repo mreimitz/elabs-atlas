@@ -163,6 +163,10 @@ export async function tablesLiveWalk(
   const faces = admin.locator(
     '[data-slot="doc-tabs"] [data-slot="presence-avatars"]',
   );
+  // The face says the name to assistive technology; what is written in it is initials.
+  const chrisFace = faces.locator(
+    `[role="img"][aria-label^=${JSON.stringify(chrisName)}]`,
+  );
   const question = admin.locator('[data-slot="table-clash"]');
   const waiting = admin.locator('[data-slot="table-live-waiting"]');
   const open = async (page) => {
@@ -199,13 +203,13 @@ export async function tablesLiveWalk(
     await open(chris);
     await verify(
       `L1 ${who}: ${other}'s face is in the top right within 10 s of opening`,
-      () => expect(faces).toContainText(chrisName, { timeout: 10000 }),
+      () => expect(chrisFace).toBeVisible({ timeout: 10000 }),
       `${Date.now() - opened} ms with the page's own load`,
     );
     await verify(`L1 ${who}: the table itself draws no faces`, () =>
       expect(
         ready(admin).locator(
-          '[data-slot="presence-avatars"], [data-slot="avatar"]',
+          '[data-slot="presence-avatars"], [data-slot="avatar"], [data-slot="person-avatar"]',
         ),
       ).toHaveCount(0),
     );
@@ -569,7 +573,7 @@ export async function tablesLiveWalk(
     // ----- L12: leaving -----
     await setChris("contributor");
     await open(chris);
-    await expect(faces).toContainText(chrisName, { timeout: 30000 });
+    await expect(chrisFace).toBeVisible({ timeout: 30000 });
     const left = Date.now();
     await chris.goto(`${origin}/#home`);
     await chris.reload({ waitUntil: "domcontentloaded" });

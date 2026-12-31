@@ -18,7 +18,7 @@
  * Everything comes from `GET /api/v1/products/{documentId}` (DG-256) and is drawn with the
  * components that already draw it: the diagram renderer and the Image asset picture for the
  * illustration and the gallery, the DG-251 lightbox for expansion (the gallery as one DG-252
- * sequence), the inline Markdown document for the documentation, `PersonAvatar` for every
+ * sequence), the inline Markdown document for the documentation, `PersonFace` for every
  * person. Used in (DG-258) is the server's usage read (`listProductUses`, `product-uses.ts`): its
  * counts, three representative links and View all with the whole list; no uses, no block. The
  * inline slide waits for DG-223.
@@ -67,7 +67,7 @@ import { usePageRead } from "../page-cache";
 import { useDocumentChanges } from "../document-changes";
 import { CLEAN_LOOK } from "../document-embeds";
 import { useShownManagedDocument } from "../document-store";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import type { Tagged } from "../client";
 import { managedClient } from "../store";
 import { createPager, usePager } from "../pager";
@@ -655,10 +655,10 @@ function People({ product }: { product: ResolvedProduct }) {
                     key={person.id}
                     className="flex min-h-10 min-w-0 items-center gap-2.5 py-1"
                   >
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={person.id}
                       name={person.displayName}
-                      className="size-8 shrink-0"
+                      size="md"
                     />
                     <Text className="min-w-0 font-semibold break-words">
                       {person.displayName}
@@ -1237,11 +1237,7 @@ function Byline({ resolved }: { resolved: ProductResolved }) {
       className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground"
     >
       {owner ? (
-        <PersonAvatar
-          subjectId={owner.id}
-          name={owner.displayName}
-          className="size-6 shrink-0"
-        />
+        <PersonFace subjectId={owner.id} name={owner.displayName} />
       ) : null}
       {items.map((item, index) => (
         <span key={index}>

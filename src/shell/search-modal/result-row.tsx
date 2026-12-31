@@ -15,7 +15,7 @@ import type {
   SearchHit,
   SearchReference,
 } from "../../managed/guards";
-import { PersonAvatar } from "../../managed/person-avatar";
+import { PersonFace } from "../../managed/person-face";
 import { shortcutText } from "../keymap";
 import { SEARCH_LABELS } from "./labels";
 import { HighlightedText } from "../search-evidence";
@@ -66,10 +66,11 @@ function Owner({ owner }: { owner: SearchHit["owner"] }) {
   return (
     <WithTooltip label={SEARCH_LABELS.ownerOf(owner.displayName)} side="top">
       <span className="inline-flex shrink-0" data-search-owner="">
-        <PersonAvatar
+        <PersonFace
           subjectId={owner.id}
           name={owner.displayName}
-          className="size-[18px]"
+          size="xs"
+          standalone
         />
       </span>
     </WithTooltip>
@@ -303,11 +304,9 @@ export function CommentRow({
       data-search-document-id={comment.documentId}
     >
       {comment.author ? (
-        <PersonAvatar
-          subjectId={comment.author.id}
-          name={author}
-          className="mt-px -ms-px size-[18px]"
-        />
+        <span className="mt-px -ms-px flex">
+          <PersonFace subjectId={comment.author.id} name={author} size="xs" />
+        </span>
       ) : (
         <MessageSquare
           aria-hidden="true"

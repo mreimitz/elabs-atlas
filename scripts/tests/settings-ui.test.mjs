@@ -938,8 +938,15 @@ test("Access…: a diagram's access comes from its folder; owners see who has it
   assert.doesNotMatch(html, /data-slot="managed-grant"[^>]*class="[^"]*border/);
   assert.match(
     html,
-    /data-slot="managed-grant"[\s\S]*?data-slot="person-avatar"[^>]*class="[^"]*size-9/,
+    /data-slot="managed-grant"[\s\S]*?data-slot="person-avatar"[^>]*data-kind="person"[^>]*data-face-size="md"/,
   );
+  // DG-664: a group is a team face of the same size, beside its written name.
+  const teamFaces = html.match(
+    /<span[^>]*data-slot="person-avatar"[^>]*data-kind="team"[^>]*>/g,
+  );
+  assert.equal(teamFaces?.length, 1);
+  assert.match(teamFaces[0], /data-face-size="md"/);
+  assert.match(teamFaces[0], /aria-hidden="true"/);
   assert.match(html, />Co-owner</);
   assert.match(html, /Platform team/);
   assert.match(html, />Group</);

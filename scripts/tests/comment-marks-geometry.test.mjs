@@ -3,6 +3,7 @@
 // extent, story anchors draw only while their step plays, and the screen projection follows
 // pan and zoom. Chips sit in the gutters, never overlap, and collapse within 24 px.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
@@ -353,11 +354,37 @@ test("a circle's leader ends on the circle; a frame's on the frame", () => {
 });
 
 test("a cluster's stack leaves each face's initials clear of the next face and its ring", () => {
-  // A face is 24 px; the next one starts CLUSTER_STEP later and its ring reaches 4 px back.
-  const uncovered = layout.CLUSTER_STEP - 4;
-  assert.ok(uncovered >= 18, `only ${uncovered} px of each face shows`);
-  assert.equal(
-    layout.clusterWidth(3),
-    layout.CLUSTER_SIZE + 2 * layout.CLUSTER_STEP,
+  // The stack's own rule places the faces (DG-664): a ringed face stands this share of its size
+  // after the one before it. Its ring reaches 15% of the face back (RING_SCALE 1.3), and its halo,
+  // painted over the face before it, reaches as far as its own rule says.
+  const css = readFileSync(
+    new URL("../../src/index.css", import.meta.url),
+    "utf8",
   );
+  const rule =
+    /\[data-slot="face-stack-item"\] \+ \[data-slot="face-stack-item"\]\[data-ringed\] \{\s*margin-inline-start: calc\(var\(--face-size\) \* ([\d.]+)\);/.exec(
+      css,
+    );
+  assert.ok(rule, "the stack's rule for a ringed face");
+  const halo =
+    /\[data-slot="face-stack-item"\]\[data-ringed\] \{\s*box-shadow: 0 0 0 calc\(var\(--face-size\) \* ([\d.]+)\)/.exec(
+      css,
+    );
+  assert.ok(halo, "the halo of a ringed face");
+  const face = 24;
+  assert.ok(close(layout.CLUSTER_STEP, face * (1 + Number(rule[1]))));
+  const uncovered =
+    layout.CLUSTER_STEP - face * Math.max(0.15, Number(halo[1]));
+  assert.ok(uncovered >= 18, `only ${uncovered} px of each face shows`);
+  assert.ok(
+    close(
+      layout.clusterWidth(3),
+      layout.CLUSTER_SIZE + 2 * layout.CLUSTER_STEP,
+    ),
+  );
+  assert.ok(
+    close(layout.clusterWidth(9), layout.clusterWidth(3)),
+    "three faces",
+  );
+  assert.equal(layout.clusterWidth(1), layout.CLUSTER_SIZE);
 });

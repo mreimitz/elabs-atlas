@@ -45,7 +45,7 @@ import {
 import { createPager, usePager, type Pager, type PagerState } from "./pager";
 import { DeclineApplicationDialog } from "./project/decline-application-dialog";
 import { formatWhen, useManagedSession } from "./session";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 import { managedClient } from "./store";
 import {
   sharedPollCadence,
@@ -513,7 +513,7 @@ export function InboxRows({
               >
                 <div className="flex items-start gap-2">
                   {row.person ? (
-                    <PersonAvatar
+                    <PersonFace
                       subjectId={row.person.id}
                       name={row.person.displayName}
                     />

@@ -21,8 +21,9 @@ import {
   useCommandGuard,
 } from "./common";
 import type { AdminUser } from "./guards";
-import { PersonAvatar } from "../person-avatar";
+import { PersonFace } from "../person-face";
 import { SUSPENSION_REASON_MAX, reasonError } from "./suspension-reason";
+import { personStatus } from "./users-model";
 
 export const BULK_LABELS = {
   suspendTitle: (count: number) =>
@@ -57,10 +58,11 @@ function PeopleList({ people }: { people: readonly AdminUser[] }) {
     >
       {people.map((person) => (
         <li key={person.id} className="flex min-w-0 items-center gap-2">
-          <PersonAvatar
+          <PersonFace
             subjectId={person.id}
             name={person.displayName}
-            className="size-5 shrink-0"
+            kind={personStatus(person) === "invited" ? "invited" : "person"}
+            size="xs"
           />
           <span className="truncate" title={person.displayName}>
             {person.displayName}

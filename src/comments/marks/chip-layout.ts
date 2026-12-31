@@ -7,17 +7,18 @@
  * outward when one row is full. Pure and deterministic (ties break on the thread number), so
  * the same geometry always lays out the same way. React-free.
  */
+import { FACE_SIZES } from "../../managed/person-face-parts";
 import type { Box, MarkTarget, Point } from "./types";
 
 export const CLUSTER_DISTANCE = 24;
 /** A chip's fixed size: the avatar, a name line and a two-line clamp of the first line. */
 export const CHIP_WIDTH = 224;
 export const CHIP_HEIGHT = 64;
-/** A cluster's avatar stack: one avatar's height, and each further avatar (up to three) adds a
- * step to its width. The step leaves 18 px of each 24 px face clear of the next one's 4 px
- * ring, so every face's initials read in full (owner rule 2026-10-27). */
+/** A cluster's face stack: one face and its margin high, and each further face (up to three)
+ * adds a step to its width. The step is the stack's own for ringed faces of 24 px: the face and
+ * 6% of it (`[data-ringed]`, `src/index.css`; the geometry test reads that rule). */
 export const CLUSTER_SIZE = 32;
-export const CLUSTER_STEP = 22;
+export const CLUSTER_STEP = FACE_SIZES.sm * 1.06;
 export const CLUSTER_AVATARS = 3;
 
 /** The width of a cluster of `count` threads. */

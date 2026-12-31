@@ -66,7 +66,7 @@ import {
   colleagueStatus,
   useColleagueSearch,
 } from "./share-dialog";
-import { PersonAvatar } from "./person-avatar";
+import { PersonFace } from "./person-face";
 import { PeoplePicker } from "./people-picker";
 import { CANONICAL_UUID } from "./uuid";
 
@@ -368,11 +368,13 @@ export function PersonRow({
     >
       <div className="flex items-center gap-3">
         {row.principal.type === "user" ? (
-          <PersonAvatar
+          <PersonFace
             subjectId={row.principal.subjectId}
             name={name}
-            className="size-9"
+            size="md"
           />
+        ) : row.principal.type === "group" ? (
+          <PersonFace kind="team" subjectId={null} name={name} size="md" />
         ) : (
           <RowMark Icon={Users} />
         )}
@@ -525,11 +527,13 @@ export function InheritedRows({
             className="flex items-center gap-3 py-1"
           >
             {row.principal.type === "user" ? (
-              <PersonAvatar
+              <PersonFace
                 subjectId={row.principal.subjectId}
                 name={name}
-                className="size-9"
+                size="md"
               />
+            ) : row.principal.type === "group" ? (
+              <PersonFace kind="team" subjectId={null} name={name} size="md" />
             ) : (
               <RowMark Icon={Users} />
             )}
@@ -629,10 +633,10 @@ export function InheritedRows({
   );
 }
 
-/** A group's or role's mark, in a person's picture's place and size. */
+/** The mark of a row that is no person and no team, in a face's place and size. */
 function RowMark({ Icon }: { Icon: typeof Users }) {
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
       <Icon aria-hidden="true" className="size-4" />
     </span>
   );

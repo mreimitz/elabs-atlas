@@ -242,12 +242,6 @@
   border-radius: var(--radius-control, 4px);
   padding: 4px 0 8px;
 }
-[data-slot="document-contents"]
-  [data-slot="comment-card"]
-  [data-slot="person-avatar"] {
-  width: 24px;
-  height: 24px;
-}
 [data-slot="document-contents"] [data-slot="comment-author"] {
   font-size: 14px;
   line-height: 20px;
@@ -266,12 +260,6 @@
   margin-inline-start: 32px;
   border: 0;
   padding: 0 0 8px;
-}
-[data-slot="document-contents"]
-  [data-slot="comment-card-footer"]
-  [data-slot="person-avatar"] {
-  width: 20px;
-  height: 20px;
 }
 [data-slot="document-contents"] [data-slot="comment-thread-body"] {
   min-width: 0;

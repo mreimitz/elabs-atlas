@@ -758,10 +758,14 @@ export function createTablePublishing({
     );
   }
 
-  /** The stores a copy is taken from, held until the proposal is written: `Map<storeId, change number>`. */
+  /**
+   * The stores a copy is taken from, held until the proposal is written:
+   * `Map<storeId, change number>`. Tables first, then copies, each in id
+   * order: a delete takes its table before the table's copies.
+   */
   async function hold(tx, ids) {
     const { rows } = await tx.query(
-      "SELECT id, change_seq FROM table_stores WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE",
+      "SELECT id, change_seq FROM table_stores WHERE id=ANY($1::uuid[]) ORDER BY kind<>'table', id FOR NO KEY UPDATE",
       [[...new Set(ids)]],
     );
     return new Map(rows.map((row) => [row.id, Number(row.change_seq)]));
@@ -1517,9 +1521,14 @@ export function createTablePublishing({
     const showing = asked.filter(
       ({ documentId }) => given.get(documentId) === "show",
     );
+    // A table shown from its own fixed copy is held with the table behind it:
+    // the new copy is named after that one, and a delete there must wait, or
+    // it would miss the copy and leave its row in Public.
     const held = await hold(tx, [
       store,
-      ...showing.flatMap(({ target: of }) => (of.storeId ? [of.storeId] : [])),
+      ...showing.flatMap(({ target: of }) =>
+        [of.linkStoreId, of.storeId].filter(Boolean),
+      ),
     ]);
     if (chosen === "copy") {
       const { rows: size } = await tx.query(
@@ -1550,7 +1559,7 @@ export function createTablePublishing({
       await settle(tx, to);
     }
     for (const one of showing) {
-      // Read again now that both stores are held: a link made since counts.
+      // Read again now that the stores are held: a link made since counts.
       one.used = await usedRows(
         tx,
         store,

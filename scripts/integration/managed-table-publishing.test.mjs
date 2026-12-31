@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import pg from "pg";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 import { MCP_PATH } from "../../server/managed/routes/mcp.mjs";
@@ -53,6 +54,7 @@ test("DG-588 a table published to Public with its rows", async (t) => {
     services: {
       apiKeyPepper: Buffer.alloc(32, 9).toString("base64url"),
       mcpEnabled: true,
+      tableErasure: true,
     },
   });
   const { author } = w;
@@ -1894,6 +1896,213 @@ test("DG-588 a table published to Public with its rows", async (t) => {
         yaml.replace("label: Days", "label: Hours"),
       );
       assert.equal(saved.status, 201, saved.body);
+    },
+  );
+
+  // DG-593: a table shown in Public that is itself a published fixed copy. The new copy is taken
+  // from that copy but named after the table behind it, so a publication holds both while it
+  // waits. The way in: the copy leaves Public, moved by an administrator, and is published again
+  // in a team folder, so that nothing says any more that everyone may read it. Reverts, in
+  // server/managed/table-publishing.mjs:
+  //   without `of.linkStoreId` in the `hold` of takeTable, the delete and the erase still wait (for
+  //     the older copy), and their row stays in the new copy: the last count is 1, not 0;
+  //   with `ORDER BY id` in `hold`, the copy is locked before its table (55P03 in the third case).
+  await w.grant(w.brand, erin, "contributor");
+  const copyOutside = async () => {
+    const suppliers = await table("Suppliers", suppliersText());
+    const [north] = await add(suppliers, [
+      { name: "North", phone: "555-1001", rate: 1450, level: "Gold" },
+      { name: "South", phone: "555-1002", rate: 1100, level: "Silver" },
+    ]);
+    const shown = await publish(suppliers, { rows: "copy" });
+    const { etag } = await head(shown, erin);
+    const at = `/api/v1/documents/${shown}`;
+    const { id, destinationFolderId, destinationEtag, broadensAccess } = ok(
+      await send(erin, "POST", `${at}/move-preview`, {
+        destinationFolderId: w.brand.id,
+      }),
+    );
+    const moved = await send(
+      erin,
+      "POST",
+      `${at}/move`,
+      {
+        previewId: id,
+        destinationFolderId,
+        expectedDestinationEtag: destinationEtag,
+        acknowledgeExposure: broadensAccess,
+      },
+      { "If-Match": etag },
+    );
+    assert.ok([200, 204].includes(moved.status), moved.body);
+    await w.save(
+      author,
+      shown,
+      (await text(shown)).replace("label: Phone", "label: Telephone"),
+    );
+    const again = await w.approve(w.owner, await w.propose(author, shown));
+    assert.equal(again.status, 201, again.body);
+    const {
+      rows: [{ id: taken, source_store_id: original }],
+    } = await w.db.query(
+      "SELECT id, source_store_id FROM table_stores WHERE shown_in=$1 AND kind='copy'",
+      [shown],
+    );
+    // The copy's id sorts before its table's, so that the order of the locks shows.
+    const copy = `00000000${randomUUID().slice(8)}`;
+    await w.db.query("BEGIN");
+    await w.db.query("SET LOCAL session_replication_role = replica");
+    for (const [name, column] of [
+      ["table_stores", "id"],
+      ["table_rows", "store_id"],
+      ["table_links", "store_id"],
+      ["table_links", "target_store_id"],
+    ])
+      await w.db.query(`UPDATE ${name} SET ${column}=$2 WHERE ${column}=$1`, [
+        taken,
+        copy,
+      ]);
+    await w.db.query("COMMIT");
+    const orders = await table("Orders", ordersText(shown));
+    await add(orders, [
+      { no: "A1", days: 2, sup: "North" },
+      { no: "A2", days: 3, sup: "South" },
+    ]);
+    refused(await submit(orders), "answer-missing", [shown]);
+    return { suppliers, north, shown, copy, original, orders };
+  };
+  const showing = ({ orders, shown }) =>
+    submit(orders, { sourceAnswers: [{ source: shown, answer: "show" }] });
+  /**
+   * A transaction that has run `sql` and stays open: `{ pid, end }`, closed
+   * with the test `s` at the latest. On a connection of its own: a store's
+   * transaction runs no LOCK, and ends when it is idle too long.
+   */
+  const holding = async (s, sql, values) => {
+    const url = new URL(process.env.ATLAS_DB_TEST_URL);
+    url.pathname = `/${w.db.database}`;
+    const client = new pg.Client({ connectionString: url.href });
+    await client.connect();
+    let ended;
+    // Closing the connection rolls back what is still open.
+    const close = () => (ended ??= client.end());
+    s.after(close);
+    try {
+      await client.query("BEGIN");
+      await client.query(sql, values);
+      const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+      return {
+        pid: rows[0].pid,
+        end: async () => {
+          if (ended) return ended;
+          try {
+            await client.query("COMMIT");
+          } finally {
+            await close();
+          }
+        },
+      };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  };
+  /** The connection that waits for the one of `pid`; null when none does in all `tries`. */
+  const waiterOf = async (pid, tries = 400) => {
+    for (let i = 0; i < tries; i += 1) {
+      const { rows } = await w.db.query(
+        "SELECT pid FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid)) AND wait_event_type='Lock'",
+        [pid],
+      );
+      if (rows.length) return rows[0].pid;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return null;
+  };
+
+  for (const [what, method, path] of [
+    ["deleted", "DELETE", ""],
+    ["erased", "POST", "/erase"],
+  ])
+    await t.test(
+      `a row ${what} behind a fixed copy while that copy is shown is in neither copy`,
+      async (s) => {
+        const made = await copyOutside();
+        const { suppliers, north, shown, orders } = made;
+        const { version } = (await read(suppliers)).rows.find(
+          (row) => row.id === north,
+        );
+        const row =
+          what === "erased" ? { rowId: north } : { rowId: north, version };
+        // The request stops where it writes its answers, with its copies taken.
+        const gate = await holding(
+          s,
+          "LOCK TABLE table_publication_answers IN SHARE ROW EXCLUSIVE MODE",
+        );
+        const sending = showing(made);
+        sending.catch(() => {});
+        let publication = null,
+          removal = null,
+          removing;
+        try {
+          publication = await waiterOf(gate.pid);
+          if (publication !== null) {
+            removing = send(author, method, `${rowsPath(suppliers)}${path}`, {
+              rows: [row],
+            });
+            removing.catch(() => {});
+            // Under the two seconds a lock is waited for.
+            removal = await waiterOf(publication, 100);
+          }
+        } finally {
+          await gate.end();
+          await Promise.allSettled([sending, removing]);
+        }
+        ok(await sending, 201);
+        assert.notEqual(publication, null, "the request waits with its copies");
+        ok(await removing);
+        assert.notEqual(removal, null, `the row is ${what} after the request`);
+        const { rows: left } = await w.db.query(
+          `SELECT s.kind, s.row_count::int AS n,
+                  (SELECT count(*)::int FROM table_rows r WHERE r.store_id=s.id AND r.id=$2) AS gone
+             FROM table_stores s WHERE s.shown_in=ANY($1) AND s.kind IN ('copy', 'source') ORDER BY s.kind`,
+          [[shown, orders], north],
+        );
+        assert.deepEqual(left, [
+          { kind: "copy", n: 1, gone: 0 },
+          { kind: "source", n: 1, gone: 0 },
+        ]);
+      },
+    );
+
+  await t.test(
+    "a request takes a table before the copy it shows of it",
+    async (s) => {
+      const made = await copyOutside();
+      const gate = await holding(
+        s,
+        "SELECT id FROM table_stores WHERE id=$1 FOR NO KEY UPDATE",
+        [made.original],
+      );
+      const sending = showing(made);
+      sending.catch(() => {});
+      let waits = null,
+        refusal = null;
+      try {
+        waits = await waiterOf(gate.pid);
+        await w.db
+          .query(
+            "SELECT id FROM table_stores WHERE id=$1 FOR NO KEY UPDATE NOWAIT",
+            [made.copy],
+          )
+          .catch(({ code }) => (refusal = code));
+      } finally {
+        await gate.end();
+        await Promise.allSettled([sending]);
+      }
+      ok(await sending, 201);
+      assert.notEqual(waits, null, "the request waits for the table");
+      assert.equal(refusal, null, "and holds none of its copies yet");
     },
   );
 });

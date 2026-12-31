@@ -207,7 +207,22 @@ function world(texts, options = {}) {
         manifests: async (ids) =>
           new Map(ids.map((id) => [id, { catalogSnapshots: [] }])),
       },
-      documents: { get: async (id) => byId.get(id) },
+      documents: {
+        get: async (id) => {
+          if (byId.has(id)) return byId.get(id);
+          // The Public copy of one of them.
+          const { publicDocumentId, deleted, ...copy } = copyOf(
+            docs.find((d) => d.publishedAs === id),
+          );
+          return {
+            ...copy,
+            id: publicDocumentId,
+            deletedAt: deleted ? new Date() : null,
+          };
+        },
+      },
+      // This folder's own copies never received a proposal.
+      proposals: { lastReceived: async () => null },
       revisions: {
         get: async (id) => ({
           id,
@@ -341,6 +356,38 @@ test("what is already in Public and did not change stays as it is; a chart that 
   assert.deepEqual(actions(changed), { New: "create" });
 });
 
+for (const kind of ["doc", "story", "whiteboard"])
+  test(`a published ${kind} that gained a table of its own stays out once only its chart changed`, async () => {
+    const own = (table, copy) => ({
+      Note: { kind, copy: "same", table },
+      "Note's chart": { kind: "chart", of: "Note", copy },
+      New: {},
+    });
+    const gained = await world(own(true, "older")).preview();
+    assert.deepEqual(blocked(gained), [["holds-tables", "Note"]]);
+    assert.equal(gained.blockers[0].kept, true);
+    assert.deepEqual(actions(gained), { New: "create" });
+    assert.deepEqual(gained.removed, []);
+
+    // With the table and nothing changed, it stays as it is in Public.
+    const same = await world(own(true, "same")).preview();
+    assert.deepEqual(blocked(same), []);
+    assert.deepEqual(actions(same), {
+      Note: "unchanged",
+      "Note's chart": "unchanged",
+      New: "create",
+    });
+
+    // Without the table, the changed chart takes it to Public again.
+    const changed = await world(own(false, "older")).preview();
+    assert.deepEqual(blocked(changed), []);
+    assert.deepEqual(actions(changed), {
+      Note: "update",
+      "Note's chart": "update",
+      New: "create",
+    });
+  });
+
 test("a chart only the conversion changed is no change, so its document is not asked about", async () => {
   const preview = await world({
     Note: { copy: "same" },
@@ -368,6 +415,44 @@ test("a part from outside the folder that shows such a chart does not go along",
   ]);
   // What needs the part is left out for it, as for any part that cannot go.
   assert.deepEqual(blocked(preview), [["unpublished-reference", "Uses part"]]);
+});
+
+/** A part from outside the folder that this folder published before, and what uses it. */
+const published = (table, part, chart) => ({
+  Uses: { uses: ["Part"], copy: "older" },
+  Part: { outside: true, copy: part, table },
+  "Part's chart": { kind: "chart", of: "Part", copy: chart },
+});
+const partQuestions = (w) =>
+  w.asked.filter((ids) => ids.includes(w.byTitle.Part.id)).length;
+
+test("a part this folder published before that gained a table stays out once only its chart changed", async () => {
+  const gained = world(published(true, "same", "older")),
+    refused = await gained.preview();
+  assert.deepEqual(blocked(refused), [["holds-tables", "Part"]]);
+  assert.equal(refused.blockers[0].documentId, gained.byTitle.Part.id);
+  // What uses it goes, and names the part's present Public copy.
+  assert.deepEqual(actions(refused), { Uses: "update" });
+  assert.equal(partQuestions(gained), 1);
+});
+
+test("such a part goes along without a table, and is asked about only once something of it changed", async () => {
+  for (const [table, part, chart, action, asked] of [
+    [false, "same", "older", "update", 1],
+    [false, "older", "older", "update", 1],
+    [true, "same", "same", "unchanged", 0],
+  ]) {
+    const w = world(published(table, part, chart)),
+      preview = await w.preview(),
+      at = JSON.stringify([table, part, chart]);
+    assert.deepEqual(blocked(preview), [], at);
+    assert.deepEqual(
+      actions(preview),
+      { Uses: "update", Part: action, "Part's chart": action },
+      at,
+    );
+    assert.equal(partQuestions(w), asked, at);
+  }
 });
 
 test("what uses a chart that stays out stays out too", async () => {

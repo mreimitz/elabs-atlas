@@ -1211,6 +1211,70 @@ test("DG-593: nothing a person or an assistant asks for makes a table under a ch
         Object.fromEntries(plan.items.map((i) => [i.title, i.action])),
         { Plain: "create", "Plain chart": "create", Spare: "create" },
       );
+
+      // Published documents that gained a table of their own: one stays out once its
+      // chart changed, though its text did not; one where nothing changed stays as it is.
+      const again = (
+        await folders.create({
+          actor: author.actor,
+          input: {
+            parentId: mine.id,
+            name: "Again",
+            accessMode: "inherited",
+            grants: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value.id;
+      const shows = {};
+      for (const title of ["Changed", "Still"]) {
+        const top = await x.create(author, again, title, "doc", `# ${title}\n`);
+        const chart = await x.inside(author, top, `${title} chart`, "chart");
+        await x.save(author, top, text(chart));
+        shows[title] = { top, chart };
+      }
+      const asked = await send(author, "POST", "/api/v1/folder-publications", {
+        sourceFolderId: again,
+        destinationFolderId: team.id,
+      });
+      ok(asked, 201);
+      ok(
+        await send(
+          owner,
+          "POST",
+          `/api/v1/folder-publications/${asked.json.id}/approve`,
+          { comment: "Approved." },
+          {
+            "If-Match": asked.headers.etag,
+            "Idempotency-Key": randomUUID(),
+          },
+        ),
+        201,
+      );
+      for (const [title, { top }] of Object.entries(shows)) {
+        assert.ok((await row(top)).published_as, title);
+        await x.inside(author, top, `${title} data`, "table");
+      }
+      const newer = chartText.replace(/^title: .*$/m, "title: Newer");
+      assert.notEqual(newer, chartText);
+      await x.save(author, shows.Changed.chart, newer);
+      await x.create(author, again, "New", "doc", "# New\n");
+      const next = ok(
+        await send(
+          author,
+          "POST",
+          `/api/v1/folders/${again}/publish-preview`,
+          {},
+        ),
+      );
+      assert.deepEqual(
+        next.blockers.map((b) => [b.code, b.documentId, b.kept]),
+        [["holds-tables", shows.Changed.top, true]],
+      );
+      assert.deepEqual(
+        Object.fromEntries(next.items.map((i) => [i.title, i.action])),
+        { Still: "unchanged", "Still chart": "unchanged", New: "create" },
+      );
     },
   );
 });

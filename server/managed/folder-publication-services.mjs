@@ -849,6 +849,15 @@ export function createFolderPublicationServices(config) {
           blockers.push(...unit.blockers);
           continue;
         }
+        // DG-593: not asked above, and a changed chart alone sends it again.
+        if (
+          action === "unchanged" &&
+          unit.action !== "unchanged" &&
+          (await holdingTables(tx, [d])).has(d.id)
+        ) {
+          blockers.push({ code: "holds-tables", ...named });
+          continue;
+        }
         if (
           items.length + unit.charts.length >=
           MAX_FOLDER_PUBLICATION_DOCUMENTS
@@ -1398,6 +1407,14 @@ export function createFolderPublicationServices(config) {
           copy,
         },
         unit = await ownCharts(tx, item, charts.get(d.id));
+      // DG-593: a changed chart alone sends the document again, which holds a
+      // table by now.
+      if (
+        !unit.blockers.length &&
+        unit.action !== "unchanged" &&
+        withTables.has(d.id)
+      )
+        unit.blockers.push({ code: "holds-tables", ...named });
       if (unit.blockers.length) {
         blockers.push(...unit.blockers);
         for (const b of unit.blockers)

@@ -228,7 +228,8 @@ Creating from a template gives every table a new id and stores its example rows 
 
 ## Form
 
-A form lets people add rows to a table through a link.
+A form lets people add rows to a table through a link. Its rules are in the
+[form format](form-format.md).
 
 ```yaml
 form: 1

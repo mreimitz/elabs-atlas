@@ -454,12 +454,17 @@ test("a restore test is recorded without writing content, and the daily line of 
     });
     const status = async (days = 0) => {
       const lines = [];
+      // The database dates the tests, so its clock counts the days: the engine's
+      // may run ahead of this machine's, and 91 days would then read as 90.
+      const {
+        rows: [{ now }],
+      } = await client.query("SELECT clock_timestamp() AS now");
       await recordRestoreTestStatus({
         store: app,
         tenantId: world.tenantId,
         log: (line) => lines.push(line),
         limitDays: 90,
-        clock: () => Date.now() + days * 86400000,
+        clock: () => now.getTime() + days * 86400000,
       });
       const [{ restoreTest, kinds, documentsPassDays, databasePassDays }] =
         lines;

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system export formats"
 description: "A design system downloads as CSS custom properties, design tokens JSON and the other export formats beside DESIGN.md, over HTTP and the MCP design tool alike."
 tags: ["roadmap", "DG-628"]
-timestamp: "2026-12-31T12:15:00Z"
-status: "planned"
+timestamp: "2026-12-31T13:12:51Z"
+status: "done"
 mcp: "in-item"
 ---
 

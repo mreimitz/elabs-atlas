@@ -1,5 +1,10 @@
 # DC-06 log
 
+## 2026-12-31
+
+* **Increment**: Recorded DG-607 delivery in [doc.md](doc.md).
+* **Increment**: Recorded DG-628 delivery in [doc.md](doc.md).
+
 ## 2026-12-19
 
 * **Increment**: Recorded DG-598 delivery in [doc.md](doc.md).

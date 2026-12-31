@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-12-19T13:50:32Z"
+timestamp: "2026-12-31T13:12:51Z"
 status: "current"
 ---
 
@@ -462,6 +462,36 @@ Completed 2026-12-19. Roadmap item: [DG-598](/Roadmap/completed/DG-598-a-dragged
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-607 — Design system: usage, health and DESIGN.md export
+
+Completed 2026-12-31. Roadmap item: [DG-607](/Roadmap/completed/DG-607-design-system-usage-design-md/item.md).
+
+**Shipped:** A design system's Usage and export page shows usage by kind and health items with their fixes, and exports DESIGN.md by Download and Copy; GET /api/v1/design-systems/{system}/export?format=design-md; MCP design read part=usage and part=design-md (API contract 1.134.0, tool contract 5.41.0; commit 8a79e683c)
+
+**Planned vs delivered:** The round trip is tested with Atlas's own DESIGN.md parser, written in this item before the importer; the DG-609 import reuses it; The export row held DESIGN.md only; CSS variables, token JSON and brand pack went to follow-up DG-628, since built (lead decision 2026-12-20)
+
+**Known gaps:** No All N assets link, no pinned share in the version legend, no MCP card draft line (prototype items)
+
+**Where the code lives:**
+
+- `src/design/`
+- `server/managed/`
+
+### DG-628 — Design system export formats
+
+Completed 2026-12-31. Roadmap item: [DG-628](/Roadmap/completed/DG-628-design-system-export-formats/item.md).
+
+**Shipped:** A design system downloads as DESIGN.md, CSS variables, design tokens JSON and a brand pack, under the read permission, over HTTP and the MCP design tool (API contract 1.140.0, tool contract 5.46.0; commit 712888c67)
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/design/`
 
 ### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
 

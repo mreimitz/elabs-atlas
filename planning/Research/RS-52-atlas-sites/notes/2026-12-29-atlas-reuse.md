@@ -280,7 +280,7 @@ Each scenario names the user pain it addresses (from `pain.md`) and which compet
 - `pack/README.md`
 - `planning/Roadmap/plans/2026-12-18-user-tables-plan.md`, `planning/Roadmap/plans/current.md`, `planning/Roadmap/roadmap.md`
 - `planning/Roadmap/DG-590-table-forms-and-polls/item.md`, `DG-593-table-in-other-assets/item.md`, `DG-595-table-launch-acceptance/item.md`
-- `planning/Roadmap/DG-607-design-system-usage-design-md/item.md`, `DG-608-design-system-editor/item.md`, `DG-609-design-system-import/item.md`, `DG-610-design-system-restrictions/item.md`, `DG-611-design-system-in-folders/item.md`, `DG-628-design-system-export-formats/item.md`, `DG-629-design-system-copy-source/item.md`, `DG-632-reference-pins/item.md`
+- `planning/Roadmap/completed/DG-607-design-system-usage-design-md/item.md`, `DG-608-design-system-editor/item.md`, `DG-609-design-system-import/item.md`, `DG-610-design-system-restrictions/item.md`, `DG-611-design-system-in-folders/item.md`, `completed/DG-628-design-system-export-formats/item.md`, `DG-629-design-system-copy-source/item.md`, `DG-632-reference-pins/item.md`
 - `planning/Roadmap/completed/DG-584-table-row-store/item.md`, `DG-586-table-links-and-colour/item.md`, `DG-587-table-workbooks-and-create/item.md`, `DG-588-table-publishing/item.md`, `DG-603-design-system-overview/item.md`, `DG-606-design-system-slides-documents-diagrams/item.md`, `DG-469-stale-embed-pins/item.md`, `DG-326-design-review-impact/item.md`, `DG-321-theme-resolution-versions/item.md`
 - `planning/Research/RS-44-artifact-type-coverage/outputs/2026-12-17-pages-always-on-theme.md`, `planning/Research/RS-44-artifact-type-coverage/outputs/2026-12-17-artifact-type-coverage.md`
 - `planning/Research/RS-45-user-tables/outputs/2026-12-17-connected-tables.md`

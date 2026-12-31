@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-20T09:53:37Z"
+timestamp: "2026-12-31T13:12:51Z"
 status: "current"
 ---
 
@@ -1209,6 +1209,21 @@ Completed 2026-12-20. Roadmap item: [DG-606](/Roadmap/completed/DG-606-design-sy
 - `server/managed/design-system-slides.mjs`
 - `server/managed/design-system-documents-diagrams.mjs`
 
+### DG-607 — Design system: usage, health and DESIGN.md export
+
+Completed 2026-12-31. Roadmap item: [DG-607](/Roadmap/completed/DG-607-design-system-usage-design-md/item.md).
+
+**Shipped:** A design system's Usage and export page shows usage by kind and health items with their fixes, and exports DESIGN.md by Download and Copy; GET /api/v1/design-systems/{system}/export?format=design-md; MCP design read part=usage and part=design-md (API contract 1.134.0, tool contract 5.41.0; commit 8a79e683c)
+
+**Planned vs delivered:** The round trip is tested with Atlas's own DESIGN.md parser, written in this item before the importer; the DG-609 import reuses it; The export row held DESIGN.md only; CSS variables, token JSON and brand pack went to follow-up DG-628, since built (lead decision 2026-12-20)
+
+**Known gaps:** No All N assets link, no pinned share in the version legend, no MCP card draft line (prototype items)
+
+**Where the code lives:**
+
+- `src/design/`
+- `server/managed/`
+
 ### DG-623 — Measure layout and document usage on design system pages
 
 Completed 2026-12-20. Roadmap item: [DG-623](/Roadmap/completed/DG-623-design-system-layout-document-usage/item.md).
@@ -1227,6 +1242,21 @@ Completed 2026-12-20. Roadmap item: [DG-623](/Roadmap/completed/DG-623-design-sy
 - `src/design/uses-list.tsx`
 - `src/design/system-slides-page.tsx`
 - `src/design/system-documents-page.tsx`
+
+### DG-628 — Design system export formats
+
+Completed 2026-12-31. Roadmap item: [DG-628](/Roadmap/completed/DG-628-design-system-export-formats/item.md).
+
+**Shipped:** A design system downloads as DESIGN.md, CSS variables, design tokens JSON and a brand pack, under the read permission, over HTTP and the MCP design tool (API contract 1.140.0, tool contract 5.46.0; commit 712888c67)
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `server/managed/`
+- `src/design/`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

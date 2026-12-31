@@ -31,7 +31,6 @@
 * [Tables in documents, stories and charts](DG-593-table-in-other-assets/) - Browse tables in documents, stories and charts.
 * [User tables launch acceptance](DG-595-table-launch-acceptance/) - Browse user tables launch acceptance.
 * [Test time: parallel DB suites, a fair gate queue and walk timing](DG-597-test-time-parallel-db-fair-queue/) - Browse test time: parallel db suites, a fair gate queue and walk timing.
-* [Design system: usage, health and DESIGN.md export](DG-607-design-system-usage-design-md/) - Browse design system: usage, health and design.md export.
 * [Design system editor with live preview](DG-608-design-system-editor/) - Browse design system editor with live preview.
 * [Start a design system from DESIGN.md, PowerPoint or PDF](DG-609-design-system-import/) - Browse start a design system from design.md, powerpoint or pdf.
 * [On brand by default, off brand per asset](DG-610-design-system-restrictions/) - Browse on brand by default, off brand per asset.
@@ -41,7 +40,6 @@
 * [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.
 * [Design overview: ready under 1 s from fewer reads in fewer stages](DG-625-design-overview-ready-under/) - Browse design overview: ready under 1 s from fewer reads in fewer stages.
 * [Long offline editing of shared drafts](DG-627-long-offline-editing-of/) - Browse long offline editing of shared drafts.
-* [Design system export formats](DG-628-design-system-export-formats/) - Browse design system export formats.
 * [Design system copy source](DG-629-design-system-copy-source/) - Browse design system copy source.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Project contract, version two](DG-630-project-contract-v2/) - Browse project contract, version two.

@@ -7,6 +7,7 @@
 * **Milestone 3**: database test "DG-607 the DESIGN.md export: the read's file, a download, one format" in `scripts/integration/hosted-design-systems.test.mjs` (green in the recorded `--db all` at 497cf479b, 2026-12-21; not run again here) and unit test "read part design-md writes exactly what the export module writes for the same read" in `scripts/tests/managed-mcp-design-area.test.mjs`, run one file at a time on ccf6e810b, 2026-12-31, all passed.
 * **Milestone 4**: DG-628 is the record of the later formats, and DG-628 has since built them (712888c67). Each test and product file named above is unchanged since 497cf479b (`git log 497cf479b..HEAD`).
 * **Moved** to DG-456: whether Claude Design and Open Design read the exported file; only a person with those tools can check it.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05, DC-06, DC-07. 1 moved or dropped step(s) ticked. (task board waived)
 
 ## 2026-12-19
 

@@ -16,6 +16,8 @@ import { COOKIE_NAMES } from "../../server/managed/routes/transport.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import {
   EVENT_STREAM_ENVIRONMENT,
+  EVENT_STREAM_LIFETIME_ENVIRONMENT,
+  ManagedConfigError,
   loadManagedConfig,
 } from "../../server/managed/config.mjs";
 
@@ -739,6 +741,55 @@ test("route: only the codec refusing the session evidence is 401; any other erro
   assert.equal(ok.error, null);
   assert.equal(ok.res.status, 200);
   ctx.hub.close();
+});
+
+test("the change stream lifetime setting is bounded whole milliseconds, absent by default", () => {
+  assert.equal(
+    EVENT_STREAM_LIFETIME_ENVIRONMENT,
+    "ATLAS_EVENT_STREAM_LIFETIME_MS",
+  );
+  for (const value of [undefined, ""])
+    assert.equal(
+      Object.hasOwn(
+        loadManagedConfig(
+          value === undefined
+            ? {}
+            : { [EVENT_STREAM_LIFETIME_ENVIRONMENT]: value },
+        ).services,
+        "eventStreamLifetimeMs",
+      ),
+      false,
+      JSON.stringify(value),
+    );
+  for (const [value, expected] of [
+    ["60000", 60_000],
+    ["600000", 600_000],
+    ["1800000", 1_800_000],
+  ])
+    assert.equal(
+      loadManagedConfig({ [EVENT_STREAM_LIFETIME_ENVIRONMENT]: value }).services
+        .eventStreamLifetimeMs,
+      expected,
+    );
+  for (const value of [
+    "59999",
+    "1800001",
+    "0",
+    "-60000",
+    "600000.5",
+    "6e5",
+    " 600000",
+    "600000\n",
+    "ten minutes",
+  ])
+    assert.throws(
+      () => loadManagedConfig({ [EVENT_STREAM_LIFETIME_ENVIRONMENT]: value }),
+      (error) =>
+        error instanceof ManagedConfigError &&
+        error.setting === EVENT_STREAM_LIFETIME_ENVIRONMENT &&
+        error.value === value,
+      JSON.stringify(value),
+    );
 });
 
 test("the change stream setting is off unless exactly true", () => {

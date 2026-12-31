@@ -34,9 +34,10 @@ import { ownedRefusal } from "./owned-charts.mjs";
 export const MAX_LIVE_MOVE_PREVIEWS_PER_ACTOR = 50;
 /**
  * The exposure the policy computed (whether the move widens access, the exact
- * principals and roles gained, and whether another person's unpublished
- * drafts block it) is part of the proof, so a commit is bound to the exposure
- * its preview showed. MovePreview has no field for the gained principals.
+ * principals and roles gained, whether another person's unpublished drafts
+ * block it, and whether it opens the mover's own) is part of the proof, so a
+ * commit is bound to the exposure its preview showed. MovePreview has no field
+ * for the gained principals.
  */
 function digest(facts, exposure) {
   // Complete trusted selected facts; exclude budget counters and timestamped session evidence.
@@ -56,6 +57,7 @@ function digest(facts, exposure) {
   if (
     typeof exposure?.broadensAccess !== "boolean" ||
     typeof exposure.blockedRestrictedHistory !== "boolean" ||
+    typeof exposure.opensDrafts !== "boolean" ||
     !Array.isArray(exposure.gained)
   )
     throw new StoreError("unavailable");
@@ -78,6 +80,7 @@ function digest(facts, exposure) {
       exposure: {
         broadensAccess: exposure.broadensAccess,
         blockedRestrictedHistory: exposure.blockedRestrictedHistory,
+        opensDrafts: exposure.opensDrafts,
         gained: exposure.gained,
       },
     }),
@@ -423,6 +426,8 @@ export function createMoveServices(config) {
           expiresAt: new Date(expiresAt).toISOString(),
           broadensAccess: exposure.broadensAccess,
           blockedRestrictedHistory: exposure.blockedRestrictedHistory,
+          // Sent only when true: an answer without it reads as before.
+          ...(exposure.opensDrafts ? { opensDrafts: true } : {}),
           locksOutDiagramUsers,
         };
         validateManagedModel("MovePreview", value);

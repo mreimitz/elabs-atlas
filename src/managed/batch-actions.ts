@@ -137,6 +137,8 @@ export interface BatchPreviewSummary {
   refused: { names: string[]; reason: string }[];
   /** Some ready move widens who can see the item: one tick for the batch. */
   broadens: boolean;
+  /** Some ready move lets people read the mover's own drafts: the same tick says so, once. */
+  opensDrafts: boolean;
   /** Some ready move locks people out of diagrams (DG-132): one "I understand" for the batch. */
   locksOut: boolean;
   /** The earliest expiry among the ready previews (ISO), or null when none is ready. */
@@ -162,6 +164,7 @@ export function summarizeBatchPreview(
     blocked,
     refused: [...refused].map(([reason, names]) => ({ names, reason })),
     broadens: ready.some((entry) => entry.preview.broadensAccess),
+    opensDrafts: ready.some((entry) => entry.preview.opensDrafts === true),
     locksOut: ready.some((entry) => entry.preview.locksOutDiagramUsers),
     expiresAt: expiries[0] ?? null,
   };
@@ -184,7 +187,7 @@ export interface BatchResult {
 export async function commitBatchMove(
   client: Pick<ManagedClient, "commitMove" | "previewMove">,
   ready: BatchPreviewSummary["ready"],
-  acknowledged: { exposure: boolean; lockout: boolean },
+  acknowledged: { exposure: boolean; drafts: boolean; lockout: boolean },
   errorMessage: (error: unknown) => string,
 ): Promise<BatchResult> {
   const result: BatchResult = { done: [], failed: [] };
@@ -201,6 +204,7 @@ export async function commitBatchMove(
       if (
         preview.blockedRestrictedHistory ||
         (preview.broadensAccess && !acknowledged.exposure) ||
+        (preview.opensDrafts === true && !acknowledged.drafts) ||
         (preview.locksOutDiagramUsers && !acknowledged.lockout)
       ) {
         result.failed.push({

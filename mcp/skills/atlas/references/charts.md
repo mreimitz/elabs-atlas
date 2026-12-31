@@ -711,7 +711,9 @@ A library chart is managed like every other item, with the shared tools (`tools_
 comes from your latest read or from the answer before.
 
 - **Rename:** `diagram_rename`. **Move:** `diagram_move` with `resourceType: "document"`, first the
-  preview, then `step: "commit"`.
+  preview, then `step: "commit"`. If the preview says `opensDrafts: true`, tell the person that
+  people in the new place could read their unpublished drafts, and commit with
+  `acknowledgeExposure: true` only after their yes.
 - **Share:** `asset_access_get`, then `asset_access_set` with the complete list of grants.
 - **Copy a published one to change it:** `document_copy`.
 - **Earlier versions:** `history_list`, `history_compare`, `history_restore`; `read` with

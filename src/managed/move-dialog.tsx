@@ -7,7 +7,9 @@
  * - The preview (`POST …/move-preview`) reports whether the move widens who can see the item
  *   (`broadensAccess`) and whether it is blocked because it would expose restricted history
  *   (`blockedRestrictedHistory`). A widening move needs an explicit confirmation checkbox;
- *   the commit then sends `acknowledgeExposure: true`, otherwise always `false`.
+ *   the commit then sends `acknowledgeExposure: true`, otherwise always `false`. When people
+ *   come to read the mover's own unpublished drafts (`opensDrafts`, always with
+ *   `broadensAccess`), the same checkbox names the drafts (`ExposureWarning`).
  * - DG-132: when the preview's `locksOutDiagramUsers` is true, the dialog shows the lockout
  *   warning with an "I understand" checkbox; Move stays disabled until it is ticked and the
  *   commit then sends `acknowledgeLockout: true`.
@@ -85,6 +87,10 @@ export const MOVE_LABELS = {
   broadens:
     "People who can see the destination folder will be able to see this, including its published diagrams. New reviewers may also see earlier proposals for its diagrams.",
   confirm: "I understand that more people will get access.",
+  draftsTitle: "More people will be able to read your drafts",
+  drafts:
+    "People in the new place can read your unpublished drafts there, not only what you published.",
+  confirmDrafts: "I understand that these people can read my drafts.",
   blockedTitle: "This move is not possible",
   blocked:
     "It would show unpublished history to people who cannot see it today. Publish or remove those drafts first, or choose another folder.",
@@ -121,6 +127,48 @@ type Step =
   | { kind: "previewed"; preview: MovePreview }
   | { kind: "moving"; preview: MovePreview };
 
+/**
+ * What the person confirms before a move that widens access: once for one item or for several.
+ * The server says only that access widens and whether drafts open, never whether somebody gains a
+ * role as well, so with drafts the title and the checkbox speak of the drafts alone.
+ */
+export function ExposureWarning({
+  drafts,
+  acknowledged,
+  onAcknowledgedChange,
+  disabled = false,
+}: {
+  drafts: boolean;
+  acknowledged: boolean;
+  onAcknowledgedChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <Alert variant="warning">
+      <ShieldAlert aria-hidden="true" />
+      <AlertTitle>
+        {drafts ? MOVE_LABELS.draftsTitle : MOVE_LABELS.broadensTitle}
+      </AlertTitle>
+      <AlertDescription className="flex flex-col gap-3">
+        <span>{MOVE_LABELS.broadens}</span>
+        {drafts ? <span>{MOVE_LABELS.drafts}</span> : null}
+        <span className="flex items-start gap-2">
+          <Checkbox
+            id={`${id}-ack`}
+            checked={acknowledged}
+            disabled={disabled}
+            onCheckedChange={(value) => onAcknowledgedChange(value === true)}
+          />
+          <Label htmlFor={`${id}-ack`} className="font-normal">
+            {drafts ? MOVE_LABELS.confirmDrafts : MOVE_LABELS.confirm}
+          </Label>
+        </span>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export function MoveDialog({
   target,
   onOpenChange,
@@ -130,7 +178,6 @@ export function MoveDialog({
   onOpenChange: (open: boolean) => void;
   onMoved?: (moved: ManagedFolder | ManagedDocument) => void;
 }) {
-  const id = useId();
   const folders = useKnownFolders();
   const session = useManagedSession();
   const personal = useManagedNav((s) =>
@@ -321,26 +368,12 @@ export function MoveDialog({
                 <AlertDescription>{MOVE_LABELS.blocked}</AlertDescription>
               </Alert>
             ) : needsAck ? (
-              <Alert variant="warning">
-                <ShieldAlert aria-hidden="true" />
-                <AlertTitle>{MOVE_LABELS.broadensTitle}</AlertTitle>
-                <AlertDescription className="flex flex-col gap-3">
-                  <span>{MOVE_LABELS.broadens}</span>
-                  <span className="flex items-start gap-2">
-                    <Checkbox
-                      id={`${id}-ack`}
-                      checked={acknowledged}
-                      disabled={busy}
-                      onCheckedChange={(value) =>
-                        setAcknowledged(value === true)
-                      }
-                    />
-                    <Label htmlFor={`${id}-ack`} className="font-normal">
-                      {MOVE_LABELS.confirm}
-                    </Label>
-                  </span>
-                </AlertDescription>
-              </Alert>
+              <ExposureWarning
+                drafts={preview.opensDrafts === true}
+                acknowledged={acknowledged}
+                onAcknowledgedChange={setAcknowledged}
+                disabled={busy}
+              />
             ) : locksOut ? null : (
               <Text>{MOVE_LABELS.stays}</Text>
             )}

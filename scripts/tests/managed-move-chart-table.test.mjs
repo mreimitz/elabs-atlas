@@ -465,6 +465,7 @@ test("the mover's own draft of the table goes along once the wider access is ack
   assert.deepEqual(w.moved, []);
   const own = await assertMoves(w, "Sales", ["Rows"], "Wide");
   assert.equal(own.broadensAccess, true);
+  assert.equal(own.opensDrafts, true);
   assert.equal(own.blockedRestrictedHistory, false);
 });
 

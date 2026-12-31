@@ -417,7 +417,7 @@ test("batch Move previews each item, leaves the blocked ones and acknowledges on
       },
     },
     summary.ready,
-    { exposure: true, lockout: true },
+    { exposure: true, drafts: false, lockout: true },
     (error) => error.message,
   );
   assert.deepEqual(result.done, ["A"]);
@@ -491,7 +491,7 @@ test("batch Move checks each item again after a move changed the destination fol
   const result = await ui.commitBatchMove(
     server,
     ready,
-    { exposure: false, lockout: false },
+    { exposure: false, drafts: false, lockout: false },
     (error) => error.message,
   );
   assert.deepEqual(result.done, ["A", "B", "C"], "all three move");
@@ -506,12 +506,96 @@ test("batch Move checks each item again after a move changed the destination fol
   const widened = await ui.commitBatchMove(
     server,
     again,
-    { exposure: false, lockout: false },
+    { exposure: false, drafts: false, lockout: false },
     (error) => error.message,
   );
   assert.deepEqual(widened.done, ["A", "C"]);
   assert.deepEqual(widened.failed, [
     { name: "B", message: ui.BATCH_LABELS.changedSinceCheck },
+  ]);
+});
+
+test("batch Move says once that people will read the mover's drafts, and holds the tick to that", async () => {
+  const previews = {
+    A: PREVIEW({ broadensAccess: true, opensDrafts: true }),
+    B: PREVIEW({ broadensAccess: true, opensDrafts: true }),
+    C: PREVIEW({ broadensAccess: true }),
+  };
+  const sent = [];
+  const server = {
+    previewMove: async (kind, id) => previews[id],
+    commitMove: async (kind, id, body) =>
+      sent.push([id, body.acknowledgeExposure]),
+  };
+  const summaryOf = async (names) =>
+    ui.summarizeBatchPreview(
+      await ui.previewBatchMove(
+        server,
+        names.map((name) => ({
+          kind: "document",
+          id: name,
+          name,
+          currentFolderId: "here",
+        })),
+        "dest",
+        (e) => e.message,
+      ),
+    );
+  assert.equal((await summaryOf(["C"])).opensDrafts, false);
+  const { ready, opensDrafts, broadens } = await summaryOf(["A", "B", "C"]);
+  assert.equal(opensDrafts, true);
+  assert.equal(broadens, true);
+  const commit = (drafts) =>
+    ui.commitBatchMove(
+      server,
+      ready,
+      { exposure: true, drafts, lockout: false },
+      (error) => error.message,
+    );
+  assert.deepEqual((await commit(true)).done, ["A", "B", "C"]);
+  assert.deepEqual(sent, [
+    ["A", true],
+    ["B", true],
+    ["C", true],
+  ]);
+  // Ticked for the wider access alone, as when only a fresh check finds the drafts.
+  sent.length = 0;
+  const result = await commit(false);
+  assert.deepEqual(result.done, ["C"]);
+  assert.deepEqual(result.failed, [
+    { name: "A", message: ui.BATCH_LABELS.changedSinceCheck },
+    { name: "B", message: ui.BATCH_LABELS.changedSinceCheck },
+  ]);
+  assert.deepEqual(sent, [["C", true]]);
+});
+
+test("the one confirmation of a move names the drafts when they open, and only then", () => {
+  const texts = (drafts) => {
+    const html = renderToStaticMarkup(
+      h(ui.ExposureWarning, {
+        drafts,
+        acknowledged: false,
+        onAcknowledgedChange() {},
+      }),
+    );
+    assert.equal(html.match(/role="checkbox"/g)?.length, 1, "one checkbox");
+    return html
+      .split(/<[^>]*>/)
+      .map((text) => text.trim())
+      .filter(Boolean);
+  };
+  const people =
+    "People who can see the destination folder will be able to see this, including its published diagrams. New reviewers may also see earlier proposals for its diagrams.";
+  assert.deepEqual(texts(false), [
+    "More people will get access",
+    people,
+    "I understand that more people will get access.",
+  ]);
+  assert.deepEqual(texts(true), [
+    "More people will be able to read your drafts",
+    people,
+    "People in the new place can read your unpublished drafts there, not only what you published.",
+    "I understand that these people can read my drafts.",
   ]);
 });
 

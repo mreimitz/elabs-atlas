@@ -825,6 +825,7 @@ test("move preview and commit bind current authority, epoch/version/expiry and r
   assert.deepEqual(same.exposure, {
     broadensAccess: false,
     blockedRestrictedHistory: false,
+    opensDrafts: false,
     gained: [],
   });
   for (const mutate of [
@@ -856,6 +857,7 @@ test("move preview and commit bind current authority, epoch/version/expiry and r
   assert.deepEqual(wide.exposure, {
     broadensAccess: true,
     blockedRestrictedHistory: false,
+    opensDrafts: false,
     gained: [{ type: "user", objectId: "entra-erin", role: "reader" }],
   });
   const wideCommit = {
@@ -1414,6 +1416,7 @@ test("document moves block reader-to-contributor exposure of another person's re
   assert.deepEqual(own.exposure, {
     broadensAccess: true,
     blockedRestrictedHistory: false,
+    opensDrafts: true,
     gained: [{ type: "user", objectId: "entra-alice", role: "contributor" }],
   });
   const commit = {
@@ -1431,6 +1434,30 @@ test("document moves block reader-to-contributor exposure of another person's re
       acknowledgeExposure: true,
     }),
   );
+});
+test("an older unpublished revision of the mover behind a published version is opened by a move too", () => {
+  const f = fixture();
+  f.facts.grants.sibling.find(
+    (grant) => grant.principal.objectId === f.actors.alice.objectId,
+  ).role = "contributor";
+  f.facts.revisions.draft.actorId = "dana";
+  f.facts.documents.shared.headRevisionId = "r8";
+  const opens = () => {
+    const decision = run(f, "resource.move", d(), "dana", {
+      destinationFolderId: "sibling",
+      movePhase: "preview",
+    });
+    allowed(decision);
+    assert.equal(decision.exposure.broadensAccess, true);
+    return decision.exposure.opensDrafts;
+  };
+  assert.ok(f.facts.history.shared.includes("draft"));
+  assert.equal(opens(), true);
+  // Without it everything there is was published.
+  f.facts.history.shared = f.facts.history.shared.filter(
+    (id) => id !== "draft",
+  );
+  assert.equal(opens(), false);
 });
 function folderMoveFixture() {
   const f = fixture();

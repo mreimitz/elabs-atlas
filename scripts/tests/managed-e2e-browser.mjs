@@ -23046,7 +23046,8 @@ const LOCKOUT_TEXT =
  * and goes ahead only once "I understand" is ticked. Dana reads the Atelier, whose diagrams
  * use two published components: one in Parts, one in Bin, both of which Dana reads. Move to…
  * on the first part: the Open folder Dana reads shows no warning; the Vault she cannot read
- * does, and Move stays disabled until the box is ticked. The Bin's Share… without Dana warns
+ * does, and Move stays disabled until the box is ticked. The Desk, where Dana contributes, names
+ * the admin's own unpublished drafts instead. The Bin's Share… without Dana warns
  * at Done, saves nothing first, and saves once the box is ticked.
  */
 async function lockoutWarningWalk(origin, { admin, adminName }) {
@@ -23086,6 +23087,18 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
   const atelier = await folder("Lockout atelier", [dana]);
   const vault = await folder("Lockout vault", []);
   const open = await folder("Lockout open", [dana]);
+  // Dana reads here too, but as a contributor: drafts as well.
+  const desk = await apiAgain(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `Lockout desk ${stamp}`,
+    accessMode: "restricted",
+    owners: [self],
+    grants: [
+      { principal: self, role: "folder-owner" },
+      { principal: dana, role: "contributor" },
+    ],
+  });
+  answersSoFar.push(desk);
   /** A published component in `folderId`. */
   const component = async (folderId, title) => {
     const made = await apiAgain(admin, "POST", "/api/v1/documents", {
@@ -23150,6 +23163,24 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
   const binPart = await component(bin, `Lockout bin part ${stamp}`);
   await consumer(`Lockout map ${stamp}`, part);
   await consumer(`Lockout bin map ${stamp}`, binPart);
+  // An unpublished draft of the admin's own behind the published part.
+  const partHead = await headOf(admin, part.id);
+  const partRead = await api(admin, "GET", `/api/v1/documents/${part.id}`);
+  answersSoFar.push(
+    await apiAgain(
+      admin,
+      "POST",
+      `/api/v1/documents/${part.id}/revisions`,
+      {
+        expectedRevisionId: partHead.document?.headRevisionId,
+        yaml: `${partHead.yaml}# draft\n`,
+        schemaVersion: "1",
+        summary: "Draft",
+        dependencySelections: [],
+      },
+      { "If-Match": partRead.etag },
+    ),
+  );
   check(
     "Setup: Dana reads the Atelier's diagrams, which use a component in Parts and one in Bin",
     Boolean(self && dana) &&
@@ -23210,6 +23241,22 @@ async function lockoutWarningWalk(origin, { admin, adminName }) {
       await expect(move).toContainText("Who can see it does not change.");
       await expect(lockout).toHaveCount(0);
       await expect(button("Move")).toBeEnabled();
+    },
+  );
+  await checkAgainst("Lockout desk");
+  await verify(
+    `${who}: moving to where Dana reads drafts too names my unpublished drafts, with one box to tick`,
+    async () => {
+      await expect(move).toContainText(
+        "People in the new place can read your unpublished drafts there, not only what you published.",
+      );
+      await expect(move.getByRole("checkbox")).toHaveCount(1);
+      await expect(
+        move.getByRole("checkbox", {
+          name: "I understand that these people can read my drafts.",
+        }),
+      ).not.toBeChecked();
+      await expect(button("Move")).toBeDisabled();
     },
   );
   await checkAgainst("Lockout vault");
@@ -35417,7 +35464,7 @@ async function productEditWalk(
       async () => {
         await expect(moveDialog).toBeVisible({ timeout: 30000 });
         const ack = moveDialog.getByRole("checkbox", {
-          name: "I understand that more people will get access.",
+          name: /^I understand that (more people will get access|these people can read my drafts)\.$/,
         });
         if (await ack.isVisible()) await ack.check();
         await moveDialog

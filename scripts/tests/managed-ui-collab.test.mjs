@@ -93,6 +93,13 @@ test("new guards accept schema-valid bodies unchanged", () => {
   );
   const m = movePreview({ broadensAccess: true });
   assert.deepEqual(valid("MovePreview", m, guards.parseMovePreview), m);
+  // A server from before the field never sends it, and a move that opens no draft leaves it out.
+  assert.ok(!Object.hasOwn(guards.parseMovePreview(m), "opensDrafts"));
+  const drafts = { ...m, opensDrafts: true };
+  assert.deepEqual(
+    valid("MovePreview", drafts, guards.parseMovePreview),
+    drafts,
+  );
   const rp = reviewProposal();
   assert.deepEqual(valid("ReviewProposal", rp, guards.parseReviewProposal), rp);
   const unrecorded = reviewProposal({
@@ -248,6 +255,11 @@ test("new guards refuse what the schema refuses", () => {
   );
   const { broadensAccess: _b, ...noFlag } = movePreview();
   refused("MovePreview", noFlag, guards.parseMovePreview);
+  refused(
+    "MovePreview",
+    { ...movePreview(), opensDrafts: "yes" },
+    guards.parseMovePreview,
+  );
   refused(
     "ReviewProposal",
     reviewProposal({ displayMetadataStatus: "unavailable" }),

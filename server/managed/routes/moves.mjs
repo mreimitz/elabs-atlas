@@ -24,8 +24,8 @@ import { validateRequest } from "../service-context.mjs";
  * exposure refusals are evaluated last, after every authority check.
  *
  * The preview body is the service's `MovePreview` unchanged, including
- * `broadensAccess` and `blockedRestrictedHistory`: the route never computes,
- * defaults or drops an exposure flag.
+ * `broadensAccess`, `blockedRestrictedHistory` and `opensDrafts`: the route
+ * never computes, defaults or drops an exposure flag.
  */
 
 /**

@@ -336,6 +336,35 @@ test("a refused Undo shows the server's message; one needing confirmation sends 
   assert.deepEqual(confirm.errors, [moved.MOVE_TOAST_LABELS.needsConfirmation]);
 });
 
+test("an Undo that would open the mover's drafts to more people is left to Move", async () => {
+  const back = async (flags) => {
+    const sent = [];
+    const done = await moved.moveDocumentBack(
+      () => ({
+        previewMove: async () => ({
+          id: "p1",
+          destinationFolderId: "from",
+          destinationEtag: '"d"',
+          sourceEtag: '"s"',
+          broadensAccess: false,
+          blockedRestrictedHistory: false,
+          locksOutDiagramUsers: false,
+          ...flags,
+        }),
+        commitMove: async (...args) => sent.push(args),
+      }),
+      "d1",
+      "from",
+    );
+    return [done, sent.length];
+  };
+  assert.deepEqual(await back({}), [true, 1]);
+  assert.deepEqual(await back({ broadensAccess: true, opensDrafts: true }), [
+    false,
+    0,
+  ]);
+});
+
 const nameAfterCopy = (yaml, folderId) =>
   moved.designNameAfter({
     client: () => ({

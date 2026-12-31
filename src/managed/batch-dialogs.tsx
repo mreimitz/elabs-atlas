@@ -7,15 +7,13 @@
  *
  * Both run through the one action host (`action-host.tsx`), as the single dialogs do.
  */
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
-  Checkbox,
   Dialog,
-  Label,
   Text,
   toast,
 } from "@elabs-ai/components-ui";
@@ -37,7 +35,12 @@ import {
   type BatchTrashTarget,
 } from "./batch-actions";
 import type { MoveTarget } from "./move-destinations";
-import { DestinationList, MOVE_LABELS, moveErrorMessage } from "./move-dialog";
+import {
+  DestinationList,
+  ExposureWarning,
+  MOVE_LABELS,
+  moveErrorMessage,
+} from "./move-dialog";
 import { forgetRecent } from "./recent-store";
 import { formatWhen, managesFolder, useManagedSession } from "./session";
 import {
@@ -100,7 +103,6 @@ export function BatchMoveDialog({
   onOpenChange: (open: boolean) => void;
   onMoved?: () => void;
 }) {
-  const id = useId();
   const folders = useKnownFolders();
   const session = useManagedSession();
   const personal = useManagedNav((s) =>
@@ -178,7 +180,11 @@ export function BatchMoveDialog({
     const result = await commitBatchMove(
       managedClient(),
       summary.ready,
-      { exposure: acknowledged, lockout: lockoutAcknowledged },
+      {
+        exposure: acknowledged,
+        drafts: acknowledged && summary.opensDrafts,
+        lockout: lockoutAcknowledged,
+      },
       moveErrorMessage,
     );
     reportBatch(result, targets.length, {
@@ -265,26 +271,12 @@ export function BatchMoveDialog({
               <RefusedItems refused={summary.refused} />
             )}
             {nothing ? null : needsAck ? (
-              <Alert variant="warning">
-                <ShieldAlert aria-hidden="true" />
-                <AlertTitle>{MOVE_LABELS.broadensTitle}</AlertTitle>
-                <AlertDescription className="flex flex-col gap-3">
-                  <span>{MOVE_LABELS.broadens}</span>
-                  <span className="flex items-start gap-2">
-                    <Checkbox
-                      id={`${id}-ack`}
-                      checked={acknowledged}
-                      disabled={busy}
-                      onCheckedChange={(value) =>
-                        setAcknowledged(value === true)
-                      }
-                    />
-                    <Label htmlFor={`${id}-ack`} className="font-normal">
-                      {MOVE_LABELS.confirm}
-                    </Label>
-                  </span>
-                </AlertDescription>
-              </Alert>
+              <ExposureWarning
+                drafts={summary.opensDrafts}
+                acknowledged={acknowledged}
+                onAcknowledgedChange={setAcknowledged}
+                disabled={busy}
+              />
             ) : locksOut ? null : (
               <Text>{MOVE_LABELS.stays}</Text>
             )}

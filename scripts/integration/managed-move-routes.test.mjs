@@ -1445,6 +1445,31 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
         /^id$|Id$|Etag$|^expiresAt$/.test(key) ? typeof value : value,
       ]),
     );
+  /** The mover's own drafts open: a silent commit is refused, an acknowledged one moves. */
+  const moveOwnDrafts = async (who, kind, id, destinationId) => {
+    const previewed = await preview(who, kind, id, destinationId);
+    assert.equal(previewed.status, 200, previewed.body);
+    const p = previewed.json;
+    validateManagedModel("MovePreview", p);
+    assert.equal(p.opensDrafts, true);
+    assert.equal(p.broadensAccess, true);
+    assert.equal(p.blockedRestrictedHistory, false);
+    const before = await snapshot();
+    assertError(
+      await commit(who, kind, id, p.sourceEtag, moveBody(p)),
+      409,
+      "conflict",
+    );
+    assert.deepEqual(await snapshot(), before);
+    const moved = await commit(
+      who,
+      kind,
+      id,
+      p.sourceEtag,
+      moveBody(p, { acknowledgeExposure: true }),
+    );
+    assert.equal(moved.status, 200, moved.body);
+  };
   const moveFolder = async (id, destination, overrides) => {
     const previewed = await preview(owner, "folder", id, destination.id);
     assert.equal(previewed.status, 200, previewed.body);
@@ -1718,6 +1743,7 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
         assert.equal(previewed.status, 200, previewed.body);
         const p = previewed.json;
         assert.equal(p.blockedRestrictedHistory, true);
+        assert.equal(Object.hasOwn(p, "opensDrafts"), false);
         const before = await snapshot();
         assertError(
           await commit(
@@ -1738,19 +1764,59 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
         "not-found",
       );
 
-      // The mover's own draft moves, and the reader reads it there.
+      // The mover's own draft asks although nobody gains a role; then the reader reads it there.
       const own = await createDocument("Own draft", team.id, coowner);
-      const p = (await preview(coowner, "document", own, shared.id)).json;
-      assert.equal(p.blockedRestrictedHistory, false);
-      const moved = await commit(
-        coowner,
-        "document",
-        own,
-        p.sourceEtag,
-        moveBody(p, { acknowledgeExposure: true }),
-      );
-      assert.equal(moved.status, 200, moved.body);
+      await moveOwnDrafts(coowner, "document", own, shared.id);
       await etagOf(`/api/v1/documents/${own}`, reader);
+    },
+  );
+
+  await t.test(
+    "the mover's own drafts open to new draft readers only when acknowledged, in the Trash too",
+    async () => {
+      const living = await createDocument("Own living", team.id, owner);
+      const box = await folder("Own box", [], { parentId: team.id });
+      await createDocument("Own nested", box.id, owner);
+      const gone = await folder("Own gone box", [], { parentId: team.id });
+      await trashDocument(
+        await createDocument("Own gone", gone.id, owner),
+        owner,
+      );
+      const moves = [
+        ["document", living],
+        ["folder", box.id],
+        ["folder", gone.id],
+      ];
+      // Narrow has the same contributors: nobody new reads drafts there.
+      for (const [kind, id] of moves) {
+        const p = (await preview(owner, kind, id, narrow.id)).json;
+        validateManagedModel("MovePreview", p);
+        assert.equal(p.broadensAccess, false);
+        assert.equal(Object.hasOwn(p, "opensDrafts"), false);
+      }
+      for (const [kind, id] of moves)
+        await moveOwnDrafts(owner, kind, id, promote.id);
+      await etagOf(`/api/v1/documents/${living}`, reader);
+
+      // Nothing unpublished: wider access alone. A later draft is what opens.
+      const published = await publishDocument("Own published", team.id);
+      const p = (await preview(owner, "document", published, promote.id)).json;
+      assert.equal(p.broadensAccess, true);
+      assert.equal(Object.hasOwn(p, "opensDrafts"), false);
+      const head = await etagOf(`/api/v1/documents/${published}`);
+      const saved = await send(
+        `/api/v1/documents/${published}/revisions`,
+        owner,
+        {
+          expectedRevisionId: head.json.headRevisionId,
+          yaml: `${yaml}# draft\n`,
+          schemaVersion: "1",
+          summary: "Draft",
+        },
+        { "If-Match": head.etag },
+      );
+      assert.equal(saved.status, 201, saved.body);
+      await moveOwnDrafts(owner, "document", published, promote.id);
     },
   );
 

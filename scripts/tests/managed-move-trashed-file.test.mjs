@@ -1,6 +1,7 @@
 /**
  * DG-673: a folder moves while a file in it is in the Trash, and the file travels along; so does a
- * subfolder in the Trash with all that lies in it. Who counts as a reader of drafts by a move. The real
+ * subfolder in the Trash with all that lies in it. Who counts as a reader of drafts by a move, and
+ * that the mover is asked before such a person reads the mover's own drafts. The real
  * move services, facts loader, policy and subtree statement over rows in memory; the store double
  * maps errors as the real store does (brand-public-fixtures.mjs). The database cases are in
  * scripts/integration/managed-move-routes.test.mjs.
@@ -51,8 +52,9 @@ const TRASHED_FOLDERS =
  * `{ folder, by, deletedAt, visibility, kind, pins }`, by default Dana's own shared draft in Box.
  * `folders` adds or replaces folders: `{ parent, restricted, personal, grants, deletedAt }`, with
  * `grants` a map of person to role and `personal` for the root of Dana's Personal area.
+ * `mover` is the person who moves, by default Dana.
  */
-function world(files, { limits = LIMITS, folders = {} } = {}) {
+function world(files, { limits = LIMITS, folders = {}, mover = "dana" } = {}) {
   const rows = { folders: {}, documents: {}, revisions: {} };
   const person = (id) => ({
     id: uid(id),
@@ -68,6 +70,14 @@ function world(files, { limits = LIMITS, folders = {} } = {}) {
     objectId: uid(`entra-${who}`),
   });
   const folder = (name, parent, grants, how = {}) => {
+    const owners = PEOPLE.filter(
+      (who) =>
+        who === "dana" ||
+        grants.some(
+          (g) =>
+            g.role === "folder-owner" && g.objectId === uid(`entra-${who}`),
+        ),
+    );
     rows.folders[uid(name)] = {
       id: uid(name),
       parentId: parent && uid(parent),
@@ -76,8 +86,8 @@ function world(files, { limits = LIMITS, folders = {} } = {}) {
       deletedAt: how.deletedAt ?? null,
       deletedRootId: how.deletedAt ? uid(name) : null,
       deletedBy: how.deletedAt ? uid("dana") : null,
-      ownerIds: [uid("dana")],
-      owners: [person("dana")],
+      ownerIds: owners.map(uid),
+      owners: owners.map(person),
       name,
       slot: null,
       policyRevision: 1,
@@ -298,15 +308,15 @@ function world(files, { limits = LIMITS, folders = {} } = {}) {
     moved = [];
   const w = brandWorld({
     edit(f) {
-      f.subjects.dana.id = uid("dana");
-      f.subjects.dana.objectId = uid("entra-dana");
+      f.subjects.dana.id = uid(mover);
+      f.subjects.dana.objectId = uid(`entra-${mover}`);
     },
     members: {
       readModels: { withMetadataBudget: () => reads },
       sessions: {
         getValid: async ({ id }) => ({
           id,
-          subjectId: uid("dana"),
+          subjectId: uid(mover),
           absoluteExpiresAt: new Date(NOW + 60000).toISOString(),
           idleExpiresAt: new Date(NOW + 60000).toISOString(),
         }),
@@ -340,8 +350,8 @@ function world(files, { limits = LIMITS, folders = {} } = {}) {
   });
   const actor = {
     ...w.actor,
-    id: uid("dana"),
-    objectId: uid("entra-dana"),
+    id: uid(mover),
+    objectId: uid(`entra-${mover}`),
     tenantId: TENANT,
     sessionId: uid("session"),
   };
@@ -384,7 +394,7 @@ function world(files, { limits = LIMITS, folders = {} } = {}) {
       outcome(() =>
         moves.preview({ ...request(resource), destinationFolderId: uid(to) }),
       ),
-    commit: (preview, to = "Same") =>
+    commit: (preview, to = "Same", acknowledgeExposure = true) =>
       outcome(() =>
         moves.commit({
           ...request(),
@@ -393,7 +403,7 @@ function world(files, { limits = LIMITS, folders = {} } = {}) {
             previewId: preview?.id ?? randomUUID(),
             destinationFolderId: uid(to),
             expectedDestinationEtag: etag(to),
-            acknowledgeExposure: true,
+            acknowledgeExposure,
           },
         }),
       ),
@@ -526,6 +536,7 @@ async function assertBlocked(w, to, message) {
   const { value, error } = await w.preview(to);
   assert.ok(value, told(error));
   assert.equal(value.blockedRestrictedHistory, true, message);
+  assert.ok(!Object.hasOwn(value, "opensDrafts"), message);
   const refused = await w.commit(value, to);
   assert.equal(refused.error?.code, "conflict", told(refused.error));
   assert.equal(refused.error.rule, undefined);
@@ -654,11 +665,44 @@ test("a subfolder in the Trash too deep for the new place stops the move only fo
     },
   };
   await assertMoves(world({ Plan: {} }, how), "Shelf");
-  await assertMoves(world({ Draft: { folder: "Old" } }, how), "Shelf");
+  // Who would read it there cannot be told, so the mover is asked about their own.
+  await assertAsks(world({ Draft: { folder: "Old" } }, how), "Shelf");
   await assertBlocked(
     world({ Draft: { folder: "Old", by: "bob" } }, how),
     "Shelf",
   );
+  // The same for one that lies too deep already, whatever the new place.
+  const deep = {
+    ...how,
+    folders: { ...how.folders, Older: { parent: "Old", deletedAt: DELETED } },
+  };
+  await assertMoves(world({ Plan: {} }, deep));
+  await assertAsks(world({ Draft: { folder: "Older" } }, deep));
+  await assertBlocked(
+    world({ Draft: { folder: "Older", by: "bob" } }, deep),
+    "Same",
+  );
+});
+
+test("who cannot see the folder is told only that, also when a draft in it lies too deep", async () => {
+  const how = {
+    limits: { ...LIMITS, maxFolderDepth: 4 },
+    folders: {
+      Old: { parent: "Inner", deletedAt: DELETED },
+      Older: { parent: "Old", deletedAt: DELETED },
+      // Erin may put a folder here, and has no access to Team.
+      Hers: { grants: { erin: "folder-owner" } },
+    },
+  };
+  const draft = { Draft: { folder: "Older", by: "bob" } };
+  // The same move by Dana, who owns the folder, does reach the draft.
+  await assertBlocked(world(draft, how), "Hers");
+  for (const files of [draft, {}])
+    await assertRefused(
+      world(files, { ...how, mover: "erin" }),
+      "not-found",
+      "Hers",
+    );
 });
 
 test("the decision denies without the complete lists of the subfolders in the Trash", async () => {
@@ -716,8 +760,7 @@ test("a reader of a Personal area counts as a reader of drafts, before and after
       assert.equal(answer.blockedRestrictedHistory, false, to);
     }
   }
-  // The mover's own draft, and a move of the file alone.
-  await assertMoves(world({ Draft: {} }, { folders }), "Home");
+  // A move of the file alone.
   for (const [by, blocked] of [
     ["bob", true],
     ["dana", false],
@@ -729,6 +772,106 @@ test("a reader of a Personal area counts as a reader of drafts, before and after
     assert.ok(value, told(error));
     assert.equal(value.blockedRestrictedHistory, blocked, by);
   }
+});
+
+/** The preview asks; the move is made only with the acknowledgement. */
+async function assertAsks(w, to = "Same") {
+  const { value, error } = await w.preview(to);
+  assert.ok(value, told(error));
+  assert.equal(value.opensDrafts, true);
+  assert.equal(value.broadensAccess, true);
+  assert.equal(value.blockedRestrictedHistory, false);
+  const refused = await w.commit(value, to, false);
+  assert.equal(refused.error?.code, "conflict", told(refused.error));
+  assert.equal(refused.error.rule, undefined);
+  assert.deepEqual(w.moved, []);
+  const done = await w.commit(value, to);
+  assert.deepEqual(w.moved, [[uid("Box"), uid(to)]], told(done.error));
+}
+
+test("the mover is asked before a reader of published versions reads the mover's own drafts", async () => {
+  // Nobody gains a role: Erin reads in Team, and in Home as well, but there the drafts too.
+  const read = { bob: "contributor", erin: "reader" };
+  const folders = {
+    Team: { grants: read },
+    Library: { grants: read },
+    Home: { personal: true, grants: read },
+    Old: TRASHED,
+  };
+  const quiet = async (files, to, how = folders) => {
+    const answer = await assertMoves(world(files, { folders: how }), to);
+    assert.ok(!Object.hasOwn(answer, "opensDrafts"), to);
+    return answer.broadensAccess;
+  };
+  for (const file of [
+    {},
+    gone,
+    { folder: "Inner" },
+    { folder: "Old" },
+    { folder: "Old", ...gone },
+  ]) {
+    await assertAsks(world({ Draft: file }, { folders }), "Home");
+    assert.equal(await quiet({ Draft: file }, "Library"), false);
+  }
+  // The file alone.
+  const { value, error } = await world({ Draft: {} }, { folders }).preview(
+    "Home",
+    { kind: "document", id: uid("Draft") },
+  );
+  assert.ok(value, told(error));
+  assert.equal(value.opensDrafts, true);
+  assert.equal(value.broadensAccess, true);
+  // No draft that anybody else could read moves along.
+  assert.equal(await quiet({}, "Home"), false);
+  assert.equal(await quiet({ Copy: { visibility: "private" } }, "Home"), false);
+  // Who contributes before and after reads nothing new, nor does a move within the area.
+  const both = { bob: "contributor" };
+  const circle = {
+    Team: { grants: both },
+    Home: { personal: true, grants: both },
+  };
+  assert.equal(await quiet({ Draft: {} }, "Home", circle), false);
+  const area = {
+    Team: { personal: true, grants: read },
+    Desk: { parent: "Team" },
+  };
+  assert.equal(await quiet({ Draft: {} }, "Desk", area), false);
+  // With another person's draft beside it the move is blocked, and nothing is asked.
+  await assertBlocked(
+    world({ Draft: {}, Theirs: { by: "bob" } }, { folders }),
+    "Home",
+  );
+});
+
+test("a gained role is told apart from opened drafts", async () => {
+  // Erin contributes in Wide; in Hall she only reads what is published.
+  await assertAsks(world({ Draft: {} }), "Wide");
+  const folders = { Hall: { grants: { bob: "contributor", erin: "reader" } } };
+  const answer = await assertMoves(world({ Draft: {} }, { folders }), "Hall");
+  assert.equal(answer.broadensAccess, true);
+  assert.ok(!Object.hasOwn(answer, "opensDrafts"));
+});
+
+test("a preview from before the place became one whose readers read drafts is stale", async () => {
+  // The area's owner is no part of the folders the move reads, only of what the decision found.
+  const read = { bob: "contributor", erin: "reader" };
+  const w = world(
+    { Draft: {} },
+    {
+      folders: {
+        Team: { grants: read },
+        Hall: {},
+        Closed: { parent: "Hall", restricted: true, grants: read },
+      },
+    },
+  );
+  const { value, error } = await w.preview("Closed");
+  assert.ok(value, told(error));
+  assert.ok(!Object.hasOwn(value, "opensDrafts"));
+  w.rows.folders[uid("Hall")].personalOwnerId = uid("dana");
+  const refused = await w.commit(value, "Closed");
+  assert.equal(refused.error?.code, "stale-base", told(refused.error));
+  assert.deepEqual(w.moved, []);
 });
 
 test("a move that needs to know the area of a restricted folder is denied without that fact", async () => {

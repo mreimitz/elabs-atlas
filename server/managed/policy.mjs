@@ -3605,16 +3605,30 @@ export function evaluatePolicy({
         // latter can see an unpublished shared revision. No principal may
         // become a draft reader of a document whose retained history holds
         // another person's unpublished revision. The mover's own drafts may
-        // be exposed (that is part of the acknowledged widening).
-        let blockedRestrictedHistory = false;
-        // Whether somebody who reads no drafts of `doc` today would after the move.
+        // be opened, once the mover has acknowledged it: that is widening,
+        // even when nobody gains a role.
+        let blockedRestrictedHistory = false,
+          ownDraftsOpened = false;
+        // Whether somebody who reads no drafts of `doc` today would after the move. Below the
+        // depth limit nobody's access can be told (a living tree is not decided there at all),
+        // which counts as gaining it: a draft in the Trash there blocks or asks, an empty Trash
+        // does neither.
         const gainsDraftReader = (doc) => {
+          const to =
+            resource.kind === "document" ? destination.id : doc.folderId;
+          if (tooDeep(restoredNow, doc.folderId) || tooDeep(restoredThen, to))
+            return true;
           const before = draftReaders(restoredNow, doc.folderId);
-          const after = draftReaders(
-            restoredThen,
-            resource.kind === "document" ? destination.id : doc.folderId,
+          return [...draftReaders(restoredThen, to)].some(
+            (key) => !before.has(key),
           );
-          return [...after].some((key) => !before.has(key));
+        };
+        // `authors`: who wrote the unpublished shared revisions of `doc`.
+        const weighDrafts = (doc, authors) => {
+          if (authors.length === 0 || !gainsDraftReader(doc)) return;
+          if (authors.some((id) => id !== actor.id))
+            blockedRestrictedHistory = true;
+          if (authors.includes(actor.id)) ownDraftsOpened = true;
         };
         const retainedHistory = (doc) => {
           const history = collection(ctx, "history")[doc.id];
@@ -3626,8 +3640,8 @@ export function evaluatePolicy({
           );
           return history;
         };
-        // A restored file is read by whoever reads its folder then, so another person's draft
-        // in the Trash is held to the same rule. What it uses is not followed: nobody reads it
+        // A restored file is read by whoever reads its folder then, so a draft in the Trash is
+        // held to the same rule. What it uses is not followed: nobody reads it
         // now, and `document.restore` proves its sources and audience in the new place.
         for (const doc of [...trashed, ...trashedBelow]) {
           const published = new Set(
@@ -3639,18 +3653,14 @@ export function evaluatePolicy({
               )
               .map((pub) => pub.revisionId),
           );
-          const othersDraft = retainedHistory(doc).some((id) => {
-            const rev = record(ctx, "revisions", id);
-            requireFact(rev.documentId === doc.id && string(rev.actorId));
-            return !published.has(id) && rev.actorId !== actor.id;
-          });
-          // Below the depth limit of the new place nobody's access can be told (a living tree is
-          // not decided there at all): the draft stops the move, an empty Trash does not.
-          if (
-            othersDraft &&
-            (tooDeep(restoredThen, doc.folderId) || gainsDraftReader(doc))
-          )
-            blockedRestrictedHistory = true;
+          weighDrafts(
+            doc,
+            retainedHistory(doc).flatMap((id) => {
+              const rev = record(ctx, "revisions", id);
+              requireFact(rev.documentId === doc.id && string(rev.actorId));
+              return published.has(id) ? [] : [rev.actorId];
+            }),
+          );
         }
         // A living file may use one that is in the Trash and moves with it: the access to it
         // is checked as for a living one. One that stays behind denies, as before.
@@ -3678,16 +3688,13 @@ export function evaluatePolicy({
             "gate-closed",
           );
           const history = retainedHistory(doc);
-          if (
-            doc.visibility === "shared" &&
-            history.some(
-              (id) =>
-                publishedFor(ctx, doc.id, id) === null &&
-                revision(ctx, doc.id, id).rev.actorId !== actor.id,
-            ) &&
-            gainsDraftReader(doc)
-          )
-            blockedRestrictedHistory = true;
+          if (doc.visibility === "shared")
+            weighDrafts(
+              doc,
+              history
+                .filter((id) => publishedFor(ctx, doc.id, id) === null)
+                .map((id) => revision(ctx, doc.id, id).rev.actorId),
+            );
           for (const id of history) traverse(closure, doc.id, id);
           const retained = collection(ctx, "publicationHistory")[doc.id];
           requireFact(
@@ -3707,6 +3714,9 @@ export function evaluatePolicy({
             });
           }
         }
+        // A blocked move opens nothing, so there is nothing to ask.
+        const opensDrafts = ownDraftsOpened && !blockedRestrictedHistory;
+        const broadensAccess = gained.size > 0 || opensDrafts;
         if (operation.movePhase === "commit") {
           const preview = operation.preview;
           requireFact(
@@ -3728,13 +3738,15 @@ export function evaluatePolicy({
           // codes reveal, that caller can already read (see managed-policy).
           requireFact(!blockedRestrictedHistory, "exposure-blocked");
           requireFact(
-            gained.size === 0 || operation.acknowledgeExposure === true,
+            !broadensAccess || operation.acknowledgeExposure === true,
             "exposure-unacknowledged",
           );
         }
         exposure = {
-          broadensAccess: gained.size > 0,
+          broadensAccess,
           blockedRestrictedHistory,
+          // Somebody comes to read unpublished drafts of the mover.
+          opensDrafts,
           // Exact principals and roles gained, canonically ordered. The
           // service binds them into the preview proof; the MovePreview
           // schema has no field for them.

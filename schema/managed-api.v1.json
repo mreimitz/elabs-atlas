@@ -45264,6 +45264,10 @@
           "blockedRestrictedHistory": {
             "type": "boolean"
           },
+          "opensDrafts": {
+            "type": "boolean",
+            "description": "Sent only when true: the move takes along unpublished drafts of the person who moves, and somebody who reads only published versions today (or nothing) could read those drafts after it, although perhaps nobody gains a role. broadensAccess is then true too, so the commit needs acknowledgeExposure: true. Only this yes is told; never which drafts or people. Absent for a move that is blocked."
+          },
           "locksOutDiagramUsers": {
             "type": "boolean",
             "description": "DG-132 (owner decisions 2026-10-27): true when some diagram that uses a moved diagram or component, directly or through components, has a reader who can open it and read the moved part now but could not read the part after the move. Only this yes/no is told; never which diagrams, people or how many. When true, the commit needs acknowledgeLockout: true."

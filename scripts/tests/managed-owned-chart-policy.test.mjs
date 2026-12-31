@@ -738,10 +738,12 @@ test("DG-593: a chart of the library moves with its own table, and only with the
   assert.deepEqual(move().exposure, {
     broadensAccess: true,
     blockedRestrictedHistory: true,
+    opensDrafts: false,
     gained,
   });
   denied(commit(), "exposure-blocked");
   f.facts.revisions.t1.actorId = "dana";
+  assert.equal(move().exposure.opensDrafts, true);
   allowed(commit(), "her own draft of the table");
 
   documents.data.parentDocumentId = "owned";

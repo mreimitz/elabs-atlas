@@ -3995,6 +3995,12 @@ export interface MovePreview {
    * `acknowledgeLockout`.
    */
   locksOutDiagramUsers: boolean;
+  /**
+   * People who cannot read the mover's own unpublished drafts today could read them after the
+   * move. Sent only when true, always together with `broadensAccess`, whose
+   * `acknowledgeExposure` covers it. An older server never sends it.
+   */
+  opensDrafts?: boolean;
 }
 
 function etagValue(value: unknown, where: string): string {
@@ -4005,17 +4011,22 @@ export function parseMovePreview(
   value: unknown,
   where = "MovePreview",
 ): MovePreview {
-  const v = shape(value, where, [
-    "id",
-    "sourceId",
-    "destinationFolderId",
-    "sourceEtag",
-    "destinationEtag",
-    "expiresAt",
-    "broadensAccess",
-    "blockedRestrictedHistory",
-    "locksOutDiagramUsers",
-  ]);
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "sourceId",
+      "destinationFolderId",
+      "sourceEtag",
+      "destinationEtag",
+      "expiresAt",
+      "broadensAccess",
+      "blockedRestrictedHistory",
+      "locksOutDiagramUsers",
+    ],
+    ["opensDrafts"],
+  );
   return {
     id: uuid(v.id, `${where}.id`),
     sourceId: uuid(v.sourceId, `${where}.sourceId`),
@@ -4035,6 +4046,9 @@ export function parseMovePreview(
       v.locksOutDiagramUsers,
       `${where}.locksOutDiagramUsers`,
     ),
+    ...(v.opensDrafts === undefined
+      ? {}
+      : { opensDrafts: boolean(v.opensDrafts, `${where}.opensDrafts`) }),
   };
 }
 

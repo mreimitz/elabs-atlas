@@ -452,6 +452,11 @@ test("preview never hides or invents exposure: every flag passes through verbati
           ]);
         }
       }
+  // The mover's own drafts: sent on as the service says it, absent above.
+  state.exposure = { ...newState().exposure, broadensAccess: true };
+  state.exposure.opensDrafts = true;
+  for (const kind of ["document", "folder"])
+    assert.equal((await preview(port, kind)).json.opensDrafts, true);
 });
 
 test("preview maps service refusals without leaking existence", async (t) => {

@@ -35,6 +35,15 @@ test("decideDrop: blocked history is refused, widening needs the dialog, the res
     drop.decideDrop({ blockedRestrictedHistory: false, broadensAccess: false }),
     "commit",
   );
+  // The mover's own drafts open to more people: the server says so with the widening.
+  assert.equal(
+    drop.decideDrop({
+      blockedRestrictedHistory: false,
+      broadensAccess: true,
+      opensDrafts: true,
+    }),
+    "confirm",
+  );
 });
 
 test('decideDrop: a move that locks people out of diagrams opens the dialog for "I understand" (DG-132)', () => {

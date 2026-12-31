@@ -1726,13 +1726,15 @@ export function createFolderPublicationServices(config) {
     }, options);
   }
   async function read(fn) {
-    try {
-      return await c.store.read(fn);
-    } catch (e) {
-      if (e instanceof ProjectionValidationError)
-        throw new StoreError("capacity-exceeded");
-      throw e;
-    }
+    return c.store.read(async (tx) => {
+      try {
+        return await fn(tx);
+      } catch (e) {
+        if (e instanceof ProjectionValidationError)
+          throw new StoreError("capacity-exceeded");
+        throw e;
+      }
+    });
   }
   /** The Public revision of an item's source revision (bytes rewritten). */
   async function publicBytes(tx, item, items, idMap) {

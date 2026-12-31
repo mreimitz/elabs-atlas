@@ -270,24 +270,27 @@ async function world(t) {
   };
   const reads = async (who, id) =>
     (await send(who, "GET", `/api/v1/documents/${id}`)).status;
-  const move = async (who, id, destinationFolderId) => {
-    const path = `/api/v1/documents/${id}/move`;
-    const preview = await send(who, "POST", `${path}-preview`, {
+  const movePreview = (who, id, destinationFolderId, kind = "document") =>
+    send(who, "POST", `/api/v1/${kind}s/${id}/move-preview`, {
       destinationFolderId,
     });
-    if (![200, 201].includes(preview.status)) return preview;
-    return send(
+  const moveCommit = (who, id, preview, kind = "document") =>
+    send(
       who,
       "POST",
-      path,
+      `/api/v1/${kind}s/${id}/move`,
       {
-        previewId: preview.json.id,
-        destinationFolderId,
-        expectedDestinationEtag: preview.json.destinationEtag,
-        acknowledgeExposure: preview.json.broadensAccess,
+        previewId: preview.id,
+        destinationFolderId: preview.destinationFolderId,
+        expectedDestinationEtag: preview.destinationEtag,
+        acknowledgeExposure: preview.broadensAccess,
       },
-      { "If-Match": preview.json.sourceEtag },
+      { "If-Match": preview.sourceEtag },
     );
+  const move = async (who, id, destinationFolderId, kind) => {
+    const preview = await movePreview(who, id, destinationFolderId, kind);
+    if (![200, 201].includes(preview.status)) return preview;
+    return moveCommit(who, id, preview.json, kind);
   };
   const bea = await w.employee("Bea");
   await w.grant(w.brand, bea, "contributor");
@@ -311,6 +314,8 @@ async function world(t) {
     mcp,
     reads,
     move,
+    movePreview,
+    moveCommit,
   };
 }
 /** The database's own message behind a store error. */
@@ -594,34 +599,178 @@ test("DG-593: the document at the top decides for the chart's table", async (t) 
     },
   );
 
-  // Known limit: the move of a library chart does not name its table, so the database refuses
-  // it. Whoever first lets a chart have a table changes facts.mjs and policy.mjs together.
+  /** A chart of the library, made by `who`, with a table whose first draft is by `drafter`. */
+  const pair = async (who, folder, title, drafter = who) => {
+    const chart = await x.create(who, folder, title, "chart", chartText);
+    const table = await x.inside(drafter, chart, `${title} data`, "table");
+    return { chart, table };
+  };
+  const foldersOf = async (...ids) => {
+    const folders = [];
+    for (const id of ids) folders.push((await row(id)).folder_id);
+    return folders;
+  };
+
+  await t.test("a library chart moves with its table", async () => {
+    const next = await x.restricted("Next", owner, []);
+    const { chart, table } = await pair(author, brand, "Goes");
+    const answer = ok(await x.move(owner, chart, next.id));
+    assert.equal(JSON.stringify(answer).includes(table), false);
+    assert.deepEqual(await foldersOf(chart, table), [next.id, next.id]);
+    const now = await row(table);
+    assert.equal(now.parent_document_id, chart);
+    assert.equal(now.deleted_at, null);
+    // The table's own audit row names the chart it went with.
+    const { rows } = await db.query(
+      "SELECT details->>'withDocumentId' AS chart FROM audit WHERE resource_id=$1 AND action='resource.move'",
+      [table],
+    );
+    assert.deepEqual(rows, [{ chart }]);
+    // A chart without a table moves as before.
+    const plain = await x.create(author, brand, "Plain", "chart", chartText);
+    ok(await x.move(owner, plain, next.id));
+    assert.deepEqual(await foldersOf(plain), [next.id]);
+  });
+
   await t.test(
-    "a library chart with a table does not move, and nothing has moved",
+    "a preview from before the table changed moves nothing",
     async () => {
-      const wide = await x.restricted("Not here", owner, []);
-      const chart = await x.create(author, brand, "Stays", "chart", chartText);
-      const table = await x.create(
-        author,
-        brand,
-        "Stays data",
-        "table",
-        tableText("Stays data"),
+      const next = await x.restricted("Too late", owner, []);
+      const { chart, table } = await pair(author, brand, "Stale");
+      const preview = await x.movePreview(owner, chart, next.id);
+      assert.ok([200, 201].includes(preview.status), preview.body);
+      const before = await row(table);
+      await x.store.transaction((tx) =>
+        tx.documents.append({
+          documentId: table,
+          expectedHeadRevisionId: before.head_revision_id,
+          expectedVersion: String(before.version),
+          revision: {
+            sourceBytes: Buffer.from(tableText("Stale data, changed")),
+            actorId: author.actor.id,
+            valid: true,
+            schemaVersion: "1",
+            rendererVersion: CONTENT_RENDERER,
+          },
+          audit: {
+            actorId: author.actor.id,
+            action: "document.write",
+            requestId: randomUUID(),
+          },
+        }),
       );
-      // Put under the chart by SQL alone, as no command can.
-      await planted("UPDATE documents SET parent_document_id=$2 WHERE id=$1", [
-        table,
-        chart,
+      const late = await x.moveCommit(owner, chart, preview.json);
+      assert.equal(late.status, 409, late.body);
+      assert.equal(late.body.includes(table), false, late.body);
+      assert.deepEqual(await foldersOf(chart, table), [brand.id, brand.id]);
+      // A new preview shows the new state, and the move works.
+      ok(await x.move(owner, chart, next.id));
+      assert.deepEqual(await foldersOf(chart, table), [next.id, next.id]);
+    },
+  );
+
+  await t.test(
+    "without the rights nothing moves, and nothing names the table",
+    async () => {
+      const next = await x.restricted("Not theirs", owner, []);
+      const { chart, table } = await pair(author, brand, "Kept back");
+      for (const who of [author, bea, stranger]) {
+        const answer = await x.move(who, chart, next.id);
+        assert.equal(answer.status, 404, answer.body);
+        for (const secret of [table, "Kept back data"])
+          assert.equal(answer.body.includes(secret), false, answer.body);
+      }
+      assert.deepEqual(await foldersOf(chart, table), [brand.id, brand.id]);
+    },
+  );
+
+  await t.test(
+    "someone else's unpublished table draft is not opened to new draft readers",
+    async () => {
+      const wide = await x.restricted("Wider", owner, [
+        [author, "contributor"],
+        [bea, "contributor"],
+        [stranger, "contributor"],
       ]);
-      const before = [await row(chart), await row(table)];
-      const answer = await x.move(owner, chart, wide.id);
-      assert.ok(answer.status >= 400, answer.body);
-      assert.deepEqual([await row(chart), await row(table)], before);
-      assert.equal(before[1].parent_document_id, chart);
-      // The table is the reason: the same move of a chart without one works.
-      const plain = await x.create(author, brand, "Goes", "chart", chartText);
-      ok(await x.move(owner, plain, wide.id));
-      assert.equal((await row(plain)).folder_id, wide.id);
+      const theirs = await pair(owner, brand, "Theirs", author);
+      const preview = await x.movePreview(owner, theirs.chart, wide.id);
+      assert.ok([200, 201].includes(preview.status), preview.body);
+      assert.equal(preview.json.broadensAccess, true);
+      assert.equal(preview.json.blockedRestrictedHistory, true);
+      const refused = await x.moveCommit(owner, theirs.chart, preview.json);
+      assert.equal(refused.status, 409, refused.body);
+      for (const secret of [theirs.table, "Theirs data"])
+        assert.equal(refused.body.includes(secret), false, refused.body);
+      assert.deepEqual(await foldersOf(theirs.chart, theirs.table), [
+        brand.id,
+        brand.id,
+      ]);
+      // The mover's own draft goes along.
+      const own = await pair(owner, brand, "Own");
+      ok(await x.move(owner, own.chart, wide.id));
+      assert.deepEqual(await foldersOf(own.chart, own.table), [
+        wide.id,
+        wide.id,
+      ]);
+    },
+  );
+
+  await t.test(
+    "a folder with such a chart moves, its table live or in the Trash",
+    async () => {
+      const next = await x.restricted("New home", owner, []);
+      const box = await x.store.transaction(
+        (tx) =>
+          tx.folders.create({
+            audit: {
+              actorId: owner.actor.id,
+              action: "folder.create",
+              requestId: randomUUID(),
+            },
+            name: "Box",
+            ownerIds: [owner.actor.id],
+            accessMode: "inherited",
+            parentId: brand.id,
+          }),
+        { policyMutation: true },
+      );
+      await x.grant(box, owner, "folder-owner");
+      const live = await pair(owner, box, "Live");
+      const gone = await pair(owner, box, "Gone");
+      await x.trashAlone(owner, gone.table);
+      ok(await x.move(owner, box.id, next.id, "folder"));
+      const { rows } = await db.query(
+        "SELECT parent_id FROM folders WHERE id=$1",
+        [box.id],
+      );
+      assert.deepEqual(rows, [{ parent_id: next.id }]);
+      assert.deepEqual(
+        await foldersOf(live.chart, live.table, gone.chart, gone.table),
+        [box.id, box.id, box.id, box.id],
+      );
+      assert.equal((await row(gone.table)).trashed_alone, true);
+    },
+  );
+
+  await t.test(
+    "a chart whose table went to the Trash alone moves, and the table stays with it there",
+    async () => {
+      const next = await x.restricted("Without data", owner, []);
+      const { chart, table } = await pair(owner, brand, "Emptied");
+      await x.trashAlone(owner, table);
+      ok(await x.move(owner, chart, next.id));
+      // The store carries it (`trashedAloneFollow` in repositories/content.mjs): the database
+      // compares the folder of such a table too.
+      assert.deepEqual(await foldersOf(chart, table), [next.id, next.id]);
+      const now = await row(table);
+      assert.equal(now.trashed_alone, true);
+      assert.notEqual(now.deleted_at, null);
+      assert.equal(now.parent_document_id, chart);
+      // It comes back where the chart is now, as a table of the library.
+      ok(await restore(owner, "document", table));
+      const back = await row(table);
+      assert.equal(back.folder_id, next.id);
+      assert.equal(back.parent_document_id, null);
     },
   );
 

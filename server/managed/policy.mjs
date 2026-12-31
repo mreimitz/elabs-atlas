@@ -7,7 +7,7 @@ import {
 import { hashMetadata } from "./content-compatibility.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { stackSite } from "./error-chain.mjs";
-import { mayBelong, mayOwnDocuments } from "./owned-charts.mjs";
+import { mayBelong } from "./owned-charts.mjs";
 import { validateCatalogSourceDescriptor } from "./catalog-compatibility.mjs";
 import {
   DESIGN_ROOT_SLOT,
@@ -3452,9 +3452,9 @@ export function evaluatePolicy({
           }
         } else {
           docs.push(moved);
-          // DG-574: its charts move with it, so their unpublished drafts
-          // count as the document's own do.
-          if (mayOwnDocuments(moved.kind)) {
+          // DG-574: its charts move with it (and a chart's table, DG-593), so
+          // their unpublished drafts count as the document's own do.
+          if (mayBelong(moved.kind, "table")) {
             const owned = collection(ctx, "ownedCharts")[moved.id];
             requireFact(
               Array.isArray(owned) && owned.length < ctx.limits.maxClosureNodes,

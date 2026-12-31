@@ -681,6 +681,86 @@ test("a document moves with the tables of its charts, and with no other chart's"
   denied(preview(), "invalid-scope", "a table without its chart");
 });
 
+test("DG-593: a chart of the library moves with its own table, and only with the complete list", () => {
+  const f = withTable("doc", "unused"),
+    { documents, history, publicationHistory } = f.facts;
+  // `unused` as a chart of the library, its draft Dana's own; the table's is Bob's.
+  documents.unused.parentDocumentId = null;
+  f.facts.revisions.u1.actorId = "dana";
+  history.unused = ["u1"];
+  publicationHistory.unused = [];
+  Object.assign(f.facts.complete, { subtrees: true, ownedCharts: true });
+  const list = (ids) => (f.facts.ownedCharts = { unused: ids });
+  const move = (operation = {}) =>
+    decide(f, "dana", "resource.move", d("unused", "u1"), {
+      movePhase: "preview",
+      destinationFolderId: "sibling",
+      ...operation,
+    });
+  list(["data"]);
+  allowed(move(), "with its table");
+  list([]);
+  allowed(move(), "without a table");
+
+  // Alice reads here and would contribute in the destination.
+  f.facts.grants.sibling.find(
+    (grant) => grant.principal.objectId === f.actors.alice.objectId,
+  ).role = "contributor";
+  const commit = () =>
+    move({
+      movePhase: "commit",
+      acknowledgeExposure: true,
+      preview: {
+        actorId: "dana",
+        policyVersion: f.facts.policyVersion,
+        resourceId: "unused",
+        resourceKind: "document",
+        resourceVersion: documents.unused.version,
+        destinationFolderId: "sibling",
+        destinationVersion: f.facts.folders.sibling.version,
+        complete: true,
+        expiresAt: NOW + 1000,
+      },
+    });
+  const { gained } = move().exposure;
+  assert.equal(gained.length, 1);
+  allowed(commit(), "the chart alone");
+  list(["data"]);
+  assert.deepEqual(move().exposure, {
+    broadensAccess: true,
+    blockedRestrictedHistory: true,
+    gained,
+  });
+  denied(commit(), "exposure-blocked");
+  f.facts.revisions.t1.actorId = "dana";
+  allowed(commit(), "her own draft of the table");
+
+  documents.data.parentDocumentId = "owned";
+  denied(move(), "invalid-scope", "the table of another chart");
+  documents.data.parentDocumentId = null;
+  denied(move(), "invalid-scope", "a table of the library");
+  documents.data.parentDocumentId = "unused";
+  allowed(move(), "its own again");
+  for (const [facts, label] of [
+    [history, "history"],
+    [publicationHistory, "publications"],
+  ]) {
+    const kept = facts.data;
+    delete facts.data;
+    denied(move(), null, `the table's ${label}`);
+    facts.data = kept;
+  }
+  list("data");
+  denied(move(), null, "no list");
+  f.facts.ownedCharts = {};
+  denied(move(), null, "no list for this chart");
+  delete f.facts.ownedCharts;
+  denied(move(), null, "no lists");
+  list(["data"]);
+  f.facts.complete.ownedCharts = false;
+  denied(move(), null, "incomplete list");
+});
+
 /** The chart's table in the Trash, by itself. */
 function trashedTable(id = "data") {
   const f = withTable("doc", "owned", id);

@@ -5,7 +5,7 @@ import { canonicalMetadata, hashMetadata } from "./content-compatibility.mjs";
 import { POLICY_ACTIONS, ADMINISTRATION_ACTIONS } from "./policy.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { curatedRootSlot } from "./area-slots.mjs";
-import { mayOwnDocuments } from "./owned-charts.mjs";
+import { mayBelong } from "./owned-charts.mjs";
 
 const uuidPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -1505,8 +1505,9 @@ export function createFactsLoader(config) {
               trashedIds: documentIds.filter(inTrash),
             },
           };
-        } else if (mayOwnDocuments(facts.documents[resource.id].kind)) {
-          // DG-574: the charts of the moved document move with it.
+        } else if (mayBelong(facts.documents[resource.id].kind, "table")) {
+          // DG-574: the charts of the moved document move with it, and a
+          // chart's table with the chart (DG-593).
           const owned = await reads.documents.listOwnedIds({
             tenantId: facts.tenantId,
             documentId: resource.id,

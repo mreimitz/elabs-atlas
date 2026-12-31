@@ -44,6 +44,8 @@ import {
   DocumentThumbnail,
   PieceImage,
 } from "./document-look";
+import { DocumentSettingsSkeleton } from "./document-design-editor";
+import { documentSettingsNote } from "./document-design-model";
 import { StoryCover } from "./story-design-editor";
 import { PageThumbnail } from "./theme-preview";
 
@@ -867,23 +869,21 @@ export function DocumentDesignsList() {
   );
 }
 
-const documentThemeNote = (label: string) =>
-  `Colours and type come from the ${label} theme. Page layouts follow in a later release.`;
-
 /**
- * The document design editor before it has read anything: a row per setting, then the page. Its
- * `pages` are the grid a stored design lands on; with none, the single frame of a design with
- * no pictured look.
+ * The document design editor before it has read anything. With `pages` it is what a reader's
+ * published design lands on: the notice and every setting, then the grid of its pages. Without,
+ * a row per setting, then the single frame of a page.
  */
 export function DocumentDesignEditorSkeleton({
   trail,
-  rows,
+  rows = 0,
   pages = 0,
   sample = false,
   phoneNote = false,
 }: {
   trail: DesignCrumb[];
-  rows: number;
+  /** How many settings are drawn as plain rows, where no `pages` are asked for. */
+  rows?: number;
   pages?: number;
   /** A phone shows the larger-screen note first; the skeleton keeps that order. */
   phoneNote?: boolean;
@@ -898,36 +898,40 @@ export function DocumentDesignEditorSkeleton({
     >
       <DesignBar trail={trail} />
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 md:flex-row md:p-6">
-        <div className="flex w-full flex-col gap-4 md:max-w-lg md:shrink-0">
-          {sample && phoneNote ? (
-            <Skeleton className="h-10 w-full" data-skeleton-phone-note="" />
-          ) : null}
-          {sample ? (
-            <>
-              <Skeleton className="h-6 w-16" />
-              <Skeleton className="h-16 w-full" />
-              {/* The Contents page row (name, "Set in Source", On/Off) and the families' hint. */}
-              <Skeleton
-                className="h-[4.25rem] w-full"
-                data-skeleton-contents=""
-              />
-              <Skeleton className="h-6 w-20" />
-            </>
-          ) : null}
-          <div
-            className="flex flex-col divide-y divide-border rounded-sm border border-border"
-            data-skeleton-first=""
-          >
-            {Array.from({ length: rows }, (_, index) => (
-              <div key={index} className="px-3 py-2">
-                <Skeleton className="h-8 w-full" />
-              </div>
-            ))}
+        {pages ? (
+          <DocumentSettingsSkeleton />
+        ) : (
+          <div className="flex w-full flex-col gap-4 md:max-w-lg md:shrink-0">
+            {sample && phoneNote ? (
+              <Skeleton className="h-10 w-full" data-skeleton-phone-note="" />
+            ) : null}
+            {sample ? (
+              <>
+                <Skeleton className="h-6 w-16" />
+                <Skeleton className="h-16 w-full" />
+                {/* The Contents page row (name, "Set in Source", On/Off) and the families' hint. */}
+                <Skeleton
+                  className="h-[4.25rem] w-full"
+                  data-skeleton-contents=""
+                />
+                <Skeleton className="h-6 w-20" />
+              </>
+            ) : null}
+            <div
+              className="flex flex-col divide-y divide-border rounded-sm border border-border"
+              data-skeleton-first=""
+            >
+              {Array.from({ length: rows }, (_, index) => (
+                <div key={index} className="px-3 py-2">
+                  <Skeleton className="h-8 w-full" />
+                </div>
+              ))}
+            </div>
+            <TextSkeleton className="text-pretty text-caption">
+              {documentSettingsNote("Corporate")}
+            </TextSkeleton>
           </div>
-          <TextSkeleton className="text-pretty text-caption">
-            {documentThemeNote("Corporate")}
-          </TextSkeleton>
-        </div>
+        )}
         {sample ? (
           <div
             className="m-0 flex w-full min-w-0 flex-1 flex-col gap-3 md:self-start"
@@ -948,8 +952,8 @@ export function DocumentDesignEditorSkeleton({
             </div>
           </div>
         ) : pages ? (
-          <div className="m-0 flex w-full min-w-0 flex-none flex-col gap-1.5 md:flex-1 md:self-start">
-            <Skeleton className="h-5 w-16" />
+          <div className="m-0 flex w-full min-w-0 flex-none flex-col gap-3 md:flex-1 md:self-start">
+            <TextSkeleton className="text-subtitle">Pages</TextSkeleton>
             <div className={DOCUMENT_PAGE_GRID}>
               {Array.from({ length: pages }, (_, index) => (
                 <div key={index} className="flex flex-col gap-1.5">

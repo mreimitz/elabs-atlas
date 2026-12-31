@@ -985,6 +985,68 @@ test("DG-328 (critic round 2): a phone's draft page opens with where to change s
   assert.doesNotMatch(draw(true, { phone: false }), /data-phone-note/);
 });
 
+for (const phone of [false, true]) {
+  test(`DG-619: a document entry's skeleton holds every setting it lands on (${phone ? "phone" : "wide"})`, () => {
+    const parse = (markup) => new JSDOM(markup).window.document;
+    const landed = parse(
+      render(
+        createElement(overview.DocumentDesignEditor, { name: "plain" }),
+        hosted(),
+        { state: "readonly", phone },
+      ),
+    );
+    const waiting = parse(
+      render(
+        createElement(overview.DocumentDesignEditorSkeleton, {
+          trail: [],
+          pages: 2,
+        }),
+        hosted(),
+        { state: "loading", phone },
+      ),
+    );
+    const plain = (node) => node.textContent.replace(/\s+/g, " ").trim();
+    const texts = (doc, selector) =>
+      [...doc.querySelectorAll(selector)].map(plain);
+    // One block holds the settings column, and the notice above it is inside.
+    const first = waiting.querySelectorAll("[data-skeleton-first]");
+    assert.equal(first.length, 1);
+    assert.ok(first[0].querySelector("[data-skeleton-notice]"));
+    // The same sections and the same rows, in the same order, each with its name.
+    const sections = texts(landed, "section[data-section] > h2");
+    assert.ok(sections.length >= 4);
+    assert.deepEqual(
+      texts(waiting, "[data-skeleton-section] > :first-child"),
+      sections,
+    );
+    const label = ".truncate.text-body.font-medium";
+    const labels = texts(landed, label);
+    assert.equal(
+      labels.length,
+      landed.querySelectorAll("[data-setting-row]").length,
+    );
+    assert.deepEqual(texts(waiting, label), labels);
+    assert.equal(
+      waiting.querySelectorAll("[data-skeleton-setting]").length,
+      labels.length,
+    );
+    // The lines that wrap by width are the same words: the notice, the hints, the closing note.
+    const held = plain(first[0]);
+    const lines = texts(
+      landed,
+      '[role="alert"], section[data-section] .text-pretty.text-caption, p.text-caption',
+    ).filter(Boolean);
+    assert.ok(lines.length >= labels.length);
+    for (const line of lines) assert.ok(held.includes(line), line);
+    // None of it is read out or can be reached.
+    for (const node of first[0].querySelectorAll("p, label, input, button"))
+      assert.ok(
+        node.closest('.invisible[aria-hidden="true"]'),
+        node.outerHTML.slice(0, 200),
+      );
+  });
+}
+
 test("a published document design read in Design draws its overrides as documents do (review F1)", async () => {
   // Two published designs, read as the hosted area reads them: the whitepaper with its cover logo
   // on dark (the inverse logo) and a copy with its logo on light (the primary), each setting its

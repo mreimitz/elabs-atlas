@@ -2,12 +2,16 @@
 // parts the server module builds (server/managed/design-system-colours-type.mjs), so the pages are
 // checked against real measurements, not hand-made numbers.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import { JSDOM } from "jsdom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
+import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import { contrastRatio } from "../../src/spec/colour-contrast.mjs";
 import { mergeThemeLayers } from "../../src/spec/theme-resolution.mjs";
 import {
   coloursPart,
@@ -256,6 +260,32 @@ test("Colours page: used by links to usage; the pairs matrix has a cell per ink 
     '[data-pair="brand.highlight on brand.surface"]',
   );
   assert.equal(pale.getAttribute("data-passes"), "no");
+});
+
+test("DG-619: a failing pair's ratio is itself readable on the card, in both schemes", async () => {
+  const doc = dom(
+    createElement(coloursPage.SystemColoursPage, {
+      systemId: "sys-1",
+      systemLabel: "Corporate",
+      colours,
+    }),
+  );
+  const ratio = doc.querySelector(
+    '[data-pair][data-passes="no"] .tabular-nums',
+  );
+  const token = [...ratio.classList]
+    .find((name) => name.startsWith("text-destructive"))
+    ?.slice("text-".length);
+  assert.ok(token, ratio.className);
+  const pack = loadOrganizationPack({ root });
+  const { schemes } = JSON.parse(
+    await readFile(join(pack.directory, pack.manifest.theme.tokens), "utf8"),
+  );
+  for (const scheme of ["light", "dark"]) {
+    const { tokens } = schemes[scheme];
+    const measured = contrastRatio(tokens[`--${token}`], tokens["--card"]);
+    assert.ok(measured >= 4.5, `${scheme}: ${token} on card is ${measured}`);
+  }
 });
 
 test("Colours page: where colours come from names what differs from the base system", () => {

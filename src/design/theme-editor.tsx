@@ -1022,8 +1022,40 @@ export function ThemeEditor({
       {text}
     </p>
   );
+  // The note of a theme that sets no colour, with its one way forward. A draft's page draws it on
+  // Colours, where the accent's row is: on another tab it would stand beside that tab's own empty
+  // state, over a button whose row is not shown (DG-619).
+  const followsNote =
+    (state === "empty" || draftSetsNothing) && editable ? (
+      <div
+        data-design-empty=""
+        data-theme-follows=""
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-3 rounded-sm border border-dashed border-border px-4 py-3",
+          draftSource && "mt-4",
+        )}
+      >
+        <p className="text-body text-foreground">
+          {theme.label} follows {parent} for every colour. Override one to make
+          it its own.
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setGroup("brand");
+            setSelected("brand.accent");
+            // Every colour is listed again, so the row it opens is there to see.
+            setOnlyChanged(false);
+          }}
+        >
+          Override the accent
+        </Button>
+      </div>
+    ) : null;
   const coloursPanel = (
     <>
+      {followsNote}
       {colourSections.length
         ? colourSections
         : searching
@@ -1282,27 +1314,7 @@ export function ThemeEditor({
             </AlertDescription>
           </Alert>
         ) : null}
-        {(state === "empty" || draftSetsNothing) && editable ? (
-          <div
-            data-design-empty=""
-            className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-dashed border-border px-4 py-3"
-          >
-            <p className="text-body text-foreground">
-              {theme.label} follows {parent} for every colour. Override one to
-              make it its own.
-            </p>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setGroup("brand");
-                setSelected("brand.accent");
-              }}
-            >
-              Override the accent
-            </Button>
-          </div>
-        ) : null}
+        {draftSource ? null : followsNote}
       </div>
       {phone ? (
         <div className="relative flex min-h-0 flex-1 scroll-pt-16 tabs-underline:scroll-pt-19.25 flex-col gap-6 overflow-y-auto p-4 [&>*]:shrink-0">

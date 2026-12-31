@@ -3,6 +3,8 @@
 ## 2026-12-31
 
 * **Retirement check** on ccf6e810b: all three milestones stay open. The scripts are updated on main (daafcb133, e27065627, 08c6e098c); each milestone needs a run of the mocked design-area and theme-editor browser scripts, which was not done here.
+* **Phones, decided by the supervisor**: the Design editors are read-only on a phone, so "Confirm <name>" is hidden there and only the "Check this" mark stays. The design system's own draft page (`src/managed/profile/package-draft-page.tsx`, `package-draft-checks.tsx`) keeps "Confirm", "Confirm all" and "Submit package" on phones on purpose: it is where a person reviews, confirms and submits.
+* **"See impact" and "Choose samples" stay on phones**: the choice of samples has its own table (`design_samples`) and is in no text, revision, publication or backup. It is one set per design system, shared by all its drafts and saved at once, so it decides which examples a reviewer is shown, not what is approved.
 
 ## 2026-12-20
 

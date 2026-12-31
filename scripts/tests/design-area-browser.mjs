@@ -319,9 +319,9 @@ function published(design) {
  * `filled` (every design published), `empty` (none), `absent` (no administrator opened the
  * area yet: 404), `error` (the area's read refused until `recover()`), `hold` (the area's read
  * waits until `release()`), `default-fails` (Set as default refused), `long-name` (every design
- * with a very long name).
+ * with a very long name). `shell`: the page stands in the app's shell, which reads for itself.
  */
-async function serve(page, { role, scenario = "filled" }) {
+async function serve(page, { role, scenario = "filled", shell = false }) {
   const nothing = scenario === "empty" || scenario === "hold-empty";
   const state = {
     defaults: nothing ? emptyDefaults() : { ...FIRST_DEFAULTS },
@@ -488,7 +488,8 @@ async function serve(page, { role, scenario = "filled" }) {
         headers: { "cache-control": "no-store" },
         body: ARTWORK_SVG,
       });
-    state.unexpected.push(`${method} ${path}`);
+    if (!(shell && method === "GET" && SHELL_READS.has(path)))
+      state.unexpected.push(`${method} ${path}`);
     return json(route, 404, refusal("not-found", "Not found."));
   });
   return {
@@ -496,6 +497,48 @@ async function serve(page, { role, scenario = "filled" }) {
     recover: () => (state.failing = false),
   };
 }
+
+/**
+ * DG-619: what the app's shell reads on any page, the Design area's included. The sidebar draws
+ * the Personal, Shared, Public and Catalog branches (`ManagedNavigation`), and its catalog tree
+ * and search read the catalog once per page load (`catalog-service.ts`); the bell reads its count
+ * and the tab opens its change stream. None is the list of design systems, which `listReads`
+ * counts. They are refused as a server without those areas refuses them, so the sidebar holds the
+ * Design branch alone. Without the shell, and for any other path, a read is still unexpected.
+ */
+const SHELL_READS = new Set([
+  "/api/catalog/all",
+  "/api/v1/personal",
+  "/api/v1/public",
+  "/api/v1/catalog-area",
+  "/api/v1/shared/documents",
+  "/api/v1/me/inbox/unread",
+  "/api/v1/events",
+  // The person's own profile (the sidebar's account entry) and what search offers as recent.
+  "/api/me/profile",
+  "/api/v1/me/recent",
+]);
+
+/**
+ * DG-619: the most a one-row toolbar may stand: the pack's own bar (`h-header`, its
+ * `--header-size` in `--spacing` steps of 4 px, as the hosted walk measures it since DG-359) and
+ * its 1 px line. The bar's height is fixed on the design pages, so neither a second row nor a
+ * name that wraps makes it taller: `oneRowToolbar` checks for both itself.
+ */
+const TOOLBAR_LIMIT = await (async () => {
+  const pack = loadOrganizationPack({ root });
+  const { schemes } = JSON.parse(
+    await readFile(join(pack.directory, pack.manifest.theme.tokens), "utf8"),
+  );
+  const sizes = new Set(
+    ["light", "dark"].map((scheme) =>
+      Number(schemes[scheme].tokens["--header-size"]),
+    ),
+  );
+  const [size] = sizes;
+  assert.ok(sizes.size === 1 && size > 0, "one --header-size in both schemes");
+  return size * 4 + 1;
+})();
 
 function emptyDefaults() {
   return { theme: null, "story-template": null, "document-design": null };
@@ -547,7 +590,8 @@ async function check(name, fn) {
     console.log(
       `  ${String(error?.stack ?? error)
         .split("\n")
-        .slice(0, 6)
+        // DG-619: room for a whole list of differences; six lines hid all but its first two.
+        .slice(0, 40)
         .join("\n  ")}`,
     );
   }
@@ -585,7 +629,7 @@ async function open({
     if (IGNORED.some((pattern) => pattern.test(text))) return;
     errors.push(text);
   });
-  const api = await serve(page, { role, scenario });
+  const api = await serve(page, { role, scenario, shell });
   await page.goto(
     `${harness}?theme=${theme}${shell ? "&shell=1" : ""}${hash}`,
     { timeout: 120_000 },
@@ -631,6 +675,75 @@ async function noSidewaysScroll(page, where) {
     scroll <= width + 1,
     `${where} scrolls sideways: ${scroll} > ${width}`,
   );
+}
+
+/**
+ * DG-619: the toolbar stands one row high and holds what it draws: nothing runs out of it above or
+ * below (1 px tolerance). Two lines of a name fit inside the bar, so the current crumb is measured
+ * against its own line height as well. The bar's fade over the content (`::after`, index.css) lies
+ * below the bar by design and would count as overflow, so it is off while this measures. Text for
+ * screen readers alone (1 px, clipped) is no box a person sees.
+ */
+async function oneRowToolbar(toolbar, where) {
+  const { height, scroll, client, out, crumbs } = await toolbar.evaluate(
+    (bar) => {
+      const style = document.createElement("style");
+      style.textContent =
+        '[data-slot="diagram-toolbar"]::after { content: none !important; }';
+      document.head.append(style);
+      try {
+        const box = bar.getBoundingClientRect();
+        return {
+          height: box.height,
+          scroll: bar.scrollHeight,
+          client: bar.clientHeight,
+          out: [...bar.querySelectorAll("*")].flatMap((el) => {
+            const own = el.getBoundingClientRect();
+            if (own.width <= 1 || own.height <= 1) return [];
+            if (!el.checkVisibility({ visibilityProperty: true })) return [];
+            if (own.top >= box.top - 1 && own.bottom <= box.bottom + 1)
+              return [];
+            return [
+              `${el.cloneNode(false).outerHTML.slice(0, 160)} ${own.top}-${own.bottom} in ${box.top}-${box.bottom}`,
+            ];
+          }),
+          crumbs: [...bar.querySelectorAll('[aria-current="page"]')].map(
+            (el) => {
+              let line = parseFloat(getComputedStyle(el).lineHeight);
+              if (Number.isNaN(line)) {
+                // `normal`: the font decides, so one line of it is measured, out of the flow.
+                const probe = document.createElement("span");
+                probe.style.cssText =
+                  "position: absolute; visibility: hidden; white-space: nowrap;";
+                probe.textContent = "x";
+                el.append(probe);
+                line = probe.getBoundingClientRect().height;
+                probe.remove();
+              }
+              return { height: el.getBoundingClientRect().height, line };
+            },
+          ),
+        };
+      } finally {
+        style.remove();
+      }
+    },
+  );
+  assert.ok(
+    height <= TOOLBAR_LIMIT,
+    `${where}: toolbar height ${height}, limit ${TOOLBAR_LIMIT}`,
+  );
+  assert.ok(
+    scroll <= client + 1,
+    `${where}: the toolbar's content is ${scroll} px high in ${client} px`,
+  );
+  assert.deepEqual(out, [], `${where}: runs out of the toolbar`);
+  assert.ok(crumbs.length > 0, `${where}: the toolbar names the page`);
+  for (const crumb of crumbs)
+    assert.ok(
+      crumb.height > 0 && crumb.height <= crumb.line * 1.5,
+      `${where}: the page's name is ${crumb.height} px high, one line is ${crumb.line} px`,
+    );
 }
 
 /** The selected segment of a screen's one or more SegmentedFields, against its track (sRGB). */
@@ -1074,9 +1187,10 @@ try {
         ),
       ]);
     }
+    // Printed first, so a failed run still says every time it took.
+    console.log(`  ${timings.map(([t, ms]) => `${t} ${ms} ms`).join(", ")}`);
     for (const [target, elapsed] of timings)
       assert.ok(elapsed < 1000, `${target} took ${elapsed} ms`);
-    console.log(`  ${timings.map(([t, ms]) => `${t} ${ms} ms`).join(", ")}`);
     assert.deepEqual(errors, []);
     await close();
   });
@@ -2427,10 +2541,7 @@ try {
         const toolbar = page.locator('[data-slot="diagram-toolbar"]');
         await toolbar.getByText("for the northern region").waitFor();
         const bounds = await toolbar.boundingBox();
-        assert.ok(
-          bounds.height <= 49,
-          `global toolbar height ${bounds.height}`,
-        );
+        await oneRowToolbar(toolbar, `global long name ${viewport.width}`);
         assert.ok(bounds.x + bounds.width <= viewport.width);
         assert.equal(
           await page.locator("[data-design-area] [data-design-bar]").count(),
@@ -2443,15 +2554,18 @@ try {
         await page.locator("[data-design-system-entry]").first().waitFor();
         await shot(page, `global-long-name-${viewport.width}`);
         if (viewport.width > 768) {
-          // DG-603: Design home's action (New design system) and a system's Colours list (DG-608:
-          // New design system alone) are both in the global toolbar.
+          // DG-603: Design home draws its action (New design system) once, in the page's own
+          // header beside its other controls, and none in the global toolbar.
           await go(page, "#m/design");
-          await toolbar.locator("[data-create-theme]").waitFor();
+          await page
+            .locator('[data-surface="overview"] header [data-create-theme]')
+            .waitFor();
           assert.equal(
-            await toolbar.locator("[data-create-theme]").count(),
+            await page.locator("[data-create-theme]").count(),
             1,
-            "home's action uses the global toolbar",
+            "home offers New design system once, in its header",
           );
+          assert.equal(await toolbar.locator("[data-create-theme]").count(), 0);
           // DG-604, DG-608: the Colours page's New design system sits in its More menu, whose
           // trigger is in the global toolbar; the Colours list offers no New draft (DG-608).
           await go(page, listHash("themes"));
@@ -2481,7 +2595,7 @@ try {
               .count(),
             0,
           );
-          assert.ok((await toolbar.boundingBox()).height <= 49);
+          await oneRowToolbar(toolbar, `Colours list ${viewport.width}`);
         }
         assert.deepEqual(errors, []);
         await close();

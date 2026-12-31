@@ -55,7 +55,7 @@ export function HealthList({
             className={cn(
               "min-w-0 flex-1",
               item.status === "warning" && "text-warning-text",
-              item.status === "error" && "text-destructive",
+              item.status === "error" && "text-destructive-text",
             )}
           >
             {item.text}

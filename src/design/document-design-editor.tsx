@@ -44,6 +44,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Skeleton,
   ToggleGroup,
   ToggleGroupItem,
 } from "@elabs-ai/components-ui";
@@ -91,6 +92,7 @@ import {
   ReadOnlyNotice,
   RestrictedNotice,
   SuggestDialog,
+  TextSkeleton,
   UndoRedoButtons,
   useDesignView,
   useLastGood,
@@ -107,6 +109,7 @@ import { coverLogoArt } from "../managed/document-export/designs/cover-logo";
 import {
   DOCUMENT_COLOURS,
   DOCUMENT_FAMILIES,
+  DOCUMENT_FAMILY_HINT,
   DOCUMENT_FONTS,
   LOGO_KEY,
   anchoredRect,
@@ -114,6 +117,8 @@ import {
   changedKeys,
   clampRect,
   colourKey,
+  documentReadOnlyText,
+  documentSettingsNote,
   fontKey,
   formatRect,
   lookOf,
@@ -659,9 +664,7 @@ export function DocumentDesignEditor({
           ) : null}
           {readOnly ? (
             <ReadOnlyNotice version={shortVersion(design.version)}>
-              {phone
-                ? "Published versions are read-only. To change a setting, start a draft on a larger screen."
-                : "Published versions are read-only. To change a setting, choose New draft in Document designs."}
+              {documentReadOnlyText(phone)}
             </ReadOnlyNotice>
           ) : null}
           {blocked ? (
@@ -784,7 +787,7 @@ export function DocumentDesignEditor({
               </span>
             </p>
             <p className="text-caption text-muted-foreground">
-              The families are fixed; a new one needs a release.
+              {DOCUMENT_FAMILY_HINT}
             </p>
             {refusalIn("family")}
           </Section>
@@ -967,8 +970,7 @@ export function DocumentDesignEditor({
             {refusalIn("logo")}
           </Section>
           <p className="text-pretty text-caption text-muted-foreground">
-            Colours, fonts and the logo come from the {themeLabel} theme unless
-            this design sets them. Page layouts follow in a later release.
+            {documentSettingsNote(themeLabel)}
           </p>
         </div>
 
@@ -1063,6 +1065,152 @@ function Section({
       </h2>
       {children}
     </section>
+  );
+}
+
+/** A block a loading screen draws where `children` will land: the same content, unseen. */
+function HeldBlock({ children }: { children: React.ReactNode }) {
+  return (
+    <Skeleton>
+      <div className="invisible" aria-hidden="true">
+        {children}
+      </div>
+    </Skeleton>
+  );
+}
+
+/** A setting's name, hint and where it comes from, as every row's first line lands. */
+function HeldRowHead({ label, hint }: { label: string; hint?: string }) {
+  return (
+    <div className="flex min-w-0 items-baseline justify-between gap-3">
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-body font-medium">{label}</span>
+        {hint ? <span className="text-pretty text-caption">{hint}</span> : null}
+      </span>
+      <Status own={false} edited={false} from="Corporate" />
+    </div>
+  );
+}
+
+function HeldSection({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2" data-skeleton-section="">
+      <TextSkeleton className="text-subtitle">{title}</TextSkeleton>
+      {children}
+    </div>
+  );
+}
+
+/** The family most designs hold; a design of another family may land a line taller. */
+const HELD_FAMILY = DOCUMENT_FAMILIES.find((family) => family.id === "plain")!;
+const HELD_LIST =
+  "flex flex-col divide-y divide-border rounded-sm border border-border";
+
+/**
+ * DG-619: the settings column a reader's published design lands on, before it is read. Every
+ * design shows the same settings (family, colours, fonts, logo), so the column holds its landed
+ * height: a phone stacks the pages under it, and they stay where they were drawn. A design's
+ * family, theme and own values are not known yet and may still change how a line wraps.
+ */
+export function DocumentSettingsSkeleton() {
+  const { phone } = useDesignView();
+  return (
+    <div
+      className="flex w-full flex-col gap-5 md:max-w-lg md:shrink-0"
+      data-skeleton-first=""
+    >
+      <ReadOnlyNotice version="1.0" placeholder first={false}>
+        {documentReadOnlyText(phone)}
+      </ReadOnlyNotice>
+      <HeldSection title="Family">
+        <div className="rounded-sm border border-border p-3">
+          <HeldBlock>
+            <Label className="flex flex-col gap-0.5 font-normal">
+              <span className="text-body font-medium">{HELD_FAMILY.label}</span>
+              <span className="text-caption">{HELD_FAMILY.text}</span>
+            </Label>
+          </HeldBlock>
+        </div>
+        <div className="rounded-sm border border-border p-3 text-body">
+          <HeldBlock>
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">Contents page</span>
+              <span className="text-caption">Set in Source</span>
+            </span>
+          </HeldBlock>
+        </div>
+        <TextSkeleton className="text-caption">
+          {DOCUMENT_FAMILY_HINT}
+        </TextSkeleton>
+      </HeldSection>
+      <HeldSection title="Colours">
+        <div className={HELD_LIST}>
+          {DOCUMENT_COLOURS.map((entry) => {
+            const role = ROLES.find((r) => r.id === entry.id)!;
+            // No theme is read yet: any colour holds the field and its contrast line.
+            const held = resolveRole(ROLES, [], "", entry.id, "light").value;
+            return (
+              <div key={entry.id} className="p-3" data-skeleton-setting="">
+                <HeldBlock>
+                  <div className="flex flex-col gap-2">
+                    <HeldRowHead label={entry.label} hint={entry.hint} />
+                    <SchemeField
+                      role={role}
+                      scheme="light"
+                      quiet
+                      value={held}
+                      provenance={null}
+                      overridden={false}
+                      surfaces={{ light: role.readOn ? held : null }}
+                      swatches={[]}
+                      editable={false}
+                      onEdit={() => false}
+                      onFieldDone={() => {}}
+                    />
+                  </div>
+                </HeldBlock>
+              </div>
+            );
+          })}
+        </div>
+      </HeldSection>
+      <HeldSection title="Fonts">
+        <div className={HELD_LIST}>
+          {DOCUMENT_FONTS.map((entry) => (
+            <div key={entry.id} className="p-3" data-skeleton-setting="">
+              <HeldBlock>
+                <div className="flex flex-col gap-2">
+                  <HeldRowHead label={entry.label} hint={entry.hint} />
+                  <span className="text-body">{SHIPPED_FONTS[0]}</span>
+                </div>
+              </HeldBlock>
+            </div>
+          ))}
+        </div>
+      </HeldSection>
+      <HeldSection title="Logo">
+        <div
+          className="rounded-sm border border-border p-3"
+          data-skeleton-setting=""
+        >
+          <HeldBlock>
+            <div className="flex flex-col gap-2">
+              <HeldRowHead label="Logo on the cover" />
+              <span className="block h-12 w-40" />
+            </div>
+          </HeldBlock>
+        </div>
+      </HeldSection>
+      <TextSkeleton className="text-pretty text-caption">
+        {documentSettingsNote("Corporate")}
+      </TextSkeleton>
+    </div>
   );
 }
 

@@ -306,7 +306,7 @@ export function ContrastPairs({ pairs }: { pairs: ColoursPart["pairs"] }) {
                           className={cn(
                             "text-caption tabular-nums",
                             measure?.passes === false
-                              ? "text-destructive"
+                              ? "text-destructive-text"
                               : measure?.passes === true
                                 ? "text-success-text"
                                 : "text-muted-foreground",

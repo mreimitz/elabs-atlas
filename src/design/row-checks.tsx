@@ -3,7 +3,8 @@
  * are the package page's own (a gray Badge, a ghost icon button with the value's name in its
  * tooltip); the count and "Confirm all" stay on the package page. The editor's page reads the
  * package text once and hands the marks to its rows through this context, so a row needs no
- * prop of its own; outside the provider a row draws nothing extra.
+ * prop of its own; outside the provider a row draws nothing extra. A phone only reads a design
+ * (DG-619): the mark stays there, the Confirm button, which changes the package text, does not.
  */
 import { createContext, useContext } from "react";
 import { Badge, IconButton, cn } from "@elabs-ai/components-ui";
@@ -12,6 +13,7 @@ import {
   CHECK_WORDS,
   type PackageCheck,
 } from "../managed/profile/package-checks-model";
+import { useDesignView } from "./design-shared";
 
 export interface RowChecks {
   /** The marks the package text still holds. */
@@ -30,7 +32,10 @@ export function useRowChecks(): RowChecks | null {
   return useContext(RowChecksContext);
 }
 
-/** One mark and its Confirm button, for the row named `name`; nothing without a mark. */
+/**
+ * One mark and its Confirm button (none on a phone), for the row named `name`; nothing without
+ * a mark.
+ */
 export function RowCheck({
   mark,
   name,
@@ -41,6 +46,7 @@ export function RowCheck({
   className?: string;
 }) {
   const checks = useRowChecks();
+  const { phone } = useDesignView();
   if (!mark) return null;
   return (
     <span
@@ -53,11 +59,10 @@ export function RowCheck({
       >
         {CHECK_WORDS.mark}
       </Badge>
-      {checks?.confirm ? (
+      {checks?.confirm && !phone ? (
         <IconButton
           variant="ghost"
           size="icon-sm"
-          className="max-sm:size-11"
           label={CHECK_WORDS.confirmValue(name)}
           icon={<Check aria-hidden="true" />}
           disabled={checks.busy}

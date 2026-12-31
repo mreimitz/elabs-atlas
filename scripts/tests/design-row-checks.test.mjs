@@ -1,7 +1,7 @@
 // DG-609: the "Check this" marks on the theme editor's own rows (colours, fonts, logos, artwork),
 // not only on the package page: which mark belongs to which row, and that a row with an open mark
 // draws the gray badge and the bare Confirm button, and a row without one (or after the confirm
-// removed it) draws neither.
+// removed it) draws neither. On a phone (DG-619) the badge stays and the Confirm button goes.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -52,31 +52,45 @@ test("a mark finds the row that shows its value", () => {
   assert.equal(model.colourMark(after, "brand.accent"), null);
 });
 
-function roleRow(value) {
+/** The design page around the rows, as the draft's own page hands it over. */
+const VIEW = {
+  state: "filled",
+  navigate: () => {},
+  canEdit: true,
+  retry: () => {},
+  embedded: true,
+};
+const PHONE = { phone: true };
+
+function roleRow(value, { phone = false } = {}) {
   const role = fixtures.ROLES.find((entry) => entry.id === "brand.accent");
   const published = fixtures.THEMES.find((layer) => layer.name === "corporate");
   return renderToStaticMarkup(
     createElement(
-      TooltipProvider,
-      null,
+      shared.DesignViewProvider,
+      { value: { ...VIEW, phone } },
       createElement(
-        rowChecks.RowChecksProvider,
-        { value },
-        createElement(theme.RoleRow, {
-          role,
-          themes: fixtures.THEMES,
-          themeName: "corporate",
-          draft: {},
-          baseline: published,
-          open: false,
-          editable: false,
-          viewNote: null,
-          refusal: null,
-          onToggle: () => {},
-          onShow: () => {},
-          onEdit: () => true,
-          onFieldDone: () => {},
-        }),
+        TooltipProvider,
+        null,
+        createElement(
+          rowChecks.RowChecksProvider,
+          { value },
+          createElement(theme.RoleRow, {
+            role,
+            themes: fixtures.THEMES,
+            themeName: "corporate",
+            draft: {},
+            baseline: published,
+            open: false,
+            editable: false,
+            viewNote: null,
+            refusal: null,
+            onToggle: () => {},
+            onShow: () => {},
+            onEdit: () => true,
+            onFieldDone: () => {},
+          }),
+        ),
       ),
     ),
   );
@@ -88,6 +102,13 @@ test("a colour row with an open mark draws Check this and a Confirm button", () 
   assert.match(html, />Check this</);
   assert.match(html, /data-slot="row-check-confirm"/);
   assert.match(html, /aria-label="Confirm Accent"/);
+});
+
+test("a colour row on a phone draws Check this without the Confirm button", () => {
+  const html = roleRow({ marks, confirm: () => {}, busy: false }, PHONE);
+  assert.match(html, /data-row-check="colours:brand\.accent"/);
+  assert.match(html, />Check this</);
+  assert.doesNotMatch(html, /row-check-confirm|Confirm Accent/);
 });
 
 test("a person who may not confirm sees the mark without the button", () => {
@@ -128,21 +149,14 @@ checks:
   - { part: artwork, key: hero, from: slide 2 }
 `);
 
-function editorElement(value) {
+function editorElement(value, { phone = false } = {}) {
   return createElement(
     data.DesignDataProvider,
     { value: data.FIXTURE_DESIGN_DATA },
     createElement(
       shared.DesignViewProvider,
       {
-        value: {
-          state: "filled",
-          navigate: () => {},
-          phone: false,
-          canEdit: true,
-          retry: () => {},
-          embedded: true,
-        },
+        value: { ...VIEW, phone },
       },
       createElement(
         TooltipProvider,
@@ -167,7 +181,8 @@ function editorElement(value) {
     ),
   );
 }
-const editorPage = (value) => renderToStaticMarkup(editorElement(value));
+const editorPage = (value, view) =>
+  renderToStaticMarkup(editorElement(value, view));
 
 /** The markup of one row: from its opening attribute to the next row of the same kind. */
 function rowOf(html, attribute) {
@@ -198,6 +213,16 @@ for (const [label, attribute, id, name] of ROWS) {
     assert.match(row, />Check this</);
     assert.match(row, /data-slot="row-check-confirm"/);
     assert.match(row, new RegExp(`aria-label="Confirm ${name}"`));
+  });
+
+  test(`the ${label} row on a phone draws its mark without a Confirm button`, () => {
+    const row = rowOf(
+      editorPage({ marks: PAGE_MARKS, confirm: () => {}, busy: false }, PHONE),
+      attribute,
+    );
+    assert.match(row, new RegExp(`data-row-check="${id}"`));
+    assert.match(row, />Check this</);
+    assert.doesNotMatch(row, /row-check-confirm|aria-label="Confirm /);
   });
 
   test(`the ${label} row shows the mark without a button when the person may not confirm`, () => {

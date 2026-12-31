@@ -145,7 +145,7 @@ function Variant({
         </p>
       ) : null}
       {problem ? (
-        <p role="alert" className="text-caption text-destructive">
+        <p role="alert" className="text-caption text-destructive-text">
           {problem}
         </p>
       ) : null}

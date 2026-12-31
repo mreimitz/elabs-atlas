@@ -290,8 +290,6 @@ function Surface({ route }: { route: DesignRoute }) {
   }
 }
 
-/** Layout, contents page and one zone, what most designs hold: the real count is not read yet. */
-const ENTRY_SKELETON_SETTINGS = 3;
 /** Cover and chapter, what every stored design has; a contents page is only one more. */
 const ENTRY_SKELETON_PAGES = 2;
 
@@ -299,8 +297,8 @@ const ENTRY_SKELETON_PAGES = 2;
  * An address to one entry before the area is read: the entry's own screen is known, its name is
  * not. Its editor cannot stand in, since an unknown name is its "could not open" state. Every
  * hosted reader lands on a stored design, in the read-only state: themes and stories with the
- * notice, a document with its page grid. The notice's block goes when owners stop seeing the
- * notice (DG-327, DG-328).
+ * notice, a document with the notice, its settings and its page grid. The notice's block goes
+ * when owners stop seeing the notice (DG-327, DG-328).
  */
 function EntrySkeleton({ route }: { route: DesignRoute }) {
   const trail = (label: string, section: DesignRoute): DesignCrumb[] => [
@@ -327,7 +325,6 @@ function EntrySkeleton({ route }: { route: DesignRoute }) {
       return (
         <DocumentDesignEditorSkeleton
           trail={trail("Document designs", { surface: "documents" })}
-          rows={ENTRY_SKELETON_SETTINGS}
           pages={ENTRY_SKELETON_PAGES}
         />
       );

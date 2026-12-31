@@ -550,14 +550,18 @@ export function BlockedAction({
 /**
  * The notice above a published version. As a `placeholder` it is the block a loading screen draws
  * where the notice will land: the same words, unseen, so it is the notice's height at every width.
+ * It is the screen's first block (`data-skeleton-first`) unless `first` is off: a column that holds
+ * the notice is then the first block itself.
  */
 export function ReadOnlyNotice({
   version,
   placeholder = false,
+  first = true,
   children,
 }: {
   version: string;
   placeholder?: boolean;
+  first?: boolean;
   children: ReactNode;
 }) {
   const notice = (
@@ -568,7 +572,10 @@ export function ReadOnlyNotice({
     </Alert>
   );
   return placeholder ? (
-    <Skeleton data-skeleton-notice="" data-skeleton-first="">
+    <Skeleton
+      data-skeleton-notice=""
+      data-skeleton-first={first ? "" : undefined}
+    >
       <div className="invisible" aria-hidden="true">
         {notice}
       </div>

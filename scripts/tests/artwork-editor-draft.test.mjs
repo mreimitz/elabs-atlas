@@ -101,6 +101,31 @@ test("a draft with no artwork shows the empty state with its Add control", () =>
   assert.match(html, /data-action="add-artwork"/);
 });
 
+/** One tab panel of the draft's page, up to the next panel. */
+const panelOf = (html, name) => {
+  const at = html.indexOf(`data-system-panel="${name}"`);
+  assert.ok(at > 0, `the ${name} panel is drawn`);
+  const next = html.indexOf('data-system-panel="', at + 1);
+  return html.slice(at, next < 0 ? undefined : next);
+};
+
+test("DG-619: a draft that sets nothing says so on Colours alone, so no tab shows two empty states", () => {
+  const html = page(EMPTY);
+  assert.equal(html.match(/data-theme-follows=""/g)?.length, 1);
+  assert.match(panelOf(html, "colours"), /data-theme-follows=""/);
+  assert.match(panelOf(html, "colours"), /Override the accent/);
+  // The note leaves with its tab: Artwork has its own empty state and nothing of the colours'.
+  const artworkPanel = panelOf(html, "artwork");
+  assert.equal(artworkPanel.match(/data-design-empty=""/g)?.length, 1);
+  assert.match(artworkPanel, /No artwork in this theme yet/);
+  assert.equal(html.match(/data-design-empty=""/g)?.length, 2);
+  // Nothing stands above the tabs, where every tab would show it.
+  assert.doesNotMatch(
+    html.slice(0, html.indexOf("data-system-panel=")),
+    /data-design-empty/,
+  );
+});
+
 test("a phone draws no editing control and says where to change artwork", () => {
   const html = page(FILLED, { editable: true }, { phone: true });
   assert.match(html, /data-artwork-section/);

@@ -65,6 +65,18 @@ export const DOCUMENT_FONTS = [
   { id: "body", label: "Text font", hint: "Body text and captions" },
 ] as const;
 
+/** The read-only notice's sentence, as the screen and its loading state both draw it. */
+export const documentReadOnlyText = (phone: boolean): string =>
+  phone
+    ? "Published versions are read-only. To change a setting, start a draft on a larger screen."
+    : "Published versions are read-only. To change a setting, choose New draft in Document designs.";
+
+/** The families' hint, and the settings' closing line: on the screen and in its loading state. */
+export const DOCUMENT_FAMILY_HINT =
+  "The families are fixed; a new one needs a release.";
+export const documentSettingsNote = (themeLabel: string): string =>
+  `Colours, fonts and the logo come from the ${themeLabel} theme unless this design sets them. Page layouts follow in a later release.`;
+
 export interface ZoneRect {
   x: number;
   y: number;

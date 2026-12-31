@@ -578,7 +578,8 @@
     "DG-647",
     "DG-648",
     "DG-649",
-    "DG-650"
+    "DG-650",
+    "DG-651"
   ],
   "allocated_rs": [
     "RS-01",
@@ -635,7 +636,7 @@
     "RS-52"
   ],
   "next_dc": 11,
-  "next_rm": 651,
+  "next_rm": 652,
   "next_rs": 53,
   "range_dc": [
     1,

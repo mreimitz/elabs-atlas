@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-23T03:00:00Z"
+timestamp: "2026-12-31T10:30:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -204,6 +204,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A fresh assistant session with only the hosted MCP and the served skill connects Orders to Suppliers, shows Day rate, adds up Days per supplier with the proof value, and colours overdue rows; the MCP suites prove each operation (from DG-586)
 - [ ] A fresh assistant session with only the hosted MCP and the served skill creates a workbook from the Suppliers and orders template without one table, renames a tab and saves it as a template for itself; the MCP suites prove each operation (from DG-587)
 - [ ] A fresh assistant session with only the hosted MCP and the served skill publishes a table that shows a private source, answers "leave out", and is refused when it omits an answer; the MCP suites prove each operation (from DG-588)
+- [ ] On a live Neon project, `node scripts/db-roles-managed.mjs --phase roles` with `ATLAS_DB_PASSWORD_FORMAT` unset reports `passwordFormat` `plaintext`, creates the three login roles and the password-less `NOLOGIN` audit reader with no hand-made roles, a password rotation re-runs clean, and the `grants` phase then passes (from DG-649)
+  - 2026-12-17: the owner reported that the roles phase of the pull request branch worked on their Neon deploy. Not yet recorded: the report's `passwordFormat`, whether the audit reader was created without a password, the rotation re-run and the `grants` phase. The box stays open until those are confirmed.
 
 ## Linked research
 

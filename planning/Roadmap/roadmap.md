@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-29T14:57:27Z"
+timestamp: "2026-12-31T10:23:39Z"
 status: "active"
 ---
 
@@ -99,6 +99,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-646-project-picture](DG-646-project-picture/item.md) — Project picture from a planning folder · `planned`
 * [DG-647-project-picture-trial](DG-647-project-picture-trial/item.md) — Two-week trial of the project picture · `planned`
 * [DG-648-atlas-sites](DG-648-atlas-sites/item.md) — Atlas Sites: websites composed from owned assets and approved blocks · `planned`
+* [DG-649-neon-db-roles-plaintext](DG-649-neon-db-roles-plaintext/item.md) — Database roles on Neon: plaintext password literal · `active`
 
 ## Completed Roadmap Items
 

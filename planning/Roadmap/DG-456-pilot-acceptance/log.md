@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-31
+
+* **Added from DG-649**: the database roles phase on a live Neon project, with a password rotation and the grants phase; the owner's report of 2026-12-17 covers part of it.
+
 ## 2026-12-22
 
 * **Added from DG-589 (retirement)**: live changes in tables switched on at a release (`ATLAS_TABLE_LIVE`), and a fresh assistant session reading table changes and handling a clash.

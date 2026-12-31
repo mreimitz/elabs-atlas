@@ -948,19 +948,24 @@ test("Public auto-publish on PostgreSQL: an owner's create and save in Public ar
     },
   );
 
-  // This pins a KNOWN FAULT, older than DG-610 and not its rule: a document in the Trash by
-  // itself, in a living folder, keeps that folder from moving anywhere. The fault gets its own
-  // item; whoever fixes it changes this test on purpose. The refusal to expect then is
-  // `public-move-trashed`, as for the subfolder above.
   await t.test(
-    "DG-610: a folder holding a document in the Trash by itself answers not-found to a move",
+    "DG-673: a folder holding a published off-brand document in the Trash by itself does not move into Public",
     async () => {
       const box = await folderIn(team.id, "Lone box"),
         off = await publishedIn(box, "Off alone in the Trash", OFF);
       await trash("documents", off);
-      const before = await placeOf("folders", box);
-      const refused = await moveOf("folders", box).preview();
-      assert.equal(refused.status, 404, refused.body);
+      const move = moveOf("folders", box),
+        before = await placeOf("folders", box);
+      const refused = (response) => {
+        assert.equal(response.status, 400, response.body);
+        assert.equal(response.json.rule, "public-move-trashed", response.body);
+      };
+      refused(await move.preview());
+      await allowInPublic(true);
+      const previewed = await move.preview();
+      await allowInPublic(false);
+      assert.equal(previewed.status, 200, previewed.body);
+      refused(await move.commit(previewed.json));
       assert.deepEqual(await placeOf("folders", box), before);
     },
   );

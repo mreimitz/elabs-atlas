@@ -14,6 +14,8 @@
  * new-document proposal into a Public folder names no document the guard
  * can read, so its review decides: there too every MCP decision is refused,
  * to the approving administrator and to the author alike.
+ * DG-673: a folder moves through MCP with a file in the Trash as through the
+ * move routes, and a refused move into Public names the Trash.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -138,6 +140,16 @@ async function serveMcp(t, dependencies) {
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** `diagram_move`'s arguments that commit `preview` of the folder `resourceId`. */
+const commitOf = (preview, resourceId) => ({
+  resourceType: "folder",
+  resourceId,
+  destinationFolderId: preview.destinationFolderId,
+  step: "commit",
+  previewId: preview.id,
+  sourceEtag: preview.sourceEtag,
+  destinationEtag: preview.destinationEtag,
+});
 /**
  * A tool error without its per-call ids: what two answers must share. The request id is a
  * string; a retry key, which a keyed write answers with every error too (DG-343; generated per
@@ -226,18 +238,23 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
     // Approves proposals into the Public area (an administrator).
     gail = await employee("Gail Admin", [adminGroup]);
 
-  async function folder(folderName, grants) {
+  async function folder(
+    folderName,
+    grants,
+    { lead = owner, parentId = null } = {},
+  ) {
     return store.transaction(
       async (tx) => {
         const created = await tx.folders.create({
           audit: {
-            actorId: owner.actor.id,
+            actorId: lead.actor.id,
             action: "mcp-document-lifecycle.fixture",
             requestId: randomUUID(),
           },
           name: folderName,
-          ownerIds: [owner.actor.id],
-          accessMode: "restricted",
+          ownerIds: [lead.actor.id],
+          accessMode: parentId ? "inherited" : "restricted",
+          ...(parentId ? { parentId } : {}),
         });
         for (const [who, role] of grants)
           await tx.grants.add({
@@ -433,7 +450,7 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
   /**
    * DG-610: the single read also answers a document's brand mode, which the contract keeps off
    * every other answer (Document.brand), so a tool's document is the read without it. The
-   * documents here hold no `brand: off`.
+   * documents it is used on hold no `brand: off`.
    */
   const asWritten = ({ brand, ...value }) => {
     assert.equal(brand, "on");
@@ -787,6 +804,178 @@ test("hosted MCP document lifecycle on PostgreSQL: each tool as its HTTP route, 
         `/api/v1/documents/${doc.id}/revisions/${after.value.headRevisionId}`,
       );
       assert.equal(head.json.yaml, text);
+    },
+  );
+
+  await t.test(
+    "DG-673: diagram_move takes a folder with a file in the Trash, which deleted_restore restores in the new place",
+    async () => {
+      const box = await folder("Trash box", [[owner, "folder-owner"]], {
+        parentId: team.id,
+      });
+      const part = await create(
+        box.id,
+        "Part in the Trash",
+        "component",
+        'diagram: "1"\ntitle: Part\ncomponent:\n  description: ""\nnodes:\n  - id: queue\nedges: []\n',
+      );
+      // A living diagram uses the part, and moves along with it.
+      const reference = `ws/${part.id}`;
+      const { document: user } = await ok(owner, "diagram_create", {
+        folderId: box.id,
+        title: "Uses the part",
+        yaml: `diagram: "1"\ntitle: User\nnodes:\n  - id: q\n    ref: ${reference}\nedges: []\n`,
+        schemaVersion: "1",
+        dependencySelections: [
+          {
+            kind: "diagram",
+            reference,
+            source: {
+              type: "revision",
+              documentId: part.id,
+              revisionId: part.headRevisionId,
+            },
+          },
+        ],
+      });
+      await ok(owner, "diagram_trash", {
+        documentId: part.id,
+        etag: (await httpDocument(owner, part.id)).etag,
+      });
+      const args = {
+        resourceType: "folder",
+        resourceId: box.id,
+        destinationFolderId: annex.id,
+      };
+      // The route's preview says the same about the same folder.
+      const said = ({
+        broadensAccess,
+        blockedRestrictedHistory,
+        locksOutDiagramUsers,
+      }) => ({
+        broadensAccess,
+        blockedRestrictedHistory,
+        locksOutDiagramUsers,
+      });
+      const overHttp = await send(
+        owner,
+        "POST",
+        `/api/v1/folders/${box.id}/move-preview`,
+        { destinationFolderId: annex.id },
+      );
+      assert.equal(overHttp.status, 200, overHttp.body);
+      const { preview } = await ok(owner, "diagram_move", args);
+      assert.deepEqual(said(preview), said(overHttp.json));
+      assert.equal(preview.broadensAccess, false);
+      assert.equal(preview.blockedRestrictedHistory, false);
+      const moved = await ok(owner, "diagram_move", commitOf(preview, box.id));
+      assert.equal(moved.folder.parentId, annex.id);
+      // The part is still in the Trash, and comes back where its folder is now.
+      await refused(
+        owner,
+        "diagram_read",
+        { documentId: part.id },
+        "not-found",
+      );
+      const tombstone = await get(
+        owner,
+        `/api/v1/deleted-documents/${part.id}`,
+      );
+      assert.equal(tombstone.status, 200, tombstone.body);
+      const restored = await ok(owner, "deleted_restore", {
+        documentId: part.id,
+        etag: tombstone.headers.etag,
+      });
+      assert.equal(restored.document.folderId, box.id);
+      await httpDocument(owner, part.id);
+      // The diagram that uses it opens again, in the folder it moved with.
+      assert.equal((await httpDocument(owner, user.id)).value.folderId, box.id);
+    },
+  );
+
+  await t.test(
+    "DG-673: diagram_move into Public names the Trash when a file there may not go, in preview and commit",
+    async () => {
+      await ok(gail, "public_get");
+      const target = (await ok(gail, "workspace_tree")).folders.find(
+        (f) => f.slot === "public-assets",
+      );
+      const home = await folder("Gail's team", [[gail, "folder-owner"]], {
+        lead: gail,
+      });
+      const box = await folder("Off box", [[gail, "folder-owner"]], {
+        lead: gail,
+        parentId: home.id,
+      });
+      const made = await send(gail, "POST", "/api/v1/documents", {
+        folderId: box.id,
+        title: "Off in the Trash",
+        kind: "diagram",
+        yaml: 'brand: off\ndiagram: "1"\ntitle: Off\nnodes:\n  - id: a\n',
+        schemaVersion: "1",
+        dependencySelections: [],
+      });
+      assert.equal(made.status, 201, made.body);
+      const off = made.json;
+      const submitted = await send(gail, "POST", "/api/v1/proposals", {
+        targetDocumentId: off.id,
+        submittedDocumentId: off.id,
+        submittedRevisionId: off.headRevisionId,
+        expectedPublicationId: null,
+        summary: "First version",
+      });
+      assert.equal(submitted.status, 201, submitted.body);
+      const path = `/api/v1/proposals/${submitted.json.id}`;
+      const approved = await send(
+        gail,
+        "POST",
+        `${path}/approve`,
+        {
+          expectedPublicationId: null,
+          submittedRevisionId: off.headRevisionId,
+          comment: "",
+        },
+        {
+          "If-Match": (await get(gail, path)).headers.etag,
+          "Idempotency-Key": randomUUID(),
+        },
+      );
+      assert.equal(approved.status, 201, approved.body);
+      await ok(gail, "diagram_trash", {
+        documentId: off.id,
+        etag: (await httpDocument(gail, off.id)).etag,
+      });
+      const allowInPublic = (allowed) =>
+        db.query(
+          "INSERT INTO brand_settings(tenant_id,off_brand_public,folder_systems_public,updated_by) VALUES($1,$2,false,$3) ON CONFLICT (tenant_id) DO UPDATE SET off_brand_public=$2,updated_by=$3,version=brand_settings.version+1,updated_at=clock_timestamp()",
+          [tenantId, allowed, gail.actor.id],
+        );
+      const args = {
+        resourceType: "folder",
+        resourceId: box.id,
+        destinationFolderId: target.id,
+      };
+      const namesTheTrash = async (input) => {
+        const value = await refused(
+          gail,
+          "diagram_move",
+          input,
+          "invalid-request",
+        );
+        assert.equal(value.rule, "public-move-trashed", JSON.stringify(value));
+        assert.match(value.hint, /in the Trash/);
+      };
+      await allowInPublic(false);
+      await namesTheTrash(args);
+      await allowInPublic(true);
+      const { preview } = await ok(gail, "diagram_move", args);
+      await allowInPublic(false);
+      await namesTheTrash({
+        ...commitOf(preview, box.id),
+        acknowledgeExposure: true,
+      });
+      const still = await get(gail, `/api/v1/folders/${box.id}`);
+      assert.equal(still.json.parentId, home.id, still.body);
     },
   );
 

@@ -1384,6 +1384,241 @@ test("move routes on PostgreSQL: previews, binding, exposure, history, parity, g
     },
   );
 
+  // DG-673: a folder moves while a file in it is in the Trash, and the file travels along.
+  const trashDocument = async (id, who = author) => {
+    const { etag } = await etagOf(`/api/v1/documents/${id}`, who);
+    const deleted = await call(port, `/api/v1/documents/${id}`, {
+      method: "DELETE",
+      headers: headers(who, { "If-Match": etag }),
+    });
+    assert.equal(deleted.status, 204, deleted.body);
+  };
+  const restoreDocument = async (id, who = author) => {
+    const { etag, json } = await etagOf(`/api/v1/deleted-documents/${id}`, who);
+    const restored = await send(
+      `/api/v1/documents/${id}/restore-deleted`,
+      who,
+      {},
+      { "If-Match": etag },
+    );
+    assert.equal(restored.status, 200, restored.body);
+    return { trashed: json, restored: restored.json };
+  };
+  /** A diagram of the owner's in `folderId`, published there. */
+  const publishDocument = async (title, folderId) => {
+    const id = await createDocument(title, folderId, owner);
+    const { json } = await etagOf(`/api/v1/documents/${id}`);
+    const submitted = await send("/api/v1/proposals", owner, {
+      targetDocumentId: id,
+      submittedDocumentId: id,
+      submittedRevisionId: json.headRevisionId,
+      expectedPublicationId: null,
+      summary: "First version",
+    });
+    assert.equal(submitted.status, 201, submitted.body);
+    const path = `/api/v1/proposals/${submitted.json.id}`;
+    const approved = await send(
+      `${path}/approve`,
+      owner,
+      {
+        expectedPublicationId: null,
+        submittedRevisionId: submitted.json.submittedRevisionId,
+        comment: "",
+      },
+      {
+        "If-Match": (await etagOf(path)).etag,
+        "Idempotency-Key": randomUUID(),
+      },
+    );
+    assert.equal(approved.status, 201, approved.body);
+    const { publication_id: publicationId } = (
+      await db.query("SELECT publication_id FROM documents WHERE id=$1", [id])
+    ).rows[0];
+    assert.notEqual(publicationId, null);
+    return { id, publicationId };
+  };
+  /** What a preview says, without what names this one preview or its two folders. */
+  const said = (p) =>
+    Object.fromEntries(
+      Object.entries(p).map(([key, value]) => [
+        key,
+        /^id$|Id$|Etag$|^expiresAt$/.test(key) ? typeof value : value,
+      ]),
+    );
+  const moveFolder = async (id, destination, overrides) => {
+    const previewed = await preview(owner, "folder", id, destination.id);
+    assert.equal(previewed.status, 200, previewed.body);
+    const p = previewed.json;
+    const moved = await commit(
+      owner,
+      "folder",
+      id,
+      p.sourceEtag,
+      moveBody(p, overrides),
+    );
+    assert.equal(moved.status, 200, moved.body);
+    assert.equal(moved.json.parentId, destination.id);
+    return p;
+  };
+
+  await t.test(
+    "DG-673: a folder moves with a file in the Trash, which is restored in the new place",
+    async () => {
+      const box = await folder("Trash box", [], { parentId: team.id });
+      const inner = await folder("Trash inner", [], { parentId: box.id });
+      const files = [
+        await createDocument("Gone from the box", box.id),
+        await createDocument("Gone from below", inner.id),
+      ];
+      for (const id of files) await trashDocument(id);
+      await moveFolder(box.id, narrow);
+      for (const [index, folderId] of [box.id, inner.id].entries()) {
+        const id = files[index];
+        assertError(
+          await get(`/api/v1/documents/${id}`, author),
+          404,
+          "not-found",
+        );
+        const { trashed, restored } = await restoreDocument(id);
+        assert.equal(trashed.folderId, folderId);
+        assert.equal(restored.folderId, folderId);
+        await etagOf(`/api/v1/documents/${id}`, author);
+        await etagOf(`/api/v1/documents/${id}`, owner);
+        assertError(
+          await get(`/api/v1/documents/${id}`, reader),
+          404,
+          "not-found",
+        );
+      }
+    },
+  );
+
+  await t.test(
+    "DG-673: someone else's private file in the Trash neither stops a folder move nor shows in it",
+    async () => {
+      const box = await folder("Private box", [], { parentId: team.id });
+      const twin = await folder("Twin box", [], { parentId: team.id });
+      const source = await publishDocument("Source of the copy", team.id);
+      const copied = await send("/api/v1/copies", author, {
+        sourcePublicationId: source.publicationId,
+      });
+      assert.equal(copied.status, 201, copied.body);
+      const secret = copied.json.documentId;
+      const p = (await preview(author, "document", secret, box.id)).json;
+      const placed = await commit(
+        author,
+        "document",
+        secret,
+        p.sourceEtag,
+        moveBody(p),
+      );
+      assert.equal(placed.status, 200, placed.body);
+      await trashDocument(secret);
+      const hidden = async () => {
+        for (const path of ["documents", "deleted-documents"])
+          assertError(
+            await get(`/api/v1/${path}/${secret}`, owner),
+            404,
+            "not-found",
+          );
+        const listed = await etagOf(
+          `/api/v1/deleted-documents?folderId=${box.id}`,
+        );
+        assert.deepEqual(listed.json.items, []);
+      };
+      await hidden();
+      // The same answer as for a folder that holds nothing.
+      assert.deepEqual(
+        said(await moveFolder(box.id, narrow)),
+        said(await moveFolder(twin.id, narrow)),
+      );
+      await hidden();
+      const { restored } = await restoreDocument(secret);
+      assert.equal(restored.folderId, box.id);
+      await etagOf(`/api/v1/documents/${secret}`, author);
+      assertError(
+        await get(`/api/v1/documents/${secret}`, owner),
+        404,
+        "not-found",
+      );
+    },
+  );
+
+  await t.test(
+    "DG-673: who gains access by the move reads a file in the Trash only once it is restored",
+    async () => {
+      const box = await folder("Opened box", [], { parentId: team.id });
+      const { id } = await publishDocument("Published and gone", box.id);
+      await trashDocument(id, owner);
+      const p = await moveFolder(box.id, wide, { acknowledgeExposure: true });
+      assert.equal(p.broadensAccess, true);
+      assert.equal(p.blockedRestrictedHistory, false);
+      // The outsider sees the folder now, and nothing of the file.
+      await etagOf(`/api/v1/folders/${box.id}`, outsider);
+      const library = () => get("/api/v1/library?limit=100", outsider);
+      for (const path of [
+        `documents/${id}`,
+        `documents/${id}/published`,
+        `deleted-documents/${id}`,
+      ])
+        assertError(await get(`/api/v1/${path}`, outsider), 404, "not-found");
+      const trash = await etagOf("/api/v1/deleted-documents", outsider);
+      assert.deepEqual(trash.json.items, []);
+      const before = await library();
+      assert.equal(before.status, 200, before.body);
+      assert.equal(before.body.includes(id), false);
+      assert.equal(before.body.includes("Published and gone"), false);
+      const { restored } = await restoreDocument(id, owner);
+      assert.equal(restored.folderId, box.id);
+      await etagOf(`/api/v1/documents/${id}/published`, outsider);
+      const after = await library();
+      assert.equal(after.body.includes(id), true, after.body);
+    },
+  );
+
+  await t.test(
+    "DG-673: another person's draft in the Trash is not opened to new draft readers",
+    async () => {
+      const box = await folder("Draft box", [], { parentId: team.id });
+      await trashDocument(await createDocument("Draft and gone", box.id));
+      const previewed = await preview(owner, "folder", box.id, promote.id);
+      assert.equal(previewed.status, 200, previewed.body);
+      const p = previewed.json;
+      assert.equal(p.blockedRestrictedHistory, true);
+      assertError(
+        await commit(
+          owner,
+          "folder",
+          box.id,
+          p.sourceEtag,
+          moveBody(p, { acknowledgeExposure: true }),
+        ),
+        409,
+        "conflict",
+      );
+    },
+  );
+
+  await t.test(
+    "DG-673: a file trashed or restored after the preview makes the preview stale",
+    async () => {
+      const box = await folder("Changing box", [], { parentId: team.id });
+      const id = await createDocument("Comes and goes", box.id);
+      for (const change of [trashDocument, restoreDocument]) {
+        const p = (await preview(owner, "folder", box.id, narrow.id)).json;
+        await change(id);
+        const before = await snapshot();
+        assertError(
+          await commit(owner, "folder", box.id, p.sourceEtag, moveBody(p)),
+          409,
+          "conflict",
+        );
+        assert.deepEqual(await snapshot(), before);
+      }
+      await moveFolder(box.id, narrow);
+    },
+  );
+
   await t.test(
     "G-REVOCATION grace: previews and moves are 503 session-read-only",
     async () => {

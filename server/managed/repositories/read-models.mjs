@@ -3515,6 +3515,12 @@ export function readModelRepositories(
         }
         return { rows, unanswered };
       },
+      /**
+       * The documents of a folder tree, those in the Trash too: they move with it (DG-673).
+       * A private one in the Trash is left out whoever asks: moving it gives nobody anything, so as
+       * part of the folder it is neither read nor counted. A living document in the folder that uses
+       * it still reaches it, and the move then answers not-found, as before.
+       */
       async listSubtreeDocumentIds({ tenantId, folderIds, maxNodes }) {
         integer(maxNodes, 10000);
         if (!Array.isArray(folderIds) || folderIds.length > 10000) bad();
@@ -3522,7 +3528,7 @@ export function readModelRepositories(
         uuid(tenantId);
         const n = (
           await tx.query(
-            "SELECT count(*)::bigint AS n FROM documents WHERE folder_id=ANY($1::uuid[])",
+            "SELECT count(*)::bigint AS n FROM documents WHERE folder_id=ANY($1::uuid[]) AND (deleted_at IS NULL OR visibility='shared')",
             [folderIds],
           )
         ).rows[0].n;
@@ -3531,7 +3537,7 @@ export function readModelRepositories(
         reserveMetadata(BigInt(n) * 36n);
         return (
           await tx.query(
-            "SELECT id FROM documents WHERE folder_id=ANY($1::uuid[]) ORDER BY id LIMIT $2",
+            "SELECT id FROM documents WHERE folder_id=ANY($1::uuid[]) AND (deleted_at IS NULL OR visibility='shared') ORDER BY id LIMIT $2",
             [folderIds, maxNodes + 1],
           )
         ).rows.map((r) => r.id);

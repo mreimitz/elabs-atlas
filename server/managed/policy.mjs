@@ -3385,6 +3385,8 @@ export function evaluatePolicy({
             "forbidden",
           );
         const docs = [];
+        // DG-673: the shared files of a moved folder that are in the Trash.
+        const trashed = [];
         const changedFolders = [];
         let predicted = ctx;
         if (resource.kind === "folder") {
@@ -3430,6 +3432,23 @@ export function evaluatePolicy({
             const doc = document(ctx, id);
             requireFact(subtree.folderIds.includes(doc.folderId));
             docs.push(doc);
+          }
+          // Those in the Trash travel along as deleted subfolders do. A private one is not
+          // loaded at all (`listSubtreeDocumentIds`), so one named here denies.
+          const trashedIds = subtree.trashedIds ?? [];
+          requireFact(
+            Array.isArray(trashedIds) &&
+              subtree.documentIds.length + trashedIds.length <=
+                ctx.limits.maxClosureNodes,
+          );
+          for (const id of trashedIds) {
+            const doc = record(ctx, "documents", id);
+            requireFact(
+              time(Date.parse(doc.deletedAt)) &&
+                doc.visibility === "shared" &&
+                subtree.folderIds.includes(doc.folderId),
+            );
+            trashed.push(doc);
           }
         } else {
           docs.push(moved);
@@ -3483,11 +3502,21 @@ export function evaluatePolicy({
         // another person's unpublished revision. The mover's own drafts may
         // be exposed (that is part of the acknowledged widening).
         let blockedRestrictedHistory = false;
-        for (const doc of docs) {
-          requireFact(
-            doc.visibility === "shared" || doc.visibility === "private",
-            "gate-closed",
+        // Whether somebody who reads no drafts of `doc` today would after the move.
+        const gainsDraftReader = (doc) => {
+          const before = folderPrincipals(ctx, doc.folderId).principals;
+          const after = folderPrincipals(
+            predicted,
+            resource.kind === "document" ? destination.id : doc.folderId,
+          ).principals;
+          const draftReader = (principal) =>
+            rank(principal) >= roles.indexOf("contributor");
+          return [...after.entries()].some(
+            ([key, principal]) =>
+              draftReader(principal) && !draftReader(before.get(key)),
           );
+        };
+        const retainedHistory = (doc) => {
           const history = collection(ctx, "history")[doc.id];
           requireFact(
             Array.isArray(history) &&
@@ -3495,30 +3524,66 @@ export function evaluatePolicy({
               history.length <= ctx.limits.maxClosureNodes &&
               history.includes(doc.headRevisionId),
           );
+          return history;
+        };
+        // A restored file is read by whoever reads its folder then, so another person's draft
+        // in the Trash is held to the same rule. What it uses is not followed: nobody reads it
+        // now, and `document.restore` proves its sources and audience in the new place.
+        for (const doc of trashed) {
+          const published = new Set(
+            Object.values(collection(ctx, "publications"))
+              .filter(
+                (pub) =>
+                  pub.documentId === doc.id &&
+                  pub.revisionDocumentId === doc.id,
+              )
+              .map((pub) => pub.revisionId),
+          );
+          const othersDraft = retainedHistory(doc).some((id) => {
+            const rev = record(ctx, "revisions", id);
+            requireFact(rev.documentId === doc.id && string(rev.actorId));
+            return !published.has(id) && rev.actorId !== actor.id;
+          });
+          if (othersDraft && gainsDraftReader(doc))
+            blockedRestrictedHistory = true;
+        }
+        // A living file may use one that is in the Trash and moves with it: the access to it
+        // is checked as for a living one. One that stays behind denies, as before.
+        const closure =
+          trashed.length === 0
+            ? ctx
+            : {
+                ...ctx,
+                facts: {
+                  ...facts,
+                  documents: {
+                    ...facts.documents,
+                    ...Object.fromEntries(
+                      trashed.map((doc) => [
+                        doc.id,
+                        { ...doc, deletedAt: null },
+                      ]),
+                    ),
+                  },
+                },
+              };
+        for (const doc of docs) {
+          requireFact(
+            doc.visibility === "shared" || doc.visibility === "private",
+            "gate-closed",
+          );
+          const history = retainedHistory(doc);
           if (
             doc.visibility === "shared" &&
             history.some(
               (id) =>
                 publishedFor(ctx, doc.id, id) === null &&
                 revision(ctx, doc.id, id).rev.actorId !== actor.id,
-            )
-          ) {
-            const before = folderPrincipals(ctx, doc.folderId).principals;
-            const after = folderPrincipals(
-              predicted,
-              resource.kind === "document" ? destination.id : doc.folderId,
-            ).principals;
-            const draftReader = (principal) =>
-              rank(principal) >= roles.indexOf("contributor");
-            if (
-              ![...after.entries()].every(
-                ([key, principal]) =>
-                  !draftReader(principal) || draftReader(before.get(key)),
-              )
-            )
-              blockedRestrictedHistory = true;
-          }
-          for (const id of history) traverse(ctx, doc.id, id);
+            ) &&
+            gainsDraftReader(doc)
+          )
+            blockedRestrictedHistory = true;
+          for (const id of history) traverse(closure, doc.id, id);
           const retained = collection(ctx, "publicationHistory")[doc.id];
           requireFact(
             Array.isArray(retained) &&
@@ -3528,9 +3593,9 @@ export function evaluatePolicy({
                 retained.includes(doc.publicationId)),
           );
           for (const id of retained) {
-            const selected = publication(ctx, id);
+            const selected = publication(closure, id);
             requireFact(selected.target.id === doc.id, "invalid-scope");
-            traverse(ctx, selected.doc.id, selected.rev.id, {
+            traverse(closure, selected.doc.id, selected.rev.id, {
               kind: "publication",
               id: selected.pub.id,
               targetFolderId: selected.target.folderId,

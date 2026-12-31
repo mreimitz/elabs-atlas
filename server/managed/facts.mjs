@@ -1494,8 +1494,16 @@ export function createFactsLoader(config) {
             folderIds,
             maxNodes: settings.limits.maxClosureNodes,
           });
+          // DG-673: a file in the Trash moves with its folder, named apart from the living ones.
+          for (const id of documentIds) await doc(id);
+          const inTrash = (id) => facts.documents[id].deletedAt !== null;
           facts.subtrees = {
-            [resource.id]: { complete: true, folderIds, documentIds },
+            [resource.id]: {
+              complete: true,
+              folderIds,
+              documentIds: documentIds.filter((id) => !inTrash(id)),
+              trashedIds: documentIds.filter(inTrash),
+            },
           };
         } else if (mayOwnDocuments(facts.documents[resource.id].kind)) {
           // DG-574: the charts of the moved document move with it.

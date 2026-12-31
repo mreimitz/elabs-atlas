@@ -161,8 +161,17 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
         [moved]: {
           complete: true,
           folderIds: below,
+          // As the loader names them (DG-673): a private one in the Trash not at all.
           documentIds: Object.values(docs)
-            .filter((d) => below.includes(d.folderId))
+            .filter((d) => below.includes(d.folderId) && d.deletedAt == null)
+            .map((d) => d.id),
+          trashedIds: Object.values(docs)
+            .filter(
+              (d) =>
+                below.includes(d.folderId) &&
+                d.deletedAt != null &&
+                d.visibility === "shared",
+            )
             .map((d) => d.id),
         },
       };
@@ -894,8 +903,7 @@ test("the order: a living document, a living folder's setting, the Trash the mov
 });
 
 test("a document in the Trash by itself, in a living folder, is checked too", async () => {
-  // Today the move's own decision answers not-found for such a folder before this check, so
-  // the check is asked alone: it must hold when that changes.
+  // The check alone, and then the whole move (DG-673), which passes its own decision first.
   const w = moveWorld(({ document }) => document("Off", trashedOff));
   assertRefused(
     w,
@@ -917,9 +925,8 @@ test("a document in the Trash by itself, in a living folder, is checked too", as
     "public-move-refused",
     undefined,
   );
-  const { error } = await w.preview(w.folder);
-  assert.equal(error?.code, "not-found", told(error));
-  assert.equal(error.rule, undefined);
+  for (const answer of [await w.preview(w.folder), await w.commit(w.folder)])
+    assertRefused(w, answer, "public-move-trashed", inTrash(w.docs.Off));
 });
 
 test("more folders in the Trash than a living tree may have is a read budget, never an unchecked move", async () => {

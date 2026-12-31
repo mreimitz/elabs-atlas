@@ -1,5 +1,23 @@
 # One-time conversion of existing charts Update Log
 
+## 2026-12-31
+
+* **Order with the rows migration (DG-593)**: the conversion runs first; moving a chart's rows into a table is a later, separate job on the chart's head, under the same advisory lock, never at the same time. The conversion never writes a table, and converted texts of old revisions keep their rows.
+* **Slice 1b built, old revisions are read with their charts converted**: a revision before the head, in a document the conversion has reached, is converted when it is read and never stored. The answer carries the optional list `convertedCharts` (`{reference, yaml}`) beside the converted text; `id` and `contentHash` stay those of the stored text. The browser draws a listed chart from that list in preview, compare, publication, story, slide, print and export. Each side of a comparison has its own list. A document the conversion skipped has no records and is answered as stored, drawn by the old renderer, which stays.
+* **Lead decision, publications give no record IDs**: a publication and a proposal snapshot name a converted chart by a placeholder, because the recorded ID would tell a reader about the draft. A document's own history gives the recorded IDs; a review's published side keeps one only where the proposed text places the same chart.
+* **Restore**: the stored text is appended unchanged, and the conversion then adds the revision that becomes the head, in the same transaction. When it cannot convert, the restore succeeds with the stored text.
+* **Saves**: a text that places a chart only an earlier version shows is refused with a sentence naming the line; nothing is stored. Go back with restore, never by saving such a text.
+* **MCP**: `published_read`, `publication_read`, `proposal` (`snapshot`, `merge`, `reconcile`), and `document_read` and `document_read_flattened` when they answer a publication, give the approved text as stored: a client sees the old `:::chart` block and no `convertedCharts`. `proposal_review` refuses documents and stories.
+* **Condition for running the conversion**: the job stays off (`ATLAS_CHART_CONVERSION`) until documents can be made from a template by its ID. Until then a document made from a converted template is blocked with "This template has to be published again before it can be used." Whiteboard templates are likely affected as well; this was read in the code, not run.
+* **Known limit**: when a restore cannot convert the old charts, it succeeds with the stored text, and nothing says so: no log line, no field, no message on the page. It can only be recognised from the old chart blocks still in the text, or from "Restored from" standing on the newest history entry.
+* **Further known limits**: an unchanged chart can read as changed in a comparison with a head that still holds the old chart, and in the proposer's comparison. Two versions can name the same placeholder where their rows differ. After a converting restore "Restored from" stands on the parent history entry. The server names at most three refused lines. A converted text of more than 60 parts is answered as stored. The source-update view and the reader-marks view carry no note about converted charts. A private document or story refused without a named problem still reads "A shared ... is saved only while ..." in the status line (older than this slice).
+* **Found, not built**: `document-flatten.mjs` writes `caption` attributes undecoded; the MCP `story` write gives the refusal but not its line.
+* **Still open**: milestone 2, the comparison on copies of real documents. No conversion ran on real data. The old chart forms and the old dialog stay.
+* **For the release notes**:
+  * An earlier version of a converted document shows its charts in the new form. Nothing stored changes; those charts cannot be opened or commented on from that view.
+  * A comment can no longer be placed on a chart inside an earlier published version.
+  * A flattened or exported chart is titled by its placement first, then by the chart. This also applies to charts that were never converted.
+
 ## 2026-12-20
 
 * **Slice 1b stopped before building (branch `wp/DG-557-S1b`, wind-down for token budget)**: no code was written; the two builders were still reading when the stop came. The design the orchestrator accepted stands, and the next session can start writing from these notes.

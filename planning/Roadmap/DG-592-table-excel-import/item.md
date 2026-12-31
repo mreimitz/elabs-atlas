@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Excel import into workbooks"
 description: "An Excel or CSV file of any shape becomes a connected workbook: Atlas reads every sheet, finds tables, totals, summaries, lookups, lists and colour rules, translates formulas, compares its results with the values Excel saved, and creates nothing before the person agrees."
 tags: ["roadmap", "DG-592"]
-timestamp: "2026-12-31T12:03:21Z"
+timestamp: "2026-12-31T19:23:52Z"
 status: "active"
 depends_on: ["DG-587", "DG-583"]
 mcp: "in-item"
@@ -53,7 +53,7 @@ Skill: Adds Excel import to `references/tables.md`.
 
 ## Acceptance (pass/fail)
 
-- The fixture `budget-2027.xlsx` (built from `planning/Research/RS-45-user-tables/outputs/prototype/src/imports.jsx` `BUDGET` as a real file, checked in under `scripts/tests/fixtures/`) gives exactly the plan of the prototype: six sheets, four tables, three connections, the translations of `FORMULAS`, and the comparison 13 of 16 with the three differences and their cause.
+- The fixture `budget-2027.xlsx` (built from `planning/Research/RS-45-user-tables/outputs/prototype/src/imports.jsx` `BUDGET` as a real file, checked in under `scripts/tests/fixtures/`) gives exactly the plan of the prototype: six sheets, four tables, three connections, the translations of `FORMULAS`, and the comparison 10 of 16 calculated cells (and 7 of 8 day rates) with each difference and its cause: “Brightlne” in Orders B7, which is not in Suppliers, moves three calculated cells and one day rate; “tbc” in Orders D8, which is not a number, moves three calculated cells.
 - `planning/Research/RS-45-user-tables/outputs/prototype/checks/imp.mjs` (3 steps) against the hosted build.
 - A file with a macro imports without running it; a file over the limit is refused before reading; a ZIP bomb is refused.
 - A 1,000,000-row CSV imports in under 5 minutes with progress; Stop leaves nothing behind.

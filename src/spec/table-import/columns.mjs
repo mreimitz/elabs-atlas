@@ -370,6 +370,7 @@ export function finishColumn(column, rows, notes) {
       text: own.text,
       at: own.at,
       cells: own.cells,
+      others: own.other.count,
       exceptions: {
         count: own.other.count + column.typed.count,
         cells: inOrder([...own.other.cells, ...column.typed.cells]),

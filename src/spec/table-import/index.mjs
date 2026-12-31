@@ -3,7 +3,7 @@
  * read sheet by sheet in batches, so no cell is held: once for each sheet's facts (tables,
  * drop-down lists, hidden rows, which the file writes after the cells), once for the cells the
  * lists name, and once for the regions. The result is plain JSON, the same for the same file.
- * Every text of the file is data. Formulas are reported, not translated (slice 592-C). Pure.
+ * Every text of the file is data. Formulas are reported here and translated in formulas.mjs. Pure.
  */
 import { TABLE_LIMITS } from "../table-schema.mjs";
 import { openWorkbook } from "../xlsx/read-workbook.mjs";
@@ -36,6 +36,8 @@ export const ANALYSIS_LIMITS = Object.freeze({
   items: 1000,
   /** Added-up blocks, and titles, notes, summaries and lists shown on the sheets. */
   summaries: 100,
+  /** Defined names kept for the formulas that read them. */
+  names: 10_000,
   regions: 1000,
   /** Series of one chart. */
   series: 50,
@@ -625,6 +627,7 @@ function sheetResult(found, sheet, context) {
         sheet: sheet.name,
         sheetIndex: sheet.index,
         range,
+        title: tableTitle(block, sheet, blocks.length > 1),
         columns,
         totals: totalsOf(block, columns),
       });
@@ -946,6 +949,8 @@ const failed = (error) => ({
   comments: [],
   charts: [],
   notBroughtIn: [],
+  date1904: false,
+  names: [],
 });
 
 /**
@@ -978,6 +983,18 @@ export async function analyseWorkbook(bytes, options = {}) {
   }
 
   const result = failed(null);
+  // What the formulas need to be read (formulas.mjs): the day count and the workbook's names.
+  result.date1904 = Boolean(book.date1904);
+  // A longer text cannot be the name of a place or a number.
+  result.names = book.names
+    .filter(({ formula }) => formula.length <= 1000)
+    .slice(0, ANALYSIS_LIMITS.names)
+    .map(({ name, formula, sheet, hidden }) => ({
+      name,
+      formula,
+      sheet: sheet ?? null,
+      hidden: Boolean(hidden),
+    }));
   const context = {
     result,
     left,

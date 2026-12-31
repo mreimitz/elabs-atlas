@@ -10,6 +10,7 @@ export declare const ANALYSIS_LIMITS: Readonly<{
   entries: number;
   items: number;
   summaries: number;
+  names: number;
   regions: number;
   series: number;
   listRanges: number;
@@ -100,6 +101,8 @@ export interface PlanSummary {
   sheet: string;
   sheetIndex: number;
   range: string;
+  /** The words over the block, or the sheet's name. */
+  title: string;
   columns: PlanColumn[];
   totals: PlanTotals | null;
 }
@@ -155,6 +158,15 @@ export interface WorkbookPlan {
     series: ChartInfo["series"];
   }[];
   notBroughtIn: PlanLeft[];
+  /** The file counts its days from 1904, not 1900. */
+  date1904: boolean;
+  /** The defined names, at most 10,000 of at most 1,000 characters. `sheet`: null for a name of the whole workbook. */
+  names: {
+    name: string;
+    formula: string;
+    sheet: string | null;
+    hidden: boolean;
+  }[];
 }
 
 export declare function analyseWorkbook(

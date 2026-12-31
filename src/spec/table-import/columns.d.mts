@@ -33,6 +33,8 @@ export interface ImportFormula {
   at: string;
   /** Cells of the column that hold a formula. */
   cells: number;
+  /** Of them, those that hold another formula; `exceptions` may list fewer. */
+  others: number;
   /** Cells that hold another formula, or a typed value (`formula: null`). */
   exceptions: SampleList<CellSample & { formula: string | null }>;
   /** Some cell reads another file. */

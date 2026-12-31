@@ -399,6 +399,8 @@ import {
 } from "../../server/managed/announcement-services.mjs";
 import { recordFeedbackFixed } from "../../server/managed/notification-services.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { createChartConversionServices } from "../../server/managed/chart-conversion-services.mjs";
+import { PLACEHOLDER_MESSAGE } from "../../server/managed/chart-history.mjs";
 import { catalogRoutes } from "../../server/managed/routes/catalog.mjs";
 import { primitiveSurfaces } from "../../server/managed/story-preview.mjs";
 import { addPresentationIds } from "../../server/managed/story-source.mjs";
@@ -16957,6 +16959,331 @@ const publishedRoot = (body) =>
     body?.snapshot?.root?.revisionId,
     body?.snapshot?.root?.yaml,
   ]);
+
+/**
+ * DG-557: a chart written in the old document form is drawn as a chart asset in the current page,
+ * in an earlier version and after a restore. The step makes its own document with two old texts
+ * that differ only in their figures, so each drawing names the version it came from, and converts
+ * that one document. The second text is the converted one, so the first one's chart has no record:
+ * its earlier version places a chart that a save refuses (`server/managed/chart-history.mjs`).
+ */
+async function convertedChartsHistoryWalk(origin, { admin: page }) {
+  const who = "Converted charts";
+  // The conversion runs against the walk's own database, so only the harness can do this.
+  if (!ready) {
+    const msg = `${who} needs the harness database to convert one document; not run against --origin`;
+    report.skipped.push(msg);
+    console.log(`SKIP ${msg}`);
+    return;
+  }
+  const stamp = Date.now().toString(36);
+  const headline = `Walk turnover ${stamp}`;
+  const prose = `Converted chart walk ${stamp}.`;
+  const series = ["Norhaven", "Sudmarch"];
+  const quarter = "Alpha term";
+  const textWith = (first, second) =>
+    `# Converted charts ${stamp}\n\n${prose}\n\n:::chart{type="bar" title="${headline}"}\nQuarter,${series.join(",")}\n${quarter},${first},${second}\nBeta term,${first + 1},${second + 1}\n:::\n`;
+  // Figures that appear nowhere else on the page, as a chart writes them (grouped thousands).
+  const earlier = { figures: [4137, 2953], shown: ["4,137", "2,953"] };
+  const later = { figures: [6241, 1873], shown: ["6,241", "1,873"] };
+  const note =
+    "The charts in this version are shown converted. This is not the stored text, and its chart references do not work when pasted elsewhere.";
+
+  const folder = await apiAgain(page, "POST", "/api/v1/folders", {
+    parentId: await personalRootId(page),
+    name: `Converted charts ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  const created = await apiAgain(page, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Converted charts ${stamp}`,
+    kind: "doc",
+    yaml: textWith(...earlier.figures),
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const documentId = created.body?.id;
+  const path = `/api/v1/documents/${documentId}`;
+  const first = created.body?.headRevisionId;
+  const read = await api(page, "GET", path);
+  const saved = await apiAgain(
+    page,
+    "POST",
+    `${path}/revisions`,
+    {
+      expectedRevisionId: first,
+      yaml: textWith(...later.figures),
+      schemaVersion: "1",
+      summary: "Second figures.",
+    },
+    { "If-Match": read.etag },
+  );
+  check(
+    `Setup: ${who} saves a document with an old chart, then saves it with other figures`,
+    folder.status === 201 && created.status === 201 && saved.status === 201,
+    `${outcome(folder)}, ${outcome(created)}, ${outcome(saved)}`,
+  );
+
+  // The page's own content: a panel, a dialog or a print copy does not count.
+  const content = page.locator(
+    '[data-slot="markdown-document-workspace"] [data-slot="markdown-preview"]',
+  );
+  // Only the old renderer writes this one (src/document-editor/blocks/brand-block-views.tsx) …
+  const oldChart = (scope) => scope.locator('figure[data-slot="atlas-chart"]');
+  // … and only a placed chart asset this one (src/managed/figures/chart-figure.tsx).
+  const newChart = (scope) =>
+    scope.locator('figure[data-slot="document-embed"][data-figure="chart"]');
+  const openDocument = async () => {
+    await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${origin}/#m/doc/${documentId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(content.getByText(prose)).toBeVisible({ timeout: 60000 });
+  };
+  /** The scope draws one chart asset holding `version`'s figures, and no old chart. */
+  const drawsConverted = async (scope, where, version) => {
+    const figure = newChart(scope);
+    await verify(`${who}: ${where} has the chart, not a missing one`, () =>
+      expect(figure).toHaveCount(1, { timeout: 60000 }),
+    );
+    await verify(`${who}: ${where} no longer shows the old drawing`, () =>
+      expect(oldChart(scope)).toHaveCount(0),
+    );
+    await verify(
+      `${who}: ${where} draws that version's title, series and figures`,
+      async () => {
+        await expect(figure.locator('[data-part="chart-headline"]')).toHaveText(
+          headline,
+          { timeout: 60000 },
+        );
+        for (const words of [...series, quarter, ...version.shown])
+          await expect(figure).toContainText(words, { timeout: 60000 });
+      },
+    );
+  };
+
+  // What the old drawing looks like, so the checks after the conversion can fail.
+  await openDocument();
+  await verify(
+    `${who}: before the conversion the page shows the old drawing`,
+    async () => {
+      await expect(oldChart(content)).toHaveCount(1, { timeout: 60000 });
+      await expect(oldChart(content)).toContainText(headline);
+    },
+  );
+  await verify(`${who}: before the conversion it has no chart asset`, () =>
+    expect(newChart(content)).toHaveCount(0),
+  );
+
+  await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const store = createPostgresStore({
+    connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+    ssl: false,
+  });
+  let converted;
+  try {
+    converted = await createChartConversionServices({ store }).convertDocument(
+      documentId,
+    );
+  } finally {
+    await store.close();
+  }
+  check(
+    `${who}: the conversion changes this one document`,
+    converted.status === "converted" && converted.charts.length === 1,
+    JSON.stringify(converted),
+  );
+
+  await openDocument();
+  await drawsConverted(content, "the current page", later);
+  // A saved chart stands behind it: the figure names that document.
+  await verify(`${who}: the current page's chart is a saved chart`, () =>
+    expect(newChart(content)).toHaveAttribute(
+      "data-embed-document",
+      /^[0-9a-f-]{36}$/,
+    ),
+  );
+  await shot(page, "converted-charts-current");
+
+  const head = await headOf(page, documentId);
+  check(
+    `${who}: the saved text places a chart asset and holds no old chart`,
+    head.yaml?.includes("::chart-asset{") && !head.yaml.includes(":::chart"),
+    `${head.statuses}: ${head.yaml}`,
+  );
+  const old = await api(page, "GET", `${path}/revisions/${first}`);
+  const reference = old.body?.convertedCharts?.[0]?.reference;
+  check(
+    `${who}: the earlier version is read converted`,
+    old.status === 200 &&
+      Boolean(reference) &&
+      old.body.yaml.includes(reference) &&
+      !old.body.yaml.includes(":::chart") &&
+      !head.yaml.includes(reference),
+    `${outcome(old)}: ${old.body?.yaml}`,
+  );
+
+  const compare = page.locator('[data-slot="compare-review"]');
+  const sides = compare.locator('[data-slot="managed-revision-preview"]');
+  /** The earlier version beside the head; the failed API answers and chart reads of it. */
+  const compareEarlier = async (where) => {
+    const failed = [];
+    const asked = [];
+    const answered = (response) => {
+      const url = new URL(response.url());
+      if (
+        url.pathname.startsWith("/api/v1/documents/") &&
+        response.status() >= 400
+      )
+        failed.push(`${response.status()} ${url.pathname}`);
+    };
+    const dropped = (request) => {
+      const url = new URL(request.url());
+      const reason = request.failure()?.errorText;
+      if (
+        url.pathname.startsWith("/api/v1/documents/") &&
+        reason !== "net::ERR_ABORTED"
+      )
+        failed.push(`${reason} ${url.pathname}`);
+    };
+    const sent = (request) => {
+      const id = reference.slice("ws/".length);
+      if (request.url().includes(id) || request.postData()?.includes(id))
+        asked.push(new URL(request.url()).pathname);
+    };
+    await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+    page.on("response", answered);
+    page.on("requestfailed", dropped);
+    page.on("request", sent);
+    try {
+      await page.goto(
+        `${origin}/#m/doc/${documentId}&compare=${first}..${head.document.headRevisionId}`,
+        { waitUntil: "domcontentloaded" },
+      );
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(compare).toBeVisible({ timeout: 60000 });
+      await compare.getByRole("tab", { name: "Visual", exact: true }).click();
+      await expect(sides).toHaveCount(2, { timeout: 60000 });
+      await drawsConverted(sides.first(), where, earlier);
+    } finally {
+      page.off("response", answered);
+      page.off("requestfailed", dropped);
+      page.off("request", sent);
+    }
+    check(
+      `${who}: ${where} has no failed request and reads no chart`,
+      failed.length === 0 && asked.length === 0,
+      `failed: ${failed.join(", ") || "none"}; asked: ${asked.join(", ") || "none"}`,
+    );
+  };
+
+  await compareEarlier("the earlier version's preview");
+  const preview = newChart(sides.first());
+  await verify(
+    `${who}: the earlier version's chart offers nothing to open`,
+    async () => {
+      await expect(preview).toHaveAttribute("data-embed-document", "");
+      await expect(preview.getByRole("link")).toHaveCount(0);
+      await expect(
+        preview.getByRole("button", { name: /^Open\b/ }),
+      ).toHaveCount(0);
+    },
+  );
+  // The comparison has no Source tab of its own: the note stands above every one of its tabs.
+  await verify(`${who}: the comparison says the charts are converted`, () =>
+    expect(compare.getByRole("note").filter({ hasText: note })).toBeVisible(),
+  );
+  await preview.scrollIntoViewIfNeeded();
+  await shot(page, "converted-charts-earlier-version");
+  // The head side draws no placed chart: a History preview reads none (only the converted list).
+  console.log(
+    `NOTE ${who}: the head side of the comparison draws ${await newChart(sides.last()).count()} charts`,
+  );
+  await compare.getByRole("tab", { name: "Text", exact: true }).click();
+  await verify(`${who}: the Text tab keeps the note`, () =>
+    expect(compare.getByRole("note").filter({ hasText: note })).toBeVisible(),
+  );
+  await shot(page, "converted-charts-compare-text");
+
+  // Once more on a phone, dark (before the restore changes what the earlier version is read as).
+  const viewport = page.viewportSize();
+  const theme = await keepTheme(page);
+  try {
+    await page.setViewportSize(PHONE);
+    await wearTheme(page, origin, "dark");
+    await compareEarlier("the earlier version's preview on a dark phone");
+    await newChart(sides.first()).scrollIntoViewIfNeeded();
+    await shot(page, "converted-charts-phone-dark");
+  } finally {
+    await restoreTheme(page, theme);
+    await page.setViewportSize(viewport);
+    await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+    await page.reload({ waitUntil: "domcontentloaded" });
+  }
+
+  // Saving the earlier version's converted text is refused, naming the line of its chart.
+  const line = old.body.yaml
+    .slice(0, old.body.yaml.indexOf(reference))
+    .split("\n").length;
+  const current = await api(page, "GET", path);
+  const refused = await apiAgain(
+    page,
+    "POST",
+    `${path}/revisions`,
+    {
+      expectedRevisionId: current.body?.headRevisionId,
+      yaml: old.body.yaml,
+      schemaVersion: "1",
+      summary: "The earlier version's converted text.",
+    },
+    { "If-Match": current.etag },
+  );
+  check(
+    `${who}: saving that converted text is refused and names line ${line}`,
+    refused.status === 422 &&
+      refused.body?.code === "validation-failed" &&
+      refused.body.error?.includes(PLACEHOLDER_MESSAGE) &&
+      refused.body.problems?.[0]?.line === line,
+    `${outcome(refused)} ${JSON.stringify(refused.body)}`,
+  );
+
+  await openDocument();
+  await fileMenu(page, "Saved versions");
+  const history = page.locator('[data-slot="managed-history"]');
+  const row = history.locator(
+    `[data-slot="managed-revision"][data-revision-id="${first}"]`,
+  );
+  await expect(row).toBeVisible({ timeout: 30000 });
+  await row.locator('[data-slot="history-entry-toggle"]').click();
+  await row.getByRole("button", { name: /^Restore the version of/ }).click();
+  const restored = await responseTo(
+    page,
+    answers("POST", (p) => p === `${path}/restore`),
+    () =>
+      page
+        .getByRole("button", { name: "Restore as new draft", exact: true })
+        .click(),
+  );
+  check(
+    `${who}: restoring the earlier version is accepted (201)`,
+    restored.status() === 201,
+    String(restored.status()),
+  );
+  await openDocument();
+  await drawsConverted(content, "the page after the restore", earlier);
+  await shot(page, "converted-charts-restored");
+  const after = await headOf(page, documentId);
+  check(
+    `${who}: the restored text places a chart asset and holds no old chart`,
+    after.yaml?.includes("::chart-asset{") && !after.yaml.includes(":::chart"),
+    `${after.statuses}: ${after.yaml}`,
+  );
+}
 
 /**
  * Step 22b (DG-214): the compare review dialog. Two diagram revisions open on Visual with marks,
@@ -111000,6 +111327,7 @@ function walkSteps(origin) {
     admin(chartInsertWalk),
     adminAndReader(documentPercentAreaWalk),
     admin(ownedChartWalk),
+    admin(convertedChartsHistoryWalk),
     admin(chartPlaceWalk),
     admin(chartFormsWalk),
     adminAndReader(chartEditWalk),

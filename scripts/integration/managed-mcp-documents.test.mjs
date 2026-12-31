@@ -1001,7 +1001,8 @@ test("hosted MCP document tools on PostgreSQL: the person's own permissions", as
           assert.equal(JSON.stringify(value).includes(text), false, text);
       };
       // Whoever may read the head through GET /api/v1/documents/{id} gets
-      // exactly its document and etag; anyone else that route's not-found.
+      // exactly its document and etag, and `design: null` (DG-611: an image
+      // takes no design); anyone else that route's not-found.
       for (const [who, status] of [
         [owner, 200],
         [reader, 200], // a contributor in Studio
@@ -1020,7 +1021,7 @@ test("hosted MCP document tools on PostgreSQL: the person's own permissions", as
         assert.equal(read.ok, true, JSON.stringify(read.value));
         assert.deepEqual(read.value, {
           source: "head",
-          document: http.json,
+          document: { ...http.json, design: null },
           etag: http.headers.etag,
           publicationId: null,
           viewUrl: `${ORIGIN}/#m/doc/${picture.id}`,
@@ -1052,7 +1053,7 @@ test("hosted MCP document tools on PostgreSQL: the person's own permissions", as
       assert.equal(stale.code, "precondition-failed");
       const again = await ok(owner, "document_read", { documentId: poster.id });
       assert.equal(again.etag, renamed.etag);
-      assert.deepEqual(again.document, renamed.document);
+      assert.deepEqual(again.document, { ...renamed.document, design: null });
       // Only the name changed: the same head revision.
       assert.equal(again.document.headRevisionId, poster.headRevisionId);
       const trashed = await ok(owner, "diagram_trash", {

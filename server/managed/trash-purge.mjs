@@ -442,6 +442,10 @@ export const PURGE_SOFT_COLUMNS = Object.freeze({
   // the inbox entries; it goes with its own publication.
   "part_change_notices.previous_publication_id": { use: "ignore" },
   "part_change_notices.parent_document_id": { use: "ignore" },
+  // DG-593: the table a fixed copy was taken of. The copy goes with the
+  // document it is shown in (`shown_in`) and outlives that table; it holds
+  // plain values and reads nothing through this id.
+  "table_stores.source_document_id": { use: "ignore" },
   "event_outbox.resource_id": { use: "ignore" },
   "asset_objects.object_key": { use: "ignore" },
 });

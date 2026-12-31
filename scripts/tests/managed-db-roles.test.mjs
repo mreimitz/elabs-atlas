@@ -228,14 +228,18 @@ const LOCK_SITES = {
   ],
   // DG-588: a request locks every store it copies, in id order, so the copies
   // are of one moment; an approval locks the draft's store before it moves.
-  "table-publishing.mjs": ["table_stores", "table_stores"],
+  // DG-593: an approval locks the fixed copies it moves in id order, as a
+  // delete locks the copies it takes rows out of.
+  "table-publishing.mjs": ["table_stores", "table_stores", "table_stores"],
   // DG-594: a restore locks its table's store before it lists what changes,
   // so the list and its writes see one state.
   "table-history.mjs": ["table_stores"],
   // DG-585: a choice rename locks its table's store before it lists the
   // rows holding the old word, inside the definition save's transaction.
   // DG-586: a definition save that changes a link column does the same.
-  "table-row-services.mjs": ["table_stores", "table_stores"],
+  // DG-593: a delete locks its table's store first, so it finds the copies
+  // committed while it waited.
+  "table-row-services.mjs": ["table_stores", "table_stores", "table_stores"],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
   // DG-397 B3: an open email invitation, locked by the sign-in that

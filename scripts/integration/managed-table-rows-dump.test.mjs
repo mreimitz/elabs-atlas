@@ -68,7 +68,7 @@ const as = (url, user, password) => {
 
 const TABLES = {
   table_stores:
-    "SELECT id, tenant_id, document_id, kind, shown_in, source_store_id, proposal_id, shown_columns::text, history_from::text, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores ORDER BY id",
+    "SELECT id, tenant_id, document_id, kind, shown_in, source_store_id, proposal_id, shown_columns::text, source_document_id, source_view, history_from::text, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores ORDER BY id",
   table_rows:
     "SELECT store_id, id, position::text, cells::text, version, created_by, created_at::text, updated_by, updated_at::text, via_form, private_answer FROM table_rows ORDER BY store_id, id",
   table_row_changes:

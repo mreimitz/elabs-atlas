@@ -257,6 +257,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-rows-api.test.mjs",
   // DG-588: its own database; tables in requests, copies and Public.
   "scripts/integration/managed-table-publishing.test.mjs",
+  // DG-593: its own database; the fixed copies a published document shows.
+  "scripts/integration/managed-table-fixed-copies.test.mjs",
   // DG-594: its own database; a row's changes and restore over HTTP.
   "scripts/integration/managed-table-history.test.mjs",
   // DG-589: its own database; what others change in a table and who is in

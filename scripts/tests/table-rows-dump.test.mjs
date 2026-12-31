@@ -115,6 +115,8 @@ const aStore = (n, over = {}) => ({
   source_store_id: null,
   proposal_id: null,
   shown_columns: null,
+  source_document_id: null,
+  source_view: null,
   history_from: "0",
   change_seq: "3",
   row_count: "2",
@@ -487,7 +489,14 @@ function restoreTx({
       }
       if (sql.includes("FROM public.table_stores WHERE document_id")) {
         const found = stores.filter(
-          (s) => s.document_id === values[0] || s.id === values[1],
+          (s) =>
+            (values[0] !== null && s.document_id === values[0]) ||
+            s.id === values[1] ||
+            (values[4] !== null &&
+              s.shown_in === values[2] &&
+              s.proposal_id === values[3] &&
+              s.source_document_id === values[4] &&
+              s.source_view === values[5]),
         );
         return { rowCount: found.length, rows: found };
       }
@@ -542,6 +551,8 @@ const emptyStore = (n, over = {}) => ({
   document_id: id(1000 + n),
   kind: "table",
   shown_in: null,
+  source_document_id: null,
+  source_view: null,
   row_count: "0",
   change_seq: "0",
   ...over,
@@ -723,8 +734,18 @@ test("a publication's copies go into the dump and come back for the document the
     .filter((c) => c.sql.startsWith("INSERT INTO public.table_stores"))
     .map((c) => [c.values[2], ...c.values.slice(8)]);
   assert.deepEqual(written, [
-    [null, "copy", id(1001), id(8), id(7), null, "0"],
-    [null, "numbers", id(1002), id(8), id(7), '{"columns": []}', "0"],
+    [null, "copy", id(1001), id(8), id(7), null, "0", null, null],
+    [
+      null,
+      "numbers",
+      id(1002),
+      id(8),
+      id(7),
+      '{"columns": []}',
+      "0",
+      null,
+      null,
+    ],
   ]);
   // A copy that names no document, or claims to be a table's own rows, is a damaged dump.
   for (const over of [
@@ -758,6 +779,8 @@ test("a version 1 dump, from before copies existed, is still restored", async ()
         "sourceStoreId",
         "proposalId",
         "shownColumns",
+        "sourceDocumentId",
+        "sourceView",
         "historyFrom",
       ])
         delete o[key];
@@ -775,8 +798,111 @@ test("a version 1 dump, from before copies existed, is still restored", async ()
     tx.calls
       .find((c) => c.sql.startsWith("INSERT INTO public.table_stores"))
       .values.slice(8),
-    ["table", null, null, null, null, "0"],
+    ["table", null, null, null, null, "0", null, null],
   );
+});
+
+// DG-593: the fixed copies a published document shows, one a view of a table in each publication.
+const fixedCopy = (n, source, over = {}) =>
+  aStore(n, {
+    kind: "source",
+    document_id: null,
+    shown_in: id(1001),
+    source_store_id: id(8),
+    proposal_id: id(7),
+    shown_columns: '{"columns": []}',
+    source_document_id: id(source),
+    ...over,
+  });
+const restored = async (lines, stores = []) => {
+  const tx = restoreTx({ documents: [ours(1)], stores });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+  });
+  return {
+    report,
+    sources: tx.calls
+      .filter((c) => c.sql.startsWith("INSERT INTO public.table_stores"))
+      .map((c) => c.values.slice(-2)),
+  };
+};
+
+test("a document's fixed copies come back, each for its own view of a table", async () => {
+  const { lines } = await dumpOf(
+    fakeTx({
+      stores: [
+        fixedCopy(1, 2001),
+        fixedCopy(2, 2002),
+        fixedCopy(3, 2001, { source_view: "open" }),
+      ],
+    }),
+  );
+  assert.equal(JSON.parse(lines[0]).version, 3);
+  const { report, sources } = await restored(lines);
+  assert.equal(report.restored.stores, 3);
+  assert.deepEqual(sources, [
+    [id(2001), null],
+    [id(2002), null],
+    [id(2001), "open"],
+  ]);
+  // The publication already has a copy of the first table without a view, under another id: it is kept.
+  const taken = {
+    ...fixedCopy(77, 2001),
+    tenant_id: tenant,
+    row_count: "0",
+    change_seq: "0",
+  };
+  const beside = await restored(lines, [taken]);
+  assert.deepEqual(beside.report.skipped, [
+    { storeId: id(1), reason: "store-differs" },
+  ]);
+  assert.deepEqual(beside.sources, [
+    [id(2002), null],
+    [id(2001), "open"],
+  ]);
+  // The same store, but the copy of another table or of another view.
+  for (const other of [
+    { source_document_id: id(2003) },
+    { source_view: "closed" },
+  ]) {
+    const differs = await restored(lines, [{ ...taken, id: id(1), ...other }]);
+    assert.deepEqual(differs.report.skipped, [
+      { storeId: id(1), reason: "store-differs" },
+    ]);
+  }
+  // Only such a copy names a table, by a document's id, and a view of it.
+  for (const store of [
+    { ...copies()[0], source_document_id: id(2001) },
+    { ...copies()[1], source_document_id: id(2001) },
+    aStore(1, { source_document_id: id(2001) }),
+    aStore(1, { source_view: "open" }),
+    { ...copies()[1], source_view: "open" },
+    fixedCopy(1, 2001, { source_view: "" }),
+    fixedCopy(1, 2001, { source_view: "v".repeat(65) }),
+  ]) {
+    const { lines: bad } = await dumpOf(fakeTx({ stores: [store] }));
+    await assert.rejects(
+      restored(bad),
+      (e) => e.code === "table-rows-dump-invalid",
+    );
+  }
+});
+
+test("a version 2 dump, from before fixed copies named their table, is still restored", async () => {
+  const { lines } = await dumpOf(fakeTx({ stores: [copies()[0]] }));
+  const old = lines.slice(0, -1).map((line) => {
+    const o = JSON.parse(line);
+    if (o.t === "header") o.version = 2;
+    delete o.sourceDocumentId;
+    delete o.sourceView;
+    return `${JSON.stringify(o)}\n`;
+  });
+  const end = JSON.parse(lines.at(-1));
+  end.sha256 = `sha256:${createHash("sha256").update(old.join("")).digest("hex")}`;
+  const { report, sources } = await restored([...old, JSON.stringify(end)]);
+  assert.equal(report.restored.stores, 1);
+  assert.deepEqual(sources, [[null, null]]);
 });
 
 test("a link targets only a store of this tenant", async () => {

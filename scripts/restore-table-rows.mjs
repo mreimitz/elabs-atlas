@@ -104,7 +104,8 @@ const INSERT_CHANGES = `INSERT INTO public.table_row_changes(store_id, seq, row_
  * and no insert ignores a clash, so any race aborts the whole transaction.
  *
  * DG-588: a copy a publication shows comes back the same way, for the
- * document it goes with (`shownIn`).
+ * document it goes with (`shownIn`). DG-593: a publication that already has a
+ * fixed copy of the same view of a table under another id keeps it (`store-differs`).
  *
  * DG-594: `documentIds` (a Set), when given, restores only the stores of
  * those documents; every other store line is passed over, neither written nor
@@ -146,8 +147,15 @@ export async function applyTableRowsDump(
       const existing = doc.rowCount
         ? (
             await tx.query(
-              "SELECT id, tenant_id, document_id, kind, shown_in, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid ORDER BY id FOR UPDATE",
-              [o.documentId, o.id],
+              "SELECT id, tenant_id, document_id, kind, shown_in, source_document_id, source_view, row_count::text, change_seq::text FROM public.table_stores WHERE document_id = $1::uuid OR id = $2::uuid OR (shown_in = $3::uuid AND proposal_id = $4::uuid AND source_document_id = $5::uuid AND source_view IS NOT DISTINCT FROM $6::text) ORDER BY id FOR UPDATE",
+              [
+                o.documentId,
+                o.id,
+                o.shownIn,
+                o.proposalId,
+                o.sourceDocumentId,
+                o.sourceView,
+              ],
             )
           ).rows
         : [];
@@ -162,6 +170,8 @@ export async function applyTableRowsDump(
           s.document_id !== o.documentId ||
           s.kind !== o.kind ||
           s.shown_in !== o.shownIn ||
+          s.source_document_id !== o.sourceDocumentId ||
+          s.source_view !== o.sourceView ||
           s.tenant_id !== tenantId
         )
           reason = "store-differs";
@@ -197,7 +207,7 @@ export async function applyTableRowsDump(
         if (filled.rowCount !== 1) reason = "store-in-use";
       } else if (!reason)
         await tx.query(
-          "INSERT INTO public.table_stores(id, tenant_id, document_id, change_seq, row_count, bytes, tail, created_at, kind, shown_in, source_store_id, proposal_id, shown_columns, history_from) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::bigint,$6::bigint,$7::numeric,$8::timestamptz,$9,$10::uuid,$11::uuid,$12::uuid,$13::jsonb,$14::bigint)",
+          "INSERT INTO public.table_stores(id, tenant_id, document_id, change_seq, row_count, bytes, tail, created_at, kind, shown_in, source_store_id, proposal_id, shown_columns, history_from, source_document_id, source_view) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::bigint,$5::bigint,$6::bigint,$7::numeric,$8::timestamptz,$9,$10::uuid,$11::uuid,$12::uuid,$13::jsonb,$14::bigint,$15::uuid,$16::text)",
           [
             o.id,
             tenantId,
@@ -213,6 +223,8 @@ export async function applyTableRowsDump(
             o.proposalId,
             o.shownColumns,
             o.historyFrom,
+            o.sourceDocumentId,
+            o.sourceView,
           ],
         );
       const entry = { documentId: o.owner, storeId: o.id, rows: 0 };
@@ -308,7 +320,10 @@ const COPY_KINDS = ["copy", "source", "numbers"];
 /**
  * A store line's values, checked before any of them reaches a statement, with
  * `owner`: the document it comes back for. A line of a version 1 dump has no
- * `kind`: it is a table's own rows.
+ * `kind`: it is a table's own rows. A `sourceDocumentId`, which dumps
+ * have from version 3 on, may stand only on a published document's fixed
+ * copy, and a `sourceView` only beside it. The version itself is not checked
+ * here: an older dump has neither.
  */
 function storeLine(line) {
   const o = {
@@ -317,6 +332,8 @@ function storeLine(line) {
     sourceStoreId: null,
     proposalId: null,
     shownColumns: null,
+    sourceDocumentId: null,
+    sourceView: null,
     historyFrom: "0",
     ...line,
   };
@@ -333,6 +350,19 @@ function storeLine(line) {
           ? o.shownColumns !== null ||
             (o.documentId !== null && o.documentId !== o.shownIn)
           : typeof o.shownColumns !== "string" || o.documentId !== null)
+  )
+    throw dumpInvalid();
+  if (
+    o.sourceDocumentId !== null &&
+    (o.kind !== "source" || !id(o.sourceDocumentId))
+  )
+    throw dumpInvalid();
+  if (
+    o.sourceView !== null &&
+    (o.sourceDocumentId === null ||
+      typeof o.sourceView !== "string" ||
+      o.sourceView.length < 1 ||
+      o.sourceView.length > 64)
   )
     throw dumpInvalid();
   if (

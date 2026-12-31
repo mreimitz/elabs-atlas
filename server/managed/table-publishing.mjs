@@ -13,11 +13,13 @@ import {
   storeBehind,
 } from "./table-published.mjs";
 import {
+  PLAIN_COLUMN_TYPES,
   TableRowsError,
   createStore,
   prepareCells,
   runStatement,
 } from "./table-rows.mjs";
+import { StoreError } from "./store-errors.mjs";
 
 /**
  * DG-588: a table on its way to Public.
@@ -37,6 +39,12 @@ import {
  * What a source question may offer is decided here and never by the caller:
  * a person answers `show` only for tables that are theirs, along the whole
  * chain the shown columns read, and never for one holding private answers.
+ *
+ * DG-593: a published document that is no table (a chart, a document, a
+ * story, a whiteboard) shows tables by fixed copies of its own, one a view of
+ * a table in each publication: `takeFixedCopy`, `moveFixedCopies` and, for a reader,
+ * `fixedCopyOf` (table-published.mjs). They stay as long as the publication
+ * they were taken for; a newer one takes its own beside them.
  */
 export const PUBLISH_LIMITS = Object.freeze({
   rowsPerCopy: 100_000,
@@ -49,6 +57,11 @@ export const EXPOSURE_AUDIT_ACTION = "table.exposure.confirm";
 
 const WAYS = Object.freeze(["move", "copy"]);
 const ANSWERS = Object.freeze(["show", "leave-out", "publish"]);
+/** What a chart reads a column of a fixed copy as. */
+const READ_AS = Object.freeze(["number", "date", "text"]);
+const PERSON_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** The same inside a text, as a formula that joins texts leaves it. */
+const PERSON_IDS = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
 
 /** The parts of a column that say what it works out, for one published before. */
 const meaning = ({ type, table, link, via, column, agg, where, many }) =>
@@ -637,11 +650,19 @@ export function createTablePublishing({
 
   async function newStore(
     tx,
-    { kind, shownIn: document, from, proposalId, shown },
+    {
+      kind,
+      shownIn: document,
+      from,
+      proposalId,
+      shown,
+      of = null,
+      view = null,
+    },
   ) {
     const id = randomUUID();
     await tx.query(
-      "INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, shown_columns) VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5::uuid, $6::uuid, $7::jsonb)",
+      "INSERT INTO table_stores(id, tenant_id, kind, shown_in, source_store_id, proposal_id, shown_columns, source_document_id, source_view) VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5::uuid, $6::uuid, $7::jsonb, $8::uuid, $9::text)",
       [
         id,
         tenantId,
@@ -650,6 +671,8 @@ export function createTablePublishing({
         from,
         proposalId,
         shown ? JSON.stringify(shown) : null,
+        of,
+        view,
       ],
     );
     return id;
@@ -697,11 +720,47 @@ export function createTablePublishing({
     );
   }
 
+  /**
+   * DG-593: a value as a column of a fixed copy keeps it (`fixedColumns`),
+   * undefined for none. A person's id a formula or roll-up answers as text is
+   * the person's name, one of nobody here is no value; inside a longer text a
+   * known one is the name too, and any other stays as it is. Read as a number
+   * or as text, a cell of which one part cannot be used is empty as a whole:
+   * the rest would read as all of it, and a live chart leaves it out too.
+   */
+  function fixedValue(as, value, names) {
+    const list = [value]
+      .flat()
+      .filter((one) => one !== undefined && one !== null && one !== "");
+    if (as === "number")
+      return list.length === 1 && typeof list[0] === "number"
+        ? list[0]
+        : undefined;
+    const usable = list
+      .map((one) => {
+        if (typeof one !== "string") return one;
+        if (PERSON_ID.test(one)) return names.get(one.toLowerCase());
+        return one.replace(
+          PERSON_IDS,
+          (id) => names.get(id.toLowerCase()) ?? id,
+        );
+      })
+      .filter(
+        (one) => one !== undefined && one !== "" && typeof one !== "object",
+      );
+    if (as === "plain") return Array.isArray(value) ? usable : usable[0];
+    if (usable.length < list.length) return undefined;
+    return usable
+      .map((one) => (typeof one === "boolean" ? (one ? "Yes" : "No") : one))
+      .join("; ");
+  }
+
   /** Worked-out values as cells of `columns`, an error or an empty one left out. */
   function plainCells(columns, values, names = new Map()) {
     const cells = {};
-    for (const { key, type, people } of columns) {
+    for (const { key, type, people, as } of columns) {
       let value = values?.[key];
+      if (as) value = fixedValue(as, value, names);
       if (Array.isArray(value))
         value = value
           .filter((one) => one !== null && typeof one !== "object")
@@ -711,6 +770,8 @@ export function createTablePublishing({
       // An error, a hidden value or one that does not fit its column stays out.
       if (value === undefined || value === null || typeof value === "object")
         continue;
+      // So does one a fixed copy has no room for, a name being longer than an id.
+      if (as && String(value).length > limits.charactersPerCell) continue;
       if (value !== "") cells[key] = type === "text" ? String(value) : value;
     }
     return prepareCells(
@@ -763,14 +824,46 @@ export function createTablePublishing({
     return out;
   }
 
-  /** The names of the people several of whom one cell shows, which is then plain text. */
+  /**
+   * DG-593: the columns of a fixed copy, `asked` being what each is read as
+   * (`READ_AS`, undefined for its plain type). `as` says how its values are
+   * kept (`fixedValue`): read as a number it is a number column; a worked-out
+   * one read as a date or text is text, whatever its values are, unless it
+   * shows one person a cell. Any other keeps its plain type.
+   */
+  async function fixedColumns(graph, target, asked) {
+    const plain = await plainColumns(graph, target, [...asked.keys()]);
+    return plain.map(({ people: _, ...column }) => {
+      const { key, label } = column;
+      const type = asked.get(key);
+      if (type === "number") return { key, label, type, as: "number" };
+      if (
+        PLAIN_COLUMN_TYPES.includes(target.byKey.get(key).type) ||
+        column.type === "person"
+      )
+        return column;
+      if (type) return { key, label, type: "text", as: "text" };
+      return column.type === "text" ? { ...column, as: "plain" } : column;
+    });
+  }
+
+  /**
+   * The names of the people whose ids are shown as text: several in one cell,
+   * or (DG-593) in a worked-out text of a fixed copy.
+   */
   async function peopleIn(tx, columns, values) {
-    const keys = columns.filter(({ people }) => people).map(({ key }) => key);
     const ids = new Set();
-    for (const row of values)
-      for (const key of keys)
-        for (const id of [row?.[key]].flat())
-          if (typeof id === "string") ids.add(id);
+    for (const { key, people, as } of columns) {
+      if (!people && (!as || as === "number")) continue;
+      for (const row of values)
+        for (const one of [row?.[key]].flat()) {
+          if (typeof one !== "string") continue;
+          if (people) ids.add(one);
+          else
+            for (const id of one.match(PERSON_IDS) ?? [])
+              ids.add(id.toLowerCase());
+        }
+    }
     if (!ids.size) return new Map();
     const { rows } = await tx.query(
       "SELECT id, display_name FROM subjects WHERE tenant_id=$1::uuid AND id::text=ANY($2::text[])",
@@ -806,18 +899,244 @@ export function createTablePublishing({
         storeId,
         JSON.stringify({
           ...one.shown,
-          columns: columns.map(({ people: _, options, ...column }) => ({
-            ...column,
-            ...(options
-              ? {
-                  options: options.filter((name) =>
-                    used.get(column.key).has(name),
-                  ),
-                }
-              : {}),
-          })),
+          columns: columns.map(
+            ({ people: _, as: _as, options, ...column }) => ({
+              ...column,
+              ...(options
+                ? {
+                    options: options.filter((name) =>
+                      used.get(column.key).has(name),
+                    ),
+                  }
+                : {}),
+            }),
+          ),
         }),
       ],
+    );
+  }
+
+  /**
+   * The table `documentId` as `actor` reads it, `{ graph, target }`; refused
+   * `not-found` when they may not. Its `document.read` (`publication.read`
+   * for one in Public) is decided where a link to it is followed, so a copy
+   * is taken through a table of one link that exists only here.
+   */
+  async function openSource(tx, actor, state, documentId) {
+    const link = {
+      key: "source",
+      label: "Source",
+      type: "link",
+      table: `ws/${documentId}`,
+    };
+    const { graph, node } = await liveGraph(
+      tx,
+      actor,
+      state,
+      {
+        d: {
+          id: randomUUID(),
+          title: "",
+          version: 0,
+          publishedAs: null,
+          publicationId: null,
+        },
+        table: { title: "", columns: [link] },
+      },
+      null,
+    );
+    const { target } = await graph.sourceOf(node, link.key);
+    if (!target) throw new StoreError("not-found");
+    return { graph, target };
+  }
+
+  /**
+   * DG-593: takes the fixed copy of table `sourceDocumentId` that the
+   * document `shownIn` shows once request `proposalId` is published, in the
+   * caller's transaction: the columns `columns` of the rows `rowIds`, in that
+   * order (an id given twice counts at its first place), or of every row in
+   * the table's own order. Answers `{ storeId, rowCount, reads }`.
+   *
+   * A column is its key, or `{ key, type }` with what it is read as (number,
+   * date or text): the copy then holds what a chart draws from the table
+   * itself (`fixedColumns`). A value that does not fit is left empty.
+   *
+   * A request has one copy a view of a table: `view` is the view's id, or null
+   * for the table without a view. It only names the copy. It is not looked up
+   * here, and nothing of it is applied: the caller works out which rows it
+   * shows, in which order, and which columns. A key that is no column is
+   * refused, and so is a column that reads a table `actor` cannot open or that
+   * cannot be worked out. A row that is gone or holds a private answer is left
+   * out; a column that was not asked for is not stored.
+   *
+   * Checked here: `actor` may read the table. NOT checked here, and the
+   * caller's to decide first:
+   *
+   * - `shownIn` and `proposalId` are this tenant's, and belong together: the
+   *   database has no key that would refuse another's;
+   * - `actor` may send or publish `shownIn` by `proposalId`;
+   * - `actor` may show this table to the new readers. Reading it is not
+   *   enough: as for `show` (`questions`), it and every table its columns
+   *   read (`reads`) is theirs and holds no private answers, or is open to
+   *   every reader in Public. `reads` is for checking that afterwards, in
+   *   the same transaction, where a refusal takes the copy back.
+   *
+   * It locks the store of the table until the transaction ends. A caller that
+   * takes several copies takes them in the order of their tables' stores, or
+   * holds all those stores first (`hold`): two requests that take the same
+   * tables the other way round would wait for each other.
+   */
+  async function takeFixedCopy(
+    tx,
+    actor,
+    state,
+    {
+      shownIn: document,
+      proposalId,
+      sourceDocumentId,
+      view = null,
+      columns,
+      rowIds = null,
+    },
+  ) {
+    const of = String(sourceDocumentId).toLowerCase();
+    let { graph, target } = await openSource(tx, actor, state, of);
+    if (!target.linkStoreId) {
+      // Without a row so far: the copy names the store its rows will be in.
+      await createStore(tx, { tenantId, documentId: target.documentId });
+      ({ graph, target } = await openSource(tx, actor, state, of));
+    }
+    const asked = new Map();
+    for (const column of columns) {
+      const { key, type } =
+        typeof column === "string" ? { key: column } : column;
+      if (type !== undefined && !READ_AS.includes(type))
+        throw refuse(
+          "bad-column-type",
+          `The column "${key}" can be read as ${listed(READ_AS)} only.`,
+          "columns",
+        );
+      if (asked.has(key) && asked.get(key) !== type)
+        throw refuse(
+          "column-twice",
+          `The column "${key}" is asked for twice, as different types.`,
+          "columns",
+        );
+      asked.set(key, type);
+    }
+    const keys = [...asked.keys()];
+    if (!keys.length)
+      throw refuse(
+        "no-columns",
+        `Say which columns of ${target.title} to show.`,
+        "columns",
+      );
+    const reads = new Set([of]);
+    for (const key of keys) {
+      if (!target.byKey.has(key))
+        throw refuse(
+          "unknown-column",
+          `${target.title} has no column "${key}".`,
+          "columns",
+        );
+      const source = await graph.sourceOf(target, key);
+      if (source.closed || source.error)
+        throw refuse(
+          "column-not-readable",
+          source.closed
+            ? `${source.column.label} in ${target.title} shows a table you cannot open.`
+            : `${source.column.label} in ${target.title} cannot be worked out.`,
+          "columns",
+        );
+      for (const id of source.reach) reads.add(id);
+    }
+    await hold(tx, [target.storeId, target.linkStoreId]);
+    const { rows: had } = await tx.query(
+      "SELECT 1 FROM table_stores WHERE shown_in=$1::uuid AND proposal_id=$2::uuid AND source_document_id=$3::uuid AND source_view IS NOT DISTINCT FROM $4::text",
+      [document, proposalId, of, view],
+    );
+    if (had.length)
+      throw refuse(
+        "copy-twice",
+        view === null
+          ? `This request already has its copy of ${target.title}.`
+          : `This request already has its copy of this view of ${target.title}.`,
+        "columns",
+      );
+    const wanted = rowIds && [
+      ...new Set(rowIds.map((id) => String(id).toLowerCase())),
+    ];
+    const { rows } = await tx.query(
+      `SELECT id FROM table_rows WHERE store_id=$1::uuid AND NOT private_answer
+          AND ($2::uuid[] IS NULL OR id=ANY($2::uuid[]))
+        ORDER BY position, id LIMIT $3`,
+      [target.storeId, wanted, PUBLISH_LIMITS.rowsPerSource + 1],
+    );
+    if (rows.length > PUBLISH_LIMITS.rowsPerSource)
+      throw refuse(
+        "too-many-rows-shown",
+        `A fixed copy shows at most ${PUBLISH_LIMITS.rowsPerSource.toLocaleString("en-US")} rows of ${target.title}. Show fewer of them.`,
+        "rows",
+      );
+    const there = new Set(rows.map(({ id }) => id));
+    // `copySource` gives each row its place in this list.
+    const used = wanted ? wanted.filter((id) => there.has(id)) : [...there];
+    const shown = {
+      documentId: of,
+      title: target.title,
+      columns: await fixedColumns(graph, target, asked),
+    };
+    const storeId = await newStore(tx, {
+      kind: "source",
+      shownIn: document,
+      from: target.linkStoreId,
+      proposalId,
+      shown,
+      of,
+      view,
+    });
+    await copySource(tx, actor, {
+      graph,
+      one: { shown, used, target, shownKeys: keys },
+      storeId,
+    });
+    await settle(tx, storeId);
+    return { storeId, rowCount: used.length, reads: [...reads] };
+  }
+
+  /**
+   * DG-593: the approval published the draft `from` as `to`: the fixed copies
+   * request `proposalId` took for it are that document's from now on.
+   * `toProposalId` is the request its publication names when that is one of
+   * its own (a chart published with the document that holds it). Without this
+   * call no reader finds them.
+   *
+   * It comes before `drop`, which an approval runs at its end and which takes
+   * every copy that is not yet with its publication. The copies of a part
+   * whose publication stays as it was are dropped, never moved: that
+   * publication has its own, and a second one of the same view of a table is
+   * refused by the unique index.
+   *
+   * The caller holds the request's lock, so no copy is still being taken for
+   * it. The id order below holds for this one call: an approval that moves
+   * the copies of several documents locks all of the request's copies in id
+   * order before its first call.
+   */
+  async function moveFixedCopies(
+    tx,
+    { proposalId, from, to, toProposalId = proposalId },
+  ) {
+    // In id order, as a delete locks the copies it takes rows out of.
+    await tx.query(
+      `SELECT id FROM table_stores
+        WHERE proposal_id=$1::uuid AND shown_in=$2::uuid AND source_document_id IS NOT NULL
+        ORDER BY id FOR NO KEY UPDATE`,
+      [proposalId, from],
+    );
+    await tx.query(
+      `UPDATE table_stores SET shown_in=$3::uuid, proposal_id=$4::uuid
+        WHERE proposal_id=$1::uuid AND shown_in=$2::uuid AND source_document_id IS NOT NULL`,
+      [proposalId, from, to, toProposalId],
     );
   }
 
@@ -1310,7 +1629,7 @@ export function createTablePublishing({
         [proposalId, target.id],
       );
       const { rows } = await tx.query(
-        `SELECT s.id FROM table_stores s WHERE s.shown_in=$1::uuid AND s.proposal_id<>$2::uuid
+        `SELECT s.id FROM table_stores s WHERE s.shown_in=$1::uuid AND s.proposal_id<>$2::uuid AND s.source_document_id IS NULL
             AND EXISTS (SELECT 1 FROM publications p WHERE p.document_id=$1::uuid AND p.proposal_id=s.proposal_id)`,
         [target.id, proposalId],
       );
@@ -1527,10 +1846,19 @@ export function createTablePublishing({
       ]);
   }
 
-  /** A request that was taken back or declined shows nothing: its copies go. */
+  /**
+   * A request that was taken back or declined shows nothing: its copies go.
+   * An approval calls it too, at its end, for the copies of a table that did
+   * not go after all. DG-593: the fixed copies stay that the publication of
+   * this request, and of the very document they are shown in, shows; those of
+   * a part that did not go with its document leave. So `moveFixedCopies` comes
+   * first, or the copies it would move are gone.
+   */
   async function drop(tx, proposalId) {
     const { rows } = await tx.query(
-      "SELECT id FROM table_stores WHERE proposal_id=$1::uuid AND kind<>'table'",
+      `SELECT s.id FROM table_stores s WHERE s.proposal_id=$1::uuid AND s.kind<>'table'
+          AND (s.source_document_id IS NULL
+            OR NOT EXISTS (SELECT 1 FROM publications p WHERE p.proposal_id=s.proposal_id AND p.document_id=s.shown_in))`,
       [proposalId],
     );
     await dropCopies(tx, rows);
@@ -1626,5 +1954,7 @@ export function createTablePublishing({
     drop,
     requested,
     exposed,
+    takeFixedCopy,
+    moveFixedCopies,
   });
 }

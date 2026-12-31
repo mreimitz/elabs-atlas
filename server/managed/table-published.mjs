@@ -54,7 +54,7 @@ export async function publicationAnswers(tx, proposalId) {
 /** The copies approved publications of a document show, the newest first. */
 const SHOWN = `SELECT s.id, s.kind, s.source_store_id, s.shown_columns, s.created_at
     FROM table_stores s
-   WHERE s.shown_in=$1::uuid AND s.kind IN ('source', 'numbers') AND s.tenant_id=$2::uuid
+   WHERE s.shown_in=$1::uuid AND s.kind IN ('source', 'numbers') AND s.tenant_id=$2::uuid AND s.source_document_id IS NULL
      AND EXISTS (SELECT 1 FROM publications p WHERE p.document_id=s.shown_in AND p.proposal_id=s.proposal_id)
    ORDER BY s.created_at DESC, s.id`;
 
@@ -94,6 +94,55 @@ export async function shownIn(tx, { documentId, publicationId, tenantId }) {
     Object.keys(answered).filter((id) => answered[id] === "leave-out"),
   );
   return { sources, numbers, leftOut };
+}
+
+/**
+ * DG-593: the fixed copy of the view `view` (its id; null: without a view) of
+ * table `sourceDocumentId` that the publication `publicationId` of a chart,
+ * document, story or whiteboard shows:
+ * `{ storeId, table: { title, columns, views }, asOf }`, or null when it shows
+ * none. `table` holds only the columns taken, and of the views this one's id
+ * alone; a choice column has the choices its rows still use, so one whose last
+ * row was deleted is not named; `asOf` is when; the rows stand in the copy's own order (`position`).
+ * An earlier publication answers its own copy. The copy of a request that waits or was
+ * declined is never found: it has no publication. The caller decided
+ * `publication.read` on this very publication; the source is not asked.
+ */
+export async function fixedCopyOf(
+  tx,
+  { publicationId, sourceDocumentId, view = null, tenantId },
+) {
+  const { rows } = await tx.query(
+    `SELECT s.id, s.shown_columns, s.created_at
+       FROM publications p JOIN table_stores s ON s.shown_in=p.document_id AND s.proposal_id=p.proposal_id
+      WHERE p.id=$1::uuid AND s.source_document_id=$2::uuid AND s.tenant_id=$3::uuid
+        AND s.source_view IS NOT DISTINCT FROM $4::text`,
+    [publicationId, sourceDocumentId, tenantId, view],
+  );
+  if (!rows.length) return null;
+  const { title, columns: taken } = rows[0].shown_columns;
+  const choices = taken.filter(({ options }) => options).map(({ key }) => key);
+  const { rows: used } = choices.length
+    ? await tx.query(
+        "SELECT DISTINCT c.key, c.value FROM table_rows r, jsonb_each_text(r.cells) c WHERE r.store_id=$1::uuid AND c.key=ANY($2::text[])",
+        [rows[0].id, choices],
+      )
+    : { rows: [] };
+  const columns = taken.map((column) =>
+    column.options
+      ? {
+          ...column,
+          options: column.options.filter((name) =>
+            used.some(({ key, value }) => key === column.key && value === name),
+          ),
+        }
+      : column,
+  );
+  return {
+    storeId: rows[0].id,
+    table: { title, columns, views: view === null ? [] : [{ id: view }] },
+    asOf: new Date(rows[0].created_at).toISOString(),
+  };
 }
 
 /**

@@ -8,7 +8,7 @@ import { StoreError } from "./store-errors.mjs";
  * the operator's restore credential; no route, composition or MCP module
  * imports it. No file access: the scripts pass lines in and out.
  *
- * Format `atlas-table-rows` version 2: one JSON object per line, in this
+ * Format `atlas-table-rows` version 3: one JSON object per line, in this
  * order. Every value is carried as text where JSON or the JavaScript driver
  * would lose digits (bigint counters, numeric positions, microsecond
  * timestamps, the jsonb of cells and changes), so a restore gives back the
@@ -16,7 +16,8 @@ import { StoreError } from "./store-errors.mjs";
  *
  *   header   {t:"header", format, version, tenantId, takenAt}
  *   store*   {t:"store", id, documentId, kind, shownIn, sourceStoreId, proposalId,
- *             shownColumns, historyFrom, changeSeq, rowCount, bytes, tail, createdAt}
+ *             shownColumns, sourceDocumentId, sourceView, historyFrom, changeSeq,
+ *             rowCount, bytes, tail, createdAt}
  *   row*     {t:"row", storeId, id, position, cells, version, createdBy, ...}
  *   link*    {t:"link", storeId, rowId, columnKey, targetStoreId, targetRowId}
  *   change*  {t:"change", storeId, seq, rowId, actor, via, before, after, at}
@@ -25,7 +26,10 @@ import { StoreError } from "./store-errors.mjs";
  * Version 2 (DG-588) carries the copies a publication shows: `kind` says
  * whether a store holds a table's own rows or a copy, and `documentId` is null
  * for a store that is no document's rows. A version 1 dump (before migration
- * 174) holds only tables' own rows and is still read.
+ * 174) holds only tables' own rows and is still read. Version 3 (DG-593) adds
+ * `sourceDocumentId` and `sourceView`, the table and its view a published
+ * document's fixed copy shows (null for every other store); a version 2 dump
+ * has neither and is read.
  *
  * `sha256` covers every byte of the lines before `end` (each with its line
  * feed). It finds damage only: it has no key, so the restore checks tenant,
@@ -33,8 +37,8 @@ import { StoreError } from "./store-errors.mjs";
  * REPEATABLE READ snapshot, in keyset pages, with DateStyle ISO.
  */
 export const ROW_DUMP_FORMAT = "atlas-table-rows";
-export const ROW_DUMP_VERSION = 2;
-const READ_VERSIONS = [1, ROW_DUMP_VERSION];
+export const ROW_DUMP_VERSION = 3;
+const READ_VERSIONS = [1, 2, ROW_DUMP_VERSION];
 export const ROW_DUMP_PAGE = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -92,7 +96,7 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
   // Stores: keyset on id.
   for (let after = null; ;) {
     const { rows } = await tx.query(
-      "SELECT id, document_id, kind, shown_in, source_store_id, proposal_id, shown_columns::text, history_from::text, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores WHERE tenant_id = $1::uuid AND ($2::uuid IS NULL OR id > $2::uuid) ORDER BY id LIMIT $3",
+      "SELECT id, document_id, kind, shown_in, source_store_id, proposal_id, shown_columns::text, source_document_id, source_view, history_from::text, change_seq::text, row_count::text, bytes::text, tail::text, created_at::text FROM table_stores WHERE tenant_id = $1::uuid AND ($2::uuid IS NULL OR id > $2::uuid) ORDER BY id LIMIT $3",
       [tenantId, after, ROW_DUMP_PAGE],
     );
     for (const r of rows) {
@@ -105,6 +109,8 @@ export async function writeTableRowsDump(tx, { tenantId, takenAt, emit }) {
         sourceStoreId: idOrNull(r.source_store_id),
         proposalId: idOrNull(r.proposal_id),
         shownColumns: textOrNull(r.shown_columns),
+        sourceDocumentId: idOrNull(r.source_document_id),
+        sourceView: textOrNull(r.source_view),
         historyFrom: textOf(r.history_from),
         changeSeq: textOf(r.change_seq),
         rowCount: textOf(r.row_count),

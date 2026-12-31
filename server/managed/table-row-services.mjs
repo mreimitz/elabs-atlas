@@ -51,6 +51,7 @@ import {
   readPage,
   resolveFilterMe,
   rowsById,
+  runStatement,
   setRows,
   sumColumn,
   unmatchedNames,
@@ -2133,6 +2134,15 @@ export function createTableRowServices(config) {
       return write(input, {}, async (tx, w) => {
         if (!w.store)
           return { documentId: input.documentId, changeSeq: 0, deleted: 0 };
+        // The store in a statement of its own: `deleteRows` is one statement,
+        // and one that waits for the store itself goes on with what it saw
+        // before, without a copy committed meanwhile. That copy would keep
+        // the rows (DG-593, and DG-588 for a table's own copies).
+        await runStatement(
+          tx,
+          "SELECT id FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
+          [w.store],
+        );
         const removed = await deleteRows(tx, {
           storeId: w.store,
           guard: w.guard,

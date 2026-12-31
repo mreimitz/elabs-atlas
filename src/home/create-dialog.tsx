@@ -108,6 +108,15 @@ export interface CreateTarget {
   designs?(): Promise<HostedDesign>;
 }
 
+/** DG-557: the template a new document, story or whiteboard is a copy of. */
+export interface FromTemplate {
+  id: string;
+  /** The publication the preview showed; another one meanwhile is refused. */
+  publicationId: string;
+  /** The design to name, null for none; left out keeps the template's. */
+  design?: string | null;
+}
+
 /** What a target that creates stories adds to the dialog. */
 export interface StoryCreation {
   /** Whether a story may be saved in this folder. */
@@ -123,6 +132,8 @@ export interface StoryCreation {
     name: string;
     folder: string;
     text: string;
+    /** DG-557: made by the server from this template, not from `text`. */
+    template?: FromTemplate;
   }): Promise<CreateResult>;
 }
 
@@ -144,6 +155,8 @@ export interface WhiteboardCreation {
     name: string;
     folder: string;
     text: string;
+    /** DG-557: made by the server from this template, not from `text`. */
+    template?: FromTemplate;
   }): Promise<CreateResult>;
 }
 
@@ -223,6 +236,8 @@ export interface DocumentCreation {
     name: string;
     folder: string;
     text?: string;
+    /** DG-557: made by the server from this template, not from `text`. */
+    template?: FromTemplate;
   }): Promise<CreateResult>;
   /**
    * DG-388: "Start from: A file": a YAML file imported as a document, or a PDF or Office file

@@ -1440,6 +1440,9 @@ const answers = (method, pathTest) => (response) =>
   response.request().method() === method &&
   pathTest(new URL(response.url()).pathname);
 
+/** DG-557: the address that makes a document from a template; its first group is the template's ID. */
+const TEMPLATE_CREATE = /^\/api\/v1\/documents\/([0-9a-f-]{36})\/new-document$/;
+
 /**
  * DG-338 (pages in one hop): records the API requests `page` sends from now on that finish, with
  * when each started and finished. A request the page dropped never finishes (development
@@ -24790,20 +24793,22 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
   await shot(admin, "document-template-start-from");
   const made = await responseTo(
     admin,
-    answers("POST", (path) => path === "/api/v1/documents"),
+    answers("POST", (path) => TEMPLATE_CREATE.exec(path)?.[1] === templateId),
     () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
-  const sent = made.request().postData() ?? "";
+  const sent = made.request().postDataJSON() ?? {};
+  const shownPublication = published.body?.publication?.id;
   const docId = madeBody.id;
   check(
-    `${who}: Create makes a kind "doc" in Personal / Diagrams (201) and sends no template link`,
+    `${who}: Create makes a kind "doc" in Personal / Diagrams (201) from this template at the publication shown, and sends no text`,
     made.status() === 201 &&
       madeBody.kind === "doc" &&
       madeBody.folderId === diagramsFolder.id &&
-      sent !== "" &&
-      !sent.includes(templateId),
-    `${made.status()} ${madeBody.kind} ${madeBody.code ?? ""}`,
+      typeof shownPublication === "string" &&
+      sent.publicationId === shownPublication &&
+      !("yaml" in sent),
+    `${made.status()} ${madeBody.kind} ${madeBody.code ?? ""} ${sent.publicationId} ${shownPublication}`,
   );
   await verify(`${who}: the new document's page opens`, async () => {
     await expect(admin).toHaveURL(new RegExp(`#m/doc/${docId}`), {
@@ -52516,17 +52521,21 @@ async function customerStoryWalk(origin, { admin, adminName }) {
   await shot(admin, "customer-story-start-from");
   const made = await responseTo(
     admin,
-    answers("POST", (path) => path === "/api/v1/documents"),
+    answers("POST", (path) => TEMPLATE_CREATE.exec(path)?.[1] === templateId),
     () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
+  const sent = made.request().postDataJSON() ?? {};
+  const shownPublication = published.body?.publication?.id;
   const docId = madeBody.id;
   check(
-    `${who}: Create makes a kind "doc" in Personal / Diagrams (201)`,
+    `${who}: Create makes a kind "doc" in Personal / Diagrams (201) from this template at the publication shown`,
     made.status() === 201 &&
       madeBody.kind === "doc" &&
-      madeBody.folderId === diagramsFolder?.id,
-    `${made.status()} ${madeBody.kind} ${madeBody.code ?? ""}`,
+      madeBody.folderId === diagramsFolder?.id &&
+      typeof shownPublication === "string" &&
+      sent.publicationId === shownPublication,
+    `${made.status()} ${madeBody.kind} ${madeBody.code ?? ""} ${sent.publicationId} ${shownPublication}`,
   );
   await expect(admin).toHaveURL(new RegExp(`#m/doc/${docId}`), {
     timeout: 30000,
@@ -59562,14 +59571,46 @@ async function createDialogWalk(origin, { admin, adminName }) {
   const opener = admin
     .locator('[data-slot="home-band"]')
     .getByRole("button", { name: "New asset", exact: true });
-  const createsAsset = answers("POST", (path) =>
-    /^\/api\/v1\/(documents|stories)$/.test(path),
+  const createsAsset = answers(
+    "POST",
+    (path) =>
+      /^\/api\/v1\/(documents|stories)$/.test(path) ||
+      TEMPLATE_CREATE.test(path),
   );
-  /** Runs `action`, which creates, and reads the first text the server keeps. */
+  /**
+   * DG-557: a story from a starter names the starter and sends no text. This is the text it asks
+   * for: the starter's published one, with the design and the title of the request. Null when the
+   * request names another publication than the one shown.
+   */
+  const askedOf = async (templateId, sent) => {
+    const { body } = await apiAgain(
+      admin,
+      "GET",
+      `/api/v1/documents/${templateId}/published`,
+    );
+    const text = body?.snapshot?.root?.yaml;
+    if (
+      typeof text !== "string" ||
+      typeof sent.publicationId !== "string" ||
+      sent.publicationId !== body.publication?.id ||
+      !/^template: .+$/m.test(text) ||
+      typeof sent.design !== "string"
+    )
+      return null;
+    return text
+      .replace(/^template: .+$/m, () => `template: ${sent.design}`)
+      .replaceAll("{{title}}", () => sent.title);
+  };
+  /**
+   * Runs `action`, which creates, and reads the first text the server keeps. `sent` is the text
+   * the request sent, or the one it asked for by naming a starter; `starter` is that starter's ID.
+   */
   const created = async (action) => {
     const answer = await responseTo(admin, createsAsset, action, 60000);
     const body = await answer.json().catch(() => ({}));
     const sent = answer.request().postDataJSON() ?? {};
+    const starter =
+      TEMPLATE_CREATE.exec(new URL(answer.url()).pathname)?.[1] ?? null;
     const opens = admin.waitForURL(new RegExp(`#m/doc/${body.id}`), {
       timeout: 60000,
       waitUntil: "commit",
@@ -59586,7 +59627,8 @@ async function createDialogWalk(origin, { admin, adminName }) {
         () => false,
       ),
       code: body.code,
-      sent: sent.yaml ?? null,
+      starter,
+      sent: starter ? await askedOf(starter, sent) : (sent.yaml ?? null),
       saved: saved.body?.yaml ?? null,
     };
   };
@@ -59726,6 +59768,16 @@ async function createDialogWalk(origin, { admin, adminName }) {
     }),
   );
 
+  const walkthroughId = await publishedTemplate(
+    admin,
+    "solution-walkthrough",
+    "story",
+  );
+  check(
+    `${who}: Public / Templates holds the walkthrough starter`,
+    typeof walkthroughId === "string",
+    String(walkthroughId),
+  );
   // A small phone makes all five.
   const sideways = () =>
     admin.evaluate(() => document.documentElement.scrollWidth);
@@ -59759,9 +59811,12 @@ async function createDialogWalk(origin, { admin, adminName }) {
             (line, heading, id) => (made.sent?.includes(id) ? line : heading),
           )
         : made.saved;
+    // The story's tile is a starter: the request names it, and no other type's does.
+    const starter = type === "story" ? walkthroughId : null;
     check(
-      `${who} at 390×667 makes a ${type} and opens it, with no sideways scroll; what is saved is what was sent, under its name`,
+      `${who} at 390×667 makes a ${type} and opens it, with no sideways scroll; what is saved is ${starter ? "the starter's published text" : "what was sent"}, under its name`,
       width === SMALL_PHONE.width &&
+        made.starter === starter &&
         made.status === 201 &&
         made.opened &&
         typeof made.saved === "string" &&
@@ -59818,10 +59873,10 @@ async function createDialogWalk(origin, { admin, adminName }) {
 }
 
 /**
- * The id of the published document in Public / Templates whose text declares `kind`, read from the
- * library as any reader does; null when there is none.
+ * The id of the published document (or `asset`, another kind of asset) in Public / Templates whose
+ * text declares `kind`, read from the library as any reader does; null when there is none.
  */
-async function publishedTemplate(page, kind) {
+async function publishedTemplate(page, kind, asset = "doc") {
   const area = await apiAgain(page, "GET", "/api/v1/public?limit=50");
   const folder = (area.body?.children?.items ?? []).find(
     (item) => item.slot === "public-templates",
@@ -59832,7 +59887,7 @@ async function publishedTemplate(page, kind) {
     `/api/v1/library?folderId=${folder?.id}&limit=100`,
   );
   for (const item of library.body?.items ?? []) {
-    if (item.kind !== "doc") continue;
+    if (item.kind !== asset) continue;
     const read = await apiAgain(
       page,
       "GET",
@@ -99740,16 +99795,31 @@ async function storyStartersWalk(origin, { admin, adminName }) {
       },
     );
     await shot(admin, "story-starters-create-walkthrough");
+    const starterId = await publishedTemplate(
+      admin,
+      "solution-walkthrough",
+      "story",
+    );
+    const shown = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${starterId}/published`,
+    );
+    const shownPublication = shown.body?.publication?.id;
     const made = await responseTo(
       admin,
-      answers("POST", (path) => /\/api\/v1\/(documents|stories)$/.test(path)),
+      answers("POST", (path) => TEMPLATE_CREATE.exec(path)?.[1] === starterId),
       () => createUi.create(),
     );
     const storyId = (await made.json().catch(() => ({}))).id;
+    const sent = made.request().postDataJSON() ?? {};
     check(
-      `${who}: Create makes the story`,
-      made.status() === 201 && typeof storyId === "string",
-      String(made.status()),
+      `${who}: Create makes the story from the starter at the publication shown`,
+      made.status() === 201 &&
+        typeof storyId === "string" &&
+        typeof shownPublication === "string" &&
+        sent.publicationId === shownPublication,
+      `${made.status()} ${sent.publicationId} ${shownPublication}`,
     );
     if (typeof storyId !== "string") return;
     await expect(admin).toHaveURL(new RegExp(`#m/doc/${storyId}`), {

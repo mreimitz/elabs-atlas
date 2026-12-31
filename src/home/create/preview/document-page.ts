@@ -133,6 +133,7 @@ export async function firstPage(
   text: string,
   name: string,
   signal: AbortSignal,
+  choice: PageChoice = {},
 ): Promise<FirstPage> {
-  return (await firstPages(text, name, signal, 1))[0]!;
+  return (await firstPages(text, name, signal, 1, choice))[0]!;
 }

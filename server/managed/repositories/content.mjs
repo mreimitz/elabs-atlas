@@ -20,6 +20,7 @@ import {
   HAS_CHART_TABLE_SQL,
   OWNED_CHART_IDS_SQL,
   OWNED_IDS_SQL,
+  OWNED_TABLE_IDS_SQL,
   inLibrarySql,
   requireOpenParent,
 } from "../owned-charts.mjs";
@@ -876,6 +877,13 @@ export function contentRepositories(tx) {
             [id],
           )
         ).rows.map(row);
+      },
+      /** DG-557: the IDs of the tables of `id` and of its charts, those in the Trash too. */
+      async ownedTableIds(id) {
+        requireUuid(id);
+        return (await tx.query(OWNED_TABLE_IDS_SQL, [id])).rows.map(
+          (r) => r.id,
+        );
       },
       /**
        * DG-587: the newest templates of `ownerId` outside the Trash: workbooks whose text

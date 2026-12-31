@@ -18,6 +18,7 @@ import type {
 import {
   chooseTile,
   describeDraft,
+  draftTemplate,
   draftText,
   failureText,
   folderFor,
@@ -77,7 +78,13 @@ async function send(draft: Draft, loaded: Loaded): Promise<CreateResult> {
       text,
     });
   }
-  return place.create({ name, folder, text });
+  const template = draftTemplate(draft, loaded);
+  return place.create({
+    name,
+    folder,
+    text,
+    ...(template ? { template } : {}),
+  });
 }
 
 /** What the window knows from the target: each part is read once, when it is first needed. */

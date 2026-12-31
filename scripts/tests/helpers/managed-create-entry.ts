@@ -3,6 +3,7 @@ export {
   createPins,
   managedCreateTarget,
   managedFolderTree,
+  TEMPLATE_CREATE_LABELS,
   templateStarterSources,
 } from "../../../src/managed/create-target";
 export { templatePins } from "../../../src/managed/document-create-templates";

@@ -4,8 +4,8 @@
  * the release; the design the author picks (a `story-template` document of Design › Story designs
  * since DG-323, or one left in Public › Templates) names itself in the text and supplies the
  * kinds whose outline `from: outline` builds a linear story from. DG-329: no design is ever taken
- * because it was the first one read. Creating copies a starter's
- * text (never a link) and calls the story create; its `{{placeholders}}` stay in the story.
+ * because it was the first one read. Creating copies a starter (never a link; DG-557: the server
+ * makes the copy) or sends an outline to the story create; its `{{placeholders}}` stay in the story.
  *
  * Pure over scripted data except `loadStoryStartSet`, which reads the templates folder.
  */
@@ -178,7 +178,7 @@ function designGap(brand: OutlineBrand, text: string): string | null {
 }
 
 /** Whether `id` is built `from: outline` of `design`, which then cannot lack anything for it. */
-const builtFromOutline = (
+export const builtFromOutline = (
   set: StoryStartSet,
   id: StoryStarterId,
   design: string | null,
@@ -199,12 +199,6 @@ export function starterRefusal(
     return {
       badge: STORY_CREATE_LABELS.notSeeded,
       reason: STORY_CREATE_LABELS.unavailable,
-    };
-  // DG-557: listed, and nothing is made from it.
-  if (template.blocked)
-    return {
-      badge: STORY_CREATE_LABELS.notSeeded,
-      reason: template.blocked,
     };
   const brand = design ? set.brands[design] : undefined;
   const reason = brand ? designGap(brand, template.text) : null;

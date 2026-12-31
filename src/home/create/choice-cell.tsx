@@ -22,8 +22,6 @@ export interface Choice {
   mark?: string;
   /** What choosing it means, under the label. */
   line?: string;
-  /** Listed but not choosable; `line` says why. */
-  disabled?: boolean;
 }
 
 /** The title block's cells, named for the walks and for moving the focus to one. */
@@ -202,7 +200,7 @@ function Menu({
   choices: readonly Choice[];
   current: string | null;
   chosen?: readonly string[];
-  onPeek?: (id: string | null) => void;
+  onPeek?: (id: string) => void;
   onChoose: (id: string) => void;
 }) {
   const id = useId();
@@ -223,8 +221,7 @@ function Menu({
   const optionId = (choice: Choice) => `${id}-${choices.indexOf(choice)}`;
   const go = (choice: Choice) => {
     setAt(choice.id);
-    // DG-557: a disabled option has no picture of its own, so no other option's stays up.
-    if (choice.id !== at) onPeek?.(choice.disabled ? null : choice.id);
+    if (choice.id !== at) onPeek?.(choice.id);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposingKey(event.nativeEvent)) return;
@@ -241,7 +238,7 @@ function Menu({
     }
     if (event.key === "Enter" || (event.key === " " && !searches)) {
       event.preventDefault();
-      if (listed[index] && !listed[index].disabled) onChoose(listed[index].id);
+      if (listed[index]) onChoose(listed[index].id);
       return;
     }
     // Without a search field a letter goes to the next option that starts with it.
@@ -303,17 +300,14 @@ function Menu({
               id={optionId(choice)}
               role="option"
               aria-selected={isOn(choice)}
-              aria-disabled={choice.disabled || undefined}
               data-at={i === index || undefined}
               onPointerMove={(event) => {
                 // A finger that scrolls the list is not looking at an option.
                 if (event.pointerType !== "touch" && choice.id !== at)
                   go(choice);
               }}
-              onClick={() => {
-                if (!choice.disabled) onChoose(choice.id);
-              }}
-              className="flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5 text-sm leading-5 data-at:bg-secondary aria-disabled:cursor-default aria-disabled:text-muted-foreground max-[860px]:py-3"
+              onClick={() => onChoose(choice.id)}
+              className="flex cursor-pointer items-start gap-2 rounded-sm px-2 py-1.5 text-sm leading-5 data-at:bg-secondary max-[860px]:py-3"
             >
               <Check
                 aria-hidden="true"

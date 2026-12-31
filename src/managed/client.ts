@@ -1324,6 +1324,21 @@ export interface ManagedClient {
     input: { parentDocumentId: string; revisionId: string },
   ): Promise<ManagedDocument>;
   /**
+   * DG-557 `POST /api/v1/documents/{templateId}/new-document`: a document, story or whiteboard
+   * made from that template with its own copies of the charts that belong to it. `publicationId`
+   * is the publication the person saw; 412 once another is current. `design` is the design
+   * a document or story names: left out keeps the template's, null names none.
+   */
+  createFromTemplate(
+    templateId: string,
+    input: {
+      folderId: string;
+      title: string;
+      publicationId?: string;
+      design?: string | null;
+    },
+  ): Promise<ManagedDocument>;
+  /**
    * DG-542 `POST /api/v1/documents/{id}/copy`: a private copy of the whiteboard the caller reads,
    * in the top of their Personal area, with its pictures and its own charts, tied to nothing.
    */
@@ -3521,6 +3536,15 @@ export function createManagedClient(
         await command("POST", `${V1}/documents/${id(chartId)}/local-copy`, {
           body: input,
         }),
+        parseDocument,
+      ),
+    createFromTemplate: async (templateId, input) =>
+      json(
+        await command(
+          "POST",
+          `${V1}/documents/${id(templateId)}/new-document`,
+          { body: input },
+        ),
         parseDocument,
       ),
     copyWhiteboard: async (documentId, input = {}) =>

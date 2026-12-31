@@ -70,13 +70,14 @@ const { latestPublicationYaml } = await load(
 const { loadDocumentTemplates } = await load(
   "src/managed/document-create-templates.ts",
 );
-const { TEMPLATE_REPUBLISH } = await load("src/managed/document-kinds.ts");
 const { documentStartOptions, documentPreview, DOCUMENT_STEP_CHOICES } =
   await load("src/home/document-create-start.tsx");
 const { storyStartSet, storyStartText, starterRefusal } = await load(
   "src/managed/story-starters.ts",
 );
-const { ChoiceCell } = await load("src/home/create/choice-cell.tsx");
+const { draftCharts, draftTemplate, initialDraft } = await load(
+  "src/home/create/draft-model.ts",
+);
 const { createHostedSceneSources } = await load(
   "src/story-player/page/scene-sources.ts",
 );
@@ -535,89 +536,70 @@ const templateReader = (root) => ({
     items: [{ id: DOC, title: "Old report", kind: "doc" }],
     nextCursor: null,
   }),
-  getPublishedDocument: async () => ({ snapshot: { root, components: [] } }),
+  getPublishedDocument: async () => ({
+    publication: { id: uuid(564) },
+    snapshot: { root, components: [] },
+  }),
 });
 const KNOWN = [{ id: uuid(561), slot: "public-templates" }];
 const BLANK = DOCUMENT_STEP_CHOICES[0];
 
-test("a converted template stays listed, cannot be chosen and says why", async () => {
-  const [template] = await loadDocumentTemplates(
-    templateReader({ yaml: TEXT, convertedCharts: listOf("Old") }),
-    KNOWN,
-  );
-  assert.equal(template.blocked, TEMPLATE_REPUBLISH);
+const converted = async () =>
+  (
+    await loadDocumentTemplates(
+      templateReader({ yaml: TEXT, convertedCharts: listOf("Old") }),
+      KNOWN,
+    )
+  )[0];
+
+test("a converted template can be chosen like any other", async () => {
+  const template = await converted();
   const option = documentStartOptions(BLANK, [template]).find(
     (entry) => entry.id === DOC,
   );
-  assert.equal(option.disabled, true);
-  assert.equal(option.hint, TEMPLATE_REPUBLISH);
-  assert.equal(option.refusal, TEMPLATE_REPUBLISH);
-
-  const [plain] = await loadDocumentTemplates(
-    templateReader({ yaml: TEXT }),
-    KNOWN,
-  );
-  assert.equal(plain.blocked, undefined);
-});
-
-test("a converted template is refused when something chooses it anyway", () => {
-  const template = {
-    id: DOC,
-    title: "Old report",
-    text: TEXT,
-    blocked: TEMPLATE_REPUBLISH,
-  };
+  assert.ok(option);
+  assert.ok(!option.disabled);
   assert.deepEqual(documentPreview(BLANK.id, DOC, [template], "New"), {
-    text: null,
-    error: TEMPLATE_REPUBLISH,
+    text: TEXT,
+    error: null,
   });
 });
 
-test("a converted story starter is listed with the reason and gives no text", () => {
+test("a document from a converted template is made by its ID, and its preview keeps the charts", async () => {
+  const template = await converted();
+  const place = { allowed: () => true, initialFolder: () => "f" };
+  const first = initialDraft({ initialFolder: () => "f", documents: place });
+  const draft = {
+    ...first,
+    type: "document",
+    document: { ...first.document, choice: BLANK.id, startId: DOC },
+  };
+  const loaded = { documentTemplates: [template], designs: "failed" };
+  assert.deepEqual(draftTemplate(draft, loaded), {
+    id: DOC,
+    publicationId: uuid(564),
+  });
+  assert.deepEqual(draftCharts(draft, loaded), listOf("Old"));
+});
+
+test("a converted story starter can be chosen like any other", () => {
   const set = storyStartSet(
     [
       {
         id: DOC,
+        publicationId: uuid(564),
         title: "Demo story",
         text: "---\ntitle: x\n---\n",
-        blocked: TEMPLATE_REPUBLISH,
+        charts: listOf("Old"),
       },
     ],
     [],
   );
+  assert.equal(starterRefusal(set, "demo-story", null), null);
   assert.equal(
-    starterRefusal(set, "demo-story", null).reason,
-    TEMPLATE_REPUBLISH,
+    storyStartText(set, "demo-story", null, "New", null).error,
+    null,
   );
-  assert.deepEqual(storyStartText(set, "demo-story", null, "New", null), {
-    text: null,
-    error: TEMPLATE_REPUBLISH,
-  });
-});
-
-test("a refused choice is shown with its reason and cannot be picked", async () => {
-  const chosen = [];
-  const cell = h(ChoiceCell, {
-    cell: "start",
-    label: "Start from",
-    value: "Outline",
-    current: "outline",
-    choices: [
-      { id: "outline", label: "Outline" },
-      { id: DOC, label: "Old report", line: "Why not.", disabled: true },
-    ],
-    onChoose: (id) => chosen.push(id),
-    onPeek: () => {},
-  });
-  await mounted(cell, async (host) => {
-    await act(async () => host.querySelector("button").click());
-    const options = [...document.querySelectorAll('[role="option"]')];
-    assert.equal(options.length, 2);
-    assert.equal(options[1].getAttribute("aria-disabled"), "true");
-    assert.match(options[1].textContent, /Why not\./);
-    await act(async () => options[1].click());
-    assert.deepEqual(chosen, []);
-  });
 });
 
 test("copying a linked section of a converted story says why", async () => {
@@ -997,34 +979,6 @@ for (const [read, publicationId] of [
     );
   });
 }
-
-test("highlighting a disabled choice takes the last preview down", async () => {
-  const peeks = [];
-  const cell = h(ChoiceCell, {
-    cell: "start",
-    label: "Start from",
-    value: "Outline",
-    current: "outline",
-    choices: [
-      { id: "outline", label: "Outline" },
-      { id: "report", label: "Report" },
-      { id: DOC, label: "Old report", line: "Why not.", disabled: true },
-    ],
-    onChoose: () => {},
-    onPeek: (id) => peeks.push(id),
-  });
-  await mounted(cell, async (host) => {
-    await act(async () => host.querySelector("button").click());
-    const list = document.querySelector('[role="listbox"]');
-    for (const key of ["ArrowDown", "ArrowDown"])
-      await act(async () => {
-        list.dispatchEvent(
-          new window.KeyboardEvent("keydown", { key, bubbles: true }),
-        );
-      });
-    assert.deepEqual(peeks, ["report", null]);
-  });
-});
 
 test("the history comparison of a converted side says so", async () => {
   const state = (converted) => ({

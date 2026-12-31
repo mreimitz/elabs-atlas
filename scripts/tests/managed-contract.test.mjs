@@ -915,6 +915,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/documents/{documentId}/move",
     "POST /api/v1/documents/{documentId}/move-preview",
     "POST /api/v1/documents/{documentId}/move-to-library",
+    // DG-557: a document made from a template.
+    "POST /api/v1/documents/{documentId}/new-document",
     "POST /api/v1/documents/{documentId}/restore",
     "POST /api/v1/documents/{documentId}/restore-deleted",
     "POST /api/v1/documents/{documentId}/revisions",
@@ -4721,6 +4723,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getRevision",
         "getStoryManifest",
         "createStory",
+        // DG-557: create with a template's ID.
+        "createFromTemplate",
         "saveRevision",
         "getStoryReadiness",
         "getStoryConsumers",
@@ -7542,6 +7546,8 @@ test("DG-504: the optional Idempotency-Key is declared on exactly the emails, th
     "createCommentThread",
     "createDocument",
     "createFolder",
+    // DG-557: a document made from a template.
+    "createFromTemplate",
     "createStory",
     // DG-587: a workbook and its tables, one create.
     "createWorkbook",

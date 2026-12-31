@@ -34,6 +34,26 @@ export function validatePromoteBinding(value) {
   return value;
 }
 /**
+ * A keyed content create's `{ version: 1, documentId }`; DG-557: one made from a template also
+ * keeps the publication it was made from (`templatePublicationId`).
+ */
+export function validateCreateBinding(value) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    !Object.hasOwn(value, "templatePublicationId")
+  )
+    return validatePromoteBinding(value);
+  const { templatePublicationId, ...created } = value;
+  validatePromoteBinding(created);
+  if (
+    typeof templatePublicationId !== "string" ||
+    !CANONICAL_UUID.test(templatePublicationId)
+  )
+    throw new StoreError("unavailable");
+  return value;
+}
+/**
  * The stored result of a folder publication approval (DG-181): exactly
  * `{ version: 1, folderPublicationId, folderPublicationVersion }`, the id a
  * canonical lowercase UUID and the version a decimal string. Anything else
@@ -94,7 +114,7 @@ export const IDEMPOTENT_RESULTS = Object.freeze({
   "folder-publication.approve": validateFolderPublicationBinding,
   // DG-343: a keyed content create (a document or a story) and save, and a
   // keyed proposal submit (MCP only).
-  "content.create": validatePromoteBinding,
+  "content.create": validateCreateBinding,
   "content.save": validateSaveBinding,
   "proposal.submit": validateSubmitBinding,
   // DG-343 (D4c): a generically keyed hosted MCP write: the tool, a facade's

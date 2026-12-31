@@ -7,6 +7,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import {
+  OWNED_CHART_REFUSALS,
+  ownedChartRefused,
+} from "../../server/managed/owned-charts.mjs";
 import { flowAdapter } from "../../server/managed/routes/mcp.mjs";
 import {
   classifyMessage,
@@ -18,7 +22,6 @@ import {
   FILL_MAX_NAMES,
   FILL_VALUE_MAX,
   PLACEHOLDER_TEXT_MAX_BYTES,
-  TEMPLATE_TITLE_REFUSED,
   fillSizeBound,
   prepareDocumentText,
 } from "../../server/managed/mcp/document-write-tools.mjs";
@@ -68,11 +71,6 @@ const NOTE = ID(10); // a Markdown document
 const DIAGRAM = ID(11);
 const HIDDEN = ID(12); // exists, but this person may not read it
 const TEMPLATE = ID(13); // a published doc in Public/Templates
-const OUTSIDE = ID(14); // a published doc outside Templates
-const UNPUBLISHED = ID(15); // a doc in Templates, never published
-const DIAGRAM_TEMPLATE = ID(16); // a published diagram in Templates
-const HIDDEN_TEMPLATE = ID(17); // a published doc in Templates, unreadable
-const BAD_TEMPLATE = ID(18); // a template whose header cannot take a name
 const HEAD = ID(20);
 const OLD = ID(21);
 const SAVED = ID(22);
@@ -101,7 +99,6 @@ const HEAD_TEXT =
 const OLD_TEXT = "# Old {#s-old}\n";
 const TEMPLATE_TEXT =
   '---\nkind: solution-design\ntitle: "{{title}}"\n---\n\n# {{title}}\n\n## Context {#s-tpl}\n';
-const BAD_TEMPLATE_TEXT = '---\n"{{title}}": 1\nb: 2\n---\n\n# Start\n';
 
 const notFound = () => new StoreError("not-found");
 const documentOf = (id, kind, folderId = FOLDER) => ({
@@ -119,30 +116,24 @@ const documentOf = (id, kind, folderId = FOLDER) => ({
 function world({
   saveError,
   createError,
+  templateError,
   saveResult,
   headText = HEAD_TEXT,
-  templateText = TEMPLATE_TEXT,
   stalePins,
   note = {},
 } = {}) {
-  const calls = { saves: [], creates: [], reads: [], references: [] };
+  const calls = {
+    saves: [],
+    creates: [],
+    copies: [],
+    reads: [],
+    references: [],
+  };
   const documents = {
     [NOTE]: { ...documentOf(NOTE, "doc"), ...note },
     [DIAGRAM]: documentOf(DIAGRAM, "diagram"),
   };
   const revisions = { [HEAD]: headText, [OLD]: OLD_TEXT };
-  const published = {
-    [TEMPLATE]: [documentOf(TEMPLATE, "doc", TEMPLATES), templateText],
-    [OUTSIDE]: [documentOf(OUTSIDE, "doc", FOLDER), TEMPLATE_TEXT],
-    [DIAGRAM_TEMPLATE]: [
-      documentOf(DIAGRAM_TEMPLATE, "diagram", TEMPLATES),
-      'diagram: "1"\n',
-    ],
-    [BAD_TEMPLATE]: [
-      documentOf(BAD_TEMPLATE, "doc", TEMPLATES),
-      BAD_TEMPLATE_TEXT,
-    ],
-  };
   const folders = {
     [FOLDER]: { id: FOLDER, slot: null },
     [TEMPLATES]: { id: TEMPLATES, slot: "public-templates" },
@@ -169,14 +160,7 @@ function world({
   const proposals = {
     getPublishedDocument: async ({ actor, documentId, ...rest }) => {
       calls.reads.push(["published", documentId, actor, rest]);
-      const entry = published[documentId];
-      if (!entry) throw notFound();
-      return {
-        document: entry[0],
-        publication: { id: PUBLICATION },
-        snapshot: { root: { yaml: entry[1] } },
-        access: "reader",
-      };
+      throw notFound();
     },
   };
   const writes = {
@@ -209,6 +193,27 @@ function world({
         etag: NEW_ETAG,
       };
     },
+  };
+  writes.createFromTemplate = async (call) => {
+    calls.copies.push(call);
+    if (templateError) throw templateError;
+    const filled = placeholders.fillPlaceholder(
+      TEMPLATE_TEXT,
+      "title",
+      call.input.title,
+    );
+    const made = { filled, text: prepareDocumentText(filled) };
+    if (call.dryRun)
+      return { dryRun: true, valid: true, diagnostics: [], made };
+    return {
+      value: {
+        ...documentOf(CREATED, "doc"),
+        title: call.input.title,
+        templatePublicationId: PUBLICATION,
+      },
+      etag: NEW_ETAG,
+      made,
+    };
   };
   const references = {
     revisionReferences: async (call) => {
@@ -715,96 +720,89 @@ test("document_create builds the Create dialog's body: blank, outline and own te
   assert.equal(adapters.calls.creates.length, 3);
 });
 
-test("document_create from a template copies its current publication with {{title}} filled", async () => {
+test("document_create from a template sends its ID to the server's own create", async () => {
   const adapters = world();
   const call = caller(adapters);
+  const key = "00000000-0000-4000-8000-0000000000aa";
   const result = await call("document_create", {
     folderId: FOLDER,
     title: 'Pay "now"',
     from: { kind: "template", templateDocumentId: TEMPLATE },
+    idempotencyKey: key,
   });
   assert.equal(result.ok, true, JSON.stringify(result.value));
-  const filled = placeholders.fillPlaceholder(
-    TEMPLATE_TEXT,
-    "title",
-    'Pay "now"',
-  );
-  const [create] = adapters.calls.creates;
-  assert.equal(create.input.yaml.replace(/ \{#s-[a-z0-9]+\}/, ""), filled);
-  assert.match(create.input.yaml, /^# Pay "now" \{#s-[a-z0-9]+\}$/m);
-  assert.match(create.input.yaml, /title: "Pay \\"now\\""/);
-  // No link back to the template (D29).
-  assert.ok(!JSON.stringify(create.input).includes(TEMPLATE));
-  // The person's own reads: the target folder (DG-315: is it in Public?),
-  // the publication, then the template's folder.
-  assert.deepEqual(
-    adapters.calls.reads.map(([what, id, actor]) => [
-      what,
-      id,
-      actor === ACTOR,
-    ]),
-    [
-      ["folder", FOLDER, true],
-      ["published", TEMPLATE, true],
-      ["folder", TEMPLATES, true],
-    ],
-  );
-  // DG-557: the stored text, never one with its old charts converted for
-  // reading (`convertCharts`): those charts exist nowhere.
-  assert.deepEqual(adapters.calls.reads[1][3], {});
+  // DG-557: the server reads the template and copies its charts, so neither
+  // its text nor a create of that text ever comes from the tool.
+  assert.deepEqual(adapters.calls.creates, []);
+  assert.equal(adapters.calls.copies.length, 1);
+  assert.ok(!adapters.calls.reads.some(([what]) => what === "published"));
+  const [copy] = adapters.calls.copies;
+  assert.equal(copy.actor, ACTOR);
+  assert.equal(copy.templateDocumentId, TEMPLATE);
+  assert.equal(copy.kind, "doc");
+  assert.equal(copy.revisionKind, undefined);
+  assert.deepEqual(copy.input, { folderId: FOLDER, title: 'Pay "now"' });
+  assert.equal("dryRun" in copy, false);
+  assert.ok(copy.idempotencyKey);
+  assert.ok(!JSON.stringify(copy).includes("solution-design"));
+  // The answer names the publication and lists the heading IDs it gave.
+  assert.equal(result.value.document.templatePublicationId, PUBLICATION);
+  assert.equal(result.value.idempotencyKey, key);
+  assert.equal(result.value.headingIdsAddedCount, 1);
+  assert.match(result.value.headingIdsAdded[0], /^s-[a-z0-9]+$/);
 });
 
-test("document_create refuses every id that is not a readable published template identically", async () => {
+test("a dry run of a create from a template asks the server for a dry run", async () => {
   const adapters = world();
-  const call = caller(adapters);
-  const answer = async (templateDocumentId) =>
-    (
-      await call("document_create", {
+  const result = await caller(adapters)("document_create", {
+    folderId: FOLDER,
+    title: "Pitch",
+    from: { kind: "template", templateDocumentId: TEMPLATE },
+    dryRun: true,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.value));
+  assert.equal(result.value.dryRun, true);
+  assert.equal(result.value.valid, true);
+  assert.equal(adapters.calls.copies[0].dryRun, true);
+});
+
+test("document_create gives each refusal of a template with the server's reason", async () => {
+  const answer = async (templateError) => {
+    const { ok, value } = await caller(world({ templateError }))(
+      "document_create",
+      {
         folderId: FOLDER,
         title: "X",
-        from: { kind: "template", templateDocumentId },
-        // DG-343: one key, so the answers (which return it) compare whole.
-        idempotencyKey: "00000000-0000-4000-8000-0000000000aa",
-      })
-    ).value;
-  const strip = ({ requestId: _r, ...rest }) => rest;
-  const unknown = strip(await answer(UNKNOWN));
-  assert.equal(unknown.code, "not-found");
-  for (const id of [OUTSIDE, UNPUBLISHED, DIAGRAM_TEMPLATE, HIDDEN_TEMPLATE])
-    assert.deepEqual(strip(await answer(id)), unknown, id);
-  assert.equal(adapters.calls.creates.length, 0);
-});
-
-test("a readable doc outside Templates is refused like an unknown id", async () => {
-  const adapters = world();
-  const call = caller(adapters);
-  const answer = async (templateDocumentId) => {
-    const { value } = await call("document_create", {
-      folderId: FOLDER,
-      title: "X",
-      from: { kind: "template", templateDocumentId },
-      // DG-343: one key, so the answers (which return it) compare whole.
-      idempotencyKey: "00000000-0000-4000-8000-0000000000aa",
-    });
-    const { requestId: _r, ...rest } = value;
-    return rest;
+        from: { kind: "template", templateDocumentId: TEMPLATE },
+      },
+    );
+    assert.equal(ok, false);
+    return value;
   };
-  assert.deepEqual(await answer(OUTSIDE), await answer(UNKNOWN));
-  assert.equal(adapters.calls.creates.length, 0);
-});
-
-test("a template whose header cannot take the name is refused with the editor's reason", async () => {
-  const adapters = world();
-  const call = caller(adapters);
-  const result = await call("document_create", {
-    folderId: FOLDER,
-    title: "b",
-    from: { kind: "template", templateDocumentId: BAD_TEMPLATE },
-  });
-  assert.equal(result.ok, false);
-  assert.equal(result.value.code, "invalid-request");
-  assert.deepEqual(result.value.issues, [TEMPLATE_TITLE_REFUSED]);
-  assert.equal(adapters.calls.creates.length, 0);
+  // Unreadable and unknown are one answer; a readable one says what is wrong.
+  const unknown = await answer(new StoreError("not-found"));
+  assert.equal(unknown.code, "not-found");
+  for (const refusal of [
+    "template-kind",
+    "template-other-kind",
+    "template-unpublished",
+    "template-table",
+    "template-own-table",
+    "template-old-chart",
+    "template-title",
+  ]) {
+    const value = await answer(ownedChartRefused(refusal));
+    assert.equal(value.code, "conflict", refusal);
+    assert.equal(value.error, OWNED_CHART_REFUSALS[refusal], refusal);
+  }
+  const invalid = await answer(
+    Object.assign(new StoreError("invalid-content"), {
+      templateText: "---\nkind: nope\n---\n",
+      diagnostics: [],
+    }),
+  );
+  assert.equal(invalid.code, "validation-failed");
+  assert.ok(invalid.diagnosticCount >= 1);
 });
 
 test("document_create gives the create's refusal and diagnostics", async () => {
@@ -1247,9 +1245,12 @@ test("template_fields refuses a revision over the limit in list and fill mode be
   assert.deepEqual(adapters.calls.saves, []);
 });
 
-test("document_create refuses a template over the limit before the engine", async () => {
+test("document_create names the size of a template too large to fill", async () => {
+  const sizeBytes = PLACEHOLDER_TEXT_MAX_BYTES + 1;
   const adapters = world({
-    templateText: OVER_CAP.replace("{{a}}", "{{title}}"),
+    templateError: Object.assign(new StoreError("content-too-large"), {
+      fill: { limitBytes: PLACEHOLDER_TEXT_MAX_BYTES, sizeBytes },
+    }),
   });
   const { counts, flow } = countingFlow();
   const result = await caller(adapters, { flow })("document_create", {
@@ -1257,8 +1258,8 @@ test("document_create refuses a template over the limit before the engine", asyn
     title: "Pitch",
     from: { kind: "template", templateDocumentId: TEMPLATE },
   });
-  tooLarge(result);
-  assert.match(result.value.hint, /^The template is \d+ bytes\./);
+  tooLarge(result, sizeBytes);
+  assert.match(result.value.hint, /^Filling \{\{title\}\} makes the text/);
   assert.deepEqual(counts, { find: 0, fills: [] });
   assert.deepEqual(adapters.calls.creates, []);
 });

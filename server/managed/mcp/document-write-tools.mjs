@@ -34,14 +34,18 @@ import {
 } from "./schemas.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
 import { markdownFormulaWarnings } from "../formula-diagnostics.mjs";
+import { fillSizeBound, PLACEHOLDER_TEXT_MAX_BYTES } from "../fill-size.mjs";
+
+export { fillSizeBound, PLACEHOLDER_TEXT_MAX_BYTES };
 
 /**
  * DG-144 step 3: the hosted MCP tools that write Markdown documents (kind
  * `doc`): document_write, document_create, template_fields and
  * document_validate. Like every hosted tool they act as the API key's person:
- * every save is `writes.saveRevision` / `writes.createDocument` with the
- * actor, exactly the call the HTTP routes make (routes/documents.mjs), and
- * every read is the person's own (`reads`, `proposals`). Nothing here reads a
+ * every save is `writes.saveRevision` / `writes.createDocument` /
+ * `writes.createFromTemplate` with the actor, exactly the call the HTTP
+ * routes make (routes/documents.mjs), and every read is the person's own
+ * (`reads`). Nothing here reads a
  * repository, evaluates policy or filters for permission; a refusal is the
  * service's, mapped by the routes' writeError. Markdown, YAML and arguments
  * are data.
@@ -65,14 +69,6 @@ export const DOCUMENT_TEXT_MAX_BYTES = assetKind(DOCUMENT_KIND).maxBytes;
  */
 export const FILL_MAX_NAMES = 5;
 export const FILL_VALUE_MAX = 2000;
-/**
- * The most text, in UTF-8 bytes, ever handed to the content engine's
- * placeholder find or fill (DG-144 security review). Both parse the whole
- * Markdown in this process, so a larger text, or values that grow it fill by
- * fill, would hold the server for everyone. template_fields and a template
- * create refuse beyond it; document_validate skips only its placeholder check.
- */
-export const PLACEHOLDER_TEXT_MAX_BYTES = 65_536;
 /** The most heading ids listed as added or removed (a count is always given). */
 export const HEADING_ID_LIST_MAX = 200;
 /** The most placeholders listed, occurrences per placeholder, and fields. */
@@ -82,13 +78,9 @@ const FIELD_LIST_MAX = 20;
 /** Diagnostics shown by document_validate and attached to a refused save. */
 export const VALIDATE_DIAGNOSTICS = 50;
 export const ERROR_DIAGNOSTICS = 20;
-/** The editor's refusal when a template's header cannot take the name. */
-export const TEMPLATE_TITLE_REFUSED =
-  "This template's header could not take the name. Choose another start, or fix the template.";
 /** The fixed title of the create a folder-only document_validate checks. */
 const VALIDATE_TITLE = "Validation";
 const PLACEHOLDER_NAME = "^[A-Za-z][A-Za-z0-9_-]{0,63}$";
-const TEMPLATES_SLOT = "public-templates";
 const FROM_KINDS = ["blank", "outline", "template", "text"];
 const FROM_FIELDS = {
   blank: [],
@@ -177,67 +169,6 @@ export function headingIdChanges({ prepared, moved, head }) {
 }
 
 const utf8Bytes = (text) => Buffer.byteLength(text, "utf8");
-
-/**
- * Offset after the closing fence of a closed front matter, else 0: the rule
- * of the editor's document-front-matter.ts (a BOM, then a "---" line, closed
- * by the first "---" or "..." line), without parsing anything.
- */
-export function frontMatterEnd(text) {
-  const lineAt = (at) => {
-    const nl = text.indexOf("\n", at);
-    const line = text.slice(at, nl === -1 ? text.length : nl);
-    return {
-      line: line.endsWith("\r") ? line.slice(0, -1) : line,
-      next: nl === -1 ? -1 : nl + 1,
-    };
-  };
-  const open = lineAt(text.charCodeAt(0) === 0xfeff ? 1 : 0);
-  if (open.line !== "---" || open.next === -1) return 0;
-  for (let at = open.next; at !== -1;) {
-    const current = lineAt(at);
-    if (current.line === "---" || current.line === "...")
-      return current.next === -1 ? text.length : current.next;
-    at = current.next;
-  }
-  return 0;
-}
-
-/** UTF-8 bytes of `value` written as a YAML double-quoted scalar (worst escape). */
-function quotedBytes(value) {
-  let size = 2;
-  for (const ch of value) {
-    const code = ch.codePointAt(0) ?? 0;
-    if ('\\"\n\r\t'.includes(ch)) size += 2;
-    else if (code < 32 || code === 127) size += 4;
-    else size += utf8Bytes(ch);
-  }
-  return size;
-}
-
-/**
- * An upper bound of the UTF-8 size of the content engine's
- * fillPlaceholder(text, name, value), with no Markdown parse. Every literal
- * {{name}} counts, also one in code that the fill leaves alone (an
- * over-estimate). In the body the value lands as written. In the front matter
- * it lands in a YAML scalar, counted as its double-quoted worst case, and a
- * rewritten scalar may re-escape what it already held (at most four bytes for
- * one), so the front matter counts four times. The YAML writer's line folding
- * of a long rewritten scalar can add a few bytes more; the filled text's real
- * size is checked again after every fill.
- */
-export function fillSizeBound(text, name, value) {
-  const token = `{{${name}}}`;
-  const end = frontMatterEnd(text);
-  const front = text.slice(0, end);
-  const inFront = front.split(token).length - 1;
-  const inBody = text.slice(end).split(token).length - 1;
-  return (
-    utf8Bytes(text) +
-    inBody * (utf8Bytes(value) - utf8Bytes(token)) +
-    (inFront ? 3 * utf8Bytes(front) + inFront * quotedBytes(value) : 0)
-  );
-}
 
 /**
  * Refused before the content engine sees a text over the placeholder limit:
@@ -517,7 +448,6 @@ function documentWriteTools({
   reads,
   writes,
   flow,
-  proposals,
   addresses,
   catalog,
   references,
@@ -541,9 +471,6 @@ function documentWriteTools({
     mayNameDocumentDesign(text)
       ? ((await catalog.documentDesignNames({ actor })) ?? undefined)
       : undefined;
-
-  /** One canonical answer for every template that is not one to this person. */
-  const templateNotFound = () => new StoreError("not-found");
 
   /**
    * The document as this person reads it, or undefined when they may not (or
@@ -762,58 +689,105 @@ function documentWriteTools({
     };
   }
 
-  /**
-   * A template's text: the current publication of a `doc` directly in
-   * Public/Templates that this person may read, read as they read it. Any
-   * other id (unknown, unreadable, unpublished, not a doc, elsewhere) gets
-   * the one not-found answer.
-   */
-  async function templateText(actor, documentId) {
-    let published;
-    try {
-      published = await proposals.getPublishedDocument({ actor, documentId });
-    } catch (error) {
-      if (notFound(error)) throw templateNotFound();
-      throw error;
-    }
-    const text = published?.snapshot?.root?.yaml;
-    if (published?.document?.kind !== DOCUMENT_KIND || typeof text !== "string")
-      throw templateNotFound();
-    let folder;
-    try {
-      folder = await reads.getFolder({
-        actor,
-        folderId: published.document.folderId,
-      });
-    } catch (error) {
-      if (notFound(error)) throw templateNotFound();
-      throw error;
-    }
-    if (folder?.value?.slot !== TEMPLATES_SLOT) throw templateNotFound();
-    return text;
-  }
-
   /** The first text of a new document, exactly as the Create dialog builds it. */
-  async function firstText(actor, title, from, state) {
+  async function firstText(title, from) {
     switch (from.kind) {
       case "blank":
         return flow.blankDocument(title);
       case "outline":
         return flow.outline(from.outline, title);
-      case "template": {
-        const template = placeholderText(
-          state,
-          await templateText(actor, from.templateDocumentId),
-          "The template",
-        );
-        const filled = await boundedFill(flow, state, template, "title", title);
-        if (typeof filled !== "string")
-          throw new ToolArgumentError([TEMPLATE_TITLE_REFUSED]);
-        return filled;
-      }
       default:
         return from.text;
     }
+  }
+
+  /** document_create's answer for `created`, whose first text is `text`. */
+  function createAnswer({ args, created, text, changes, key }) {
+    if (args.dryRun === true)
+      return {
+        dryRun: true,
+        valid: created?.valid !== false,
+        ...diagnosticSummary(
+          [
+            ...(Array.isArray(created?.diagnostics) ? created.diagnostics : []),
+            ...markdownFormulaWarnings(text),
+          ],
+          text,
+          VALIDATE_DIAGNOSTICS,
+        ),
+        headingIdsAdded: changes.headingIdsAdded,
+        headingIdsAddedCount: changes.headingIdsAddedCount,
+      };
+    const { value } = created;
+    return {
+      document: value,
+      // DG-343: what the first document_write needs, without a read.
+      ...createdPins(created),
+      ...formulaWarningsOf(text),
+      headingIdsAdded: changes.headingIdsAdded,
+      headingIdsAddedCount: changes.headingIdsAddedCount,
+      ...addresses(value.id, DOCUMENT_KIND),
+      idempotencyKey: key,
+    };
+  }
+
+  /**
+   * DG-557: a document from a template's ID. The server reads the template and
+   * copies its charts (`createFromTemplate`), so its text never passes here to
+   * be stored; `made` is that text, for the answer only. The repeat of a key
+   * has none, so its answer lists no heading IDs.
+   */
+  async function createFromTemplate({
+    actor,
+    args,
+    from,
+    requestId,
+    state,
+    key,
+  }) {
+    if (typeof writes.createFromTemplate !== "function")
+      throw new StoreError("unavailable");
+    let created;
+    try {
+      created = await writes.createFromTemplate({
+        actor,
+        templateDocumentId: from.templateDocumentId,
+        kind: DOCUMENT_KIND,
+        input: {
+          folderId: args.folderId ?? (await personalRootId(actor)),
+          title: args.title,
+        },
+        requestId,
+        ...(args.dryRun === true ? { dryRun: true } : {}),
+        ...keyedOptions("document_create", args, key),
+      });
+    } catch (error) {
+      if (error?.fill)
+        placeholderTextTooLarge(
+          state,
+          error.fill.sizeBytes,
+          `Filling {{title}} makes the text ${error.fill.sizeBytes} bytes.`,
+        );
+      else if (typeof error?.templateText === "string")
+        state.diagnosis = refusalDiagnosis(
+          error,
+          error.templateText,
+          await designNamesFor(actor, error.templateText),
+        );
+      throw error;
+    }
+    const text = created.made?.text ?? "";
+    return createAnswer({
+      args,
+      created,
+      text,
+      changes: headingIdChanges({
+        prepared: text,
+        moved: created.made?.filled ?? "",
+        head: undefined,
+      }),
+      key,
+    });
   }
 
   const etagProperty = etag(
@@ -936,13 +910,13 @@ function documentWriteTools({
       result:
         "`{document, etag, revisionId, idempotencyKey, headingIdsAdded, headingIdsAddedCount, addresses}`",
       operation:
-        "`createDocument`; from a template `getPublishedDocument` and `getFolder` (Public/Templates only); the content engine's blank text, outlines and title fill",
+        "`createDocument`; from a template `createFromTemplate` (Public/Templates only); the content engine's blank text and outlines",
       example: {
         folderId: "00000000-0000-4000-8000-000000000001",
         title: "Notes",
       },
       title: "Create document",
-      description: `Create a shared Markdown document (kind "doc") in a folder, as the Atlas Create dialog does. from (default blank) chooses the first text: {kind: "blank"} a title heading; {kind: "outline", outline} the outline of a document kind (${DOCUMENT_KIND_IDS.join(", ")}); {kind: "template", templateDocumentId} a copy of the current publication of a document in Public/Templates you may read, with {{title}} filled from title and no link back to the template (any other id is not-found; a template over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes is refused with request-too-large); {kind: "text", text} your own Markdown (at most ${DOCUMENT_TEXT_MAX_BYTES} bytes). Every heading gets an id before the first revision. A folder that takes no documents is refused, an invalid text with validation-failed and its diagnostics. Returns the document, its etag and revisionId (document_write's etag and expectedRevisionId; no read needed) and headingIdsAdded.`,
+      description: `Create a shared Markdown document (kind "doc") in a folder, as the Atlas Create dialog does. from (default blank) chooses the first text: {kind: "blank"} a title heading; {kind: "outline", outline} the outline of a document kind (${DOCUMENT_KIND_IDS.join(", ")}); {kind: "template", templateDocumentId} a full copy of the current publication of a document in Public/Templates you may read, with {{title}} filled from title and no link back (over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes: request-too-large); {kind: "text", text} your own Markdown (at most ${DOCUMENT_TEXT_MAX_BYTES} bytes). Every heading gets an id before the first revision. A folder that takes no documents is refused, an invalid text with validation-failed and its diagnostics. Returns the document, its etag and revisionId (document_write's etag and expectedRevisionId; no read needed) and headingIdsAdded.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       // A template's {{title}} fill parses up to PLACEHOLDER_TEXT_MAX_BYTES of
@@ -1001,8 +975,17 @@ function documentWriteTools({
                 : "nothing else"
             }.`,
           ]);
+        if (from.kind === "template")
+          return createFromTemplate({
+            actor,
+            args,
+            from,
+            requestId,
+            state,
+            key,
+          });
         if (from.kind === "text") checkSize(from.text);
-        const text = await firstText(actor, args.title, from, state);
+        const text = await firstText(args.title, from);
         checkSize(text);
         const { prepared, moved } = preparation(
           text,
@@ -1041,34 +1024,7 @@ function documentWriteTools({
               : undefined;
           throw error;
         }
-        if (args.dryRun === true)
-          return {
-            dryRun: true,
-            valid: created?.valid !== false,
-            ...diagnosticSummary(
-              [
-                ...(Array.isArray(created?.diagnostics)
-                  ? created.diagnostics
-                  : []),
-                ...markdownFormulaWarnings(prepared),
-              ],
-              prepared,
-              VALIDATE_DIAGNOSTICS,
-            ),
-            headingIdsAdded: changes.headingIdsAdded,
-            headingIdsAddedCount: changes.headingIdsAddedCount,
-          };
-        const { value } = created;
-        return {
-          document: value,
-          // DG-343: what the first document_write needs, without a read.
-          ...createdPins(created),
-          ...formulaWarningsOf(prepared),
-          headingIdsAdded: changes.headingIdsAdded,
-          headingIdsAddedCount: changes.headingIdsAddedCount,
-          ...addresses(value.id, DOCUMENT_KIND),
-          idempotencyKey: key,
-        };
+        return createAnswer({ args, created, text: prepared, changes, key });
       },
     }),
     tool({

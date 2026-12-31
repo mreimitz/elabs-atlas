@@ -71,6 +71,22 @@ const found = (chart) => ({
 });
 const converts = (chart) => chart.asset !== null && chart.placements.length > 0;
 
+/** The document a converted chart becomes, as its first version is written: `yaml` its source. */
+export const convertedChart = (yaml) => ({
+  title: loadChart(yaml).chart.title,
+  kind: OWNED_KIND,
+  revision: {
+    sourceBytes: new Uint8Array(Buffer.from(yaml, "utf8")),
+    schemaVersion: "1",
+    rendererVersion: CONTENT_RENDERER,
+    summary: "",
+    valid: true,
+    diagnostics: [],
+    reviewBasePublicationId: null,
+    dependencies: [],
+  },
+});
+
 /** A read PostgreSQL itself holds read only: a write in it fails whoever sends it. */
 const readOnly = (store, fn) =>
   store.read(async (tx) => {
@@ -460,25 +476,15 @@ export function createChartConversionServices({ store }) {
       });
     for (const item of createdCharts) {
       const chartId = ids.get(item.chart.index),
+        { revision, ...asset } = convertedChart(item.chart.asset),
         chart = await tx.documents.createWithRevision({
+          ...asset,
           id: chartId,
           folderId: doc.folderId,
           ownerId: doc.ownerId,
-          title: loadChart(item.chart.asset).chart.title,
-          kind: OWNED_KIND,
           visibility: doc.visibility,
           parentDocumentId: doc.id,
-          revision: {
-            sourceBytes: new Uint8Array(Buffer.from(item.chart.asset, "utf8")),
-            actorId: actor.id,
-            schemaVersion: "1",
-            rendererVersion: CONTENT_RENDERER,
-            summary: "",
-            valid: true,
-            diagnostics: [],
-            reviewBasePublicationId: null,
-            dependencies: [],
-          },
+          revision: { ...revision, actorId: actor.id },
           audit: audit(),
         });
       await tx.chartConversions.recordRevision({

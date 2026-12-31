@@ -140,6 +140,7 @@ test("the guide names every dispatched operation and none outside them", () => {
     "expectedRevisionId",
     "revisionId",
     "savedTo",
+    "templateDocumentId",
   ]);
   const camel = [...skillText.matchAll(/`([a-z]+[A-Z][A-Za-z]*)`/g)].map(
     (m) => m[1],

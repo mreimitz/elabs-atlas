@@ -53,8 +53,6 @@ export interface DocumentStartOption {
   hint: string;
   /** Offered but not choosable; the hint says why in one sentence. */
   disabled?: boolean;
-  /** DG-557: why this start is listed and cannot be chosen. */
-  refusal?: string;
 }
 
 /** The words a start must not wear alone: the kinds', and every design's. */
@@ -112,19 +110,17 @@ export function documentStartOptions(
       label: taken.has(template.title.trim().toLowerCase())
         ? DOCUMENT_CREATE_LABELS.sampleText(template.title.trim())
         : template.title,
-      hint: template.blocked ?? DOCUMENT_CREATE_LABELS.templateHint,
-      ...(template.blocked
-        ? { disabled: true, refusal: template.blocked }
-        : {}),
+      hint: DOCUMENT_CREATE_LABELS.templateHint,
     })),
     ...file,
   ];
 }
 
 /**
- * The exact text Create sends: the choice's outline for `name`, or the chosen template's text
- * with `{{title}}` filled, or null when the template is blocked or its header cannot take the
- * name. A start id that is not among the choice's templates is its outline.
+ * A new document's text as the preview shows it: the choice's outline for `name`, which Create
+ * sends, or the chosen template's text with `{{title}}` filled, which the server writes itself
+ * (DG-557), or null when the template's header cannot take the name. A start id that is not among
+ * the choice's templates is its outline.
  */
 export function documentCreateText(
   choiceId: DocumentChoiceId,
@@ -137,13 +133,12 @@ export function documentCreateText(
       ? undefined
       : templatesForKind(templates, choiceId).find((t) => t.id === startId);
   if (!template) return outlineFor(choiceId, name);
-  if (template.blocked) return null;
   // A name that cannot be placed in the template's header is refused, never left as `{{title}}`.
   return fillPlaceholder(template.text, "title", name);
 }
 
 /**
- * A new document's preview: the text Create sends, or the reason there is none. A non-null
+ * A new document's preview: its text, or the reason there is none. A non-null
  * `error` means Create is not ready.
  */
 export function documentPreview(
@@ -153,7 +148,7 @@ export function documentPreview(
   name: string,
 ): { text: string | null; error: string | null } {
   const text = documentCreateText(choiceId, startId, templates, name);
-  if (text !== null) return { text, error: null };
-  const blocked = templates.find((t) => t.id === startId)?.blocked;
-  return { text: null, error: blocked ?? DOCUMENT_CREATE_LABELS.titleRefused };
+  return text === null
+    ? { text: null, error: DOCUMENT_CREATE_LABELS.titleRefused }
+    : { text, error: null };
 }

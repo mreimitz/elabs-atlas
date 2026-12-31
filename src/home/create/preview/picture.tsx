@@ -11,12 +11,15 @@ import {
   type ReactNode,
 } from "react";
 import { cn } from "@elabs-ai/components-ui";
+import type { ConvertedChart } from "../../../managed/guards";
 import type { AssetType } from "../types";
 
 export interface PreviewProps {
   /** The text Create would send, with a name in it. */
   text: string;
   name: string;
+  /** DG-557: the charts of a text shown converted (`DocumentTemplate.charts`). */
+  charts?: readonly ConvertedChart[];
   /** Of several tables, the one to show; null for how they connect. */
   look?: string | null;
   /** Called each time a new text is drawn, with the time that took. */

@@ -745,6 +745,13 @@ export function mcpAdapter({
       writes.createDocument({ ...args, revisionKind: "mcp" }),
     saveRevision: (args) =>
       writes.saveRevision({ ...args, revisionKind: "mcp" }),
+    // DG-557 document_create and story (verb create) from a template's ID.
+    ...(typeof writes.createFromTemplate === "function"
+      ? {
+          createFromTemplate: (args) =>
+            writes.createFromTemplate({ ...args, revisionKind: "mcp" }),
+        }
+      : {}),
     // DG-574 chart (verb local-copy): the new chart's first revision too.
     ...(typeof writes.makeLocalCopy === "function"
       ? {
@@ -763,6 +770,9 @@ export function mcpAdapter({
           manifest: stories.manifest,
           createStory: (args) =>
             writes.createStory({ ...args, revisionKind: "mcp" }),
+          ...(typeof writes.createFromTemplate === "function"
+            ? { createFromTemplate: mcpWrites.createFromTemplate }
+            : {}),
           // DG-227 story (verb render): the measured stage through the render service
           // (story-exports.mjs `measure`), absent without one.
           ...(typeof stories.measure === "function"

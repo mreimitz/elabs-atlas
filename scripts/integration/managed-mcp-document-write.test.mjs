@@ -42,10 +42,8 @@ import {
   mcpMethodNotAllowed,
   mcpRoutes,
 } from "../../server/managed/routes/mcp.mjs";
-import {
-  PLACEHOLDER_TEXT_MAX_BYTES,
-  TEMPLATE_TITLE_REFUSED,
-} from "../../server/managed/mcp/document-write-tools.mjs";
+import { PLACEHOLDER_TEXT_MAX_BYTES } from "../../server/managed/mcp/document-write-tools.mjs";
+import { OWNED_CHART_REFUSALS } from "../../server/managed/owned-charts.mjs";
 import { IMAGE_HINT, IMAGE_REFUSAL } from "../../server/managed/mcp/errors.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
@@ -729,9 +727,9 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
   );
 
   await t.test(
-    "every id that is not a readable published template is the same not-found",
+    "an unreadable template is an unknown one; a readable document that is none says why",
     async () => {
-      const answer = async (who, templateDocumentId) =>
+      const answer = async (who, templateDocumentId, code) =>
         withoutCallIds(
           await refused(
             who,
@@ -741,36 +739,27 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
               title: "From template",
               from: { kind: "template", templateDocumentId },
             },
-            "not-found",
+            code,
           ),
         );
-      for (const who of [owner, reader, outsider]) {
-        const missing = await answer(who, unknown);
-        // A readable doc outside Templates, an unpublished one in Templates
-        // and a diagram are refused like an unknown id.
-        for (const id of [note.id, draftTemplate.id, shop.id])
-          assert.deepEqual(await answer(who, id), missing, id);
+      for (const who of [owner, reader]) {
+        const missing = await answer(who, unknown, "not-found");
         // A document the person may not read.
         if (who !== owner)
-          assert.deepEqual(await answer(who, hidden.id), missing);
+          assert.deepEqual(await answer(who, hidden.id, "not-found"), missing);
+        // DG-557: a doc outside Templates and a diagram, both readable.
+        for (const id of [note.id, shop.id])
+          assert.equal(
+            (await answer(who, id, "conflict")).message,
+            OWNED_CHART_REFUSALS["template-kind"],
+          );
       }
-    },
-  );
-
-  await t.test(
-    "a readable doc outside Templates is refused like an unknown id",
-    async () => {
-      const args = (templateDocumentId) => ({
-        folderId: team.id,
-        title: "From template",
-        from: { kind: "template", templateDocumentId },
-      });
-      const outside = await tool(reader, "document_create", args(note.id));
-      const missing = await tool(reader, "document_create", args(unknown));
-      assert.equal(outside.ok, false);
-      assert.deepEqual(
-        withoutCallIds(outside.value),
-        withoutCallIds(missing.value),
+      const missing = await answer(outsider, unknown, "not-found");
+      for (const id of [note.id, shop.id, hidden.id])
+        assert.deepEqual(await answer(outsider, id, "not-found"), missing, id);
+      assert.equal(
+        (await answer(owner, draftTemplate.id, "conflict")).message,
+        OWNED_CHART_REFUSALS["template-unpublished"],
       );
     },
   );
@@ -818,9 +807,9 @@ test("hosted MCP document write tools on PostgreSQL: the person's own permission
           title: "b",
           from: { kind: "template", templateDocumentId: keyed.id },
         },
-        "invalid-request",
+        "conflict",
       );
-      assert.deepEqual(bad.issues, [TEMPLATE_TITLE_REFUSED]);
+      assert.equal(bad.message, OWNED_CHART_REFUSALS["template-title"]);
     },
   );
 

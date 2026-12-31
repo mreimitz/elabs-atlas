@@ -129,6 +129,14 @@ function fakeWrites(state) {
       record("createStory", input);
       return { value: { id, created: "story" }, etag: ETAG };
     },
+    createFromTemplate: async (input) => {
+      record("createFromTemplate", input);
+      // DG-557: the service's own etag never becomes this answer's header.
+      return {
+        value: { id, created: "document", templatePublicationId: id },
+        etag: ETAG,
+      };
+    },
     saveRevision: async (input) => {
       record("saveRevision", input);
       // DG-534: a test may stand in for the content service's keyed save.
@@ -300,6 +308,10 @@ const routes = {
     ifMatch: true,
   },
   createDocument: { method: "POST", path: "/api/v1/documents" },
+  createFromTemplate: {
+    method: "POST",
+    path: `/api/v1/documents/${id}/new-document`,
+  },
   renameDocument: {
     method: "PATCH",
     path: `/api/v1/documents/${id}`,
@@ -883,7 +895,7 @@ test("the creates pass an optional Idempotency-Key on and refuse a malformed one
 
 // DG-534: the save takes the same optional Idempotency-Key (DG-343's
 // `content.save` key) so a browser can retry a save whose answer was lost.
-const KEYED = [...CREATES, routes.saveRevision];
+const KEYED = [...CREATES, routes.createFromTemplate, routes.saveRevision];
 test("the save passes an optional Idempotency-Key on and refuses a malformed one", async (t) => {
   const state = newState();
   const { port } = await running(t, { state });
@@ -925,6 +937,42 @@ test("the save passes an optional Idempotency-Key on and refuses a malformed one
     "precondition-required",
   );
   assert.equal(state.calls.length, 2);
+});
+
+// DG-557: the template is the address, the body goes through as sent, and the
+// answer names the template's publication, with no ETag.
+test("a create from a template passes its ID, the body and an optional key on", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const key = randomUUID();
+  const made = await write(port, routes.createFromTemplate, {
+    headers: { "Idempotency-Key": key },
+  });
+  assert.equal(made.status, 201, made.body);
+  assert.equal(made.headers.etag, undefined);
+  assert.equal(made.json.templatePublicationId, id);
+  assert.deepEqual(state.calls, [
+    {
+      name: "createFromTemplate",
+      actor: state.calls[0].actor,
+      templateDocumentId: id,
+      input: { x: 1 },
+      requestId: state.calls[0].requestId,
+      idempotencyKey: key,
+    },
+  ]);
+  const plain = await write(port, routes.createFromTemplate);
+  assert.equal(plain.status, 201, plain.body);
+  assert.equal("idempotencyKey" in state.calls[1], false);
+  // Each refusal of the service keeps its own plain sentence.
+  for (const refusal of ["template-kind", "template-unpublished"]) {
+    state.fail = Object.assign(new StoreError("owned-chart-refused"), {
+      refusal,
+    });
+    const refused = await write(port, routes.createFromTemplate);
+    assertError(refused, 409, "conflict");
+    assert.equal(refused.json.error, OWNED_CHART_REFUSALS[refusal]);
+  }
 });
 
 // DG-534: a keyed save through the route, against a stand-in that keeps keys
@@ -1021,7 +1069,7 @@ test("If-Match and Idempotency-Key follow the contract per operation", async (t)
       400,
       "invalid-request",
     );
-  // Only the two creates (DG-504 milestone 2) and the save (DG-534) declare
+  // Only the creates (DG-504 milestone 2, DG-557) and the save (DG-534) declare
   // an optional Idempotency-Key; every other command refuses it rather than
   // silently ignoring it (a client must not believe a retry is deduplicated).
   for (const route of Object.values(routes).filter(
@@ -1234,6 +1282,8 @@ test("the write adapter exposes only the twenty-nine delegating operations", asy
     "copyWhiteboard",
     "createDocument",
     "createFolder",
+    // DG-557: a document made from a template.
+    "createFromTemplate",
     "createStory",
     "createWorkbook",
     "deleteFolder",
@@ -1348,6 +1398,13 @@ test("the write adapter exposes only the twenty-nine delegating operations", asy
       requestId: "r",
       extra: true,
     });
+  await adapter.createFromTemplate({
+    actor,
+    templateDocumentId: id,
+    input,
+    requestId: "r",
+    extra: true,
+  });
   await adapter.setDocumentOwner({
     actor,
     documentId: id,
@@ -1435,6 +1492,11 @@ test("the write adapter exposes only the twenty-nine delegating operations", asy
       "content",
       "moveToLibrary",
       { actor, documentId: id, input, ifMatch: ETAG, requestId: "r" },
+    ],
+    [
+      "content",
+      "createFromTemplate",
+      { actor, templateDocumentId: id, input, requestId: "r" },
     ],
     [
       "folders",

@@ -22,6 +22,7 @@ import {
   type DocumentTemplate,
 } from "../../managed/document-kinds";
 import {
+  builtFromOutline,
   preselectedDesign,
   slideKindChoices,
   starterInForce,
@@ -54,6 +55,7 @@ import type {
   CreateDialogProps,
   CreateSources,
   CreateTarget,
+  FromTemplate,
 } from "../create-dialog";
 import {
   DOCUMENT_STEP_CHOICES,
@@ -270,10 +272,7 @@ export const documentStarts = (
     loaded.files,
   );
 
-/**
- * The document start in force: a start that is no longer offered is the outline. A refused one
- * that something chose anyway stays, so Create says why instead of making another text.
- */
+/** The document start in force: a start that is no longer offered is the outline. */
 export function documentStart(
   draft: Draft,
   loaded: Loaded,
@@ -281,9 +280,7 @@ export function documentStart(
   const starts = documentStarts(draft, loaded);
   return (
     starts.find(
-      (entry) =>
-        entry.id === draft.document.startId &&
-        (!entry.disabled || entry.refusal !== undefined),
+      (entry) => entry.id === draft.document.startId && !entry.disabled,
     ) ?? starts[0]!
   );
 }
@@ -488,9 +485,62 @@ export function tableChoices(draft: Draft, loaded: Loaded) {
 export const offersExamples = (draft: Draft, loaded: Loaded): boolean =>
   hasExamples(draft.table, listOf(loaded.tableTemplates));
 
-/** The exact text Create sends for the draft named `name`; "" with the reason when there is none. */
+/**
+ * The draft's text, named `name`; "" with the reason when there is none. Create sends exactly this,
+ * except from a template (`draftTemplate`), where the server writes it.
+ */
 export const draftText = (draft: Draft, loaded: Loaded, name: string): Made =>
   TEXTS[draft.type](draft, loaded, name);
+
+/** The template the draft is made from; undefined for an outline, a built-in start or a file. */
+function templateOf(
+  draft: Draft,
+  loaded: Loaded,
+): DocumentTemplate | undefined {
+  switch (draft.type) {
+    case "document": {
+      const { id } = documentStart(draft, loaded);
+      return listOf(loaded.documentTemplates).find((entry) => entry.id === id);
+    }
+    case "story": {
+      const starter = storyStarter(draft, loaded);
+      const set = storySet(loaded);
+      return builtFromOutline(set, starter, designInForce(draft, loaded))
+        ? undefined
+        : set.templates[starter];
+    }
+    case "whiteboard":
+      return listOf(loaded.whiteboardTemplates).find(
+        (entry) => templateStartId(entry.id) === draft.whiteboard.startId,
+      );
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * DG-557: what Create names instead of sending a text: the server then copies the template with
+ * the charts that belong to it. A story always says its design. A document says one only when it
+ * is not the template's own.
+ */
+export function draftTemplate(
+  draft: Draft,
+  loaded: Loaded,
+): FromTemplate | undefined {
+  const template = templateOf(draft, loaded);
+  if (!template?.publicationId) return undefined;
+  const from = { id: template.id, publicationId: template.publicationId };
+  const design = designInForce(draft, loaded);
+  if (draft.type === "story") return { ...from, design };
+  return design === null ||
+    setDesignName(template.text, "design", design) === template.text
+    ? from
+    : { ...from, design };
+}
+
+/** The charts of a template shown converted, for the preview of a draft made from it. */
+export const draftCharts = (draft: Draft, loaded: Loaded) =>
+  templateOf(draft, loaded)?.charts;
 
 // ── What is missing ─────────────────────────────────────────────────────────────────────
 

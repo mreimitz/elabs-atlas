@@ -1,8 +1,9 @@
 /**
  * DG-140 D4a: the templates the Document step of the Create dialog offers. Hosted templates are
  * the `doc` documents of Public/Templates the signed-in person can read, used by making a copy
- * (D29: no link). Read once per opening of the Document step; a template that cannot be read is
- * left out, and a failed listing offers nothing (the dialog then shows only the outlines).
+ * (D29: no link; DG-557: the server makes it, `createFromTemplate`). Read once per opening of the
+ * Document step; a template that cannot be read is left out, and a failed listing offers nothing
+ * (the dialog then shows only the outlines).
  *
  * DG-200 (owner decision 2026-10-26): the same read gives the diagram step its templates, the
  * `diagram` documents of that folder (`loadDiagramTemplates`); the server decides who may read
@@ -18,10 +19,11 @@ import type { DiagramDependencySelection, ManagedClient } from "./client";
 import type {
   DocumentKind,
   ManagedFolder,
+  PublishedDocument,
   PublishedDocumentItem,
   RenderSnapshot,
 } from "./guards";
-import { TEMPLATE_REPUBLISH, type DocumentTemplate } from "./document-kinds";
+import type { DocumentTemplate } from "./document-kinds";
 
 /** A diagram of Public/Templates: its published text and the pins a copy of it needs. */
 export interface DiagramTemplate extends DocumentTemplate {
@@ -149,7 +151,7 @@ export function loadDocumentTemplates(
   client: TemplateReader,
   known: readonly ManagedFolder[] = [],
 ): Promise<DocumentTemplate[]> {
-  return loadTemplates(client, known, "doc", (template) => template);
+  return loadTemplates(client, known, "doc", withPublication);
 }
 
 /**
@@ -160,7 +162,7 @@ export function loadDiagramTemplates(
   client: TemplateReader,
   known: readonly ManagedFolder[] = [],
 ): Promise<DiagramTemplate[]> {
-  return loadTemplates(client, known, "diagram", (template, snapshot) => ({
+  return loadTemplates(client, known, "diagram", (template, { snapshot }) => ({
     ...template,
     pins: templatePins(template.text, snapshot.components),
   }));
@@ -175,7 +177,7 @@ export function loadWhiteboardTemplates(
   client: TemplateReader,
   known: readonly ManagedFolder[] = [],
 ): Promise<DocumentTemplate[]> {
-  return loadTemplates(client, known, "whiteboard", (template) => template);
+  return loadTemplates(client, known, "whiteboard", withPublication);
 }
 
 /**
@@ -221,7 +223,7 @@ export function loadStoryStarterTemplates(
   known: readonly ManagedFolder[] = [],
   kind: "story" | "story-template" = "story",
 ): Promise<DocumentTemplate[]> {
-  return loadTemplates(client, known, kind, (template) => template);
+  return loadTemplates(client, known, kind, withPublication);
 }
 
 /**
@@ -245,11 +247,20 @@ export async function loadStoryDesigns(
   return loadTemplatesIn(client, folderId, "story-template", (t) => t);
 }
 
+/**
+ * DG-557: the template with the publication its text was read from. The create of a document,
+ * story or whiteboard sends it, so the server refuses when the template changed since.
+ */
+const withPublication = (
+  template: DocumentTemplate,
+  { publication }: PublishedDocument,
+): DocumentTemplate => ({ ...template, publicationId: publication.id });
+
 async function loadTemplates<T extends DocumentTemplate>(
   client: TemplateReader,
   known: readonly ManagedFolder[],
   kind: DocumentKind | readonly DocumentKind[],
-  shape: (template: DocumentTemplate, snapshot: RenderSnapshot) => T | null,
+  shape: (template: DocumentTemplate, published: PublishedDocument) => T | null,
 ): Promise<T[]> {
   const folderId = await templatesFolder(client, known);
   if (!folderId) return [];
@@ -260,7 +271,7 @@ async function loadTemplatesIn<T extends DocumentTemplate>(
   client: TemplateReader,
   folderId: string,
   kind: DocumentKind | readonly DocumentKind[],
-  shape: (template: DocumentTemplate, snapshot: RenderSnapshot) => T | null,
+  shape: (template: DocumentTemplate, published: PublishedDocument) => T | null,
 ): Promise<T[]> {
   const kinds = [kind].flat();
   const items: PublishedDocumentItem[] = [];
@@ -285,12 +296,11 @@ async function loadTemplatesIn<T extends DocumentTemplate>(
             id: item.id,
             title: item.title,
             text: published.snapshot.root.yaml,
-            // DG-557: a converted text may not become a new document's text.
             ...(published.snapshot.root.convertedCharts
-              ? { blocked: TEMPLATE_REPUBLISH }
+              ? { charts: published.snapshot.root.convertedCharts }
               : {}),
           },
-          published.snapshot,
+          published,
         );
       } catch {
         read[index] = null;

@@ -47,7 +47,9 @@ export const MAX_TOGETHER = 50;
 /**
  * Why a command on an owned chart is refused (StoreError `owned-chart-refused`
  * with `refusal`, 409 `conflict`): each sentence says what to do. All are
- * reached only by someone who may change the chart or its parent.
+ * reached only by someone who may change the chart or its parent, except the
+ * `template-` ones (DG-557): anyone who reads the template meets those, so
+ * they name nothing.
  */
 export const OWNED_CHART_REFUSALS = Object.freeze({
   "full-of-tables": `This already holds ${MAX_WORKBOOK_TABLES} tables, the most there can be. Let one of them stand alone first.`,
@@ -75,6 +77,25 @@ export const OWNED_CHART_REFUSALS = Object.freeze({
   "table-alone": "This table stands alone already.",
   "table-linked":
     "This table is published together with the document it belongs to, so it stays there.",
+  "template-kind":
+    "This is not a template. Choose a document, story or whiteboard of Public › Templates.",
+  "template-other-kind":
+    "This template makes another kind of document. Choose a template of the kind you are making.",
+  "template-unpublished":
+    "This template is not published yet. Ask an administrator to publish it.",
+  "template-table":
+    "This template has a chart that takes its numbers from a data table, and such a chart cannot be copied yet. Choose another template.",
+  "template-own-table":
+    "This template names a data table that belongs to it, and such a table cannot be copied yet. Choose another template, or ask an administrator to remove the table from it and publish it again.",
+  "template-chart":
+    "This template has a chart that cannot be copied. Ask an administrator to publish the template again.",
+  "template-old-chart":
+    "This template shows charts of an older kind that cannot all be copied. Ask an administrator to check its charts and publish the template again.",
+  "template-placement":
+    "This template names one of its charts in a way that cannot be copied. Ask an administrator to place the chart again.",
+  "template-title":
+    "This template's header could not take the name. Choose another start, or fix the template.",
+  "template-full": `This template has more than ${MAX_OWNED_CHARTS} charts of its own, the most a document can have. Choose another template.`,
   "moved-since":
     "A chart in this version was changed, but the chart it came from was moved to the library. Use the library chart instead, or undo the change to the chart, then try again.",
 });
@@ -191,6 +212,12 @@ export const TRASHED_TABLE_IDS_SQL = `SELECT c.id FROM documents p JOIN document
 export const HAS_CHART_TABLE_SQL = `SELECT 1 FROM documents p JOIN documents t ON t.folder_id=p.folder_id AND t.kind='table' AND t.deleted_at IS NULL
  JOIN documents m ON m.folder_id=p.folder_id AND m.kind='chart' AND m.id::text=to_jsonb(t)->>'parent_document_id'
  WHERE p.id=$1 AND (m.id=p.id OR to_jsonb(m)->>'parent_document_id'=p.id::text) LIMIT 1`;
+/**
+ * DG-557: the IDs of every table of `$1` and of its charts, in the Trash or
+ * not: what a copy of `$1` must not name. Found by the parent, not the folder.
+ */
+export const OWNED_TABLE_IDS_SQL = `SELECT t.id FROM documents t WHERE t.kind='table'
+ AND t.parent_document_id=ANY(ARRAY(SELECT c.id FROM documents c WHERE c.parent_document_id=$1 AND c.kind='${OWNED_KIND}' UNION ALL SELECT $1::uuid)) ORDER BY t.id`;
 /**
  * The `documents` facts as they would be were `id` not in the Trash, for the
  * question whether a person could then read a publication of it (a part a

@@ -3,6 +3,7 @@
  * cover can carry its title at the foot.
  */
 import { useEffect, useRef, useState } from "react";
+import { convertedChartMap } from "../../../managed/converted-charts";
 import { firstPage } from "./document-page";
 import { PreviewPicture, useSize, type PreviewProps } from "./picture";
 
@@ -12,6 +13,7 @@ const MARGIN = 16;
 export default function DocumentPreview({
   text,
   name,
+  charts,
   onSettled,
 }: PreviewProps) {
   const [frame, room] = useSize<HTMLDivElement>();
@@ -27,7 +29,9 @@ export default function DocumentPreview({
     const { signal } = controller;
     void (async () => {
       try {
-        const page = await firstPage(text, name, signal);
+        const page = await firstPage(text, name, signal, {
+          convertedCharts: convertedChartMap(charts),
+        });
         const host = sheet.current;
         if (signal.aborted || !host) return;
         // The last page stays until this one is styled: it is built in a host of its own.
@@ -48,7 +52,7 @@ export default function DocumentPreview({
       }
     })();
     return () => controller.abort();
-  }, [text, name]);
+  }, [text, name, charts]);
   const scale = shown
     ? Math.min(
         (room.width - 2 * MARGIN) / shown.width,

@@ -189,6 +189,10 @@ export {
   documentKind,
 } from "../../src/managed/document-kinds";
 export { newDocumentSource } from "../../src/managed/markdown-source";
+// DG-557: a document made from a template by its ID is named, and a story given its design, as
+// the Create window writes them.
+export { setDesignName } from "../../src/story-player/compare/template-pin";
+export { namedWhiteboardText } from "../../src/whiteboard/starters";
 // The organization pack (docs/organization-pack.md): its names, wording and email images, read
 // by server/managed/organization.mjs. The server ships no pack files of its own.
 export {

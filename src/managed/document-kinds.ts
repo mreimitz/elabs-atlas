@@ -13,6 +13,7 @@ import {
 } from "../../server/managed/document-kinds.mjs";
 import { documentKindOf } from "./document-front-matter";
 import { doubleQuoted } from "./document-placeholders";
+import type { ConvertedChart } from "./guards";
 
 export {
   DOCUMENT_KINDS,
@@ -79,15 +80,13 @@ export interface DocumentTemplate {
   title: string;
   text: string;
   /**
-   * DG-557: why nothing may be made from this template, in one sentence. It stays listed; `text`
-   * only says what kind it is and is never copied.
+   * DG-557: the publication `text` is of. A document made from it is copied by the server from
+   * exactly this one; absent for a template that is no published document.
    */
-  blocked?: string;
+  publicationId?: string;
+  /** DG-557: the charts of a text shown converted: what its preview draws. */
+  charts?: readonly ConvertedChart[];
 }
-
-/** DG-557: a template whose publication is shown converted. */
-export const TEMPLATE_REPUBLISH =
-  "This template has to be published again before it can be used.";
 
 /** The templates listed under a choice: by front-matter kind; kindless or unknown kinds are blank. */
 export function templatesForKind<T extends DocumentTemplate>(

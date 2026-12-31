@@ -58,6 +58,8 @@ import { templateWorld } from "./template-versions-fixture.mjs";
  *   takes the charts it shows along, and no other.
  * - A move, the Trash, a restore, an owner change, the folder's Trash and the
  *   purge take the charts along; on its own a chart refuses all of them.
+ * - A document made from a template of Public has its own copies of the
+ *   template's charts, made with it or not at all (DG-557).
  * - The MCP tool `chart` makes, copies and moves such a chart under the same
  *   rules, and its refusals say what to do.
  */
@@ -2510,6 +2512,204 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
         { verb: "copy", documentId: board },
         "not-found",
       );
+    },
+  );
+
+  await t.test(
+    "DG-557: a document made from a template has its own copies of the charts, once per key, and a refused one stores nothing",
+    async () => {
+      const templates = publicArea.children["public-templates"].id;
+      const template = await create(
+        erin,
+        templates,
+        "Report",
+        "doc",
+        "# {{title}}\n",
+      );
+      const charts = [
+        await own(erin, template, "Report, first"),
+        await own(erin, template, "Report, second"),
+      ];
+      const text = `# {{title}}\n\n${charts.map(placed).join("\n\n")}\n`;
+      await save(erin, template, text);
+      const published = await isPublished(template);
+      const before = {
+        template: published,
+        charts: [await isPublished(charts[0]), await isPublished(charts[1])],
+      };
+      const stored = async () =>
+        (
+          await db.query(
+            `SELECT (SELECT count(*)::int FROM documents) AS documents,
+               (SELECT count(*)::int FROM revisions) AS revisions,
+               (SELECT count(*)::int FROM revision_dependencies) AS pins,
+               (SELECT count(*)::int FROM audit) AS audit`,
+          )
+        ).rows[0];
+      const make = (who, input, idempotencyKey) =>
+        content.createFromTemplate({
+          actor: who.actor,
+          templateDocumentId: template,
+          input: { folderId: team, title: "Third quarter", ...input },
+          requestId: randomUUID(),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        });
+
+      // Bob reads the template as everyone signed in does, and owns the result.
+      const key = randomUUID();
+      const { value } = await make(
+        bob,
+        { publicationId: published.publication_id },
+        key,
+      );
+      assert.equal(value.templatePublicationId, published.publication_id);
+      const made = await row(value.id);
+      assert.equal(made.folder_id, team);
+      assert.equal(made.owner_id, bob.actor.id);
+      assert.equal(made.parent_document_id, null);
+      const copies = await chartsOf(value.id);
+      assert.equal(copies.length, 2);
+      const written = await textOf(made.head_revision_id);
+      assert.match(written, /^# Third quarter\b/);
+      for (const chart of charts) assert.ok(!written.includes(chart));
+      for (const copy of copies) {
+        assert.ok(written.includes(placed(copy)));
+        const at = await row(copy);
+        assert.equal(at.kind, "chart");
+        assert.equal(at.folder_id, team);
+        assert.equal(at.owner_id, bob.actor.id);
+        assert.equal(at.publication_id, null);
+        assert.equal(await textOf(at.head_revision_id), chartText(12));
+      }
+      // The document is pinned to its own charts' first versions.
+      assert.deepEqual(
+        (await pinsOf(made.head_revision_id)).sort(),
+        (
+          await Promise.all(
+            copies.map(async (copy) => (await row(copy)).head_revision_id),
+          )
+        ).sort(),
+      );
+      const [record] = await auditOf(value.id, "document.create");
+      assert.equal(record.actor_id, bob.actor.id);
+
+      // The same key again, one after the other and at once: the same document.
+      const settled = await stored();
+      for (const again of [
+        await make(bob, { publicationId: published.publication_id }, key),
+        ...(await Promise.all(
+          [1, 2].map(() =>
+            make(bob, { publicationId: published.publication_id }, key),
+          ),
+        )),
+      ])
+        assert.equal(again.value.id, value.id);
+      assert.deepEqual(await stored(), settled);
+      const once = randomUUID();
+      const both = await Promise.all([1, 2].map(() => make(bob, {}, once)));
+      assert.equal(both[0].value.id, both[1].value.id);
+      assert.equal((await chartsOf(both[0].value.id)).length, 2);
+      assert.equal((await stored()).documents, settled.documents + 3);
+
+      // Over HTTP and MCP the same.
+      const overHttp = ok(
+        await http(bob, "POST", `/api/v1/documents/${template}/new-document`, {
+          body: { folderId: team, title: "Over HTTP" },
+        }),
+        201,
+      );
+      assert.equal((await chartsOf(overHttp.id)).length, 2);
+      const viaTool = await toolOk(bob, "document_create", {
+        folderId: team,
+        title: "Over MCP",
+        from: { kind: "template", templateDocumentId: template },
+      });
+      assert.equal((await chartsOf(viaTool.document.id)).length, 2);
+
+      // Refused: a version that is no longer the current one, a folder its
+      // caller only reads, and a document that is no template. None stores a row.
+      const quiet = await stored();
+      await assert.rejects(make(bob, { publicationId: randomUUID() }), {
+        code: "precondition-failed",
+      });
+      await assert.rejects(make(alice, {}), (error) =>
+        ["forbidden", "not-found"].includes(error.code),
+      );
+      await assert.rejects(
+        content.createFromTemplate({
+          actor: bob.actor,
+          templateDocumentId: value.id,
+          input: { folderId: team, title: "No template" },
+          requestId: randomUUID(),
+        }),
+        { refusal: "template-kind" },
+      );
+      assert.deepEqual(await stored(), quiet);
+      // A table of the template, linked in its published text: live, then in the
+      // Trash, from where a restore brings it back.
+      const table = randomUUID();
+      await save(erin, template, `${text}\n[The figures](/d/${table})\n`);
+      const parent = await isPublished(template);
+      await store.transaction((tx) =>
+        tx.documents.createWithRevision({
+          id: table,
+          folderId: parent.folder_id,
+          ownerId: parent.owner_id,
+          title: "Figures",
+          kind: "table",
+          visibility: parent.visibility,
+          parentDocumentId: template,
+          revision: {
+            sourceBytes: Buffer.from(
+              "table: 1\ntitle: Figures\none: item\ncolumns:\n  - { key: name, label: Name, type: text }\nviews:\n  - { id: all, name: All, kind: grid }\n",
+            ),
+            actorId: erin.actor.id,
+            valid: true,
+            schemaVersion: "1",
+            rendererVersion: CONTENT_RENDERER,
+          },
+          audit: fixtureAudit(erin),
+        }),
+      );
+      const tablesOf = (read) =>
+        store.read(async (tx) => tx.documents[read](template));
+      const refusesTable = async () => {
+        const linked = await stored();
+        await assert.rejects(make(bob, {}), { refusal: "template-own-table" });
+        assert.deepEqual(await stored(), linked);
+      };
+      assert.deepEqual(await tablesOf("ownedTableIds"), [table]);
+      await refusesTable();
+      ok(await trash(erin, "document", table), 204);
+      assert.deepEqual(await tablesOf("ownedTables"), []);
+      assert.deepEqual(await tablesOf("ownedTableIds"), [table]);
+      await refusesTable();
+      await save(erin, template, text);
+      before.template = await isPublished(template);
+      const calm = await stored();
+      // A failure in the middle of the charts takes everything back.
+      await db.query(
+        `CREATE FUNCTION dg557_refuse() RETURNS trigger LANGUAGE plpgsql AS
+          $$BEGIN
+            IF NEW.title='Report, second' AND NEW.folder_id='${team}' THEN RAISE EXCEPTION 'dg557'; END IF;
+            RETURN NEW;
+          END$$`,
+      );
+      await db.query(
+        "CREATE TRIGGER dg557_refuse BEFORE INSERT ON documents FOR EACH ROW EXECUTE FUNCTION dg557_refuse()",
+      );
+      try {
+        await assert.rejects(make(bob, {}));
+      } finally {
+        await db.query("DROP TRIGGER dg557_refuse ON documents");
+        await db.query("DROP FUNCTION dg557_refuse()");
+      }
+      assert.deepEqual(await stored(), calm);
+
+      // The template and its charts are as they were.
+      assert.deepEqual(await row(template), before.template);
+      for (const [at, chart] of charts.entries())
+        assert.deepEqual(await row(chart), before.charts[at]);
     },
   );
 

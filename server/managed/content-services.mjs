@@ -95,6 +95,17 @@ import {
 import { lockDocument, ownedChartsOf } from "./owned-chart-cascade.mjs";
 import { readChecks } from "./used-in-services.mjs";
 import { rebindAssets } from "../../src/spec/whiteboard-remap.mjs";
+import {
+  TEMPLATE_KINDS,
+  TEMPLATES_SLOT,
+  copiedPins,
+  filledTemplate,
+  placedCopies,
+  publishedReading,
+  requireNoOwnTable,
+  requireNoTable,
+  withConverted,
+} from "./document-from-template.mjs";
 import { catalogLookup } from "./document-flatten.mjs";
 import { editComponentLink } from "./component-edit.mjs";
 import { ensurePersonalRoot } from "./folder-services.mjs";
@@ -123,6 +134,7 @@ import { requireYamlBounds } from "./safe-yaml.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { mayHoldOldChart, refusedPlaceholders } from "./chart-history.mjs";
 import {
+  convertedChart,
   createChartConversionServices,
   leavesRestoredText,
   settled as settledRows,
@@ -146,7 +158,7 @@ import {
   catalogIconDiagnostic,
   freeCatalogBinding,
 } from "./product-catalog.mjs";
-import { referenceDiagnostic } from "./document-pins.mjs";
+import { MAX_DOCUMENT_PINS, referenceDiagnostic } from "./document-pins.mjs";
 import {
   THEME_ARTWORK_UPLOAD_ACTION,
   themeArtworkDiagnostics,
@@ -276,14 +288,23 @@ export const CONTENT_SAVE_OPERATION = "content.save";
 /**
  * DG-343: a stored content result, exactly `{ version: 1, documentId }` for a create and
  * `{ version: 1, documentId, revisionId }` for a save; anything else is `unavailable` (503), as a
- * bad image or approval binding is.
+ * bad image or approval binding is. DG-557: a create from a template also keeps the publication
+ * it was made from (`templatePublicationId`), so its replay names the same one.
  */
 export function contentBinding(operation, value) {
   const keys =
     operation === CONTENT_SAVE_OPERATION
       ? ["documentId", "revisionId", "version"]
       : operation === CONTENT_CREATE_OPERATION
-        ? ["documentId", "version"]
+        ? [
+            "documentId",
+            ...(value !== null &&
+            typeof value === "object" &&
+            Object.hasOwn(value, "templatePublicationId")
+              ? ["templatePublicationId"]
+              : []),
+            "version",
+          ]
         : null;
   try {
     if (
@@ -380,6 +401,19 @@ export function createContentServices(config) {
     resolution = createDocumentResolution({ ...config, context: c, sources }),
     images = createDocumentImages(c),
     prepared = new WeakMap(),
+    // Each source read on a budget of its own, as the placements of a board are read.
+    ownReads = readChecks({
+      ...c,
+      load: (tx, a, state, ...rest) =>
+        c.load(
+          tx,
+          a,
+          { ...state, readBudget: { ...state.readBudget } },
+          ...rest,
+        ),
+    }),
+    // DG-557: refusals of a create whose template was published again since it was prepared.
+    templateMoves = new WeakSet(),
     // DG-584: the seam a table copy hands its rows choice to, inside the copy's own write
     // transaction: `copyTableRows({ tx, actor, fromDocumentId, toDocumentId, rows })`, `rows`
     // "with" or "empty", once for every copied table after its document row exists. The row
@@ -463,7 +497,7 @@ export function createContentServices(config) {
     documentId,
     kind,
     text,
-    { embeds = true, available = [] } = {},
+    { embeds = true, available = [], ownPictures = false } = {},
   ) {
     // DG-328: a theme, created or saved (every save passes here once), names
     // only artwork pictures the tenant holds (its theme artwork store, or a
@@ -484,8 +518,13 @@ export function createContentServices(config) {
         })),
       );
     // DG-536: a new whiteboard owns no picture yet, so each image object it
-    // names is refused (a save derives them: prepareSave).
-    if (documentId === null && assetKind(kind)?.format === "whiteboard")
+    // names is refused (a save derives them: prepareSave). DG-557: a copy of a
+    // template takes the template's pictures (`ownPictures`).
+    if (
+      documentId === null &&
+      assetKind(kind)?.format === "whiteboard" &&
+      !ownPictures
+    )
       captured.referenceDiagnostics.push(
         ...(
           await images.derive(tx, actor, state, {
@@ -733,7 +772,7 @@ export function createContentServices(config) {
             }
           : null,
       });
-      return withBudgets(
+      await withBudgets(
         tx,
         actor,
         state,
@@ -741,7 +780,14 @@ export function createContentServices(config) {
         null,
         input.kind,
         input.yaml,
+        { ownPictures: options.template !== undefined },
       );
+      withConverted(captured, {
+        kind: input.kind,
+        text: input.yaml,
+        converted: options.template?.converted ?? [],
+      });
+      return captured;
     });
     const source = await sources.inspect(captured, {
         kind: input.kind,
@@ -751,6 +797,19 @@ export function createContentServices(config) {
       data = sources.get(source);
     if (!data.valid)
       throw refusedInSent(invalidContent(input.kind, data), ids.insertions);
+    // DG-557: checked with the template's own charts, stored with their copies.
+    if (options.template) {
+      if (
+        data.dependencies.length + options.template.converted.length >
+        MAX_DOCUMENT_PINS
+      )
+        throw ownedChartRefused("template-old-chart");
+      input.yaml = placedCopies(await config.loadEngine(), {
+        kind: input.kind,
+        text: input.yaml,
+        ids: options.template.copyIds,
+      }).text;
+    }
     // DG-201: a Markdown folder import allocates its documents' ids before it
     // writes their text, so links between them resolve in one first revision.
     if (options.documentId !== undefined) requireUuid(options.documentId);
@@ -769,8 +828,270 @@ export function createContentServices(config) {
       // A catalog entry may register its slot (claimCatalogSlot): the registry lock, no policy
       // change (DG-275).
       registry: assetKind(input.kind)?.catalog === true,
+      ...(options.template
+        ? { template: options.template, assetIds: options.template.assetIds }
+        : {}),
     });
     return handle;
+  }
+  /**
+   * DG-557: the template `templateDocumentId` as the caller reads it: its current publication,
+   * and each chart it owns at that chart's current publication, never a draft of either. `text`
+   * and `converted` are that publication as its readers see it (`publishedReading`). Whoever
+   * may not read it gets `not-found`; a reader is told in plain words that it is no template, is
+   * not published, or has a chart that takes its numbers from a table.
+   */
+  async function readTemplate(tx, actor, state, templateDocumentId, kind) {
+    const { d } = await ownReads.readAccess(
+      tx,
+      actor,
+      state,
+      templateDocumentId,
+    );
+    if (
+      !TEMPLATE_KINDS.includes(d.kind) ||
+      d.visibility !== "shared" ||
+      (d.parentDocumentId ?? null) !== null ||
+      (await areaSlotsOf(tx, c, state, d.folderId))[0] !== TEMPLATES_SLOT
+    )
+      throw ownedChartRefused("template-kind");
+    if (kind !== undefined && d.kind !== kind)
+      throw ownedChartRefused("template-other-kind");
+    if (!d.publicationId) throw ownedChartRefused("template-unpublished");
+    const publishedAt = async (document) => {
+      const read = document.publicationId
+        ? await ownReads.readablePublication(
+            tx,
+            actor,
+            state,
+            document.id,
+            document.publicationId,
+          )
+        : null;
+      const revision = read?.facts.revisions?.[read.p.revisionId];
+      return revision ? { p: read.p, revision } : null;
+    };
+    const published = await publishedAt(d);
+    if (!published) throw new StoreError("not-found");
+    if (await tx.documents.hasChartTable(d.id))
+      throw ownedChartRefused("template-table");
+    const reading = await publishedReading(tx, { d, ...published });
+    return {
+      d,
+      revision: published.revision,
+      ...reading,
+      chartIds: await tx.documents.ownedChartIds(d.id),
+      tableIds: await tx.documents.ownedTableIds(d.id),
+      chart: async (id) => {
+        const document = await tx.documents.get(id),
+          own = await publishedAt(document);
+        if (!own) throw ownedChartRefused("template-chart");
+        return { d: document, revision: own.revision };
+      },
+    };
+  }
+  /**
+   * DG-557: the charts `ids` of a template, read one by one. No chart the new document gets reads
+   * a table, those of the template's own text included.
+   */
+  async function templateCharts(template, ids) {
+    for (const chart of template.converted) requireNoTable(chart.yaml);
+    const charts = [];
+    for (const id of [...ids].sort()) {
+      const chart = await template.chart(id);
+      requireNoTable(chart.revision.yaml);
+      charts.push(chart);
+    }
+    return charts;
+  }
+  /**
+   * DG-557: prepares a document of a template's current publication. The text is checked with the
+   * template's own charts and stored with their copies, which `executeCommand` writes with it.
+   */
+  async function prepareFromTemplate(
+    { actor, templateDocumentId, kind, input, requestId },
+    options,
+  ) {
+    commandAudit(actor, "document.create", requestId);
+    const engine = await config.loadEngine();
+    const read = await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        template = await readTemplate(
+          tx,
+          actor,
+          state,
+          templateDocumentId,
+          kind,
+        );
+      if (
+        input.publicationId !== undefined &&
+        input.publicationId !== template.d.publicationId
+      )
+        throw new StoreError("precondition-failed");
+      if (input.design !== undefined && template.d.kind === "whiteboard")
+        throw new StoreError("invalid-input");
+      if (template.chartIds.length > MAX_OWNED_CHARTS)
+        throw ownedChartRefused("template-full");
+      const copyIds = Object.fromEntries(
+        [
+          ...template.chartIds,
+          ...template.converted.map((chart) => chart.id),
+        ].map((id) => [id, randomUUID()]),
+      );
+      const { placed } = placedCopies(engine, {
+        kind: template.d.kind,
+        text: template.text,
+        ids: copyIds,
+      });
+      const charts = await templateCharts(
+        template,
+        placed.filter((id) => template.chartIds.includes(id)),
+      );
+      requireNoOwnTable(template.tableIds, { ...template, charts });
+      return { ...template, copyIds, charts };
+    });
+    const { d, revision } = read,
+      filled = filledTemplate(engine, {
+        kind: d.kind,
+        text: read.text,
+        title: input.title,
+        design: input.design,
+      });
+    const template = {
+      id: d.id,
+      publicationId: d.publicationId,
+      named: input.publicationId !== undefined,
+      folderId: d.folderId,
+      revisionId: revision.id,
+      text: read.text,
+      converted: read.converted,
+      charts: read.charts,
+      chartIds: read.chartIds,
+      copyIds: read.copyIds,
+      assetIds: d.kind === "whiteboard" ? revision.assetIds : [],
+      filled,
+    };
+    try {
+      return await prepareCreate(
+        {
+          actor,
+          input: {
+            folderId: input.folderId,
+            title: input.title,
+            kind: d.kind,
+            yaml: filled,
+            schemaVersion: assetKind(d.kind).schemaVersion,
+            dependencySelections: [],
+          },
+          requestId,
+        },
+        {
+          ...options,
+          story: d.kind === "story",
+          headingIds: true,
+          documentId: randomUUID(),
+          template,
+        },
+      );
+    } catch (error) {
+      // For a trusted caller that shows where in the text a problem is; no route answers it.
+      if (error?.code === "invalid-content")
+        Object.defineProperty(error, "templateText", { value: filled });
+      throw error;
+    }
+  }
+  /**
+   * DG-557: decided again under the locks: the same publication of the same template, with the
+   * same charts, read as before: a conversion in between changes the reading of a publication
+   * that stays the same. Anything else is `precondition-failed`; a caller that named no publication is
+   * prepared again from the current one (`settled`).
+   */
+  async function templateUnmoved(tx, actor, state, template) {
+    const now = await readTemplate(tx, actor, state, template.id);
+    const moved = () => {
+      const error = new StoreError("precondition-failed");
+      if (!template.named) templateMoves.add(error);
+      return error;
+    };
+    if (
+      now.d.publicationId !== template.publicationId ||
+      now.d.folderId !== template.folderId ||
+      now.revision.id !== template.revisionId ||
+      now.text !== template.text ||
+      JSON.stringify(now.converted) !== JSON.stringify(template.converted) ||
+      now.chartIds.join() !== template.chartIds.join()
+    )
+      throw moved();
+    for (const chart of template.charts)
+      if ((await now.chart(chart.d.id)).revision.id !== chart.revision.id)
+        throw moved();
+    // The same texts by now, but the template can have another table.
+    requireNoOwnTable(now.tableIds, template);
+  }
+  /**
+   * DG-557: writes the copies of a template's charts into the new document `parent`, whose row is
+   * already there, then the charts its text held in the old form, and answers the new document's
+   * pins, naming them.
+   */
+  async function writeTemplateCharts(tx, actor, p, parent, dependencies) {
+    const copies = new Map();
+    for (const { d, revision: r } of p.template.charts) {
+      const made = await tx.documents.createWithRevision({
+        id: p.template.copyIds[d.id],
+        folderId: parent.folderId,
+        ownerId: parent.ownerId,
+        title: d.title,
+        kind: OWNED_KIND,
+        visibility: parent.visibility,
+        parentDocumentId: parent.id,
+        catalogSource: null,
+        revision: {
+          sourceBytes: r.sourceBytes,
+          actorId: actor.id,
+          schemaVersion: r.schemaVersion,
+          rendererVersion: r.rendererVersion,
+          summary: "",
+          kind: p.revisionKind ?? "edit",
+          valid: r.valid,
+          diagnostics: r.diagnostics,
+          reviewBasePublicationId: null,
+          dependencies: r.dependencies,
+          overrideBases: [],
+          manifest: r.manifest?.version === 2 ? r.manifest : undefined,
+          assetIds: r.assetIds,
+        },
+        audit: commandAudit(actor, "document.create", p.requestId),
+      });
+      copies.set(d.id, {
+        documentId: made.id,
+        revisionId: made.headRevisionId,
+        contentHash: r.contentHash,
+      });
+    }
+    const added = [];
+    for (const { id, yaml } of p.template.converted) {
+      const { revision, ...asset } = convertedChart(yaml),
+        made = await tx.documents.createWithRevision({
+          ...asset,
+          id: p.template.copyIds[id],
+          folderId: parent.folderId,
+          ownerId: parent.ownerId,
+          visibility: parent.visibility,
+          parentDocumentId: parent.id,
+          revision: {
+            ...revision,
+            actorId: actor.id,
+            kind: p.revisionKind ?? "edit",
+          },
+          audit: commandAudit(actor, "document.create", p.requestId),
+        });
+      added.push({
+        documentId: made.id,
+        revisionId: made.headRevisionId,
+        contentHash: (await tx.revisions.get(made.headRevisionId)).contentHash,
+      });
+    }
+    return copiedPins(dependencies, copies, p.template.chartIds, added);
   }
   /**
    * DG-145: prepares the creation of an Image asset (kind `image`) in
@@ -1887,10 +2208,16 @@ export function createContentServices(config) {
       const owner = p.input.parentDocumentId ?? null;
       await lock(
         tx,
-        owner === null ? data.documentIds : [...data.documentIds, owner],
+        [
+          ...data.documentIds,
+          ...(owner === null ? [] : [owner]),
+          // DG-557: a template and all its charts, in one ID order with the sources.
+          ...(p.template ? [p.template.id, ...p.template.chartIds] : []),
+        ],
         actor,
         state,
       );
+      if (p.template) await templateUnmoved(tx, actor, state, p.template);
       const {
         f: createFacts,
         folderId,
@@ -1959,13 +2286,43 @@ export function createContentServices(config) {
           valid: data.valid,
           diagnostics: data.diagnostics,
           reviewBasePublicationId: null,
-          dependencies: data.dependencies,
+          // DG-557: the copies of a template's charts exist before the text that places them
+          // is pinned to them, and after the document they belong to.
+          dependencies: p.template
+            ? () =>
+                writeTemplateCharts(
+                  tx,
+                  actor,
+                  p,
+                  { id: p.documentId, folderId, ownerId, visibility },
+                  data.dependencies,
+                )
+            : data.dependencies,
           overrideBases: data.overrideBases ?? [],
           manifest: data.manifest.version === 2 ? data.manifest : undefined,
           assetIds,
         },
-        audit: commandAudit(actor, "document.create", p.requestId),
+        audit: {
+          ...commandAudit(actor, "document.create", p.requestId),
+          ...(p.template
+            ? {
+                details: {
+                  templateDocumentId: p.template.id,
+                  templatePublicationId: p.template.publicationId,
+                },
+              }
+            : {}),
+        },
       });
+      if (p.template && assetIds.length)
+        await fileCopiedPictures(tx, actor, state, {
+          from: {
+            documentId: p.template.id,
+            revisionId: p.template.revisionId,
+          },
+          to: d,
+          assetIds,
+        });
       if (place === "catalog")
         await claimCatalogSlot(tx, {
           documentId: d.id,
@@ -1974,7 +2331,12 @@ export function createContentServices(config) {
         });
       const result = await prove(tx, actor, state, d);
       const created = {
-        value: documentDto(await withOwner(tx, c.settings.tenantId, result.d)),
+        value: {
+          ...documentDto(await withOwner(tx, c.settings.tenantId, result.d)),
+          ...(p.template
+            ? { templatePublicationId: p.template.publicationId }
+            : {}),
+        },
         etag: tags.aggregateEtag({
           tenantId: c.settings.tenantId,
           kind: "document",
@@ -2475,6 +2837,9 @@ export function createContentServices(config) {
         version: 1,
         documentId: create ? result.value.id : result.value.documentId,
         ...(create ? {} : { revisionId: result.value.id }),
+        ...(create && result.value.templatePublicationId !== undefined
+          ? { templatePublicationId: result.value.templatePublicationId }
+          : {}),
       });
     const written = await tx.idempotency.putBounded({
       ...retry.identity,
@@ -2544,7 +2909,12 @@ export function createContentServices(config) {
       d = f.documents[documentId];
     return {
       value: create
-        ? documentDto(await withOwner(tx, c.settings.tenantId, d))
+        ? {
+            ...documentDto(await withOwner(tx, c.settings.tenantId, d)),
+            ...(binding.templatePublicationId === undefined
+              ? {}
+              : { templatePublicationId: binding.templatePublicationId }),
+          }
         : await savedRevision(tx, d, f.revisions[revisionId]),
       etag: tags.aggregateEtag({
         tenantId: c.settings.tenantId,
@@ -2618,15 +2988,19 @@ export function createContentServices(config) {
    * (an administrator's Public read registers each catalog file it converts). The new attempt
    * captures, inspects, authorizes and rechecks everything again under the new namespace, so it is
    * exactly the save made a moment later; every other refusal, and a namespace still changing
-   * after NAMESPACE_ATTEMPTS attempts, is returned as it is.
+   * after NAMESPACE_ATTEMPTS attempts, is returned as it is. DG-557: a template published again
+   * in between is the second such refusal, unless the caller named its publication.
    */
   async function settled(actor, prepare, options) {
     for (let attempt = 1; ; attempt++) {
       try {
         return await run(actor, await prepare(), options);
       } catch (error) {
-        if (attempt >= NAMESPACE_ATTEMPTS || !namespaceChanged(error))
-          throw error;
+        const templateMoved = templateMoves.has(error);
+        if (!templateMoved && !namespaceChanged(error)) throw error;
+        // The caller named no publication, so there is no precondition to tell it about.
+        if (attempt >= NAMESPACE_ATTEMPTS)
+          throw templateMoved ? new StoreError("conflict") : error;
       }
     }
   }
@@ -3898,6 +4272,20 @@ export function createContentServices(config) {
       return commit(tx, state);
     });
   }
+  /** The pictures of a copied board, under their names there, in the copy's own Media. */
+  async function fileCopiedPictures(tx, actor, state, { from, to, assetIds }) {
+    const named = await sourceMediaNames(tx, c, actor, state, from);
+    await fileIntoMedia(tx, {
+      documentId: to.id,
+      revisionId: to.headRevisionId,
+      pictures: assetIds.map((assetId) => ({
+        assetId,
+        name: named.get(assetId) ?? null,
+      })),
+      createdBy: actor.id,
+      createdAt: new Date(state.now).toISOString(),
+    });
+  }
   /**
    * DG-542 (product decision 2026-12-18): a whiteboard's own copy, POST
    * /api/v1/documents/{id}/copy. Whoever reads the board copies the version they
@@ -3913,18 +4301,7 @@ export function createContentServices(config) {
     requireUuid(documentId);
     const { title } = validateRequest("CopyWhiteboard", input ?? {});
     commandAudit(actor, "copy.create", requestId);
-    const checks = readChecks(c),
-      // Each source on a budget of its own, as the placements of a board are read.
-      ownChecks = readChecks({
-        ...c,
-        load: (tx, a, state, ...rest) =>
-          c.load(
-            tx,
-            a,
-            { ...state, readBudget: { ...state.readBudget } },
-            ...rest,
-          ),
-      });
+    const checks = readChecks(c);
     const sourceOf = (read) =>
       read.source === "head"
         ? { kind: "document", id: read.d.id, revisionId: read.d.headRevisionId }
@@ -3940,7 +4317,7 @@ export function createContentServices(config) {
       const charts = [];
       for (const id of [...(await ownedChartsOf(tx, board.d))].sort()) {
         try {
-          const read = await ownChecks.readAccess(tx, actor, state, id);
+          const read = await ownReads.readAccess(tx, actor, state, id);
           if (read.revision && read.d.kind === OWNED_KIND) charts.push(read);
         } catch (error) {
           if (error?.code !== "not-found") throw error;
@@ -4028,22 +4405,12 @@ export function createContentServices(config) {
         },
         audit: commandAudit(actor, "copy.create", requestId),
       });
-      if (r.assetIds.length) {
-        const named = await sourceMediaNames(tx, c, actor, state, {
-          documentId,
-          revisionId: r.id,
+      if (r.assetIds.length)
+        await fileCopiedPictures(tx, actor, state, {
+          from: { documentId, revisionId: r.id },
+          to: d,
+          assetIds: r.assetIds,
         });
-        await fileIntoMedia(tx, {
-          documentId: d.id,
-          revisionId: d.headRevisionId,
-          pictures: r.assetIds.map((assetId) => ({
-            assetId,
-            name: named.get(assetId) ?? null,
-          })),
-          createdBy: actor.id,
-          createdAt: new Date(state.now).toISOString(),
-        });
-      }
       for (const chart of cloned) {
         const cr = chart.revision;
         await tx.documents.createWithRevision({
@@ -4553,6 +4920,70 @@ export function createContentServices(config) {
         () => prepareCreate({ ...args, input }, options),
         { dryRun: dryRun === true, retry },
       );
+    },
+    /**
+     * DG-557: a document made from a template by its ID (`CreateFromTemplate`: `{ folderId,
+     * title, publicationId?, design? }`), POST /api/v1/documents/{id}/new-document. It is a
+     * document create in every other respect. A chart belongs to one document, so the charts the
+     * template owns and places are copied into the new document in the same transaction, and its
+     * text names the copies. `value.templatePublicationId` is the publication it was made from.
+     *
+     * `kind` (hosted MCP only) refuses a template that makes another kind than the tool's own.
+     * For the trusted caller that shows its text (the hosted MCP), a create made now also answers
+     * `made`: `filled`, the template's text named, and `text`, that text as it is stored. No route
+     * answers it, and the repeat of a key has none.
+     */
+    async createFromTemplate({
+      dryRun,
+      revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
+      ...args
+    }) {
+      if (dryRun !== undefined && typeof dryRun !== "boolean")
+        throw new StoreError("invalid-input");
+      closedInput(args, [
+        "actor",
+        "templateDocumentId",
+        "input",
+        "requestId",
+        "kind",
+      ]);
+      requireUuid(args.templateDocumentId);
+      const input = validateRequest("CreateFromTemplate", args.input),
+        options = { revisionKind: callerKind(revisionKind) };
+      const retry = retryFor(
+        args.actor,
+        CONTENT_CREATE_OPERATION,
+        idempotencyKey,
+        dryRun,
+        {
+          entry: "from-template",
+          ...retried(
+            { templateDocumentId: args.templateDocumentId, ...input },
+            idempotencyRequest,
+          ),
+          revisionKind: options.revisionKind ?? null,
+        },
+      );
+      const earlier = await earlierResult(args.actor, retry);
+      if (earlier) return earlier;
+      let last;
+      const result = await settled(
+        args.actor,
+        async () => {
+          const handle = await prepareFromTemplate({ ...args, input }, options);
+          last = prepared.get(handle);
+          return handle;
+        },
+        { dryRun: dryRun === true, retry },
+      );
+      return dryRun === true || result.value.id === last.documentId
+        ? {
+            ...result,
+            made: { filled: last.template.filled, text: last.input.yaml },
+          }
+        : result;
     },
     // `idempotencyKey` (DG-343): optional; see retryFor. The same key with the same request
     // replays the first save's revision, read again as the caller.

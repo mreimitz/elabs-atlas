@@ -725,3 +725,87 @@ test("the choice is said in a few words: type, form, start and design", () => {
     true,
   );
 });
+
+// ── From a template (DG-557) ────────────────────────────────────────────────
+
+const published = (template) => ({
+  ...template,
+  publicationId: `published-${template.id}`,
+});
+
+test("a document from a template is made by the template's ID and publication", () => {
+  const [template] = ready.documentTemplates;
+  const loaded = { ...ready, documentTemplates: [published(template)] };
+  const draft = fresh("document");
+  draft.document = {
+    ...draft.document,
+    choice: "solution-design",
+    startId: template.id,
+    design: "narrow",
+  };
+  const from = { id: template.id, publicationId: "published-t-doc" };
+  assert.deepEqual(model.draftTemplate(draft, loaded), {
+    ...from,
+    design: "narrow",
+  });
+  // The template's own design is not named a second time.
+  const own = {
+    ...published(template),
+    text: template.text.replace("---\n", "---\ndesign: narrow\n"),
+  };
+  assert.deepEqual(
+    model.draftTemplate(draft, { ...ready, documentTemplates: [own] }),
+    from,
+  );
+  // An outline is written by the browser, as a template whose publication is not known.
+  assert.equal(model.draftTemplate(fresh("document"), loaded), undefined);
+  assert.equal(model.draftTemplate(draft, ready), undefined);
+});
+
+test("a story from a starter names its design; one built from the outline is no copy", () => {
+  const templates = Object.fromEntries(
+    Object.entries(storySet.templates).map(([id, t]) => [id, published(t)]),
+  );
+  const loaded = { ...ready, stories: { ...storySet, templates } };
+  const draft = fresh("story");
+  const from = (starter, design, set = loaded) =>
+    model.draftTemplate(
+      { ...draft, story: { ...draft.story, starter, design } },
+      set,
+    );
+  const demo = templates["demo-story"];
+  assert.deepEqual(from("demo-story", "corporate"), {
+    id: demo.id,
+    publicationId: demo.publicationId,
+    design: "corporate",
+  });
+  assert.equal(from("linear-deck", "narrow"), undefined);
+  // Where the design has no outline the deck is its own template.
+  const deck = templates["linear-deck"];
+  assert.deepEqual(
+    from("linear-deck", "corporate", {
+      ...loaded,
+      stories: { templates, brands: {} },
+    }),
+    { id: deck.id, publicationId: deck.publicationId, design: "corporate" },
+  );
+});
+
+test("a whiteboard from a template is made by its ID; a blank one is not", () => {
+  const template = published({
+    id: "t-board",
+    title: "Our board",
+    text: "title: x\nwhiteboard: 1\nobjects: []\n",
+  });
+  const loaded = { ...ready, whiteboardTemplates: [template] };
+  const draft = fresh("whiteboard");
+  assert.equal(model.draftTemplate(draft, loaded), undefined);
+  draft.whiteboard = {
+    ...draft.whiteboard,
+    startId: boards.templateStartId(template.id),
+  };
+  assert.deepEqual(model.draftTemplate(draft, loaded), {
+    id: "t-board",
+    publicationId: "published-t-board",
+  });
+});

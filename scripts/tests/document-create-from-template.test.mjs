@@ -230,7 +230,10 @@ function reader({ items, texts, failList = false, known = true }) {
     getPublishedDocument: async (id) => {
       calls.published.push(id);
       if (!(id in texts)) throw new Error("unreadable");
-      return { snapshot: { root: { yaml: texts[id] } } };
+      return {
+        publication: { id: `pub-${id}` },
+        snapshot: { root: { yaml: texts[id] } },
+      };
     },
     known,
   };
@@ -254,6 +257,8 @@ test("the loader reads the Templates folder's doc documents with their text", as
     "diagrams are not templates here and an unreadable one is left out",
   );
   assert.equal(list[1].text, SOLUTION);
+  // DG-557: the create sends the publication the text was read from.
+  assert.equal(list[1].publicationId, "pub-c");
   assert.deepEqual(client.calls.published.sort(), ["a", "b", "c"]);
   // The known folder saves the area request.
   const known = reader({ items: [], texts: {} });
@@ -353,7 +358,10 @@ test("template texts are read at most six at a time, in listing order", async ()
     await new Promise((resolve) => setTimeout(resolve, 2));
     inFlight -= 1;
     if (id === "d3") throw new Error("unreadable");
-    return { snapshot: { root: { yaml: `# ${id}\n` } } };
+    return {
+      publication: { id: `pub-${id}` },
+      snapshot: { root: { yaml: `# ${id}\n` } },
+    };
   };
   const list = await ui.loadDocumentTemplates(client, [templatesFolder]);
   assert.ok(max <= 6, `at most 6 in flight, saw ${max}`);

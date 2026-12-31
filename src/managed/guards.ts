@@ -273,6 +273,11 @@ export interface ManagedDocument {
    */
   copiedFromPublicationId?: string;
   /**
+   * DG-557: on the answer of `createFromTemplate`, the template's publication it was copied from.
+   * Absent everywhere else.
+   */
+  templatePublicationId?: string;
+  /**
    * DG-610: on the single read of a story, document or diagram, its brand mode (off when its
    * front matter holds `brand: off`). Absent for every other kind and on listings.
    */
@@ -897,6 +902,8 @@ export const PLANNED_OPTIONAL = {
     "position",
     // DG-629: the publication a copied design draft came from.
     "copiedFromPublicationId",
+    // DG-557: the publication a document made from a template was copied from.
+    "templatePublicationId",
     // DG-610: the brand mode on the single read of a story, document or diagram.
     "brand",
     "createdAt",
@@ -1372,6 +1379,12 @@ export function parseDocument(
     document.copiedFromPublicationId = uuid(
       v.copiedFromPublicationId,
       `${where}.copiedFromPublicationId`,
+      36,
+    );
+  if ("templatePublicationId" in v)
+    document.templatePublicationId = uuid(
+      v.templatePublicationId,
+      `${where}.templatePublicationId`,
       36,
     );
   if ("brand" in v)

@@ -2142,7 +2142,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 6,
-      "inputSchemaHash": "27a32a86a60bfde9e5c68caa700466962ae5f469bbff14390e2954ead028fc26"
+      "inputSchemaHash": "b7ee3cf8407728ef93d0bd163c082795ff7bd96dcc004f5822649c73bd76f647"
     },
     {
       "name": "story_template_read",

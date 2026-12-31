@@ -705,6 +705,29 @@ export function domainWriteAdapter({
         ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
         ...(idempotencyRequest === undefined ? {} : { idempotencyRequest }),
       }),
+    // DG-557: a document from a template's ID; `kind` (MCP only) as the service says.
+    createFromTemplate: ({
+      actor,
+      templateDocumentId,
+      input,
+      requestId,
+      kind,
+      dryRun,
+      revisionKind,
+      idempotencyKey,
+      idempotencyRequest,
+    }) =>
+      contentServices.createFromTemplate({
+        actor,
+        templateDocumentId,
+        input,
+        requestId,
+        ...(kind === undefined ? {} : { kind }),
+        ...(dryRun === undefined ? {} : { dryRun }),
+        ...(revisionKind === undefined ? {} : { revisionKind }),
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        ...(idempotencyRequest === undefined ? {} : { idempotencyRequest }),
+      }),
     // DG-227: POST /api/v1/stories and the MCP story verbs create and validate.
     createStory: ({
       actor,

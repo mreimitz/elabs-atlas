@@ -431,6 +431,8 @@ test("guards pin each object's exact key set to the contract", () => {
       "position",
       // DG-629: the publication a copied design draft came from (its single read).
       "copiedFromPublicationId",
+      // DG-557: the publication a document made from a template was copied from.
+      "templatePublicationId",
       // DG-610: the brand mode on the single read of a story, document or diagram.
       "brand",
       "createdAt",

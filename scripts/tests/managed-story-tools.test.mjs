@@ -273,7 +273,9 @@ test("the story facade exists only with a story adapter, with its verbs' costs a
   // Verb create is a Public-guarded create: it takes editLive.
   const create = verbSchema(tools, "create");
   assert.equal(create.properties.editLive.type, "boolean");
-  assert.deepEqual(create.required, ["title", "text"]);
+  // DG-557: from a text or from a template's ID, one of the two (checked when it runs).
+  assert.deepEqual(create.required, ["title"]);
+  assert.ok(create.properties.text && create.properties.templateDocumentId);
   // Its folder check follows the same rule (lead ruling, review round 1).
   assert.equal(
     verbSchema(tools, "validate").properties.editLive.type,
@@ -518,6 +520,64 @@ test("story verb create forwards the person, folder, title and text to createSto
     diagnosticCount: 0,
     diagnostics: [],
   });
+});
+
+test("story verb create from a template sends its ID to the server's own create, never a text (DG-557)", async () => {
+  const TEMPLATE = ID(60);
+  const createFromTemplate = ({ input, dryRun }) => ({
+    ...(dryRun
+      ? { dryRun: true, valid: true, diagnostics: [] }
+      : {
+          value: {
+            id: CREATED,
+            folderId: input.folderId,
+            title: input.title,
+            kind: "story",
+            headRevisionId: ID(31),
+            templatePublicationId: ID(61),
+          },
+          etag: ETAG,
+        }),
+    made: { filled: VALID, text: VALID },
+  });
+  const { calls, ...adapters } = world();
+  adapters.stories.createFromTemplate = async (call) => {
+    calls.push(["createFromTemplate", call]);
+    return createFromTemplate(call);
+  };
+  const tools = toolsOf(adapters);
+  const args = {
+    verb: "create",
+    folderId: TEAM,
+    title: "Pitch",
+    templateDocumentId: TEMPLATE,
+  };
+  const made = await run(tools, "story", args);
+  assert.deepEqual(named(calls, "createFromTemplate")[0][1], {
+    actor,
+    templateDocumentId: TEMPLATE,
+    kind: "story",
+    input: { folderId: TEAM, title: "Pitch" },
+    requestId,
+  });
+  assert.equal(made.document.templatePublicationId, ID(61));
+  assert.equal(made.valid, true);
+  assert.equal("made" in made, false);
+  // A dry run is the server's own and stores nothing.
+  const dry = await run(tools, "story", { ...args, dryRun: true });
+  assert.equal(named(calls, "createFromTemplate")[1][1].dryRun, true);
+  assert.equal(dry.dryRun, true);
+  assert.equal("document" in dry, false);
+  assert.equal(named(calls, "createStory").length, 0);
+  // Exactly one start.
+  for (const both of [
+    { ...args, text: VALID },
+    { verb: "create", folderId: TEAM, title: "Pitch" },
+  ])
+    await assert.rejects(run(tools, "story", both), {
+      name: "ToolArgumentError",
+    });
+  assert.equal(named(calls, "createFromTemplate").length, 2);
 });
 
 test("story verb from-document builds the story from a readable Markdown document and creates it as verb create does", async () => {

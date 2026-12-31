@@ -17,7 +17,9 @@ listed below exactly once, so a new write cannot be added without saying what it
   (DG-504 milestone 1, contract 1.47.0), and so do `createCommentThread`, `replyToCommentThread`,
   `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below),
   `createWorkbook` (DG-587: the same key and body answer the first workbook again),
-  `saveTableTemplate` (DG-587: the same key and body answer the first template again), and
+  `saveTableTemplate` (DG-587: the same key and body answer the first template again),
+  `createFromTemplate` (DG-557: the same key and body answer the first document again, with no
+  second set of charts) and
   `saveRevision` (DG-534, contract 1.72.0: the same key and body answer the first revision again,
   looked up before the `If-Match` check, so a retry after a lost answer is never a stale save),
   `addTableRows` (DG-584: the same key and rows answer the first rows again, under
@@ -68,14 +70,17 @@ administration tools, RS-29 decision 4), so this key is HTTP only.
 
 ### The optional key on the creates (DG-504)
 
-A new comment thread, a reply, a document, a story and a folder take the same optional
+A new comment thread, a reply, a document (also one made from a template, `createFromTemplate`,
+DG-557), a story and a folder take the same optional
 `Idempotency-Key` (one UUID; any other value is 400). Without it each request creates again, as
 before. With it:
 
 - The answer is kept in the create's own transaction, in the shared `idempotency_results` store,
   scoped to tenant, person and operation: a thread's key under `comment.thread.create`, a reply's
   under `comment.reply`, a folder's under `folder.create`, and a document's or a story's under
-  DG-343's `content.create`. It holds the created ids only, never comment text, titles, YAML or
+  DG-343's `content.create`. It holds the created ids only (for a document
+  made from a template also the publication it was made from; its charts are stored with it, so a
+  repeat makes none), never comment text, titles, YAML or
   email addresses. There is no in-progress state: a concurrent repeat waits for the first on the
   key's lock, then replays it.
 - A repeat with the same key and the same request answers the first item again, read as the caller

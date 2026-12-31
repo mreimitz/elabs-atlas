@@ -18,6 +18,7 @@ import {
   asksFor,
   describeDraft,
   designOptions,
+  draftCharts,
   draftText,
   makesTables,
   missingThing,
@@ -93,18 +94,20 @@ const Picture = memo(function Picture({
   type,
   text,
   name,
+  charts,
   look,
 }: {
   type: AssetType;
   text: string;
   name: string;
+  charts: ReturnType<typeof draftCharts>;
   look: string | null;
 }) {
   const Preview = PREVIEWS[type];
   return (
     <Boundary key={type} text={text} failed={noPicture}>
       <Suspense fallback={<PreviewNote>{CREATE_LABELS.loading}</PreviewNote>}>
-        <Preview text={text} name={name} look={look} />
+        <Preview text={text} name={name} charts={charts} look={look} />
       </Suspense>
     </Boundary>
   );
@@ -251,6 +254,7 @@ export function Sheet({
               type={shown.type}
               text={draftText(drawn, loaded, name).text}
               name={name}
+              charts={draftCharts(drawn, loaded)}
               look={look}
             />
           </div>

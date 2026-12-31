@@ -235,6 +235,27 @@ const copyWhiteboard = protectedWrite(
 );
 
 /**
+ * POST /api/v1/documents/{documentId}/new-document: createFromTemplate
+ * (DG-557), a document, story or whiteboard made from the template with this
+ * ID, with its own copies of the template's charts. 201 Document naming the
+ * template's publication, no ETag. An optional Idempotency-Key as on the other
+ * creates. Audited as `document.create`, naming the template.
+ */
+const createFromTemplate = protectedWrite(
+  { status: 201, idempotency: "optional", mapError: keyedWriteError },
+  async ({ actor, params, body, requestId, writes, idempotencyKey }) => {
+    const { value } = await writes.createFromTemplate({
+      actor,
+      templateDocumentId: params.documentId,
+      input: body,
+      requestId,
+      ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+    });
+    return { body: value };
+  },
+);
+
+/**
  * POST /api/v1/documents/{documentId}/move-to-library: moveToLibrary (DG-574)
  * under the chart's If-Match, 200 Document with its new ETag. Audited as
  * `document.library.move`; advances the policy epoch.
@@ -440,6 +461,13 @@ export const documentRoutes = defineRoutes([
     path: "/api/v1/documents/{documentId}/copy",
     maxBodyBytes: OWNED_CHART_BODY_BYTES,
     handler: copyWhiteboard,
+  },
+  {
+    name: "documents-from-template",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/new-document",
+    maxBodyBytes: OWNED_CHART_BODY_BYTES,
+    handler: createFromTemplate,
   },
   {
     name: "documents-move-to-library",

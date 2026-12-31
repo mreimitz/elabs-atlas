@@ -11,6 +11,7 @@ import { runnerImport } from "vite";
 import {
   CSRF,
   documentBody,
+  errorBody,
   folder,
   respond,
   SUBJECT,
@@ -629,4 +630,74 @@ test("several tables are made in one request", async () => {
       },
     ],
   ]);
+});
+
+// ── From a template (DG-557) ────────────────────────────────────────────────
+
+/** Creates `kind` from a template; `answer` replies to each request by method and path. */
+async function fromTemplate(kind, template, answer) {
+  const sent = [];
+  const made = documentBody({ folderId: designs.id, title: "Q1" });
+  prepare(async (path, init = {}) => {
+    const url = new URL(path, "http://atlas.test");
+    if (url.pathname === "/api/auth/csrf") return respond(200, { token: CSRF });
+    sent.push([
+      init.method ?? "GET",
+      url.pathname,
+      init.body ? JSON.parse(init.body) : undefined,
+    ]);
+    return (
+      answer?.(init.method ?? "GET", url.pathname, made) ??
+      respond(201, made, { ETag: '"1"' })
+    );
+  });
+  const result = ui.managedCreateTarget[kind].create({
+    name: "Q1",
+    folder: designs.id,
+    text: "the preview's text",
+    template,
+  });
+  return { sent, result, made };
+}
+const TEMPLATE_ID = "00000000-0000-4000-8000-00000000aa01";
+const PUBLICATION_ID = "00000000-0000-4000-8000-00000000aa02";
+const FROM = { id: TEMPLATE_ID, publicationId: PUBLICATION_ID };
+const NEW_DOCUMENT = `/api/v1/documents/${TEMPLATE_ID}/new-document`;
+
+for (const [kind, more] of [
+  ["documents", {}],
+  ["documents", { design: "narrow" }],
+  ["documents", { design: null }],
+  ["stories", { design: "corporate" }],
+  ["stories", { design: null }],
+  ["whiteboards", {}],
+])
+  test(`${kind} from a template send its ID, never its text ${JSON.stringify(more)}`, async () => {
+    const { sent, result } = await fromTemplate(kind, { ...FROM, ...more });
+    assert.ok("open" in (await result));
+    // What it reads again afterwards, to show the new document, is not a create.
+    assert.deepEqual(
+      sent.filter(([method]) => method !== "GET"),
+      [
+        [
+          "POST",
+          NEW_DOCUMENT,
+          {
+            folderId: designs.id,
+            title: "Q1",
+            publicationId: PUBLICATION_ID,
+            ...more,
+          },
+        ],
+      ],
+    );
+  });
+
+test("a template published again since the window opened says what to do", async () => {
+  const { result } = await fromTemplate("documents", FROM, () =>
+    respond(412, errorBody("precondition-failed")),
+  );
+  await assert.rejects(result, {
+    message: ui.TEMPLATE_CREATE_LABELS.moved,
+  });
 });

@@ -17,6 +17,7 @@ import type {
   DocumentCreation,
   CreateSources,
   CreateTarget,
+  FromTemplate,
 } from "../home/create-dialog";
 import { toast } from "@elabs-ai/components-ui";
 import { readTableMake, storedTable } from "../home/create/table-draft";
@@ -33,7 +34,7 @@ import { managedStarterSources } from "./bundled-starters";
 import { declaredVersion } from "./editing/managed-editing";
 import { nearestSlot } from "./folder-slots";
 import type { FolderSlot, ManagedFolder } from "./guards";
-import type { DiagramDependencySelection } from "./client";
+import { ManagedApiError, type DiagramDependencySelection } from "./client";
 import {
   loadDiagramTemplates,
   loadDocumentTemplates,
@@ -200,6 +201,34 @@ export function documentFolderTree(extra: readonly string[]): FolderNode[] {
   );
 }
 
+export const TEMPLATE_CREATE_LABELS = {
+  moved:
+    "This template was published again meanwhile. Close this window and open it again to see and use the new version.",
+} as const;
+
+/** DG-557: the server's copy of `template` in `folder`. */
+async function createFrom(
+  template: Pick<FromTemplate, "id" | "publicationId" | "design">,
+  name: string,
+  folder: string,
+) {
+  const { id, ...from } = template;
+  try {
+    return await managedClient().createFromTemplate(id, {
+      folderId: folder,
+      title: name,
+      ...from,
+    });
+  } catch (error) {
+    if (
+      error instanceof ManagedApiError &&
+      error.code === "precondition-failed"
+    )
+      throw new Error(TEMPLATE_CREATE_LABELS.moved, { cause: error });
+    throw error;
+  }
+}
+
 const managedDocuments: DocumentCreation = {
   allowed: (folderId) =>
     documentFolderAllowed(folderId, knownFolders(managedNavStore.get())),
@@ -217,14 +246,16 @@ const managedDocuments: DocumentCreation = {
   source: newDocumentSource,
   templates: () =>
     loadDocumentTemplates(managedClient(), knownFolders(managedNavStore.get())),
-  async create({ name, folder, text }): Promise<CreateResult> {
+  async create({ name, folder, text, template }): Promise<CreateResult> {
     if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
       throw new Error(
         "A document cannot be saved under Catalog; choose another folder.",
       );
-    const created = await managedClient().createDocument(
-      documentCreateBody(name, folder, text),
-    );
+    const created = template
+      ? await createFrom(template, name, folder)
+      : await managedClient().createDocument(
+          documentCreateBody(name, folder, text),
+        );
     return afterCreate(folder, created.id);
   },
   files: {
@@ -254,8 +285,8 @@ const managedDocuments: DocumentCreation = {
 
 /**
  * DG-228 D2: the Story step. A story is saved where a document is (never under Catalog), made
- * from a starter or an outline, and created with the story create; it then opens as a story
- * opens today (`afterCreate`).
+ * from a starter (the server's copy of it, DG-557) or an outline, and created with the story
+ * create; it then opens as a story opens today (`afterCreate`).
  */
 const managedStories: StoryCreation = {
   allowed: managedDocuments.allowed,
@@ -263,16 +294,18 @@ const managedStories: StoryCreation = {
   folders: managedDocuments.folders,
   load: () =>
     loadStoryStartSet(managedClient(), knownFolders(managedNavStore.get())),
-  async create({ name, folder, text }): Promise<CreateResult> {
+  async create({ name, folder, text, template }): Promise<CreateResult> {
     if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
       throw new Error(
         "A story cannot be saved under Catalog; choose another folder.",
       );
-    const created = await managedClient().createStory({
-      folderId: folder,
-      title: name,
-      yaml: text,
-    });
+    const created = template
+      ? await createFrom(template, name, folder)
+      : await managedClient().createStory({
+          folderId: folder,
+          title: name,
+          yaml: text,
+        });
     return afterCreate(folder, created.id);
   },
 };
@@ -292,19 +325,21 @@ const managedWhiteboards: WhiteboardCreation = {
       managedClient(),
       knownFolders(managedNavStore.get()),
     ),
-  async create({ name, folder, text }): Promise<CreateResult> {
+  async create({ name, folder, text, template }): Promise<CreateResult> {
     if (!documentFolderAllowed(folder, knownFolders(managedNavStore.get())))
       throw new Error(
         "A whiteboard cannot be saved under Catalog; choose another folder.",
       );
-    const created = await managedClient().createDocument({
-      folderId: folder,
-      title: name,
-      kind: "whiteboard",
-      yaml: text,
-      schemaVersion: "1",
-      dependencySelections: [],
-    });
+    const created = template
+      ? await createFrom(template, name, folder)
+      : await managedClient().createDocument({
+          folderId: folder,
+          title: name,
+          kind: "whiteboard",
+          yaml: text,
+          schemaVersion: "1",
+          dependencySelections: [],
+        });
     return afterCreate(folder, created.id, "view");
   },
 };

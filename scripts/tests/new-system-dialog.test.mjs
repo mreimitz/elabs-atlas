@@ -202,3 +202,199 @@ test("DG-608: a copy under a used name shows the refusal under the field and sta
   assert.equal(window.location.hash, before, "nothing opens");
   await dialog.close();
 });
+
+const ME = "66666666-6666-4666-8666-666666666666";
+const MINE = "77777777-7777-4777-8777-777777777777";
+const THEIRS = "88888888-8888-4888-8888-888888888888";
+const SESSION = { subject: { id: ME }, capabilities: {} };
+const folder = (id, name, ownerIds) => ({
+  id,
+  parentId: null,
+  name,
+  accessMode: "restricted",
+  ownerIds,
+  policyRevision: "1",
+});
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * The dialog opened on folder `at` by a signed-in person who owns MINE and not THEIRS; records
+ * every folder request and draws the toasts.
+ */
+async function openInFolder({ at, counts, refuseSet }) {
+  const calls = [];
+  ui.configureManaged({
+    client: {
+      getDesignSystems: async () => ({ systems: SYSTEMS }),
+      createDesignDraft: async (body) => {
+        calls.push(["create", body]);
+        return draft;
+      },
+      getFolderDesignSystem: async (folderId, _signal, withCounts) => {
+        calls.push(["read", folderId, withCounts]);
+        return { own: null, nearest: null, counts };
+      },
+      setFolderDesignSystem: async (folderId, packageId) => {
+        calls.push(["set", folderId, packageId]);
+        if (refuseSet) throw refuseSet;
+        return { own: null, nearest: null };
+      },
+    },
+  });
+  ui.managedNavStore.set({
+    index: {
+      status: "ready",
+      error: null,
+      folders: [folder(MINE, "Mine", [ME]), folder(THEIRS, "Theirs", [DRAFT])],
+    },
+  });
+  ui.explorerActions.setFolder(at);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const tree = createRoot(host);
+  await act(async () => {
+    tree.render(
+      h(
+        ui.GateSessionProvider,
+        { value: SESSION },
+        h(ui.Toaster),
+        h(ui.NewSystemDialog, { open: true, onClose: () => {} }),
+      ),
+    );
+    await tick();
+  });
+  const box = () => document.getElementById("new-system-use");
+  return {
+    calls,
+    of: (kind) => calls.filter(([name]) => name === kind),
+    box,
+    text: () => document.querySelector('[role="dialog"]')?.textContent ?? "",
+    async tick() {
+      assert.ok(box(), "the tick box is offered");
+      await act(async () => {
+        box().click();
+        await tick();
+      });
+    },
+    async where(name) {
+      const trigger = document.querySelector('[data-slot="new-system-where"]');
+      const press = (target, key) =>
+        target.dispatchEvent(
+          new window.KeyboardEvent("keydown", { key, bubbles: true }),
+        );
+      await act(async () => {
+        press(trigger, "ArrowDown");
+        await tick();
+      });
+      const option = [...document.querySelectorAll('[role="option"]')].find(
+        (item) => item.textContent.includes(name),
+      );
+      assert.ok(option, `${name} is a choice of Where`);
+      await act(async () => {
+        option.focus();
+        press(option, "Enter");
+        await tick();
+      });
+    },
+    async create() {
+      const input = document.querySelector('[data-slot="new-system-name"]');
+      const setValue = Object.getOwnPropertyDescriptor(
+        window.HTMLInputElement.prototype,
+        "value",
+      ).set;
+      await act(async () => {
+        setValue.call(input, "Acme");
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        input.closest("form").requestSubmit();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    },
+    async close() {
+      await act(async () => {
+        ui.toast.dismiss();
+        tree.unmount();
+      });
+      host.remove();
+    },
+  };
+}
+
+test("DG-611: ticked, the new system is set on its folder; unticked, nothing is set or counted", async () => {
+  for (const ticked of [false, true]) {
+    const dialog = await openInFolder({
+      at: MINE,
+      counts: { follow: 3, own: 1, complete: true },
+    });
+    if (ticked) await dialog.tick();
+    await dialog.create();
+    assert.deepEqual(dialog.of("create"), [
+      ["create", { newPackage: design, folderId: MINE }],
+    ]);
+    assert.deepEqual(dialog.of("set"), ticked ? [["set", MINE, DRAFT]] : []);
+    assert.deepEqual(dialog.of("read"), ticked ? [["read", MINE, true]] : []);
+    await dialog.close();
+  }
+});
+
+test("DG-611: the count line shows the folder's counts, and says At least for a partial one", async (t) => {
+  for (const [complete, line] of [
+    [true, "3 assets in this folder will follow it. The folder uses it"],
+    [false, "At least 3 assets in this folder will follow it. The folder"],
+  ]) {
+    const dialog = await openInFolder({
+      at: MINE,
+      counts: { follow: 3, own: 1, complete },
+    });
+    // Closed even when an assertion fails, so no open dialog reaches the next test.
+    t.after(() => dialog.close());
+    assert.doesNotMatch(dialog.text(), /will follow it/);
+    await dialog.tick();
+    assert.ok(dialog.text().includes(line), dialog.text());
+    assert.equal(dialog.text().includes("At least"), !complete);
+    await dialog.close();
+  }
+});
+
+test("DG-611: a folder the person does not manage is not offered the tick", async (t) => {
+  const dialog = await openInFolder({ at: THEIRS });
+  t.after(() => dialog.close());
+  assert.ok(!dialog.box(), "the tick is not offered");
+  await dialog.create();
+  assert.deepEqual(dialog.of("create"), [
+    ["create", { newPackage: design, folderId: THEIRS }],
+  ]);
+  assert.deepEqual(dialog.of("set"), []);
+});
+
+test("DG-611: choosing a folder the person does not manage clears the tick", async (t) => {
+  const dialog = await openInFolder({
+    at: MINE,
+    counts: { follow: 3, own: 0, complete: true },
+  });
+  t.after(() => dialog.close());
+  await dialog.tick();
+  await dialog.where("Theirs");
+  assert.ok(!dialog.box(), "the tick is not offered");
+  assert.doesNotMatch(dialog.text(), /The folder uses it/);
+  // Back on the own folder the tick does not return by itself.
+  await dialog.where("Mine");
+  assert.equal(dialog.box().getAttribute("aria-checked"), "false");
+  await dialog.create();
+  assert.deepEqual(dialog.of("set"), []);
+});
+
+test("DG-611: a refused set says the system was created and the folder was not changed", async (t) => {
+  const dialog = await openInFolder({
+    at: MINE,
+    refuseSet: new ui.ManagedApiError(404, "not-found", "Not found.", "req-2"),
+  });
+  t.after(() => dialog.close());
+  await dialog.tick();
+  await dialog.create();
+  assert.deepEqual(dialog.of("set"), [["set", MINE, DRAFT]]);
+  const shown = document.querySelector("[data-sonner-toaster]")?.textContent;
+  assert.ok(shown?.includes(ui.NEW_SYSTEM_LABELS.folderUnchanged), shown);
+  assert.match(shown, /Not found\./);
+});

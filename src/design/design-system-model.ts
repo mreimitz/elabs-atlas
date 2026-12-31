@@ -634,10 +634,14 @@ export function newSystemRequest(input: {
   };
 }
 
-/** "N assets in this folder will follow it", from the folder read's counts; null when unknown. */
+/**
+ * "N assets in this folder will follow it", from the folder read's counts; null when unknown.
+ * A read that stopped early (`complete` false) says "At least", as the folder banner does.
+ */
 export function followLine(
-  counts: { follow: number } | null | undefined,
+  counts: { follow: number; complete?: boolean } | null | undefined,
 ): string | null {
   if (!counts) return null;
-  return `${counts.follow} ${counts.follow === 1 ? "asset" : "assets"} in this folder will follow it`;
+  const least = counts.complete === false ? "At least " : "";
+  return `${least}${counts.follow} ${counts.follow === 1 ? "asset" : "assets"} in this folder will follow it`;
 }

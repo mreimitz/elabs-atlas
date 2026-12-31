@@ -1,8 +1,8 @@
 /**
  * DG-611: the folder's design system banner in the Explorer (RS-50 prototype "scope-folder"). A
  * folder that has a design system, its own or from a parent, shows its swatches, name and one
- * chip. A folder owner may change or clear the setting; the server still decides, and its
- * message is shown on a refusal. The banner alone asks for the counts of assets that follow it
+ * chip. Whoever manages the folder may change or clear the setting; the server still decides,
+ * and its message is shown on a refusal. The banner alone asks for the counts of assets that follow it
  * (`?include=counts`); a folder whose chosen system is in the Trash says so once.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -22,7 +22,6 @@ import { ManagedApiError } from "../managed/client";
 import {
   FOLDER_DESIGN_LABELS,
   bannerCounts,
-  canManageDesignSystem,
   folderBanner,
   ownChoiceTrashed,
   searchSystems,
@@ -32,8 +31,12 @@ import type {
   FolderDesignSystem,
   ManagedFolder,
 } from "../managed/guards";
-import { useManagedSession } from "../managed/session";
-import { managedClient, managedNavActions } from "../managed/store";
+import { managesFolder, useManagedSession } from "../managed/session";
+import {
+  managedClient,
+  managedNavActions,
+  useKnownFolders,
+} from "../managed/store";
 import { DialogShell } from "../shell/dialog-shell";
 
 const L = FOLDER_DESIGN_LABELS;
@@ -100,10 +103,7 @@ export function FolderDesignBanner({
     [design, folderName],
   );
   const system = systems.find((s) => s.id === banner?.packageId) ?? null;
-  const manage = canManageDesignSystem(
-    folder.ownerIds,
-    session?.subject.id ?? null,
-  );
+  const manage = managesFolder(session, folder, useKnownFolders());
   const clear = async () => {
     try {
       await managedClient().clearFolderDesignSystem(folder.id);

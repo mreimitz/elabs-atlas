@@ -172,14 +172,6 @@ export function subfolderLabel(name: string, state: FolderDesignSystem | null) {
     : name;
 }
 
-/** Only an owner is offered Change and Clear; the server still decides. */
-export function canManageDesignSystem(
-  ownerIds: readonly string[],
-  me: string | null,
-) {
-  return me !== null && ownerIds.includes(me);
-}
-
 // ── Properties › Design ────────────────────────────────────────────────────────────────
 
 export type DesignChoiceKind = "follow" | "system";

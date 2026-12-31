@@ -109,12 +109,6 @@ test("a subfolder names its inherited system, an own one is left alone", () => {
   assert.equal(model.subfolderLabel("Acme", null), "Acme");
 });
 
-test("only an owner is offered Change and Clear", () => {
-  assert.equal(model.canManageDesignSystem(["a"], "a"), true);
-  assert.equal(model.canManageDesignSystem(["a"], "b"), false);
-  assert.equal(model.canManageDesignSystem(["a"], null), false);
-});
-
 test("follow is no key, `follow` or blank; anything else is an own choice", () => {
   const systems = [{ id: A, name: "acme", official: false }];
   const none = new Map();

@@ -2,6 +2,7 @@
 
 ## 2026-12-31
 
+* **Milestone 3 met**: the draft page's impact line has mounted tests (`scripts/tests/design-draft-impact-page.test.mjs`): its words and counts, shown before Propose, nothing while loading, on failure or when nothing is affected, counted again after a save, and not asked for by a reader. This closes the gap named in "Milestone 3 stays open" below.
 * **Fail-without-fix proofs run** on ccf6e810b, 2026-12-31, one unit file each, by a temporary edit of the non-test side, red then green, `git status` clean after each. (1) old `advance` fake clock: 7/1 red, 8/0 green (test helper, not a product proof). (2) no `copyOf`: 0/3, 3/0. (3) no `from` guard: 0/3, 3/0. (4) no `setRefusal`: 2/1, 3/0. (5) floored contrast ratio: 7/1, 8/0. (6) "both" draws light only: 7/1, 8/0. (7) no scheme name in the "was" mark: 7/1, 8/0. (8a) no published-draft conflict in `colourDraft`: 69/1, 70/0. (8b) no published-head conflict: 69/1, 70/0.
 * **Correction to the lead calls C1, C2** (checked at ccf6e810b): the dialog that "New design system" opens, on Design home and on a system's own pages, is titled "New design system" (`NewSystemDialog`), not "New theme". The theme on its own starts from "New theme" (`NewThemeDialog`) on the Themes list of designs in no system. The bullet of 2026-12-20 saying the dialog keeps its title "New theme" describes the build before 60a816e2a.
 * **C4 ruling superseded**: DG-629 records the source of a copy and draws the "was" marks on a copy, so the reworded C4 and the open follow-up of 2026-12-20 no longer hold.

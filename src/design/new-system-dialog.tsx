@@ -5,8 +5,9 @@
  * follows that system's updates; needs a folder) or a copy of another readable system (the
  * draft's copy request, into the chosen folder) or (DG-609) a file: a DESIGN.md, a PowerPoint or a
  * PDF, whose report shows once in the toast that follows. "Use it for this
- * folder" names the new system for the folder it lives in; the server refuses a system that is not yet published, and its message is shown. Its one lime
- * button is "Create and edit".
+ * folder" names the new system for the folder it lives in. It is offered only for a folder the
+ * person manages; if the server refuses all the same, the person is told that the system was
+ * created and the folder was not changed. Its one lime button is "Create and edit".
  *
  * DG-608 (C2): a system's own page opens the same dialog with `copyFrom`, so Start from begins at
  * a copy of that system; it is the one "New design system" action wherever it is offered.
@@ -29,6 +30,7 @@ import type { DesignImportReport } from "../managed/guards";
 import { useKnownFolders, managedClient } from "../managed/store";
 import { useExplorer } from "../explorer/explorer-store";
 import { folderPath } from "../managed/folder-design-model";
+import { managesFolder, useManagedSession } from "../managed/session";
 import type {
   DesignSystemSummary,
   FolderDesignSystem,
@@ -88,6 +90,8 @@ export const NEW_SYSTEM_LABELS = {
   copyOf: "Copy of",
   basedOn: "Based on",
   useForFolder: "Use it for this folder",
+  folderUnchanged:
+    "The design system was created, but the folder was not changed.",
 } as const;
 
 export function NewSystemDialog({
@@ -122,7 +126,16 @@ function NewSystemBody({
   const [where, setWhere] = useState<string>(() =>
     choices.some((choice) => choice.id === current) ? (current ?? "") : "",
   );
-  const [use, setUse] = useState(false);
+  const [ticked, setUse] = useState(false);
+  // Setting a folder's design system needs the folder's management: the tick is offered only
+  // then, and a tick for another folder never counts. The server still decides.
+  const session = useManagedSession();
+  const mayUse = (folderId: string) => {
+    const folder = folders.find((item) => item.id === folderId);
+    return Boolean(folder && managesFolder(session, folder, folders));
+  };
+  const offered = mayUse(where);
+  const use = ticked && offered;
   const [chosen, setFrom] = useState<StartFrom>(copyFrom ? "copy" : "empty");
   const [systems, setSystems] = useState<readonly DesignSystemSummary[]>([]);
   const [basedOn, setBasedOn] = useState<string | null>(null);
@@ -233,11 +246,10 @@ function NewSystemBody({
         try {
           await managedClient().setFolderDesignSystem(where, draft.id);
         } catch (error) {
-          toast.error(
-            error instanceof ManagedApiError
-              ? error.message
-              : "The folder's design system was not set.",
-          );
+          toast.error(NEW_SYSTEM_LABELS.folderUnchanged, {
+            description:
+              error instanceof ManagedApiError ? error.message : undefined,
+          });
         }
       }}
       before={
@@ -248,7 +260,7 @@ function NewSystemBody({
             onValueChange={(next) => {
               const value = next === WORKSPACE ? "" : next;
               setWhere(value);
-              if (!value) setUse(false);
+              if (!mayUse(value)) setUse(false);
               if (!value && from === "official") setFrom("empty");
             }}
           >
@@ -355,7 +367,7 @@ function NewSystemBody({
               onValue={setCopyOf}
             />
           ) : null}
-          {where ? (
+          {offered ? (
             <div className="flex items-center gap-2">
               <Checkbox
                 id="new-system-use"
@@ -367,7 +379,7 @@ function NewSystemBody({
               </Label>
             </div>
           ) : null}
-          {where && use ? (
+          {use ? (
             <Text variant="caption" tone="muted">
               {[
                 followLine(counts),

@@ -23,7 +23,7 @@ U-133 and U-139: no visual editor, dark preview shows nothing, two thin creation
 
 - [x] Editor per the RS-50 prototype on the package draft, one New design system action (empty or copy)
 - [x] Contrast-aware colour picker and changed marks
-- [ ] Live preview of real content in light, dark and side by side; impact before proposing
+- [x] Live preview of real content in light, dark and side by side; impact before proposing
 - [x] MCP draft accepts edits by role name
 
 ## Linked research

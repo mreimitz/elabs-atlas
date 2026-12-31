@@ -1114,6 +1114,12 @@ test("DG-548: a design owner's key starts packages and designs empty or as a cop
     );
     assert.equal(held.name, (input.asNew ?? input.newStoryDesign).name);
     assert.equal(held.version, "1.0.0");
+    // DG-629: the read names the publication a copy came from; a fresh design names none. (The
+    // route's read of the same field is asserted in managed-design-starts.test.mjs.)
+    if (input.sourcePublicationId)
+      assert.equal(held.document.copiedFromPublicationId, housePublication);
+    if (input.newStoryDesign)
+      assert.equal("copiedFromPublicationId" in held.document, false);
   }
   // DG-629: the same copy sent twice under one idempotencyKey answers the first copy again, its
   // source among the kept pins, and records one source. The route takes no key, so a retry is

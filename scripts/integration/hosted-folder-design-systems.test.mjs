@@ -2022,6 +2022,185 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       );
     },
   );
+
+  // DG-611 retirement, milestone "the contract", part move: a design system is moved like any
+  // document (move-services.mjs, policy.mjs "resource.move": owner of the source folder,
+  // contributor of the destination). A folder setting names the system by id, so it follows the
+  // system wherever it lies; a destination takes it up only when its owner sets it.
+  await t.test(
+    "DG-611: a design system moves between folders; its card moves, the folders' choices stay",
+    async () => {
+      const from = await folderUnder(w.brand.id, "Move from");
+      const to = await folderUnder(w.brand.id, "Move to");
+      const moved = await publishedSystem("wanderer", from.id);
+      await set(w.owner, w.brand.id, { packageId });
+      await set(w.owner, from.id, { packageId: moved });
+      const follower = async (folderId, title) => {
+        const doc = await w.presentation(
+          w.author,
+          folderId,
+          title,
+          d.storyText(title, { template: "follow" }),
+        );
+        d.published(
+          await w.approve(w.owner, await w.propose(w.author, doc.id)),
+        );
+        const { rows } = await w.db.query(
+          "SELECT id FROM publications WHERE document_id=$1 ORDER BY created_at DESC LIMIT 1",
+          [doc.id],
+        );
+        return rows[0].id;
+      };
+      const oldPub = await follower(from.id, "Follows the old folder");
+      const newPub = await follower(to.id, "Follows the new folder");
+      const sources = async () => {
+        clearDesignResolutionCache();
+        const resolved = await w.store.read((tx) =>
+          resolvePublications(tx, {
+            publicationIds: [oldPub, newPub],
+            readable: async () => true,
+            tenantId,
+          }),
+        );
+        return [oldPub, newPub].map((id) => {
+          const { step, folderId, packageId } = resolved.get(id).source;
+          return { step, folderId, packageId };
+        });
+      };
+      const viaFrom = { step: "folder", folderId: from.id, packageId: moved };
+      const viaBrand = { step: "folder", folderId: w.brand.id, packageId };
+      assert.deepEqual(await sources(), [viaFrom, viaBrand]);
+      // The cards of a folder: what the two list views of the Explorer answer for it.
+      const cards = async (folderId) => {
+        const ids = [];
+        for (const view of ["mine", "shared-drafts"]) {
+          const listed = await w.get(
+            w.author,
+            `/api/v1/documents?view=${view}&folderId=${folderId}&limit=100`,
+          );
+          assert.equal(listed.status, 200, listed.body);
+          ids.push(...listed.json.items.map((item) => item.id));
+        }
+        return ids;
+      };
+      assert.ok((await cards(from.id)).includes(moved));
+      assert.ok(!(await cards(to.id)).includes(moved));
+
+      const preview = (who, destinationFolderId) =>
+        w.post(who, `/api/v1/documents/${moved}/move-preview`, {
+          destinationFolderId,
+        });
+      // A contributor of both folders, a stranger, and a source owner without any right on the
+      // destination each get the one 404; the system stays where it was.
+      for (const [who, destination] of [
+        [w.author, to.id],
+        [nick, to.id],
+        [w.owner, w.hidden.id],
+      ]) {
+        const tried = await preview(who, destination);
+        assert.equal(tried.status, 404, tried.body);
+      }
+      assert.equal((await w.record(moved)).folderId, from.id);
+
+      const source = await w.get(w.owner, `/api/v1/documents/${moved}`);
+      assert.equal(source.status, 200, source.body);
+      const planned = await preview(w.owner, to.id);
+      assert.equal(planned.status, 200, planned.body);
+      const done = await call(w.port, `/api/v1/documents/${moved}/move`, {
+        method: "POST",
+        headers: w.headers(w.owner, {
+          "Content-Type": "application/json",
+          "If-Match": source.headers.etag,
+        }),
+        body: JSON.stringify({
+          previewId: planned.json.id,
+          destinationFolderId: to.id,
+          expectedDestinationEtag: planned.json.destinationEtag,
+        }),
+      });
+      assert.ok([200, 204].includes(done.status), done.body);
+      assert.equal((await w.record(moved)).folderId, to.id);
+      assert.ok(!(await cards(from.id)).includes(moved));
+      assert.ok((await cards(to.id)).includes(moved));
+
+      // Neither folder's choice changed: the old one still names the system that left it, the
+      // new one still inherits from above.
+      assert.deepEqual((await get(w.owner, from.id)).nearest, {
+        packageId: moved,
+        folderId: from.id,
+        inherited: false,
+      });
+      assert.equal((await get(w.owner, to.id)).own, null);
+      assert.deepEqual(await sources(), [viaFrom, viaBrand]);
+      // Set on the new folder, its followers take the moved system.
+      await set(w.owner, to.id, { packageId: moved });
+      assert.deepEqual(await sources(), [
+        viaFrom,
+        { step: "folder", folderId: to.id, packageId: moved },
+      ]);
+      for (const folder of [from, to, w.brand]) await clear(w.owner, folder.id);
+    },
+  );
+
+  await t.test(
+    "DG-611: whoever edits a folder without managing it can neither set nor clear",
+    async () => {
+      // w.author is a contributor of Brand, so of every folder inheriting from it.
+      const folder = await folderUnder(w.brand.id, "Not managed");
+      await set(w.owner, folder.id, { packageId });
+      const state = async () => ({
+        setting: await get(w.owner, folder.id),
+        set: await auditsOn("folder.design-system.set", [folder.id]),
+        clear: await auditsOn("folder.design-system.clear", [folder.id]),
+      });
+      const before = await state();
+      await docIn(w.author, folder.id, "Written by the contributor");
+      await refused(set(w.author, folder.id, { packageId }), "not-found");
+      await refused(clear(w.author, folder.id), "not-found");
+      assert.deepEqual(await state(), before);
+      await clear(w.owner, folder.id);
+    },
+  );
+
+  await t.test(
+    "DG-611: an administrator who does not own an ordinary Public folder sets and clears its system",
+    async () => {
+      const { children } = await d.folders.ensurePublicArea({
+        actor: d.erin.actor,
+        requestId: randomUUID(),
+      });
+      const folder = await folderUnder(
+        children["public-assets"].id,
+        "Run by an administrator",
+      );
+      assert.ok(!folder.ownerIds.includes(d.erin.actor.id));
+      const rows = async () =>
+        (
+          await w.db.query(
+            "SELECT package_id FROM folder_design_systems WHERE folder_id=$1",
+            [folder.id],
+          )
+        ).rows;
+      const written = async () => ({
+        rows: await rows(),
+        set: await auditsOn("folder.design-system.set", [folder.id]),
+        clear: await auditsOn("folder.design-system.clear", [folder.id]),
+      });
+      // Signed in, neither administrator nor co-owner: not-found, nothing written.
+      const untouched = await written();
+      await refused(set(w.author, folder.id, { packageId }), "not-found");
+      await refused(clear(w.author, folder.id), "not-found");
+      assert.deepEqual(await written(), untouched);
+
+      const value = await set(d.erin, folder.id, { packageId });
+      assert.equal(value.own.setBy, d.erin.actor.id);
+      assert.deepEqual(await rows(), [{ package_id: packageId }]);
+      assert.equal((await written()).set.length, 1);
+      assert.equal((await clear(d.erin, folder.id)).own, null);
+      assert.deepEqual(await rows(), []);
+      assert.equal((await written()).clear.length, 1);
+    },
+  );
 });
 
 // DG-628 (review N2 of reviewer 17): the brand pack's early stop inside the read. The composed

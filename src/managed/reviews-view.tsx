@@ -276,6 +276,15 @@ export function ReviewBody({ review }: { review: Review }) {
         : null,
     [basePublicationId],
   );
+  // DG-557: the published tab's placed charts, as that publication sealed them. The submitted
+  // tab has no authorized read for them.
+  const basePlacedFrom = useMemo(
+    () =>
+      review.base && basePublicationId
+        ? { publicationId: basePublicationId }
+        : undefined,
+    [review.base, basePublicationId],
+  );
   const [tab, setTab] = useState("changes");
   const kind = review.proposal.kind;
   const submittedView = useMemo(
@@ -350,6 +359,7 @@ export function ReviewBody({ review }: { review: Review }) {
             revision={review.base.root}
             kind={kind}
             images={baseImages}
+            placedFrom={basePlacedFrom}
             components={baseFiles}
             catalog={snapshotCatalog(review.base)}
           />

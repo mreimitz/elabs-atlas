@@ -911,7 +911,8 @@ export function documentBodyExtension(
  * pictures) for a view that resolves no references (a revision's preview, a proposal's
  * review): the embeds keep the renderer's own drawing there. DG-557: but not the placed charts
  * in `charts`, the text's converted charts (`converted-charts.tsx`), which need no references;
- * and, with `pinnedCharts`, the other placed charts (History's comparison).
+ * and, with `pinnedCharts`, the other placed charts, as the shown version or publication fixed
+ * them (History's comparison, the publication page, a review's published tab).
  */
 export function structureExtension(
   text: string,

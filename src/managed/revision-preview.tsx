@@ -20,7 +20,6 @@ import { DocumentationMarkdown } from "../documentation/documentation-markdown";
 import { isAbort, managedErrorMessage } from "./client";
 import { assetImagesExtension } from "./document-asset-images-extension";
 import { maskPartHeads } from "./bundle-parts-extension";
-import { documentBodyModel } from "./document-embeds";
 import { structureExtension } from "./document-embeds-extension";
 import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
 import { footnotesExtension } from "./document-footnotes-extension";
@@ -33,7 +32,7 @@ import { RevisionBody, RevisionFrameDefault } from "./revision-body";
 import { COMPARE_MARK_CLASS } from "../history/compare/compare-marks";
 import { formatWhen } from "./session";
 import { managedClient } from "./store";
-import { usePinnedReferences } from "./use-pinned-references";
+import { usePlacedCharts } from "./use-pinned-references";
 
 const BoardPicture = lazy(() => import("../whiteboard/compare/board-picture"));
 
@@ -258,33 +257,19 @@ function MarkdownRevisionPreview({
     [revision.convertedCharts],
   );
   // A converted chart is drawn from the revision's list; any other saved chart needs its pin.
-  // Matched over the whole stored text, as the server counts directives: the front matter says
-  // whether part heads are data.
-  const places = useMemo(() => {
-    if (!placedCharts) return false;
-    const model = documentBodyModel(revision.yaml, null);
-    return model.embeds.some((entry) => {
-      const ref = model.requests.get(entry.offset)?.ref;
-      return (
-        entry.directive === "chart-asset" &&
-        ref !== undefined &&
-        !charts.has(ref)
-      );
-    });
-  }, [placedCharts, revision.yaml, charts]);
-  const references = usePinnedReferences(documentId, revision, places);
+  const pinned = usePlacedCharts(
+    placedCharts ? { documentId, revision } : undefined,
+    revision.yaml,
+    charts,
+  );
   const extensions = useMemo(
     () => [
       ...DOCUMENT_BODY_EXTENSIONS,
-      structureExtension(
-        body,
-        charts,
-        places ? { stored: revision.yaml, references } : undefined,
-      ),
+      structureExtension(body, charts, pinned),
       assetImagesExtension({ kind: "document", revisionId: revision.id }),
       footnotesExtension,
     ],
-    [body, charts, places, references, revision.yaml, revision.id],
+    [body, charts, pinned, revision.id],
   );
   if (bare)
     return (
@@ -324,7 +309,7 @@ function MarkdownRevisionPreview({
         <span className="ms-2 font-normal text-muted-foreground">{when}</span>
       </h4>
       <Text variant="meta" tone="muted" data-slot="preview-provenance">
-        {places ? PREVIEW_LABELS.markdownCharts : PREVIEW_LABELS.markdown}
+        {pinned ? PREVIEW_LABELS.markdownCharts : PREVIEW_LABELS.markdown}
       </Text>
       <div
         tabIndex={0}

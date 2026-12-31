@@ -4,7 +4,7 @@
  * current access); a missing, refused or expired read gets its own screen, never partial content.
  * Later changes to shared components do not reach it: the snapshot carries its own pinned parts.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link2 } from "lucide-react";
 import { Button, StatePanel, Text, toast } from "@elabs-ai/components-ui";
 import { navigate } from "../routes/use-hash";
@@ -66,6 +66,15 @@ export function ManagedPublicationPage({ id }: { id: string }) {
       );
     return () => controller.abort();
   }, [id, attempt]);
+
+  // DG-557: the publication whose sealed chart versions a document's placed charts show.
+  const placedFrom = useMemo(
+    () =>
+      state.kind === "ready"
+        ? { publicationId: state.value.publication.id }
+        : undefined,
+    [state],
+  );
 
   if (state.kind === "loading")
     return (
@@ -159,6 +168,7 @@ export function ManagedPublicationPage({ id }: { id: string }) {
           components={snapshotComponentFiles(snapshot)}
           catalog={snapshotCatalog(snapshot)}
           kind={kind}
+          placedFrom={placedFrom}
         />
       </div>
     </div>

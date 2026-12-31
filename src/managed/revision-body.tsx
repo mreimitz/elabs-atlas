@@ -34,6 +34,10 @@ import type { DocumentKind, ManagedRevision } from "./guards";
 import { MarkdownPreview } from "./markdown-document-workspace";
 import { markdownBody } from "./markdown-source";
 import { useDocumentDesignArt } from "./retired-artwork";
+import {
+  usePlacedCharts,
+  type PublicationSource,
+} from "./use-pinned-references";
 
 const BoardPicture = lazy(() => import("../whiteboard/compare/board-picture"));
 
@@ -63,6 +67,7 @@ export function RevisionBody({
   catalog,
   kind,
   images,
+  placedFrom,
 }: {
   title: string;
   revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
@@ -73,6 +78,11 @@ export function RevisionBody({
   catalog?: CatalogLookup;
   /** A document (`doc`) is rendered Markdown and exact text; it never reaches the compiler. */
   kind?: DocumentKind;
+  /**
+   * DG-557: the publication this text is, so a document's placed charts are drawn at the versions
+   * it sealed. Absent: only converted charts are drawn and nothing is asked.
+   */
+  placedFrom?: PublicationSource;
 }) {
   // DG-326: a design's file never reaches the diagram compiler either; it reads as its text.
   if (
@@ -95,7 +105,12 @@ export function RevisionBody({
   if (kind === "whiteboard")
     return <BoardBody title={title} revision={revision} />;
   return kind === "doc" ? (
-    <MarkdownBody title={title} revision={revision} images={images} />
+    <MarkdownBody
+      title={title}
+      revision={revision}
+      images={images}
+      placedFrom={placedFrom}
+    />
   ) : (
     <DiagramBody
       title={title}
@@ -179,8 +194,10 @@ function MarkdownBody({
   title,
   revision,
   images,
+  placedFrom,
 }: {
   images?: AssetSource | null;
+  placedFrom?: PublicationSource;
   title: string;
   revision: Pick<ManagedRevision, "yaml" | "diagnostics" | "convertedCharts">;
 }) {
@@ -194,14 +211,15 @@ function MarkdownBody({
     () => convertedChartMap(revision.convertedCharts),
     [revision.convertedCharts],
   );
+  const pinned = usePlacedCharts(placedFrom, revision.yaml, charts);
   const extensions = useMemo(
     () => [
       ...DOCUMENT_BODY_EXTENSIONS,
-      structureExtension(body, charts),
+      structureExtension(body, charts, pinned),
       ...(images ? [assetImagesExtension(images)] : []),
       footnotesExtension,
     ],
-    [body, charts, images],
+    [body, charts, pinned, images],
   );
   return (
     <Tabs

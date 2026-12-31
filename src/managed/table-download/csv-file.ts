@@ -57,6 +57,13 @@ export function buildCsv(plan: DownloadPlan, rows: DownloadRows): Blob {
     line(table.columns.map((c) => quoted(safeText(c.label)))),
   ];
   for (const row of rows[table.id] ?? [])
-    lines.push(line(table.columns.map((c) => field(row.cells[c.key]))));
+    lines.push(
+      line(
+        table.columns.map((c) =>
+          // Own cells only: a column may be keyed "constructor" or "toString".
+          field(Object.hasOwn(row.cells, c.key) ? row.cells[c.key] : undefined),
+        ),
+      ),
+    );
   return new Blob(lines, { type: "text/csv;charset=utf-8" });
 }

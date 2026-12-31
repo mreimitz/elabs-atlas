@@ -132,10 +132,14 @@ function placesOf(value: number): number {
   return places ? Math.min(6, Math.max(2, places)) : 0;
 }
 
+/** A row's own cell: a column may be keyed "constructor" or "toString". */
+const cellOf = (row: DownloadRow, key: string) =>
+  Object.hasOwn(row.cells, key) ? row.cells[key] : undefined;
+
 /** One column's decimals, so its values line up. */
 const columnPlaces = (key: string, rows: readonly DownloadRow[]): number =>
   rows.reduce((most, row) => {
-    const value = row.cells[key];
+    const value = cellOf(row, key);
     return typeof value === "number" && Number.isFinite(value)
       ? Math.max(most, placesOf(value))
       : most;
@@ -248,7 +252,7 @@ function widths(table: DownloadTable, rows: readonly DownloadRow[]): number[] {
     const unit = column.unit ? column.unit.length + 1 : 0;
     let longest = column.label.length + 1;
     for (const row of rows) {
-      const value = row.cells[column.key];
+      const value = cellOf(row, column.key);
       const length =
         cellText(value).length +
         (typeof value === "number"
@@ -296,9 +300,14 @@ function* tableSheet(
       cells += valueCell(
         `${columnName(i)}${number}`,
         column,
-        row.cells[column.key],
+        cellOf(row, column.key),
         formats[i]!,
-        fillOf(tones.row ?? tones.cells[column.key]),
+        fillOf(
+          tones.row ??
+            (Object.hasOwn(tones.cells, column.key)
+              ? tones.cells[column.key]
+              : undefined),
+        ),
         book,
       );
     });

@@ -222,6 +222,27 @@ test("row and cell colours follow the first rule that holds", () => {
   assert.equal(model.rowTones(plan, linked, rows.projects[0]).row, "watch");
 });
 
+test("a colour rule reads a row's own cells only, whatever a column is keyed", () => {
+  const { plan } = internalPlan();
+  const rule = (key, op, scope, value) => ({
+    colours: [{ key, op, value, tone: "note", scope }],
+  });
+  for (const key of ["constructor", "__proto__"])
+    assert.equal(
+      model.rowTones(plan, rule(key, "empty", "row"), { id: "r", cells: {} })
+        .row,
+      "note",
+      `${key} without a cell is empty`,
+    );
+  const row = { id: "r", cells: JSON.parse('{"__proto__":"x"}') };
+  const { cells } = model.rowTones(
+    plan,
+    rule("__proto__", "is", "cell", "x"),
+    row,
+  );
+  assert.deepEqual(Object.entries(cells), [["__proto__", "note"]]);
+});
+
 test("control characters, escapes and long names survive", async () => {
   const { plan, rows } = internalPlan();
   const odd = "a\u0001b\r\nc _x0041_ d _x0041\u0001 e _x0041\r \uD800 ]]> 😀";
@@ -446,4 +467,35 @@ test("totals over no numbers read as the table's footer does", async () => {
   const totals = read.sheets[0].grid[5];
   assert.equal(totals[1], "0");
   assert.equal(totals[3] ?? "", "");
+});
+
+test("a column keyed as an object's own word is an empty cell in CSV and Excel", async () => {
+  const keys = ["constructor", "toString", "valueOf", "__proto__"];
+  const columns = ["name", ...keys].map((key) => ({
+    key,
+    label: key,
+    type: "text",
+    unit: "CHF",
+    shows: { type: "text", many: false },
+  }));
+  const rule = (key, op, value) => [
+    { key, op, value, tone: "note", scope: "cell" },
+  ];
+  for (const colours of [
+    [],
+    rule("name", "is", "a"),
+    rule("toString", "empty"),
+  ]) {
+    const { plan } = internalPlan();
+    plan.tables = [{ ...plan.tables[1], colours, columns }];
+    const rows = { companies: [{ id: "r", cells: { name: "a" } }] };
+    const csv = await csvText(buildCsv(plan, rows));
+    assert.equal(parseCsv(csv.slice(1))[1].join("|"), "a||||");
+    const read = await readXlsx(await bytesOf(await buildXlsx(plan, rows)));
+    assert.equal(read.error, null);
+    assert.deepEqual(
+      keys.map((_, i) => read.sheets[0].grid[1][i + 1] ?? ""),
+      ["", "", "", ""],
+    );
+  }
 });

@@ -131,20 +131,21 @@ export function rowTones(
   const rules = me
     ? table.colours.map((r) => (r.value === "@me" ? { ...r, value: me } : r))
     : table.colours;
-  const cells: Record<string, unknown> = {};
-  for (const { key } of rules) {
-    const value = row.cells[key];
-    // One linked row is read as a list of one: a lone object means "does not fit" to the rules.
-    cells[key] =
-      value !== null && typeof value === "object" && !Array.isArray(value)
-        ? [value]
-        : value;
-  }
+  // Own keys only, both ways: a column may be keyed "constructor" or "__proto__".
+  const cells: Record<string, unknown> = Object.fromEntries(
+    rules.map(({ key }) => {
+      const value = Object.hasOwn(row.cells, key) ? row.cells[key] : undefined;
+      // One linked row is read as a list of one: a lone object means "does not fit" to the rules.
+      const lone =
+        value !== null && typeof value === "object" && !Array.isArray(value);
+      return [key, lone ? [value] : value];
+    }),
+  );
   const rule = colourRuleFor(rules, cells, {
     today: localDay(new Date(plan.asOf)),
   });
   if (rule?.scope === "row") tones.row = rule.tone;
-  else if (rule) tones.cells[rule.key] = rule.tone;
+  else if (rule) tones.cells = { [rule.key]: rule.tone };
   return tones;
 }
 

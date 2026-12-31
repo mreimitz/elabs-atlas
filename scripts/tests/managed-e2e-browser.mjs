@@ -17136,6 +17136,11 @@ async function convertedChartsHistoryWalk(origin, { admin: page }) {
     const asked = [];
     const answered = (response) => {
       const url = new URL(response.url());
+      // The document page behind the comparison asks for its own publication's approval record
+      // (DG-326, `approvalOf` in src/managed/document-export/designs/zones.ts). This document
+      // is never published, so that one read answers 404 and the page takes it as "none".
+      if (response.status() === 404 && url.pathname === `${path}/published`)
+        return;
       if (
         url.pathname.startsWith("/api/v1/documents/") &&
         response.status() >= 400

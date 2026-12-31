@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T13:12:51Z"
+timestamp: "2026-12-31T13:45:07Z"
 status: "active"
 ---
 
@@ -64,7 +64,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-590-table-forms-and-polls](DG-590-table-forms-and-polls/item.md) — Forms and polls · `active`
 * [DG-591-table-downloads](DG-591-table-downloads/item.md) — Downloads of tables and workbooks · `active`
 * [DG-592-table-excel-import](DG-592-table-excel-import/item.md) — Excel import into workbooks · `active`
-* [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
+* [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `active`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
 * [DG-608-design-system-editor](DG-608-design-system-editor/item.md) — Design system editor with live preview · `planned`

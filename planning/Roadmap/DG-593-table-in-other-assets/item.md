@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Tables in documents, stories and charts"
 description: "Tables appear where Atlas content is: a list placed in a document, a table's view on a story slide fixed at publishing, every chart reading a table, its own rows moved there automatically, and a whiteboard card that opens a table."
 tags: ["roadmap", "DG-593"]
-timestamp: "2026-12-23T01:55:52Z"
-status: "planned"
+timestamp: "2026-12-31T13:45:00Z"
+status: "active"
 depends_on: ["DG-588"]
 mcp: "in-item"
 ---

@@ -260,7 +260,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // design_copy_sources; 170 (DG-610, brand settings) adds brand_settings;
   // 172 (DG-586, declined table offers) adds table_offer_dismissals (173,
   // DG-587's workbooks, adds none); 174 (DG-588, tables in Public) adds
-  // table_publication_answers.
+  // table_publication_answers (175, DG-593's table under a chart, adds none).
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",

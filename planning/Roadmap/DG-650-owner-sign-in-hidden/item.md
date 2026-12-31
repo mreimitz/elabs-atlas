@@ -24,12 +24,12 @@ Owner decision 2026-12-31: invited people see no trace of an owner sign-in, a si
 - [x] With #owner in the address (on arrival or added later) the owner form shows and the email field takes focus; 'Start again' keeps #owner, so a bookmark of /sign-in#owner works; unit tests
 - [x] Unchanged: password sign-in for everyone where password is on, and the single sign-on break-glass section; unit tests
 - [x] docs/managed-identity.md says how the owner reaches the form
-- [ ] The browser walk step ownerOnlyPasswordWalk passes on the hidden form, by bookmark and on the open page
+- [x] The browser walk step ownerOnlyPasswordWalk passes on the hidden form, by bookmark and on the open page
 
 ## Evidence
 
 - `scripts/tests/personal-sign-in-owner-hidden.test.mjs` and `scripts/tests/personal-sign-in.test.mjs` pass; with only the page reverted, 5 of their tests fail.
-- The walk step is written but has not run: Docker Desktop on this machine asks for an organization sign-in, so the hosted server's PostgreSQL could not start (2026-12-31).
+- `pnpm gate --walk -- --only ownerOnlyPasswordWalk` passes on 2026-12-31, all 11 checks, with Colima as the Docker engine.
 
 ## Linked research
 

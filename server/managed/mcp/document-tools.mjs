@@ -1836,8 +1836,7 @@ function readTools({
         view: {
           type: "string",
           enum: ["live", "pinned"],
-          description:
-            'How parts resolve: "live" (default) or "pinned" (the revision\'s own pins).',
+          description: 'How parts resolve; default "live".',
         },
       },
       required: ["documentId"],

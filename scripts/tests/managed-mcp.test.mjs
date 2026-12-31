@@ -9147,7 +9147,7 @@ test("tool descriptions and the guidance say documents are read-only", async (t)
     "diagram_render",
     "workspace_tree",
   ])
-    assert.match(byName.get(name).description, /kind "doc"/, name);
+    assert.match(byName.get(name).description, /[Kk]inds? "doc"/, name);
   assert.deepEqual(
     byName.get("diagram_create").inputSchema.properties.kind.enum,
     // DG-584: a table is created here too.

@@ -40,7 +40,7 @@ Not for: a Markdown document; use document_read.
 
 ### `diagram_create`
 
-Create a diagram in a folder the person may edit (their Personal area or a team folder; folderId omitted: Personal's top); give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind: the YAML of the starter diagram this Atlas ships).
+Create a diagram in a folder the person may edit (their Personal area or a team folder); give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind: the YAML of the starter diagram this Atlas ships).
 
 Not for: a Markdown document; use document_create.
 

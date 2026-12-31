@@ -1398,7 +1398,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
-      "inputSchemaHash": "3476cd7b7a8b485c8fbdf2881aa65d5d6be25c18a3cb059fe32cb49245a3a894"
+      "inputSchemaHash": "ad51ad88c51483018713605443b237a950b42c06c03fa6f41fd0def3c3398fb8"
     },
     {
       "name": "diagram_kinds",
@@ -1454,7 +1454,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
-      "inputSchemaHash": "111c5ffd8eedf925244ba5066c6193698b8271e9d0dee4dcc3a49a858e3191a1"
+      "inputSchemaHash": "149180722ceca36baacb3d93069f6f8c69e1e41e3a333c6811926317d52d1e87"
     },
     {
       "name": "document_block_delete",
@@ -1510,7 +1510,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 4,
-      "inputSchemaHash": "0faeaf623f7f81fdb8a1c899036bdde92ad00bf0c3567600bd40cf9158f1820d"
+      "inputSchemaHash": "90e29a03d6b74d8d1eb38a920c58ae015a590dbe95e96c6bf11cfb20ee8001de"
     },
     {
       "name": "document_list",
@@ -1526,7 +1526,7 @@
       "write": false,
       "maxBodyBytes": 16384,
       "cost": 3,
-      "inputSchemaHash": "5b9e90fc88438157aaa6ecc2dbe12887a1b2bb5dc00d190c3f54c58bbaa628dd"
+      "inputSchemaHash": "5e121607b7e5ca82cfb4a89fcae90c9de8ec913b1c0de864502c3fc463de6c45"
     },
     {
       "name": "document_read_flattened",
@@ -1550,7 +1550,7 @@
       "write": true,
       "maxBodyBytes": 4259840,
       "cost": 2,
-      "inputSchemaHash": "b9a920a82f1e2e4b1e8a7c67fc712f923c00db6dd2fc73f0e64cde1e1375cc70"
+      "inputSchemaHash": "ea1495d4de06aacf5bc66d44c21cc3ae5dfa71c95fd7f7876ee20d5c3e4a8cda"
     },
     {
       "name": "find",
@@ -2238,7 +2238,7 @@
       "write": true,
       "maxBodyBytes": 16384,
       "cost": 1,
-      "inputSchemaHash": "8732aeb641148c3cb9f6afc65bbc19d74c12e6d4e74bbb4ff3fc3bb1107b5f5d"
+      "inputSchemaHash": "6ea2596ff16890f6aa65a0fca0cb2850011f5530a651241e927cdbb6eef430ca"
     },
     {
       "name": "trash",

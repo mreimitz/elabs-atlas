@@ -362,7 +362,7 @@ export function toolsEnableTool({ tool, tools, toolGroups }) {
         maxItems: TOOL_GROUPS.length + 1,
         uniqueItems: true,
         items: { enum: [...TOOL_GROUPS, ALL_TOOL_GROUPS] },
-        description: `Groups the key should list from now on; "${ALL_TOOL_GROUPS}" for every group.`,
+        description: "Groups the key lists from now on.",
       },
     },
     run: async ({ actor, args }) => {

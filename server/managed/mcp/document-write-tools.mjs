@@ -856,7 +856,7 @@ function documentWriteTools({
         text: "# Notes {#s-notes}\n",
       },
       title: "Save document",
-      description: `Save a new revision of a Markdown document (kind "doc"), as the Atlas editor saves it; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest document_read: if someone saved in between it fails with precondition-failed (stale etag) or conflict (stale expectedRevisionId), so read again and merge. text is the whole document, front matter included, at most ${DOCUMENT_TEXT_MAX_BYTES} bytes. ${headingRule} A text equal to the replaced revision's after this saves nothing and returns {unchanged: true, revisionId}. ${sharedRule} Returns the revision (without text), the new etag and the heading id lists. A diagram, component, catalog entry (save it with diagram_write) or Image asset is refused.`,
+      description: `Save a new revision of a Markdown document (kind "doc"), as the Atlas editor saves it; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest document_read; after precondition-failed (stale etag) or conflict (stale expectedRevisionId), read again and merge. text is the whole document, front matter included, at most ${DOCUMENT_TEXT_MAX_BYTES} bytes. ${headingRule} A text equal to the replaced revision's after this saves nothing and returns {unchanged: true, revisionId}. ${sharedRule} Returns the revision (without text), the new etag and the heading id lists. A diagram, component, catalog entry (save it with diagram_write) or Image asset is refused.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       cost: 2,
@@ -888,7 +888,7 @@ function documentWriteTools({
         dryRun: {
           type: "boolean",
           description:
-            "true: run the whole save and discard it, so nothing is written. Returns {dryRun: true, valid, diagnostics, …} or exactly the error the save would return. Default false.",
+            "true: run the whole save and write nothing. Returns {dryRun: true, valid, diagnostics, …} or exactly the error the save would return. Default false.",
         },
         idempotencyKey: idempotencyKeyProperty(),
       },
@@ -942,7 +942,7 @@ function documentWriteTools({
         title: "Notes",
       },
       title: "Create document",
-      description: `Create a shared Markdown document (kind "doc") in a folder, as the Atlas Create dialog does. from (default blank) chooses the first text: {kind: "blank"} a title heading; {kind: "outline", outline} the outline of a document kind (${DOCUMENT_KIND_IDS.join(", ")}); {kind: "template", templateDocumentId} a copy of the current publication of a document in Public/Templates you may read, with {{title}} filled from title and no link back to the template (any other id is not-found; a template over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes is refused with request-too-large); {kind: "text", text} your own Markdown (at most ${DOCUMENT_TEXT_MAX_BYTES} bytes). Every heading gets an id before the first revision. Placement, permission and validation are the app's: a folder that takes no documents is refused, and an invalid text with validation-failed and its diagnostics. Returns the document, its etag and revisionId (document_write's etag and expectedRevisionId; no read needed) and headingIdsAdded.`,
+      description: `Create a shared Markdown document (kind "doc") in a folder, as the Atlas Create dialog does. from (default blank) chooses the first text: {kind: "blank"} a title heading; {kind: "outline", outline} the outline of a document kind (${DOCUMENT_KIND_IDS.join(", ")}); {kind: "template", templateDocumentId} a copy of the current publication of a document in Public/Templates you may read, with {{title}} filled from title and no link back to the template (any other id is not-found; a template over ${PLACEHOLDER_TEXT_MAX_BYTES} bytes is refused with request-too-large); {kind: "text", text} your own Markdown (at most ${DOCUMENT_TEXT_MAX_BYTES} bytes). Every heading gets an id before the first revision. A folder that takes no documents is refused, an invalid text with validation-failed and its diagnostics. Returns the document, its etag and revisionId (document_write's etag and expectedRevisionId; no read needed) and headingIdsAdded.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       // A template's {{title}} fill parses up to PLACEHOLDER_TEXT_MAX_BYTES of
@@ -950,7 +950,7 @@ function documentWriteTools({
       cost: 4,
       properties: {
         folderId: uuid(
-          "Folder ID to create the document in: any folder of your Personal area or a team folder you may edit; Public Assets, Templates and Examples (and any folder below them) take documents too. Omitted, the top of your Personal area (it has no fixed folders).",
+          "Any folder of your Personal area or a team folder you may edit; Public Assets, Templates and Examples (and any folder below them) too. Omitted, the top of your Personal area.",
         ),
         title: contractField("CreateDocument", "title", {
           branch: 1,
@@ -959,13 +959,13 @@ function documentWriteTools({
         from: {
           type: "object",
           description:
-            'Where the first text comes from: {kind: "blank"}, {kind: "outline", outline}, {kind: "template", templateDocumentId} or {kind: "text", text}. Default blank.',
+            "Where the first text comes from; the tool description lists the forms. Default blank.",
           properties: {
             kind: { type: "string", enum: FROM_KINDS },
             outline: {
               type: "string",
               enum: [...DOCUMENT_KIND_IDS],
-              description: "The document kind whose outline to start from.",
+              description: "The outline's document kind.",
             },
             templateDocumentId: uuid(
               "Document ID of a template in Public/Templates.",

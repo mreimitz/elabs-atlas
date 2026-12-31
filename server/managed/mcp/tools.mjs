@@ -862,7 +862,7 @@ export function createManagedTools({
     : "";
   const dryRunProperty = {
     type: "boolean",
-    description: `true: run the whole save (validation, catalog pin resolution, permissions and the store's checks), then discard it: nothing is written. Returns {dryRun: true, valid, diagnosticCount, diagnostics, meanings} for the content it would have saved (at most ${SPEC_DIAGNOSTICS} diagnostics), or exactly the error the save would return. Default false.`,
+    description: `true: run the whole save (validation, catalog pins, permissions, the store's checks) and write nothing. Returns {dryRun: true, valid, diagnosticCount, diagnostics, meanings} for the content it would have saved (at most ${SPEC_DIAGNOSTICS} diagnostics), or exactly the error the save would return. Default false.`,
   };
   /** A dry run's answer: the content it would have saved, positioned in the text it would store (the text with any story step ids added). */
   const dryRunResult = (result, yaml, converted, stepIds) => ({
@@ -887,7 +887,7 @@ export function createManagedTools({
         }
       : {};
   const addressesReturned = appOrigin
-    ? " The result also carries viewUrl (the document in the Atlas web app) and canvasUrl (its read-only drawing): open canvasUrl in a browser to see the saved picture."
+    ? " Also returns viewUrl (the document in the Atlas web app) and canvasUrl (its read-only drawing: open it in a browser to see the saved picture)."
     : "";
 
   /**
@@ -1531,7 +1531,7 @@ export function createManagedTools({
         "`getPersonalArea`, `getPublicArea`, `getCatalogArea`, `listFolders`, `listSharedFolders`, `listDocuments` (both views), `listLibrary`",
       example: {},
       title: "Workspace tree",
-      description: `Everything this person can work with, as one tree. It shows their Personal area (no fixed folders: the person makes and nests their own; any kind may sit in any of them or at the top), the Public area (sections Products, Assets, Projects, Templates and Examples; Products holds only products and Projects only projects, the other three any kind in any folders, Assets holding the former Diagrams, Documents and Components folders; administrators change it, and a co-owner of an ordinary Public folder changes that folder and everything below it), the Catalog area (top level, slot catalog-root, catalog files in folders of any depth; curated like Public) and everything shared with them (team folders, colleagues' shared folders); each folder with its path, area ("personal", "public", "catalog", "shared"), fixed slot and documents. Public and Catalog folders that take proposals of new documents (proposal_submit with targetFolderId) list the kinds they take in proposalKinds; Public/Projects lists project, but a project gets there only as its whole folder (folder_publish of a Personal project folder to destinationFolderId Public/Projects), not proposal_submit. A project folder carries profile {kind: "project", documentId, name, slug, iconDocumentId, stage, type}: read it with project_get.${
+      description: `Everything this person can work with, as one tree. It shows their Personal area (no fixed folders: the person makes and nests their own; any kind may sit in any of them or at the top), the Public area (sections Products, Assets, Projects, Templates and Examples; Products holds only products, Projects only projects, the others any kind in any folders, Assets the former Diagrams, Documents and Components folders; administrators change it, a co-owner of an ordinary Public folder that folder and all below it), the Catalog area (top level, slot catalog-root, catalog files in folders of any depth; curated like Public) and everything shared with them (team folders, colleagues' shared folders); each folder with its path, area ("personal", "public", "catalog", "shared"), fixed slot and documents. Public and Catalog folders that take proposals of new documents (proposal_submit with targetFolderId) list the kinds they take in proposalKinds; Public/Projects lists project, but a project gets there only as its whole Personal folder (folder_publish, destinationFolderId Public/Projects), not proposal_submit. A project folder carries profile {kind: "project", documentId, name, slug, iconDocumentId, stage, type}: read it with project_get.${
         products
           ? " Public/Products (groups and product folders, nested) lists product; a product folder carries product {documentId, name, slug}: read it with product_get, its tree with product_list."
           : ""
@@ -1693,7 +1693,7 @@ export function createManagedTools({
           : ""
       } With revisionId: that revision only. A document of kind "doc" is Markdown: revision.yaml holds its text as in document_read${
         appOrigin ? " (viewUrl only, no canvasUrl)" : ""
-      }; change it with document_write, never diagram_write. Kinds "doc", "theme", "document-design" and "design-package" add hint, naming their tools. An Image asset (kind "image"), a story (kind "story"), a story template (kind "story-template"), a project file (kind "project": project_get) and a product file (kind "product") are refused, with that hint.`,
+      }; change it with document_write, never diagram_write. Kinds "doc", "theme", "document-design" and "design-package" add hint, naming their tools. Kinds "image", "story", "story-template", "project" (project_get) and "product" are refused, with that hint.`,
       properties: {
         documentId: ids.document,
         revisionId: uuid("A historical revision to read instead of the head."),
@@ -1762,7 +1762,7 @@ export function createManagedTools({
         schemaVersion: "1",
       },
       title: "Create diagram",
-      description: `Create a diagram in a folder the person may edit (their Personal area or a team folder; folderId omitted: Personal's top); give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind: the YAML of the starter diagram this Atlas ships).${validateFirst} schemaVersion: "1" or "2" (its diagram: key; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part catalog/<vendor>/<part> is {kind:"catalog", reference, sources: []}). Returns the document, its etag and revisionId (diagram_write's etag and expectedRevisionId; no read needed).${addressesReturned}${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "${DOCUMENT_KIND}": use document_create.`,
+      description: `Create a diagram in a folder the person may edit (their Personal area or a team folder); give exactly one of yaml (your own YAML, valid: guide verb write describes the dialect) or starter (a starter id from diagram_kinds for starterKind: the YAML of the starter diagram this Atlas ships).${validateFirst} schemaVersion: "1" or "2" (its diagram: key; "2" adds the root kind key). dependencySelections pins referenced diagrams and catalog entries (default none; a built-in catalog part is catalog/<vendor>/<part>). Returns the document, its etag and revisionId (diagram_write's etag and expectedRevisionId; no read needed).${addressesReturned}${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} kind "${DOCUMENT_KIND}": use document_create.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       properties: {
@@ -1804,11 +1804,11 @@ export function createManagedTools({
             type: "string",
             enum: DIAGRAM_KINDS,
             description:
-              "The diagram kind whose starter to use (local diagram_create's kind). Default architecture. Only with starter; the document's kind stays the kind argument.",
+              "The diagram kind whose starter to use. Default architecture. Only with starter; the document's kind stays the kind argument.",
           },
           model: {
             type: "object",
-            description: `${capitalized(MODEL_IMPORT.model)} (a GetTablesAndKeys-shaped object), only with starterKind "erd" and starter "${MODEL_IMPORT.starter}" (mapped to an erd diagram, as local diagram_create does). Treated as data.`,
+            description: `${capitalized(MODEL_IMPORT.model)} (a GetTablesAndKeys-shaped object), only with starterKind "erd" and starter "${MODEL_IMPORT.starter}" (mapped to an erd diagram). Treated as data.`,
           },
           appId: {
             type: "string",
@@ -1989,7 +1989,7 @@ export function createManagedTools({
         schemaVersion: "1",
       },
       title: "Save diagram",
-      description: `Save a new revision of a diagram; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest diagram_read: if someone saved in between it fails with precondition-failed (stale etag) or conflict (stale expectedRevisionId), so read again and merge. Shared documents must stay valid.${validateFirst} Omitted dependencySelections retains exact current pins and snapshots newly used known unregistered catalog references; an explicit list replaces all pins. Omitted assetIds keeps current asset links. To propose this revision for publication later, see reviewBasePublicationId. Returns the revision (without YAML) and the new etag${layoutAfterSave}.${addressesReturned}${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} A Markdown document (kind "doc") or Image asset (kind "image") is refused.`,
+      description: `Save a new revision of a diagram; every save stays in history. Needs the etag and head revision id (expectedRevisionId) of your latest diagram_read; after precondition-failed (stale etag) or conflict (stale expectedRevisionId), read again and merge. Shared documents must stay valid.${validateFirst} Omitted dependencySelections retains exact current pins and snapshots newly used known unregistered catalog references; an explicit list replaces all pins. Returns the revision (without YAML) and the new etag${layoutAfterSave}.${addressesReturned}${flow ? FLOW_ON_SAVE + STEP_IDS_ON_SAVE : ""} Kinds "doc" (Markdown) and "image" are refused.`,
       kind: "write",
       maxBodyBytes: MCP_BODY_BYTES,
       properties: {
@@ -3026,7 +3026,7 @@ export function createManagedTools({
       },
       title: "Propose for publication",
       description:
-        'Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy. The revision must be one this person saved, based on the document\'s current publication. After the first publication, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself. To publish a document of your Personal area into Public, give targetFolderId instead: a Public folder whose proposalKinds (workspace_tree) contain the document\'s kind, with submittedDocumentId, its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays and later proposes its changes to it (targetDocumentId = document.publishedAs) against its current publicationId (published_read), never your own null one. A Markdown document (kind "doc", saved with document_write) and an Image asset (kind "image", saved only in Atlas) are proposed the same way; a person approves, rejects or withdraws a Markdown document\'s proposal in Atlas, never through MCP. A design in a theme package is proposed with its package, never alone (rule design-package-member): submit the package draft. A table or workbook into Public: dryRun: true first, then rows and sourceAnswers as the person answered, never your guess. A revision already pending is refused (revision-already-proposed).',
+        'Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy. The revision must be one this person saved, based on the document\'s current publication. After the first publication, save with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself. To publish a document of your Personal area into Public, give targetFolderId instead: a Public folder whose proposalKinds (workspace_tree) contain the document\'s kind, with submittedDocumentId, its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays and later proposes its changes to it (targetDocumentId = document.publishedAs) against its current publicationId (published_read), never your own null one. Kinds "doc" (Markdown, saved with document_write) and "image" (saved only in Atlas) are proposed the same way; a person approves, rejects or withdraws a Markdown document\'s proposal in Atlas, never through MCP. A design in a theme package is proposed with its package, never alone (rule design-package-member): submit the package draft. A table or workbook into Public: dryRun: true first, then rows and sourceAnswers as the person answered, never your guess. A revision already pending is refused (revision-already-proposed).',
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
@@ -3633,7 +3633,7 @@ export function createManagedTools({
         operation: "`validateYaml` (contract, target-only)",
         example: { yaml: 'diagram: "1"\n', schemaVersion: "1" },
         title: "Validate diagram YAML",
-        description: `Check diagram YAML with the save validator, saving nothing: {valid, diagnosticCount, diagnostics, meanings}. At most ${SPEC_DIAGNOSTICS} diagnostics, each with severity, code, stage and, when known, range (character offsets) with line and column; meanings explains their codes. schemaVersion is the version the YAML declares in its diagram: key ("1" or "2" today; "2" adds the root kind key); pass explicit dependencySelections when selecting registered sources. Omitted selections (or []) resolve known unregistered catalog entries from the current catalog. This check has no document context and does not inherit historical pins; diagram_write with omitted selections retains them and validates the combined closure. For kind "diagram" (a "doc": document_validate); guide verb write describes the dialect.`,
+        description: `Check diagram YAML with the save validator, saving nothing: {valid, diagnosticCount, diagnostics, meanings}. At most ${SPEC_DIAGNOSTICS} diagnostics, each with severity, code, stage and, when known, range (character offsets) with line and column; meanings explains their codes. schemaVersion: "1" or "2" (its diagram: key; "2" adds the root kind key); pass explicit dependencySelections when selecting registered sources. Omitted selections (or []) resolve known unregistered catalog entries from the current catalog. This check knows no document and no historical pins; diagram_write with omitted selections retains them and validates the combined closure. For kind "diagram" (a "doc": document_validate); guide verb write describes the dialect.`,
         // Writes nothing, but takes a whole document like the save routes;
         // the contract's validateYaml is a POST, mapped like a command.
         mapError: writeError,

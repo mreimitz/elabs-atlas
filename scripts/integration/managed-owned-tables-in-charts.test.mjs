@@ -23,6 +23,7 @@ import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
 import { addRows, createStore } from "../../server/managed/table-rows.mjs";
 import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import { loadChartDefinition } from "../../src/spec/chart-source.mjs";
 
 /**
  * DG-593 on PostgreSQL: a table that belongs to a chart, where the chart may belong to a
@@ -37,6 +38,20 @@ import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
  * Run: node scripts/test-managed-db.mjs --suite managed-owned-tables-in-charts
  */
 const chartText = `${CHART_STARTERS["chart-only"].trimEnd()}\n`;
+/** The same chart, reading its rows from `table`. */
+const chartReading = (table) => {
+  const text = chartText.replace(
+    /^data:\n( {2}columns:\n(?: {4}- .*\n)+) {2}rows:\n(?: {4}- .*\n)+/m,
+    (_, columns) =>
+      `data:\n  table:\n    ref: ws/${table}\n${columns.replace(/^/gm, "  ").trimEnd()}\n`,
+  );
+  assert.equal(
+    loadChartDefinition(text).chart?.rowsFrom?.ref,
+    `ws/${table}`,
+    text,
+  );
+  return text;
+};
 const tableText = (title) => `table: 1
 title: ${title}
 one: item
@@ -1035,7 +1050,7 @@ test("DG-593: nothing a person or an assistant asks for makes a table under a ch
   });
 
   await t.test(
-    "an approval and a folder publication give no Public chart a table",
+    "an approval gives no Public chart a table, and a folder publication refuses such a chart",
     async () => {
       const text = (chart) => `# Shown\n\n::chart-asset{ref=ws/${chart}}\n`;
       const inPlace = await trio(author, brand, "In place");
@@ -1087,26 +1102,115 @@ test("DG-593: nothing a person or an assistant asks for makes a table under a ch
         sourceFolderId: mine.id,
         destinationFolderId: team.id,
       });
-      assert.equal(made.status, 201, made.body);
-      ok(
-        await send(
-          owner,
-          "POST",
-          `/api/v1/folder-publications/${made.json.id}/approve`,
-          { comment: "Approved." },
-          {
-            "If-Match": made.headers.etag,
-            "Idempotency-Key": randomUUID(),
-          },
-        ),
-        201,
-      );
+      assert.equal(made.status, 409, made.body);
+      assert.deepEqual(await chartTables(), known);
+      assert.equal((await row(sent.top)).published_as, null);
+
+      // Alone, the document goes with its chart, and without the chart's table.
+      const proposal = await x.review.submit({
+        actor: author.actor,
+        input: {
+          targetFolderId: team.id,
+          submittedDocumentId: sent.top,
+          submittedRevisionId: (await row(sent.top)).head_revision_id,
+          expectedPublicationId: null,
+          summary: "Share it.",
+        },
+        requestId: randomUUID(),
+      });
+      ok(await x.approve(owner, proposal), 201);
       const { rows } = await db.query(
         "SELECT c.kind FROM documents c JOIN documents p ON p.id=c.parent_document_id WHERE p.title='Sent' AND p.id<>$1",
         [sent.top],
       );
       assert.deepEqual(rows, [{ kind: "chart" }]);
       assert.deepEqual(await chartTables(), known);
+      const table = await row(sent.table);
+      assert.equal(table.published_as, null);
+      assert.equal(table.publication_id, null);
+
+      // A folder with each shape: what has, reads or shows a chart's table stays out.
+      const folder = (
+        await folders.create({
+          actor: author.actor,
+          input: {
+            parentId: mine.id,
+            name: "Quarter",
+            accessMode: "inherited",
+            grants: [],
+          },
+          requestId: randomUUID(),
+        })
+      ).value.id;
+      const template = await x.createTemplate(
+        author,
+        "Story design",
+        x.manifest("1.0.0"),
+      );
+      ok(await x.publish(template.id), 201);
+      const wbText = await board();
+      const showing = {
+        doc: (_, chart) => text(chart),
+        story: (title, chart) =>
+          `${x.deck(title)}\n--- {#s-chart layout=title-content}\n# The chart\n\n::chart-asset{ref=ws/${chart}}\n`,
+        whiteboard: (_, chart) =>
+          wbText.replace(
+            "\nareas:\n",
+            () =>
+              `\n  - { id: p-chart, type: placement, asset: ${chart}, resolution: live, box: { x: 0, y: 600, w: 300, h: 200 } }\nareas:\n`,
+          ),
+      };
+      for (const [title, kind, first] of [
+        ["Note", "doc", "# Note\n"],
+        ["Pitch", "story", x.deck("Pitch")],
+        ["Wall", "whiteboard", wbText],
+      ]) {
+        const made = await trio(author, folder, title, { kind, text: first });
+        await x.save(author, made.top, showing[kind](title, made.chart));
+      }
+      const revenue = await x.create(
+        author,
+        folder,
+        "Revenue",
+        "chart",
+        chartText,
+      );
+      await x.inside(author, revenue, "Revenue data", "table");
+      const numbers = await x.create(
+        author,
+        brand,
+        "Numbers",
+        "table",
+        tableText("Numbers"),
+      );
+      await x.create(author, folder, "Reads", "chart", chartReading(numbers));
+      // These go: a chart nobody shows, and one with its rows in its text.
+      await trio(author, folder, "Spare");
+      const plain = await x.create(author, folder, "Plain", "doc", "# Plain\n");
+      const inline = await x.inside(author, plain, "Plain chart", "chart");
+      await x.save(author, plain, text(inline));
+
+      const plan = ok(
+        await send(
+          author,
+          "POST",
+          `/api/v1/folders/${folder}/publish-preview`,
+          {
+            destinationFolderId: team.id,
+          },
+        ),
+      );
+      assert.deepEqual(
+        plan.blockers.map(({ code, title }) => [code, title]).sort(),
+        ["Note", "Pitch", "Reads", "Revenue", "Wall"].map((title) => [
+          "holds-tables",
+          title,
+        ]),
+      );
+      assert.deepEqual(
+        Object.fromEntries(plan.items.map((i) => [i.title, i.action])),
+        { Plain: "create", "Plain chart": "create", Spare: "create" },
+      );
     },
   );
 });

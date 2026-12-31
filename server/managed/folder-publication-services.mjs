@@ -38,8 +38,13 @@ import { createReviewPreparation } from "./review-preparation.mjs";
 import { createReviewServices } from "./review-services.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { requestCost } from "./request-cost.mjs";
-import { requireYamlBounds, YAML_SOURCE_FORMATS } from "./safe-yaml.mjs";
-import { mayBelong, mayOwnCharts, mayOwnDocuments } from "./owned-charts.mjs";
+import {
+  requireYamlBounds,
+  YAML_SOURCE_FORMATS,
+  yamlBoundsDiagnostics,
+} from "./safe-yaml.mjs";
+import { mayBelong, mayOwnCharts, OWNED_KIND } from "./owned-charts.mjs";
+import { parseChart } from "../../src/spec/chart-source.mjs";
 import { BRAND_KINDS, brandFacts } from "./brand-mode.mjs";
 import { publicBrandCheck, withoutText } from "./brand-public.mjs";
 import {
@@ -110,6 +115,8 @@ const MAX_DEPTH = 24;
 const MAX_OUTSIDE = 200;
 // DG-610: how many texts one read takes for the Public brand check.
 const BRAND_TEXTS = 50;
+// DG-593: how many charts one read takes to see which read a table.
+const CHART_TEXTS = 50;
 // DG-315: the kinds a folder publication copies along from outside the
 // folder (`alongParts`), as an approval does (review-services.mjs).
 const ALONG = new Set(["doc", "diagram", "component", "image"]);
@@ -736,6 +743,7 @@ export function createFolderPublicationServices(config) {
       blockers,
       exclude = [],
       brand,
+      chartReads,
     },
   ) {
     const fp = tx.folderPublications,
@@ -849,6 +857,12 @@ export function createFolderPublicationServices(config) {
           return added;
         }
         next.action = unit.action;
+        if (
+          (await showingTables(tx, [next, ...unit.charts], chartReads)).size
+        ) {
+          blockers.push({ code: "holds-tables", ...named });
+          continue;
+        }
         // DG-610: a part the brand rules keep out of Public does not go along.
         const refusal = (await brand([next])).get(d.id);
         if (refusal) {
@@ -867,17 +881,74 @@ export function createFolderPublicationServices(config) {
   }
 
   /**
-   * DG-588: which of `documents` are a table or hold tables. Their rows go to
-   * Public only with a request of their own, which asks how they go and what
-   * the tables they name may show (table-publishing.mjs), so none of these is
-   * copied with a folder: it would arrive without its rows or its tables.
+   * DG-588: which of `documents` (`{ id, kind, headRevisionId }`) are a table
+   * or hold tables. Their rows go to Public only with a request of their own,
+   * which asks how they go and what the tables they name may show
+   * (table-publishing.mjs), so none of these is copied with a folder: it would
+   * arrive without its rows or its tables.
+   *
+   * DG-593: a chart too, when it has a table or its text reads one. The text
+   * is parsed as a chart, never searched, and only within its YAML bound. A
+   * text past that bound, or one that cannot be read, is not found here: the
+   * creation refuses the first (`requireSourceBounds`). `reads` keeps the
+   * answer by revision, for a plan made twice.
    */
-  async function holdingTables(tx, documents) {
-    const found = await tx.folderPublications.holdingTables(
-      documents.filter((d) => mayOwnDocuments(d.kind)).map((d) => d.id),
-    );
+  async function holdingTables(tx, documents, reads = new Map()) {
+    const fp = tx.folderPublications,
+      found = await fp.holdingTables(
+        documents.filter((d) => mayBelong(d.kind, "table")).map((d) => d.id),
+      );
     for (const d of documents) if (d.kind === "table") found.add(d.id);
+    const charts = documents.filter(
+        (d) => d.kind === OWNED_KIND && !found.has(d.id),
+      ),
+      unread = charts.filter((d) => !reads.has(d.headRevisionId));
+    for (let n = 0; n < unread.length; n += CHART_TEXTS) {
+      const some = unread.slice(n, n + CHART_TEXTS),
+        bytes = await fp.sourceBytes(some.map((d) => d.headRevisionId));
+      for (const d of some) {
+        const r = bytes.get(d.headRevisionId);
+        if (!r || r.documentId !== d.id) throw new StoreError("conflict");
+        const text = Buffer.from(r.sourceBytes).toString("utf8");
+        reads.set(
+          d.headRevisionId,
+          yamlBoundsDiagnostics(d.kind, text) === null &&
+            parseChart(text).value?.data?.table !== undefined,
+        );
+      }
+    }
+    for (const d of charts) if (reads.get(d.headRevisionId)) found.add(d.id);
     return found;
+  }
+  /**
+   * DG-593: the source documents of `items` that stay out because of a chart
+   * that has a table or reads one: a chart of the library itself, and the
+   * document that shows a chart of its own (`ownCharts`), never that chart.
+   * One that is `unchanged` in Public is not asked about.
+   */
+  async function showingTables(tx, items, reads) {
+    const same = new Set(
+        items
+          .filter((i) => i.action === "unchanged")
+          .map((i) => i.sourceDocumentId),
+      ),
+      staysOut = (i) => i.sourceParentId ?? i.sourceDocumentId,
+      charts = items.filter(
+        (i) => i.kind === OWNED_KIND && !same.has(staysOut(i)),
+      );
+    if (!charts.length) return new Set();
+    const found = await holdingTables(
+      tx,
+      charts.map((i) => ({
+        id: i.sourceDocumentId,
+        kind: i.kind,
+        headRevisionId: i.sourceRevisionId,
+      })),
+      reads,
+    );
+    return new Set(
+      charts.filter((i) => found.has(i.sourceDocumentId)).map(staysOut),
+    );
   }
 
   /**
@@ -1048,6 +1119,7 @@ export function createFolderPublicationServices(config) {
       access = "everyone",
       designsByPerson = false,
       brandTexts = new Map(),
+      chartReads = new Map(),
     },
   ) {
     const fp = tx.folderPublications;
@@ -1236,7 +1308,11 @@ export function createFolderPublicationServices(config) {
     const charts = await fp.ownedCharts(
       documents.filter((d) => mayOwnCharts(d.kind)).map((d) => d.id),
     );
-    const withTables = await holdingTables(tx, documents);
+    // The charts are asked about below, once it is known which of them go.
+    const withTables = await holdingTables(
+      tx,
+      documents.filter((d) => d.kind !== OWNED_KIND),
+    );
     const profileRefused = await profileRefusals(
       tx,
       slots,
@@ -1333,6 +1409,19 @@ export function createFolderPublicationServices(config) {
     }
     const tooMany = eligible.length > MAX_FOLDER_PUBLICATION_DOCUMENTS;
     if (tooMany) blockers.push({ code: "too-many-documents" });
+    // DG-593: neither does a chart that has or reads a table, nor what shows it.
+    const withChartTables = tooMany
+      ? new Set()
+      : await showingTables(tx, eligible, chartReads);
+    for (const item of eligible) {
+      if (!withChartTables.has(item.sourceDocumentId)) continue;
+      blockers.push({
+        code: "holds-tables",
+        documentId: item.sourceDocumentId,
+        title: item.title,
+      });
+      leftOut.set(item.sourceDocumentId, shownTitle(item.title));
+    }
     // DG-610: an off-brand document, or one drawn with a folder's design
     // system, is left out while the workspace's brand settings refuse it.
     const brandCheck = publicBrandCheck(tx, c, actor, state),
@@ -1347,7 +1436,9 @@ export function createFolderPublicationServices(config) {
           check: brandCheck,
         }),
       // Too many refuses the whole publication: their texts stay unread.
-      offBrand = tooMany ? new Map() : await brand(eligible);
+      offBrand = tooMany
+        ? new Map()
+        : await brand(eligible.filter((i) => !leftOut.has(i.sourceDocumentId)));
     for (const item of eligible) {
       const refusal = offBrand.get(item.sourceDocumentId);
       if (!refusal) continue;
@@ -1381,6 +1472,7 @@ export function createFolderPublicationServices(config) {
           landing,
           leftOut,
           brand,
+          chartReads,
         },
       );
       const going = new Set(round.ordered.map((i) => i.sourceDocumentId)),
@@ -1498,6 +1590,7 @@ export function createFolderPublicationServices(config) {
       landing,
       leftOut,
       brand,
+      chartReads,
     },
   ) {
     const blockers = [];
@@ -1510,6 +1603,7 @@ export function createFolderPublicationServices(config) {
       blockers,
       exclude: [...leftOut.keys()],
       brand,
+      chartReads,
     });
     const inside = new Set(items.map((i) => i.sourceDocumentId));
     const byId = new Map(items.map((i) => [i.sourceDocumentId, i]));
@@ -2547,6 +2641,7 @@ export function createFolderPublicationServices(config) {
       access: input.access,
       designsByPerson: args.designsByPerson === true,
       brandTexts: new Map(),
+      chartReads: new Map(),
     };
     // Owner request 2026-11-06: `leaveOut` publishes the rest when every
     // blocker names a document left out; otherwise any blocker refuses.

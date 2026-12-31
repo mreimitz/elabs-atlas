@@ -289,7 +289,8 @@ exists; after the permanent purge they stay text.
   renamed and reordered tables along; `plan.gone` counts deleted ones, which leave Public. Taking it back
   brings every table back. One of its tables cannot be published alone.
 - `folder_publish` takes no table along, nor a document that holds tables (blocker `holds-tables`): publish
-  each of them on its own.
+  each of them on its own. The same blocker keeps out a chart that has or reads a table, and a document,
+  story or whiteboard that shows such a chart of its own; the blocker names that document.
 - A workbook, or a table inside one, cannot be copied yet (`document_copy` answers `conflict`).
 
 ## Views and columns

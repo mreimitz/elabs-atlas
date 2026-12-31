@@ -2106,6 +2106,8 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal(source.status, 200, source.body);
       const planned = await preview(w.owner, to.id);
       assert.equal(planned.status, 200, planned.body);
+      // Both folders inherit from Brand, so the move gives nobody anything.
+      assert.equal(planned.json.broadensAccess, false);
       const done = await call(w.port, `/api/v1/documents/${moved}/move`, {
         method: "POST",
         headers: w.headers(w.owner, {
@@ -2116,6 +2118,7 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
           previewId: planned.json.id,
           destinationFolderId: to.id,
           expectedDestinationEtag: planned.json.destinationEtag,
+          acknowledgeExposure: false,
         }),
       });
       assert.ok([200, 204].includes(done.status), done.body);

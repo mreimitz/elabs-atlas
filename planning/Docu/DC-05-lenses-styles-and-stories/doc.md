@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-31T13:12:47Z"
+timestamp: "2026-12-31T17:27:31Z"
 status: "current"
 ---
 
@@ -1487,6 +1487,20 @@ Completed 2026-12-20. Roadmap item: [DG-618](/Roadmap/completed/DG-618-base-them
 **Where the code lives:**
 
 - `pack/neutral/theme/extension-defaults.json`
+
+### DG-619 — Refresh the mocked design browser scripts
+
+Completed 2026-12-31. Roadmap item: [DG-619](/Roadmap/completed/DG-619-refresh-mocked-design-browser-scripts/item.md).
+
+**Shipped:** The mocked browser scripts of the Design area and the theme editor follow the current Design system pages and pass; they check that the Design home cards share one grid, and time the first view of the page built as the product is built against one second. On a phone the design editor offers no control that changes the draft.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-622 — Demo scenes can open in a new tab
 

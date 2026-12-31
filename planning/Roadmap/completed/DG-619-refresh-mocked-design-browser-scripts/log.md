@@ -2,7 +2,8 @@
 
 ## 2026-12-31
 
-* **First view measures the built page** (decided by the supervisor): on the development page the first view took 1.65 to 1.87 s, about 1.56 s of it loading some 1,690 development files. The check now builds the harness page as the product is built and times that. The 1 s limit is unchanged, and the server is still mocked: real server times belong to DG-625. The new check has not yet run in a browser.
+* **Retired, all three milestones met** (runs by the design lead, accepted by the supervisor): on d9478158c the whole design-area script passed, 78 checks, none failed or skipped, with the card grid check among them; the first views took 257, 279 and 262 ms against the 1 s limit. With an artificial delay of 1,200 ms the same check failed, as it must. The theme-editor script passed 140 checks on 8a7a9ce8f; 8 logo checks were skipped, because the neutral pack has no logo piece.
+* **First view measures the built page** (decided by the supervisor): on the development page the first view took 1.65 to 1.87 s, about 1.56 s of it loading some 1,690 development files. The check now builds the harness page as the product is built and times that. The 1 s limit is unchanged, and the server is still mocked: real server times belong to DG-625. It has since run in a browser, see the retirement entry.
 * **Blank page, seen once**: in one theme-editor run the page stayed blank for 30 s after a reload in the dark phone part, with no session request in the server log. It was not reproduced and the cause is unknown. The script now prints failed requests. If it comes back it gets its own investigation.
 * **New theme focus** (decided by the supervisor): starting a new theme keeps the focus on the start choice. No change.
 * **"Suggest changes" on an approved design** looks unreachable by reading the code (`publishToPublicOffered` needs `publishedAs` to be null). Not proven, and the code is left alone.
@@ -10,6 +11,7 @@
 * **Retirement check** on ccf6e810b: all three milestones stay open. The scripts are updated on main (daafcb133, e27065627, 08c6e098c); each milestone needs a run of the mocked design-area and theme-editor browser scripts, which was not done here.
 * **Phones, decided by the supervisor**: the Design editors are read-only on a phone, so "Confirm <name>" is hidden there and only the "Check this" mark stays. The design system's own draft page (`src/managed/profile/package-draft-page.tsx`, `package-draft-checks.tsx`) keeps "Confirm", "Confirm all" and "Submit package" on phones on purpose: it is where a person reviews, confirms and submits.
 * **"See impact" and "Choose samples" stay on phones**: the choice of samples has its own table (`design_samples`) and is in no text, revision, publication or backup. It is one set per design system, shared by all its drafts and saved at once, so it decides which examples a reviewer is shown, not what is approved.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 moved or dropped step(s) ticked. (task board waived)
 
 ## 2026-12-20
 

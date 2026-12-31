@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Atlas Sites: websites composed from owned assets and approved blocks"
 description: "Any AI assistant builds a website from assets the workspace owns and approved elabs blocks: a page kind holding a block tree, a site kind holding the pages and the frame, embedded assets, one reviewed brand change that reaches every following site, a static export, a basic full archive, and publish snapshot on a separate content origin. Table bindings and dashboards follow in v1."
 tags: ["roadmap", "DG-648"]
-timestamp: "2026-12-31T21:36:51Z"
+timestamp: "2026-12-31T21:43:40Z"
 status: "planned"
 depends_on: []
 mcp: "in-item"
@@ -224,6 +224,8 @@ Manuel, 31 December 2026.
 - **After the five reviews (D49 to D52):** every section and block carries a short id in the stored YAML, with one spelling; edits are a draft and a person releases the page; inside Atlas a page follows its assets and an export fixes them; the launch has 21 block kinds (people, link list, updates and dates in; logo strip and quote later). Milestones below do not carry this yet. See [section 12 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the [five reviews](/Research/RS-52-atlas-sites/notes/2026-12-31-five-reviews.md).
 
 - **After the second review round (D53 to D56):** changes that reach other people's pages are previewed, released and recorded in one installation-wide record with a way back; a table's owner is told when a page reads the table and asked for a form, a wider audience and an export; all data blocks (list, record modal, form, key figures from a table, modal designer) ship at launch, which puts DG-593 and DG-590 on the launch path; WCAG 2.2 AA for reading and editing, every canvas action as a named command, an audit before launch. Milestones below do not carry this yet. See [section 13 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the [second round](/Research/RS-52-atlas-sites/notes/2026-12-31-second-review-round.md).
+
+- **Consolidated spec (D57 to D60):** the copy to build from is the [consolidated spec](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-spec.md), written from D1 to D60. It proposes sixteen roadmap items in place of this item's milestones; they are not allocated. Until they are, the milestones, scope and acceptance of this item are out of date.
 
 ## Test / gate
 

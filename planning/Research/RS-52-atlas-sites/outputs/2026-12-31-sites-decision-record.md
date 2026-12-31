@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Atlas Sites: decision record of 31 December 2026"
 description: "Every owner decision on Atlas Sites taken on 31 December 2026, in one place: one block system, YAML block definitions as the stored page, the page-builder canvas, the launch scope with 19 block kinds, publishing, technology, and the programme. The product spec, the library RFC, the launch kit and DG-648 are to be rewritten from this record; where they differ, this record wins."
 tags: ["research", "output", "RS-52"]
-timestamp: "2026-12-31T21:36:51Z"
+timestamp: "2026-12-31T21:49:06Z"
 status: "review"
 ---
 
@@ -235,6 +235,27 @@ Taken on 31 December 2026 after [six further independent reviews](../notes/2026-
 - Alternative text for charts, diagrams, illustrations and whiteboards; heading levels built by Atlas.
 - A reader's words: "owner" of a table beside a field named Owner; a question instead of "ask for access"; "sent by me".
 - The customer as a reader who can act (the account lead's finding); D40 stands.
+
+## 14. Before the consolidated spec
+
+Taken on 31 December 2026, in one round of questions before the [consolidated spec](2026-12-31-sites-spec.md) was written.
+
+| | Decision |
+| --- | --- |
+| D57 | **In the launch, for people:** notices (a record assigned to you, before a due date, what changed on a page since your last visit); comments on a record; "maintained by, updated on" on every block that shows an asset or a number, with a typed number marked as typed; people, dates and updates that can read a table. (All four were offered; none was left for v1.) |
+| D58 | **In the launch, for operating: the administrator's screen** (every site with its owner, drafts by age, last opened, tables read). **Limits** (page size, a cap on pages made from tables, rate limits for assistants) **and an export check that names every column, person column and linked row wait for v1.** |
+| D59 | **The owner commits the day's work himself.** Nothing was committed by an assistant. |
+| D60 | **The open design proposals of the prototypes are approved as drawn:** the character budget shown to authors; comments as marks with a thread beside the block; a plus between sections; the block dialog beside the block; the dimension line for a spacing step; no Save button in the record modal, each change kept and undoable; deleting a row from a page when the list allows it; the board layout; the reading view inside Atlas. (Not chosen: centring the block dialog; going through them one by one.) |
+
+## 15. For the page contract
+
+Taken on 31 December 2026 before the [page contract draft](2026-12-31-page-contract-draft.md) was written.
+
+| | Decision |
+| --- | --- |
+| D61 | **An entry inside a block is addressed by its position, guarded by the block's revision.** Entries carry no ids. (Not chosen: ids on entries; replacing the whole block.) |
+| D62 | **A change is checked against a revision per block and per section**, not one revision for the page draft. (Not chosen: one revision per draft.) |
+| D63 | **The new kinds use one small set of key names** (`title`, `text`, `label`, `note`); the six kinds that exist as Document Blocks keep theirs. (Not chosen: tidying all with a migration; leaving the names.) |
 
 # Citations
 

@@ -1,0 +1,11 @@
+site: 1
+title: Partner hub
+action: { label: New request, to: /partners/requests }
+footer: { note: Kept by the partner programme team. }
+pages:
+  - { id: p1, page: ws/pg-home, title: Home, address: / }
+  - id: p2
+    title: Partners
+    pages:
+      - { id: p3, page: ws/pg-requests, title: Requests, address: /partners/requests }
+      - { id: p4, page: ws/pg-rules, title: Rules, address: /partners/rules, menu: false }

@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Atlas Sites"
 description: "Decide whether and how Atlas lets any AI assistant build a website from assets the workspace owns and approved elabs blocks, and keep the research, the product spec, the component proposal and the launch material behind that decision in one place."
 tags: ["research", "RS-52"]
-timestamp: "2026-12-31T21:36:51Z"
+timestamp: "2026-12-31T21:49:06Z"
 status: "active"
 ---
 
@@ -71,7 +71,7 @@ Asked for by the owner on 31 December 2026. Both are notes; neither changes the 
 
 - [Atlas Sites: the concept challenged, and what it is good for](notes/2026-12-31-concept-challenge.md): strong as a front page for living assets read by a known audience, weak as a website builder; eight use cases ranked; six contradictions; the seven decisions that followed.
 
-- [Atlas Sites: records on a page, plan and prototype](outputs/2026-12-31-records-on-a-page-plan.md): working pages over Atlas tables in v1 (key figures, list, record in a modal, form), a page made from a table, rights from the table; nine proposed work packages, not allocated; six proposals awaiting the owner. D46: applications without code. D47: the record modal is designed on the canvas and belongs to the table. D48: a site in Atlas is shown with one bar, Full view on demand. D49 to D52, after the five reviews (section 12): ids in the YAML and one spelling; draft, then release by a person; a page follows its assets inside Atlas and an export fixes them; 21 block kinds with people, link list, updates and dates. D53 to D56, after the second round (section 13): preview, release and one record for changes that reach other pages; a table's owner is told on reading and asked for a form, a wider audience and an export; all data blocks at launch; WCAG 2.2 AA with named commands and an audit before launch. The [prototype](outputs/prototype/sites-canvas.html) now has a Requests page, a Read screen and "New page, from a table".
+- [Atlas Sites: records on a page, plan and prototype](outputs/2026-12-31-records-on-a-page-plan.md): working pages over Atlas tables in v1 (key figures, list, record in a modal, form), a page made from a table, rights from the table; nine proposed work packages, not allocated; six proposals awaiting the owner. D46: applications without code. D47: the record modal is designed on the canvas and belongs to the table. D48: a site in Atlas is shown with one bar, Full view on demand. D49 to D52, after the five reviews (section 12): ids in the YAML and one spelling; draft, then release by a person; a page follows its assets inside Atlas and an export fixes them; 21 block kinds with people, link list, updates and dates. D53 to D56, after the second round (section 13): preview, release and one record for changes that reach other pages; a table's owner is told on reading and asked for a form, a wider audience and an export; all data blocks at launch; WCAG 2.2 AA with named commands and an audit before launch. D57 to D60 (section 14): notices, comments on a record, "maintained by" and self-filling blocks in the launch; the administrator's screen in the launch, limits in v1; the open design proposals approved as drawn. D61 to D63 (section 15): entries by position, a revision per block and section, tidy key names for the new kinds. The [prototype](outputs/prototype/sites-canvas.html) now has a Requests page, a Read screen and "New page, from a table".
 
 - [Atlas Sites: five independent reviews of the concept and prototype](notes/2026-12-31-five-reviews.md): reader, creator, designer, builder and head of digital workplace, each after operating the prototype. Twelve findings they share, four mistakes of the prototype and plan, and the five reports as written.
 
@@ -79,6 +79,10 @@ Asked for by the owner on 31 December 2026. Both are notes; neither changes the 
 - [Atlas Sites: page language, draft 0.2](outputs/2026-12-31-page-language-draft.md): the stored form with ids and one spelling, the 21 launch kinds and the data kinds with their keys, the record design, a proposed site file and changes by id, three examples read from the prototype.
 
 - [Atlas Sites: second round, six independent reviews with other profiles](notes/2026-12-31-second-review-round.md): first-day employee, account team lead, an assistant as author, accessibility specialist, table owner, administrator. Twelve shared findings, eight corrections made in the prototype afterwards, and the six reports as written.
+
+- [Atlas Sites: product spec, consolidated](outputs/2026-12-31-sites-spec.md): one spec that reads straight through, from D1 to D60. It is the copy to build from; the spec of 29 December is kept for its history. Ends with sixteen proposed roadmap items, not allocated.
+
+- [Atlas Sites: page contract, draft 1](outputs/2026-12-31-page-contract-draft.md): the three files in version 1, tidy key names, what a missing key means, changes by id against a revision per block, every refusal with its remedy; with 20 fixtures, 10 replayed operations and a checker that passed ([contract/](outputs/contract/check.mjs)).
 
 ### Owner decisions, 2026-12-29
 

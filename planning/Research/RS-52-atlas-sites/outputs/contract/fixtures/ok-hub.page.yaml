@@ -1,0 +1,77 @@
+page: 1
+title: Home
+sections:
+  - id: s1
+    spacing: roomy
+    blocks:
+      - id: b1
+        hero:
+          title: The partner programme, in one place.
+          lead: Requests, people, numbers and the reference material the partner team works from.
+          links:
+            - { label: Open requests, to: /partners/requests }
+            - { label: Read the handbook, to: ws/doc-handbook }
+  - id: s2
+    spacing: compact
+    blocks:
+      - id: b2
+        key-figures:
+          table: ws/tb-partners
+          items:
+            - { value: '=COUNTIF({tier}, "Gold")', label: Gold partners }
+            - { value: '=COUNTA({name})', label: Partners }
+  - id: s3
+    layout: two columns
+    blocks:
+      - id: b3
+        text:
+          title: One architecture, kept current
+          text: The diagram on this page is the one our architects maintain.
+      - id: b4
+        diagram-view:
+          ref: ws/dg-reference
+          caption: Reference architecture, visual lens
+  - id: s4
+    layout: two columns
+    blocks:
+      - id: b5
+        people:
+          title: Who to ask
+          items:
+            - { who: bea.author, label: Programme lead, note: "Tiers, contracts, escalations" }
+            - { who: dana.reviewer, label: "Partner manager, north" }
+      - id: b6
+        dates:
+          title: Coming up
+          from: { table: ws/tb-events, view: next, date: day, title: name, note: place }
+  - id: s5
+    layout: two columns
+    blocks:
+      - id: b7
+        updates:
+          title: Updates
+          items:
+            - { date: "2026-12-29", title: Gold tier needs twelve deals from January, text: The handbook has the new table. }
+      - id: b8
+        link-list:
+          title: Where things are
+          items:
+            - { label: Deal registration, note: CRM, to: "https://crm.example/deals" }
+            - { label: Price book, note: Finance drive, to: "https://drive.example/prices" }
+  - id: s6
+    blocks:
+      - id: b9
+        asset-card:
+          ref: ws/doc-handbook
+  - id: s7
+    blocks:
+      - id: b10
+        faq:
+          title: Questions the team gets
+          items:
+            - { title: Who can join the programme?, text: Any company that builds on the product or resells it. }
+            - { title: How long does approval take?, text: Two working days for most applications. }
+  - id: s8
+    blocks:
+      - id: b11
+        use: blk/partner-cta

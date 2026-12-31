@@ -1,0 +1,11 @@
+page: 1
+title: T
+sections:
+  - id: s1
+    blocks:
+      - &x
+        id: b1
+        text: { title: A }
+  - id: s2
+    blocks:
+      - *x

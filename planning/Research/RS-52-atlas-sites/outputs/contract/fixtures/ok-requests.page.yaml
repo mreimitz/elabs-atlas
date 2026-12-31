@@ -1,0 +1,49 @@
+page: 1
+title: Requests
+sections:
+  - id: q1
+    spacing: compact
+    blocks:
+      - id: c1
+        text:
+          title: Partner requests
+          text: What partners have asked us for, who has it and when it is due.
+  - id: q2
+    spacing: compact
+    blocks:
+      - id: c2
+        key-figures:
+          table: ws/tb-requests
+          view: all
+          items:
+            - { value: '=COUNTIF({status}, "<>Done")', label: Open }
+            - { value: '=COUNTIFS({due}, "<"&TODAY(), {status}, "<>Done")', label: Past due }
+  - id: q3
+    blocks:
+      - id: c3
+        list:
+          table: ws/tb-requests
+          view: open
+          views: [open, mine, all]
+          columns: [request, partner, status, owner, due]
+          can: [open, add, change]
+          tools: [search, filter]
+          filter: status
+          sort: due
+          limit: 50
+          actions: [done, take]
+  - id: q4
+    layout: two columns
+    blocks:
+      - id: c4
+        form:
+          table: ws/tb-requests
+          title: Ask the partner team
+          text: It lands in the list above, with the status New.
+          questions: [request, partner, kind]
+          required: [request]
+          label: Send
+      - id: c5
+        record:
+          table: ws/tb-rota
+          fields: [contact, backup, hours]

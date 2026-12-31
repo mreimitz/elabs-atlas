@@ -1,0 +1,8 @@
+page: 1
+title: T
+sections:
+  - id: s1
+    blocks:
+      - id: b1
+        text: { title: A }
+        cards: { items: [{ title: B }] }

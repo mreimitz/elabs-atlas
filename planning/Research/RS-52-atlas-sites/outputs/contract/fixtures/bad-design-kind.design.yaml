@@ -1,0 +1,7 @@
+record-design: 1
+table: ws/tb-x
+sections:
+  - id: s1
+    blocks:
+      - id: f1
+        hero: { title: No }

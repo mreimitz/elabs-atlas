@@ -1,0 +1,132 @@
+[
+ {
+  "say": "change one key of one block",
+  "op": {
+   "op": "block.set",
+   "id": "b1",
+   "rev": 1,
+   "set": {
+    "lead": "Everything the partner team works from."
+   }
+  },
+  "expect": "ok"
+ },
+ {
+  "say": "add one key figure without resending the others",
+  "op": {
+   "op": "item.insert",
+   "id": "b2",
+   "rev": 1,
+   "list": "items",
+   "at": 1,
+   "value": {
+    "value": "=COUNTIF({tier}, \"Silver\")",
+    "label": "Silver partners"
+   }
+  },
+  "expect": "ok"
+ },
+ {
+  "say": "a second writer on the same block, with the old revision",
+  "op": {
+   "op": "item.insert",
+   "id": "b2",
+   "rev": 1,
+   "list": "items",
+   "at": 0,
+   "value": {
+    "value": "1",
+    "label": "Late"
+   }
+  },
+  "expect": "stale"
+ },
+ {
+  "say": "another block is not affected by that",
+  "op": {
+   "op": "block.set",
+   "id": "b3",
+   "rev": 1,
+   "set": {
+    "title": "One architecture"
+   }
+  },
+  "expect": "ok"
+ },
+ {
+  "say": "add a block; Atlas allots its id",
+  "op": {
+   "op": "block.insert",
+   "section": "s6",
+   "rev": 1,
+   "after": "b9",
+   "block": {
+    "text": {
+     "title": "More reading"
+    }
+   }
+  },
+  "expect": "ok"
+ },
+ {
+  "say": "move the FAQ into the section of the updates",
+  "op": {
+   "op": "block.move",
+   "id": "b10",
+   "rev": 1,
+   "section": "s5",
+   "srev": 1,
+   "after": "b7"
+  },
+  "expect": "ok"
+ },
+ {
+  "say": "a colour is refused and nothing changes",
+  "op": {
+   "op": "block.set",
+   "id": "b3",
+   "rev": 2,
+   "set": {
+    "style": "color: red"
+   }
+  },
+  "expect": "off-theme"
+ },
+ {
+  "say": "an id the writer made up for a new block is refused",
+  "op": {
+   "op": "block.insert",
+   "section": "s6",
+   "rev": 2,
+   "after": null,
+   "block": {
+    "id": "mine",
+    "text": {
+     "title": "X"
+    }
+   }
+  },
+  "expect": "id-not-yours"
+ },
+ {
+  "say": "remove a block",
+  "op": {
+   "op": "block.remove",
+   "id": "b9",
+   "rev": 1
+  },
+  "expect": "ok"
+ },
+ {
+  "say": "a block that is gone",
+  "op": {
+   "op": "block.set",
+   "id": "b9",
+   "rev": 1,
+   "set": {
+    "ref": "ws/doc-x"
+   }
+  },
+  "expect": "unknown-id"
+ }
+]

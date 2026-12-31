@@ -1,0 +1,9 @@
+page: 1
+title: T
+sections:
+  - id: s1
+    blocks:
+      - id: b1
+        faq:
+          heading: Old name
+          items: [{ title: Q, text: A }]

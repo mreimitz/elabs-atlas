@@ -37,6 +37,10 @@
 
 * **Decision (owner, after the second round)**: D53 to D56, [section 13 of the decision record](outputs/2026-12-31-sites-decision-record.md). Preview, release and one installation-wide record for changes that reach other people's pages; a table's owner is told when a page reads the table and asked for a form, a wider audience and an export; all data blocks ship at launch (changes D44 and D9); WCAG 2.2 AA for reading and editing with every canvas action as a named command and an audit before launch. The prototype does not show these four yet.
 
+* **Consolidated spec (owner: "ask questions if you miss something")**: four questions answered first (D57 to D60, [section 14 of the decision record](outputs/2026-12-31-sites-decision-record.md)), then [one spec](outputs/2026-12-31-sites-spec.md) written from D1 to D60, with acceptance by area, what is open, and sixteen proposed roadmap items that are not allocated. DG-648's milestones are still the old ones.
+
+* **Page contract, draft 1 (owner: "continue")**: three questions answered first (D61 to D63), then the [contract draft](outputs/2026-12-31-page-contract-draft.md) for roadmap item 1 with a spike: 20 fixtures and 10 operations by id, checked by one script with the repository's YAML library, all passed. The spike covers the stored form and block and entry changes; site, record design and server-side refusals are specified and not yet exercised.
+
 ## 2026-12-29
 
 * **Initialization**: Created research topic [topic.md](topic.md).

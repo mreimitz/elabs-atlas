@@ -1,0 +1,7 @@
+page: 1
+title: T
+sections:
+  - id: s1
+    blocks:
+      - id: b1
+        quote: { text: Good, by: Someone }

@@ -1,0 +1,66 @@
+{
+ "ok-hub.page.yaml": {
+  "expect": "ok",
+  "budget": 3200
+ },
+ "ok-requests.page.yaml": {
+  "expect": "ok",
+  "budget": 1500
+ },
+ "ok-requests.design.yaml": {
+  "expect": "ok",
+  "budget": 600
+ },
+ "ok-site.yaml": {
+  "expect": "ok",
+  "budget": 500
+ },
+ "bad-off-theme-key.page.yaml": {
+  "expect": "off-theme"
+ },
+ "bad-off-theme-html.page.yaml": {
+  "expect": "off-theme"
+ },
+ "bad-two-kinds.page.yaml": {
+  "expect": "two-kinds"
+ },
+ "bad-no-kind.page.yaml": {
+  "expect": "no-kind"
+ },
+ "bad-id-in-use.page.yaml": {
+  "expect": "id-in-use"
+ },
+ "bad-no-id.page.yaml": {
+  "expect": "no-id"
+ },
+ "bad-unknown-kind.page.yaml": {
+  "expect": "unknown-kind"
+ },
+ "bad-unknown-key.page.yaml": {
+  "expect": "unknown-key"
+ },
+ "bad-later-kind.page.yaml": {
+  "expect": "later-kind"
+ },
+ "bad-list-no-can.page.yaml": {
+  "expect": "missing-key"
+ },
+ "bad-board-no-group.page.yaml": {
+  "expect": "missing-key"
+ },
+ "bad-alias.page.yaml": {
+  "expect": "bad-yaml"
+ },
+ "bad-duplicate-key.page.yaml": {
+  "expect": "bad-yaml"
+ },
+ "bad-no-version.page.yaml": {
+  "expect": "no-version"
+ },
+ "bad-layout.page.yaml": {
+  "expect": "bad-value"
+ },
+ "bad-design-kind.design.yaml": {
+  "expect": "unknown-kind"
+ }
+}

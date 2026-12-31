@@ -62,4 +62,5 @@
 * [Projects launch acceptance](DG-645-projects-launch-acceptance/) - Browse projects launch acceptance.
 * [Project picture from a planning folder](DG-646-project-picture/) - Browse project picture from a planning folder.
 * [Two-week trial of the project picture](DG-647-project-picture-trial/) - Browse two-week trial of the project picture.
+* [Atlas Sites: websites composed from owned assets and approved blocks](DG-648-atlas-sites/) - Browse atlas sites: websites composed from owned assets and approved blocks.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

@@ -52,3 +52,4 @@
 * [Navigation and shared surfaces: routed pages, one action model, pickers, inspectors and comments](RS-49-navigation-shared-surfaces/) - Browse navigation and shared surfaces: routed pages, one action model, pickers, inspectors and comments.
 * [Design area as a first-class design system](RS-50-design-system-first-class/) - Browse design area as a first-class design system.
 * [Projects with templates: planning work in Atlas](RS-51-projects-with-templates/) - Browse projects with templates: planning work in atlas.
+* [Atlas Sites](RS-52-atlas-sites/) - Browse atlas sites.

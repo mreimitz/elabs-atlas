@@ -31,6 +31,8 @@ export const POLICY_ACTIONS = Object.freeze([
   "document.create",
   "document.write",
   "table.rows.write",
+  "table.download",
+  "table.download.manage",
   "document.delete",
   "document.deleted.read",
   "document.restore",
@@ -1947,6 +1949,73 @@ function rowsWrite(ctx, resource, operation) {
   if (rows.own === true) requireFact(operation.ownRows === true, "forbidden");
   return value;
 }
+/**
+ * DG-591: who takes a table out as a file whatever the download switch says,
+ * and who sets that switch: the document's owner, the owners of its folder
+ * and its Co-owners; for a private one its author alone. An owned table's
+ * rights are its topmost parent's (`documentAccess`), so are these.
+ */
+function ownsDownloads(ctx, doc, value) {
+  if (doc.visibility === "private") return doc.authorId === ctx.actor.id;
+  return (
+    value.folderRole === "folder-owner" ||
+    value.assetRole === "co-owner" ||
+    doc.ownerId === ctx.actor.id
+  );
+}
+/**
+ * DG-591: `table.download`, taking a table or a workbook out as a file.
+ * Whoever reads it (its head, or the publication `operation.publicationId`
+ * names) passes while `operation.downloadAllowed` is true: the switch of the
+ * topmost document, read by the service in the same transaction. Its owners
+ * always pass.
+ */
+function tableDownload(ctx, resource, operation) {
+  requireFact(resource?.kind === "document", "invalid-scope");
+  const doc = document(ctx, resource.id);
+  requireFact(["table", "workbook"].includes(doc.kind), "invalid-scope");
+  requireFact(typeof operation.downloadAllowed === "boolean", "invalid-scope");
+  const value = documentAccess(ctx, doc, "reader");
+  const publicationId = operation.publicationId ?? null;
+  if (publicationId === null)
+    ownContent(ctx, () => traverse(ctx, doc.id, doc.headRevisionId));
+  else {
+    const read = publication(ctx, publicationId);
+    requireFact(
+      read.target.id === doc.id && doc.publicationId === publicationId,
+      "invalid-scope",
+    );
+    ownContent(ctx, () =>
+      traverse(ctx, read.doc.id, read.rev.id, {
+        kind: "publication",
+        id: publicationId,
+        targetFolderId: doc.folderId,
+      }),
+    );
+  }
+  requireFact(
+    operation.downloadAllowed || ownsDownloads(ctx, doc, value),
+    "forbidden",
+  );
+}
+/** DG-591: `table.download.manage`, setting that switch; never on what another document holds. */
+function tableDownloadManage(ctx, resource, operation) {
+  requireFact(resource?.kind === "document", "invalid-scope");
+  const doc = document(ctx, resource.id);
+  requireFact(DOWNLOAD_HOLDERS.includes(doc.kind), "invalid-scope");
+  const value = documentAccess(ctx, doc, "reader");
+  requireFact(ownsDownloads(ctx, doc, value), "forbidden");
+  notOwned(doc, operation);
+}
+/** What a table is taken out of: itself, or the document that holds it. */
+const DOWNLOAD_HOLDERS = Object.freeze([
+  "table",
+  "workbook",
+  "doc",
+  "story",
+  "whiteboard",
+  "chart",
+]);
 function owners(ctx, ownerIds, grants) {
   requireFact(
     Array.isArray(ownerIds) &&
@@ -2937,6 +3006,12 @@ export function evaluatePolicy({
         return;
       case "table.rows.write":
         rowsWrite(ctx, resource, operation);
+        return;
+      case "table.download":
+        tableDownload(ctx, resource, operation);
+        return;
+      case "table.download.manage":
+        tableDownloadManage(ctx, resource, operation);
         return;
       case "catalog.write":
         kind("document");

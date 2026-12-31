@@ -64,6 +64,7 @@ import {
   MAX_TOGETHER,
   MAX_WORKBOOK_TABLES,
   mayOwnCharts,
+  mayBelong,
   mayOwnDocuments,
   ownedBy,
   ownedChartRefused,
@@ -1996,6 +1997,15 @@ export function createReviewServices(config) {
       publishedAs: created.id,
       audit,
     });
+    // DG-591: downloads switched off for what was sent start switched off in Public.
+    if (
+      tablePublishing() &&
+      (submitted.kind === "table" || mayBelong(submitted.kind, "table"))
+    )
+      await tx.documents.carryDownloadSwitch({
+        fromId: submitted.id,
+        toId: created.id,
+      });
     // DG-588: a table's rows, or their fixed copy, go with it.
     if (submitted.kind === "table")
       await tablePublishing()?.attach(tx, {

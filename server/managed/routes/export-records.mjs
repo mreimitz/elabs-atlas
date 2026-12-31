@@ -10,6 +10,8 @@ import {
 } from "./transport.mjs";
 import { UUID, invalid, parseQuery, writeError } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { TableRowsError } from "../table-rows.mjs";
+import { tableDownloadError } from "./table-downloads.mjs";
 
 /**
  * DG-141 step 1 export records (server/managed/export-records.mjs):
@@ -29,6 +31,9 @@ import { readJsonBody, requireJsonContentType } from "./body.mjs";
  * publication of another document are the same 404 `not-found`. A part set
  * that differs from the server's own resolution is 409
  * `export-parts-changed`; a read-only session is 503 `session-read-only`.
+ * DG-591: `{acknowledgeUngoverned: true, format, audience, columns, view?}`
+ * records a table's or a workbook's download, with the plan of what it
+ * holds; its refusals are the download routes' (routes/table-downloads.mjs).
  * Each call writes a new record (no idempotency key): a retried export is a
  * second record. The audit request ID is a fresh server UUID, linked to the
  * response request ID by a `command-audited` log entry.
@@ -113,6 +118,8 @@ export function exportRecordError(error) {
       "export-parts-changed",
       "A part of the document changed since the export was rendered. Render the export again.",
     );
+  // DG-591: a table's or a workbook's download refused.
+  if (error instanceof TableRowsError) return tableDownloadError(error);
   return writeError(error);
 }
 

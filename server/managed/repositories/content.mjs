@@ -531,6 +531,29 @@ export function contentRepositories(tx) {
       await audited(await document(followed.id), audit);
   }
   /**
+   * DG-591: gives `toId` the download switch that counts for `fromId` now, the
+   * one of the topmost document above it, in the Trash or not; the two may be
+   * the same. Called before `fromId` changes its parent, so that no "off" is
+   * lost. No row means on, so nothing is written when both already say the same.
+   */
+  async function carrySwitch(fromId, toId) {
+    await tx.query(
+      `WITH RECURSIVE up AS (
+         SELECT id, parent_document_id FROM documents WHERE id=$1::uuid
+         UNION
+         SELECT d.id, d.parent_document_id FROM up JOIN documents d ON d.id=up.parent_document_id)
+       INSERT INTO asset_access (document_id,tenant_id,version,download_allowed)
+       SELECT t.id,s.tenant_id,2,COALESCE(a.download_allowed,true)
+         FROM up LEFT JOIN asset_access a ON a.document_id=up.id
+         JOIN documents t ON t.id=$2::uuid JOIN subjects s ON s.id=t.owner_id
+         LEFT JOIN asset_access own ON own.document_id=t.id
+        WHERE up.parent_document_id IS NULL
+          AND COALESCE(a.download_allowed,true) <> COALESCE(own.download_allowed,true)
+       ON CONFLICT (document_id) DO UPDATE SET download_allowed=excluded.download_allowed, version=asset_access.version+1, updated_at=clock_timestamp()`,
+      [fromId, toId],
+    );
+  }
+  /**
    * DG-339 carry-over: trashing a design document that is a default, or
    * restoring one that becomes the default again, changes the tenant's
    * design state without a new design_defaults row (the default is the
@@ -924,6 +947,16 @@ export function contentRepositories(tx) {
         );
       },
       /**
+       * DG-591: `carrySwitch` for a table entering the workbook made around
+       * it (before it does), and for a new document in Public. A document
+       * leaving its parent takes the switch along by itself.
+       */
+      async carryDownloadSwitch({ fromId, toId }) {
+        tx.write();
+        [fromId, toId].forEach(requireUuid);
+        await carrySwitch(fromId, toId);
+      },
+      /**
        * DG-574: whether a published chart and the chart it came from are kept
        * together: `id` names the one it is published as, or a live shared
        * chart names `id` so. A private copy's chart does not count: it is
@@ -957,6 +990,7 @@ export function contentRepositories(tx) {
               parentTitle: parent.title,
             });
         }
+        await carrySwitch(id, id);
         await tx.query(
           "UPDATE documents SET parent_document_id=NULL,position=NULL,version=version+1 WHERE id=$1",
           [id],
@@ -1059,6 +1093,7 @@ export function contentRepositories(tx) {
         const leaves =
           d.trashedAlone === true &&
           (await document(d.parentDocumentId)).kind === "chart";
+        if (leaves) await carrySwitch(id, id);
         await tx.query(
           `UPDATE documents SET deleted_at=NULL,deleted_with_folder_id=NULL,${d.trashedAlone === true ? "trashed_alone=false," : ""}${leaves ? "parent_document_id=NULL,position=NULL," : ""}version=version+1 WHERE id=$1`,
           [id],

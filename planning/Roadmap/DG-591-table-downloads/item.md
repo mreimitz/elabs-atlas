@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Downloads of tables and workbooks"
 description: "Tables, workbooks and documents with tables download as an interactive page, Excel, CSV or PDF from one plan, with what stays out named, Only for us columns and private answers kept from customers, recorded like other exports."
 tags: ["roadmap", "DG-591"]
-timestamp: "2026-12-31T12:03:21Z"
+timestamp: "2026-12-31T13:14:58Z"
 status: "active"
 depends_on: ["DG-588"]
 mcp: "in-item"
@@ -42,6 +42,8 @@ What a person does in this item: Download as interactive page, Excel, CSV or PDF
 | See what a download holds | `table download_plan` and `workbook download_plan` (columns, rows, what stays out and why) |
 | Get the file | Follows the owner's exclusion of the `exports` family (2026-11-12): no file over MCP unless the owner changes that decision |
 | The download switch | `asset_access_set {downloadAllowed}`; `asset_access_get` answers it |
+
+The operations planned for MCP: `planTableDownload`, `planWorkbookDownload`, `listTableDownloadRows`, `getDownloadSetting` and `setDownloadSetting`.
 
 Skill: Adds downloads to `references/tables.md`, including why the file itself is not offered.
 

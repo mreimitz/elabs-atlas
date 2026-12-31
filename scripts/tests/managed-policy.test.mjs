@@ -157,6 +157,8 @@ const actionRequests = {
   ],
   "document.write": [d(), "bob"],
   "table.rows.write": [d(), "bob", { rows: { change: "contributors" } }],
+  "table.download": [d(), "bob", { downloadAllowed: true }],
+  "table.download.manage": [d(), "dana"],
   "document.delete": [d(), "carol"],
   "document.deleted.read": [d(), "carol"],
   "document.restore": [d(), "carol"],
@@ -219,8 +221,8 @@ for (const action of POLICY_ACTIONS)
     f.facts.deletionReferences = {
       shared: { complete: true, hasRetainedForeignPublication: false },
     };
-    // DG-584: the rows action is decided on a table document only.
-    if (action === "table.rows.write")
+    // DG-584, DG-591: the table actions are decided on a table document.
+    if (action.startsWith("table."))
       f.facts.documents.shared = { ...f.facts.documents.shared, kind: "table" };
     let [resource, actor = "alice", operation = {}] = actionRequests[action];
     operation = { ...operation };
@@ -2062,4 +2064,105 @@ test("table.rows.write: each rows.change value allows exactly its roles", () => 
     }),
     "invalid-scope",
   );
+});
+/**
+ * The fixture's `shared`, a document of Carol's, with a chart (`figure`) that
+ * has a table (`data`): each has the folder, the owner, the visibility and
+ * the author of the one above it, as the database keeps them (DG-593).
+ */
+const chain = (change = {}) => {
+  const f = fixture(),
+    { documents, revisions } = f.facts;
+  Object.assign(documents.shared, { kind: "doc", ...change });
+  const inside = (id, kind, parentDocumentId, headRevisionId) => {
+    documents[id] = {
+      ...structuredClone(documents.shared),
+      id,
+      kind,
+      parentDocumentId,
+      headRevisionId,
+      publicationId: null,
+    };
+    revisions[headRevisionId] = {
+      ...structuredClone(revisions.draft),
+      id: headRevisionId,
+      documentId: id,
+      dependencies: [],
+      assetIds: [],
+      reviewBasePublicationId: null,
+    };
+    f.facts.history[id] = [headRevisionId];
+    f.facts.publicationHistory[id] = [];
+  };
+  inside("figure", "chart", "shared", "figure-1");
+  inside("data", "table", "figure", "data-1");
+  return f;
+};
+const DATA = d("data", "data-1");
+const FIGURE = d("figure", "figure-1");
+const takes = (f, who, downloadAllowed) =>
+  run(f, "table.download", DATA, who, { downloadAllowed });
+const sets = (f, who, resource) =>
+  run(f, "table.download.manage", resource, who);
+const coOwner = (f, who, id) => {
+  f.facts.assetGrants = {
+    [id]: [
+      {
+        id: "g",
+        role: "co-owner",
+        principal: {
+          tenantId: "T",
+          type: "user",
+          objectId: f.actors[who].objectId,
+        },
+      },
+    ],
+  };
+  return f;
+};
+
+test("DG-591 the table of a document's chart: downloads follow the document", () => {
+  const f = chain();
+  // Bob may open it: the switch decides. Dana owns the folder.
+  allowed(takes(f, "bob", true));
+  denied(takes(f, "bob", false), "forbidden");
+  allowed(takes(f, "dana", false));
+  allowed(takes(chain({ ownerId: "bob" }), "bob", false));
+  denied(takes(f, "restricted-owner", true));
+  // A Co-owner of the document is one of its table; a grant below it counts for nothing.
+  allowed(takes(coOwner(chain(), "bob", "shared"), "bob", false));
+  for (const id of ["figure", "data"]) {
+    denied(takes(coOwner(chain(), "bob", id), "bob", false), "forbidden");
+    denied(
+      takes(coOwner(chain(), "restricted-owner", id), "restricted-owner", true),
+    );
+  }
+});
+
+test("DG-591 the switch is set on the document, not on its chart or the chart's table", () => {
+  const f = chain();
+  for (const who of ["carol", "dana"]) {
+    allowed(sets(f, who, d()));
+    for (const resource of [FIGURE, DATA])
+      denied(sets(f, who, resource), "owned-by-parent");
+  }
+  for (const resource of [d(), FIGURE, DATA])
+    denied(sets(f, "bob", resource), "forbidden");
+  const shared = coOwner(chain(), "bob", "shared");
+  allowed(sets(shared, "bob", d()));
+  denied(sets(shared, "bob", DATA), "owned-by-parent");
+  denied(sets(coOwner(chain(), "bob", "data"), "bob", DATA), "forbidden");
+  // A chart of the library has the switch for its table.
+  const library = chain();
+  library.facts.documents.figure.parentDocumentId = null;
+  allowed(sets(library, "dana", FIGURE));
+  denied(sets(library, "dana", DATA), "owned-by-parent");
+});
+
+test("DG-591 the table of a chart in a private document is its author's alone", () => {
+  const f = chain({ visibility: "private", authorId: "bob", ownerId: "bob" });
+  allowed(takes(f, "bob", false));
+  denied(takes(f, "dana", true));
+  denied(sets(f, "bob", DATA), "owned-by-parent");
+  denied(sets(f, "dana", DATA));
 });

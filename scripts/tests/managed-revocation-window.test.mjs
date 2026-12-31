@@ -595,10 +595,11 @@ test("the read-only capability list is exactly the gated write-type policy actio
   }
   // folder.delete (DG-73) is a policy action but not a Session capability:
   // the UI parses Session capabilities against an exact list. Its grace
-  // refusal is the service's own session-read-only, like every write.
+  // refusal is the service's own session-read-only, like every write. DG-591:
+  // the two download actions are none either; a table's own route answers them.
   assert.deepEqual(
     POLICY_ACTIONS.filter((name) => !capabilities.includes(name)),
-    ["folder.delete"],
+    ["folder.delete", "table.download", "table.download.manage"],
   );
   // Reads, subscriptions, public probes and the disabled hosted MCP stay out.
   const kept = POLICY_ACTIONS.filter(
@@ -1388,8 +1389,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-400 S3: the SCIM admission audit (reviewed exemption above).
     "identity-port/scim-admission.mjs": 1,
     // The document export record (DG-141) and the DG-226 story PDF record
-    // (recordStoryPdf); each gates directly with c.authenticate(tx).
-    "export-records.mjs": 2,
+    // (recordStoryPdf); each gates directly with c.authenticate(tx). DG-591
+    // adds the record of a table's or a workbook's download, gating the same.
+    "export-records.mjs": 3,
     // DG-339: the daily access mark pruning (reviewed exemption above).
     "access-mark-prune.mjs": 1,
     // DG-521: the daily request answer pruning (reviewed exemption above).
@@ -1572,6 +1574,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // (the own and the administrator's answers erase, dry runs included),
     // gating the same way through enter(tx, actor) as its first call.
     "table-row-services.mjs": 2,
+    // DG-591 the download switch (gates directly with c.authenticate(tx)).
+    "table-downloads.mjs": 1,
     // DG-594 table restore: one write site (`restore`, also its dry run),
     // gating through enter(tx, actor) as its first call, which runs
     // c.authenticate(tx, given, { deferred: true }) before the table read.

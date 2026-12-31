@@ -532,6 +532,11 @@ export function createWorkbookServices(kit) {
               revision: revision(yaml, actor, { kind: revisionKind }),
               audit: commandAudit(actor, "document.create", requestId),
             });
+            // DG-591: downloads switched off stay off; the workbook's switch counts from now on.
+            await tx.documents.carryDownloadSwitch({
+              fromId: documentId,
+              toId: made.id,
+            });
             await tx.documents.enterWorkbook({
               id: documentId,
               parentId: made.id,

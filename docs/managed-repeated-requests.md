@@ -206,6 +206,9 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `setMyPins`: a repeat writes the same whole ordered list; a ninth pin is refused either way.
 - `visitDocument`: moves the visit mark; the repeat reports no changes.
 - `previewFolderPublication`: writes nothing.
+- `planTableDownload`: only reads and keeps nothing.
+- `planWorkbookDownload`: only reads and keeps nothing.
+- `listTableDownloadRows`: only reads and keeps nothing; the same cursor asks for the same page.
 - `continueFolderPublication`: a finished or stopped publication is answered as it is.
 - `followProject`: following again changes nothing.
 - `setHomeFeatured`: a repeat replaces the whole ordered list with the same list; a third
@@ -333,7 +336,8 @@ Records only the caller sees:
 - `createSharedArrangementFolder`: a second folder in Shared with me.
 - `createApiKey`: a second key, up to five.
 - `createProvisioningToken`: a second token, up to five active ones.
-- `createExportRecord`: a second export record.
+- `createExportRecord`: a second export record, for a document as for a table's or a workbook's
+  download.
 - `createWhiteboardExport`: a second file and a second export record.
 - `createStoryPdf`: a second export record and PDF.
 - `createExport`: a second export (target only).

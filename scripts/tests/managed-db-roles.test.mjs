@@ -969,6 +969,8 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
   );
   assert.deepEqual(columnPrivilegeStrings(grants), {
     // DG-301: an item's own sharing version and a grant's role change in place.
+    // DG-591: and whether its tables may be downloaded.
+    "asset_access.download_allowed": "UPDATE",
     "asset_access.updated_at": "UPDATE",
     "asset_access.version": "UPDATE",
     "asset_grants.role": "UPDATE",

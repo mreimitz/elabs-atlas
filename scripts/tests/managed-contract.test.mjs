@@ -734,6 +734,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !TABLE_OFFER_ROUTES[route] &&
       !TABLE_PUBLISH_ROUTES[route] &&
       !WORKBOOK_ROUTES[route] &&
+      !TABLE_DOWNLOAD_ROUTES[route] &&
       !TABLE_ERASURE_ROUTES[route] &&
       !TABLE_UNDELETE_ROUTES[route] &&
       !TABLE_ANSWER_ROUTES[route] &&
@@ -2677,6 +2678,17 @@ const WORKBOOK_ROUTES = {
   "POST /api/v1/tables/{tableId}/stand-alone": "tables-stand-alone",
 };
 
+// DG-591: what a download may hold, its rows, and the owner's switch.
+const TABLE_DOWNLOAD_ROUTES = {
+  "POST /api/v1/tables/{tableId}/download-plan": "table-download-plan",
+  "POST /api/v1/workbooks/{workbookId}/download-plan": "workbook-download-plan",
+  "POST /api/v1/tables/{tableId}/download-rows": "table-download-rows",
+  "GET /api/v1/documents/{documentId}/download-setting":
+    "document-download-setting",
+  "PUT /api/v1/documents/{documentId}/download-setting":
+    "document-download-setting-set",
+};
+
 // DG-615: erasing rows for good (asserted in its own test below).
 const TABLE_ERASURE_ROUTES = {
   "POST /api/v1/tables/{tableId}/rows/erase": "table-rows-erase",
@@ -2847,6 +2859,42 @@ test("DG-587 workbooks: mounted, session only as for every document, at most 20 
     assert.throws(() => validateManagedModel("CreateWorkbook", bad));
 });
 
+test("DG-591 downloads: mounted, session only, the download actions, If-Match on the switch alone", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter(
+    (op) => TABLE_DOWNLOAD_ROUTES[`${op.method.toUpperCase()} ${op.path}`],
+  );
+  assert.equal(ops.length, Object.keys(TABLE_DOWNLOAD_ROUTES).length);
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    assert.equal(
+      managedRoute(
+        op.path.replace(/\{[^}]+\}/g, sample),
+        op.method.toUpperCase(),
+      )?.name,
+      TABLE_DOWNLOAD_ROUTES[key],
+      key,
+    );
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-591", key);
+    assert.deepEqual(op.security, [{ managedSession: [] }], key);
+    assert.equal(
+      (op.parameters ?? []).some((p) => p.$ref?.endsWith("/IfMatch")),
+      op.method === "put",
+      key,
+    );
+  }
+  const action = (id) =>
+    ops.find((op) => op.operationId === id)["x-authorization-action"];
+  for (const id of [
+    "planTableDownload",
+    "planWorkbookDownload",
+    "listTableDownloadRows",
+  ])
+    assert.equal(action(id), "table.download", id);
+  assert.equal(action("setDownloadSetting"), "table.download.manage");
+});
+
 test("DG-585 table people: mounted, session or one API key, table.rows.write, at most 20 of exactly three keys", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
   const ops = operations.filter((op) =>
@@ -2923,6 +2971,8 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
       !TABLE_PUBLISH_OPERATIONS.includes(op.operationId) &&
       // DG-587: what a table belongs to has its own test.
       !WORKBOOK_ROUTES[`${op.method.toUpperCase()} ${op.path}`] &&
+      // DG-591: so have downloads.
+      !TABLE_DOWNLOAD_ROUTES[`${op.method.toUpperCase()} ${op.path}`] &&
       !TABLE_ERASURE_OPERATIONS.includes(op.operationId) &&
       // DG-585: undelete has its own test, with its own refusals.
       !TABLE_UNDELETE_OPERATIONS.includes(op.operationId),

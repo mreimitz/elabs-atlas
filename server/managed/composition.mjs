@@ -126,6 +126,8 @@ import { tableHistoryAdapter } from "./routes/table-history.mjs";
 import { configureTableGraph } from "./table-graph.mjs";
 import { createTableHistoryServices } from "./table-history.mjs";
 import { tableLiveAdapter } from "./routes/table-live.mjs";
+import { createTableDownloadServices } from "./table-downloads.mjs";
+import { tableDownloadsAdapter } from "./routes/table-downloads.mjs";
 import { createTableLiveServices } from "./table-live-services.mjs";
 import { createTableLiveHub, wakingOn } from "./table-live.mjs";
 // Also registers the DG-204 `editing.lock` revision hook.
@@ -2361,13 +2363,25 @@ function composeWith({
           dependencies.tableStreams = tableStreams;
         }
       }
+      // DG-591: what a file made of a table or a workbook may hold, its
+      // rows, and the owner's download switch, over the same row store.
+      const tableDownloads = (
+        seams.createTableDownloadServices ?? createTableDownloadServices
+      )({
+        ...serviceConfig,
+        cursorCodec: cursors.codec,
+        ...(services?.tableLimits ? { tableLimits: services.tableLimits } : {}),
+      });
+      dependencies.tableDownloads = tableDownloadsAdapter({ tableDownloads });
       // DG-141 export records: one record per document export, written
       // before the browser hands the file over, resolved as the references
-      // routes resolve the document.
+      // routes resolve the document. DG-591: a table's or a workbook's with
+      // the plan of what it holds.
       dependencies.exportRecords = exportRecordsAdapter({
-        records: (seams.createExportRecords ?? createExportRecords)(
-          catalogConfig,
-        ),
+        records: (seams.createExportRecords ?? createExportRecords)({
+          ...catalogConfig,
+          tableDownloads,
+        }),
       });
       // DG-65 step 2 deletion routes over the policy-checked deletion
       // services and the read adapter's cursor pagination.

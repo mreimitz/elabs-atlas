@@ -133,12 +133,13 @@ GRANT UPDATE (role) ON public.folder_grants TO atlas_runtime;
 -- Single-asset grants (schema 65, DG-301): grant replacement on one shared
 -- document deletes and inserts its asset_grants rows and updates only
 -- `role` of a kept principal; asset_access holds the version of the grant
--- set (inserted on the first change, then its version advanced). Neither is
--- deleted with the document: trashed documents keep their sharing.
+-- set (inserted on the first change, then its version advanced) and the
+-- download switch (DG-591, download_allowed). Neither is deleted with the
+-- document: trashed documents keep their sharing.
 GRANT SELECT, INSERT, DELETE ON public.asset_grants TO atlas_runtime;
 GRANT UPDATE (role) ON public.asset_grants TO atlas_runtime;
 GRANT SELECT, INSERT ON public.asset_access TO atlas_runtime;
-GRANT UPDATE (version, updated_at) ON public.asset_access TO atlas_runtime;
+GRANT UPDATE (version, updated_at, download_allowed) ON public.asset_access TO atlas_runtime;
 
 -- Move previews (schema 5): stored, consumed by DELETE and swept. Both the
 -- per-person admission and the global sweep lock expired rows with

@@ -180,6 +180,7 @@ const NO_QUERY = Object.freeze({
  */
 const SOME_ID = "0b6c1a52-3f0e-4c8a-9d2b-7e5f4a3c2b1d";
 const ONE_TIME = { "idempotency-key": "5d1e7c3a-8b2f-4e6d-a9c0-1f2e3d4c5b6a" };
+const A_DOWNLOAD = { format: "xlsx", columns: "all", audience: "customer" };
 const VALID_INPUT = Object.freeze({
   "GET documents-list": { query: "view=mine" },
   "GET component-matches": { query: "view=mine" },
@@ -314,6 +315,11 @@ const VALID_INPUT = Object.freeze({
   "GET table-changes": { query: "limit=1" },
   // An undelete names at least one row; dryRun keeps the control safe.
   "POST table-rows-undelete": { body: { ids: [SOME_ID], dryRun: true } },
+  // DG-591: a download names its format, columns and audience.
+  "POST table-download-plan": { body: A_DOWNLOAD },
+  "POST workbook-download-plan": { body: A_DOWNLOAD },
+  "POST table-download-rows": { body: A_DOWNLOAD },
+  "PUT document-download-setting-set": { body: { downloadAllowed: true } },
   "POST admin-announcements-send": { headers: ONE_TIME },
   "POST admin-announcements-home": { headers: ONE_TIME },
 });

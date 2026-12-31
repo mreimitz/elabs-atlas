@@ -9,6 +9,7 @@ import {
 } from "./source-selection.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { boundedYaml, frontMatterOf } from "./document-inspection.mjs";
+import { rowsCause } from "./table-row-services.mjs";
 import { STORY_ID } from "./story-envelope.mjs";
 import { storyStamp } from "./story-stamp.mjs";
 import { validateManagedModel } from "./projections.mjs";
@@ -67,6 +68,16 @@ import {
  * `audience`, `parts` and `partsView` is such a download, and for any kind but
  * a chart it is `invalid-input`.
  *
+ * DG-591: a table's or a workbook's download is recorded with
+ * `{acknowledgeUngoverned: true, format, audience, columns, view?}`: a body
+ * with `columns` and without a source, for `html`, `xlsx`, `csv` or `pdf`.
+ * The plan (table-downloads.mjs `planIn`) is decided again inside the write
+ * transaction, so the evidence kept (`exports.download_plan`: tables,
+ * columns, what stayed out and why, row counts; never a cell) is the
+ * server's, not the browser's. The record names what this person read: the
+ * document's head revision, or its publication. It is `live` and lists no
+ * parts. Any other kind is `invalid-input`.
+ *
  * Browser sessions only: a personal API key is `not-found`.
  */
 export const EXPORT_RECORD_AUDIT_ACTION = "export.record";
@@ -77,6 +88,13 @@ const FORMATS = ["pdf", "markdown"],
     "format",
     "revisionId",
     "publicationId",
+  ]),
+  DOWNLOAD_KEYS = new Set([
+    "acknowledgeUngoverned",
+    "format",
+    "audience",
+    "columns",
+    "view",
   ]),
   AUDIENCES = ["internal", "customer"],
   PART_VIEWS = {
@@ -104,6 +122,20 @@ function plain(value) {
     (Object.getPrototypeOf(value) === Object.prototype ||
       Object.getPrototypeOf(value) === null)
   );
+}
+
+/**
+ * DG-591: the plan request of a table's or a workbook's download record, or
+ * null when `input` is not one. `downloadInput` (table-downloads.mjs) checks
+ * its values once the document's kind is known.
+ */
+export function downloadRecordInput(input) {
+  if (!plain(input) || !Object.hasOwn(input, "columns")) return null;
+  if (input.acknowledgeUngoverned !== true) throw invalidInput();
+  for (const key of Object.keys(input))
+    if (!DOWNLOAD_KEYS.has(key)) throw invalidInput();
+  const { acknowledgeUngoverned: _, ...request } = input;
+  return request;
 }
 
 /** The strict request body, normalized. */
@@ -528,6 +560,110 @@ export function createExportRecords(config) {
     });
   }
 
+  /**
+   * DG-591: a table's or a workbook's download, with the plan of what it holds.
+   * The store hands on only its own errors, so the plan's refusal is taken out
+   * of the one it was wrapped in.
+   */
+  async function writeDownload(given) {
+    try {
+      return await downloadWritten(given);
+    } catch (error) {
+      throw rowsCause(error);
+    }
+  }
+
+  async function downloadWritten({ actor, documentId, request, requestId }) {
+    if (typeof config.tableDownloads?.planIn !== "function")
+      throw new StoreError("unavailable");
+    const audit = commandAudit(actor, EXPORT_RECORD_AUDIT_ACTION, requestId);
+    return c.store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      // Who may read it, and whether it may be downloaded, decided here again.
+      const { read, evidence } = await config.tableDownloads.planIn(tx, {
+        actor: state.actor ?? actor,
+        state,
+        documentId,
+        input: request,
+      });
+      const { revisionId, revisionDocumentId, publicationId } = read;
+      const view = publicationId ? "publication" : "revision";
+      const resource = {
+        kind: "document",
+        id: revisionDocumentId,
+        revisionId,
+      };
+      const operation = {
+        render: true,
+        ...(publicationId ? { view: "publication", publicationId } : {}),
+      };
+      const facts = await c.load(
+        tx,
+        actor,
+        state,
+        "export.create",
+        resource,
+        operation,
+      );
+      c.decide(facts, actor, state.now, "export.create", resource, {
+        ...operation,
+        acknowledgeUngoverned: true,
+      });
+      const id = randomUUID(),
+        createdAt = new Date(state.now),
+        { format, audience } = request;
+      await tx.query(
+        `INSERT INTO public.exports
+                  (id, document_id, revision_id, subject_id, format, audience,
+                   source_kind, parts_view, publication_id,
+                   publication_document_id, customer, created_at, download_plan)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'live', $8, $9, NULL, $10, $11::jsonb)`,
+        [
+          id,
+          revisionDocumentId,
+          revisionId,
+          actor.id,
+          format,
+          audience,
+          view,
+          publicationId,
+          publicationId === null ? null : documentId,
+          createdAt,
+          JSON.stringify(evidence),
+        ],
+      );
+      await tx.audit.append({
+        ...audit,
+        resourceId: id,
+        details: {
+          documentId,
+          format,
+          audience,
+          view,
+          partsView: "live",
+          revisionId,
+          publicationId,
+          parts: 0,
+          kind: evidence.kind,
+          tables: evidence.tables.length,
+        },
+      });
+      return validateManagedModel("ExportRecord", {
+        id,
+        documentId,
+        format,
+        audience,
+        view,
+        partsView: "live",
+        revisionId,
+        publicationId,
+        customer: null,
+        createdAt: createdAt.toISOString(),
+        parts: [],
+      });
+    });
+  }
+
   return Object.freeze({
     async record({ actor, documentId, input, requestId } = {}) {
       if (actor?.credential !== undefined) throw new StoreError("not-found");
@@ -537,6 +673,14 @@ export function createExportRecords(config) {
         throw new StoreError("not-found");
       }
       documentId = documentId.toLowerCase();
+      const download = downloadRecordInput(input);
+      if (download)
+        return writeDownload({
+          actor,
+          documentId,
+          request: download,
+          requestId,
+        });
       const request = exportRecordInput(input);
       return write({ actor, documentId, request, requestId });
     },

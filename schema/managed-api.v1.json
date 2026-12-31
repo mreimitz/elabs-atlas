@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.152.0",
+    "version": "1.153.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1482,6 +1482,469 @@
           "429": { "$ref": "#/components/responses/Error429" },
           "500": { "$ref": "#/components/responses/Error500" },
           "503": { "$ref": "#/components/responses/Error503" }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/download-plan": {
+      "post": {
+        "operationId": "planTableDownload",
+        "summary": "planTableDownload",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.download",
+        "x-work-item": "DG-591",
+        "description": "DG-591: what a file made of this table may hold for this audience, decided by the server. A customer file leaves out internal columns, every column worked out from one at any distance and across tables (conditions and links included), colour rules on them, and private answers. A reader of the publication gets the published state. Reads only. Refusals: 404 not-found (not readable, existence never leaks); 403 download-not-allowed (the owner switched downloads off and the caller is no owner); 403 hidden-source (the view filters by a column from a table the caller cannot open); 422 view-uses-internal with key and column (customer only: the view filters by a column that stays out); 400 invalid-request. Browser session only; Idempotency-Key is refused.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadPlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The plan.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/workbooks/{workbookId}/download-plan": {
+      "post": {
+        "operationId": "planWorkbookDownload",
+        "summary": "planWorkbookDownload",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.download",
+        "x-work-item": "DG-591",
+        "description": "DG-591: the plan of a file made of a workbook: the tables the caller can read, in order, each with its first view. csv and view are refused 400 invalid-request. Decided as planTableDownload. Refusals: 404 not-found (not readable, existence never leaks); 403 download-not-allowed (the owner switched downloads off and the caller is no owner); 403 hidden-source (the view filters by a column from a table the caller cannot open); 422 view-uses-internal with key and column (customer only: the view filters by a column that stays out); 400 invalid-request. Browser session only; Idempotency-Key is refused.",
+        "parameters": [
+          {
+            "name": "workbookId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkbookDownloadPlanRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The plan.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadPlan"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/download-rows": {
+      "post": {
+        "operationId": "listTableDownloadRows",
+        "summary": "listTableDownloadRows",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.download",
+        "x-work-item": "DG-591",
+        "description": "DG-591: the rows of one table for its file, at most 200 a page, by the same decision as the plan: only the plan's columns, never a private answer. workbook names the workbook the file is of. Every page checks the sign-in, the right to read and the download switch again before it reads the cursor. A cursor belongs to its request and ends (400 invalid-cursor) when anyone's access or the definition changes: start again from the first page. Refusals: 404 not-found (not readable, existence never leaks); 403 download-not-allowed (the owner switched downloads off and the caller is no owner); 403 hidden-source (the view filters by a column from a table the caller cannot open); 422 view-uses-internal with key and column (customer only: the view filters by a column that stays out); 400 invalid-request. Browser session only; Idempotency-Key is refused.",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadRowsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One page of rows.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadRowsPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{documentId}/download-setting": {
+      "get": {
+        "operationId": "getDownloadSetting",
+        "summary": "getDownloadSetting",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-591",
+        "description": "DG-591: whether people who can open this document may download its tables, for anyone who can open it. An owned table or chart answers its topmost document's setting, with mayChange false and no ETag.",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The document's sharing ETag; absent when the document is held by another."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadSetting"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setDownloadSetting",
+        "summary": "setDownloadSetting",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "table.download.manage",
+        "x-work-item": "DG-591",
+        "x-precondition-resource": "asset-access",
+        "description": "DG-591: allows or stops downloads by people who are not owners; an owner may always download. Under If-Match with the document's sharing ETag, audited as document.download.set. 403 forbidden for someone who can open but does not own it; 409 conflict on a document held by another, whose setting counts.",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDownloadSetting"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new setting.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The document's sharing ETag; absent when the document is held by another."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadSetting"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
         }
       }
     },
@@ -33043,6 +33506,7 @@
           "413": {
             "$ref": "#/components/responses/Error413"
           },
+          "422": { "$ref": "#/components/responses/Error422" },
           "429": {
             "$ref": "#/components/responses/Error429"
           },
@@ -33053,7 +33517,7 @@
             "$ref": "#/components/responses/Error503"
           }
         },
-        "description": "Records one branded PDF or flattened Markdown export of a document (DG-141), or one diagram download (DG-58), before the browser hands the file over; if no record is written, no file is produced. Downloads stay ungoverned: the record is audit evidence, not a control. Authorized as export.create (acknowledgeUngoverned, read scope as the caller: the revision directly, or the publication's revision through the publication) in the write transaction. The server resolves the document again as the caller exactly as getRevisionReferences or getPublicationReferences (with partsView as their view) and computes its own part set; a set that differs from parts is 409 export-parts-changed and nothing is written (render the export again). The set is the same for both audiences: a customer record lists every part the resolution gives as the caller, including parts the customer file leaves out. A resolution of more than 2000 parts cannot be recorded (400 invalid-request). The audience is the exported revision's front matter audience (customer, otherwise internal); a different audience is 400. customer is the front matter customer, trimmed and cut to 256 characters, or null. An unknown or unreadable document, revision or publication, a publication of another document and a personal API key are the same 404 not-found. A read-only session is 503 session-read-only. Idempotency-Key is refused: every call writes a new record. DG-58: a diagram download (format png for a PNG file or Copy as PNG, svg, or html for the interactive page) of a diagram, component or catalog entry sends only acknowledgeUngoverned, format and exactly one of revisionId or publicationId; nothing is resolved, the record is internal with partsView pinned (a revision) or approved (a publication) and no parts, and any other kind is 400. The browser does not wait for this record before the download (owner decision 2026-10-27)."
+        "description": "Records one branded PDF or flattened Markdown export of a document (DG-141), or one diagram download (DG-58), before the browser hands the file over; if no record is written, no file is produced. Downloads stay ungoverned: the record is audit evidence, not a control. Authorized as export.create (acknowledgeUngoverned, read scope as the caller: the revision directly, or the publication's revision through the publication) in the write transaction. The server resolves the document again as the caller exactly as getRevisionReferences or getPublicationReferences (with partsView as their view) and computes its own part set; a set that differs from parts is 409 export-parts-changed and nothing is written (render the export again). The set is the same for both audiences: a customer record lists every part the resolution gives as the caller, including parts the customer file leaves out. A resolution of more than 2000 parts cannot be recorded (400 invalid-request). The audience is the exported revision's front matter audience (customer, otherwise internal); a different audience is 400. customer is the front matter customer, trimmed and cut to 256 characters, or null. An unknown or unreadable document, revision or publication, a publication of another document and a personal API key are the same 404 not-found. A read-only session is 503 session-read-only. Idempotency-Key is refused: every call writes a new record. DG-58: a diagram download (format png for a PNG file or Copy as PNG, svg, or html for the interactive page) of a diagram, component or catalog entry sends only acknowledgeUngoverned, format and exactly one of revisionId or publicationId; nothing is resolved, the record is internal with partsView pinned (a revision) or approved (a publication) and no parts, and any other kind is 400. The browser does not wait for this record before the download (owner decision 2026-10-27). DG-591: a table or workbook download sends acknowledgeUngoverned, format, audience, columns and view? instead of a source; the server decides the plan again as planTableDownload does, with its refusals (403 download-not-allowed, 422 view-uses-internal), and keeps the tables, columns, what stayed out and row counts, never a cell."
       }
     },
     "/api/v1/folders/{folderId}/publish-preview": {
@@ -35591,6 +36055,464 @@
             "description": "DG-584: true adds ranges, the lowest and highest value of each number and date column the caller reads, over the rows the view and filter keep. Never with sum or groupBy (400)."
           }
         },
+        "additionalProperties": false
+      },
+      "DownloadPlanRequest": {
+        "type": "object",
+        "description": "DG-591. columns view leaves out what the view hides; view names one of the table's views, by default its first.",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": ["html", "xlsx", "csv", "pdf"]
+          },
+          "columns": {
+            "type": "string",
+            "enum": ["view", "all"]
+          },
+          "audience": {
+            "type": "string",
+            "enum": ["internal", "customer"]
+          },
+          "view": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": ["format", "columns", "audience"],
+        "additionalProperties": false
+      },
+      "WorkbookDownloadPlanRequest": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": ["html", "xlsx", "pdf"]
+          },
+          "columns": {
+            "type": "string",
+            "enum": ["view", "all"]
+          },
+          "audience": {
+            "type": "string",
+            "enum": ["internal", "customer"]
+          }
+        },
+        "required": ["format", "columns", "audience"],
+        "additionalProperties": false
+      },
+      "DownloadRowsRequest": {
+        "type": "object",
+        "description": "DG-591. With workbook: the rows as that workbook's file shows them, never with view or csv.",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": ["html", "xlsx", "csv", "pdf"]
+          },
+          "columns": {
+            "type": "string",
+            "enum": ["view", "all"]
+          },
+          "audience": {
+            "type": "string",
+            "enum": ["internal", "customer"]
+          },
+          "view": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "workbook": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": ["format", "columns", "audience"],
+        "additionalProperties": false
+      },
+      "DownloadPlan": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["table", "workbook"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "title": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "enum": ["html", "xlsx", "csv", "pdf"]
+          },
+          "audience": {
+            "type": "string",
+            "enum": ["internal", "customer"]
+          },
+          "columns": {
+            "type": "string",
+            "enum": ["view", "all"]
+          },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "tables": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/DownloadTable"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "format",
+          "audience",
+          "columns",
+          "asOf",
+          "fileName",
+          "tables"
+        ],
+        "additionalProperties": false
+      },
+      "DownloadTable": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "title": {
+            "type": "string"
+          },
+          "one": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/DownloadColumn"
+            }
+          },
+          "rowCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "colours": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "The table's colour rules whose column is in the file.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                },
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    "is",
+                    "isNot",
+                    "has",
+                    "above",
+                    "below",
+                    "before",
+                    "after",
+                    "empty"
+                  ]
+                },
+                "value": {
+                  "type": "string"
+                },
+                "tone": {
+                  "type": "string",
+                  "enum": [
+                    "attention",
+                    "watch",
+                    "good",
+                    "note",
+                    "chart-1",
+                    "chart-2",
+                    "chart-3",
+                    "chart-4",
+                    "chart-5",
+                    "chart-6",
+                    "chart-7",
+                    "chart-8"
+                  ]
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": ["row", "cell"]
+                }
+              },
+              "required": ["key", "op", "tone", "scope"],
+              "additionalProperties": false
+            }
+          },
+          "omitted": {
+            "type": "array",
+            "maxItems": 400,
+            "description": "What stays out and why; from names the columns it is worked out from.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": ["owner-only", "internal", "worked-out", "unreadable"]
+                },
+                "from": {
+                  "type": "array",
+                  "maxItems": 400,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": ["label", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "hidden": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Labels of columns the view hides; for the sender, never for a customer's file."
+          },
+          "privateAnswers": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "namesOnly": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "Link columns whose rows are not in the file: names only."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "columns",
+          "rowCount",
+          "colours",
+          "omitted",
+          "hidden",
+          "privateAnswers",
+          "namesOnly"
+        ],
+        "additionalProperties": false
+      },
+      "DownloadColumn": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "shows": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "number",
+                  "date",
+                  "check",
+                  "choice",
+                  "person",
+                  "link"
+                ]
+              },
+              "many": {
+                "type": "boolean"
+              },
+              "options": {
+                "type": "array",
+                "maxItems": 1000,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tableId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              }
+            },
+            "required": ["type", "many"],
+            "additionalProperties": false
+          },
+          "unit": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string",
+            "enum": ["sum", "average"]
+          },
+          "formula": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string"
+          }
+        },
+        "required": ["key", "label", "type", "shows"],
+        "additionalProperties": false
+      },
+      "DownloadRowsPage": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "maxLength": 36
+                },
+                "cells": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {
+                    "oneOf": [
+                      { "type": "string" },
+                      { "type": "number" },
+                      { "type": "boolean" },
+                      { "type": "null" },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "rowId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "maxLength": 36
+                          }
+                        },
+                        "required": ["text"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "array",
+                        "maxItems": 1000,
+                        "items": {
+                          "oneOf": [
+                            { "type": "string" },
+                            { "type": "number" },
+                            { "type": "boolean" },
+                            { "type": "null" },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "text": {
+                                  "type": "string"
+                                },
+                                "rowId": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "maxLength": 36
+                                }
+                              },
+                              "required": ["text"],
+                              "additionalProperties": false
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": ["id", "cells"],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["rows", "nextCursor"],
+        "additionalProperties": false
+      },
+      "DownloadSetting": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "downloadAllowed": {
+            "type": "boolean"
+          },
+          "mayDownload": {
+            "type": "boolean"
+          },
+          "mayChange": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documentId",
+          "downloadAllowed",
+          "mayDownload",
+          "mayChange"
+        ],
+        "additionalProperties": false
+      },
+      "SetDownloadSetting": {
+        "type": "object",
+        "properties": {
+          "downloadAllowed": {
+            "type": "boolean"
+          }
+        },
+        "required": ["downloadAllowed"],
         "additionalProperties": false
       },
       "TableRowsQueryResult": {
@@ -41810,9 +42732,17 @@
               "additionalProperties": false
             }
           },
+          "table": {
+            "type": ["string", "null"],
+            "description": "DG-591: 422 view-uses-internal: the title of the table whose view it is."
+          },
+          "column": {
+            "type": ["string", "null"],
+            "description": "DG-591: 422 view-uses-internal: the label of the column the view filters by."
+          },
           "key": {
             "type": ["string", "null"],
-            "description": "DG-584: 422 unknown-column: the column key the table does not have. DG-583: 403 hidden-source and 422 too-large-to-sort: the formula column the sort, filter, sum or group named."
+            "description": "DG-584: 422 unknown-column: the column key the table does not have. DG-583: 403 hidden-source and 422 too-large-to-sort: the formula column the sort, filter, sum or group named. DG-591: 422 view-uses-internal: the column the view filters by."
           },
           "error": {
             "type": "string",
@@ -41822,7 +42752,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 409 needs-confirmation (DG-588: a row write in a table moved to Public would show rows of the caller's private table there; shows names them, nothing is saved, confirm: true answers it); 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max.",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 409 needs-confirmation (DG-588: a row write in a table moved to Public would show rows of the caller's private table there; shows names them, nothing is saved, confirm: true answers it); 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in. 409 rows-not-at-publication when a table's copy asks with rows of a publication that is not of the table's current definition (createCopy, DG-584; copy the table itself with rows, or this one empty). DG-584 rows API (listTableRows, queryTableRows, addTableRows, changeTableRows, deleteTableRows): 409 cell-changed when a row changed since it was read (nothing saved; rows names each one's current version, values and their authors); 429 capacity-exceeded naming limit and max when a write would pass a table limit; 422 unknown-column naming key. 409 not-deleted when an undelete names a row that cannot come back (undeleteTableRows and the MCP table verb write, op undelete, contract 1.145.0): nothing is written and rows names each refused id with its reason, live, expired or unknown. 409 erasure-off when table rows are to be erased while the operator has not switched erasure on (eraseTableRows and the MCP table verb erase, DG-615, contract 1.126.0; ATLAS_TABLE_ERASURE=on switches it on; answered before any table is read; not retryable until the setting changes). 409 changes-expired when a table's changes are asked from a change number no longer kept (listTableChanges and the MCP table verb changes, DG-589, contract 1.148.0; read the table again); 503 table-live-disabled when the table's stream is asked for while the operator has not switched it on (listTableChanges, ATLAS_TABLE_LIVE; not retryable, ask for the JSON form). DG-583 (formula columns, listTableRows and queryTableRows): 403 hidden-source (\"This comes from a table you cannot open.\") when a sort, filter, sum or group names a formula column reading a table this person may not open; 422 too-large-to-sort (\"Atlas can't sort a table this large by this column\") for one in unsortableColumns; both name key. HTTP 403 not-own-answer (DG-615): an answer erase named a row that is not the person's own form answer in a table they may open; nothing was erased. HTTP 422 too-many-answers (DG-615): more answers than one download takes, with max. DG-591 (planTableDownload, planWorkbookDownload, listTableDownloadRows, createExportRecord): 403 download-not-allowed when the owner switched downloads off for people who are no owners; 422 view-uses-internal when a customer file's view filters by a column that stays out (key, table and column name it; choose another view).",
             "maxLength": 4096
           },
           "requestId": {
@@ -66309,7 +67239,7 @@
         "additionalProperties": false
       },
       "CreateExportRecordRequest": {
-        "description": "The export the browser rendered (the last two variants: a diagram download, DG-58, or a chart download, DG-560, which alone may be a pdf): exactly one of revisionId (the editor's last saved revision) or publicationId (the reading page's publication), the references view it rendered (partsView: absent means live; when present it must be one of the variant's view names) and the part set it rendered. audience must equal the exported revision's front matter audience (customer, otherwise internal).",
+        "description": "The export the browser rendered (variants three and four: a diagram download, DG-58, or a chart download, DG-560, which alone may be a pdf; the last variant: a table or workbook download, DG-591, which names no source): exactly one of revisionId (the editor's last saved revision) or publicationId (the reading page's publication), the references view it rendered (partsView: absent means live; when present it must be one of the variant's view names) and the part set it rendered. audience must equal the exported revision's front matter audience (customer, otherwise internal).",
         "oneOf": [
           {
             "type": "object",
@@ -66428,6 +67358,39 @@
             },
             "required": ["acknowledgeUngoverned", "format", "publicationId"],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "DG-591: a table's or a workbook's download. The server decides its plan again and keeps it as evidence.",
+            "properties": {
+              "acknowledgeUngoverned": {
+                "const": true
+              },
+              "format": {
+                "type": "string",
+                "enum": ["html", "xlsx", "csv", "pdf"]
+              },
+              "audience": {
+                "type": "string",
+                "enum": ["internal", "customer"]
+              },
+              "columns": {
+                "type": "string",
+                "enum": ["view", "all"]
+              },
+              "view": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "acknowledgeUngoverned",
+              "format",
+              "audience",
+              "columns"
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -66516,7 +67479,7 @@
       },
       "ExportRecord": {
         "type": "object",
-        "description": "The stored record of one document export, diagram download (DG-58) or chart download (DG-560). Immutable; operators read records in the database and its backups, there is no read or list operation.",
+        "description": "The stored record of one document export, diagram download (DG-58), chart download (DG-560) or table or workbook download (DG-591). Immutable; operators read records in the database and its backups, there is no read or list operation.",
         "properties": {
           "id": {
             "type": "string",
@@ -66528,7 +67491,7 @@
           },
           "format": {
             "type": "string",
-            "enum": ["pdf", "markdown", "png", "svg", "html"]
+            "enum": ["pdf", "markdown", "png", "svg", "html", "xlsx", "csv"]
           },
           "audience": {
             "type": "string",
@@ -68292,6 +69255,22 @@
       ],
       "condition": "Read access to the table's head plus its rows setting (RS-45 contract, section 5): folder owners and asset co-owners always; contributors when rows.change is contributors (default) or readers; readers when readers; listed people when chosen; with rows.own only rows they added.",
       "workItem": "DG-584"
+    },
+    "table.download": {
+      "roles": [
+        "folder-owner",
+        "co-owner",
+        "private-author",
+        "contributor",
+        "reader"
+      ],
+      "condition": "Read access to the table or workbook (its head, or its publication) and the download switch of its topmost document, on by default; an owner of that document always.",
+      "workItem": "DG-591"
+    },
+    "table.download.manage": {
+      "roles": ["folder-owner", "co-owner", "private-author", "document-owner"],
+      "condition": "An owner of a document that is held by no other; on an owned table or chart it is refused owned-by-parent.",
+      "workItem": "DG-591"
     },
     "admin.design-defaults.manage": {
       "roles": ["platform-administrator"],
@@ -71279,7 +72258,19 @@
           "operations": ["confirmDesignChecks"]
         }
       ],
-      "planned": [],
+      "planned": [
+        {
+          "family": "table-downloads",
+          "workItem": "DG-591",
+          "operations": [
+            "planTableDownload",
+            "planWorkbookDownload",
+            "listTableDownloadRows",
+            "getDownloadSetting",
+            "setDownloadSetting"
+          ]
+        }
+      ],
       "unclassified": {
         "note": "Owner decision 2026-11-11: every operation listed here then (33) goes to MCP and is planned under DG-335, so the list is empty. Implemented operations that fit no owner exclusion and that no open roadmap item plainly brings to MCP would wait here for an owner decision. Never add an operation here to make the coverage test pass.",
         "operations": []

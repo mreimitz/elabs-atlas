@@ -32,7 +32,6 @@
 * [User tables launch acceptance](DG-595-table-launch-acceptance/) - Browse user tables launch acceptance.
 * [Test time: parallel DB suites, a fair gate queue and walk timing](DG-597-test-time-parallel-db-fair-queue/) - Browse test time: parallel db suites, a fair gate queue and walk timing.
 * [On brand by default, off brand per asset](DG-610-design-system-restrictions/) - Browse on brand by default, off brand per asset.
-* [Design system as an asset kind in folders; the nearest design system](DG-611-design-system-in-folders/) - Browse design system as an asset kind in folders; the nearest design system.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [Search: the rest of a search under 20 ms, or a target that fits it](DG-624-search-rest-under-20ms/) - Browse search: the rest of a search under 20 ms, or a target that fits it.
 * [Design overview: ready under 1 s from fewer reads in fewer stages](DG-625-design-overview-ready-under/) - Browse design overview: ready under 1 s from fewer reads in fewer stages.

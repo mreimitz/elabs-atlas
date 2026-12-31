@@ -532,6 +532,7 @@
 * [Design system editor with live preview](DG-608-design-system-editor/) - Browse design system editor with live preview.
 * [Start a design system from DESIGN.md, PowerPoint or PDF](DG-609-design-system-import/) - Browse start a design system from design.md, powerpoint or pdf.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
+* [Design system as an asset kind in folders; the nearest design system](DG-611-design-system-in-folders/) - Browse design system as an asset kind in folders; the nearest design system.
 * [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.
 * [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.
 * [Dialog footer buttons follow the controls rule](DG-614-dialog-footer-buttons-follow/) - Browse dialog footer buttons follow the controls rule.

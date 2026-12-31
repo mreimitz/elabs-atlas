@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-31T19:53:33Z"
+timestamp: "2026-12-31T21:00:48Z"
 status: "current"
 ---
 
@@ -1454,6 +1454,23 @@ Completed 2026-12-31. Roadmap item: [DG-609](/Roadmap/completed/DG-609-design-sy
 - `server/managed/design-import-pptx.mjs`
 - `server/managed/design-import-pdf.mjs`
 - `src/design/`
+
+### DG-611 — Design system as an asset kind in folders; the nearest design system
+
+Completed 2026-12-31. Roadmap item: [DG-611](/Roadmap/completed/DG-611-design-system-in-folders/item.md).
+
+**Shipped:** A design system is an asset kind that lives in any folder, and a folder can name a design system for everything below it. An asset uses its own choice, else the nearest folder's design system, else the workspace default. Folder design systems can be based on an official one and follow its updates, and their owners publish versions without review. Moving, copying and trashing them shows counts and offers Undo. A single document read, over HTTP on request and always over MCP, tells which design applies and which step supplied it.
+
+**Planned vs delivered:** 'Use it for this folder' starts unticked, while the RS-50 concept has it ticked: ticking it changes what other people in the folder see (supervisor decision 2026-12-31).
+
+**Known gaps:** The owner still confirms that folder editors may create folder design systems (DG-456). A design read handed a finished transaction answers null without a log line.
+
+**Where the code lives:**
+
+- `server/managed/folder-design-system-services.mjs`
+- `server/managed/design-resolution.mjs`
+- `src/spec/theme-resolution.mjs`
+- `scripts/integration/hosted-folder-design-systems.test.mjs`
 
 ### DG-612 — Add stop reuses this story's scenes and shared sections
 

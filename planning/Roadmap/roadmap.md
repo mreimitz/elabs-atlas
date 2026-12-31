@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-31T19:53:34Z"
+timestamp: "2026-12-31T21:00:48Z"
 status: "active"
 ---
 
@@ -70,7 +70,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
 * [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
-* [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-624-search-rest-under-20ms](DG-624-search-rest-under-20ms/item.md) — Search: the rest of a search under 20 ms, or a target that fits it · `planned`
 * [DG-625-design-overview-ready-under](DG-625-design-overview-ready-under/item.md) — Design overview: ready under 1 s from fewer reads in fewer stages · `planned`
@@ -108,7 +107,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-661-live-object-kinds](DG-661-live-object-kinds/item.md) — Live editing for diagrams, charts, stories and whiteboards · `planned`
 * [DG-662-live-fields-remaining-kinds](DG-662-live-fields-remaining-kinds/item.md) — Live editing for field pages and the remaining kinds · `planned`
 * [DG-663-people-parts-contract](DG-663-people-parts-contract/item.md) — People parts: contract and design target · `planned`
-* [DG-664-one-face-for-every-person](DG-664-one-face-for-every-person/item.md) — One face for every person · `planned`
+* [DG-664-one-face-for-every-person](DG-664-one-face-for-every-person/item.md) — One face for every person · `active`
 * [DG-665-person-name-card-people-list](DG-665-person-name-card-people-list/item.md) — Name, card and people list · `planned`
 * [DG-666-person-facts-and-reach](DG-666-person-facts-and-reach/item.md) — Person facts: role, team, local time, account state · `planned`
 * [DG-667-status-active-or-out](DG-667-status-active-or-out/item.md) — Status: Active or Out · `planned`
@@ -653,6 +652,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-608-design-system-editor](completed/DG-608-design-system-editor/item.md) — Design system editor with live preview · `done`
 * [DG-609-design-system-import](completed/DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
+* [DG-611-design-system-in-folders](completed/DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `done`
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`
 * [DG-613-live-scenes-and-routes](completed/DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `done`
 * [DG-614-dialog-footer-buttons-follow](completed/DG-614-dialog-footer-buttons-follow/item.md) — Dialog footer buttons follow the controls rule · `done`

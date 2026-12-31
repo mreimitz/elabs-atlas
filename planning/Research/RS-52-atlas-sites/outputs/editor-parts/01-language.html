@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drafting marks: the language of Atlas editor parts</title>
+
+</head>
+<body>
+
+
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+:root{--bg:oklch(0.985 0.002 257);--ink:oklch(0.3 0.021 257);--ink2:oklch(0.4 0.021 257);--mut:oklch(0.5 0.012 257);--line:oklch(0.88 0.004 257);--edge:oklch(0.63 0.008 257);--tray:oklch(0.945 0.004 257);--ground:oklch(0.955 0.003 257);--pen:oklch(0.875 0.148 116.5);--pent:oklch(0.44 0.14 116.5);--warn:oklch(0.5 0.14 50);--bad:oklch(0.5 0.2 25);--info:oklch(0.482 0.114 237.3)}
+.s{font:14px/20px "Source Sans 3",system-ui,sans-serif;color:var(--ink);background:var(--ground)}
+.m{font:500 11px/16px "Source Code Pro",ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.cap{font-size:13px;line-height:18px;color:var(--mut)}
+.card{background:#fff;border:1px solid var(--line);border-radius:4px}
+.ib{width:32px;height:32px;display:inline-grid;place-items:center;border:0;background:none;border-radius:4px;color:var(--ink2);padding:0}
+.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 "Source Sans 3",sans-serif;border:1px solid var(--edge);background:#fff;color:var(--ink)}
+.pri{background:var(--pen);border-color:var(--pen);color:oklch(0.24 0.015 285)}
+.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border:1px solid currentColor;border-radius:2px;font:500 11px/1 "Source Code Pro",monospace;letter-spacing:.04em;text-transform:uppercase;background:#fff}
+.stamp::before{content:"";width:5px;height:5px;background:currentColor}
+.hatch{background-image:repeating-linear-gradient(135deg,transparent 0 5px,oklch(0.3 0.021 257/.1) 5px 6px)}
+.dot{background:radial-gradient(oklch(0.3 0.021 257/.16) 1px,transparent 1px) 0 0/16px 16px var(--bg)}
+.float{background:#fff;border-radius:8px;box-shadow:0 0 0 1px oklch(0.3 0.02 257/.07),0 1px 2px oklch(0.3 0.02 257/.08),0 8px 24px -6px oklch(0.3 0.02 257/.18)}
+.c{position:absolute;width:10px;height:10px;border:0 solid var(--ink)}
+.tl{left:-1px;top:-1px;border-width:2px 0 0 2px}.tr{right:-1px;top:-1px;border-width:2px 2px 0 0}
+.bl{left:-1px;bottom:-1px;border-width:0 0 2px 2px}.br{right:-1px;bottom:-1px;border-width:0 2px 2px 0}
+.tk{position:absolute;width:1px;height:9px;background:var(--ink)}
+h2{margin:0;font:600 16px/20px "Source Sans 3",sans-serif}
+</style>
+
+<div class="s" style="width: 1200px; height: 920px; box-sizing: border-box; padding: 40px 48px; display: flex; flex-direction: column; gap: 24px">
+
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 8px; max-width: 700px">
+<span class="m">Atlas editor parts · proposal · example colours from the neutral theme</span>
+<h1 style="margin: 0; font: 600 40px/44px 'Source Sans 3', sans-serif">Drafting marks</h1>
+<p style="margin: 0; font-size: 16px; line-height: 24px; color: var(--ink2)">Every small part of every Atlas editor is drawn with six marks taken from a technical drawing. A person learns them once in a document. They mean the same on a page, a slide, a table and a board.</p>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px; align-items: flex-end">
+<span class="m">Sheet 1 of 10</span>
+<span class="m" style="color: var(--ink)">Ink · hairline · one lime pen</span>
+</div>
+</div>
+
+<div style="display: flex; gap: 24px; align-items: stretch">
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; flex: 1 1 0; min-width: 0">
+
+<div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="dot" style="height: 88px; position: relative; border-radius: 2px">
+<div style="position: absolute; left: 24px; right: 24px; top: 44px; height: 1px; background: var(--ink)"></div>
+<i class="tk" style="left: 24px; top: 40px"></i><i class="tk" style="right: 24px; top: 40px"></i>
+<span style="position: absolute; left: 50%; top: 34px; margin-left: -10px; width: 20px; height: 20px; background: #fff; border: 1px solid var(--ink); border-radius: 2px; display: grid; place-items: center"><svg class="i" style="width: 12px; height: 12px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span>
+</div>
+<div><h2>Tick</h2><p class="cap" style="margin: 4px 0 0">A place. Where a thing will go, where a line ends, which tab is open.</p></div>
+</div>
+
+<div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="dot" style="height: 88px; position: relative; border-radius: 2px">
+<div style="position: absolute; left: 36px; right: 36px; top: 20px; bottom: 16px; background: #fff; border: 1px solid var(--line)">
+<i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+<span class="m" style="position: absolute; left: -1px; top: -19px; color: var(--ink)">Hero</span>
+</div>
+</div>
+<div><h2>Corner</h2><p class="cap" style="margin: 4px 0 0">Selected. Four corners in ink and the name of the thing; never a coloured box.</p></div>
+</div>
+
+<div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="dot" style="height: 88px; position: relative; border-radius: 2px">
+<div style="position: absolute; left: 24px; right: 24px; top: 30px; height: 1px; background: var(--ink)"></div>
+<i class="tk" style="left: 24px; top: 26px"></i><i class="tk" style="right: 24px; top: 26px"></i>
+<span class="m" style="position: absolute; left: 50%; top: 22px; transform: translateX(-50%); background: var(--bg); padding: 0 6px; color: var(--ink)">Roomy · 96</span>
+<span class="m" style="position: absolute; left: 24px; top: 56px; color: var(--ink)">Reaches 3 pages</span>
+</div>
+<div><h2>Dimension</h2><p class="cap" style="margin: 4px 0 0">How much and how far. A size, a spacing step, what a change reaches.</p></div>
+</div>
+
+<div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="dot" style="height: 88px; border-radius: 2px; display: flex; flex-wrap: wrap; gap: 8px; align-content: center; padding: 0 16px; box-sizing: border-box">
+<span class="stamp" style="color: var(--ink)">Published</span>
+<span class="stamp" style="color: var(--mut)">Draft</span>
+<span class="stamp" style="color: var(--info)">Held · v4</span>
+<span class="stamp" style="color: var(--warn)">Waiting</span>
+<span class="stamp" style="color: var(--bad)">Broken</span>
+</div>
+<div><h2>Stamp</h2><p class="cap" style="margin: 4px 0 0">State, once. A word in a frame with a square dot; colour never alone.</p></div>
+</div>
+
+<div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="dot" style="height: 88px; position: relative; border-radius: 2px">
+<div class="hatch" style="position: absolute; left: 24px; right: 24px; top: 16px; bottom: 16px; border: 1px dashed var(--edge); display: grid; place-items: center">
+<span class="m" style="background: var(--bg); padding: 2px 8px; color: var(--ink)">Waits for Milan Keeper</span>
+</div>
+</div>
+<div><h2>Hatch</h2><p class="cap" style="margin: 4px 0 0">Not yours yet. A place that waits, a drop that would land, a thing you may not change.</p></div>
+</div>
+
+<div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div class="dot" style="height: 88px; border-radius: 2px; display: flex; align-items: center; justify-content: center; gap: 20px">
+<button class="btn pri" type="button">Publish</button>
+<span style="display: inline-flex; flex-direction: column; align-items: center; gap: 5px; font-weight: 600">Details<i style="display: block; width: 100%; height: 2px; background: var(--pen)"></i></span>
+<span class="fld" style="display: inline-block; width: 56px; height: 32px; border: 1px solid var(--edge); border-radius: 4px; background: #fff; outline: 2px solid var(--pent); outline-offset: 1px"></span>
+</div>
+<div><h2>Pen</h2><p class="cap" style="margin: 4px 0 0">The next step, the open tab, the focus. One lime mark on a surface, never two.</p></div>
+</div>
+
+</div>
+
+<div class="card" style="width: 316px; flex: none; padding: 18px 18px 14px; display: flex; flex-direction: column; gap: 10px">
+<span class="m">One vocabulary · proposed</span>
+<div style="display: grid; grid-template-columns: 76px minmax(0, 1fr); row-gap: 9px; column-gap: 12px; font-size: 13px; line-height: 18px">
+<b>Add</b><span style="color: var(--ink2)">Put a new thing here. Not Insert, New or Create.</span>
+<b>New</b><span style="color: var(--ink2)">Only for a new asset in the tree.</span>
+<b>Delete</b><span style="color: var(--ink2)">The thing is gone. Undo brings it back.</span>
+<b>Remove</b><span style="color: var(--ink2)">Out of this place. The thing stays.</span>
+<b>Done</b><span style="color: var(--ink2)">Leave editing. Everything is saved.</span>
+<b>Close</b><span style="color: var(--ink2)">Shut a dialog that changed nothing.</span>
+<b>Undo</b><span style="color: var(--ink2)">Your own last step.</span>
+<b>Restore</b><span style="color: var(--ink2)">Bring back an earlier version.</span>
+<b>Take back</b><span style="color: var(--ink2)">Undo what already reached others.</span>
+<b>Publish</b><span style="color: var(--ink2)">Readers see it. Never Release.</span>
+</div>
+</div>
+</div>
+
+<div class="card dot" style="position: relative; height: 214px; flex: none; overflow: hidden">
+<span class="m" style="position: absolute; left: 18px; top: 14px">All six at work · a block on a page</span>
+<div style="position: absolute; left: 150px; top: 62px; width: 500px; height: 56px; background: #fff; border: 1px solid var(--line); padding: 10px 16px; box-sizing: border-box">
+<i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+<span class="m" style="position: absolute; left: -1px; top: -19px; color: var(--ink)">Key figures</span>
+<span class="stamp" style="position: absolute; right: -1px; top: -24px; color: var(--info)">Held · v4</span>
+<div style="display: flex; gap: 40px; align-items: baseline"><span style="font: 600 24px/32px 'Source Sans 3', sans-serif">412</span><span style="font: 600 24px/32px 'Source Sans 3', sans-serif">38</span><span style="font: 600 24px/32px 'Source Sans 3', sans-serif">96%</span><span class="cap">Counted from Partners · live</span></div>
+</div>
+<span style="position: absolute; left: 112px; top: 70px; display: inline-flex; flex-direction: column; gap: 2px">
+<button class="ib" type="button" aria-label="Drag Key figures" style="width: 24px; height: 20px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="17" r="1"/></svg></button>
+<button class="ib" type="button" aria-label="All commands for Key figures" style="width: 24px; height: 20px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+</span>
+<div style="position: absolute; left: 150px; width: 500px; top: 140px; height: 1px; background: var(--ink)"></div>
+<i class="tk" style="left: 150px; top: 136px"></i><i class="tk" style="left: 649px; top: 136px"></i>
+<button type="button" aria-label="Add a block here" style="position: absolute; left: 390px; top: 130px; width: 20px; height: 20px; padding: 0; background: #fff; border: 1px solid var(--ink); border-radius: 2px; display: grid; place-items: center; color: var(--ink)"><svg class="i" style="width: 12px; height: 12px" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<div class="hatch" style="position: absolute; left: 150px; top: 162px; width: 500px; height: 34px; border: 1px dashed var(--edge); box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; gap: 10px"><span class="stamp" style="color: var(--warn)">Waiting</span><span class="cap" style="color: var(--ink2)">A form that writes into Partners waits for its owner's yes.</span></div>
+<div style="position: absolute; left: 690px; top: 62px; bottom: 18px; width: 1px; background: var(--ink)"></div>
+<i style="position: absolute; left: 686px; top: 62px; width: 9px; height: 1px; background: var(--ink)"></i><i style="position: absolute; left: 686px; bottom: 18px; width: 9px; height: 1px; background: var(--ink)"></i>
+<span class="m" style="position: absolute; left: 702px; top: 120px; color: var(--ink)">Compact · 48</span>
+<div style="position: absolute; right: 24px; top: 58px; width: 250px; display: flex; flex-direction: column; gap: 10px">
+<span class="cap" style="color: var(--ink2)">Corners and a name say what is selected. A stamp says its state. The tick line with a plus adds below it. Hatch marks what waits. The dimension names the spacing step.</span>
+<span style="display: flex; gap: 8px; align-items: center"><button class="btn pri" type="button">Publish</button><span class="cap">the only lime on the screen</span></span>
+</div>
+</div>
+
+</div>
+
+
+</body>
+</html>

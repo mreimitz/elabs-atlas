@@ -318,6 +318,15 @@ Taken on 1 January 2027 after the [inventory](../notes/2027-01-01-editor-parts-i
 | D79 | **A block is edited in the one shared dialog, in documents and on pages alike; editors that draw on a canvas keep their docked panel.** The document's Block panel is replaced by the dialog. Chart, slides and whiteboard keep their panel, because the drawing must stay visible while a value changes. Narrows D78. (Not chosen: the dialog everywhere, which rebuilds five shipped surfaces; a docked panel everywhere, which reverses D13.) |
 | D80 | **One view of a record: the modal.** The table editor opens the same designed modal a page opens (D45, D47); its slide-over from the side is rebuilt. (Not chosen: the slide-over everywhere; keeping both.) |
 
+## 19. After the mockups of the editor parts
+
+Taken on 1 January 2027 on the [mockups of the shared editor parts](2027-01-01-editor-parts-mockups.md).
+
+| | Decision |
+| --- | --- |
+| D81 | **One vocabulary for every Atlas editor, ten words.** Add: put a new thing here (not Insert, New or Create). New: only for a new asset in the tree. Delete: the thing is gone, and Undo brings it back. Remove: out of this place, the thing stays. Done: leave editing, everything is saved. Close: shut a dialog that changed nothing. Undo: your own last step. Restore: bring back an earlier version. Take back: undo what already reached others. Publish: readers see it (D72). This settles the open word for undoing someone's act. (Not chosen: one word for Undo, Restore and Take back, which loses the difference between an own edit and something others saw; deciding later, in context.) |
+| D82 | **The next mockup is three editors in context**: a document, a page canvas and a table drawn with the shared parts, to show whether the marks hold together at full size. (Not chosen: a dark theme of the sheets first; going straight to the roadmap item.) |
+
 # Citations
 
 - This topic: [review](../notes/2026-12-31-concept-review.md), [market comparison](../notes/2026-12-31-governed-composition-market.md), [code, format and static drawing note](../notes/2026-12-31-code-format-and-static-drawing.md), [product spec](2026-12-29-sites-prd.md), [library RFC](2026-12-29-elabs-components-rfc.md), [launch kit](2026-12-29-launch-kit.md).

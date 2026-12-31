@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Motion: how the marks arrive and leave</title>
+
+</head>
+<body>
+
+
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+:root{--bg:oklch(0.985 0.002 257);--ink:oklch(0.3 0.021 257);--ink2:oklch(0.4 0.021 257);--mut:oklch(0.5 0.012 257);--line:oklch(0.88 0.004 257);--edge:oklch(0.63 0.008 257);--tray:oklch(0.945 0.004 257);--ground:oklch(0.955 0.003 257);--pen:oklch(0.875 0.148 116.5);--pent:oklch(0.44 0.14 116.5);--warn:oklch(0.5 0.14 50);--bad:oklch(0.5 0.2 25);--info:oklch(0.482 0.114 237.3);--side:oklch(0.3 0.021 257);--pk0:oklch(0.626 0.188 256);--pk1:oklch(0.627 0.107 194);--pk2:oklch(0.429 0.142 143);--pk3:oklch(0.64 0.13 100);--pk4:oklch(0.534 0.147 47);--pk5:oklch(0.67 0.215 19);--pk6:oklch(0.576 0.235 342);--pk7:oklch(0.455 0.192 304);--t1:120ms;--t2:160ms;--t3:200ms;--o:cubic-bezier(.16,1,.3,1);--x:cubic-bezier(.4,0,1,1);--sp:linear(0,.36 9%,.78 19%,1.03 31%,1.06 38%,1.04 47%,1 62%,.995 78%,1)}
+.s{font:14px/20px "Source Sans 3",system-ui,sans-serif;color:var(--ink);background:var(--ground)}
+.m{font:500 11px/16px "Source Code Pro",ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.cap{font-size:13px;line-height:18px;color:var(--mut)}
+.card{background:#fff;border:1px solid var(--line);border-radius:4px}
+.ib{width:32px;height:32px;display:inline-grid;place-items:center;border:0;background:none;border-radius:4px;color:var(--ink2);padding:0;flex:none}
+.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn{height:32px;padding:0 14px;border-radius:4px;font:600 14px/1 "Source Sans 3",sans-serif;border:1px solid var(--edge);background:#fff;color:var(--ink);white-space:nowrap}
+.pri{background:var(--pen);border-color:var(--pen);color:oklch(0.24 0.015 285)}
+.stamp{display:inline-flex;align-items:center;gap:6px;height:20px;padding:0 7px;border:1px solid currentColor;border-radius:2px;font:500 11px/1 "Source Code Pro",monospace;letter-spacing:.04em;text-transform:uppercase;background:#fff;white-space:nowrap}
+.stamp::before{content:"";width:5px;height:5px;background:currentColor;flex:none}
+.hatch{background-image:repeating-linear-gradient(135deg,transparent 0 5px,oklch(0.3 0.021 257/.1) 5px 6px)}
+.dot{background:radial-gradient(oklch(0.3 0.021 257/.16) 1px,transparent 1px) 0 0/16px 16px var(--bg)}
+.float{background:#fff;border-radius:8px;box-shadow:0 0 0 1px oklch(0.3 0.02 257/.07),0 1px 2px oklch(0.3 0.02 257/.08),0 8px 24px -6px oklch(0.3 0.02 257/.18)}
+.c{position:absolute;width:10px;height:10px;border:0 solid var(--ink)}
+.tl{left:-1px;top:-1px;border-width:2px 0 0 2px}.tr{right:-1px;top:-1px;border-width:2px 2px 0 0}
+.bl{left:-1px;bottom:-1px;border-width:0 0 2px 2px}.br{right:-1px;bottom:-1px;border-width:0 2px 2px 0}
+.tk{position:absolute;width:1px;height:9px;background:var(--ink)}
+.fld{height:32px;border:1px solid var(--edge);border-radius:4px;padding:0 10px;background:#fff;font:14px/30px "Source Sans 3",sans-serif;color:var(--ink);box-sizing:border-box;display:flex;align-items:center;gap:8px}
+.mi{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:4px;white-space:nowrap}
+.av{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;font:600 10px/1 "Source Sans 3",sans-serif;background:#fff;border:1.5px solid var(--ink2);color:var(--ink);flex:none}
+h2{margin:0;font:600 16px/20px "Source Sans 3",sans-serif}
+.ib{transition:background var(--t1) linear,color var(--t1) linear}.ib:hover{background:var(--tray);color:var(--ink)}
+.btn{transition:transform var(--t1) var(--o),filter var(--t1) linear}.btn:hover{filter:brightness(.97)}.btn:active{transform:scale(.97)}
+.mi{transition:background 80ms linear}.mi:hover{background:var(--tray)}
+:is(.ib,.btn,.pw):focus-visible{outline:2px solid var(--pent);outline-offset:1px}
+.pl{display:inline-flex;align-items:center;gap:6px;cursor:pointer;flex:none}
+.pl::after{content:"Shown";font:500 11px/16px "Source Code Pro",ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);width:44px}
+.pl:has(.pw:not(:checked))::after{content:"Hidden"}
+.pw{appearance:none;width:14px;height:14px;margin:0;border:1px solid var(--edge);border-radius:2px;background:#fff;flex:none;display:grid;place-items:center;transition:background var(--t1) linear,border-color var(--t1) linear;cursor:pointer}
+.pw::after{content:"";width:6px;height:6px;background:#fff;transform:scale(0);transition:transform var(--t2) var(--sp)}
+.pw:checked{background:var(--ink);border-color:var(--ink)}.pw:checked::after{transform:none}
+.card :is(.float,.tp,.ts){transition:opacity var(--t1) linear,transform var(--t2) var(--o)}
+.card .c{transition:opacity var(--t1) linear,transform var(--t2) var(--o)}
+.card .tg{transition:opacity var(--t1) linear 40ms}
+.card :is(.hl,.vl){transition:transform var(--t2) var(--o),opacity 60ms linear}
+.card .tk{transition:transform var(--t1) var(--o) 90ms}
+.card :is(.pb,.pn){transition:transform var(--t3) var(--sp) 50ms,opacity var(--t1) linear 50ms}
+.card:has(.pw:not(:checked)) :is(.float,.tp){opacity:0;transform:translateY(6px) scale(.97);transition:opacity 100ms var(--x),transform 100ms var(--x)}
+.card:has(.pw:not(:checked)) .ts{opacity:0;transform:translateY(8px);transition:opacity 110ms var(--x),transform 110ms var(--x)}
+.card:has(.pw:not(:checked)) .c{opacity:0;transition:opacity 90ms var(--x),transform 90ms var(--x)}
+.card:has(.pw:not(:checked)) .tl{transform:translate(-8px,-8px)}.card:has(.pw:not(:checked)) .tr{transform:translate(8px,-8px)}
+.card:has(.pw:not(:checked)) .bl{transform:translate(-8px,8px)}.card:has(.pw:not(:checked)) .br{transform:translate(8px,8px)}
+.card:has(.pw:not(:checked)) .tg{opacity:0;transition:opacity 90ms linear}
+.card:has(.pw:not(:checked)) .hl{transform:scaleX(0);opacity:0;transition:transform 90ms var(--x),opacity 90ms linear}
+.card:has(.pw:not(:checked)) .vl{transform:scaleY(0);opacity:0;transition:transform 90ms var(--x),opacity 90ms linear}
+.card:has(.pw:not(:checked)) .tk{transform:scaleY(0);transition:transform 90ms var(--x)}
+.card:has(.pw:not(:checked)) :is(.pb,.pn){opacity:0;transform:scale(.6);transition:opacity 90ms linear,transform 90ms var(--x)}
+.fc{position:relative;display:inline-flex;flex:none;border-radius:999px;isolation:isolate;--fs:24px;width:var(--fs);height:var(--fs)}
+.fc>.fi{position:absolute;inset:0;border-radius:inherit;display:grid;place-items:center;overflow:hidden;white-space:nowrap;font:500 10px/1 "Source Sans 3",sans-serif;background:color-mix(in oklab,var(--fk) 24%,#fff);color:color-mix(in oklab,var(--fk) 45%,var(--ink))}
+.fc>.fi>svg{width:56%;height:56%}
+.fc.as,.fc.as>.fi{border-radius:30%}
+.fc.fa>.fi{background:var(--tray);color:var(--mut)}
+.fc.iv>.fi{background:#fff;border:1px dashed currentColor;box-sizing:border-box}
+.fc.tm::before{content:"";position:absolute;inset:0;translate:14% -10%;border:1px solid var(--fk);border-radius:999px}
+.fc>.fg{position:absolute;left:-15%;top:-15%;width:130%;height:130%;overflow:visible;fill:none;pointer-events:none}
+.fc>.fg path{stroke:var(--fk);stroke-linecap:round}.fc>.fg .gy{stroke:var(--mut)}
+.fc>.fg .f2{stroke-width:2.4}.fc>.fg .wr{stroke-dasharray:62 38}.fc>.fg .tc{stroke:var(--ink);stroke-dasharray:1 9;stroke-width:4}
+.fc>.fb{position:absolute;z-index:1;right:-16%;bottom:-16%;width:48%;height:48%;display:flex;align-items:center;justify-content:center;border-radius:999px;color:var(--ink);background:#fff;box-shadow:0 0 0 1px var(--edge);font:700 calc(var(--fs)*.32)/1 "Source Sans 3",sans-serif}
+.fc>.fb>svg{width:68%;height:68%}.fc>.fb.ty{width:62%;height:40%;gap:8%}
+.fc>.fb>i{width:17%;aspect-ratio:1;border-radius:999px;background:currentColor;animation:face-dot 1.2s ease-in-out infinite}
+.fc>.fb>i:nth-child(2){animation-delay:.15s}.fc>.fb>i:nth-child(3){animation-delay:.3s}
+.fc>.fc{position:absolute;z-index:1;right:-22%;bottom:-22%;box-shadow:0 0 0 2px #fff}
+.fc .dr{animation:face-draw 480ms cubic-bezier(.2,0,0,1) backwards}
+.fc .wr{animation:face-write 2.4s linear infinite}
+.fc .tv{animation:face-travel 9s linear infinite}
+.card:has(.pw:not(:checked)) .fc .dr{animation:none;opacity:0}
+.fk{display:inline-flex;align-items:center;--sf:#fff}
+.fk>.fc{box-shadow:0 0 0 calc(var(--fs)*.08) var(--sf)}
+.fk>.fc+.fc{margin-left:calc(var(--fs)*-.06)}
+.fk>.fc.rg{box-shadow:0 0 0 calc(var(--fs)*.2) var(--sf)}
+.fk>.fc+.fc.rg{margin-left:calc(var(--fs)*.06)}
+.fk>.fc+.fc.pt{margin-left:calc(var(--fs)*.7)}
+.fk>.fc.pt::before{content:"";position:absolute;top:10%;bottom:10%;left:calc(var(--fs)*-.32);width:1px;background:var(--edge)}
+.fk>.fm{margin-left:8px;font:500 12px/1 "Source Sans 3",sans-serif;color:var(--ink2)}
+@keyframes face-draw{from{stroke-dasharray:100 100;stroke-dashoffset:100}to{stroke-dasharray:100 100;stroke-dashoffset:0}}
+@keyframes face-write{to{stroke-dashoffset:-100}}
+@keyframes face-travel{to{stroke-dashoffset:-145.6}}
+@keyframes face-dot{0%,60%,100%{transform:none}30%{transform:translateY(-60%)}}
+@media (prefers-reduced-motion:reduce){.card *,.card *::after{transition-duration:.01ms!important;transition-delay:0s!important}.fc *{animation:none!important}}
+</style>
+<style>
+.lab{--t1:120ms;--t2:160ms;--t3:200ms;--o:cubic-bezier(.16,1,.3,1);--x:cubic-bezier(.4,0,1,1);--sp:linear(0,.36 9%,.78 19%,1.03 31%,1.06 38%,1.04 47%,1 62%,.995 78%,1)}
+.sw{appearance:none;width:16px;height:16px;margin:2px 0 0;border:1px solid var(--edge);border-radius:2px;background:#fff;flex:none;display:grid;place-items:center;transition:background var(--t1),border-color var(--t1)}
+.sw::after{content:"";width:8px;height:8px;background:#fff;transform:scale(0);transition:transform var(--t2) var(--sp)}
+.sw:checked{background:var(--ink);border-color:var(--ink)}.sw:checked::after{transform:none}
+.sw:focus-visible{outline:2px solid var(--pent);outline-offset:1px}
+.cn{opacity:0;transition:transform 90ms var(--x),opacity 90ms var(--x)}
+.cn.tl{transform:translate(-8px,-8px)}.cn.tr{transform:translate(8px,-8px)}.cn.bl{transform:translate(-8px,8px)}.cn.br{transform:translate(8px,8px)}
+.tg,.hd,.tb{opacity:0;transition:opacity 90ms var(--x),transform 90ms var(--x)}
+.tg,.tb{transform:translateY(4px)}.hd{transform:translateX(6px)}
+.lab:has(#c1:checked) .cn{opacity:1;transform:none;transition:transform var(--t2) var(--o),opacity var(--t1) linear}
+.lab:has(#c1:checked) :is(.tg,.hd,.tb){opacity:1;transform:none;transition:opacity var(--t1) linear 40ms,transform var(--t2) var(--o) 40ms}
+.il{transform:scaleX(0);opacity:0;transition:transform 90ms var(--x),opacity 90ms linear}
+.ik{transform:scaleY(0);transition:transform 90ms var(--x)}
+.ip{transform:scale(.4);opacity:0;transition:transform 90ms var(--x),opacity 90ms linear}
+.lab:has(#c2:checked) .il{transform:none;opacity:1;transition:transform var(--t2) var(--o),opacity 60ms linear}
+.lab:has(#c2:checked) .ik{transform:none;transition:transform var(--t1) var(--o) 90ms}
+.lab:has(#c2:checked) .ip{transform:none;opacity:1;transition:transform var(--t3) var(--sp) 50ms,opacity var(--t1) linear 50ms}
+.fl{opacity:0;visibility:hidden;transition:opacity 100ms var(--x),transform 100ms var(--x),visibility 0s 100ms}
+.mn{transform:translateY(-4px) scale(.97);transform-origin:top left}.bb{transform:translateY(4px) scale(.97);transform-origin:bottom center}
+.lab:has(#c3:checked) .mn,.lab:has(#c4:checked) .bb{opacity:1;visibility:visible;transform:none;transition:opacity var(--t1) linear,transform var(--t2) var(--o)}
+.mn .mi{opacity:0;transform:translateY(3px)}
+.lab:has(#c3:checked) .mn .mi{opacity:1;transform:none;transition:opacity var(--t1) linear calc(var(--n)*14ms + 30ms),transform var(--t2) var(--o) calc(var(--n)*14ms + 30ms)}
+.sc{opacity:0;visibility:hidden;transition:opacity 110ms linear,visibility 0s 110ms}
+.dg{opacity:0;visibility:hidden;transform:translateY(10px) scale(.98);transition:opacity 110ms var(--x),transform 110ms var(--x),visibility 0s 110ms}
+.dr{transform:scaleX(0);transform-origin:left}
+.lab:has(#c5:checked) .sc{opacity:1;visibility:visible;transition:opacity var(--t1) linear}
+.lab:has(#c5:checked) .dg{opacity:1;visibility:visible;transform:none;transition:opacity var(--t1) linear,transform var(--t3) var(--o)}
+.lab:has(#c5:checked) .dr{transform:none;transition:transform 260ms var(--o) 120ms}
+.kfw{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--t3) var(--o),opacity var(--t1) linear,margin var(--t3) var(--o)}
+.lab:has(#c6:checked) .kfw{grid-template-rows:0fr;opacity:0;margin-bottom:-56px}
+.ts{opacity:0;visibility:hidden;transform:translateY(12px);transition:opacity 100ms var(--x),transform 100ms var(--x),visibility 0s 100ms}
+.lab:has(#c6:checked) .ts{opacity:1;visibility:visible;transform:none;transition:opacity var(--t1) linear 80ms,transform var(--t3) var(--o) 80ms}
+.tm{transform-origin:left}.lab:has(#c6:checked) .tm{transform:scaleX(0);transition:transform 10s linear .3s}
+.tw span{transition:transform var(--t2) var(--o),opacity var(--t1) linear}
+.tw .b{transform:translateY(100%);opacity:0}
+.lab:has(#c7:checked) .tw .a{transform:translateY(-100%);opacity:0}.lab:has(#c7:checked) .tw .b{transform:none;opacity:1}
+.pb{max-width:96px;overflow:hidden;transition:max-width var(--t3) var(--o),opacity var(--t1) linear,padding var(--t3) var(--o),margin var(--t3) var(--o)}
+.lab:has(#c7:checked) .pb{max-width:0;opacity:0;padding-inline:0;margin-left:-9px;border-width:0}
+.lk{transition:transform var(--t3) var(--o),box-shadow var(--t2) linear}
+.lab:has(#c8:checked) .lk{transform:translate(22px,-132px) rotate(-.7deg);opacity:.94;box-shadow:0 0 0 1px oklch(0.3 0.02 257/.1),0 12px 28px -8px oklch(0.3 0.02 257/.3)}
+.gh{opacity:0;transition:opacity 90ms linear}.lab:has(#c8:checked) .gh{opacity:1;transition:opacity var(--t1) linear 60ms}
+.ll{opacity:0;transform:scaleX(.5);transition:opacity 90ms linear,transform 90ms var(--x)}
+.lab:has(#c8:checked) .ll{opacity:1;transform:none;transition:opacity 60ms linear 120ms,transform var(--t2) var(--sp) 120ms}
+.hx{clip-path:inset(0 100% 0 0);transition:clip-path 110ms var(--x)}
+.lab:has(#c9:checked) .hx{clip-path:inset(0);transition:clip-path var(--t3) var(--o)}
+.bs{opacity:0;transform:scale(1.25) rotate(-4deg);transition:opacity 90ms linear,transform 90ms var(--x)}
+.lab:has(#c9:checked) .bs{opacity:1;transform:none;transition:transform var(--t3) var(--sp) 120ms,opacity 80ms linear 120ms}
+.kn{transition:opacity var(--t2) linear}.lab:has(#c9:checked) .kn{opacity:.3}
+@media (prefers-reduced-motion:reduce){.lab *,.lab *::after{transition-duration:.01ms!important;transition-delay:0s!important}}
+</style>
+
+<div class="s" style="width: 1200px; box-sizing: border-box; padding: 40px 48px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 48px">
+<div style="display: flex; flex-direction: column; gap: 6px; max-width: 760px">
+<span class="m">Atlas editor parts · proposal · example colours from the neutral theme</span>
+<h1 style="margin: 0; font: 600 32px/38px 'Source Sans 3', sans-serif">Motion: how the marks arrive and leave</h1>
+<p style="margin: 0; font-size: 15px; line-height: 22px; color: var(--ink2)">Small, fast and from where they belong. A part that arrives says where it came from; a part that leaves gets out of the way sooner than it came.</p>
+</div>
+<span class="m">Sheet 2 of 10</span>
+</div>
+<div class="lab" style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 16px"><div class="card dot" style="position: relative; height: 660px; overflow: hidden">
+<div style="position: absolute; inset: 0 0 auto 0; height: 48px; background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; padding: 0 16px; box-sizing: border-box">
+<span class="cap">Partner hub</span><svg class="i" style="width: 12px; height: 12px; color: var(--mut)" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><b>Home</b>
+<span class="stamp" style="color: var(--ink)"><span class="tw" style="display: inline-grid; overflow: hidden; height: 12px; line-height: 12px"><span class="a" style="grid-area: 1 / 1">Draft</span><span class="b" style="grid-area: 1 / 1">Published</span></span></span>
+<span class="cap" style="display: inline-flex; gap: 6px; align-items: center"><svg class="i" style="width: 14px; height: 14px; " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Saved 14:02</span>
+<span style="flex: 1"></span><button class="ib" type="button" aria-label="Undo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button><button class="ib" type="button" aria-label="Redo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+<button class="btn pri pb" type="button" style="margin-left: 0">Publish</button><button class="btn" type="button">Done</button>
+</div>
+<div style="position: absolute; left: 110px; top: 84px; width: 560px; background: #fff; border: 1px solid var(--line); padding: 28px 32px 32px; box-sizing: border-box; display: flex; flex-direction: column">
+<div style="position: relative"><h2 style="font-size: 22px; line-height: 28px">The partner programme, in one place.</h2>
+<p style="margin: 8px 0 0; color: var(--ink2)">Requests, people, numbers and the reference material the <span style="position: relative; background: oklch(0.875 0.148 116.5 / .35)">partner team<span style="position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%)"><span class="fl bb float" style="display: flex; padding: 4px; gap: 2px"><button class="ib" type="button" aria-label="Bold"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h6a3.500 3.500 0 0 1 0 7H7zM7 12h7a3.500 3.500 0 0 1 0 7H7z"/></svg></button><button class="ib" type="button" aria-label="Italic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5h7M7 19h7M14 5l-4 14"/></svg></button><button class="ib" type="button" aria-label="Link"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></button><button class="ib" type="button" aria-label="Comment"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v11H10l-5 4z"/></svg></button></span></span></span> works from.</p></div>
+<div style="position: relative; height: 84px">
+<i class="il" style="position: absolute; left: 0; right: 0; top: 36px; height: 1px; background: var(--ink)"></i><i class="tk ik" style="left: 0; top: 32px"></i><i class="tk ik" style="right: 0; top: 32px"></i>
+<span class="ip" style="position: absolute; left: 50%; top: 26px; margin-left: -10px"><button class="pb" type="button" aria-label="Add a block here" style="width: 20px; height: 20px; padding: 0; background: #fff; border: 1px solid var(--ink); border-radius: 2px; display: grid; place-items: center; color: var(--ink); flex: none; "><svg class="i" style="width: 12px; height: 12px; " viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></span>
+<i class="ll" style="position: absolute; left: 0; right: 0; top: 35px; height: 3px; background: var(--ink)"></i>
+<span class="fl mn float" style="position: absolute; left: 50%; top: 52px; margin-left: -10px; width: 232px; padding: 6px; z-index: 3; display: flex; flex-direction: column"><span class="m" style="padding: 4px 10px">Add</span><span class="mi" style="--n: 0"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V5h14v1M12 5v14M9 19h6"/></svg><span style="flex: 1">Text</span><span class="m">/t</span></span><span class="mi" style="--n: 1"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5a1 1 0 1 0 0-.01"/></svg><span style="flex: 1">Picture</span><span class="m">/p</span></span><span class="mi" style="--n: 2"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M10 20V4M15 20v-7M20 20v-12"/></svg><span style="flex: 1">Chart</span><span class="m">/c</span></span><span class="mi" style="--n: 3"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14"/></svg><span style="flex: 1">List from a table</span><span class="m">/l</span></span><span class="mi" style="--n: 4"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c1.8.8 3 2.7 3 5.5"/></svg><span style="flex: 1">People</span><span class="m">/pe</span></span></span>
+</div>
+<div class="kfw" style="margin-bottom: 0"><div style="min-height: 0; overflow: visible"><div style="position: relative; height: 76px; margin: 0 -8px; padding: 10px 8px; box-sizing: border-box">
+<i class="c tl cn"></i><i class="c tr cn"></i><i class="c bl cn"></i><i class="c br cn"></i>
+<span class="m tg" style="position: absolute; left: -1px; top: -19px; color: var(--ink)">Key figures</span>
+<span class="hd" style="position: absolute; left: -32px; top: 14px; display: inline-flex; flex-direction: column; gap: 2px"><button class="ib" type="button" aria-label="Drag Key figures" style="width: 24px; height: 28px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="17" r="1"/><circle cx="15" cy="7" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="17" r="1"/></svg></button></span>
+<span class="tb float" style="position: absolute; right: -1px; top: -38px; display: flex; padding: 2px; gap: 0; z-index: 2; border-radius: 6px"><button class="ib" type="button" aria-label="Edit" style="width: 28px; height: 28px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button><button class="ib" type="button" aria-label="Comment" style="width: 28px; height: 28px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v11H10l-5 4z"/></svg></button><button class="ib" type="button" aria-label="Duplicate" style="width: 28px; height: 28px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15V4h10"/></svg></button><button class="ib" type="button" aria-label="All commands" style="width: 28px; height: 28px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button></span>
+<div class="kn" style="display: flex; gap: 44px; align-items: flex-start"><span><b style="font: 600 26px/30px 'Source Sans 3', sans-serif">412</b><br><span class="cap">Active partners</span></span><span><b style="font: 600 26px/30px 'Source Sans 3', sans-serif">38</b><br><span class="cap">Countries</span></span><span><b style="font: 600 26px/30px 'Source Sans 3', sans-serif">96%</b><br><span class="cap">Renewal rate</span></span></div>
+<div class="hatch hx" style="position: absolute; inset: 0; border: 1px dashed var(--edge)"></div>
+<span class="bs" style="position: absolute; right: 16px; top: 26px"><span class="stamp" style="color: var(--bad); ">Broken · column gone</span></span>
+</div></div></div>
+<div style="height: 28px"></div>
+<div style="position: relative; height: 96px">
+<div class="hatch gh" style="position: absolute; inset: 0; border: 1px dashed var(--edge)"></div>
+<div class="lk" style="position: relative; height: 96px; background: #fff; box-sizing: border-box; padding: 2px 0"><b>Where things are</b>
+<span style="display: flex; justify-content: space-between; border-top: 1px solid var(--line); margin-top: 6px; padding: 6px 0"><span>Deal registration</span><span class="cap">CRM</span></span>
+<span style="display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: 6px 0"><span>Price book</span><span class="cap">Finance drive</span></span></div>
+</div>
+</div>
+<div class="ts" style="position: absolute; left: 16px; bottom: 16px; width: 300px; background: var(--ink); color: #fff; border-radius: 4px; overflow: hidden"><span style="display: flex; align-items: center; gap: 12px; padding: 10px 12px"><span style="flex: 1">Key figures deleted</span><button type="button" style="height: 26px; padding: 0 10px; border-radius: 3px; border: 1px solid oklch(1 0 0 / .5); background: none; color: #fff; font: 600 13px/1 'Source Sans 3', sans-serif">Undo</button></span><i class="tm" style="display: block; height: 2px; background: var(--pen)"></i></div>
+<div class="sc" style="position: absolute; inset: 0; background: oklch(0.3 0.02 257 / .5); z-index: 5"></div>
+<div class="dg float" style="position: absolute; left: 190px; top: 150px; width: 400px; z-index: 6">
+<div style="display: flex; align-items: center; gap: 10px; padding: 14px 16px 12px"><b style="font-size: 16px">Key figures</b><span class="m" style="">Block</span><span style="flex: 1"></span><button class="ib" type="button" aria-label="Close"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<i class="dr" style="display: block; border-top: 1px dashed var(--edge)"></i>
+<div style="padding: 14px 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 20px; font-weight: 600"><span style="display: inline-flex; flex-direction: column; gap: 6px">Figures<i style="height: 2px; background: var(--pen)"></i></span><span style="color: var(--mut); font-weight: 400">Data</span></div>
+<label for="mv1" style="display: flex; flex-direction: column; gap: 4px"><span class="m" style="">Value</span><input id="mv1" class="fld" value='=COUNTIF({tier}, "Gold")' style="font-family: 'Source Code Pro', monospace; font-size: 13px"></label>
+<label for="mv2" style="display: flex; flex-direction: column; gap: 4px"><span class="m" style="">Label</span><input id="mv2" class="fld" value="Gold partners"></label>
+</div>
+<div style="display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line)"><button class="btn pri" type="button">Done</button></div>
+</div>
+</div>
+<div class="card" style="padding: 16px 18px 8px; display: flex; flex-direction: column"><span class="m" style="color: var(--ink)">Try it · press Play, then switch</span><p class="cap" style="margin: 6px 0 10px">Each switch makes a part arrive; switch it off and it leaves. Times in milliseconds.</p><label for="c1" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c1" checked><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Select the block</span><span class="m">Corners in 160 · out 90</span></span></label><label for="c2" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c2" checked><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Point between two blocks</span><span class="m">Line draws from its centre</span></span></label><label for="c3" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c3"><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Open the Add menu</span><span class="m">From the plus · entries 14 ms apart</span></span></label><label for="c4" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c4"><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Select text</span><span class="m">Bubble from the selection</span></span></label><label for="c5" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c5"><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Edit the block</span><span class="m">Sheet rises 10 px · rule draws</span></span></label><label for="c6" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c6"><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Delete the block</span><span class="m">Collapses · toast runs 10 s</span></span></label><label for="c7" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c7"><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Publish</span><span class="m">Stamp turns · the lime leaves</span></span></label><label for="c8" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c8"><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Drag a block</span><span class="m">Lifts · the line lands</span></span></label><label for="c9" style="display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-top: 1px solid var(--line)"><input class="sw" type="checkbox" id="c9"><span style="display: flex; flex-direction: column; gap: 1px; min-width: 0"><span style="font-weight: 600">Break its source</span><span class="m">Hatch sweeps · stamped Broken</span></span></label></div></div>
+<div style="display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 16px">
+<div class="card" style="padding: 16px 18px"><div style="display: grid; grid-template-columns: 120px minmax(0, 1.6fr) minmax(0, 1fr); column-gap: 16px; row-gap: 8px; font-size: 13px; line-height: 18px">
+<span class="m" style="">Mark</span><span class="m" style="">Arrives</span><span class="m" style="">Leaves</span>
+<b>Tick line</b><span style="color: var(--ink2)">Draws from its centre in 160 ms. The ticks drop 90 ms later; the plus lands with one small spring.</span><span style="color: var(--ink2)">90 ms, all at once.</span>
+<b>Corners</b><span style="color: var(--ink2)">Travel 8 px inward in 160 ms. Name, handle and tools follow 40 ms later.</span><span style="color: var(--ink2)">90 ms.</span>
+<b>Floating surface</b><span style="color: var(--ink2)">From its anchor: 4 px and 97% to full, 160 ms. Entries 14 ms apart.</span><span style="color: var(--ink2)">100 ms, back to the anchor.</span>
+<b>Dialog</b><span style="color: var(--ink2)">Scrim 120 ms. The sheet rises 10 px in 200 ms, then the dashed rule draws.</span><span style="color: var(--ink2)">110 ms.</span>
+<b>Stamp</b><span style="color: var(--ink2)">The old word leaves upward, the new one arrives from below, 160 ms. Broken is stamped: 125% to full, one spring.</span><span style="color: var(--ink2)">The same, reversed.</span>
+<b>Hatch</b><span style="color: var(--ink2)">Sweeps in from the left, 200 ms.</span><span style="color: var(--ink2)">110 ms.</span>
+<b>Face</b><span style="color: var(--ink2)">Its ring draws once in 480 ms, in the person's own hand. While they edit, a second ring keeps writing. As built in DG-664.</span><span style="color: var(--ink2)">At once.</span>
+<b>Toast</b><span style="color: var(--ink2)">Rises 12 px. Its lime hairline runs out in 10 s: that is the time left to undo.</span><span style="color: var(--ink2)">100 ms.</span>
+</div></div>
+<div class="card" style="padding: 16px 18px; display: flex; flex-direction: column; gap: 8px"><span class="m" style="color: var(--ink)">Six rules</span>
+<ol style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 18px; color: var(--ink2)">
+<li>Arrive in 120 to 200 ms and leave in about 100. Leaving is always faster.</li>
+<li>From where it belongs: a menu from its button, a line from its centre, corners from outside.</li>
+<li>Only position, size and opacity move. Nothing blurs, bounces twice or loops.</li>
+<li>One small spring, for what lands: the plus, the stamp, the dropped block.</li>
+<li>Motion that lasts means something is happening: the time to undo, a save.</li>
+<li>With "reduce motion" on, everything appears and disappears at once.</li>
+</ol></div></div></div>
+</div>
+
+</body></html>

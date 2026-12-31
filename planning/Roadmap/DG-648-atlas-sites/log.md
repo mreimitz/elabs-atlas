@@ -4,6 +4,8 @@
 
 * **Decision (D79, D80)**: after an [inventory of the editor parts in the code](/Research/RS-52-atlas-sites/notes/2027-01-01-editor-parts-inventory.md), a block is edited in one shared dialog in documents and on pages while canvases keep their docked panel, and a record has one view, the modal, also in the table editor.
 
+* **Decision (D81, D82)**: on the [mockups of the shared editor parts](/Research/RS-52-atlas-sites/outputs/2027-01-01-editor-parts-mockups.md), ten words are the vocabulary of every Atlas editor, and the next mockup is three editors in context.
+
 ## 2026-12-31
 
 * **Decision (D70 to D78, after the plan audit and the second market comparison)**: a site is the front page of a folder; assistants may publish sites and no act is for a person only; "published" everywhere; the name stays Sites; one shared set of editor parts, built first; the audit's twenty-one rules approved. See [section 17 of the decision record](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-decision-record.md) and the second edition of the [spec](/Research/RS-52-atlas-sites/outputs/2026-12-31-sites-spec.md).

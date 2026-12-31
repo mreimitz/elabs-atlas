@@ -1180,32 +1180,281 @@ html[data-overlay-input="keyboard"]
   color: var(--primary-text);
 }
 
-/* DG-207-b — the six comment marker inks (src/comments/marks/ink.ts has the contrast table).
-   Brand-ui chart tokens only; the dark ramp is ordered differently, so its column names the
-   lifted variant of the same hue. Defined on the theme element, where the chart tokens live. */
+/* DG-207-b, DG-664 — the eight inks of people: their faces and their comment marks. This mirrors
+   src/comments/marks/ink.ts, which carries the contrast values; the token test compares the two.
+   The theme's own `--person-ink-N` first, a chart token where the theme names none. Defined on
+   the theme element, where both live. */
 [data-color-scheme="light"] {
-  --comment-ink-0: var(--chart-5);
-  --comment-ink-1: var(--chart-12);
-  --comment-ink-2: var(--chart-div-neg-2);
-  --comment-ink-3: var(--chart-8);
-  --comment-ink-4: var(--chart-1);
-  --comment-ink-5: var(--chart-7);
+  --comment-ink-0: var(--person-ink-0, var(--chart-seq-3));
+  --comment-ink-1: var(--person-ink-1, var(--chart-seq-5));
+  --comment-ink-2: var(--person-ink-2, var(--chart-div-neg-2));
+  --comment-ink-3: var(--person-ink-3, var(--chart-8));
+  --comment-ink-4: var(--person-ink-4, var(--chart-6));
+  --comment-ink-5: var(--person-ink-5, var(--chart-seq-6));
+  --comment-ink-6: var(--person-ink-6, var(--chart-seq-7));
+  --comment-ink-7: var(--person-ink-7, var(--chart-mono-6));
 }
 [data-color-scheme="dark"] {
-  --comment-ink-0: var(--chart-2);
-  --comment-ink-1: var(--chart-8);
-  --comment-ink-2: var(--chart-div-neg-1);
-  --comment-ink-3: var(--chart-7);
-  --comment-ink-4: var(--chart-1);
-  --comment-ink-5: var(--chart-3);
+  --comment-ink-0: var(--person-ink-0, var(--chart-seq-4));
+  --comment-ink-1: var(--person-ink-1, var(--chart-4));
+  --comment-ink-2: var(--person-ink-2, var(--chart-div-neg-1));
+  --comment-ink-3: var(--person-ink-3, var(--chart-div-mid));
+  --comment-ink-4: var(--person-ink-4, var(--chart-12));
+  --comment-ink-5: var(--person-ink-5, var(--chart-7));
+  --comment-ink-6: var(--person-ink-6, var(--chart-seq-2));
+  --comment-ink-7: var(--person-ink-7, var(--chart-10));
 }
 
 /* Owner decision 2026-10-29 ("one avatar colour everywhere"): an avatar the design system draws
    itself (the sidebar's account row) takes its person's ink through `data-person-ink`, in the
-   same wash as `PersonAvatar` (`inkWash` in src/comments/marks/ink.ts). */
+   same wash as `PersonFace` (`inkWash` in src/comments/marks/ink.ts). */
 [data-person-ink] [data-slot="avatar-fallback"] {
   background-color: color-mix(in oklab, var(--person-ink) 24%, var(--card));
   color: color-mix(in oklab, var(--person-ink) 45%, var(--foreground));
+}
+
+/* DG-664 — faces (src/managed/person-face.tsx, person-face-stack.tsx). Every measure is a share of
+   the face's own size, so the six sizes are the only place a length is set. */
+[data-face-size="2xs"] {
+  --face-size: 1rem;
+  --face-text: 0.4375rem;
+}
+[data-face-size="xs"] {
+  --face-size: 1.25rem;
+  --face-text: 0.5625rem;
+}
+[data-face-size="sm"] {
+  --face-size: 1.5rem;
+  --face-text: 0.625rem;
+}
+[data-face-size="md"] {
+  --face-size: 2rem;
+  --face-text: 0.75rem;
+}
+[data-face-size="lg"] {
+  --face-size: 3rem;
+  --face-text: 1.125rem;
+}
+[data-face-size="xl"] {
+  --face-size: 4rem;
+  --face-text: 1.5rem;
+}
+[data-slot="person-avatar"][data-face-size] {
+  width: var(--face-size);
+  height: var(--face-size);
+}
+[data-slot="person-avatar"][data-face-size] > [data-slot="avatar-fallback"] {
+  font-size: var(--face-text);
+  line-height: 1;
+}
+[data-slot="person-avatar"][data-face-size][data-kind="assistant"],
+[data-slot="person-avatar"][data-kind="assistant"]
+  > [data-slot="avatar-fallback"] {
+  border-radius: 30%;
+}
+[data-slot="person-face-glyph"] {
+  width: 56%;
+  height: 56%;
+}
+[data-slot="person-avatar"][data-faint] > [data-slot="avatar-image"] {
+  filter: grayscale(1);
+}
+[data-slot="person-avatar"][data-faint][data-kind="assistant"]
+  > [data-slot="avatar-fallback"],
+[data-slot="person-avatar"][data-kind="invited"]
+  > [data-slot="avatar-fallback"] {
+  background-color: var(--card);
+}
+[data-slot="person-avatar"][data-kind="invited"]
+  > [data-slot="avatar-fallback"] {
+  border: 1px dashed currentColor;
+}
+/* A team: a second outline behind the first says "several". */
+[data-slot="person-avatar"][data-kind="team"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  translate: 14% -10%;
+  border: 1px solid var(--face-ink);
+  border-radius: 999px;
+}
+[data-slot="person-avatar"][data-loading] > [data-slot="avatar-fallback"] {
+  background-color: transparent;
+}
+[data-slot="person-face-loading"],
+[data-slot="person-face-gone"] {
+  stroke: var(--muted-foreground);
+}
+[data-slot="person-face-ring"] {
+  stroke: var(--face-ink);
+}
+[data-ring-ink="grey"] {
+  stroke: var(--muted-foreground);
+}
+[data-ring="second"] {
+  stroke-width: 2.4;
+}
+[data-ring-look="write"] {
+  stroke-dasharray: 62 38;
+}
+[data-ring-look="ticks"] {
+  stroke: var(--foreground);
+  stroke-dasharray: 1 9;
+  stroke-width: 4;
+}
+[data-ring-look="bold"] {
+  stroke: var(--primary-text);
+  stroke-width: 4.5;
+}
+[data-slot="person-face-badge"],
+[data-slot="person-face-guest"] {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--foreground);
+  background-color: var(--face-surface, var(--card));
+  box-shadow: 0 0 0 1px var(--border-strong);
+  font-size: calc(var(--face-size) * 0.32);
+  font-weight: 700;
+  line-height: 1;
+}
+[data-slot="person-face-badge"] {
+  width: 48%;
+  height: 48%;
+  inset-inline-end: -16%;
+  bottom: -16%;
+}
+[data-slot="person-face-badge"] > svg {
+  width: 68%;
+  height: 68%;
+}
+[data-slot="person-face-badge"][data-badge="typing"] {
+  width: 62%;
+  height: 40%;
+  gap: 8%;
+}
+[data-slot="person-face-badge"] > i {
+  width: 17%;
+  aspect-ratio: 1;
+  border-radius: 999px;
+  background-color: currentColor;
+}
+[data-slot="person-face-badge"] > b::before,
+[data-slot="person-face-guest"]::before {
+  content: attr(data-text);
+}
+[data-slot="person-face-guest"] {
+  width: 42%;
+  height: 42%;
+  inset-inline-end: -16%;
+  top: -16%;
+}
+[data-slot="person-avatar"][data-corner] {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: -22%;
+  bottom: -22%;
+  box-shadow: 0 0 0 2px var(--face-surface, var(--card));
+}
+
+/* A stack. The halo is the surface's colour. Overlap and halo together take at most 14% of the face
+   before it, so over 20 of its 24 px stay clear and both initials can be read. A ringed face's halo
+   is wider, to part its ring too. Hovering changes the order in depth and nothing else. */
+[data-slot="face-stack-item"] {
+  border-radius: 999px;
+  box-shadow: 0 0 0 calc(var(--face-size) * 0.08) var(--face-surface);
+}
+[data-slot="face-stack-item"][data-face-kind="assistant"] {
+  border-radius: 30%;
+}
+[data-slot="face-stack-item"] + [data-slot="face-stack-item"] {
+  margin-inline-start: calc(var(--face-size) * -0.06);
+}
+[data-slot="face-stack-item"][data-ringed] {
+  box-shadow: 0 0 0 calc(var(--face-size) * 0.2) var(--face-surface);
+}
+[data-slot="face-stack-item"] + [data-slot="face-stack-item"][data-ringed] {
+  margin-inline-start: calc(var(--face-size) * 0.06);
+}
+[data-slot="face-stack-item"] + [data-slot="face-stack-item"][data-parted] {
+  margin-inline-start: calc(var(--face-size) * 0.7);
+}
+[data-slot="face-stack-item"][data-parted]::before {
+  content: "";
+  position: absolute;
+  inset-block: 10%;
+  inset-inline-start: calc(var(--face-size) * -0.32);
+  width: 1px;
+  background-color: var(--border-strong);
+}
+[data-slot="face-stack-more"] {
+  margin-inline-start: calc(var(--face-size) * 0.3);
+  font-size: calc(var(--face-text) * 1.15);
+  line-height: 1;
+}
+
+/* Only a face that may move carries `data-face-motion`: reduced motion and a quiet view leave
+   every ring drawn and standing still. */
+[data-face-motion] [data-moves="draw"] {
+  animation: face-draw 480ms var(--ease-standard) backwards;
+}
+[data-face-motion] [data-moves="write"] {
+  animation: face-write 2.4s linear infinite;
+}
+[data-face-motion] [data-moves="travel"] {
+  animation: face-travel 9s linear infinite;
+}
+[data-face-motion] [data-moves="turn"] {
+  transform-origin: 50px 50px;
+  animation: face-turn 1.4s linear infinite;
+}
+[data-face-motion] [data-slot="person-face-badge"] > i {
+  animation: face-dot 1.2s ease-in-out infinite;
+}
+[data-face-motion] [data-slot="person-face-badge"] > i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+[data-face-motion] [data-slot="person-face-badge"] > i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes face-draw {
+  from {
+    stroke-dasharray: 100 100;
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dasharray: 100 100;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes face-write {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+/* A whole number of both broken patterns (16 and 9.1 units), so the loop has no jump. */
+@keyframes face-travel {
+  to {
+    stroke-dashoffset: -145.6;
+  }
+}
+@keyframes face-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes face-dot {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-60%);
+  }
 }
 
 /* DG-207: comment mode (C): the next click on an element opens a comment there. */

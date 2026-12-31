@@ -27,6 +27,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
+import { PersonFace } from "../person-face";
 import { LINK_LABELS, TABLE_LABELS } from "./labels";
 import type { TableColumn, TableRow } from "./table-client";
 import {
@@ -44,6 +45,7 @@ import {
   parseCellText,
   type ParseMode,
 } from "./table-paste";
+import { FILTER_ME } from "./table-view-state";
 import { isNumeric } from "./table-worked-out";
 
 const UNSAVED_REASON = "Not saved yet. It is sent when you are back online.";
@@ -227,13 +229,6 @@ export function ColumnLabel({ column }: { readonly column: TableColumn }) {
   );
 }
 
-/** The first letters of a person's first and last name. */
-export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  const ends = words.length > 1 ? [words[0], words[words.length - 1]] : words;
-  return ends.map((w) => [...(w ?? "")][0]?.toUpperCase() ?? "").join("");
-}
-
 /** How many colours choices take in turn (table-sheet.css). */
 const CHOICE_COLOURS = 6;
 
@@ -345,11 +340,12 @@ function TypedValue({
   if (column.type === "person")
     return (
       <span className="inline-flex max-w-full items-center gap-1.5">
-        {/* Drawn by the style, so a copy or a search of the cell reads the name alone. */}
-        <span
-          aria-hidden
-          data-initials={initials(text)}
-          className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[0.625rem] leading-none font-medium text-muted-foreground before:content-[attr(data-initials)]"
+        {/* Its initials are drawn by the style: a copy or a search of the cell reads the name. */}
+        <PersonFace
+          size="xs"
+          textless
+          subjectId={typeof raw === "string" && raw !== FILTER_ME ? raw : null}
+          name={text}
         />
         <span className="truncate">{text}</span>
       </span>

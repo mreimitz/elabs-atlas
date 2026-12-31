@@ -58,10 +58,6 @@
 [data-slot="table-grid"] tbody [data-slot="table-marked-cell"] {
   vertical-align: top;
 }
-[data-slot="table-grid"] tbody [data-initials] {
-  width: 18px;
-  height: 18px;
-}
 [data-slot="table-grid"] tbody td svg {
   max-width: 14px;
   max-height: 14px;

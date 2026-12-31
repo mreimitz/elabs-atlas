@@ -2,7 +2,7 @@
 // strokes on every render and after a reload; each shape keeps the prototype's geometry; and a
 // thread's ink is its author's, a stable hash of their id (owner decision 2026-10-29).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
@@ -79,18 +79,18 @@ test("a circle stays on its ellipse within the jitter", () => {
 
 // Owner decision 2026-10-29 ("one avatar colour everywhere") replaces DG-207-b's "stored ink
 // wins": the ink is the hash of the person's id alone; the server's stored index is not read.
-test("a person's ink is a stable hash of their id alone, spread over all six inks", () => {
+test("a person's ink is a stable hash of their id alone, spread over all eight inks", () => {
   const index = ink.inkIndex("user-42");
   assert.equal(ink.inkIndex("user-42"), index, "stable for the same id");
   assert.ok(Number.isInteger(index) && index >= 0 && index < ink.INK_COUNT);
-  // FNV-1a of "user-42" is 0x026073ab (39875499), and 39875499 % 6 is 3: the same in every
+  // FNV-1a of "user-42" is 0x026073ab (39875499), and 39875499 % 8 is 3: the same in every
   // browser and session, so it is pinned here.
   assert.equal(index, 3);
   assert.equal(ink.personInk("user-42"), "var(--comment-ink-3)");
   const spread = new Set(
     Array.from({ length: 60 }, (_, i) => ink.inkIndex(`user-${i}`)),
   );
-  assert.equal(spread.size, ink.INK_COUNT, "the hash uses all six inks");
+  assert.equal(spread.size, ink.INK_COUNT, "the hash uses all eight inks");
   assert.equal(ink.inkColor(3), "var(--comment-ink-3)");
 });
 
@@ -119,7 +119,63 @@ test("an avatar the design system draws itself takes the same wash through data-
   assert.ok(rule[1].includes(`color: ${wash.color};`));
 });
 
-test("both themes define the six inks from their chart tokens, lifted for dark", () => {
+/** A theme's custom properties, comments left out. */
+const themeTokens = (file) => {
+  const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  return Object.fromEntries(
+    [...css.matchAll(/(--[\w-]+)\s*:\s*([^;}]+);/g)].map(([, name, value]) => [
+      name,
+      value.trim(),
+    ]),
+  );
+};
+/** A token's value once every `var()` is followed. */
+const resolved = (tokens, name) => {
+  let value = tokens[name];
+  for (let step = 0; step < 12; step++) {
+    const next = value?.match(/^var\((--[\w-]+)\)$/);
+    if (!next) break;
+    value = tokens[next[1]];
+  }
+  assert.ok(value, `${name} has a value`);
+  return value;
+};
+/** An `oklch()` value as OKLab: [L, a, b]. */
+const oklab = (value) => {
+  const parts = value.match(
+    /^oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?\s*\)$/,
+  );
+  assert.ok(parts, `an opaque oklch colour: ${value}`);
+  const hue = (Number(parts[4]) * Math.PI) / 180;
+  const chroma = Number(parts[3]);
+  return [
+    Number(parts[1]) / (parts[2] ? 100 : 1),
+    chroma * Math.cos(hue),
+    chroma * Math.sin(hue),
+  ];
+};
+/** WCAG relative luminance of an OKLab colour, clipped to sRGB. */
+const luminance = ([L, a, b]) => {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const [red, green, blue] = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map((channel) => Math.min(1, Math.max(0, channel)));
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+const contrast = (one, other) => {
+  const [low, high] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+  return (high + 0.05) / (low + 0.05);
+};
+/** `color-mix(in oklab, one percent%, other)`. */
+const mix = (one, percent, other) =>
+  one.map((v, i) => (v * percent + other[i] * (100 - percent)) / 100);
+
+test("both themes read the pack's people colours first and the one fallback table second", () => {
+  assert.equal(ink.INK_COUNT, 8);
   const css = readFileSync(`${root}src/index.css`, "utf8");
   for (const theme of ["light", "dark"]) {
     const block = css.match(
@@ -128,13 +184,116 @@ test("both themes define the six inks from their chart tokens, lifted for dark",
       ),
     );
     assert.ok(block, `${theme} block`);
-    ink.INK_TOKENS[theme].forEach((token, index) =>
-      assert.match(
-        block[1],
-        new RegExp(`--comment-ink-${index}:\\s*var\\(${token}\\)`),
-      ),
+    assert.deepEqual(
+      [
+        ...block[1].matchAll(
+          /--comment-ink-(\d+):\s*var\(\s*(--[\w-]+),\s*var\((--[\w-]+)\)\s*\);/g,
+        ),
+      ].map(([, index, own, fallback]) => [Number(index), own, fallback]),
+      ink.INK_TOKENS[theme].map((token, index) => [
+        index,
+        ink.personInkToken(index),
+        token,
+      ]),
     );
+    assert.equal(ink.INK_TOKENS[theme].length, ink.INK_COUNT);
   }
-  assert.equal(new Set(ink.INK_TOKENS.light).size, 6);
-  assert.equal(new Set(ink.INK_TOKENS.dark).size, 6);
+});
+
+const STATUS = ["--destructive", "--warning", "--success"];
+/** The least OKLab distance of an ink to the grey of a resolved thread. */
+const GREY_FLOOR = 0.09;
+const apart = (one, other) => Math.hypot(...one.map((v, i) => v - other[i]));
+
+/** Holds eight inks to the limits: 3:1 is what a mark's stroke needs (non-text contrast), 4.5:1
+ * what initials need; no two alike, none a status colour, each clear of a resolved thread's grey. Reports how far apart they are. */
+function checkInks(t, tokens, names) {
+  const colour = (name) => oklab(resolved(tokens, name));
+  const failures = [];
+  for (const [index, name] of names.entries()) {
+    const stroke = contrast(colour(name), colour("--canvas"));
+    const letters = contrast(
+      mix(colour(name), ink.INK_WASH.letters, colour("--foreground")),
+      mix(colour(name), ink.INK_WASH.fill, colour("--card")),
+    );
+    t.diagnostic(
+      `ink ${index} ${name}: stroke ${stroke.toFixed(2)}, initials ${letters.toFixed(2)}`,
+    );
+    if (stroke < 3) failures.push(`ink ${index} stroke ${stroke.toFixed(2)}`);
+    if (letters < 4.5)
+      failures.push(`ink ${index} initials ${letters.toFixed(2)}`);
+  }
+  assert.deepEqual(failures, []);
+  const inks = names.map(colour);
+  const nearest = (token) =>
+    Math.min(...inks.map((one) => apart(one, colour(token))));
+  const pairs = inks.flatMap((one, i) =>
+    inks.slice(i + 1).map((other) => apart(one, other)),
+  );
+  const grey = ink.RESOLVED_INK.slice(4, -1);
+  t.diagnostic(
+    `closest pair ${Math.min(...pairs).toFixed(4)}; closest to ${[grey, ...STATUS].map((token) => `${token} ${nearest(token).toFixed(4)}`).join(", ")}`,
+  );
+  assert.equal(names.length, ink.INK_COUNT);
+  assert.ok(Math.min(...pairs) > 0, "no two inks have the same value");
+  assert.ok(
+    nearest(grey) >= GREY_FLOOR,
+    `an ink is ${nearest(grey).toFixed(4)} from the resolved grey, under ${GREY_FLOOR}`,
+  );
+  for (const token of STATUS)
+    assert.ok(nearest(token) > 0, `no ink is ${token}`);
+}
+
+// DG-664: computed from each pack's own theme files, so a pack or a token that changes is checked
+// again. Every pack is held to the limits twice: with the people colours it names, and without.
+for (const pack of readdirSync(`${root}pack`, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => entry.name))
+  for (const theme of ["light", "dark"]) {
+    const tokens = themeTokens(`${root}pack/${pack}/theme/${theme}.css`);
+    const own = Array.from({ length: ink.INK_COUNT }, (_, index) =>
+      ink.personInkToken(index),
+    );
+    const named = own.filter((name) => name in tokens);
+    test(`${pack} pack, ${theme}: a pack names all eight people colours or none`, () => {
+      assert.ok([0, ink.INK_COUNT].includes(named.length), named.join(" "));
+      if (pack === "neutral") assert.deepEqual(named, own);
+    });
+    if (named.length)
+      test(`${pack} pack, ${theme}: its people colours clear 3:1 as a stroke and 4.5:1 as initials, and none is alike`, (t) =>
+        checkInks(t, tokens, own));
+    test(`${pack} pack, ${theme}: without people colours the chart tokens clear the same limits`, (t) =>
+      checkInks(t, tokens, ink.INK_TOKENS[theme]));
+  }
+
+test("a hue is the same person's in both themes of the neutral pack", () => {
+  const hues = ["light", "dark"].map((theme) => {
+    const tokens = themeTokens(`${root}pack/neutral/theme/${theme}.css`);
+    return Array.from(
+      { length: ink.INK_COUNT },
+      (_, index) =>
+        resolved(tokens, ink.personInkToken(index)).match(/([\d.]+)\)$/)[1],
+    );
+  });
+  assert.deepEqual(hues[0], hues[1]);
+  assert.equal(new Set(hues[0]).size, ink.INK_COUNT);
+});
+
+test("a person's hand comes from the same hash and is independent of their ink", () => {
+  // Pinned, so a hand never changes between browsers, sessions or releases.
+  assert.deepEqual(
+    ["user-42", "subject-dana", "subject-omar"].map(ink.personHand),
+    ["double", "heavy", "round"],
+  );
+  const seen = new Map();
+  const people = 6400;
+  for (let i = 0; i < people; i++) {
+    const id = `person-${i}`;
+    const key = `${ink.inkIndex(id)} ${ink.personHand(id)}`;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  assert.equal(seen.size, ink.INK_COUNT * ink.HANDS.length);
+  // 32 looks, 200 people each on average: none is rare, none is crowded.
+  for (const [key, count] of seen)
+    assert.ok(count > 100 && count < 300, `${key}: ${count}`);
 });

@@ -547,4 +547,18 @@
   --vendor-salesforce-tint: oklch(0.335 0.035 230);
   --vendor-sap-tint: oklch(0.335 0.032 245);
   --vendor-snowflake-tint: oklch(0.335 0.038 220);
+
+  /* The eight colours of people (faces and comment marks). Optional: without them a person takes
+     a chart token (src/comments/marks/ink.ts). Chosen by calculation, not by eye: the hue is the
+     same in both schemes, each clears 3:1 on --canvas and its initials 4.5:1 on their wash, and
+     lightness and chroma keep all eight as far as possible from each other, from
+     --muted-foreground and from the status colours (scripts/tests/comment-marks-shapes.test.mjs). */
+  --person-ink-0: oklch(0.645 0.181 256); /* blue */
+  --person-ink-1: oklch(0.856 0.117 194); /* teal */
+  --person-ink-2: oklch(0.618 0.199 143); /* green */
+  --person-ink-3: oklch(0.854 0.122 100); /* amber */
+  --person-ink-4: oklch(0.708 0.194 47); /* orange */
+  --person-ink-5: oklch(0.79 0.12 19); /* red */
+  --person-ink-6: oklch(0.688 0.219 342); /* pink */
+  --person-ink-7: oklch(0.583 0.226 304); /* violet */
 }

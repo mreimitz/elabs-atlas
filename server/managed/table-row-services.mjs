@@ -15,6 +15,7 @@ import { CursorError, cursorContextFromActor } from "./cursors.mjs";
 import { createPrincipalSearchLimit } from "./principal-search.mjs";
 import { loadTable } from "../../src/spec/table-source.mjs";
 import { lru } from "./lru.mjs";
+import { TABLE_CHANGES_DAYS } from "./table-changes-prune.mjs";
 import { todaySerial } from "../../src/spec/formula/values.mjs";
 import { circleOf, circleRefusal, tableProblems } from "./table-graph.mjs";
 import { createTableGraph, opener, tableRef } from "./table-links.mjs";
@@ -910,13 +911,14 @@ export function createTableRowServices(config) {
    * `[{ storeId, documentId, title, answers, columns }]`. The same read
    * decision as the table's rows (`readable`); a table they may not open,
    * or whose definition does not load, is left out. Tables in the Trash
-   * never.
+   * never. With `deleted` (an erase of them all) also those of deleted answers.
    */
-  async function openAnswerStores(tx, actor, state) {
+  async function openAnswerStores(tx, actor, state, { deleted = false } = {}) {
     const open = [];
     for (const held of await answerStores(tx, {
       tenantId,
       subjectId: actor.id,
+      deleted,
     })) {
       try {
         const { columns } = await readable(tx, actor, state, held.documentId);
@@ -963,11 +965,11 @@ export function createTableRowServices(config) {
    * The answers of `subjectId` in `held` (answerStores' list) as erase
    * batches, at most `ANSWER_LIMITS.perRequest` of them, a dry run too (one
    * request never loads or counts more). `remaining` is what the erase leaves
-   * for the next request; `total` and `tables` count every held answer.
+   * for the next request; `total` and `tables` count every held answer
+   * (`erasable`).
    */
   async function heldAnswerPlan(tx, held, subjectId) {
-    const total = held.reduce((sum, store) => sum + store.answers, 0);
-    const tables = held.filter((store) => store.answers > 0).length;
+    const { answers: total, tables } = erasable(held);
     if (total === 0) return { plan: [], remaining: 0, total, tables };
     const limit = Math.min(total, ANSWER_LIMITS.perRequest);
     const ids = await answerIds(tx, {
@@ -1009,8 +1011,7 @@ export function createTableRowServices(config) {
    * in a circle), at most ROWS_PER_CALL rows a statement, each statement
    * refusing the whole call `not-own-answer` when one named row is not
    * `subjectId`'s form answer (`answersOf`). `trashed` reaches tables in the
-   * Trash (the administrator's erase only). Answers `{ counts, erased,
-   * storeIds }`.
+   * Trash (the administrator's erase only). Answers `{ counts, erased }`.
    */
   async function eraseAnswerBatches(
     tx,
@@ -1025,7 +1026,6 @@ export function createTableRowServices(config) {
       pictures: 0,
     };
     let erased = 0;
-    const storeIds = [];
     const ordered = plan
       .filter((batch) => batch.rows.length > 0)
       .sort((a, b) =>
@@ -1033,7 +1033,6 @@ export function createTableRowServices(config) {
       );
     for (const { storeId, rows } of ordered) {
       counts.tables++;
-      storeIds.push(storeId);
       for (let at = 0; at < rows.length; at += ROWS_PER_CALL) {
         const options = {
           storeId,
@@ -1057,7 +1056,7 @@ export function createTableRowServices(config) {
           ).erased;
       }
     }
-    return { counts, erased, storeIds };
+    return { counts, erased };
   }
 
   /**
@@ -2447,7 +2446,11 @@ export function createTableRowServices(config) {
      * writes nothing: `{ documentId, erased, counts: { rows, changes,
      * links, threads, pictures }, dryRun: true }`; the erase answers `{
      * documentId, erased }` and appends one audit event `table.rows.erase`
-     * (table, row ids, counts, actor; never content) in its transaction.
+     * in its transaction: the table, the row ids, the counts and the actor,
+     * never content. For a caller limited to their own rows (`rows.own`) it
+     * names the person instead of the table, and holds `erased` and
+     * `counted` only: which rows were whose stays out of the audit, for an
+     * answer with a hidden name and an ordinary row alike (DG-590).
      * A row id the table does not hold counts 0.
      */
     async erase(input) {
@@ -2492,14 +2495,18 @@ export function createTableRowServices(config) {
           : { erased: 0 };
         await tx.audit.append({
           ...audit,
-          resourceId: input.documentId,
-          details: {
-            tableId: input.documentId,
-            storeId: w.store,
-            rowIds,
-            erased,
-            counted: counts,
-          },
+          ...(w.ownOnly
+            ? { resourceId: w.actor.id, details: { erased, counted: counts } }
+            : {
+                resourceId: input.documentId,
+                details: {
+                  tableId: input.documentId,
+                  storeId: w.store,
+                  rowIds,
+                  erased,
+                  counted: counts,
+                },
+              }),
         });
         return { documentId: input.documentId, erased };
       });
@@ -2508,10 +2515,13 @@ export function createTableRowServices(config) {
     /**
      * DG-615 (milestone 3): my answers, a page `{ actor, cursor?, limit? }`
      * (limit 1 to 200, default 100), newest first. Answers `{ erasure,
-     * tables: [{ tableId, title, columns: [{ key, label }], answers: [{
-     * rowId, answeredAt, private, cells }] }], nextCursor }`; a table is on
-     * every page that holds answers of it. Only tables the person may open
-     * now; never the Trash. A read: it works while erasure is off.
+     * deletedKeptDays, tables: [{ tableId, title, columns: [{ key, label }],
+     * answers: [{ rowId, answeredAt, private, cells }] }], nextCursor }`; a
+     * table is on every page that holds answers of it. Only tables the person
+     * may open now; never the Trash. A read: it works while erasure is off.
+     * `deletedKeptDays` is the setting how many days a deleted answer's
+     * changes are kept (ATLAS_TABLE_CHANGES_DAYS), the same for everyone; the
+     * daily job removes them after that, so they can be there a little longer.
      */
     async myAnswers(input) {
       const limit = input.limit ?? ANSWER_LIMITS.pageDefault;
@@ -2546,6 +2556,8 @@ export function createTableRowServices(config) {
         });
         return {
           erasure: erasureState(),
+          deletedKeptDays:
+            config.tableChangesDays ?? TABLE_CHANGES_DAYS.default,
           tables: answerTables(open, page.rows, false),
           nextCursor: page.next
             ? codec.encode({ ...binding, position: page.next })
@@ -2594,8 +2606,8 @@ export function createTableRowServices(config) {
      * a request (`remaining` says how many are left). Off: `erasure-off`
      * before any statement, dry run included. A dry run answers `{ dryRun:
      * true, counts }`, the erase `{ erased, remaining }` and appends one
-     * audit event `table.answers.erase` (counts and store ids, never
-     * content or row ids).
+     * audit event `table.answers.erase` (counts only: never content, nor a
+     * table, store or row id).
      */
     async eraseMyAnswers(input) {
       if (config.tableErasure !== true) throw new TableRowsError("erasure-off");
@@ -2609,7 +2621,7 @@ export function createTableRowServices(config) {
           ? null
           : await heldAnswerPlan(
               tx,
-              await openAnswerStores(tx, actor, state),
+              await openAnswerStores(tx, actor, state, { deleted: true }),
               actor.id,
             );
         const { plan, remaining } = heldPlan ?? {
@@ -2627,7 +2639,6 @@ export function createTableRowServices(config) {
           ...audit,
           resourceId: actor.id,
           details: {
-            storeIds: done.storeIds,
             erased: done.erased,
             remaining,
             counted: done.counts,
@@ -2641,7 +2652,9 @@ export function createTableRowServices(config) {
      * DG-615 (milestone 4): how many answers one person holds in this
      * workspace, Trash included, for an administrator only (anyone else, an
      * unknown person and another workspace's person: `not-found`). Numbers
-     * only: `{ erasure, answers, tables }`.
+     * only: `{ erasure, answers, tables }`, one total with the deleted
+     * answers that are still kept in it (`erasable`), and never how many
+     * those are.
      */
     async userAnswers(input) {
       const subjectId = requireUuid(input.subjectId);
@@ -2652,12 +2665,9 @@ export function createTableRowServices(config) {
           tenantId,
           subjectId,
           trashed: true,
+          deleted: true,
         });
-        return {
-          erasure: erasureState(),
-          answers: held.reduce((sum, store) => sum + store.answers, 0),
-          tables: held.length,
-        };
+        return { erasure: erasureState(), ...erasable(held) };
       });
     },
 
@@ -2670,8 +2680,8 @@ export function createTableRowServices(config) {
      * `{ dryRun: true, counts, remaining }` (changes, links, threads and
      * pictures counted for the first perRequest answers only; `remaining`
      * names the rest, so a dry run stays bounded), the erase `{ erased, remaining }` and
-     * appends one audit event `admin.answers.erase` (the person, counts and
-     * store ids; never content, never row ids).
+     * appends one audit event `admin.answers.erase` (the person and
+     * counts; never content, nor a table, store or row id).
      */
     async eraseUserAnswers(input) {
       if (config.tableErasure !== true) throw new TableRowsError("erasure-off");
@@ -2696,6 +2706,7 @@ export function createTableRowServices(config) {
           tenantId,
           subjectId,
           trashed: true,
+          deleted: true,
         });
         const heldPlan = await heldAnswerPlan(tx, held, subjectId);
         const { plan, remaining } = heldPlan;
@@ -2712,7 +2723,6 @@ export function createTableRowServices(config) {
           resourceId: subjectId,
           details: {
             subjectId,
-            storeIds: done.storeIds,
             erased: done.erased,
             remaining,
             counted: done.counts,
@@ -2743,6 +2753,20 @@ export const ANSWER_LIMITS = Object.freeze({
   perRequest: 2000,
 });
 const ANSWERS_CURSOR_PURPOSE = "table.answers";
+
+/**
+ * DG-590: what an erase of everything in `held` (`answerStores` with
+ * `deleted`) takes: `{ answers, tables }`. Deleted answers whose changes are
+ * still kept count, and nothing says how many they are; the pages say it in
+ * one general sentence. This is the one place that adds them up.
+ */
+export function erasable(held) {
+  const counts = held.map((store) => store.answers + store.deleted);
+  return {
+    answers: counts.reduce((sum, count) => sum + count, 0),
+    tables: counts.filter((count) => count > 0).length,
+  };
+}
 
 /** A table refused to this person (or unreadable): left out, never told apart. */
 function closedTable(error) {

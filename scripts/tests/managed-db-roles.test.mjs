@@ -226,6 +226,9 @@ const LOCK_SITES = {
     "table_stores",
     "table_stores",
   ],
+  // DG-590: an answer locks its table's store before anything is decided from
+  // it (is the table in Public, is the form's table still there).
+  "form-answers.mjs": ["table_stores"],
   // DG-588: a request locks every store it copies, in id order, so the copies
   // are of one moment; an approval locks the draft's store before it moves.
   // DG-593: an approval locks the fixed copies it moves in id order, as a
@@ -629,6 +632,10 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
       ["INSERT", "SELECT"],
       table,
     );
+  // DG-590 (schema 178): whose answer a row is. INSERT is granted for five
+  // columns (pinned below), never for the mark; an entry is marked, revived
+  // and removed only by the SECURITY DEFINER triggers of 178.
+  assert.deepEqual([...grants.tables.form_answers], ["SELECT"]);
   // DG-339 (schema 90): access marks are inserted and pruned, never updated;
   // the database refuses to delete the newest mark of a group.
   assert.deepEqual([...grants.tables.access_marks].sort(), [
@@ -1086,6 +1093,12 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "file_import_jobs.state": "UPDATE",
     // DG-403: a daily job's last day moves forward in its upsert only.
     "scheduled_job_days.last_day": "UPDATE",
+    // DG-590: whose answer a row is, without the mark of a deleted one.
+    "form_answers.form_id": "INSERT",
+    "form_answers.once": "INSERT",
+    "form_answers.respondent": "INSERT",
+    "form_answers.row_id": "INSERT",
+    "form_answers.store_id": "INSERT",
     // DG-401: the first row names only the singleton and the token; the
     // token, session, pending test sign-in, its result, the tested digests
     // and (schema 117) the tested identity change in place; completed_at is

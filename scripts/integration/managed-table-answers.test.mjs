@@ -162,6 +162,7 @@ test("DG-615 answers switched off: every erase is erasure-off and nothing change
   const listed = await send(w.author, "GET", "/api/v1/me/answers");
   assert.equal(listed.status, 200, listed.body);
   assert.equal(listed.json.erasure, "off");
+  assert.equal(listed.json.deletedKeptDays, 90);
   assert.deepEqual(
     listed.json.tables.flatMap((x) => x.answers.map((a) => a.rowId)).sort(),
     [...mine].sort(),
@@ -191,6 +192,17 @@ test("DG-615 answers switched on: own answers only, not-own-answer, dry run coun
   await trash(gone);
   const all = [...mineFirst, ...mineSecond, ...foreign, ...team, ...trashed];
   const me = "/api/v1/me/answers";
+  /** An audit row's text holds no table of this test, none of their stores, none of `rowIds`. */
+  const namesNoTable = async (text, rowIds) => {
+    const tables = [first, second, gone];
+    const stores = await w.db.query(
+      "SELECT id FROM table_stores WHERE document_id = ANY($1::uuid[])",
+      [tables],
+    );
+    assert.equal(stores.rows.length, 3);
+    for (const id of [...tables, ...stores.rows.map((r) => r.id), ...rowIds])
+      assert.ok(!text.includes(id), id);
+  };
 
   await t.test(
     "the list holds only own answers in tables the person may open",
@@ -198,6 +210,7 @@ test("DG-615 answers switched on: own answers only, not-own-answer, dry run coun
       const res = await send(w.author, "GET", me);
       assert.equal(res.status, 200, res.body);
       assert.equal(res.json.erasure, "on");
+      assert.equal(res.json.deletedKeptDays, 90);
       assert.deepEqual(
         res.json.tables.map((x) => x.tableId).sort(),
         [first, second].sort(),
@@ -279,8 +292,11 @@ test("DG-615 answers switched on: own answers only, not-own-answer, dry run coun
       );
       assert.equal(audit.rows.length, 1);
       assert.ok(!audit.rows[0].text.includes(SECRET));
-      for (const id of [...mineFirst, ...mineSecond])
-        assert.ok(!audit.rows[0].text.includes(id), id);
+      await namesNoTable(audit.rows[0].text, [...mineFirst, ...mineSecond]);
+      assert.deepEqual(
+        Object.keys(JSON.parse(audit.rows[0].text).details).sort(),
+        ["counted", "erased", "remaining"],
+      );
     },
   );
 
@@ -334,7 +350,11 @@ test("DG-615 answers switched on: own answers only, not-own-answer, dry run coun
         "SELECT row_to_json(a)::text AS text FROM audit a WHERE action='admin.answers.erase'",
       );
       assert.equal(audit.rows.length, 1);
-      assert.ok(!audit.rows[0].text.includes(trashed[0]));
+      await namesNoTable(audit.rows[0].text, trashed);
+      assert.deepEqual(
+        Object.keys(JSON.parse(audit.rows[0].text).details).sort(),
+        ["counted", "erased", "remaining", "subjectId"],
+      );
       assert.ok(!audit.rows[0].text.includes(SECRET));
 
       // Above 2000 a request, `remaining` tells the administrator to repeat.

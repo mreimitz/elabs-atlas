@@ -20,10 +20,20 @@ import {
 export function ErasureSummary({
   counts,
   error,
+  all = false,
 }: {
   counts: ErasureCounts | null;
   error: string | null;
+  /** Every answer of the person, not some picked ones. */
+  all?: boolean;
 }) {
+  // An erase of all is offered also to someone who holds none.
+  if (!error && counts?.answers === 0)
+    return (
+      <Text data-slot="erase-answers-nothing">
+        {ANSWERS_LABELS.nothingToErase}
+      </Text>
+    );
   return (
     <div data-slot="erase-answers-summary" className="flex flex-col gap-3">
       {error ? (
@@ -42,6 +52,11 @@ export function ErasureSummary({
       ) : (
         <Text tone="muted">{ANSWERS_LABELS.counting}</Text>
       )}
+      {all ? (
+        <Text variant="meta" tone="muted">
+          {ANSWERS_LABELS.includesDeleted}
+        </Text>
+      ) : null}
       <ul
         data-slot="erase-answers-warnings"
         className="flex flex-col gap-1 text-sm"
@@ -57,6 +72,7 @@ export function ErasureSummary({
 export function EraseAnswersDialog({
   open,
   title,
+  all = false,
   preview,
   run,
   onOpenChange,
@@ -64,6 +80,8 @@ export function EraseAnswersDialog({
 }: {
   open: boolean;
   title: string;
+  /** The erase takes every answer of the person. */
+  all?: boolean;
   /** The dry run. */
   preview: () => Promise<ErasureCounts>;
   /** The erase, repeated until nothing remains. */
@@ -143,7 +161,7 @@ export function EraseAnswersDialog({
           onClick: () => void confirm(),
         }}
       >
-        <ErasureSummary counts={counts} error={error} />
+        <ErasureSummary counts={counts} error={error} all={all} />
       </DialogShell>
     </Dialog>
   );

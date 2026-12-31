@@ -56,6 +56,9 @@ export function AnswersSummary({
               : ANSWERS_LABELS.adminSummary(view.answers, view.tables)}
           </Text>
           <Text variant="meta" tone="muted">
+            {ANSWERS_LABELS.includesDeleted}
+          </Text>
+          <Text variant="meta" tone="muted">
             {ANSWERS_LABELS.adminDescription}
           </Text>
           <span className="flex flex-col items-start gap-0.5">
@@ -125,6 +128,7 @@ export function AdminAnswersSection({
       <EraseAnswersDialog
         open={open}
         title={ANSWERS_LABELS.adminDialogTitle(name)}
+        all
         preview={() => client.previewAdminErase(subjectId)}
         run={() => eraseUntilDone(() => client.eraseAdmin(subjectId))}
         onOpenChange={setOpen}

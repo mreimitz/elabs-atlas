@@ -261,7 +261,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // 172 (DG-586, declined table offers) adds table_offer_dismissals (173,
   // DG-587's workbooks, adds none); 174 (DG-588, tables in Public) adds
   // table_publication_answers (175, DG-593's table under a chart, 176,
-  // DG-591's table downloads, 177, DG-593's fixed copies, and 178, DG-610's redraw, add none).
+  // DG-591's table downloads, 177, DG-593's fixed copies, and 178, DG-610's redraw,
+  // add none); 178 (DG-590, the answers of a form) adds form_answers.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -295,6 +296,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "table_links",
     "table_offer_dismissals",
     "table_publication_answers",
+    "form_answers",
     "table_erasures",
     "table_erasure_runs",
     "home_setup_hidden",

@@ -33,6 +33,8 @@ export interface AnswerTable {
 
 export interface MyAnswersPage {
   erasure: ErasureSwitch;
+  /** The server's setting: how many days a deleted answer's changes are kept. */
+  deletedKeptDays: number;
   tables: AnswerTable[];
   nextCursor: string | null;
 }
@@ -122,6 +124,7 @@ export function parseMyAnswers(value: unknown): MyAnswersPage {
     return invalid();
   return {
     erasure: erasureSwitch(v.erasure),
+    deletedKeptDays: count(v.deletedKeptDays),
     nextCursor: typeof next === "string" ? next : null,
     tables: v.tables.map((item) => {
       const t = record(item);

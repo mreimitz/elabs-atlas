@@ -2463,7 +2463,7 @@ export function tableTools({
       },
       "my-answers": {
         hint: "read",
-        summary: `Your own form answers in the tables you may open now, newest first: a page (default ${TABLE_PAGE_DEFAULT}, at most ${TABLE_PAGE_MAX}), each table with its columns {key, label} and your answers {rowId, answeredAt, private, cells by column key}; a table is on every page holding answers of it. Team-list rows are never answers. erasure says whether erase-my-answers is switched on.`,
+        summary: `Your own form answers in the tables you may open now, newest first: a page (default ${TABLE_PAGE_DEFAULT}, at most ${TABLE_PAGE_MAX}), each table with its columns {key, label} and your answers {rowId, answeredAt, private, cells by column key}; a table is on every page holding answers of it. Team-list rows are never answers. erasure says whether erase-my-answers is switched on; deletedKeptDays, how many days a deleted answer's changes are kept before the daily clean-up.`,
         properties: { cursor: cursorArgument, limit: limitArgument },
         required: [],
         example: { limit: 50 },
@@ -2472,10 +2472,11 @@ export function tableTools({
           type: "object",
           properties: {
             erasure: { enum: ["on", "off"] },
+            deletedKeptDays: { type: "integer" },
             tables: { type: "array" },
             nextCursor: { type: ["string", "null"] },
           },
-          required: ["erasure", "tables", "nextCursor"],
+          required: ["erasure", "deletedKeptDays", "tables", "nextCursor"],
         },
         cost: 2,
         run: ({ actor, args, state }) =>
@@ -2489,6 +2490,7 @@ export function tableTools({
             });
             return {
               erasure: page.erasure,
+              deletedKeptDays: page.deletedKeptDays,
               tables: page.tables,
               nextCursor: page.nextCursor,
             };

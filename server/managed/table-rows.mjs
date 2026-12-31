@@ -39,6 +39,7 @@ import { dateToSerial } from "../../src/spec/formula/values.mjs";
  * `details.limit` names the limit), `policy-changed` (decide again with the
  * current epoch and retry; `details.epoch` is a hint only, see `refused`),
  * `credential-revoked`, `table-gone`, `unknown-column`, `invalid-input`,
+ * `already-answered` (DG-590: this person has answered this form),
  * `position-exhausted` (no position fits between two neighbours any more;
  * renumber the table's positions), `transaction-retry-required` (a lock
  * wait or statement timed out, or a serialization failure; `cause` holds
@@ -1808,14 +1809,52 @@ function batch(rows) {
 }
 
 /**
+ * DG-590: what makes a write one of a form's answers (form-answers.mjs is the
+ * only caller): `{ formId, padding }` and, for a new answer, `once`, `private`
+ * and `hidden`. `padding` counts bytes toward the row's limit that the row
+ * does not hold. Every value is exact: a missing one is refused, never read
+ * as "not private". Null for every other write, whose statement stays as is.
+ */
+function answerOf(answer, rows, via, flags) {
+  if (answer === null) return null;
+  if (rows.length !== 1 || via !== "form") throw invalid("answer");
+  for (const flag of flags)
+    if (typeof answer[flag] !== "boolean") throw invalid(`answer ${flag}`);
+  if (!Number.isSafeInteger(answer.padding) || answer.padding < 0)
+    throw invalid("answer padding");
+  return { ...answer, formId: uuid(answer.formId, "form") };
+}
+
+/**
+ * DG-590: that `form_answers` names `person` as the one whose answer the row
+ * `id` of the store `store` is (SQL expressions). An answer of a form that
+ * hides names has the form's id where a row names people (`created_by`,
+ * `updated_by`, a change's `actor`), so this is the only place that knows. The
+ * entry of a deleted answer (`gone_at` set) counts too: an erase reaches the
+ * text its changes still keep.
+ */
+const answeredBy = (store, id, person) =>
+  `EXISTS (SELECT 1 FROM form_answers fe WHERE fe.store_id=${store} AND fe.row_id=${id} AND fe.respondent=${person})`;
+
+/**
+ * DG-590: whose name a write leaves on the locked row `r` when only its own
+ * person can be the writer (a form's own answer, `ownOnly`): the form's id
+ * where the row hides who answered, else the writer. The writer's name there
+ * would say whose answer it is.
+ */
+const ownAuthor = (G) =>
+  `CASE WHEN r.via_form IS NOT NULL AND r.created_by=r.via_form THEN r.via_form ELSE ${G.actor} END AS author`;
+
+/**
  * With `ownOnly` (the table's `rows.own`, for a person below owner level),
- * the count of locked rows this actor did not create; the write applies
- * nothing unless it is 0. Without it, always 0.
+ * the count of locked rows this actor neither created nor sent as an answer
+ * (`answeredBy`); the write applies nothing unless it is 0. Without it,
+ * always 0.
  */
 function foreignRows(bind, G, ownOnly) {
   if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
   return ownOnly
-    ? `(SELECT count(*) FROM l WHERE l.created_by IS DISTINCT FROM ${G.actor})::int`
+    ? `(SELECT count(*) FROM l WHERE l.created_by IS DISTINCT FROM ${G.actor} AND NOT ${answeredBy(G.s, "l.id", G.actor)})::int`
     : "0";
 }
 
@@ -1918,10 +1957,33 @@ export async function createStore(
  * Adds `rows` ([{ id?, position?, cells }], at most 500) in one guarded
  * statement. A row without a position goes after the last one. Answers
  * `{ seq, rows: [{ id, version, position }], marked }`.
+ *
+ * DG-590: `answer` (`answerOf`) makes the one row a form's answer: the row,
+ * its change (marked when private) and its `form_answers` entry are written
+ * together or not at all. With `once`, a person who has an answer is refused
+ * `already-answered`: by the count in `chk`, and, for two sends at the same
+ * moment (the later one's snapshot does not see the earlier), by the unique
+ * index, on whose insert (`fa`) every other write of the statement waits.
+ * With `hidden` (the form hides names) the row and its change carry the
+ * form's id instead of the person's, so `created_by = via_form` is what says
+ * the name is hidden; only `form_answers` holds the person. Whatever reads
+ * an author, an earlier release included, then has no name to show.
+ *
+ * A caller's own `id` is refused `invalid-input` (reason `row id`) when
+ * `form_answers` has an entry for it: the id is that of an answer, and only
+ * `restoreRows` brings an answer back.
  */
 export async function addRows(
   db,
-  { storeId, guard, columns, rows, via, limits = TABLE_LIMIT_DEFAULTS },
+  {
+    storeId,
+    guard,
+    columns,
+    rows,
+    via,
+    limits = TABLE_LIMIT_DEFAULTS,
+    answer = null,
+  },
 ) {
   const store = uuid(storeId, "store");
   const g = guardOf(guard);
@@ -1942,25 +2004,46 @@ export async function addRows(
   });
   if (new Set(input.map((r) => r.id)).size !== input.length)
     throw invalid("duplicate row");
+  const named = rows.some((row) => row?.id !== undefined);
   const { values, bind } = binder();
   const G = guardSql(bind, store, g);
   const n = input.length;
   const links = linkSql(bind, G, map, input, "add");
+  const form = answerOf(answer, input, via, ["once", "private", "hidden"]);
+  const A = form && {
+    form: `${bind(form.formId)}::uuid`,
+    once: `${bind(form.once)}::boolean`,
+    private: `${bind(form.private)}::boolean`,
+    hidden: `${bind(form.hidden)}::boolean`,
+    padding: `${bind(form.padding)}::int`,
+  };
+  const author = A
+    ? `CASE WHEN ${A.hidden} THEN ${A.form} ELSE ${G.actor} END`
+    : G.actor;
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.id, x.position, x.cells, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb)) WITH ORDINALITY AS x(id, position, cells, ord))`,
-    `nw AS (SELECT inp.id, COALESCE(inp.position, floor(s.tail) + inp.ord) AS position, inp.cells, inp.ord FROM inp, s)`,
+    `nw AS (SELECT inp.id, COALESCE(inp.position, floor(s.tail) + inp.ord) AS position, inp.cells, inp.ord${A ? `, ${A.private} AS private` : ""} FROM inp, s)`,
     ...(links?.ctes ?? []),
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows${links ? `, ${links.lost} AS lost_links` : ""} FROM s)`,
-    `go AS (SELECT * FROM chk WHERE ${links ? "lost_links=0 AND " : ""}widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
-    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT ${G.s}, nw.id, nw.position, nw.cells, ${G.actor}, ${G.actor} FROM nw, go RETURNING id, version, position)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, NULL, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) FROM nw, go RETURNING seq)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw)${A ? ` + ${A.padding}` : ""} AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows${links ? `, ${links.lost} AS lost_links` : ""}${A ? `, (SELECT count(*) FROM form_answers fe WHERE ${A.once} AND fe.form_id=${A.form} AND fe.respondent=${G.actor} AND fe.gone_at IS NULL)::int AS answered` : ""}${named ? `, (SELECT count(*) FROM form_answers fe WHERE fe.store_id=${G.s} AND fe.row_id IN (SELECT id FROM inp))::int AS taken_ids` : ""} FROM s)`,
+    `${A ? "ok" : "go"} AS (SELECT * FROM chk WHERE ${A ? "answered=0 AND " : ""}${named ? "taken_ids=0 AND " : ""}${links ? "lost_links=0 AND " : ""}widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
+    ...(A
+      ? [
+          `fa AS (INSERT INTO form_answers(store_id, row_id, form_id, respondent, once) SELECT ${G.s}, nw.id, ${A.form}, ${G.actor}, ${A.once} FROM nw, ok ON CONFLICT (form_id, respondent) WHERE once AND gone_at IS NULL DO NOTHING RETURNING row_id)`,
+          `go AS (SELECT * FROM ok WHERE EXISTS (SELECT 1 FROM fa))`,
+        ]
+      : []),
+    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by${A ? ", via_form, private_answer" : ""}) SELECT ${G.s}, nw.id, nw.position, nw.cells, ${author}, ${author}${A ? `, ${A.form}, ${A.private}` : ""} FROM nw, go RETURNING id, version, position)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + nw.ord, nw.id, ${author}, ${bind(viaOf(via))}, NULL, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text)${A ? ` || ${privateMark("nw")}` : ""} FROM nw, go RETURNING seq)`,
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
-SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written${links?.list ?? ""}`;
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written${A ? ", (SELECT count(*) FROM ok)::int AS passed" : ""}${links?.list ?? ""}`;
   const row = (await runStatement(db, prepared(sql), values)).rows[0];
   refused(row);
+  if (row.chk?.taken_ids) throw invalid("row id");
+  if (form && (row.chk?.answered || (row.passed && !row.applied)))
+    throw new TableRowsError("already-answered");
   lostLinks(row);
   if (!row.applied) {
     capacity(row, limits, n);
@@ -1986,6 +2069,12 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * and then is not written: no new version, no change entry; it answers its
  * current version, and a call of only such rows answers the store's current
  * change number. Answers `{ seq, rows: [{ id, version }], marked }`.
+ *
+ * DG-590: with `answer` (`answerOf`) the one row must be this form's answer of
+ * the person writing (`answeredBy`), private or not; any other row answers as
+ * one that does not exist. A private answer's change is marked on both sides.
+ * With `answer` or `ownOnly`, a row that hides who answered keeps doing so
+ * (`ownAuthor`).
  */
 export async function setRows(
   db,
@@ -1998,6 +2087,7 @@ export async function setRows(
     limits = TABLE_LIMIT_DEFAULTS,
     ownOnly = false,
     relink = false,
+    answer = null,
   },
 ) {
   const store = uuid(storeId, "store");
@@ -2038,19 +2128,25 @@ export async function setRows(
   const G = guardSql(bind, store, g);
   const foreign = foreignRows(bind, G, ownOnly);
   const links = linkSql(bind, G, map, input, relink ? "relink" : "set");
+  const form = answerOf(answer, input, via, []);
+  const readable = form
+    ? `r.via_form=${bind(form.formId)}::uuid AND ${answeredBy("r.store_id", "r.id", G.actor)}`
+    : "NOT r.private_answer";
+  const own = form !== null || ownOnly;
+  const author = own ? "nw.author" : G.actor;
   const changed = (side) =>
-    `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END`;
+    `COALESCE((SELECT jsonb_object_agg(k, nw.${side}->k) FROM jsonb_object_keys(nw.old || nw.cells) k WHERE nw.old->k IS DISTINCT FROM nw.cells->k), '{}'::jsonb) || CASE WHEN nw.old_position IS DISTINCT FROM nw.position THEN jsonb_build_object('${POSITION_KEY}', nw.${side === "old" ? "old_position" : "position"}::text) ELSE '{}'::jsonb END${form ? ` || ${privateMark("nw")}` : ""}`;
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer, stay boolean, position numeric, cells jsonb, clear jsonb)) WITH ORDINALITY AS x(id, version, stay, position, cells, clear, ord))`,
-    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND NOT r.private_answer AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at${form ? ", r.private_answer AS private" : ""}${own ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND ${readable} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp LEFT JOIN l ON l.id=inp.id WHERE l.id IS NULL OR l.version<>inp.version)`,
-    `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord FROM l JOIN inp ON inp.id=l.id WHERE NOT inp.stay)`,
+    `nw AS (SELECT l.id, l.cells AS old, (l.cells || inp.cells) - ARRAY(SELECT jsonb_array_elements_text(inp.clear)) AS cells, l.position AS old_position, COALESCE(inp.position, l.position) AS position, inp.ord${form ? ", l.private" : ""}${own ? ", l.author" : ""} FROM l JOIN inp ON inp.id=l.id WHERE NOT inp.stay)`,
     ...(links?.ctes ?? []),
-    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after${links ? `, ${links.lost} AS lost_links` : ""} FROM s)`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM nw)) AS tail, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM nw)${form ? ` + ${bind(form.padding)}::int` : ""} AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text) - octet_length(old::text)), 0) FROM nw) AS bytes_after${links ? `, ${links.lost} AS lost_links` : ""} FROM s)`,
     `go AS (SELECT * FROM chk WHERE ${links ? "lost_links=0 AND " : ""}clashes=0 AND foreign_rows=0 AND widest <= ${bind(limits.bytesPerRow)} AND bytes_after <= ${bind(limits.bytesPerTable)})`,
-    `w AS (UPDATE table_rows SET cells=nw.cells, position=nw.position, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id, table_rows.version)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, ${changed("old")}, ${changed("cells")} FROM nw, go RETURNING seq)`,
+    `w AS (UPDATE table_rows SET cells=nw.cells, position=nw.position, version=table_rows.version + 1, updated_by=${author}, updated_at=clock_timestamp() FROM nw, go WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id, table_rows.version)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${author}, ${bind(viaOf(via))}, ${changed("old")}, ${changed("cells")} FROM nw, go RETURNING seq)`,
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id AND EXISTS (SELECT 1 FROM nw) RETURNING table_stores.change_seq)`,
   ].join(",\n")}
@@ -2200,7 +2296,9 @@ export async function movePositions(db, { storeId, moves }) {
  * delete answers). A private answer's change is marked `"@private": true` on
  * its `before` side (DG-615), so a table restore never adds it back. The
  * `before` side also names who added the row (`"@by"`, `CREATOR_KEY`,
- * DG-585), for an undelete. Answers `{ seq, deleted }`.
+ * DG-585), for an undelete: of an answer that hides who sent it, the form's
+ * id, and with `ownOnly` the change itself names the form too (`ownAuthor`).
+ * Answers `{ seq, deleted }`.
  */
 export async function deleteRows(
   db,
@@ -2224,9 +2322,9 @@ export async function deleteRows(
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer)) WITH ORDINALITY AS x(id, version, ord))`,
-    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.private_answer AS private FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp)${includePrivate ? "" : " AND NOT r.private_answer"} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.private_answer AS private${ownOnly ? `, ${ownAuthor(G)}` : ""} FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp)${includePrivate ? "" : " AND NOT r.private_answer"} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp JOIN l ON l.id=inp.id WHERE inp.version IS NOT NULL AND l.version<>inp.version)`,
-    `nw AS (SELECT l.id, l.cells, l.position, l.private, l.created_by, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
+    `nw AS (SELECT l.id, l.cells, l.position, l.private, l.created_by${ownOnly ? ", l.author" : ""}, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0)`,
     `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
@@ -2236,7 +2334,7 @@ export async function deleteRows(
     `cr AS (DELETE FROM table_rows r USING cs, nw WHERE r.store_id=cs.id AND r.id=nw.id RETURNING r.store_id, octet_length(r.cells::text) AS size)`,
     `ck AS (DELETE FROM table_links k USING cs, nw WHERE k.store_id=cs.id AND k.row_id=nw.id)`,
     `cn AS (UPDATE table_stores cp SET row_count=cp.row_count - x.n, bytes=cp.bytes - x.size FROM (SELECT store_id, count(*) AS n, sum(size) AS size FROM cr GROUP BY store_id) x WHERE cp.id=x.store_id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")} || ${creatorMark("nw")}, NULL FROM nw, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${ownOnly ? "nw.author" : G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")} || ${creatorMark("nw")}, NULL FROM nw, go RETURNING seq)`,
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), row_count=go.row_count - (SELECT count(*) FROM nw), bytes=go.bytes - (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS deleted, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', true, 'version', l.version, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b JOIN l ON l.id=b.id) AS clashes`;
@@ -2276,12 +2374,13 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * to those two call sites).
  *
  * The write is guarded like every row write (`guardSql`). With `ownOnly`,
- * every named row must exist and be created by the actor, else
- * `not-own-row` and nothing is erased (an already erased row counts as not
- * own: fail closed). With `answersOf` (a subject id), every named row must
- * exist and be that person's form answer (`via_form` set, `created_by` the
- * person), else `not-own-answer` and nothing is erased, checked in the same
- * statement as the erase; `trashed` (only with `answersOf`) lets the guard
+ * every named row must exist and be created by the actor, or be the answer
+ * the actor sent (`answeredBy`), else `not-own-row` and nothing is erased (an
+ * already erased row counts as not own: fail closed). With `answersOf` (a
+ * subject id), every named row must exist and be that person's form answer
+ * (`via_form` set, `created_by` the person, or named in `form_answers`), else
+ * `not-own-answer` and nothing is erased, checked in the same statement as
+ * the erase; `trashed` (only with `answersOf`) lets the guard
  * pass a table in the Trash. Returns `{ erased }`, the rows anything was
  * erased of; erasing them again erases 0.
  */
@@ -2341,13 +2440,16 @@ function erasedOnly({ ownOnly, answersOf, trashed }) {
  * With `ownOnly`, the count of named rows that do not exist in the store or
  * were not created by the actor (fail closed); with `answersOf`, of named
  * rows that are not that person's form answers in the store (`via_form`
- * set, `created_by` the person); without either, always 0.
+ * set, `created_by` the person); without either, always 0. Either way an
+ * answer the person sent is theirs by its entry (`answeredBy`), also when its
+ * row is deleted and only its changes are left to erase.
  */
 function foreignErased(bind, G, list, only) {
+  const sentBy = (person) => `AND NOT ${answeredBy(G.s, "i.id", person)}`;
   if (only.answersOf)
-    return `(SELECT count(*) FROM unnest(${list}) AS i(id) WHERE NOT EXISTS (SELECT 1 FROM table_rows r WHERE r.store_id=${G.s} AND r.id=i.id AND r.via_form IS NOT NULL AND r.created_by=${bind(only.answersOf)}::uuid))::int`;
+    return `(SELECT count(*) FROM unnest(${list}) AS i(id) WHERE NOT EXISTS (SELECT 1 FROM table_rows r WHERE r.store_id=${G.s} AND r.id=i.id AND r.via_form IS NOT NULL AND r.created_by=${bind(only.answersOf)}::uuid) ${sentBy(`${bind(only.answersOf)}::uuid`)})::int`;
   return only.ownOnly
-    ? `(SELECT count(*) FROM unnest(${list}) AS i(id) WHERE NOT EXISTS (SELECT 1 FROM table_rows r WHERE r.store_id=${G.s} AND r.id=i.id AND r.created_by=${G.actor}))::int`
+    ? `(SELECT count(*) FROM unnest(${list}) AS i(id) WHERE NOT EXISTS (SELECT 1 FROM table_rows r WHERE r.store_id=${G.s} AND r.id=i.id AND r.created_by=${G.actor}) ${sentBy(G.actor)})::int`
     : "0";
 }
 
@@ -2414,38 +2516,52 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
 /**
  * DG-615 (milestones 3 and 4): the per-person answer reads. An answer is a
  * row written through a form (`via_form IS NOT NULL`); its person is
- * `created_by` (a team-list row is never one). Each read is bounded to the
- * workspace's stores (`tenantId`) and served by the partial index
- * `table_rows_answers` (migration 167).
+ * `created_by` (a team-list row is never one) or, always for a hidden name,
+ * the respondent of its `form_answers` entry (DG-590). Both are asked: rows
+ * from before migration 178 or from a restored dump have no entry. `gone` says
+ * the answer was deleted and only its changes still hold it; whoever asks for
+ * living answers leaves those out. Each read is bounded to the workspace's stores (`tenantId`) and served by the indexes
+ * `table_rows_answers` (migration 167) and `form_answers_respondent` (178).
  */
+const ANSWERS_OF_PERSON = `(SELECT x.store_id, x.id, false AS gone FROM public.table_rows x
+              WHERE x.created_by=$2::uuid AND x.via_form IS NOT NULL
+              UNION SELECT fe.store_id, fe.row_id, fe.gone_at IS NOT NULL FROM public.form_answers fe
+              WHERE fe.respondent=$2::uuid)`;
 
 /**
  * The stores of the workspace holding answers of `subjectId`, by store id:
- * `[{ storeId, documentId, title, answers }]`. Tables in the Trash only with
- * `trashed` (the administrator's erase); the person's own list never.
+ * `[{ storeId, documentId, title, answers, deleted }]`. Tables in the Trash
+ * only with `trashed` (the administrator's erase); the person's own list
+ * never. `answers` counts living ones. `deleted` counts the deleted ones whose
+ * changes are still kept, and only with `deleted: true` (an erase): without
+ * it, it is 0 and a store holding nothing else is left out.
  */
 export async function answerStores(
   db,
-  { tenantId, subjectId, trashed = false },
+  { tenantId, subjectId, trashed = false, deleted = false },
 ) {
   if (typeof trashed !== "boolean") throw invalid("trashed");
+  if (typeof deleted !== "boolean") throw invalid("deleted");
   const { rows } = await runStatement(
     db,
-    `SELECT a.store_id, s.document_id, d.title, a.answers
-       FROM (SELECT r.store_id, count(*)::int AS answers FROM public.table_rows r
-              WHERE r.created_by=$2::uuid AND r.via_form IS NOT NULL
+    `SELECT a.store_id, s.document_id, d.title, a.answers, a.deleted
+       FROM (SELECT r.store_id, (count(*) FILTER (WHERE NOT r.gone))::int AS answers,
+                    (count(*) FILTER (WHERE r.gone))::int AS deleted
+               FROM ${ANSWERS_OF_PERSON} r
+              WHERE $4::boolean OR NOT r.gone
               GROUP BY r.store_id) a
        JOIN public.table_stores s ON s.id=a.store_id AND s.tenant_id=$1::uuid
        JOIN public.documents d ON d.id=s.document_id
       WHERE $3::boolean OR d.deleted_at IS NULL
       ORDER BY a.store_id`,
-    [uuid(tenantId, "tenant"), uuid(subjectId, "subject"), trashed],
+    [uuid(tenantId, "tenant"), uuid(subjectId, "subject"), trashed, deleted],
   );
   return rows.map((row) => ({
     storeId: row.store_id,
     documentId: row.document_id,
     title: row.title,
     answers: row.answers,
+    deleted: row.deleted,
   }));
 }
 
@@ -2478,9 +2594,9 @@ export async function answerPage(
     db,
     `SELECT r.store_id, r.id, r.cells, r.private_answer,
             to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
-       FROM public.table_rows r
-      WHERE r.store_id=ANY($1::uuid[]) AND r.created_by=$2::uuid
-        AND r.via_form IS NOT NULL${keyset}
+       FROM ${ANSWERS_OF_PERSON} o
+       JOIN public.table_rows r ON r.store_id=o.store_id AND r.id=o.id
+      WHERE r.store_id=ANY($1::uuid[]) AND NOT o.gone${keyset}
       ORDER BY r.created_at DESC, r.store_id DESC, r.id DESC
       LIMIT $3`,
     values,
@@ -2505,7 +2621,8 @@ export async function answerPage(
 
 /**
  * At most `limit` answer ids of `subjectId` in `storeIds`, by store id then
- * row id (the order an erase takes them): `[{ storeId, rowId }]`.
+ * row id (the order an erase takes them): `[{ storeId, rowId }]`. Deleted ones
+ * whose changes are still kept are among them.
  */
 export async function answerIds(db, { storeIds, subjectId, limit }) {
   if (!Number.isSafeInteger(limit) || limit < 1) throw invalid("limit");
@@ -2515,9 +2632,8 @@ export async function answerIds(db, { storeIds, subjectId, limit }) {
   if (!stores.length) return [];
   const { rows } = await runStatement(
     db,
-    `SELECT r.store_id, r.id FROM public.table_rows r
-      WHERE r.store_id=ANY($1::uuid[]) AND r.created_by=$2::uuid
-        AND r.via_form IS NOT NULL
+    `SELECT r.store_id, r.id FROM ${ANSWERS_OF_PERSON} r
+      WHERE r.store_id=ANY($1::uuid[])
       ORDER BY r.store_id, r.id
       LIMIT $3`,
     [stores, uuid(subjectId, "subject"), limit],
@@ -2863,10 +2979,15 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * to that row's copy, in the index and in the cell (DG-586; a link to a
  * deleted row keeps its text only). Private form answers (`private_answer`) stay behind
  * (DG-594): a copy has its own sharing, so it must not show answers sent only
- * to the owner; a link to one from a copied row is left out with it. Runs inside the copy's own store transaction (which
- * holds the policy lock), so it carries no guard. Refused with
- * `capacity-exceeded` when the workspace would hold too many rows. Answers
- * `{ rows }`.
+ * to the owner; a link to one from a copied row is left out with it. DG-590:
+ * a copied public answer is an ordinary row of the copy, added by whoever
+ * copies: `via_form` stays behind. With `created_by` it would make the person
+ * copying the one who answered, in "My answers" and in the erase of one
+ * person's answers; and nobody sent an answer to the new table. No entry in
+ * `form_answers` is copied either, so no hidden name comes along. Runs inside
+ * the copy's own store transaction (which holds the policy lock), so it
+ * carries no guard. Refused with `capacity-exceeded` when the workspace would
+ * hold too many rows. Answers `{ rows }`.
  */
 export async function copyRows(
   db,
@@ -2914,16 +3035,31 @@ SELECT (SELECT count(*) FROM t)::int AS empty_target, (SELECT row_to_json(chk) F
  * (`addRows`'s): `rows` [{ id, position, cells, createdBy? }] (at most 500).
  * `createdBy` is who added the row (its delete's `"@by"` or its add in the
  * change log), so `rows.own` still names them; null is the restoring
- * person. A row id that exists applies nothing (`cell-changed`). Each row's change is an add, as
- * `addRows` writes it. Answers `{ seq, rows: [{ id, version, position }],
- * marked }`.
+ * person. A row id that exists applies nothing (`cell-changed`). Each row's
+ * change is an add, as `addRows` writes it. Answers `{ seq, rows: [{ id,
+ * version, position }], marked }`.
+ *
+ * DG-590: a form's answer comes back as the answer it was: `via_form` is that
+ * of its marked `form_answers` entry (the trigger `revive_form_answer` clears
+ * the mark), and where nothing says who added it, the form does, never the
+ * restorer. With `ownOnly` the restorer is its own person, so a row that hides
+ * who answered keeps their name out of its change too (as `ownAuthor`).
  */
 export async function restoreRows(
   db,
-  { storeId, guard, columns, rows, via, limits = TABLE_LIMIT_DEFAULTS },
+  {
+    storeId,
+    guard,
+    columns,
+    rows,
+    via,
+    limits = TABLE_LIMIT_DEFAULTS,
+    ownOnly = false,
+  },
 ) {
   const store = uuid(storeId, "store");
   const g = guardOf(guard);
+  if (typeof ownOnly !== "boolean") throw invalid("ownOnly");
   checkLimits(limits);
   const map = columnMap(columns);
   let marked = 0;
@@ -2945,15 +3081,18 @@ export async function restoreRows(
   const G = guardSql(bind, store, g);
   const n = input.length;
   const links = linkSql(bind, G, map, input, "restore");
+  const author = ownOnly
+    ? `CASE WHEN inp.created_by=inp.form_id THEN inp.form_id ELSE ${G.actor} END`
+    : G.actor;
   const sql = `WITH ${[
     ...G.ctes,
-    `inp AS (SELECT x.id, x.position, x.cells, x.created_by, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord))`,
+    `inp AS (SELECT x.id, x.position, x.cells, COALESCE(x.created_by, fe.form_id, ${G.actor}) AS created_by, fe.form_id, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord) LEFT JOIN form_answers fe ON fe.store_id=${G.s} AND fe.row_id=x.id AND fe.gone_at IS NOT NULL)`,
     `taken AS (SELECT r.id FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp))`,
     ...(links?.ctes ?? []),
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM inp)) AS tail, (SELECT count(*) FROM taken)::int AS clashes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM inp) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM inp) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
-    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT ${G.s}, inp.id, inp.position, inp.cells, COALESCE(inp.created_by, ${G.actor}), ${G.actor} FROM inp, go RETURNING id, version, position)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${G.actor}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) FROM inp, go RETURNING seq)`,
+    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by, via_form) SELECT ${G.s}, inp.id, inp.position, inp.cells, inp.created_by, ${author}, inp.form_id FROM inp, go RETURNING id, version, position)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${author}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) FROM inp, go RETURNING seq)`,
     ...(links?.writes ?? []),
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}

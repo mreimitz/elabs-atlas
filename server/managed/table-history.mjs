@@ -482,6 +482,21 @@ export function undeleteIds(ids) {
   return out;
 }
 
+/**
+ * How many of the deleted rows `ids` are not `actorId`'s: neither added by
+ * them (`creators`) nor, DG-590, their answer by its marked `form_answers`
+ * entry, the only place that knows when the form hides names.
+ */
+export async function foreignAdds(tx, store, ids, creators, actorId) {
+  const others = ids.filter((id) => (creators.get(id) ?? null) !== actorId);
+  if (!others.length) return 0;
+  const { rows } = await tx.query(
+    "SELECT count(*)::int AS answered FROM form_answers WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND respondent=$3::uuid AND gone_at IS NOT NULL",
+    [store, others, actorId],
+  );
+  return others.length - rows[0].answered;
+}
+
 export function createTableHistoryServices(config) {
   const c = config.context ?? createServiceContext(config);
   const tenantId = c.settings.tenantId;
@@ -1076,9 +1091,13 @@ export function createTableHistoryServices(config) {
           // no other check, and without one the row would come back as
           // theirs. Refused before any write, its dryRun too.
           if (ownOnly) {
-            const foreign = plan.add.filter(
-              (r) => creators.get(r.id) !== actor.id,
-            ).length;
+            const foreign = await foreignAdds(
+              tx,
+              store,
+              plan.add.map((r) => r.id),
+              creators,
+              actor.id,
+            );
             if (foreign)
               throw new TableRowsError("not-own-row", { rows: foreign });
           }
@@ -1129,6 +1148,7 @@ export function createTableHistoryServices(config) {
                   })),
                   via,
                   limits,
+                  ownOnly,
                 })
               ).seq,
             );
@@ -1193,9 +1213,13 @@ export function createTableHistoryServices(config) {
           // one never in the table, counts as someone else's.
           const creators = await creatorsOf(tx, store, ids);
           if (ownOnly) {
-            const foreign = ids.filter(
-              (id) => (creators.get(id) ?? null) !== actor.id,
-            ).length;
+            const foreign = await foreignAdds(
+              tx,
+              store,
+              ids,
+              creators,
+              actor.id,
+            );
             if (foreign)
               throw new TableRowsError("not-own-row", { rows: foreign });
           }
@@ -1283,6 +1307,7 @@ export function createTableHistoryServices(config) {
               rows: part,
               via,
               limits,
+              ownOnly,
             });
             changeSeq = Math.max(changeSeq ?? 0, wrote.seq);
             for (const r of wrote.rows)

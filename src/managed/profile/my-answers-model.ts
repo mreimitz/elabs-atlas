@@ -47,6 +47,12 @@ export const ANSWERS_LABELS = {
     "Downloads and copies other people made are out of reach.",
     "Backups keep the data until the backup window ends.",
   ],
+  nothingToErase: "There is nothing to erase.",
+  /** DG-590: the setting, not a promise: a daily job removes the changes, and it can be late. */
+  deletedKept: (days: number) =>
+    `Answers that were deleted are still kept: this server is set to keep their changes for up to ${days} days, until a daily clean-up after that removes them. Erasing all your answers includes those.`,
+  /** DG-590: beside every count of all a person's answers; never how many of them. */
+  includesDeleted: "This includes deleted answers that are still kept.",
   confirm: "Erase for good",
   erasing: "Erasing…",
   cancel: "Cancel",
@@ -234,7 +240,7 @@ export function cellText(value: unknown): string {
 /** The list as the page holds it: what is loaded and where the next page starts. */
 export type HeldAnswers = Pick<
   MyAnswersPage,
-  "erasure" | "tables" | "nextCursor"
+  "erasure" | "deletedKeptDays" | "tables" | "nextCursor"
 >;
 
 /**
@@ -249,6 +255,7 @@ export async function loadNextPage(
   const page = await client.listMine({ cursor: held.nextCursor });
   return {
     erasure: page.erasure,
+    deletedKeptDays: page.deletedKeptDays,
     nextCursor: page.nextCursor,
     tables: mergePages(held.tables, page),
   };

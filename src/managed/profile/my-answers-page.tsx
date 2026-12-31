@@ -3,7 +3,9 @@
  * Lists the person's form answers by table (title, count, each answer as a compact row), lets
  * them download a copy (always available) and erase selected answers or all of them. Erasing
  * goes through a dialog that shows the dry-run counts first. While the server switch is off the
- * erase controls are disabled with one line; list and download keep working.
+ * erase controls are disabled with one line; list and download keep working. While it is on,
+ * "Erase all" is there for everyone, also with an empty list, and the page says how long deleted
+ * answers can be kept (DG-590): whether any are never shows here.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Download } from "lucide-react";
@@ -122,6 +124,7 @@ export type State =
   | {
       status: "ready";
       erasure: ErasureSwitch;
+      deletedKeptDays: number;
       tables: AnswerTable[];
       nextCursor: string | null;
     };
@@ -155,6 +158,25 @@ export function MyAnswersView({
   const tables = ready?.tables ?? [];
   const picked = selectedCount(tables, selection);
   const none = ready !== null && totalAnswers(tables) === 0;
+  const eraseAll = (
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      data-slot="my-answers-erase-all"
+      className="text-destructive"
+      disabled={erase.disabled || paused}
+      onClick={() => onErase("all")}
+    >
+      {ANSWERS_LABELS.eraseAll}
+    </Button>
+  );
+  const kept =
+    ready?.erasure === "on" ? (
+      <Text variant="meta" tone="muted" data-slot="my-answers-deleted-kept">
+        {ANSWERS_LABELS.deletedKept(ready.deletedKeptDays)}
+      </Text>
+    ) : null;
 
   return (
     <DialogSection
@@ -176,9 +198,13 @@ export function MyAnswersView({
           onRetry={() => onRetry()}
         />
       ) : none ? (
-        <Text tone="muted" data-slot="my-answers-empty">
-          {ANSWERS_LABELS.empty}
-        </Text>
+        <div className="flex flex-col items-start gap-4">
+          <Text tone="muted" data-slot="my-answers-empty">
+            {ANSWERS_LABELS.empty}
+          </Text>
+          {kept ? eraseAll : null}
+          {kept}
+        </div>
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -205,18 +231,9 @@ export function MyAnswersView({
             >
               {ANSWERS_LABELS.eraseSelected}
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              data-slot="my-answers-erase-all"
-              className="text-destructive"
-              disabled={erase.disabled || paused}
-              onClick={() => onErase("all")}
-            >
-              {ANSWERS_LABELS.eraseAll}
-            </Button>
+            {eraseAll}
           </div>
+          {kept}
           {erase.line ? (
             <Text variant="meta" tone="muted" data-slot="my-answers-off">
               {erase.line}
@@ -336,6 +353,7 @@ export function MyAnswersSection({
             ? ANSWERS_LABELS.dialogAllTitle
             : ANSWERS_LABELS.dialogTitle(picked)
         }
+        all={dialog === "all"}
         preview={() => previewBodies(client, bodies)}
         run={() => eraseBodies(client, bodies)}
         onOpenChange={(open) => {

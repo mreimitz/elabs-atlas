@@ -255,6 +255,35 @@ test("changes older than the kept days are pruned in batches; newer ones and the
         ).rows[0].n,
         0,
       );
+      // A table another transaction holds is passed over and does not use up
+      // a batch: its five changes are the oldest and more than two batches,
+      // yet the same run takes all three of the other table's.
+      const older = async (storeId, rowId, first, days) => {
+        for (const [i, age] of days.entries())
+          await owner.query(
+            `INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after, at) VALUES ($1,$2,$3,$4,'browser',NULL,'{"Name":"x"}', clock_timestamp() - make_interval(days => $5))`,
+            [storeId, first + i, rowId, alice.id, age],
+          );
+      };
+      await older(a, rowA, 101, [500, 499, 498, 497, 496]);
+      await older(b, rowB, 101, [200, 199, 198]);
+      await owner.query("BEGIN");
+      await owner.query(
+        "SELECT 1 FROM table_stores WHERE id=$1 FOR NO KEY UPDATE",
+        [a],
+      );
+      assert.deepEqual(await pruneTableChanges({ store, batch: 2 }), {
+        pruned: 3,
+      });
+      await owner.query("COMMIT");
+      assert.deepEqual(await changes(owner), [
+        ...[5, 6, 101, 102, 103, 104, 105].map((s) => `${a}:${s}`),
+        ...[3, 4].map((s) => `${b}:${s}`),
+      ]);
+      // Free again: the next run takes them.
+      assert.deepEqual(await pruneTableChanges({ store, batch: 2 }), {
+        pruned: 5,
+      });
       // Stores, rows and links are untouched.
       assert.deepEqual(await others(owner), rest);
     } finally {

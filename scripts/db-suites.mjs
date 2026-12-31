@@ -267,6 +267,8 @@ export const DB_SUITES = [
   // DG-615 (milestones 3 and 4): its own databases; my answers and the
   // administrator's answer erase over HTTP, switched off and on.
   "scripts/integration/managed-table-answers.test.mjs",
+  // DG-590: its own database; sending, changing and reading a form's answers.
+  "scripts/integration/managed-form-answers.test.mjs",
   // DG-594: its own database; the table tool's history and restore over /mcp.
   "scripts/integration/managed-mcp-table-history.test.mjs",
   // DG-584: its own database; the table kind through the document routes.

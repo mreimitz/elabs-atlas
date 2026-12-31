@@ -189,7 +189,7 @@ two, under the name of the person you act for.
 
 - An answer is a row someone sent through a table's form; it is theirs (a row added in the
   table itself never is). `my-answers` (`cursor?`, `limit?` 1 to 200, default 100) lists your
-  answers in the tables you may open now, never the Trash: `{erasure, tables: [{tableId, title,
+  answers in the tables you may open now, never the Trash: `{erasure, deletedKeptDays, tables: [{tableId, title,
 columns: [{key, label}], answers: [{rowId, answeredAt, private, cells}]}], nextCursor}`; follow
   `nextCursor`. `erasure` says whether erasing is `on` or `off`. Reading works while it is off.
 - `erase-my-answers` erases your answers for good, as `erase` does a row: either named

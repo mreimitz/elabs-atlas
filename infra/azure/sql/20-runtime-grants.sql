@@ -370,6 +370,12 @@ GRANT SELECT, INSERT ON public.table_offer_dismissals TO atlas_runtime;
 -- Public is written with the proposal and never changed; drop_table_copies
 -- (below) removes copies.
 GRANT SELECT, INSERT ON public.table_publication_answers TO atlas_runtime;
+-- DG-590 (schema 178): whose answer of a form a row is. Written with the row
+-- and never changed: SECURITY DEFINER triggers alone mark a deleted answer's
+-- entry, clear the mark and remove the entry, so the runtime holds neither
+-- UPDATE nor DELETE, nor may it write the mark (gone_at) or the time.
+GRANT SELECT ON public.form_answers TO atlas_runtime;
+GRANT INSERT (store_id, row_id, form_id, respondent, once) ON public.form_answers TO atlas_runtime;
 -- DG-615 (schema 164): erasure receipts are read only; erase_table_rows
 -- (below) writes them.
 GRANT SELECT ON public.table_erasures TO atlas_runtime;

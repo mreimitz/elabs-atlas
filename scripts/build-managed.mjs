@@ -416,6 +416,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // and its JSON Schema, which imports the constants only (SHARED_SPEC_RUNTIME).
   "src/spec/table-source.mjs",
   "src/spec/table-schema.mjs",
+  // DG-590: the form format, whose rules server/managed/form-answers.mjs checks an answer
+  // with (imports the table source, its constants and yaml only).
+  "src/spec/form-source.mjs",
   // DG-583: the formula columns of a table, which the source checks every save with and the
   // rows API works out every read with (imports the formula language above only).
   "src/spec/table-formula.mjs",
@@ -1404,6 +1407,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // only).
   "src/spec/table-source.mjs",
   "src/spec/table-schema.mjs",
+  // DG-590: the form format, whose rules server/managed/form-answers.mjs checks an answer
+  // with (imports the table source, its constants and yaml only).
+  "src/spec/form-source.mjs",
   // DG-583: the formula columns of a table, which the source checks every save with and the
   // rows API works out every read with (imports the formula language above only).
   "src/spec/table-formula.mjs",

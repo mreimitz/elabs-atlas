@@ -1708,6 +1708,7 @@ const ANSWER = { tableId: TABLE, rowId: ROW };
 test("my-answers passes the key's person, the cursor and the page size to myAnswers and answers its page", async () => {
   const page = {
     erasure: "off",
+    deletedKeptDays: 120,
     tables: [
       {
         tableId: TABLE,
@@ -1730,6 +1731,7 @@ test("my-answers passes the key's person, the cursor and the page size to myAnsw
   assert.equal(first.ok, true, JSON.stringify(first.value));
   assert.equal(first.value.verb, "my-answers");
   assert.equal(first.value.erasure, "off");
+  assert.equal(first.value.deletedKeptDays, 120);
   assert.deepEqual(first.value.tables, page.tables);
   assert.equal(first.value.nextCursor, "next");
   const second = await w.call("table", {

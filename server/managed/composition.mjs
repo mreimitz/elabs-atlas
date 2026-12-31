@@ -2352,6 +2352,11 @@ function composeWith({
         // ATLAS_TABLE_ERASURE=on (config.mjs); absent, it answers
         // `erasure-off`.
         ...(services?.tableErasure === true ? { tableErasure: true } : {}),
+        // DG-590: how long a deleted answer's changes are kept, as "My
+        // answers" says it; the same setting the daily job prunes by.
+        ...(services?.tableChangesDays
+          ? { tableChangesDays: services.tableChangesDays }
+          : {}),
       });
       if (typeof tableRowServices.renameChoiceCells === "function")
         renameChoiceCells = tableRowServices.renameChoiceCells;

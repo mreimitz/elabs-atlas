@@ -16,6 +16,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
+import { IDS, eraseWorld, namesNoTable } from "./helpers/table-erase-world.mjs";
 import {
   BODIES,
   tableRowsError,
@@ -275,4 +276,83 @@ test("countErasure is one read-only guarded statement; a foreign row under rows.
     }),
     (error) => error.code === "not-own-row",
   );
+});
+
+// DG-590: whoever may only change their own rows can find a deleted answer of
+// theirs. The event of their erase names them and counts, never the table, its
+// store or a row, always, so it cannot tell a deleted answer from a row.
+test("an erase by someone limited to their own rows is recorded with the person and the counts only, one row or several", async () => {
+  const w = eraseWorld({ own: true });
+  const { bob } = w.people;
+  for (const rows of [IDS.rows.slice(0, 1), IDS.rows.slice(1)])
+    await w.services.erase({
+      actor: bob,
+      documentId: IDS.table,
+      rows: rows.map((rowId) => ({ rowId })),
+      requestId: "request-1",
+    });
+  assert.equal(w.events.length, 2);
+  for (const [at, event] of w.events.entries()) {
+    assert.deepEqual(event, {
+      actorId: bob.id,
+      action: "table.rows.erase",
+      requestId: "request-1",
+      resourceId: bob.id,
+      details: {
+        erased: at + 1,
+        counted: {
+          rows: at + 1,
+          changes: 2,
+          links: 0,
+          threads: 0,
+          pictures: 0,
+        },
+      },
+    });
+    namesNoTable(event);
+  }
+  // A dry run records nothing.
+  await w.services.erase({
+    actor: bob,
+    documentId: IDS.table,
+    rows: [{ rowId: IDS.rows[0] }],
+    dryRun: true,
+    requestId: "request-2",
+  });
+  assert.equal(w.events.length, 2);
+});
+
+test("an erase by anyone who may change every row still names the table, its store and the rows", async () => {
+  for (const [own, who] of [
+    [true, "dana"],
+    [false, "bob"],
+  ]) {
+    const w = eraseWorld({ own });
+    const rowIds = IDS.rows.slice(0, 2);
+    await w.services.erase({
+      actor: w.people[who],
+      documentId: IDS.table,
+      rows: rowIds.map((rowId) => ({ rowId })),
+      requestId: "request-1",
+    });
+    assert.deepEqual(
+      w.events,
+      [
+        {
+          actorId: w.people[who].id,
+          action: "table.rows.erase",
+          requestId: "request-1",
+          resourceId: IDS.table,
+          details: {
+            tableId: IDS.table,
+            storeId: IDS.store,
+            rowIds,
+            erased: 2,
+            counted: { rows: 2, changes: 2, links: 0, threads: 0, pictures: 0 },
+          },
+        },
+      ],
+      who,
+    );
+  }
 });

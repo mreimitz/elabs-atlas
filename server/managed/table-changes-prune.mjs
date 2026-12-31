@@ -10,7 +10,11 @@
  * The delete path is the database function `prune_table_row_changes`
  * (migration 160): SECURITY DEFINER, refusing fewer than 90 days for every
  * caller, with each call deleting at most 1000 of the oldest changes and
- * skipping rows another transaction holds. The runtime holds no DELETE on the
+ * skipping rows another transaction holds. Since migration 178 it also locks
+ * the `table_stores` row of every table it deletes changes of, until its
+ * transaction ends, and passes over a table another transaction holds; such a
+ * table does not use up the batch and is taken by the next daily run, since a
+ * run ends at the first batch that is not full. The runtime holds no DELETE on the
  * table. This job only bounds the work: one run deletes at most
  * `batches` x `batch` changes, one short statement per transaction, so no
  * long lock is ever held on the change log; what is left waits for the next

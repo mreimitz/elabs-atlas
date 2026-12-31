@@ -714,6 +714,45 @@ test("a row restore of a present private answer reads as much as one of a row ne
   assert.equal(marked.error?.code, "not-found");
 });
 
+// DG-590: the log of an answer with a hidden name says its form added it, so
+// its person is found by the deleted answer's entry, and nobody else is.
+test("someone limited to their own rows may bring back their own answer with a hidden name", async () => {
+  assert.equal(typeof history.foreignAdds, "function", "foreignAdds exported");
+  const me = uuidOf(1);
+  const form = uuidOf(99);
+  const counted = async (creators, answered) => {
+    const asked = [];
+    const tx = {
+      query: async (text, values) => {
+        asked.push({ text, values });
+        return { rows: [{ answered }] };
+      },
+    };
+    const by = new Map(creators);
+    const foreign = await history.foreignAdds(tx, A, [B, C, D], by, me);
+    return { foreign, asked };
+  };
+  // B was added by them, C by the form, and nothing says who added D.
+  const mixed = [
+    [B, me],
+    [C, form],
+  ];
+  const { foreign, asked } = await counted(mixed, 1);
+  assert.equal(foreign, 1);
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0].values, [A, [C, D], me]);
+  assert.match(
+    asked[0].text,
+    /FROM form_answers WHERE store_id=\$1::uuid AND row_id = ANY\(\$2::uuid\[\]\) AND respondent=\$3::uuid AND gone_at IS NOT NULL/,
+  );
+  assert.equal((await counted(mixed, 0)).foreign, 2);
+  assert.equal((await counted(mixed, 2)).foreign, 0);
+  // All plainly theirs: no read.
+  const all = [B, C, D].map((id) => [id, me]);
+  const own = await counted(all, 0);
+  assert.deepEqual([own.foreign, own.asked.length], [0, 0]);
+});
+
 // A table copy's rows count against the operator's workspace row limit
 // (`ATLAS_TABLE_ROWS_PER_WORKSPACE`), not the default one.
 test("a table copy through composition uses the operator's table limits", async () => {

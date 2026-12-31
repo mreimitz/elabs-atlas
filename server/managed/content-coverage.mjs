@@ -378,6 +378,8 @@ export const TABLE_COVERAGE = Object.freeze({
   table_rows: { backup: "carried", restore: "restored" },
   table_row_changes: { backup: "carried", restore: "restored" },
   table_links: { backup: "carried", restore: "restored" },
+  // DG-590: whose answer of a form a row is; it belongs to its row.
+  form_answers: { backup: "carried", restore: "restored" },
   // DG-588: what the author of a publication answered about its tables. The
   // copies those answers made are stores of `table_stores` and come back.
   table_publication_answers: {

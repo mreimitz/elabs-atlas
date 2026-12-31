@@ -32,6 +32,7 @@ import {
 // DG-615: eraseRows is read through the namespace, so this file still loads
 // where it is missing and only its subtests fail.
 import * as tableRows from "../../server/managed/table-rows.mjs";
+import { sendAnswer } from "../../server/managed/form-answers.mjs";
 import { pruneTableChanges } from "../../server/managed/table-changes-prune.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
@@ -2849,6 +2850,125 @@ test("DG-615 S5 erasing table rows over HTTP, switched on: the dryRun's counts, 
       const own = await erase(author, doc, [mine]);
       assert.equal(own.status, 200, own.body);
       assert.deepEqual(own.json, { documentId: doc, erased: 1 });
+    },
+  );
+
+  // DG-590: an answer whose form hides names does not say in its row whose it
+  // is; the person who sent it can still erase it. Nothing recorded by that
+  // may lead from them to the table.
+  await t.test(
+    "under rows.own a hidden answer, brought back or still deleted, is erased like an ordinary own row, and no event names the table",
+    async () => {
+      const doc = await table("Erase hidden", {
+        change: "contributors",
+        own: true,
+      });
+      const [ordinary] = await add(author, doc, [{ no: "ORDINARY", days: 1 }]);
+      const [theirs] = await add(owner, doc, [{ no: "THEIRS", days: 2 }]);
+      const store = await storeOf(doc);
+      const guard = await guardFor(author);
+      const published = {
+        formId: randomUUID(),
+        form: { form: 1, questions: ["no"], hideNames: true, once: false },
+        questions: [
+          { key: "no", label: "Order", type: "text", required: true },
+        ],
+        fixedNames: {},
+        closed: false,
+      };
+      const answer = (no) =>
+        w.store.transaction((tx) =>
+          sendAnswer(tx, {
+            guard,
+            published,
+            storeId: store,
+            table: {
+              columns: [
+                { key: "no", label: "Order", type: "text" },
+                { key: "days", label: "Days", type: "number" },
+              ],
+            },
+            answers: { no },
+            tablePublic: true,
+            day: "2027-01-15",
+            hiddenNames: true,
+          }),
+        );
+      const back = (await answer("HIDDEN-BACK")).answer.id;
+      const deleted = (await answer("HIDDEN-GONE")).answer.id;
+      const removed = await send(owner, "DELETE", rowsPath(doc), {
+        rows: [{ rowId: back }, { rowId: deleted }],
+      });
+      assert.equal(removed.status, 200, removed.body);
+      const undone = await send(owner, "POST", `${rowsPath(doc)}/undelete`, {
+        ids: [back],
+      });
+      assert.equal(undone.status, 200, undone.body);
+      const entry = async (id) =>
+        one(
+          "SELECT respondent, gone_at IS NOT NULL AS gone FROM form_answers WHERE store_id=$1 AND row_id=$2",
+          [store, id],
+        );
+      assert.deepEqual(await entry(back), {
+        respondent: author.actor.id,
+        gone: false,
+      });
+      assert.deepEqual(await entry(deleted), {
+        respondent: author.actor.id,
+        gone: true,
+      });
+      const row = await one(
+        "SELECT created_by FROM table_rows WHERE store_id=$1 AND id=$2",
+        [store, back],
+      );
+      assert.equal(row.created_by, published.formId);
+
+      const recorded = async () =>
+        (
+          await w.db.query(
+            "SELECT request_id::text AS id, resource_id::text AS resource, details, row_to_json(a)::text AS text FROM audit a WHERE actor_id=$1 AND action='table.rows.erase'",
+            [author.actor.id],
+          )
+        ).rows;
+      const outbox = async () =>
+        (await one("SELECT count(*)::int AS n FROM event_outbox")).n;
+      const changesBefore = (await state(doc, [store])).changes;
+      const eventsBefore = await outbox();
+      for (const rowId of [back, deleted, ordinary]) {
+        const before = new Set((await recorded()).map((event) => event.id));
+        const res = await erase(author, doc, [rowId]);
+        assert.equal(res.status, 200, res.body);
+        assert.equal(res.json.documentId, doc);
+        const events = (await recorded()).filter((e) => !before.has(e.id));
+        assert.equal(events.length, 1);
+        const [event] = events;
+        assert.equal(event.resource, author.actor.id);
+        assert.deepEqual(Object.keys(event.details).sort(), [
+          "counted",
+          "erased",
+        ]);
+        assert.deepEqual(Object.keys(event.details.counted).sort(), [
+          "changes",
+          "links",
+          "pictures",
+          "rows",
+          "threads",
+        ]);
+        for (const id of [doc, store, rowId, published.formId])
+          assert.ok(!event.text.includes(id), id);
+        assert.equal(await entry(rowId), undefined);
+      }
+      // Only the erased rows' changes went; none was written, and no event sent.
+      const after = await state(doc, [store]);
+      assert.deepEqual(
+        after.rows.map((r) => r.id),
+        [theirs],
+      );
+      assert.deepEqual(
+        after.changes,
+        changesBefore.filter((change) => change.row_id === theirs),
+      );
+      assert.equal(await outbox(), eventsBefore);
     },
   );
 

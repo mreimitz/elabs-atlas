@@ -32,6 +32,7 @@ Owner request of 2026-12-17. The [forms paper](/Research/RS-45-user-tables/outpu
 - [ ] Hidden names (decision 24): chosen before publishing; the owner sees answers without names; totals only from 5 answers or after closing; "names are not shown", never "anonymous"
 - [ ] A form gives no right on the table: no read path (search, lookups, history, export, MCP) opens for a respondent; raw-response tests for each
 - [ ] MCP `form`: `describe`, `answer`, `my_answers`; for owners `create`, `publish`
+- [ ] A person's form answer in a published copy can still be erased after its source table was removed from the Trash for good, by the person and by an administrator (supervisor decision 2026-12-31): every way a table is removed for good first keeps whose answers the surviving copies hold, and stops when it cannot; readers of the copy never see that record. Built with DG-593. Until this lands, removing for good and erasure stay switched off, and neither this item nor DG-593 is retired
 
 - [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill creates a poll for a table, publishes it to two people, answers it as one of them, and reads the totals, recorded in the item's log
 ## Scope

@@ -75,6 +75,7 @@ const view = (state, extra = {}) =>
 const ready = (erasure, tables = [table]) => ({
   status: "ready",
   erasure,
+  deletedKeptDays: 120,
   tables,
   nextCursor: null,
 });
@@ -109,10 +110,61 @@ test("while erasure is on, erase all is enabled and the line is absent", () => {
   );
 });
 
-test("the empty state shows when there are no answers", () => {
-  const html = view(ready("on", []));
-  assert.match(html, /You have not sent any answers yet\./);
-  assert.doesNotMatch(html, /my-answers-erase-all/);
+const KEPT =
+  /data-slot="my-answers-deleted-kept"[^>]*>[^<]*up to 120 days, until a daily clean-up after that removes them\./;
+
+test("with an empty list, erase all is offered while erasure is on, and nothing but the empty text while it is off", () => {
+  const eraseAll = /<button[^>]*data-slot="my-answers-erase-all"/;
+  const disabled = /<button[^>]*data-slot="my-answers-erase-all"[^>]*disabled/;
+  const on = view(ready("on", []));
+  assert.match(on, /You have not sent any answers yet\./);
+  assert.match(on, eraseAll);
+  assert.doesNotMatch(on, disabled);
+  assert.match(on, KEPT);
+  // The rest of the page needs an answer to work on.
+  assert.doesNotMatch(on, /my-answers-(download|erase-selected)/);
+  // Directory-outage grace: no write is offered.
+  assert.match(view(ready("on", []), { paused: true }), disabled);
+
+  const off = view(ready("off", []));
+  assert.match(off, /You have not sent any answers yet\./);
+  assert.doesNotMatch(off, /<button/);
+  assert.doesNotMatch(off, /deleted|switched off/);
+});
+
+test("the page says how long deleted answers can be kept, with the days the server sent, only while they can be erased", () => {
+  assert.match(view(ready("on")), KEPT);
+  assert.match(
+    view({ ...ready("on"), deletedKeptDays: 90 }),
+    /up to 90 days, until/,
+  );
+  assert.doesNotMatch(view(ready("off")), /my-answers-deleted-kept/);
+});
+
+test("a dry run that counts nothing says there is nothing to erase, and nothing else", () => {
+  const zero = Object.fromEntries(Object.keys(counts).map((key) => [key, 0]));
+  const html = renderToStaticMarkup(
+    h(m.ErasureSummary, { counts: zero, error: null, all: true }),
+  );
+  assert.match(html, /There is nothing to erase\./);
+  assert.doesNotMatch(html, /<li|cannot be undone|deleted answers|0 answers/);
+  // An error still shows as one.
+  assert.doesNotMatch(
+    renderToStaticMarkup(
+      h(m.ErasureSummary, { counts: zero, error: "Refused.", all: true }),
+    ),
+    /There is nothing to erase/,
+  );
+});
+
+test("a page without the days deleted answers are kept is refused", () => {
+  const sent = { erasure: "on", tables: [], nextCursor: null };
+  assert.equal(
+    m.parseMyAnswers({ ...sent, deletedKeptDays: 90 }).deletedKeptDays,
+    90,
+  );
+  for (const bad of [{}, { deletedKeptDays: "90" }, { deletedKeptDays: -1 }])
+    assert.throws(() => m.parseMyAnswers({ ...sent, ...bad }));
 });
 
 test("the erase dialog shows the dry-run counts and the three warnings", () => {
@@ -134,6 +186,29 @@ test("the erase dialog shows the dry-run counts and the three warnings", () => {
     renderToStaticMarkup(h(m.ErasureSummary, { counts: null, error: null })),
     /Counting what will be erased/,
   );
+});
+
+test("a count of all answers always says that deleted ones are in it", () => {
+  const says = /This includes deleted answers that are still kept\./;
+  const summary = (more) =>
+    renderToStaticMarkup(h(m.ErasureSummary, { counts, error: null, ...more }));
+  assert.match(summary({ all: true }), says);
+  assert.match(summary({ all: true, counts: null }), says);
+  // Picked answers are living ones.
+  assert.doesNotMatch(summary({}), says);
+  for (const answers of [0, 1, 4])
+    assert.match(
+      renderToStaticMarkup(
+        h(m.AnswersSummary, {
+          view: { erasure: "on", answers, tables: 1 },
+          failure: null,
+          paused: false,
+          onErase() {},
+        }),
+      ),
+      says,
+      `${answers} answers`,
+    );
 });
 
 test("the administrator section shows numbers only and never a title, id or cell", async () => {
@@ -240,7 +315,12 @@ test("the client sends the design's requests and checks responses", async () => 
   const { fetcher, calls } = scriptedFetch({
     "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
     "GET /api/v1/me/answers?limit=50": () =>
-      respond(200, { erasure: "on", tables: [table], nextCursor: "n1" }),
+      respond(200, {
+        erasure: "on",
+        deletedKeptDays: 120,
+        tables: [table],
+        nextCursor: "n1",
+      }),
     "POST /api/v1/me/answers/erase": ({ body }) => {
       const sent = JSON.parse(body);
       return sent.dryRun
@@ -257,6 +337,7 @@ test("the client sends the design's requests and checks responses", async () => 
   const client = m.createAnswersClient(fetcher);
   const page = await client.listMine({ limit: 50 });
   assert.equal(page.nextCursor, "n1");
+  assert.equal(page.deletedKeptDays, 120);
   assert.equal(page.tables[0].answers[0].cells.c1, "Soup");
   const body = { answers: [{ tableId: "t1", rowId: "r1" }] };
   assert.deepEqual(await client.previewMyErase(body), counts);
@@ -321,6 +402,7 @@ test("Show more asks for the next page with its cursor, merges a shared table an
     "GET /api/v1/me/answers?cursor=n1": () =>
       respond(200, {
         erasure: "on",
+        deletedKeptDays: 120,
         tables: [tableWith("t1", ["r2"]), tableWith("t2", ["r3"])],
         nextCursor: null,
       }),
@@ -329,6 +411,7 @@ test("Show more asks for the next page with its cursor, merges a shared table an
   const client = m.createAnswersClient(fetcher);
   const held = {
     erasure: "on",
+    deletedKeptDays: 120,
     tables: [tableWith("t1", ["r1"])],
     nextCursor: "n1",
   };
@@ -345,6 +428,7 @@ test("Show more asks for the next page with its cursor, merges a shared table an
     ],
   );
   assert.equal(next.nextCursor, null);
+  assert.equal(next.deletedKeptDays, 120);
   // At the end nothing is asked.
   assert.equal(await m.loadNextPage(client, next), null);
   assert.equal(calls.length, 1);

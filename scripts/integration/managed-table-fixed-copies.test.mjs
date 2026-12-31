@@ -681,7 +681,12 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
     const types = async (view) =>
       Object.fromEntries(
         (await find(publicationId, jobs, view)).table.columns.map((column) => {
-          assert.deepEqual(Object.keys(column), ["key", "label", "type"]);
+          // Stored as jsonb, which keeps no order of keys.
+          assert.deepEqual(Object.keys(column).sort(), [
+            "key",
+            "label",
+            "type",
+          ]);
           return [column.key, column.type];
         }),
       );
@@ -1079,7 +1084,12 @@ test("DG-593 the fixed copies of tables a published document shows", async (t) =
           );
           throw undone;
         }),
-        (error) => error === undone,
+        // The store answers any error of its caller as an outage and keeps it as the cause: a
+        // failed check or statement above has another one, and shows here.
+        (error) => {
+          assert.equal(error.cause, undone);
+          return true;
+        },
       );
       assert.deepEqual(await inCopies(), all);
 

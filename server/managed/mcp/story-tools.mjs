@@ -31,7 +31,12 @@ import {
   DocumentStoryError,
   buildDocumentStory,
 } from "../../../src/spec/story-starters/document-story.mjs";
-import { DOCUMENT_KIND, STORY_KIND, keyedOptions } from "./documents.mjs";
+import {
+  DOCUMENT_KIND,
+  STORY_KIND,
+  keyedOptions,
+  withDesign,
+} from "./documents.mjs";
 import { ToolArgumentError } from "./errors.mjs";
 import { facade } from "./facades.mjs";
 import {
@@ -842,7 +847,8 @@ function storyTools({
           const own = typeof revision?.yaml === "string" ? revision.yaml : "";
           const result = await validated(actor, own);
           return {
-            document: value,
+            // DG-611 (milestone 6): the head's design and where it comes from.
+            document: await withDesign(reads, actor, value),
             etag: tag,
             revisionId: value.headRevisionId,
             text: own,

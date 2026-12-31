@@ -24,6 +24,7 @@ import {
   refuseWhiteboardKind,
   refuseChartKind,
   storyAsset,
+  withDesign,
 } from "./documents.mjs";
 import { documentWriteTools } from "./document-write-tools.mjs";
 import {
@@ -1072,7 +1073,8 @@ function readTools({
     });
     return {
       source: "publication",
-      document,
+      // DG-611 (milestone 6): the design is the draft's, which this person may not read.
+      document: { ...document, design: null },
       publication,
       revision: { id: publication.revisionId },
       publicationId: publication.id,
@@ -1098,7 +1100,7 @@ function readTools({
     const { viewUrl } = addresses(value.id, value.kind);
     return {
       source: "head",
-      document: value,
+      document: { ...value, design: null },
       etag,
       publicationId: value.publicationId ?? null,
       ...(viewUrl === undefined ? {} : { viewUrl }),
@@ -1882,7 +1884,11 @@ function readTools({
         });
         return {
           source: "head",
-          document: value,
+          // DG-611 (milestone 6): the head's design; a named revision has none told.
+          document:
+            args.revisionId === undefined
+              ? await withDesign(reads, actor, value)
+              : { ...value, design: null },
           etag,
           revision,
           publicationId: value.publicationId ?? null,

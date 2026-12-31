@@ -1183,7 +1183,8 @@ test("document_read gives an Image asset's head reader its document and etag, ne
   const call = caller(adapters, { appOrigin: ORIGIN });
   const expected = {
     source: "head",
-    document: documentOf(PICTURE, PICTURE_TITLE, "image"),
+    // DG-611 (milestone 6): an image takes no design, so none is told.
+    document: { ...documentOf(PICTURE, PICTURE_TITLE, "image"), design: null },
     etag: ETAG,
     publicationId: null,
     // The image's page; an Image asset has no drawing (no canvasUrl).

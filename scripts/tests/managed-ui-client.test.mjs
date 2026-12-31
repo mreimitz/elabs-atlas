@@ -1493,6 +1493,36 @@ test("DG-611-c: the guards accept folder counts, chosen usage and list item desi
   );
 });
 
+test("DG-611: the document parser accepts a design with and without its source, as the contract does", () => {
+  const named = { id: uuid(), name: "Brand" };
+  for (const source of [
+    undefined,
+    { step: "own", folder: null },
+    { step: "folder", folder: named },
+    { step: "folder", folder: null },
+    { step: "default", folder: null },
+    { step: "as-approved", folder: null },
+  ]) {
+    const design = { name: "Brand", chosen: false, ...(source && { source }) };
+    const body = documentBody({ design });
+    assert.equal(managedValidator("Document")(body), true, source?.step);
+    assert.deepEqual(guards.parseDocument(body).design, design);
+  }
+  for (const source of [
+    null,
+    { step: "folder" },
+    { step: "inherited", folder: null },
+    { step: "folder", folder: { id: uuid() } },
+    { step: "folder", folder: named, packageId: uuid() },
+  ]) {
+    const body = documentBody({
+      design: { name: "Brand", chosen: false, source },
+    });
+    assert.equal(managedValidator("Document")(body), false);
+    assert.throws(() => guards.parseDocument(body), JSON.stringify(source));
+  }
+});
+
 test("DG-611: the folder design-system parser accepts the contract body and refuses a missing nearest", () => {
   const body = {
     folderId: uuid(),

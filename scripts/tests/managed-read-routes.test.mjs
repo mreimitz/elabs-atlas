@@ -81,6 +81,11 @@ function fakeReads({ pagination, state }) {
       record("getDocument", input);
       return { value: { id: input.documentId }, etag: `"${"d".repeat(43)}"` };
     },
+    // DG-611: the design read, as the folder has it at the time.
+    getDocumentDesign: async (input) => {
+      record("getDocumentDesign", input);
+      return state.design ?? null;
+    },
     listRevisions: async (input) => {
       record("listRevisions", input);
       const history = ids.map((id, n) => ({
@@ -510,6 +515,91 @@ test("single reads return ETags and pass decoded, validated IDs to the services"
         },
       ],
     ],
+  );
+});
+
+test("DG-611: ?include=design adds the design, without an ETag and never as 304", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  const path = `/api/v1/documents/${ids[2]}`;
+  const plain = await call(port, path, { headers: { Cookie } });
+  assert.equal(plain.status, 200);
+  // The read without include is what it was: its exact bytes, its tag, one service call.
+  assert.equal(plain.body, JSON.stringify({ id: ids[2] }));
+  assert.equal(plain.headers.etag, `"${"d".repeat(43)}"`);
+  assert.deepEqual(
+    state.calls.map(({ name }) => name),
+    ["getDocument"],
+  );
+  const again = await call(port, path, {
+    headers: { Cookie, "If-None-Match": plain.headers.etag },
+  });
+  assert.deepEqual(
+    [again.status, again.body, again.headers.etag],
+    [200, plain.body, plain.headers.etag],
+  );
+  // The document stays as it is; the folder's design changes between the two reads.
+  for (const name of ["Alpha", "Beta"]) {
+    state.design = {
+      name,
+      chosen: false,
+      source: { step: "folder", folder: { id: ids[4], name: "Brand" } },
+    };
+    state.calls.length = 0;
+    const answer = await call(port, `${path}?include=design`, {
+      headers: { Cookie, "If-None-Match": plain.headers.etag },
+    });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(answer.json, { id: ids[2], design: state.design });
+    assert.equal(answer.headers.etag, undefined);
+    assert.deepEqual(state.calls, [
+      { name: "getDocument", actor, documentId: ids[2], forward: true },
+      { name: "getDocumentDesign", actor, document: { id: ids[2] } },
+    ]);
+  }
+  // Not told: the document answers, design null.
+  state.design = null;
+  const untold = await call(port, `${path}?include=design`, {
+    headers: { Cookie },
+  });
+  assert.deepEqual(untold.json, { id: ids[2], design: null });
+});
+
+test("DG-611: an unknown, repeated or combined include on a document read is 400 and reads nothing", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  for (const query of [
+    "include=",
+    "include=counts",
+    "include=Design",
+    "include=design,counts",
+    "include=design&include=design",
+    "include=design&other=1",
+  ])
+    assertError(
+      await call(port, `/api/v1/documents/${ids[2]}?${query}`, {
+        headers: { Cookie },
+      }),
+      400,
+      "invalid-request",
+    );
+  assert.deepEqual(state.calls, []);
+});
+
+test("DG-611: a document that cannot be read is 404 with include=design too, and its design is not read", async (t) => {
+  const state = newState();
+  const { port } = await running(t, { state });
+  state.fail = new ManagedReadError("not-found");
+  assertError(
+    await call(port, `/api/v1/documents/${ids[2]}?include=design`, {
+      headers: { Cookie },
+    }),
+    404,
+    "not-found",
+  );
+  assert.equal(
+    state.calls.some(({ name }) => name === "getDocumentDesign"),
+    false,
   );
 });
 

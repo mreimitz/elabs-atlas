@@ -134,7 +134,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.58.0 (API contract 1.154.0): DG-557 (document_read and document_read_flattened answer an earlier version of a converted document with its charts converted).
 // 5.59.0 (API contract 1.155.0): DG-591 (document_copy rows "with" and workbook save-template rows "examples" refuse rows-copy-not-allowed when the person may read the rows but not download the table).
 // 5.60.0 (API contract 1.156.0): DG-610 (the brand rules hold for folder publications, moves into Public and a Public folder's design system; rules public-move-refused and public-move-trashed).
-export const MCP_CONTRACT_VERSION = "5.60.0";
+// 5.61.0 (API contract 1.157.0): DG-611 (document_read, diagram_read and story read answer document.design with its source).
+export const MCP_CONTRACT_VERSION = "5.61.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

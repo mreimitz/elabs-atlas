@@ -2457,6 +2457,130 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.deepEqual(await places(), before);
     },
   );
+
+  // DG-611 milestone 6: one document read says where the design comes from, on request.
+  await t.test(
+    "DG-611 milestone 6: a document read names the design's source: own, the folder, or the default",
+    async (t) => {
+      // Nothing above the fresh folder names a design system (clearing twice changes nothing).
+      await clear(w.owner, w.brand.id);
+      const place = await folderUnder(w.brand.id, "Single read source");
+      t.after(() => clear(w.owner, place.id));
+      const follows = await docIn(w.author, place.id, "Single read follows");
+      const chooses = await docIn(
+        w.author,
+        place.id,
+        "Single read chooses",
+        "design: whitepaper\n",
+      );
+      const read = async (who, id) => {
+        const answer = await w.get(
+          who,
+          `/api/v1/documents/${id}?include=design`,
+        );
+        assert.equal(answer.status, 200, answer.body);
+        assert.equal(answer.headers.etag, undefined);
+        return answer.json.design;
+      };
+
+      const byDefault = await read(w.author, follows.id);
+      assert.equal(byDefault.chosen, false);
+      assert.deepEqual(byDefault.source, { step: "default", folder: null });
+
+      const own = await read(w.author, chooses.id);
+      assert.equal(own.chosen, true);
+      assert.deepEqual(own.source, { step: "own", folder: null });
+
+      await set(w.owner, place.id, { packageId });
+      const fromFolder = await read(w.author, follows.id);
+      assert.equal(fromFolder.chosen, false);
+      assert.deepEqual(fromFolder.source, {
+        step: "folder",
+        folder: { id: place.id, name: "Single read source" },
+      });
+      // Its own choice still wins over the folder's.
+      assert.equal((await read(w.author, chooses.id)).source.step, "own");
+
+      // The list answer of the same document stays without a source.
+      const listed = await w.get(
+        w.author,
+        `/api/v1/documents?view=shared-drafts&folderId=${place.id}`,
+      );
+      assert.equal(listed.status, 200, listed.body);
+      const item = listed.json.items.find((entry) => entry.id === follows.id);
+      assert.deepEqual(item.design, {
+        name: fromFolder.name,
+        chosen: false,
+      });
+    },
+  );
+
+  await t.test(
+    "DG-611 milestone 6: someone given one document directly learns only that a folder decides",
+    async () => {
+      const place = await folderUnder(w.brand.id, "Single read hidden");
+      const follows = await docIn(w.author, place.id, "Single read shared");
+      await set(w.owner, place.id, { packageId });
+      const dora = await w.employee("Dora");
+      // A contributor of the document alone: she reads its draft and not its folder.
+      await w.db.query(
+        "INSERT INTO asset_grants(id,document_id,tenant_id,principal_type,object_id,role) VALUES($1,$2,$3,'user',$4,'contributor')",
+        [randomUUID(), follows.id, tenantId, dora.actor.objectId],
+      );
+      const folder = await w.get(dora, `/api/v1/folders/${place.id}`);
+      assert.ok([403, 404].includes(folder.status), folder.body);
+      const answer = await w.get(
+        dora,
+        `/api/v1/documents/${follows.id}?include=design`,
+      );
+      assert.equal(answer.status, 200, answer.body);
+      assert.equal(answer.json.design.chosen, false);
+      assert.deepEqual(answer.json.design.source, {
+        step: "folder",
+        folder: null,
+      });
+      assert.equal(
+        JSON.stringify(answer.json.design).includes(place.id),
+        false,
+      );
+      assert.equal(
+        JSON.stringify(answer.json.design).includes("Single read hidden"),
+        false,
+      );
+    },
+  );
+
+  await t.test(
+    "DG-611 milestone 6: the folder's design changes while the document does not: 200 with the new design",
+    async () => {
+      const place = await folderUnder(w.brand.id, "Single read changes");
+      const follows = await docIn(w.author, place.id, "Single read unchanged");
+      const path = `/api/v1/documents/${follows.id}`;
+      const other = await publishedSystem("singleread", w.brand.id);
+      await set(w.owner, place.id, { packageId });
+      const plain = await w.get(w.author, path);
+      assert.equal(plain.status, 200, plain.body);
+      assert.ok(plain.headers.etag);
+      assert.equal(Object.hasOwn(plain.json, "design"), false);
+      const conditional = () =>
+        call(w.port, `${path}?include=design`, {
+          headers: w.headers(w.author, { "If-None-Match": plain.headers.etag }),
+        });
+      const first = await conditional();
+      assert.equal(first.status, 200, first.body);
+      await set(w.owner, place.id, { packageId: other });
+      const second = await conditional();
+      assert.equal(second.status, 200, second.body);
+      assert.equal(second.json.headRevisionId, first.json.headRevisionId);
+      assert.equal(second.json.design.name, "singleread");
+      assert.notEqual(second.json.design.name, first.json.design.name);
+      // The document itself did not move: its plain read carries the same tag.
+      assert.equal(
+        (await w.get(w.author, path)).headers.etag,
+        plain.headers.etag,
+      );
+    },
+  );
 });
 
 // DG-628 (review N2 of reviewer 17): the brand pack's early stop inside the read. The composed

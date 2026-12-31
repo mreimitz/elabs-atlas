@@ -6,6 +6,7 @@ import { createCredentialRevocations } from "./identity.mjs";
 import { selectIdentityAdapter } from "./identity-port/index.mjs";
 import { evaluatePolicy } from "./policy.mjs";
 import { createManagedReadServices } from "./read-services.mjs";
+import { LISTING_DESIGN_KINDS } from "./listing-designs.mjs";
 import { roleMapsFor } from "./service-context.mjs";
 import { createHistoryServices } from "./history-services.mjs";
 import { createFolderServices } from "./folder-services.mjs";
@@ -476,6 +477,18 @@ export function domainReadAdapter({
         }),
       };
     },
+    // DG-611 (milestone 6): the design of `document`, an answer of `getDocument`, and where it
+    // comes from, in a read of its own; null when it is not told. Only the reads that answer it
+    // ask, so every other use of `getDocument` costs what it did. Never throws.
+    getDocumentDesign: async ({ actor, document }) =>
+      LISTING_DESIGN_KINDS.includes(document.kind) &&
+      typeof readServices.documentDesign === "function"
+        ? readServices.documentDesign({
+            actor,
+            documentId: document.id,
+            headRevisionId: document.headRevisionId,
+          })
+        : null,
     listRevisions: async ({ actor, documentId, position, limit }) => {
       const page = await historyServices.scan({
         actor,

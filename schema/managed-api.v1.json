@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.156.0",
+    "version": "1.157.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -11218,6 +11218,16 @@
               "minLength": 1,
               "format": "uuid"
             }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "description": "DG-611 (contract 1.157.0): design adds design with its source to the answer (Document). That form carries no ETag and is never 304, whatever If-None-Match says: the design of a folder changes without the document, and the document's ETag would not say so. Read the document without include for the ETag a write needs. Any other value, a repeated or a combined one is 400. Without include the answer and its ETag are unchanged.",
+            "schema": {
+              "type": "string",
+              "enum": ["design"]
+            }
           }
         ],
         "responses": {
@@ -11241,7 +11251,7 @@
                 "schema": {
                   "$ref": "#/components/schemas/MutationETag"
                 },
-                "description": "Strong opaque aggregate revision ETag."
+                "description": "Strong opaque aggregate revision ETag. Absent with include=design."
               }
             },
             "content": {
@@ -45337,7 +45347,7 @@
         "properties": {
           "design": {
             "type": ["object", "null"],
-            "description": "DG-611-c: the design system a story, document or diagram draws with on document list responses (and their MCP tools): its own choice, else its nearest folder's design system, else the workspace default, resolved from the draft. name is that design system's label, null when the caller may not read its current publication or the design belongs to no design system; chosen is true when the asset names its own design. null for other kinds; absent on other responses. Decided for a whole page in batched reads, never one per item.",
+            "description": "DG-611-c: the design system a story, document or diagram draws with on document list responses (and their MCP tools): its own choice, else its nearest folder's design system, else the workspace default, resolved from the draft. name is that design system's label, null when the caller may not read its current publication or the design belongs to no design system; chosen is true when the asset names its own design. null for other kinds. Decided for a whole page in batched reads, never one per item. DG-611 (contract 1.157.0): also on GET /api/v1/documents/{documentId} with include=design and in the document that the MCP tools document_read, diagram_read and story (verb read) answer, there with source; absent on every other response. On such a single read null means that the design is not told here, never that the document has none: another kind, a caller who reads only the published version, a named revision, a head that moved between the two reads, or a design that could not be read. A document without any choice answers step default.",
             "properties": {
               "name": {
                 "type": ["string", "null"],
@@ -45346,6 +45356,29 @@
               },
               "chosen": {
                 "type": "boolean"
+              },
+              "source": {
+                "type": "object",
+                "description": "DG-611 (contract 1.157.0): where the design comes from. On a single read of the draft's head only, never on list responses.",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "enum": ["own", "folder", "default", "as-approved"],
+                    "description": "What decided the design, in the words of EffectiveTheme source.step: own (the document names it), folder (the nearest folder with a design system), default (the workspace's design) or as-approved (the design recorded when a publication was approved). These reads resolve the draft's head as it is now, so as-approved does not occur on them; it is in the list because the vocabulary is shared."
+                  },
+                  "folder": {
+                    "type": ["object", "null"],
+                    "description": "The folder that supplies the design, only when step is folder and the caller may read that folder; null otherwise. A folder the caller may not read is not named in any way: they learn only step folder.",
+                    "properties": {
+                      "id": { "type": "string", "format": "uuid" },
+                      "name": { "type": "string", "minLength": 1 }
+                    },
+                    "required": ["id", "name"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["step", "folder"],
+                "additionalProperties": false
               }
             },
             "required": ["name", "chosen"],
@@ -70455,7 +70488,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.60.0"
+      "version": "5.61.0"
     },
     "limits": {
       "bodyBytes": 4259840,

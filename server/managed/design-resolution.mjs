@@ -683,6 +683,9 @@ export function artworkOverDefault(own, fallback, max = Infinity) {
  * DG-569: `artworkFallback`, the tenant default theme's effective artwork, fills the slugs the
  * resolved chain does not set (`artworkOverDefault`), so a reader drawing only this answer (the
  * render page of a story PDF, which cannot read the design state) draws what the screen draws.
+ *
+ * It hides nothing (`source` keeps the raw folder and package ids), so it must not be given a
+ * subject that carries a folder for an answer to a caller.
  */
 export function presentResolution(resolution, { artworkFallback = null } = {}) {
   const { manifest: _manifest, ...design } = resolution.design ?? {};

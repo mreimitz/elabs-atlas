@@ -82,6 +82,7 @@ import {
   keyedOptions,
   keyExtra,
   retryKey,
+  withDesign,
 } from "./documents.mjs";
 import {
   authoringTools,
@@ -1724,14 +1725,16 @@ export function createManagedTools({
         refuseProductKind(value.kind);
         refuseWhiteboardKind(value.kind);
         refuseChartKind(value.kind);
+        const revision = await reads.getRevision({
+          actor,
+          documentId,
+          revisionId: value.headRevisionId,
+        });
         return {
-          document: value,
+          // DG-611 (milestone 6): the head's design and where it comes from.
+          document: await withDesign(reads, actor, value),
           etag: tag,
-          revision: await reads.getRevision({
-            actor,
-            documentId,
-            revisionId: value.headRevisionId,
-          }),
+          revision,
           ...addresses(documentId, value.kind),
           // DG-343: a kind other tools change names them.
           ...(Object.hasOwn(OTHER_TOOL_HINTS, value.kind)

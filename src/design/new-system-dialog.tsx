@@ -90,6 +90,8 @@ export const NEW_SYSTEM_LABELS = {
   copyOf: "Copy of",
   basedOn: "Based on",
   useForFolder: "Use it for this folder",
+  useGone:
+    "“Use it for this folder” is no longer offered. It needs a folder you manage.",
   folderUnchanged:
     "The design system was created, but the folder was not changed.",
 } as const;
@@ -136,6 +138,14 @@ function NewSystemBody({
   };
   const offered = mayUse(where);
   const use = ticked && offered;
+  // Said once the option goes away after it was shown; nothing on the first render.
+  const [said, setSaid] = useState("");
+  const wasOffered = useRef(offered);
+  useEffect(() => {
+    if (wasOffered.current === offered) return;
+    wasOffered.current = offered;
+    setSaid(offered ? "" : NEW_SYSTEM_LABELS.useGone);
+  }, [offered]);
   const [chosen, setFrom] = useState<StartFrom>(copyFrom ? "copy" : "empty");
   const [systems, setSystems] = useState<readonly DesignSystemSummary[]>([]);
   const [basedOn, setBasedOn] = useState<string | null>(null);
@@ -367,6 +377,14 @@ function NewSystemBody({
               onValue={setCopyOf}
             />
           ) : null}
+          <p
+            role="status"
+            aria-live="polite"
+            className="sr-only"
+            data-slot="new-system-said"
+          >
+            {said}
+          </p>
           {offered ? (
             <div className="flex items-center gap-2">
               <Checkbox

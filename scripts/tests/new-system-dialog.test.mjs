@@ -385,6 +385,33 @@ test("DG-611: choosing a folder the person does not manage clears the tick", asy
   assert.deepEqual(dialog.of("set"), []);
 });
 
+test("DG-611: a screen reader is told when the tick goes away, and nothing before that", async (t) => {
+  const said = () => {
+    const region = document.querySelector('[data-slot="new-system-said"]');
+    assert.ok(region, "the live region is always there");
+    assert.equal(region.getAttribute("role"), "status");
+    assert.equal(region.getAttribute("aria-live"), "polite");
+    return region.textContent;
+  };
+  const dialog = await openInFolder({ at: MINE });
+  t.after(() => dialog.close());
+  assert.ok(dialog.box(), "offered on the own folder");
+  assert.equal(said(), "", "nothing on the first render");
+  await dialog.where("Theirs");
+  assert.ok(!dialog.box(), "the tick is gone");
+  assert.equal(said(), ui.NEW_SYSTEM_LABELS.useGone);
+  await dialog.where("Mine");
+  assert.equal(said(), "", "offered again");
+  await dialog.where("Workspace");
+  assert.equal(said(), ui.NEW_SYSTEM_LABELS.useGone);
+  await dialog.close();
+  // Never offered: nothing went away, so nothing is said.
+  const theirs = await openInFolder({ at: THEIRS });
+  t.after(() => theirs.close());
+  assert.ok(!theirs.box());
+  assert.equal(said(), "");
+});
+
 test("DG-611: a refused set says the system was created and the folder was not changed", async (t) => {
   const dialog = await openInFolder({
     at: MINE,

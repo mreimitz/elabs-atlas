@@ -304,9 +304,24 @@ export interface ManagedDocument {
   /**
    * Optional (DG-611-c, document list responses): the label of the design system a story,
    * document or diagram draws with (null when the caller may not read it) and whether it names
-   * its own design; null for other kinds.
+   * its own design; null for other kinds. With `source` (DG-611) on a single read that asks for
+   * the design, where null means it is not told: what decided the design, and the folder that
+   * supplies it when the caller may read that folder.
    */
-  design?: { name: string | null; chosen: boolean } | null;
+  design?: {
+    name: string | null;
+    chosen: boolean;
+    source?: DocumentDesignSource;
+  } | null;
+}
+
+/** What decided a design, in the words of the contract's `EffectiveTheme` source step. */
+const DESIGN_STEPS = ["own", "folder", "default", "as-approved"] as const;
+
+/** DG-611: where a single document read says the design comes from. */
+export interface DocumentDesignSource {
+  step: (typeof DESIGN_STEPS)[number];
+  folder: { id: string; name: string } | null;
 }
 
 export interface Diagnostic {
@@ -1374,15 +1389,35 @@ export function parseDocument(
     document.sharing = parseSharingSummary(v.sharing, `${where}.sharing`);
   if ("design" in v)
     document.design = nullable(v.design, `${where}.design`, (x, w) => {
-      const d = shape(x, w, ["name", "chosen"]);
+      const d = shape(x, w, ["name", "chosen"], ["source"]);
       return {
         name: nullable(d.name, `${w}.name`, (n, nw) =>
           string(n, nw, { min: 1, max: 512 }),
         ),
         chosen: boolean(d.chosen, `${w}.chosen`),
+        ...("source" in d
+          ? { source: parseDesignSource(d.source, `${w}.source`) }
+          : {}),
       };
     });
   return { ...document, ...itemFields(v, where) };
+}
+
+function parseDesignSource(
+  value: unknown,
+  where: string,
+): DocumentDesignSource {
+  const v = shape(value, where, ["step", "folder"]);
+  return {
+    step: oneOf(v.step, `${where}.step`, DESIGN_STEPS),
+    folder: nullable(v.folder, `${where}.folder`, (x, w) => {
+      const f = shape(x, w, ["id", "name"]);
+      return {
+        id: uuid(f.id, `${w}.id`),
+        name: string(f.name, `${w}.name`, { min: 1 }),
+      };
+    }),
+  };
 }
 
 function parseDiagnostic(value: unknown, where: string): Diagnostic {

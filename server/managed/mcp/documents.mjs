@@ -127,6 +127,19 @@ export function refuseStoryKind(kind) {
 }
 
 /**
+ * DG-611 (milestone 6): `value`, the head a read tool answers, with its `design` and where it
+ * comes from, or null when it is not told. The adapter reads it on its own after the document and
+ * never throws. Reads that use `getDocument` for something else do not call this.
+ */
+export async function withDesign(reads, actor, value) {
+  const design =
+    typeof reads.getDocumentDesign === "function"
+      ? await reads.getDocumentDesign({ actor, document: value })
+      : null;
+  return { ...value, design };
+}
+
+/**
  * The refusal's `instead` for a story or a story template
  * (STORY_ASSET, STORY_TEMPLATE_ASSET), else undefined.
  */

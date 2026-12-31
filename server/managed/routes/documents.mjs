@@ -58,16 +58,31 @@ const listDocuments = protectedRead(
   },
 );
 
-/** GET /api/v1/documents/{documentId}: authoring document with its ETag. */
-const getDocument = protectedRead({}, async ({ actor, params, reads }) => {
-  // DG-543: a whiteboard retired by a merge answers the board it went into (`id` names it).
-  const { value, etag } = await reads.getDocument({
-    actor,
-    documentId: params.documentId,
-    forward: true,
-  });
-  return { body: value, etag };
-});
+/** `?include=design`, the one extra a document read takes (at most once); else 400. */
+const documentInclude = (value) => {
+  if (value !== "design") throw invalid();
+  return value;
+};
+
+/**
+ * GET /api/v1/documents/{documentId}: authoring document with its ETag. DG-611 (milestone 6):
+ * with `?include=design` also its design and where it comes from. That form has no ETag: a
+ * folder's design changes without the document, and the document's tag would not say so.
+ */
+const getDocument = protectedRead(
+  { query: { include: documentInclude } },
+  async ({ actor, params, query, reads }) => {
+    // DG-543: a whiteboard retired by a merge answers the board it went into (`id` names it).
+    const { value, etag } = await reads.getDocument({
+      actor,
+      documentId: params.documentId,
+      forward: true,
+    });
+    if (query.include === undefined) return { body: value, etag };
+    const design = await reads.getDocumentDesign({ actor, document: value });
+    return { body: { ...value, design } };
+  },
+);
 
 /** GET /api/v1/documents/{documentId}/revisions: newest-first history page. */
 const listRevisions = protectedRead(

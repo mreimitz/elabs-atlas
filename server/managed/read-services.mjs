@@ -129,7 +129,12 @@ import {
 import { CursorError } from "./cursors.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
 import { earlierProposalIds } from "./whiteboard-combine-services.mjs";
-import { documentDesigns, folderDesigns } from "./listing-designs.mjs";
+import {
+  documentDesigns,
+  folderDesigns,
+  optionalDesign,
+  singleDocumentDesign,
+} from "./listing-designs.mjs";
 import {
   commentQueryWords,
   createCommentSearch,
@@ -448,6 +453,12 @@ export function visibleFolderId(facts, actor, now, id) {
     }).allowed
     ? id
     : null;
+}
+/** `{ id, name }` of folder `id` when `actor` may read it by `facts`, else null (DG-611). */
+export function readableFolder(facts, actor, now, id) {
+  return visibleFolderId(facts, actor, now, id) === null
+    ? null
+    : { id, name: String(facts.folders[id].name) };
 }
 /**
  * DG-331: the display path of folder `id`, which `actor` may read, from
@@ -1615,6 +1626,59 @@ export function createManagedReadServices(config) {
         if (brand !== null) model.brand = brand;
         return project.projectAuthoringDocument(model);
       });
+    },
+    /**
+     * DG-611 (milestone 6): where the head of a story, document or diagram gets its design from,
+     * `{ name, chosen, source: { step, folder } }`, for whoever may read the head as
+     * `authoringDocument` does. It is a read of its own after that one, so nothing that fails here
+     * can take the document down: every failure answers null (`optionalDesign`). In an MCP call it
+     * uses the call's shared read transaction (DG-332), which the store ends after a failed
+     * statement; a later read of that call then gets a new one.
+     * Null too when the head is no longer `headRevisionId`.
+     */
+    documentDesign(input) {
+      return optionalDesign(
+        () =>
+          execute(
+            input,
+            ["actor", "documentId", "headRevisionId"],
+            async (tx, actor, now) => {
+              const id = requireUuid(input.documentId);
+              const headRevisionId = requireUuid(input.headRevisionId);
+              const facts = await load(
+                tx,
+                actor,
+                now,
+                "document.read",
+                { kind: "document", id },
+                { partial: true },
+              );
+              const document = facts.documents[id];
+              authoringExists(facts, actor, now, document);
+              const ledger = scanLedger(tx);
+              ledger.charge(facts.readConsumption);
+              const mayRead = (publicationId) =>
+                readsPublication(tx, actor, now, ledger, publicationId);
+              return singleDocumentDesign(tx, document, {
+                headRevisionId,
+                readable: async ({ publicationId }) => mayRead(publicationId),
+                mayRead,
+                tenantId: settings.tenantId,
+                sourceFolder: async (folderId) => {
+                  const held = await folderFactsFor(
+                    tx,
+                    actor,
+                    now,
+                    ledger,
+                    folderId,
+                  );
+                  return held && readableFolder(held, actor, now, folderId);
+                },
+              });
+            },
+          ),
+        logger,
+      );
     },
     /**
      * The revision's `RenderSnapshot`. With `partial: true` (DG-301) a part

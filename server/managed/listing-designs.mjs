@@ -20,10 +20,15 @@
  *   transaction one (`designRecords.listingReads`: the head texts, the folders' nearest
  *   settings and the design index `loadVisitedIndex` reads, RS-28), else the head texts (one),
  *   the folders' nearest settings (one) and the design index (three); plus one decision per
- *   distinct design publication.
+ *   distinct design publication. With `sourceFolder` (the single read only) each design also
+ *   says where it comes from: `source: { step, folder }`.
+ * - `singleDocumentDesign(tx, document, { headRevisionId, ... })` that design, with its source,
+ *   for one document, or null when the read does not tell it.
+ * - `optionalDesign(read, log)` runs a design read that must not fail the document it is read
+ *   for: a failure answers null.
  *
- * Neither changes what the listing holds; a store without folder design systems (a test double,
- * an older schema) leaves the items unchanged.
+ * Neither listing function changes what the listing holds; a store without folder design systems
+ * (a test double, an older schema) leaves the items unchanged.
  */
 import { followsFolder } from "../../src/spec/theme-resolution.mjs";
 import {
@@ -74,6 +79,18 @@ export async function folderDesigns(tx, items, { readsPackage }) {
   }
 }
 
+/**
+ * `source` of a design: the step that decided it, and the supplying folder, named only when
+ * `sourceFolder` names it to this caller (folder-design-system-services.mjs, the same rule).
+ * The resolver's raw folder and package ids go no further.
+ */
+async function designSource({ step, folderId }, sourceFolder) {
+  return {
+    step,
+    folder: step === "folder" && folderId ? await sourceFolder(folderId) : null,
+  };
+}
+
 export async function documentDesigns(
   tx,
   items,
@@ -81,6 +98,9 @@ export async function documentDesigns(
     readable,
     mayRead,
     tenantId,
+    // DG-611 (milestone 6): `{ id, name }` of a folder the caller may read, else null. Only a
+    // single read gives it; without it the design carries no `source`.
+    sourceFolder,
     // The design index and the resolver; a unit test passes stubs.
     load = loadVisitedIndex,
     resolve = resolveSubject,
@@ -137,6 +157,8 @@ export async function documentDesigns(
   for (let at = 0; at < content.length; at += 1) {
     const subject = subjects[at];
     const resolution = await resolve(subject, loaded, { view: "live" });
+    // A single read says what decided the design; without an answer it says nothing (null).
+    if (!resolution && sourceFolder) continue;
     const system = resolution ? systemOf(resolution) : null;
     content[at].design = {
       name:
@@ -148,6 +170,66 @@ export async function documentDesigns(
               ? systemLabel(system.entry)
               : null,
       chosen: !followsFolder(RESOLVER_KIND[subject.kind], subject.data),
+      ...(sourceFolder
+        ? { source: await designSource(resolution.source, sourceFolder) }
+        : {}),
     };
+  }
+}
+
+/**
+ * DG-611 (milestone 6): `{ name, chosen, source: { step, folder } }` of one document's head, by
+ * the rules of `documentDesigns`; null for a kind that takes no design, a head that is no longer
+ * `headRevisionId` (the one the caller was answered), or a store without folder design systems.
+ * `document` is not changed. The head is resolved live, so the step is never "as-approved".
+ */
+export async function singleDocumentDesign(
+  tx,
+  document,
+  { headRevisionId, ...options },
+) {
+  if (
+    !LISTING_DESIGN_KINDS.includes(document.kind) ||
+    document.headRevisionId !== headRevisionId
+  )
+    return null;
+  const item = { ...document };
+  await documentDesigns(tx, [item], options);
+  return item.design ?? null;
+}
+
+/**
+ * Failures with nothing for an operator: this person may not read it, or the call it belongs to
+ * already timed out (call-scope.mjs), which is recorded there.
+ */
+const NOT_LOGGED = new Set([
+  "transaction-closed",
+  "not-found",
+  "forbidden",
+  "authentication-required",
+]);
+
+/**
+ * DG-611 (milestone 6): `read()`, or null when it fails. The document it belongs to was answered
+ * already and stays answered. A failure other than missing rights is logged by its code alone,
+ * as `nameSharing` logs its own (sharing-summary.mjs): no id, name, title or text.
+ */
+export async function optionalDesign(read, log) {
+  try {
+    return await read();
+  } catch (error) {
+    // The read services answer "unavailable" for a store failure and keep it as the cause.
+    const failure = error?.cause ?? error;
+    if (!NOT_LOGGED.has(error?.code) && !NOT_LOGGED.has(failure?.code))
+      try {
+        log?.({
+          level: "warn",
+          event: "document-design-failed",
+          code: String(failure?.code ?? failure?.name ?? "error").slice(0, 64),
+        });
+      } catch {
+        // Telemetry cannot change an answer.
+      }
+    return null;
   }
 }

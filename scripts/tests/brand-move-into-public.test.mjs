@@ -94,6 +94,7 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
         subtrees: true,
         publicationHistory: true,
         ownedCharts: true,
+        trashedTables: true,
       });
       const document = (name, { text = ON, published = true, ...row } = {}) => {
         const id = randomUUID(),
@@ -115,6 +116,7 @@ function moveWorld(fill, { own = {}, ...options } = {}) {
         f.history[id] = [];
         f.publicationHistory[id] = [];
         f.ownedCharts = { ...f.ownedCharts, [id]: [] };
+        f.trashedTables = { ...f.trashedTables, [id]: [] };
         const at = publish(doc, text);
         if (!published) return doc;
         doc.publicationId = at.publicationId;

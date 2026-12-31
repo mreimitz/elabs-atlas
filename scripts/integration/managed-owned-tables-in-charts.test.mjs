@@ -775,6 +775,35 @@ test("DG-593: the document at the top decides for the chart's table", async (t) 
   );
 
   await t.test(
+    "someone else's draft of a chart's table in the Trash is not opened to new draft readers",
+    async () => {
+      const wide = await x.restricted("Wider still", owner, [
+        [author, "contributor"],
+        [bea, "contributor"],
+        [stranger, "contributor"],
+      ]);
+      const theirs = await pair(owner, brand, "Laid aside", author);
+      await x.trashAlone(owner, theirs.table);
+      const refused = await x.move(owner, theirs.chart, wide.id);
+      assert.equal(refused.status, 409, refused.body);
+      for (const secret of [theirs.table, "Laid aside data"])
+        assert.equal(refused.body.includes(secret), false, refused.body);
+      assert.deepEqual(await foldersOf(theirs.chart, theirs.table), [
+        brand.id,
+        brand.id,
+      ]);
+      // The mover's own draft goes along.
+      const own = await pair(owner, brand, "Laid aside too");
+      await x.trashAlone(owner, own.table);
+      ok(await x.move(owner, own.chart, wide.id));
+      assert.deepEqual(await foldersOf(own.chart, own.table), [
+        wide.id,
+        wide.id,
+      ]);
+    },
+  );
+
+  await t.test(
     "a chart moved to the library keeps its table; no list names the table",
     async () => {
       const { chart, table } = await trio(author, brand, "Leaver");
@@ -835,6 +864,116 @@ test("DG-593: the document at the top decides for the chart's table", async (t) 
       assert.equal(await row(id), undefined);
     for (const id of [kept.top, kept.chart])
       assert.equal((await row(id)).deleted_at, null);
+  });
+});
+
+test("DG-593: a move counts the drafts of tables that lie in the Trash on their own", async (t) => {
+  const x = await world(t);
+  const { owner, author, bea, stranger, brand, db, row, trash, restore } = x;
+  const ok = (res, ...statuses) =>
+    assert.ok(
+      (statuses.length ? statuses : [200, 201, 204]).includes(res.status),
+      res.body,
+    );
+  const wide = await x.restricted("Wide", owner, [
+    [author, "contributor"],
+    [bea, "contributor"],
+    [stranger, "contributor"],
+  ]);
+  /** The owner's document in `folder`; its table, drafted by `drafter`, lies in the Trash. */
+  const laidAside = async (folder, title, drafter) => {
+    const top = await x.create(owner, folder, title, "doc", `# ${title}\n`);
+    const table = await x.inside(drafter, top, `${title} data`, "table");
+    ok(await trash(owner, "document", table));
+    assert.equal((await row(table)).trashed_alone, true);
+    return { top, table };
+  };
+  const foldersOf = async (...ids) => {
+    const folders = [];
+    for (const id of ids) folders.push((await row(id)).folder_id);
+    return folders;
+  };
+  const refusedFor = async ({ table }, title, id, kind) => {
+    const preview = await x.movePreview(owner, id, wide.id, kind);
+    ok(preview);
+    assert.equal(preview.json.broadensAccess, true);
+    assert.equal(preview.json.blockedRestrictedHistory, true);
+    const refused = await x.moveCommit(owner, id, preview.json, kind);
+    assert.equal(refused.status, 409, refused.body);
+    for (const secret of [table, `${title} data`])
+      for (const { body } of [preview, refused])
+        assert.equal(body.includes(secret), false, body);
+  };
+
+  await t.test("another person's draft keeps the document", async () => {
+    const theirs = await laidAside(brand, "Theirs", author);
+    await refusedFor(theirs, "Theirs", theirs.top);
+    assert.deepEqual(await foldersOf(theirs.top, theirs.table), [
+      brand.id,
+      brand.id,
+    ]);
+    assert.equal((await row(theirs.table)).trashed_alone, true);
+    // Where nobody new reads drafts it moves, the table with it.
+    const same = await x.restricted("Same people", owner, [
+      [author, "contributor"],
+    ]);
+    ok(await x.move(owner, theirs.top, same.id));
+    assert.deepEqual(await foldersOf(theirs.top, theirs.table), [
+      same.id,
+      same.id,
+    ]);
+    ok(await restore(owner, "document", theirs.table));
+    assert.equal((await row(theirs.table)).parent_document_id, theirs.top);
+  });
+
+  await t.test("a table of a chart of the document counts too", async () => {
+    const top = await x.create(owner, brand, "Report", "doc", "# Report\n");
+    const chart = await x.inside(owner, top, "Report chart", "chart");
+    const table = await x.inside(author, chart, "Report data", "table");
+    await x.trashAlone(owner, table);
+    await refusedFor({ table }, "Report", top);
+    assert.deepEqual(await foldersOf(top, chart, table), [
+      brand.id,
+      brand.id,
+      brand.id,
+    ]);
+  });
+
+  await t.test("the mover's own draft goes along", async () => {
+    const own = await laidAside(brand, "Own", owner);
+    ok(await x.move(owner, own.top, wide.id));
+    assert.deepEqual(await foldersOf(own.top, own.table), [wide.id, wide.id]);
+    assert.equal((await row(own.table)).trashed_alone, true);
+  });
+
+  await t.test("a move of the folder that holds it is refused", async () => {
+    const box = await x.store.transaction(
+      (tx) =>
+        tx.folders.create({
+          audit: {
+            actorId: owner.actor.id,
+            action: "folder.create",
+            requestId: randomUUID(),
+          },
+          name: "Drawer",
+          ownerIds: [owner.actor.id],
+          accessMode: "inherited",
+          parentId: brand.id,
+        }),
+      { policyMutation: true },
+    );
+    await x.grant(box, owner, "folder-owner");
+    const theirs = await laidAside(box, "In a folder", author);
+    await refusedFor(theirs, "In a folder", box.id, "folder");
+    const { rows } = await db.query(
+      "SELECT parent_id FROM folders WHERE id=$1",
+      [box.id],
+    );
+    assert.deepEqual(rows, [{ parent_id: brand.id }]);
+    assert.deepEqual(await foldersOf(theirs.top, theirs.table), [
+      box.id,
+      box.id,
+    ]);
   });
 });
 

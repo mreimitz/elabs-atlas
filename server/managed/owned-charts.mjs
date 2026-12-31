@@ -178,6 +178,15 @@ export const OWNED_IDS_SQL = `SELECT c.id FROM documents p JOIN documents c ON c
  LEFT JOIN documents m ON c.kind='table' AND m.folder_id=p.folder_id AND m.kind='chart' AND m.id::text=to_jsonb(c)->>'parent_document_id'
  WHERE p.id=$1 AND (to_jsonb(c)->>'parent_document_id'=p.id::text OR to_jsonb(m)->>'parent_document_id'=p.id::text) AND NOT ${trashedAloneSql("c")}
  ORDER BY (to_jsonb(c)->>'parent_document_id'=p.id::text) DESC,c.id`;
+/**
+ * The shared tables of `$1` and of its charts that are in the Trash on their own: a move of `$1`
+ * takes them along in the store, so it counts the drafts in them. A private one is its author's
+ * alone in any folder.
+ */
+export const TRASHED_TABLE_IDS_SQL = `SELECT c.id FROM documents p JOIN documents c ON c.folder_id=p.folder_id AND c.kind='table' AND c.visibility='shared'
+ LEFT JOIN documents m ON m.folder_id=p.folder_id AND m.kind='chart' AND m.id::text=to_jsonb(c)->>'parent_document_id'
+ WHERE p.id=$1 AND (to_jsonb(c)->>'parent_document_id'=p.id::text OR to_jsonb(m)->>'parent_document_id'=p.id::text) AND ${trashedAloneSql("c")}
+ ORDER BY c.id`;
 /** Whether `$1`, or a chart that belongs to it, is a chart with a live table of its own. */
 export const HAS_CHART_TABLE_SQL = `SELECT 1 FROM documents p JOIN documents t ON t.folder_id=p.folder_id AND t.kind='table' AND t.deleted_at IS NULL
  JOIN documents m ON m.folder_id=p.folder_id AND m.kind='chart' AND m.id::text=to_jsonb(t)->>'parent_document_id'

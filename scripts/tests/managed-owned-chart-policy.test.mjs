@@ -384,11 +384,18 @@ test("a chart revision saved before the chart's last publication is published wi
   denied(approve(late, { withParent: true }), "stale-base");
 });
 
+/** The complete list says that no table of document `id` lies in the Trash on its own. */
+const noneTrashed = ({ facts }, id) => {
+  facts.complete.trashedTables = true;
+  facts.trashedTables = { [id]: [] };
+};
+
 test("a document moves with its charts, and their drafts count as its own", () => {
   const f = owned();
   f.facts.complete.subtrees = true;
   f.facts.complete.ownedCharts = true;
   f.facts.ownedCharts = { shared: ["owned", "unused"] };
+  noneTrashed(f, "shared");
   f.facts.history.unused = ["u1"];
   f.facts.publicationHistory.unused = [];
   // Alice reads here and would contribute in the destination.
@@ -669,6 +676,7 @@ test("a document moves with the tables of its charts, and with no other chart's"
   const f = withTable();
   Object.assign(f.facts.complete, { subtrees: true, ownedCharts: true });
   f.facts.ownedCharts = { shared: ["owned", "unused", "data"] };
+  noneTrashed(f, "shared");
   f.facts.history.unused = ["u1"];
   f.facts.publicationHistory.unused = [];
   const preview = () =>
@@ -690,6 +698,7 @@ test("DG-593: a chart of the library moves with its own table, and only with the
   history.unused = ["u1"];
   publicationHistory.unused = [];
   Object.assign(f.facts.complete, { subtrees: true, ownedCharts: true });
+  noneTrashed(f, "unused");
   const list = (ids) => (f.facts.ownedCharts = { unused: ids });
   const move = (operation = {}) =>
     decide(f, "dana", "resource.move", d("unused", "u1"), {

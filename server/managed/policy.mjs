@@ -3385,7 +3385,8 @@ export function evaluatePolicy({
             "forbidden",
           );
         const docs = [];
-        // DG-673: the shared files of a moved folder that are in the Trash.
+        // The shared files in the Trash that move along: those of a moved folder (DG-673), or the
+        // tables of a moved document that are there on their own (DG-593).
         const trashed = [];
         const changedFolders = [];
         let predicted = ctx;
@@ -3470,6 +3471,25 @@ export function evaluatePolicy({
                 "invalid-scope",
               );
               docs.push(chart);
+            }
+            const tables = collection(ctx, "trashedTables")[moved.id];
+            requireFact(
+              Array.isArray(tables) &&
+                new Set(tables).size === tables.length &&
+                owned.length + tables.length < ctx.limits.maxClosureNodes,
+            );
+            for (const id of tables) {
+              const table = record(ctx, "documents", id);
+              requireFact(
+                table.kind === "table" &&
+                  time(Date.parse(table.deletedAt)) &&
+                  table.visibility === "shared" &&
+                  table.folderId === moved.folderId &&
+                  (parentOf(table) === moved.id ||
+                    (owned.includes(parentOf(table)) &&
+                      isChartTable(ctx, table))),
+              );
+              trashed.push(table);
             }
           }
           changedFolders.push([moved.folderId, destination.id]);

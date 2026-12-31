@@ -1516,7 +1516,19 @@ export function createFactsLoader(config) {
           chargeHeaders();
           facts.complete.ownedCharts = true;
           facts.ownedCharts = { [resource.id]: owned };
-          documentIds = [resource.id, ...owned];
+          // The tables in the Trash on their own go along in the store, so
+          // their drafts count too. Named apart: the command does not move them.
+          const left = settings.limits.maxClosureNodes - 1 - owned.length,
+            trashed = await reads.documents.listTrashedTableIds({
+              tenantId: facts.tenantId,
+              documentId: resource.id,
+              maxNodes: Math.max(left, 1),
+            });
+          chargeHeaders();
+          if (trashed.length > left) factFailure("read-budget-exceeded");
+          facts.complete.trashedTables = true;
+          facts.trashedTables = { [resource.id]: trashed };
+          documentIds = [resource.id, ...owned, ...trashed];
         }
         facts.complete.history = true;
         facts.complete.subtrees = true;

@@ -26,6 +26,7 @@ import {
 } from "../asset-kinds.mjs";
 import {
   OWNED_IDS_SQL,
+  TRASHED_TABLE_IDS_SQL,
   inLibrarySql,
   trashEntrySql,
 } from "../owned-charts.mjs";
@@ -3061,6 +3062,18 @@ export function readModelRepositories(
     prefetched.content = PREFETCH_CONTENT_BYTES - allowance;
     await prefetchPublications(tenantId, publications);
   }
+  /** The IDs that `sql`, a listing by document, names: at most `maxNodes`, or none at all. */
+  async function belongingIds(sql, { tenantId, documentId, maxNodes }) {
+    integer(maxNodes, 10000);
+    uuid(tenantId);
+    uuid(documentId);
+    const ids = (
+      await tx.query(`${sql} LIMIT $2`, [documentId, maxNodes + 1])
+    ).rows.map((r) => r.id);
+    if (ids.length > maxNodes) throw new StoreError("read-budget-exceeded");
+    reserveMetadata(BigInt(ids.length) * 36n);
+    return ids;
+  }
   // DG-245: the last row of the walk from `id` to its tree's root (the
   // area walks' `ORDER BY depth DESC LIMIT 1`), as one row, from a
   // prefetched tree; undefined without one or for a folder not in it.
@@ -3543,20 +3556,9 @@ export function readModelRepositories(
         ).rows.map((r) => r.id);
       },
       /** DG-574, DG-587: the IDs of the charts and tables that belong to a document. */
-      async listOwnedIds({ tenantId, documentId, maxNodes }) {
-        integer(maxNodes, 10000);
-        uuid(tenantId);
-        uuid(documentId);
-        const ids = (
-          await tx.query(`${OWNED_IDS_SQL} LIMIT $2`, [
-            documentId,
-            maxNodes + 1,
-          ])
-        ).rows.map((r) => r.id);
-        if (ids.length > maxNodes) throw new StoreError("read-budget-exceeded");
-        reserveMetadata(BigInt(ids.length) * 36n);
-        return ids;
-      },
+      listOwnedIds: (v) => belongingIds(OWNED_IDS_SQL, v),
+      /** DG-593: those of its tables, and of its charts' tables, in the Trash on their own. */
+      listTrashedTableIds: (v) => belongingIds(TRASHED_TABLE_IDS_SQL, v),
       getProjectionRecord(v) {
         input(v, ["tenantId", "id"]);
         return document(v.tenantId, v.id);
